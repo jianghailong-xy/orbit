@@ -30,6 +30,8 @@ struct UserBubbleView: View {
     /// Settings › Translation: this message flipped to the English the agent got. Per message and
     /// never persisted (board frame 5).
     @State private var flipped = false
+    /// "Show both languages": this message's English hidden ("Hide original"). Per message, not kept.
+    @State private var originalHidden = false
     @Environment(\.translationActions) private var translationActions
     // Collapse a giant pasted bubble: one huge Text lays out synchronously and stalls the UI.
     private let truncateAt = 6000
@@ -79,7 +81,9 @@ struct UserBubbleView: View {
     /// "Agents work in": the language the agent got the message in.
     private var agentLanguage: TranslationLanguage { translationActions?.agentLanguage ?? .agentDefault }
     /// The English under the owner's words, when both languages are shown (mark C).
-    private var english: String? { SessionTranslation.userEnglish(bubble.text, bubble.translation, bilingual: bilingual) }
+    private var english: String? {
+        SessionTranslation.userEnglish(bubble.text, bubble.translation, bilingual: bilingual && !originalHidden)
+    }
 
     var body: some View {
         let words = self.words
@@ -262,99 +266,119 @@ struct UserBubbleView: View {
     @ViewBuilder
     private var meta: some View {
         if !bubble.text.isEmpty || unconfirmed || heldFoot != nil {
-            HStack(spacing: 6) {
-                if !bubble.text.isEmpty {
-                    Button { copy() } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.orbitMeta)
-                            .frame(width: copyHitWidth, alignment: .trailing)
-                            .contentShape(Rectangle())
+            if delivered {
+                // A phone's column is too narrow for copy, time and "Sent to the agent in English ·
+                // Hide original" together: rather than wrap the foot into two lines beside the time,
+                // it drops to a line of its own under them, still one row.
+                ViewThatFits(in: .horizontal) {
+                    metaRow(footInline: true)
+                    VStack(alignment: .trailing, spacing: 3) {
+                        metaRow(footInline: false)
+                        translationFoot
                     }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Copy message")
-                    .opacity(copyShown ? 1 : 0)
-                    .allowsHitTesting(copyShown)
                 }
-                if bubble.undelivered {
-                    // Amber, not red: nothing broke on this message — the run ended before its turn
-                    // came — and the auth/error card above already says why. Re-sending is the fix,
-                    // and the composer (or that card's Retry) is where it happens.
-                    Label(SteerDelivery.state("failed").label, systemImage: "exclamationmark.circle")
+            } else {
+                metaRow(footInline: false)
+            }
+        }
+    }
+
+    /// The meta row itself; `footInline` ends it with a delivered translation's foot.
+    private func metaRow(footInline: Bool) -> some View {
+        HStack(spacing: 6) {
+            if !bubble.text.isEmpty {
+                Button { copy() } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.orbitMeta)
+                        .frame(width: copyHitWidth, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary).help("Copy message")
+                .opacity(copyShown ? 1 : 0)
+                .allowsHitTesting(copyShown)
+            }
+            if bubble.undelivered {
+                // Amber, not red: nothing broke on this message — the run ended before its turn
+                // came — and the auth/error card above already says why. Re-sending is the fix,
+                // and the composer (or that card's Retry) is where it happens.
+                Label(SteerDelivery.state("failed").label, systemImage: "exclamationmark.circle")
+                    .font(.orbitMeta).foregroundStyle(.orange)
+                putBackButton
+            } else if bubble.steer {
+                // A steer is not waiting its turn — it is on its way into the one already
+                // running — and the turn it joined answers something else, so this line is the
+                // only report it gets. Shown whether or not it is still pending: "Read in this
+                // turn" is what says the engine took it, and it arrives after the durable
+                // `user` event has already settled the bubble. While nothing has read it, the
+                // way to take it back sits beside the state it would undo, styled as the queued
+                // Cancel is (web parity: `SteerState`); once asked, the line says so in place of
+                // both, so it cannot be pressed twice.
+                if steer?.withdrawing == true {
+                    Text("Withdrawing…").font(.orbitMeta).foregroundStyle(.secondary)
+                } else if SteerDelivery.state(bubble.delivery).tone == .failed {
+                    // Nobody can say the engine read it ("Couldn't confirm it was read"): said in
+                    // the warning tone, as web's and Android's are. Put back only where all there
+                    // is of it is the receipt (`offersPutBack`).
+                    Label(SteerDelivery.state(bubble.delivery).label, systemImage: "exclamationmark.circle")
                         .font(.orbitMeta).foregroundStyle(.orange)
                     putBackButton
-                } else if bubble.steer {
-                    // A steer is not waiting its turn — it is on its way into the one already
-                    // running — and the turn it joined answers something else, so this line is the
-                    // only report it gets. Shown whether or not it is still pending: "Read in this
-                    // turn" is what says the engine took it, and it arrives after the durable
-                    // `user` event has already settled the bubble. While nothing has read it, the
-                    // way to take it back sits beside the state it would undo, styled as the queued
-                    // Cancel is (web parity: `SteerState`); once asked, the line says so in place of
-                    // both, so it cannot be pressed twice.
-                    if steer?.withdrawing == true {
-                        Text("Withdrawing…").font(.orbitMeta).foregroundStyle(.secondary)
-                    } else if SteerDelivery.state(bubble.delivery).tone == .failed {
-                        // Nobody can say the engine read it ("Couldn't confirm it was read"): said in
-                        // the warning tone, as web's and Android's are. Put back only where all there
-                        // is of it is the receipt (`offersPutBack`).
-                        Label(SteerDelivery.state(bubble.delivery).label, systemImage: "exclamationmark.circle")
-                            .font(.orbitMeta).foregroundStyle(.orange)
-                        putBackButton
-                    } else {
-                        Text(SteerDelivery.state(bubble.delivery).label)
-                            .font(.orbitMeta).foregroundStyle(.secondary)
-                        if let onWithdraw = steer?.onWithdraw {
-                            Button { onWithdraw() } label: {
-                                Text("Withdraw").font(.orbitMeta)
-                            }
-                            .buttonStyle(.plain).foregroundStyle(.tint)
-                            .padding(.leading, 2).contentShape(Rectangle())
-                        }
-                    }
-                } else if bubble.pending, bubble.translation?.held == true {
-                    // Held for its translation: the line under the meta says where it is (1A / 4A).
-                    EmptyView()
-                } else if bubble.pending, heldFoot != nil {
-                    // Accepted, and held by a full runner or its update: the tag below says so.
-                    EmptyView()
-                } else if awaitingServer {
-                    if bubble.queued { QueuedWord(label: "Queued for next turn") } else { Text("Sending…").font(.orbitMeta).foregroundStyle(.secondary) }
-                    // A queued message can be withdrawn until the runner leases it (web parity). Offered
-                    // only once the server `turnId` is known — the DELETE keys on it — which lands a tick
-                    // after send. `contentShape` widens the small hit target for touch.
-                    if bubble.queued, bubble.turnId != nil, let onCancel = onCancelQueued {
-                        Button { onCancel() } label: {
-                            Text("Cancel").font(.orbitMeta)
+                } else {
+                    Text(SteerDelivery.state(bubble.delivery).label)
+                        .font(.orbitMeta).foregroundStyle(.secondary)
+                    if let onWithdraw = steer?.onWithdraw {
+                        Button { onWithdraw() } label: {
+                            Text("Withdraw").font(.orbitMeta)
                         }
                         .buttonStyle(.plain).foregroundStyle(.tint)
                         .padding(.leading, 2).contentShape(Rectangle())
                     }
-                } else if let ts = bubble.ts, let rel = RelativeTime.format(ts) {
-                    // Reached on a settled turn, and on one the server accepted that no runner has
-                    // echoed yet (stamped with when it was accepted) — every other branch above is a
-                    // state that stays on screen. Gated here rather than on the row so the copy button beside it
-                    // can be shown on its own (see `copyShown` / `timeShown`).
-                    Text(rel).font(.orbitMeta).foregroundStyle(.secondary)
-                        .opacity(timeShown ? 1 : 0)
                 }
-                // A delivered translation's Show original / Show translation ends the copy/time line
-                // rather than taking one of its own (docs/mocks/translation-foot-one-line, B). The dot
-                // goes with the time, so on macOS at rest the press keeps its place at the edge. With
-                // nothing in that slot (no time, or a hold drawing its tag instead) there is no dot to
-                // hang off the copy button (web parity: its separator needs `node.ts`).
-                if delivered {
-                    if stateOrTimeDrawn {
-                        Text("·").font(.orbitMeta).foregroundStyle(.tertiary).opacity(timeShown ? 1 : 0)
+            } else if bubble.pending, bubble.translation?.held == true {
+                // Held for its translation: the line under the meta says where it is (1A / 4A).
+                EmptyView()
+            } else if bubble.pending, heldFoot != nil {
+                // Accepted, and held by a full runner or its update: the tag below says so.
+                EmptyView()
+            } else if awaitingServer {
+                if bubble.queued { QueuedWord(label: "Queued for next turn") } else { Text("Sending…").font(.orbitMeta).foregroundStyle(.secondary) }
+                // A queued message can be withdrawn until the runner leases it (web parity). Offered
+                // only once the server `turnId` is known — the DELETE keys on it — which lands a tick
+                // after send. `contentShape` widens the small hit target for touch.
+                if bubble.queued, bubble.turnId != nil, let onCancel = onCancelQueued {
+                    Button { onCancel() } label: {
+                        Text("Cancel").font(.orbitMeta)
                     }
-                    translationFoot
+                    .buttonStyle(.plain).foregroundStyle(.tint)
+                    .padding(.leading, 2).contentShape(Rectangle())
                 }
-                // What holds this message (web `QueuedFootCtx`): always shown, unlike the time.
-                if let heldFoot {
-                    RunnerUpdatingTagView(foot: heldFoot)
-                }
+            } else if let ts = bubble.ts, let rel = RelativeTime.format(ts) {
+                // Reached on a settled turn, and on one the server accepted that no runner has
+                // echoed yet (stamped with when it was accepted) — every other branch above is a
+                // state that stays on screen. Gated here rather than on the row so the copy button beside it
+                // can be shown on its own (see `copyShown` / `timeShown`).
+                Text(rel).font(.orbitMeta).foregroundStyle(.secondary)
+                    .opacity(timeShown ? 1 : 0)
             }
-            // Reserve at least one line for the meta row.
-            .frame(minHeight: metaHeight)
-            .animation(.easeOut(duration: 0.12), value: hovering)
+            // A delivered translation's Show original / Show translation ends the copy/time line
+            // rather than taking one of its own (docs/mocks/translation-foot-one-line, B). The dot
+            // goes with the time, so on macOS at rest the press keeps its place at the edge. With
+            // nothing in that slot (no time, or a hold drawing its tag instead) there is no dot to
+            // hang off the copy button (web parity: its separator needs `node.ts`).
+            if delivered, footInline {
+                if stateOrTimeDrawn {
+                    Text("·").font(.orbitMeta).foregroundStyle(.tertiary).opacity(timeShown ? 1 : 0)
+                }
+                // Held to one line here, so a row that has no room for it doesn't fit and `meta`
+                // moves the foot under the time instead of letting it wrap beside it.
+                translationFoot.fixedSize(horizontal: true, vertical: false)
+            }
+            // What holds this message (web `QueuedFootCtx`): always shown, unlike the time.
+            if let heldFoot {
+                RunnerUpdatingTagView(foot: heldFoot)
+            }
         }
+        // Reserve at least one line for the meta row.
+        .frame(minHeight: metaHeight)
+        .animation(.easeOut(duration: 0.12), value: hovering)
     }
 
     /// The words of a message that never reached the engine, back in the composer — beside the state
@@ -400,11 +424,13 @@ struct UserBubbleView: View {
     /// written" (`SessionTranslation.userFoot`).
     @ViewBuilder
     private var translationFoot: some View {
-        let parts = SessionTranslation.userFoot(bubble.translation, flipped: flipped, bilingual: bilingual, agentLanguage: agentLanguage)
+        let parts = SessionTranslation.userFoot(bubble.translation, flipped: flipped, bilingual: bilingual, agentLanguage: agentLanguage,
+                                                originalHidden: originalHidden)
         if !parts.isEmpty {
             TranslationFootView(parts: parts, alignment: .trailing) { action in
                 switch action {
                 case .flip: flipped.toggle()
+                case .hideOriginal: originalHidden.toggle()
                 case .retryTurn: if let id = bubble.turnId { translationActions?.retryTurn(id) }
                 case .sendAsWritten: if let id = bubble.turnId { translationActions?.sendAsWritten(id) }
                 case .retryReply: break
@@ -427,6 +453,8 @@ struct AssistantBubbleView: View {
     let bubble: AssistantBubble
     /// Settings › Translation: this reply flipped to the English the agent wrote (board frame 5).
     @State private var flipped = false
+    /// "Show both languages": this reply's original hidden ("Hide original"). Per message, not kept.
+    @State private var originalHidden = false
     @State private var hovering = false
     @Environment(\.translationActions) private var translationActions
     /// "Show both languages" is on: a translated reply also shows the words the agent wrote.
@@ -454,7 +482,7 @@ struct AssistantBubbleView: View {
     /// "Show both languages" with a reply whose blocks pair: drawn block by block, each original under
     /// its translation (03-interleaved.png). Nil draws it as before, whole (frame 4).
     private var pairs: [BilingualPairs.Pair]? {
-        SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual)
+        SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)
     }
 
     /// Waiting for its translation (2A): streaming while the account translates, or settled in a
@@ -491,14 +519,16 @@ struct AssistantBubbleView: View {
             .environment(\.previewOwnerID, bubble.id)
             if !bubble.isFinalized { TypingDots() }
             if bubble.isFinalized,
-               let english = SessionTranslation.replyEnglish(bubble.displayText, bubble.translation, bilingual: bilingual) {
+               let english = SessionTranslation.replyEnglish(bubble.displayText, bubble.translation,
+                                                             bilingual: bilingual && !originalHidden) {
                 BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true)
             }
             if tail == nil {
                 TranslationFootView(parts: SessionTranslation.replyFoot(bubble.translation, pending: awaiting, flipped: flipped,
-                                                                        bilingual: bilingual)) { action in
+                                                                        bilingual: bilingual, originalHidden: originalHidden)) { action in
                     switch action {
                     case .flip: flipped.toggle()
+                    case .hideOriginal: originalHidden.toggle()
                     case .retryReply: if let seq = bubble.seq { translationActions?.retryReply(seq) }
                     case .retryTurn, .sendAsWritten: break
                     }

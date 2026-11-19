@@ -108,7 +108,6 @@ public enum SubagentSettings {
     public static let groupTitle = "SubAgents"
     public static let enabledTitle = "SubAgents"
     public static let enabledDetail = "Let this agent hand work to other providers in the same folder"
-    public static let optimizeFor = "Optimize For"
     public static let providers = "Providers"
     public static let providersDetail = "All enabled providers. Block one to keep SubAgents off it."
     public static let edit = "Edit"
@@ -122,8 +121,8 @@ public enum SubagentSettings {
     public static let columnModel = "Model"
     public static let columnTier = "Tier"
     public static let columnPrice = "Price / M out"
-    public static let tiersFooter = "Preset tiers and prices follow the catalogue. A custom endpoint's model "
-        + "stays out of automatic routing until it has a tier."
+    public static let tiersFooter = "Preset tiers and prices follow the catalogue. A model with no tier still "
+        + "runs SubAgents, after every model whose tier fits."
     public static let notSet = "Not set"
     public static let allLevels = "S–XL by effort"
     public static let subscription = "Subscription"
@@ -135,21 +134,6 @@ public enum SubagentSettings {
     public static let tiers = ["S", "M", "L", "XL"]
 
     // MARK: workspace fields
-
-    /// `modelRoutingOptimizeFor`'s values, in the segmented control's order.
-    public enum OptimizeFor: String, CaseIterable, Identifiable, Sendable {
-        case cost, balance, intelligence
-        public var id: String { rawValue }
-        public var label: String {
-            switch self {
-            case .cost: return "Cost"
-            case .balance: return "Balance"
-            case .intelligence: return "Intelligence"
-            }
-        }
-        /// An absent or unknown value reads as Cost, the server's default.
-        public init(stored: String?) { self = OptimizeFor(rawValue: stored ?? "") ?? .cost }
-    }
 
     public static let defaultMaxRunning = 4
     public static let maxRunningRange = 1...16
@@ -192,7 +176,7 @@ public enum SubagentSettings {
         return levels.joined(separator: " · ")
     }
 
-    /// Whether the Tier cell warns: a model with no tier stays out of automatic routing.
+    /// Whether the Tier cell warns: a model with no tier ranks after every tiered one.
     public static func tierIsUnset(_ levels: [String]) -> Bool { levels.isEmpty }
 
     /// A model's Price / M out cell.

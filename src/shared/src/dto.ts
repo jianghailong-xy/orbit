@@ -883,6 +883,45 @@ export interface RunnerHeartbeatRequest {
    *  Sent only by a managed instance that declares that capability; the control plane stores it only
    *  from the instance the manager authorized. Absent: nothing about this runner may be put to sleep. */
   managedWorkload?: ManagedRunnerWorkload;
+  /** The managed runner browser now (docs/runner-browser-design.md §3, §5): sent on every beat by a runner that
+   *  declares BROWSER_CLEAR_V1, which only a managed runner does. Absent: this runner has no browser. */
+  browser?: RunnerBrowserReport;
+}
+
+/** What a managed runner says of its browser on each heartbeat (RunnerHeartbeatRequest.browser). */
+export interface RunnerBrowserReport {
+  /** Xvfb, x11vnc and Chrome are started. */
+  running: boolean;
+  /** The session holding the browser lease, by its public id; absent while nobody holds it. */
+  holderSessionId?: string;
+  /** That session's title, as the runner knows it. */
+  holderTitle?: string;
+  /** How many viewer streams are open. */
+  viewers: number;
+  /** When this runner last cleared the saved logins (RFC 3339); absent if it never has since it started. */
+  profileClearedAt?: string;
+}
+
+/** GET /runners/:id/browser: the owner's managed runner browser, as its last heartbeat reported it. */
+export interface RunnerBrowserState {
+  runnerId: string;
+  /** RUNNING: Chrome is started. IDLE: it is not. UNKNOWN: no heartbeat has reported the browser yet. */
+  state: 'RUNNING' | 'IDLE' | 'UNKNOWN';
+  /** The session holding the browser lease, or null. */
+  holderSessionId: string | null;
+  holderTitle: string | null;
+  viewers: number;
+  /** When the heartbeat this was read from arrived, or null with UNKNOWN. */
+  reportedAt: string | null;
+  /** A Clear saved logins the runner has not been handed yet: when it was asked for. */
+  clearRequestedAt: string | null;
+  /** When the runner last reported clearing the saved logins. */
+  profileClearedAt: string | null;
+}
+
+/** POST /runners/:id/browser/clear: Clear saved logins, accepted and waiting for the runner's next heartbeat. */
+export interface RunnerBrowserClearResponse {
+  requestedAt: string;
 }
 
 /** What a runner's self-updater last found:
@@ -1477,6 +1516,10 @@ export interface RunnerHeartbeatResponse {
   /** The same request on Codex's historical field, which is all a control plane older than
    *  accounts-per-engine knows how to send. Absent from current control planes. */
   codexAccountRemoveRequest?: CodexAccountRemoveCommand;
+  /** Make an added Claude account the Default (docs/claude-default-swap-contract.md §5): swap its login
+   *  with the one in ~/.claude. Redelivered every heartbeat while the swap is pending, and only to a
+   *  runner that declares claude-account-swap/v1. Absent otherwise, and from an older control plane. */
+  claudeAccountSwapRequest?: ClaudeAccountSwapCommand;
   /** An engine install the user started from the web. Absent on older control planes, and
    *  whenever no install is in flight for this runner. */
   installRequest?: InstallCommand;
@@ -1521,6 +1564,10 @@ export interface RunnerHeartbeatResponse {
    *  restart. Set once per request and cleared as it is handed over, like `checkSelfUpdate`; only a
    *  runner that declares SELF_UPDATE_NOW_V1 is asked. */
   selfUpdateNow?: boolean;
+  /** The owner's Clear saved logins (POST /runners/:id/browser/clear): stop the browser and delete its profile.
+   *  Set once per request and cleared as it is handed over, like `checkSelfUpdate`; only a runner that declares
+   *  BROWSER_CLEAR_V1 is asked, and its `browser.profileClearedAt` is the answer. */
+  clearBrowserProfile?: boolean;
   /** This machine's free-space floor in MB (Runner.minFreeDiskMb), the same number the auto-run
    *  disk gate reads. Sent so the runner can apply it to work only it can see — reclaiming the
    *  session checkouts on its own disk — without keeping a second copy of the setting.
@@ -1625,10 +1672,21 @@ export const SELF_UPDATE_POSTPONE_V1 = 'self-update-postpone/v1';
  *  A runner without it is refused Update Now as too old. runner-go asserts the same string. */
 export const SELF_UPDATE_NOW_V1 = 'self-update-now/v1';
 
+/** Declared by a managed runner that has the runner browser (docs/runner-browser-design.md §3): it reports the browser
+ *  on each heartbeat (`browser`) and honours Clear saved logins (`clearBrowserProfile`). A runner without it is
+ *  refused a clear. runner-go asserts the same string. */
+export const BROWSER_CLEAR_V1 = 'browser-clear/v1';
+
 /** Declared by a runner that keeps a remote SubAgent's conversation when the run ends and continues it on a claim's
  *  `resumeOf` (docs/subagent-design.md §10.2). A resume is refused for a target runner without it, which would start
  *  a new conversation instead. runner-go declares the same string (subagentRemoteResumeCapabilityV1). */
 export const SUBAGENT_REMOTE_RESUME_V1 = 'subagent-remote-resume/v1';
+
+/** Declared by a runner that runs a read-only remote SubAgent in a work directory that is not a git repository, in that
+ *  directory itself, on a claim's `inPlace` (docs/subagent-design.md §10.2). The server places no such run on a target
+ *  runner without it, which would refuse the claim with SUBAGENT_WORKSPACE_NOT_GIT. runner-go declares the same string
+ *  (subagentRemoteInPlaceCapabilityV1). */
+export const SUBAGENT_REMOTE_IN_PLACE_V1 = 'subagent-remote-in-place/v1';
 
 /** The body of POST /runners/:id/self-update/now: the owner's explicit "interrupt these turns". */
 export interface RunnerSelfUpdateNowRequest {
@@ -2140,6 +2198,43 @@ export interface AccountRemoveResult {
 /** @deprecated The same result on the codex-named route; read AccountRemoveResult. */
 export type CodexAccountRemoveResult = AccountRemoveResult;
 
+/**
+ * Control plane → runner: make an added Claude account the Default — swap its login with the one in
+ * ~/.claude (docs/claude-default-swap-contract.md §5, `claude-account-swap/v1`). Redelivered every
+ * heartbeat while the swap is pending, so carrying it out twice must be the same as carrying it out once.
+ */
+export interface ClaudeAccountSwapCommand {
+  /** The added account to make the Default: its slot id under claude-accounts. Never `default`. */
+  account: string;
+  /** Identifies this swap (Runner.claudeAccountSwapAt), echoed in every result. */
+  attempt: string;
+  /** The accountUuid each folder held when the server asked, as the runner last reported them. Absent
+   *  while the runner reports none; the runner then tells a redelivery from a new request by `attempt`. */
+  expect?: { defaultAccountUuid: string; accountAccountUuid: string };
+}
+
+/** A Claude process on either folder of a swap that is not an Orbit session (a terminal `claude`). */
+export interface ClaudeAccountSwapForeignProcess {
+  pid: number;
+  command: string;
+}
+
+/** Runner → control plane: where one swap stands. The same body every time; the latest wins. */
+export interface ClaudeAccountSwapResult {
+  account: string;
+  attempt: string;
+  status: 'pending' | 'done' | 'failed';
+  /** failed: the machine's own one-line reason. Omitted otherwise. */
+  message?: string;
+  /** pending: the Orbit sessions with a turn in progress on either folder, which the swap waits on. */
+  waitingOn?: string[];
+  /** pending: Claude processes on either folder that are not Orbit sessions; the swap waits for them too. */
+  foreignProcesses?: ClaudeAccountSwapForeignProcess[];
+  /** done: the accountUuid now in each folder, and the emailAddress now in the added one — the former Default's,
+   *  which names it until the owner renames it (absent where its .claude.json names none, and from an older runner). */
+  now?: { defaultAccountUuid: string; accountAccountUuid: string; accountEmail?: string };
+}
+
 /** Runner → control plane: progress of a sign-in relay. */
 export interface LoginResult {
   /** `awaiting_code` (paste-back flow) and `awaiting_approval` (device flow) carry `url`; only
@@ -2209,6 +2304,10 @@ export interface RunnerEngineHealth {
    *  on this machine (an installer's default is not a sign-in), after a logout, and from an older
    *  runner. */
   kimiRegion?: KimiRegion;
+  /** OpenCode only: `opencode auth list` listed no provider key, neither in its auth store nor in its
+   *  environment. `auth` stays `unknown`: OpenCode runs its own free models without a key, and a key in
+   *  its config file is not listed. Absent otherwise, and from an older runner. */
+  openCodeNoKey?: true;
   /** Codex, Claude Code, Antigravity, Kimi Code and Cursor CLI: the Default the owner removed from
    *  Orbit on this runner (`DELETE /runners/:id/accounts/:engine/default`), which `POST
    *  /runners/:id/accounts/:engine/default/restore` brings back. Present only while the runner reports
@@ -2248,10 +2347,12 @@ export interface DshRuntimeHealth {
  * Code's CLAUDE_CONFIG_DIR, an Antigravity Google sign-in's Gemini directory, a Kimi Code
  * KIMI_CODE_HOME, a Cursor CLI account's directory — which the runner signs in and runs sessions on.
  *
- * Nothing here names the account itself. Neither its email nor its account id leaves the machine
- * (docs/codex-rate-limit-reset-contract.md §3): `name` is what the user called the slot, and
- * `fingerprintPrefix`, where an engine reports one, is the start of a non-reversible fingerprint
- * the runner computed locally.
+ * Nothing the runner reports here names the account itself. Neither its email nor its account id leaves
+ * the machine in a report (docs/codex-rate-limit-reset-contract.md §3): `name` is what the user called
+ * the slot, and `fingerprintPrefix`, where an engine reports one, is the start of a non-reversible
+ * fingerprint the runner computed locally. The one exception is Orbit's, not the report's: `email` on a
+ * Claude Code former Default, which the owner chose to name it by (the Set as default swap's `done`
+ * carries it once).
  */
 export interface RunnerEngineAccount {
   /** Manual pause in Orbit. Sign-in and quota remain unchanged; expires automatically. */
@@ -2288,6 +2389,13 @@ export interface RunnerEngineAccount {
    *  refreshTokenExpiresAt, which the CLI warns about three days ahead). Absent where the CLI recorded
    *  none, for an account not signed in, and for every engine but Claude Code. */
   loginExpiresAt?: string;
+  /** Claude Code only: this added slot holds the account that was the Default before a Set as default
+   *  moved it here. Served by Orbit, never reported. Unless the owner renamed it, it has no `name`, and
+   *  is called by `email`, else "Former default" (runnerAccountCopy formerDefaultAccountName). */
+  formerDefault?: boolean;
+  /** With `formerDefault`: the account's email as Claude reported it at the swap. Absent where none was
+   *  known. */
+  email?: string;
 }
 
 /**
@@ -2523,6 +2631,23 @@ export interface RunnerAccountRemoveSession {
  *  which account store it is about. */
 export type RunnerCodexAccountRemoveState = RunnerAccountRemoveState;
 
+/**
+ * Browser-facing view of a runner's Set as default relay for Claude Code (docs/claude-default-swap-contract.md §5):
+ * which added account is becoming the Default, and where that stands.
+ */
+export interface RunnerClaudeAccountSwapState {
+  /** The added account being made the Default, or null when nothing was asked. */
+  account: string | null;
+  status: 'pending' | 'done' | 'failed' | null;
+  /** The reason it failed; null otherwise. */
+  message: string | null;
+  /** With `pending`: the sessions with a turn in progress the swap waits on ("waiting for N sessions to
+   *  finish their turns"), as far as the viewer can see them. Empty otherwise. */
+  waitingOn: RunnerAccountRemoveSession[];
+  /** With `pending`: Claude processes on either folder that are not Orbit sessions. Empty otherwise. */
+  foreignProcesses: ClaudeAccountSwapForeignProcess[];
+}
+
 /** Control plane → runner: merge one session's worktree branch into a target branch. */
 export interface MergeCommand {
   sessionId: string;
@@ -2649,6 +2774,9 @@ export interface SubagentCandidateTarget {
   effort: string | null;
   /** Its billing and headroom in a few words, as the Why line says it. */
   note?: string;
+  /** A fallback's own tier, null for an untiered default model; absent on the pick and on decisions before
+   *  p4-every-provider-2. Never on an attempt. */
+  level?: SubagentSize | null;
 }
 
 /** How one attempt of a SubAgent run ended: still running, a usage-limit, capacity or login failure it moved on from,
@@ -2795,8 +2923,11 @@ export interface RemoteSubagentClaim {
   /** The delegate call: the parent's events nest under it. */
   toolUseId: string;
   workspaceId: string;
-  /** The target workspace's work dir, which the runner makes a temporary detached worktree of. */
+  /** The target workspace's work dir, which the runner makes a temporary detached worktree of, or runs in with `inPlace`. */
   workDir: string | null;
+  /** A read-only run in a work dir that is not a git repository: the child runs in the work dir itself, read-only, with
+   *  no worktree made or removed (§10.2). */
+  inPlace: boolean;
   type: string;
   definitionSource: string;
   description: string | null;
@@ -2833,11 +2964,11 @@ export interface RemoteSubagentEventsPage {
 /**
  * One model of the Providers page's Tier column (GET /providers/subagent-tiers, docs/subagent-design.md §7):
  * the tiers routeSubagent reads for it. Clients show `levels` joined with " · ", all four as "S–XL by effort",
- * and none as "Not set": a model with no tier stays out of automatic routing.
+ * and none as "Not set": a model with no tier ranks after every tiered one (its engine's default model runs then).
  */
 export interface ProviderModelTier {
   model: string;
-  /** The tiers this model fills, lowest first, at whatever effort each takes. Empty: not routed. */
+  /** The tiers this model fills, lowest first, at whatever effort each takes. Empty: ranked after tiered models. */
   levels: SubagentSize[];
   /** `catalogue`: the preset or the built-in tier table. `owner`: set on this page. Null: nobody has. */
   source: 'catalogue' | 'owner' | null;
@@ -3533,6 +3664,9 @@ export interface TurnCompleteRequest {
   branchMerged?: boolean;
   /** Exact tip SHA of the effective worktree branch (see SessionLiveState.branchSha). */
   branchSha?: string;
+  /** The branch's commits from its base to `branchSha`, newest first (runner branch_commits.go). Null or
+   *  absent when the runner did not read them, which keeps the stored list. */
+  branchCommits?: BranchCommit[] | null;
   /** The worktree's actual current HEAD branch (see SessionLiveState.worktreeBranch). */
   worktreeBranch?: string;
 }
@@ -3638,6 +3772,22 @@ export interface ChangedFile {
   status: string;
 }
 
+/** One commit of a session's branch, as the runner reads it between the branch's base and tip
+ *  (runner branch_commits.go). The status bar lists these, newest first. */
+export interface BranchCommit {
+  sha: string;
+  subject: string;
+  body?: string;
+  /** ISO 8601, the committer date. */
+  committedAt: string;
+  /** Set when the runner made the commit itself: 'session-end' (work left uncommitted when the
+   *  session ended), 'commit-button' (the owner's Commit), 'checkpoint' (a park checkpoint undone
+   *  on resume). Absent for a commit the agent made. */
+  savedBy?: string;
+  files: Array<{ path: string; additions: number; deletions: number }>;
+  filesTruncated?: boolean;
+}
+
 /** One changed file's full unified-diff text (git diff vs base), reported by the runner
  *  alongside the ChangedFile stats so the web can show a file's diff on demand. `patch` is
  *  absent for binary/omitted files; `truncated` marks a diff dropped for exceeding the size
@@ -3699,6 +3849,9 @@ export interface RunFinalizeRequest {
    *  park checkpoint, which the next resume undoes, and from older runners — the tip the last live
    *  report gave then stands. */
   branchSha?: string;
+  /** The branch's commits from its base to `branchSha`, newest first (runner branch_commits.go). Null or
+   *  absent when the runner did not read them, which keeps the stored list. */
+  branchCommits?: BranchCommit[] | null;
   /** Why the session's work did NOT reach its branch — the runner could not stage or could not
    *  commit it. Absent on every finalize that captured the work, and from runners too old to say.
    *
@@ -3843,6 +3996,9 @@ export interface SessionDiffResultRequest {
   branchMerged?: boolean;
   /** Exact tip SHA of the effective worktree branch (see SessionLiveState.branchSha). */
   branchSha?: string;
+  /** The branch's commits from its base to `branchSha`, newest first (runner branch_commits.go). Null or
+   *  absent when the runner did not read them, which keeps the stored list. */
+  branchCommits?: BranchCommit[] | null;
   /** The worktree's actual current HEAD branch (see SessionLiveState.worktreeBranch). */
   worktreeBranch?: string;
 }
@@ -3987,6 +4143,8 @@ export interface IntegrationCheckSpec {
 /** What one check came to. `exitCode` is null when the command never produced one. */
 export interface IntegrationCheckResult extends Omit<IntegrationCheckSpec, 'timeoutSeconds'> {
   scope?: 'COMBINED' | 'BASELINE';
+  /** The exact tree measured by the baseline check, before it ran (K4). */
+  treeSha?: string;
   skipped?: 'PATHS_EXEMPT';
   files?: string[];
   exitCode: number | null;

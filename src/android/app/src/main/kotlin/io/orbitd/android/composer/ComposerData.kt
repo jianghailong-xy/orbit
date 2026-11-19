@@ -49,7 +49,7 @@ data class DraftTarget(val workspaceId: String, val folderId: String? = null, va
 data class ComposerState(val draft: ComposerDraft = ComposerDraft(), val loaded: Boolean = false,
     val busy: Boolean = false, val waiting: Boolean = false, val error: String? = null,
     val notice: String? = null, val uploads: Map<String, Float> = emptyMap(),
-    val failures: Map<String, String> = emptyMap(), val catalog: ComposerCatalog? = null,
+    val catalog: ComposerCatalog? = null,
     val catalogLoading: Boolean = false, val catalogError: String? = null,
     val acknowledgementPending: Boolean = false,
     /** What the provider picked for the session will do, and when, until the next message goes ([EngineCopy.switchNote]). */
@@ -665,7 +665,7 @@ internal fun SessionState?.canCompose() = this != null && fresh && !accessDenied
 /** The decision behind a task run whose model smart selection picked, while the composer still shows that model (OrbitKit
  * `ComposerLogic.smartRoute`; the session read's `route`): it marks the model chip ✦ and opens its menu on why. A model changed here
  * is this run's own, a session opened by hand has no route, a run on an Agent without smart selection has one that was not applied —
- * and so does every run while the account's switch (`preferences.modelRouting`, off by default) is off: all keep the chip as it was. */
+ * and so does every run while the account's switch (`preferences.modelRouting`, on by default) is off: all keep the chip as it was. */
 internal fun smartRoute(taskId: String?, route: JsonObject?, model: String, smartSelection: Boolean): JsonObject? {
     if (!smartSelection || taskId.isNullOrEmpty() || route == null || route.flag("applied") != true) return null
     if (route.text("level").isNullOrEmpty() || route.text("model") != model) return null

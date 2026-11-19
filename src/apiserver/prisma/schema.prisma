@@ -928,6 +928,12 @@ model Runner {
   // The owner's Update Now (0590): install the waiting release now, interrupting the turns in
   // flight. Handed to the next heartbeat as selfUpdateNow and cleared there, like the two above.
   selfUpdateNowRequestedAt DateTime? @map("self_update_now_requested_at")
+  // The managed runner browser as the last heartbeat reported it (1090; @orbit/shared RunnerBrowserReport, with the
+  // beat's time as reportedAt). Rewritten by every beat, to NULL when one omits it: a runner with no browser.
+  browserState      Json?        @map("browser_state")
+  // The owner's Clear saved logins (1090): handed to the next heartbeat as clearBrowserProfile and cleared there,
+  // like selfUpdateRequestedAt. The report's profileClearedAt is the answer.
+  browserClearRequestedAt DateTime? @map("browser_clear_requested_at")
   // The push that something of the owner's waits on this runner's drain (0595): set by the one
   // heartbeat that sends it, cleared by a beat that is not draining, so each drain pushes once.
   drainWaitingPushedAt DateTime? @map("drain_waiting_pushed_at")
@@ -1073,6 +1079,20 @@ model Runner {
   // When the current removal was asked for: the identity every report names, and the deadline an
   // abandoned one is swept by.
   codexAccountRemoveAt      DateTime? @map("codex_account_remove_at")
+
+  // Making an added Claude account the Default (migration 1000, docs/claude-default-swap-contract.md §5):
+  // the runner swaps that account's login with the one in ~/.claude. The removal's relay again — one
+  // request per runner, redelivered every heartbeat while `pending`:
+  //   NULL | pending | done | failed — claudeAccountSwapMessage explains a failure
+  claudeAccountSwapAccount String?   @map("claude_account_swap_account")
+  claudeAccountSwapStatus  String?   @map("claude_account_swap_status")
+  claudeAccountSwapMessage String?   @map("claude_account_swap_message")
+  // While pending: the sessions with a turn in progress the swap waits on, as the runner last named them.
+  claudeAccountSwapWaiting String[]  @default([]) @map("claude_account_swap_waiting") @db.Uuid
+  // While pending: Claude processes on either folder that are not Orbit sessions ({ pid, command }[]).
+  claudeAccountSwapForeign Json?     @map("claude_account_swap_foreign")
+  // When it was asked: the attempt every report names, and the deadline an abandoned one is swept by.
+  claudeAccountSwapAt      DateTime? @map("claude_account_swap_at")
 
   // Per-engine health on this machine — installed / version / signed in — reported by heartbeat
   // from the same probe `orbit doctor` prints. Shape: @orbit/shared RunnerEngineHealth[].
@@ -1415,7 +1435,7 @@ model Workspace {
   // SubAgents (docs/subagent-design.md §6.2): whether this Agent's sessions may delegate, and how
   // many of one session's SubAgents may run at once. On by default (§9 B).
   subagentsEnabled    Boolean   @default(true) @map("subagents_enabled")
-  subagentsMaxRunning Int       @default(4) @map("subagents_max_running")
+  subagentsMaxRunning Int       @default(8) @map("subagents_max_running")
   // Default reasoning effort a new session inherits when its create request omits one
   // ('' / null = the model's default). Claude: low|medium|high|xhigh|max; codex adds minimal.
   effort              String?   @map("effort")
@@ -1550,7 +1570,9 @@ model Workspace {
   /// Main checkout reads and actions this workspace asked its runner for (migration 0534).
   mainCheckoutRequests MainCheckoutRequest[]
   /// The Feishu app whose direct-message sessions open here, when its owner chose this one (migration 0489).
-  feishuAppDefaults FeishuApp[]
+  feishuAppDefaults FeishuApp[] @relation("FeishuAppDefaultWorkspace")
+  /// The Feishu app whose sessions other people start open here (migration 1140, docs/feishu-bot-design.md §14).
+  feishuAppOpenAccess FeishuApp[] @relation("FeishuAppOpenWorkspace")
   /// Feishu groups whose sessions open here (migration 0496).
   feishuChatRoutes FeishuChatRoute[]
 
@@ -2303,6 +2325,9 @@ model Session {
   workSubdir           String?   @map("work_subdir")
   baseSha              String?   @map("base_sha")
   changedFiles         Json?     @map("changed_files")
+  /// The commits of `branch` from `baseSha` to its tip, newest first (@orbit/shared BranchCommit[]), as the runner
+  /// last read them. Like changedFiles, not selected by the list query.
+  branchCommits        Json?     @map("branch_commits")
   isolationStatus      String?   @map("isolation_status")
   // ── "Merge to main" (UI button on the worktree status bar) ──────────────────
   // The user can ask the runner to merge this session's `branch` into a target branch.
@@ -2461,6 +2486,7 @@ model Session {
   turns                 ConversationTurn[]
   backgroundJobWakes    BackgroundJobWake[]
   subagentRuns          SubagentRun[]
+  subagentWorkflowRuns  SubagentWorkflowRun[]
   scheduledWakeups      SessionScheduledWakeup[]
   wakeupLoops           SessionWakeupLoop[]
   /// The requests other sessions have asked of this one (session_request.to_session_id).
@@ -3034,6 +3060,11 @@ model ConversationTurn {
   translationState String?  @map("translation_state")
   /// The language the owner wrote in (TRANSLATION_LANGUAGES).
   translationLang  String?  @map("translation_lang")
+  /// Why the translation failed (migration 1100, TranslationFailureReason): set only while translationState is FAILED,
+  /// cleared when it leaves FAILED. Null on a FAILED turn written before 1100.
+  translationFailureReason String? @map("translation_failure_reason")
+  /// The translator's HTTP status beside translationFailureReason HTTP; null otherwise.
+  translationHttpStatus    Int?    @map("translation_http_status")
   deliveredAt     DateTime? @map("delivered_at")
   leaseDeadlineAt DateTime? @map("lease_deadline_at")
   // Random runner-engine generation that owns the current delivery lease. A
@@ -3098,6 +3129,39 @@ model BackgroundJobWake {
   @@map("background_job_wake")
 }
 
+/// A runner-hosted workflow, opened once per tool call. Its SubAgent calls carry their own usage.
+model SubagentWorkflowRun {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  ownerId      String    @map("owner_id") @db.Uuid
+  sessionId    String    @map("session_id") @db.Uuid
+  session      Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  toolUseId    String    @map("tool_use_id")
+  name         String
+  description  String?
+  phases       String[]  @default([])
+  script       String
+  scriptSha256 String    @map("script_sha256")
+  args         Json?
+  /// RUNNING | DONE | FAILED | INTERRUPTED | STOPPED
+  status       String    @default("RUNNING")
+  result       String?
+  error        String?
+  maxCostUsd   Float?    @map("max_cost_usd")
+  costUsd      Float     @default(0) @map("cost_usd")
+  callsDone    Int       @default(0) @map("calls_done")
+  callsFailed  Int       @default(0) @map("calls_failed")
+  wakeOwed     Boolean   @default(false) @map("wake_owed")
+  /// Partial index subagent_workflow_run_wake_unfiled_idx (migration 1180) serves the sweep.
+  wakeFiledAt  DateTime? @map("wake_filed_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(3)
+  calls        SubagentRun[]
+
+  @@unique([sessionId, toolUseId])
+  @@index([sessionId, status])
+  @@map("subagent_workflow_run")
+}
+
 /// One SubAgent run (docs/subagent-design.md §6.1): a parent session's `mcp__orbit__delegate` call, run by
 /// the runner in the parent's cwd. Not a Session: its events go into the parent's stream, and this row keeps
 /// the routing decision, status and spend. Its cost is added to the parent's `cost_usd` when it ends
@@ -3150,10 +3214,16 @@ model SubagentRun {
   /// When the parent asked a remote run to stop; the target's heartbeat is told until it reports an end.
   stopRequestedAt  DateTime? @map("stop_requested_at") @db.Timestamptz(3)
   relayEvents      SubagentRelayEvent[]
+  workflowRunId    String?   @map("workflow_run_id") @db.Uuid
+  workflowRun      SubagentWorkflowRun? @relation(fields: [workflowRunId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  callIndex        Int?      @map("call_index")
+  label            String?
+  phase            String?
 
   @@unique([sessionId, toolUseId])
   @@index([sessionId, status])
   @@index([targetRunnerId, status])
+  @@unique([workflowRunId, callIndex])
   @@map("subagent_run")
 }
 
@@ -4718,6 +4788,14 @@ model ProjectStandardSetConfirmation {
   /// that only confirmed. The "Project started" card is drawn from it, so the card shows the start
   /// as it happened rather than whatever the settings say by the time somebody reads it.
   startedWith Json? @map("started_with")
+  /// The words each criterion had when this was written (migration 1200): `definitionId`,
+  /// `ordinal`, `text`, `verificationMethod`, one object per criterion. Null on an older row; the
+  /// receipt then shows today's words only where the content hash still matches.
+  criteriaWording Json? @map("criteria_wording")
+  /// What the confirmed set changed since the confirmation before it (`@orbit/shared`
+  /// `CriteriaChangesSinceConfirmed`), as the card that asked showed it. Null when there was none
+  /// before it, and on a row older than 1200.
+  criteriaChanges Json? @map("criteria_changes")
 
   @@index([projectId, confirmedAt(sort: Desc)], map: "project_standard_set_confirmation_recent_idx")
   @@map("project_standard_set_confirmation")
@@ -6497,6 +6575,9 @@ model TaskEvidenceDecision {
   /// Why the work is coming back. Required on SEND_BACK by the door: a rejection with nothing to
   /// act on is the state the next revision cannot get out of. Optional on CONFIRM.
   note     String?
+  /// The translated SEND_BACK note stays on the decision until its run can receive it.
+  translatedNote  String? @map("translated_note")
+  translationLang String? @map("translation_lang")
 
   decidedAt         DateTime    @default(now()) @map("decided_at")
   decidedByType     CreatorType @map("decided_by_type")
@@ -9609,7 +9690,7 @@ model FeishuApp {
   approvalsInFeishu  Boolean    @default(true) @map("approvals_in_feishu")
   /// Where a session started in the owner's direct messages opens (§7.3).
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
-  defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "feishu_app_default_workspace_id_fkey")
+  defaultWorkspace   Workspace? @relation("FeishuAppDefaultWorkspace", fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "feishu_app_default_workspace_id_fkey")
   /// The owner's open_id in this app, once they bound it (§5); open_ids are per app.
   ownerOpenId        String?    @map("owner_open_id")
   /// Read when the owner bound it, for display only.
@@ -9620,6 +9701,22 @@ model FeishuApp {
   lastEventAt        DateTime?  @map("last_event_at") @db.Timestamptz(3)
   /// Feishu's error code and message, never a credential.
   lastError          String?    @map("last_error")
+  /// Who can use the bot (migration 1140, §14.1): `OWNER_ONLY` (the default) | `AVAILABILITY_SCOPE`, everyone the app is
+  /// available to in Feishu, who start sessions with the five settings below.
+  accessMode         String     @default("OWNER_ONLY") @map("access_mode")
+  /// Where sessions other people start open; required to open the bot, cleared when the workspace is dropped.
+  openWorkspaceId    String?    @map("open_workspace_id") @db.Uuid
+  openWorkspace      Workspace? @relation("FeishuAppOpenWorkspace", fields: [openWorkspaceId], references: [id], onDelete: SetNull, map: "feishu_app_open_workspace_id_fkey")
+  /// The PermissionMode those sessions run in.
+  openPermissionMode String     @default("auto") @map("open_permission_mode")
+  /// The four limits (§14.4): one person's sessions at a time and a day, and everyone's together.
+  openMaxRunningPerPerson     Int @default(1) @map("open_max_running_per_person")
+  openSessionsPerDayPerPerson Int @default(10) @map("open_sessions_per_day_per_person")
+  openMaxRunningTotal         Int @default(3) @map("open_max_running_total")
+  openSessionsPerDayTotal     Int @default(50) @map("open_sessions_per_day_total")
+  /// "Show Orbit in Feishu" (migration 1150, §15.2): off, the owner's cards and replies carry no Open in Orbit button
+  /// and no Orbit link.
+  showOrbit          Boolean    @default(true) @map("show_orbit")
   createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   inboundEvents      FeishuInboundEvent[]
@@ -9629,6 +9726,7 @@ model FeishuApp {
   threads            FeishuThread[]
   outbox             FeishuOutbox[]
 
+  @@index([openWorkspaceId], map: "feishu_app_open_workspace_id_idx")
   @@map("feishu_app")
 }
 
@@ -9667,6 +9765,13 @@ model FeishuChatRoute {
   /// The event that issued the ticket: the same event processed again issues the same one.
   ticketEventId         String?    @map("ticket_event_id")
   ticketExpiresAt       DateTime?  @map("ticket_expires_at") @db.Timestamptz(3)
+  /// `CONNECT` (the owner's connect) | `OPEN_ACCESS`: an implicit route, made the first time someone mentioned the bot in
+  /// an unconnected internal group while it was open (migration 1140, §14.2). It uses the app's settings, not its own.
+  source                String     @default("CONNECT")
+  /// Who used the group first, and when: set on an implicit route.
+  firstUsedByOpenId     String?    @map("first_used_by_open_id")
+  firstUsedByName       String?    @map("first_used_by_name")
+  firstUsedAt           DateTime?  @map("first_used_at") @db.Timestamptz(3)
   createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt             DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -9761,6 +9866,9 @@ model FeishuThread {
   sessionId     String    @map("session_id") @db.Uuid
   /// When someone last spoke in the chain: its opening, or the owner's latest reply in it.
   lastSpokenAt  DateTime  @default(now()) @map("last_spoken_at") @db.Timestamptz(3)
+  /// The non-owner whose request opened this chain's session while the bot was open (migration 1140, §14.4); null for
+  /// every other chain. The open-access limits count these. Their partial index lives in the migration.
+  openAccessOpenId String? @map("open_access_open_id")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 

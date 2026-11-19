@@ -1,11 +1,25 @@
 // Settings › Translation in a conversation (board docs/mocks/session-translation/01-board.png,
 // frames 4–6): the foot under a translated message, its per-message Show original toggle, and the
 // held and failed states. The server translates; these only draw what it wrote and call its doors.
-import { DEFAULT_AGENT_LANGUAGE, type ReplyTranslation, type TranslationLanguage, type TurnTranslation } from '@orbit/shared';
+import {
+  DEFAULT_AGENT_LANGUAGE,
+  translationFailureSentence,
+  type ApprovalTranslation,
+  type ReplyTranslation,
+  type TranslationFailureReason,
+  type TranslationLanguage,
+  type TurnTranslation,
+} from '@orbit/shared';
 import { QueryClientContext } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { meQuery, type Me } from '../lib/queries';
-import { answerRefusedUntranslated, ownerLanguageTranslation, sentToAgentLabel, TRANSLATION_COPY as COPY } from '../lib/translation';
+import {
+  answerRefusedUntranslated,
+  ownerLanguageTranslation,
+  refusalReasonOf,
+  sentToAgentLabel,
+  TRANSLATION_COPY as COPY,
+} from '../lib/translation';
 
 /** What the open conversation can do about a translation, provided by WorkspaceView. `on` is the
  *  account's switch with the server able to translate: a reply streaming then is greyed (2A). */
@@ -22,6 +36,10 @@ export interface TranslationActions {
 }
 
 export const TranslationCtx = createContext<TranslationActions | null>(null);
+
+/** The owner-language text of the session's question cards, by the call's tool_use id
+ *  (ApprovalInfo.translation): an answered question's record shows what its card showed. */
+export const QuestionTranslationsCtx = createContext<ReadonlyMap<string, ApprovalTranslation>>(new Map());
 
 /** Which messages are flipped to their original, by key. Per message and never persisted: a reload
  *  shows every one translated again (board frame 5). Held by the transcript, so the turn's copy
@@ -58,6 +76,10 @@ export function useShownOriginal(key: string): [boolean, () => void] {
 
 export const userTranslationKey = (seq: number, turnId?: string) => `user:${turnId ?? seq}`;
 export const replyTranslationKey = (seq: number) => `reply:${seq}`;
+/** "Show both languages": a reply whose original the owner hid, leaving the translation alone. */
+export const replyOriginalHiddenKey = (seq: number) => `reply-hidden:${seq}`;
+/** "Show both languages": the owner's message whose English they hid, leaving what they wrote. */
+export const userOriginalHiddenKey = (seq: number, turnId?: string) => `user-hidden:${turnId ?? seq}`;
 
 /** Whether the turn's copy button reads a reply's original, for TurnFoot. */
 export function useReplyShownOriginal(seq: number | undefined): boolean {
@@ -88,20 +110,27 @@ function FootAction({ label, onPress }: { label: string; onPress?: () => Promise
 const Sep = () => <span className="chat-translate-sep">·</span>;
 
 /**
- * The owner's message: "Show original" ↔ "Show translation" once delivered, the press alone after
+ * The owner's message: "Show original" ↔ "Show translation" once delivered (with both languages on,
+ * "Sent to the agent in English · Hide original" ↔ "· Show both"), the press alone after
  * the copy button and time (docs/mocks/translation-foot-one-line, B); the "Translating…" chip while held; and, held because the translation
- * failed (1A), "Couldn't translate, so it wasn't sent · Retry · Send as written".
+ * failed (1A), "Couldn't translate, so it wasn't sent · Retry · Send as written" — the first sentence saying why
+ * when the turn carries `failureReason` (docs/ux/translation-failure-policy.html, frames 4B and 7).
  */
 export function UserTranslationFoot({
   translation,
   turnId,
   flipped,
   onFlip,
+  originalHidden = false,
+  onHideOriginal,
 }: {
   translation: TurnTranslation;
   turnId?: string;
   flipped: boolean;
   onFlip: () => void;
+  /** "Show both languages": whether the English under their words is hidden, and its toggle. */
+  originalHidden?: boolean;
+  onHideOriginal?: () => void;
 }) {
   const actions = useContext(TranslationCtx);
   switch (translation.state) {
@@ -114,7 +143,7 @@ export function UserTranslationFoot({
     case 'FAILED':
       return (
         <span className="chat-translate-foot is-error">
-          <span>{COPY.sendFailed}</span>
+          <span>{translationFailureSentence('message', translation.failureReason, translation.httpStatus)}</span>
           <Sep />
           <FootAction label={COPY.retry} onPress={actions && turnId ? () => actions.retryTurn(turnId) : undefined} />
           <Sep />
@@ -127,7 +156,19 @@ export function UserTranslationFoot({
     case 'DONE':
       // Both languages on: the English is in the bubble, so there is nothing to flip to.
       if (actions?.bilingual) {
-        return <span className="chat-translate-foot is-hover">{sentToAgentLabel(actions.agentLanguage ?? DEFAULT_AGENT_LANGUAGE)}</span>;
+        return (
+          <span className="chat-translate-foot is-hover">
+            {sentToAgentLabel(actions.agentLanguage ?? DEFAULT_AGENT_LANGUAGE)}
+            {onHideOriginal && (
+              <>
+                <Sep />
+                <button type="button" className="chat-translate-action" onClick={onHideOriginal}>
+                  {originalHidden ? COPY.showBoth : COPY.hideOriginal}
+                </button>
+              </>
+            )}
+          </span>
+        );
       }
       return (
         <span className="chat-translate-foot is-hover">
@@ -143,18 +184,23 @@ export function UserTranslationFoot({
 
 /**
  * An approval card whose answer the server could not translate, so nothing was recorded (1A): the
- * same "Couldn't translate, so it wasn't sent · Retry · Send as written" as a held message.
+ * same "Couldn't translate, so it wasn't sent · Retry · Send as written" as a held message; with the refusal's
+ * `failureReason`, the first sentence says why and names "your answer" (policy board frame 5).
  */
 export function UntranslatedDecisionFoot({
   onRetry,
   onSendAsWritten,
+  failureReason,
+  httpStatus,
 }: {
   onRetry: () => Promise<unknown>;
   onSendAsWritten: () => Promise<unknown>;
+  failureReason?: TranslationFailureReason;
+  httpStatus?: number;
 }) {
   return (
     <span className="chat-translate-foot is-error approval-untranslated" role="alert">
-      <span>{COPY.sendFailed}</span>
+      <span>{translationFailureSentence('answer', failureReason, httpStatus)}</span>
       <Sep />
       <FootAction label={COPY.retry} onPress={onRetry} />
       <Sep />
@@ -164,7 +210,8 @@ export function UntranslatedDecisionFoot({
 }
 
 /**
- * An agent reply: "Translated · Show original" ↔ "Original · Show translation"; failed (2A),
+ * An agent reply: "Translated · Show original" ↔ "Original · Show translation", or with both
+ * languages on "Translated · Hide original" ↔ "Translated · Show both"; failed (2A),
  * "Couldn't translate this reply · Retry"; still to be translated, the chip "Translates when the
  * reply is done". The flip is drawn at the end of the reply's last line, shown on hover, and always
  * while the original is on screen (docs/mocks/translation-reply-hover): the transcript hands it to
@@ -176,12 +223,17 @@ export function ReplyTranslationFoot({
   seq,
   flipped,
   onFlip,
+  originalHidden = false,
+  onHideOriginal,
 }: {
   translation?: ReplyTranslation;
   pending?: boolean;
   seq?: number;
   flipped: boolean;
   onFlip: () => void;
+  /** "Show both languages": whether the original under the translation is hidden, and its toggle. */
+  originalHidden?: boolean;
+  onHideOriginal?: () => void;
 }) {
   const actions = useContext(TranslationCtx);
   if (translation?.failed) {
@@ -197,6 +249,14 @@ export function ReplyTranslationFoot({
     return (
       <div className="chat-translate-foot is-reply">
         <span>{COPY.translated}</span>
+        {onHideOriginal && (
+          <>
+            <Sep />
+            <button type="button" className="chat-translate-action" onClick={onHideOriginal}>
+              {originalHidden ? COPY.showBoth : COPY.hideOriginal}
+            </button>
+          </>
+        )}
       </div>
     );
   }
@@ -297,12 +357,18 @@ export function useOwnerCardFlip(...translations: AnyCardTranslation[]): {
 /**
  * An owner card's answer the server refused 422 TRANSLATION_FAILED, so nothing was recorded (2A):
  * "Couldn't translate, so it wasn't sent · Retry · Send as written", each press posting the same
- * answer again, Send as written with `sendAsWritten: true`.
+ * answer again, Send as written with `sendAsWritten: true`. `error` is the refusal, which says why.
  */
-export function RefusedAnswerFoot({ resend }: { resend: (sendAsWritten: boolean) => Promise<unknown> }) {
+export function RefusedAnswerFoot({
+  resend,
+  error,
+}: {
+  resend: (sendAsWritten: boolean) => Promise<unknown>;
+  error?: unknown;
+}) {
   // A press that fails again is drawn by the card from its own state; nothing here rethrows.
   const press = (sendAsWritten: boolean) => () => resend(sendAsWritten).catch(() => undefined);
-  return <UntranslatedDecisionFoot onRetry={press(false)} onSendAsWritten={press(true)} />;
+  return <UntranslatedDecisionFoot onRetry={press(false)} onSendAsWritten={press(true)} {...refusalReasonOf(error)} />;
 }
 
 /**
@@ -327,7 +393,7 @@ export function RefusedSendBack<V extends object>({
   if (!mutation.isError || !press || !answerRefusedUntranslated(mutation.error) || !when(press)) return null;
   return (
     <div className="composer-translate-refused">
-      <RefusedAnswerFoot resend={(sendAsWritten) => mutation.mutateAsync({ ...press, sendAsWritten })} />
+      <RefusedAnswerFoot resend={(sendAsWritten) => mutation.mutateAsync({ ...press, sendAsWritten })} error={mutation.error} />
     </div>
   );
 }

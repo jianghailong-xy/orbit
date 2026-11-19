@@ -610,6 +610,10 @@ public struct BackgroundProc: Equatable, Sendable, Identifiable, Codable {
     /// The runtime's own id for the task — the shell id, the agent id, the workflow's task id — read
     /// off the launch receipt. It is what a completion that names no tool_use id is matched by.
     public var taskId: String? = nil
+    /// ISO-8601 of the end the runtime reported (the terminal background_task's time), nil while it
+    /// runs and on rows from before this existed. The folded row shows an ended process until the
+    /// person's next message (`BackgroundRowRule`). Web parity: `BgShell.endedAt`.
+    public var endedAt: String? = nil
 }
 
 /// A live tool-permission / question / plan prompt awaiting a human decision.
@@ -622,11 +626,15 @@ public struct PendingApproval: Equatable, Sendable, Identifiable, Codable {
     /// Settings › Translation (3A): what the card shows in the owner's language. Draw `shownInput`;
     /// `input` stays the English the engine sent.
     public var translation: ApprovalTranslation?
+    /// The engine's call it asks about, where the server named it: an answered question's record
+    /// keeps the card's translation under it.
+    public var toolUseId: String?
     /// `input` as the card shows it — translated where the server translated it.
     public var shownInput: JSONValue? { ApprovalTranslation.shownInput(input, translation) }
     public init(id: String, kind: Kind, toolName: String?, input: JSONValue?,
-                translation: ApprovalTranslation? = nil) {
+                translation: ApprovalTranslation? = nil, toolUseId: String? = nil) {
         self.translation = translation
+        self.toolUseId = toolUseId
         self.id = id
         self.kind = kind
         self.toolName = toolName

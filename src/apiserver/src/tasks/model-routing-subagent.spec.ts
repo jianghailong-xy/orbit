@@ -28,11 +28,14 @@ const CATALOG: RunnerModelCatalog = {
   kimi: [{ value: 'kimi-code', label: 'Kimi Code' }],
 };
 
+// A sign-in whose quota was read and has every window free, unless `over` says otherwise.
 const claude = (over: Partial<SubagentProvider> = {}): SubagentProvider => ({
-  slug: 'claude', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'claude' }, engines: [{ engine: 'claude' }], ...over,
+  slug: 'claude', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'claude' }, engines: [{ engine: 'claude' }],
+  account: { quota: null }, ...over,
 });
 const codex = (over: Partial<SubagentProvider> = {}): SubagentProvider => ({
-  slug: 'codex', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'codex' }, engines: [{ engine: 'codex' }], ...over,
+  slug: 'codex', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'codex' }, engines: [{ engine: 'codex' }],
+  account: { quota: null }, ...over,
 });
 const key = (slug: string, models: SubagentModelRow[], over: Partial<SubagentProvider> = {}): SubagentProvider => ({
   slug, billing: 'key', inScope: true, credential: { kind: 'key', presetSlug: null }, engines: [{ engine: 'claude', models }], ...over,
@@ -100,6 +103,27 @@ test('row 2: the definition\'s model id, or inherit, is used, not routed', () =>
   const unknown = route(input({ definitionName: 'spec-writer.md', definition: { model: 'gpt-9-ultra' } }));
   assert.equal(unknown.tierSource, 'type-default', 'an id no provider lists is routed as auto');
   assert.match(unknown.reasons[0], /names gpt-9-ultra, which no enabled provider lists — routed as auto/);
+});
+
+test('smart model selection off: no tier is routed, a named model still is', () => {
+  // A size, a definition's size, the type's default: none is routed — the SubAgent runs on the parent's.
+  for (const over of [{ caller: { size: 'S' as const } }, { definition: { size: 'XL' as const } }, {}]) {
+    const off = route(input({ ...over, smartSelection: false }));
+    assert.equal(off.tierSource, 'not-routed');
+    assert.equal(off.level, null);
+    assert.deepEqual([off.provider, off.engine, off.model, off.effort], ['claude', 'claude', OPUS, 'high']);
+    assert.deepEqual(off.fallbacks, []);
+    assert.deepEqual(off.reasons, [`Smart model selection is off: runs on the parent's ${OPUS}`]);
+  }
+  // A model the caller or the definition names is not a tier: it is used as named.
+  const named = route(input({ caller: { model: GPT }, smartSelection: false }));
+  assert.equal(named.tierSource, 'named-model');
+  assert.deepEqual([named.provider, named.model], ['codex', GPT]);
+  const byDefinition = route(input({ definitionName: 'spec-writer.md', definition: { model: GPT }, smartSelection: false }));
+  assert.equal(byDefinition.tierSource, 'definition-model');
+  assert.equal(byDefinition.model, GPT);
+  // Absent reads on, as every input before the switch reached the router.
+  assert.equal(route(input({ caller: { size: 'S' } })).tierSource, 'size');
 });
 
 test("row 3: the caller's size, over the definition's", () => {
@@ -179,9 +203,9 @@ test('each removal is recorded with its reason', () => {
   assert.deepEqual(why('opencode-key'), ["opencode is not installed on the parent's runner"]);
   assert.deepEqual(why('claude'), ["claude is signed out on the parent's runner"]);
   assert.deepEqual(why('codex'), ['The account is at 93% of its 5-hour quota']);
-  assert.deepEqual(why('kimi'), ['The model has no tier']);
-  assert.deepEqual(decision.candidates.find((c) => c.provider === 'kimi')!.model, 'kimi-code');
-  assert.deepEqual(why('custom-endpoint'), ['The model has no tier']);
+  // An engine or key with no tiers is not removed: its default model joins, after every tiered candidate above it.
+  assert.deepEqual(why('kimi'), []);
+  assert.deepEqual(why('custom-endpoint'), []);
   // claude-team is signed out through the same engine report before its pause is read; a pause alone:
   const paused = route(input({ providers: [claude({ account: { paused: true } }), DEEPSEEK] }));
   assert.deepEqual(paused.candidates.map((c) => [c.provider, c.reason]), [['claude', 'The account is paused']]);
@@ -225,6 +249,171 @@ test('each removal is recorded with its reason', () => {
   assert.deepEqual(atLimit.candidates.map((c) => c.reason), ['The account is at 90% of its weekly quota'], 'at the limit is out');
   assert.equal(atLimit.model, null, 'an empty pool picks nothing');
   assert.match(atLimit.reasons.at(-1)!, /NO_SUBAGENT_PROVIDER/);
+});
+
+test("Kimi's sign-in is routed through the built-in tier table, weighed by its quota like the others", () => {
+  const kimi = (quota: number): SubagentProvider => ({
+    slug: 'kimi', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'kimi' }, engines: [{ engine: 'kimi' }],
+    account: { quota: { utilization: quota, window: '5-hour' }, paused: false },
+  });
+  const catalog = (...values: string[]): RunnerModelCatalog => ({ ...CATALOG, kimi: values.map((value) => ({ value, label: value })) });
+  const at = (level: 'S' | 'M' | 'L' | 'XL', modelCatalog: RunnerModelCatalog) => route(input({
+    caller: { size: level },
+    providers: [codex({ account: { quota: { utilization: 40, window: '5-hour' } } }), kimi(10)],
+    engines: { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } },
+    modelCatalog,
+  }));
+  const full = catalog('kimi-code/kimi-for-coding', 'kimi-code/k3', 'kimi-code/k3.1-pro');
+  assert.deepEqual(['S', 'M', 'L', 'XL'].map((level) => {
+    const d = at(level as 'S', full);
+    return [d.provider, d.model, d.effort];
+  }), [
+    ['kimi', 'kimi-code/k3', 'low'],
+    ['kimi', 'kimi-code/k3', 'high'],
+    ['kimi', 'kimi-code/k3.1-pro', 'high'],
+    ['kimi', 'kimi-code/k3.1-pro', 'max'],
+  ], 'more headroom than Codex: Kimi is picked at every tier');
+  // Without K3.1 Pro on the runner, L and XL fall back to K3.
+  const k3Only = at('XL', catalog('kimi-code/k3'));
+  assert.deepEqual([k3Only.model, k3Only.effort], ['kimi-code/k3', 'max']);
+  // Less headroom than Codex: Codex first, Kimi its fallback.
+  const busy = route(input({
+    caller: { size: 'M' },
+    providers: [codex({ account: { quota: { utilization: 40, window: '5-hour' } } }), kimi(70)],
+    engines: { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } },
+    modelCatalog: full,
+  }));
+  assert.equal(busy.provider, 'codex');
+  assert.deepEqual(busy.fallbacks.map((f) => [f.provider, f.model, f.effort]), [
+    ['kimi', 'kimi-code/k3', 'high'],
+    ['codex', GPT, 'high'], ['kimi', 'kimi-code/k3.1-pro', 'high'],
+    ['codex', GPT, 'xhigh'], ['kimi', 'kimi-code/k3.1-pro', 'max'],
+    ['codex', GPT, 'low'], ['kimi', 'kimi-code/k3', 'low'],
+  ]);
+  // At the quota limit, or signed out, it is removed with the reason, as Claude and Codex are.
+  const spent = route(input({ caller: { size: 'M' }, providers: [codex(), kimi(95)], engines: { codex: { installed: true }, kimi: { installed: true } }, modelCatalog: full }));
+  assert.deepEqual(spent.candidates.filter((c) => c.provider === 'kimi').map((c) => c.reason), ['The account is at 95% of its 5-hour quota']);
+  const out = route(input({ caller: { size: 'M' }, providers: [codex(), kimi(0)], engines: { codex: { installed: true }, kimi: { installed: true, signedOut: true } }, modelCatalog: full }));
+  assert.deepEqual(out.candidates.filter((c) => c.provider === 'kimi').map((c) => c.reason), ["kimi is signed out on the parent's runner"]);
+});
+
+test('every registered provider joins: the asked tier, then higher tiers, then untiered defaults, then lower tiers', () => {
+  const engines = { claude: { installed: true }, codex: { installed: true }, cursor: { installed: true }, opencode: { installed: true } };
+  const cursor: SubagentProvider = {
+    slug: 'cursor', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'cursor' }, engines: [{ engine: 'cursor' }],
+    account: { quota: null },
+  };
+  const opencode: SubagentProvider = {
+    slug: 'opencode', billing: 'key', inScope: true, credential: { kind: 'opencode' }, engines: [{ engine: 'opencode' }],
+  };
+  const local = key('local-vllm', [
+    { model: 'qwen-a', effort: null, level: null },
+    { model: 'qwen-b', effort: null, level: null },
+  ], { engines: [{ engine: 'claude', defaultModel: 'qwen-b', models: [
+    { model: 'qwen-a', effort: null, level: null },
+    { model: 'qwen-b', effort: null, level: null },
+  ] }] });
+  const lonely = key('l-only', [{ model: 'big', effort: null, level: 'L', outputPricePerMTok: 5 }]);
+  const small = key('s-only', [{ model: 'tiny', effort: null, level: 'S', outputPricePerMTok: 0.1 }]);
+  const modelCatalog: RunnerModelCatalog = {
+    ...CATALOG,
+    cursor: [{ value: 'default', label: 'Auto' }, { value: 'composer-2.5', label: 'Composer' }],
+    opencode: [{ value: 'opencode/free-a', label: 'A' }, { value: 'opencode/free-b', label: 'B' }],
+  };
+  const decision = route(input({
+    caller: { size: 'M' }, providers: [small, cursor, opencode, local, lonely], engines, modelCatalog,
+    runtimeDefaultModels: { codex: GPT, opencode: 'opencode/free-b' },
+  }));
+  // No M candidate: the nearest tier above wins over an untiered subscription.
+  assert.deepEqual([decision.provider, decision.model], ['l-only', 'big']);
+  assert.equal(decision.reasons[1], 'Nothing in tier M can run: the nearest tier above that can is L');
+  assert.deepEqual(decision.fallbacks.map((f) => [f.provider, f.model]), [
+    ['cursor', 'default'],
+    ['opencode', 'opencode/free-b'],
+    ['local-vllm', 'qwen-b'],
+    ['s-only', 'tiny'],
+  ], 'untiered: the subscription first (Cost), then the keys by owner order; the runner default, else the provider default; S last');
+  // The rest of an untiered engine's list is recorded, reachable by name.
+  assert.deepEqual(decision.candidates.map((c) => [c.provider, c.model, c.reason]), [
+    ['cursor', 'composer-2.5', 'The model has no tier; cursor runs default'],
+    ['opencode', 'opencode/free-a', 'The model has no tier; opencode runs opencode/free-b'],
+    ['local-vllm', 'qwen-a', 'The model has no tier; local-vllm runs qwen-b'],
+  ]);
+  const untiered = route(input({ caller: { size: 'L' }, providers: [small, cursor], engines, modelCatalog }));
+  assert.deepEqual([untiered.provider, untiered.model, untiered.effort], ['cursor', 'default', null]);
+  assert.equal(untiered.reasons[1], 'Nothing in tier L or above can run: default is the default model of cursor (cursor), which has no tiers');
+  const lower = route(input({ caller: { size: 'XL' }, providers: [small], engines, modelCatalog }));
+  assert.equal(lower.reasons[1], 'Nothing in tier XL or above, and no untiered model, can run: the nearest tier below is S');
+  assert.equal(lower.model, 'tiny');
+});
+
+test('a subscription whose quota was not read ranks after those whose headroom is known, before metered keys in Cost', () => {
+  const blind = codex({ account: { quota: null, unreadable: true } });
+  const half = claude({ account: { quota: { utilization: 50, window: '5-hour' } } });
+  const cost = route(input({ providers: [blind, half, DEEPSEEK] }));
+  assert.equal(cost.provider, 'claude', 'known headroom first, even half spent');
+  assert.deepEqual(cost.fallbacks.slice(0, 2).map((f) => [f.provider, f.note]), [
+    ['codex', 'subscription, quota unknown'],
+    ['deepseek', 'key at $0.6/M output tokens'],
+  ]);
+  // No account read at all (an engine whose quota no runner reports) is unknown too.
+  const unread = route(input({ providers: [codex({ account: undefined }), DEEPSEEK] }));
+  assert.equal(unread.provider, 'codex');
+  assert.match(unread.reasons.find((r) => r.startsWith('Picked'))!, /a subscription whose quota was not read, used before any metered key/);
+  // Balance puts it after the keys too: their headroom is known.
+  const balance = route(input({ optimizeFor: 'balance', providers: [blind, DEEPSEEK] }));
+  assert.equal(balance.provider, 'deepseek');
+});
+
+test('quota that goes to waste first is spent first: nearly spent last, then the soonest expiry, then headroom', () => {
+  const HOUR = 3_600_000;
+  const T0 = Date.UTC(2026, 10, 19, 12, 0);
+  const kimi = (utilization: number, expiresAt: number | null, nearLimit = false): SubagentProvider => ({
+    slug: 'kimi', billing: 'subscription', inScope: true, credential: { kind: 'login', engine: 'kimi' }, engines: [{ engine: 'kimi' }],
+    account: { quota: { utilization, window: 'monthly' }, expiresAt, nearLimit },
+  });
+  const soon = codex({ account: { quota: { utilization: 60, window: 'weekly' }, expiresAt: T0 + 3 * HOUR } });
+  const engines = { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } };
+  const modelCatalog: RunnerModelCatalog = { ...CATALOG, kimi: [{ value: 'kimi-code/k3', label: 'K3' }] };
+  const at = (optimizeFor: 'cost' | 'balance' | 'intelligence', providers: SubagentProvider[]) =>
+    route(input({ optimizeFor, providers, engines, modelCatalog }));
+
+  // Codex has less left, but it resets in 3 hours; Kimi's lasts 20 days.
+  const cost = at('cost', [kimi(10, T0 + 480 * HOUR), soon, DEEPSEEK]);
+  assert.equal(cost.provider, 'codex');
+  assert.match(cost.reasons.find((r) => r.startsWith('Picked'))!,
+    /a subscription with 40% of its quota left until 2026-11-19T15:00Z, used before any metered key/);
+  assert.equal(cost.fallbacks[0].provider, 'kimi');
+  // A nearly spent window goes last, however soon it resets.
+  assert.equal(at('cost', [kimi(10, T0 + 480 * HOUR), codex({ account: { ...soon.account, nearLimit: true } })]).provider, 'kimi');
+  // No reset known counts as never: after one that has one, then by headroom as before.
+  assert.equal(at('cost', [kimi(10, null), soon]).provider, 'codex');
+  assert.equal(at('cost', [kimi(10, null), codex({ account: { quota: { utilization: 60, window: 'weekly' } } })]).provider, 'kimi');
+
+  // Balance: expiring quota before a key, whose headroom never runs out; with no reset known, headroom as before.
+  const balance = at('balance', [DEEPSEEK, soon]);
+  assert.equal(balance.provider, 'codex');
+  assert.match(balance.reasons.find((r) => r.startsWith('Picked'))!, /\(Balance\): the quota that expires soonest in tier M/);
+  assert.equal(at('balance', [codex({ account: { quota: { utilization: 60, window: 'weekly' } } }), DEEPSEEK]).provider, 'deepseek');
+
+  // Intelligence: the stronger model first; expiry only between equals.
+  const lOnly: SubagentProvider = {
+    slug: 'team-token', billing: 'subscription', inScope: true, credential: { kind: 'key', presetSlug: null },
+    engines: [{ engine: 'claude', models: [{ model: 'mid-model', effort: null, level: 'L' }] }],
+    account: { quota: null, expiresAt: T0 + HOUR },
+  };
+  const strong = at('intelligence', [lOnly, claude({ account: { quota: null, expiresAt: T0 + 400 * HOUR } })]);
+  assert.equal(strong.model, OPUS, 'Opus reaches XL; it leads tier L over a model that reaches L, whatever expires first');
+  const twins = route(input({ optimizeFor: 'balance', caller: { size: 'M' }, engines, modelCatalog,
+    providers: [codex({ slug: 'codex-late', account: { quota: null, expiresAt: T0 + 100 * HOUR } }), codex({ slug: 'codex-soon', account: { quota: null, expiresAt: T0 + HOUR } })] }));
+  assert.equal(twins.provider, 'codex-soon');
+
+  // An account pool runs on its member whose quota goes first.
+  const crew = pool('crew', [
+    { label: 'late@team', quota: { utilization: 10, window: 'weekly' }, expiresAt: T0 + 150 * HOUR },
+    { label: 'soon@team', quota: { utilization: 50, window: 'weekly' }, expiresAt: T0 + 2 * HOUR },
+  ], 'codex');
+  assert.equal(at('cost', [crew]).note, 'subscription pool, soon@team with 50% quota left');
 });
 
 test('Cost: a subscription with headroom before a cheaper metered key; subscriptions by headroom; keys by price', () => {
@@ -314,7 +503,7 @@ test('Cost: an account pool with headroom before a single subscription with less
   assert.equal(route(input({ providers: [pausedBest, tight] })).provider, 'claude');
 });
 
-test('an exhausted account pool, and one whose quota cannot be read, is removed with its reason', () => {
+test('an exhausted account pool is removed with its reason; one whose quota cannot be read still runs', () => {
   const spent = pool('spent-pool', [
     { label: 'alice@team', quota: { utilization: 95, window: 'weekly' } },
     { label: 'bob@team', quota: { utilization: 40, window: 'weekly' }, paused: true },
@@ -325,10 +514,10 @@ test('an exhausted account pool, and one whose quota cannot be read, is removed 
   const why = (provider: string) => decision.candidates.filter((c) => c.provider === provider).map((c) => [c.engine, c.reason]);
   assert.deepEqual(why('spent-pool'), [['claude',
     'Every account in the pool is at or above 90% of its quota or paused: alice@team at 95% of its weekly quota; bob@team paused']]);
-  assert.deepEqual(why('blind-pool'), [['codex',
-    "The pool's quota cannot be read for carol@team, and no other account in it can run"]]);
+  assert.deepEqual(why('blind-pool'), []);
   assert.deepEqual(why('empty-pool'), [['claude', 'The pool has no account that can run']]);
-  assert.equal(decision.provider, 'deepseek');
+  assert.deepEqual([decision.provider, decision.note], ['blind-pool', 'subscription pool, carol@team with quota unknown'],
+    'Cost: a subscription of unknown quota still goes before a metered key');
   // A pool on an engine the parent's runner lacks goes for that first.
   const missing = route(input({ providers: [pool('far-pool', [{ label: 'x', quota: null }], 'kimi')] }));
   assert.deepEqual(missing.candidates.map((c) => c.reason), ["kimi is not installed on the parent's runner"]);
@@ -355,7 +544,7 @@ test('Cost: a key on its native engine is ordered by its models.dev price among 
   assert.ok(last.reasons.includes(`No price known for ${SONNET} on unpriced-key; ordered after priced keys`), last.reasons.join('\n'));
 });
 
-test('fallbacks: the rest of the tier after the pick, in rank order (§4.3); none for a named model', () => {
+test('fallbacks: the rest of the pool after the pick, in rank order (§4.3); none for a named model', () => {
   const cheap = key('cheap-key', [{ model: 'cheap', effort: null, level: 'M', outputPricePerMTok: 0.1 }]);
   const dear = key('dear-key', [{ model: 'dear', effort: null, level: 'M', outputPricePerMTok: 9 }]);
   const decision = route(input({ providers: [dear, codex({ account: { quota: { utilization: 60, window: 'weekly' } } }), cheap] }));
@@ -363,6 +552,11 @@ test('fallbacks: the rest of the tier after the pick, in rank order (§4.3); non
   assert.deepEqual(decision.fallbacks.map((f) => [f.provider, f.engine, f.model, f.effort]), [
     ['cheap-key', 'claude', 'cheap', null],
     ['dear-key', 'claude', 'dear', null],
+    // Then the tiers above M, nearest first, then the one below.
+    ['codex', 'codex', GPT, 'high'],
+    ['codex', 'codex', GPT, 'xhigh'],
+    ['codex', 'codex', GPT, 'low'],
   ]);
+  assert.deepEqual(decision.fallbacks.map((f) => f.level), ['M', 'M', 'L', 'XL', 'S'], 'each fallback carries its own tier');
   assert.deepEqual(route(input({ caller: { model: 'deepseek-v4-pro' } })).fallbacks, []);
 });

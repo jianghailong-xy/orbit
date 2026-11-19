@@ -120,6 +120,7 @@ function HoldingUp({ taskIds }: { taskIds: readonly string[] }): JSX.Element {
   const tasks = useQueries({
     queries: taskIds.map((id) => ({
       queryKey: ['owner-request-task', id] as const,
+      meta: { entities: ['task'] },
       queryFn: () => api<{ title?: string }>(`/tasks/${encodeURIComponent(id)}`),
       staleTime: 300_000,
       retry: false,
@@ -553,6 +554,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         ) : null}
         {end.isError && answerRefusedUntranslated(end.error) && end.variables && end.variables.to !== 'create-wiki' ? (
           <RefusedAnswerFoot
+            error={end.error}
             resend={(sendAsWritten) => {
               const ending = end.variables!;
               return end.mutateAsync(

@@ -536,6 +536,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'DELETE /runners/:id/accounts/:engine/:account': {
     request: (of) => ({ params: { id: of.runnerId, ...of.runnerAccount } }),
   },
+  'POST /runners/:id/accounts/:engine/:account/set-default': {
+    request: (of) => ({ params: { id: of.runnerId, ...of.runnerAccount } }),
+  },
   'POST /runners/:id/accounts/:engine/default/restore': {
     request: (of) => ({ params: { id: of.runnerId, engine: of.runnerAccount.engine } }),
   },
@@ -879,6 +882,17 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  // ── the managed runner browser (docs/runner-browser-design.md §5, §6) ──────────────────────────────────
+  'GET /runners/:id/browser':
+    'behind the browser switch, which the census server leaves off (every caller 404 there); on, the runner is read by '
+    + '(runner id, the caller) through its managed_runner row before anything else, and another account\'s runner, a '
+    + 'self-managed one or a guest\'s view is 404 (managed-runners/browser-state.ts:122); '
+    + 'browser-state.pg.spec.ts section 2 sends it as another account, a session guest and the owner on a self-managed runner',
+  'POST /runners/:id/browser/clear':
+    'behind the browser switch, which the census server leaves off (every caller 404 there); on, the runner is read by '
+    + '(runner id, the caller) through its managed_runner row before anything is written, and another account\'s runner, '
+    + 'a self-managed one or a guest\'s view is 404 with no row written (managed-runners/browser-state.ts:122); '
+    + 'browser-state.pg.spec.ts section 2 sends it as each and checks browser_clear_requested_at stayed NULL',
   // ── Still stuck (help center board 02 ②): the id is an Ask, which the census's fixture account has none of ──
   'GET /help/ask/:id/stuck':
     'the Ask is read by (id, the caller, help_ask set, not deleted) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:207, :238); help-ask-stuck.pg.spec.ts "another account" sends it with the owner\'s Ask',
@@ -1113,6 +1127,11 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   // The default workspace of the owner's Feishu direct messages (docs/feishu-bot-design.md §7.3): the workspace is read
   // before the app, so A's is answered as one that names nothing (404) and nothing is written.
   'PATCH /integrations/feishu body defaultWorkspaceId': { request: (of) => ({ params: {}, body: { defaultWorkspaceId: of.workspaceId } }) },
+  // The workspace sessions other people start open in (§14.1, owner channel): read before the app, so A's is answered as
+  // one that names nothing (404) and nothing is written. Saved as Only you, so the census opens the bot to nobody.
+  'PUT /integrations/feishu/access body workspaceId': {
+    request: (of) => ({ params: {}, body: { mode: 'OWNER_ONLY', workspaceId: of.workspaceId } }),
+  },
 
   ...workspaceFieldCases('agents'),
   ...workspaceFieldCases('workspaces'),

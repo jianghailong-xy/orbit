@@ -215,6 +215,18 @@ public final class APIClient: @unchecked Sendable {
                                       projectId: projectId, includeLanding: includeLanding)
     }
 
+    /// The scheduled folder always reads a plain array, independent of the Open list cursor.
+    public func listScheduledRuns(workspaceID: String, view: SessionView) async throws -> [Session] {
+        // Every list row carries runSource, and the folder keeps only SCHEDULE rows, so a server that ignores
+        // `scheduled` (an older one answers its whole list) shows an empty folder rather than a person's sessions.
+        let rows: [Session] = try await getCancellable("sessions", query: [
+            URLQueryItem(name: "workspaceId", value: workspaceID),
+            URLQueryItem(name: "view", value: view.queryValue),
+            URLQueryItem(name: "scheduled", value: "1"),
+        ])
+        return SessionFilter.forAgent(rows, agentID: workspaceID, view: view, scheduled: true)
+    }
+
     /// How many rows `GET /sessions?view=<view>&limit=1` answers: 0 or 1. The welcome card's read of
     /// whether an account has ever had a session (docs/mocks/new-user-onboarding, board 03 rule 1), the
     /// web's `useNewAccount`. Rows are counted, never decoded: an answer that isn't an array throws.
@@ -761,6 +773,12 @@ public final class APIClient: @unchecked Sendable {
         try await get("sessions/\(sessionID)/approvals", query: [URLQueryItem(name: "status", value: status)])
     }
 
+    /// Every AskUserQuestion card of the session, decided or not: an answered question's record
+    /// shows the questions as its card did, in the owner's language (web: `listQuestionApprovals`).
+    public func questionApprovals(sessionID: String) async throws -> [ApprovalInfo] {
+        try await get("sessions/\(sessionID)/approvals", query: [URLQueryItem(name: "toolName", value: "AskUserQuestion")])
+    }
+
     /// Prompt optimizer: DeepSeek improves a composer draft (docs/prompt-optimizer-design.md). One call
     /// per press; 409 PROMPT_OPTIMIZER_OFF, 404, 400 and 422 PROMPT_OPTIMIZATION_FAILED throw.
     public func optimizePrompt(_ req: PromptOptimizationRequest) async throws -> PromptOptimization {
@@ -1271,6 +1289,14 @@ public final class APIClient: @unchecked Sendable {
     /// silent generation ends and the next one is queued. Answers the integration view read again.
     public func retryIntegrationJob(_ projectID: String, jobID: String) async throws -> ProjectIntegrationView {
         try await postEmpty("projects/\(projectID)/integration/jobs/\(jobID)/retry")
+    }
+
+    /// The owner's "Land without the check" on a landing in flight (§2.4 J-S5): the server stops it
+    /// and lands it again with the landing check not run, recorded as skipped by the owner. The
+    /// answer is not read: the card redraws from the integration view read again.
+    public func skipLandingCheck(_ projectID: String, taskID: String) async throws {
+        try await postRaw("projects/\(projectID)/tasks/\(taskID)/integration/skip-merge-check",
+                          body: ["reason": ProjectPage.landingSkipCheckReason])
     }
 
     /// One page of the project's top-level tasks, newest first.
@@ -2002,8 +2028,8 @@ public final class APIClient: @unchecked Sendable {
         try await post("runners/\(runnerID)/codex-rate-limit-reset", body: request)
     }
     public func updateRunner(_ id: String, _ req: UpdateRunnerRequest) async throws -> Runner { try await patch("runners/\(id)", body: req) }
-    /// Persist the list's drag order: `ids` is every runner, in order. Answers with the list as the
-    /// server now orders it (omitted runners appended, foreign ids dropped).
+    /// Persist the list's drag order. The server answers with the full order, with omitted runners
+    /// appended and foreign ids dropped.
     @discardableResult
     public func reorderRunners(_ ids: [String]) async throws -> [Runner] {
         try await post("runners/reorder", body: ReorderRunnersRequest(ids: ids))
@@ -2150,6 +2176,13 @@ public final class APIClient: @unchecked Sendable {
     public func removeRunnerAccount(_ id: String, engine: LoginEngine,
                                     account: String) async throws -> RunnerAccountRemoveState {
         try await delete("runners/\(id)/accounts/\(engine.rawValue)/\(account)")
+    }
+
+    /// Make an added Claude Code account the Default: the runner swaps its login with ~/.claude after
+    /// any turn in progress on either account ends (docs/claude-default-swap-contract.md).
+    public func setDefaultRunnerAccount(_ id: String, engine: LoginEngine,
+                                        account: String) async throws -> RunnerClaudeAccountSwapState {
+        try await postEmpty("runners/\(id)/accounts/\(engine.rawValue)/\(account)/set-default")
     }
 
     /// Bring back the Default `removeRunnerAccount` took off Orbit's list: Orbit's own record, as the

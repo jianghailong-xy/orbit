@@ -28,6 +28,15 @@ export const DEFAULT_MODEL_TIER_TABLE = {
     L: { effort: 'high' },
     XL: { effort: 'xhigh' },
   },
+  // SubAgent routing only (MODEL_ROUTING_ENGINES does not list it). Each tier takes the first of its models
+  // the runner reports: catalogues differ by account and site, and K3 is on every one reported so far.
+  // Efforts are Kimi's own thinking levels (low, high, max).
+  kimi: {
+    S: { models: ['kimi-code/k3'], effort: 'low' },
+    M: { models: ['kimi-code/k3'], effort: 'high' },
+    L: { models: ['kimi-code/k3.1-pro', 'kimi-code/k3'], effort: 'high' },
+    XL: { models: ['kimi-code/k3.1-pro', 'kimi-code/k3'], effort: 'max' },
+  },
 } as const;
 
 /** The built-in engines with a tier table: the only ones a run can be routed onto from another (§4.3, §6). */
@@ -46,6 +55,13 @@ export interface ModelRoutingEngineState {
   quota?: { utilization: number; window: string } | null;
   /** That account is paused on the runner. */
   paused?: boolean;
+  /** No quota reading for that account: `quota` null then says nothing about its headroom. Only the SubAgent
+   *  router reads it (routeSubagent ranks such an account after those whose headroom is known). */
+  quotaUnread?: boolean;
+  /** When what that account has left goes to waste (quotaExpiresAt, ms); null when no reset is known. And whether a
+   *  window is nearly spent (quotaNearLimit). Only the SubAgent router reads them: soonest expiry first. */
+  expiresAt?: number | null;
+  nearLimit?: boolean;
 }
 
 export interface ModelRoutingSelection {
@@ -149,15 +165,13 @@ export interface ModelRoutingInput {
     defaultPermissionMode?: string | null;
     planUsage?: PlanUsage | null;
   };
-  /** Cross-engine routing (§6). Absent, or no other engine allowed: the run stays on its own engine. */
   engines?: {
-    /** `workspace.modelRoutingProviders`: the other engines the owner lets this Agent's task runs use. */
-    allowed?: readonly string[];
-    /** The target runner's report on each engine, by slug; an engine absent here is not ruled out. */
-    states?: Readonly<Record<string, ModelRoutingEngineState>>;
-    /** For a verification task: the engine the task it verifies last ran on. */
+    /** For a verification task: the engine the task it verifies last ran on, which the pick moves off when it can. */
     verifiedRunEngine?: string | null;
   };
+  /** What the SubAgent router reads for the Agent's runner (runner-api/subagent-route.ts subagentRouteInput): the
+   *  pool a tiered run is picked from. Absent: nothing was read, and the run keeps the agent's model. */
+  pool?: SubagentRoutingInput | null;
 }
 
 export interface ModelRoutingDecision extends ModelRoutingSelection {
@@ -174,7 +188,6 @@ const FAILURE_WORDING = {
   VERIFICATION_FAILED: 'was failed by its verifier',
   SENT_BACK: 'was sent back by the owner',
 } as const;
-const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 export function priorLevel(run: ModelRoutingRun, runtime: string): ModelRoutingLevel | null {
   if (run.level) return run.level;
@@ -187,71 +200,6 @@ export function priorLevel(run: ModelRoutingRun, runtime: string): ModelRoutingL
     ) ?? null;
   }
   return null;
-}
-
-/**
- * The engine a routed run starts on (§6), with a reason for each step. The candidates are this
- * Agent's own engine and the ones the owner allowed, and an engine or provider pin is the only
- * candidate there is. An engine signed out on the target runner or at ENGINE_QUOTA_LIMIT of a window is
- * not picked, nor one whose models that runner has not reported. A verification task looks first for an
- * engine other than the one the task it verifies last ran on; any other run stays on this Agent's
- * engine and moves only when that engine is ruled out.
- *
- * A run moved to another engine keeps the baseline's credential when that engine can run it, and
- * otherwise spends that engine's own sign-in on the runner (docs/provider-engine-contract.md §4.4).
- * Which is also what the runner's report is about: it rules out an engine only for a run that would
- * spend the runner's sign-in to it, never for one on a key or an account pool.
- */
-function chooseEngine(
-  input: ModelRoutingInput,
-  own: string,
-  provider: string,
-): { engine: string; provider: string; reasons: string[] } {
-  const { task, engines, environment, baseline } = input;
-  if (task.engine || task.provider) return { engine: own, provider, reasons: [`Engine ${own}: pinned on the task`] };
-  const ownLine = `Engine ${own}: this agent's own engine`;
-  const others = MODEL_ROUTING_ENGINES.filter((engine) =>
-    engine !== own && (engines?.allowed ?? []).includes(engine));
-  if (others.length === 0) return { engine: own, provider, reasons: [ownLine] };
-
-  // The credential a run on `engine` spends: the baseline's where it runs, else that engine's sign-in.
-  const runsOn = baseline.engines ?? [own];
-  const credentialOn = (engine: string) => (engine === own || runsOn.includes(engine) ? provider : engine);
-  const ruledOut = (engine: string): string | null => {
-    if (credentialOn(engine) !== engine) return null;
-    const state = engines?.states?.[engine];
-    if (state?.signedOut) return `${engine} is signed out on this runner`;
-    if (state?.regionBlocked) return `${engine} can’t use Anthropic on this runner`;
-    if (state?.quota && state.quota.utilization >= ENGINE_QUOTA_LIMIT) {
-      return `${engine} is at ${state.quota.utilization}% of its ${state.quota.window} quota`;
-    }
-    return null;
-  };
-  const ownOut = ruledOut(own);
-  const notes = ownOut ? [ownOut] : [];
-  const usable: string[] = [];
-  for (const engine of others) {
-    const out = ruledOut(engine)
-      ?? (environment.modelCatalog?.[engine as AgentProvider]?.length ? null : `${engine} has not reported its models on this runner`);
-    if (out) notes.push(out);
-    else usable.push(engine);
-  }
-  const move = (engine: string, why: string) => ({
-    engine,
-    provider: credentialOn(engine),
-    reasons: [`Engine ${engine}: ${why}`, ...notes.filter((note) => note !== why)],
-  });
-  const stay = (line: string, explained: boolean) => ({ engine: own, provider, reasons: explained ? [line, ...notes] : [line] });
-  const verified = engines?.verifiedRunEngine ?? null;
-  if (verified) {
-    if (own !== verified && !ownOut) return stay(`${ownLine} — the task it verifies last ran on ${verified}`, false);
-    const fresh = usable.find((engine) => engine !== verified);
-    if (fresh) return move(fresh, `the task it verifies last ran on ${verified}`);
-  }
-  if (!ownOut) return verified ? stay(`${ownLine} — no other engine it may use is available`, true) : stay(ownLine, false);
-  return usable.length > 0
-    ? move(usable[0], ownOut)
-    : stay(`${ownLine} — no other engine it may use is available`, true);
 }
 
 /** No I/O or writes to the task: every decision depends only on these value snapshots. */
@@ -270,12 +218,6 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     reasons: reasons.map((reason) => reason.startsWith('[') ? reason : `[not-routed] ${reason}`),
   });
   if (task.model != null) return unchanged([`Task pin: ${task.model}`]);
-  if (
-    environment.hasOwnModelSpace ||
-    (runtime !== AgentProvider.CLAUDE && runtime !== AgentProvider.CODEX)
-  ) {
-    return unchanged([`No tier table for ${provider} — keeps the agent's model`]);
-  }
 
   const skipped: string[] = [];
   let last: ModelRoutingRun | undefined;
@@ -330,92 +272,121 @@ export function routeTaskRun(input: ModelRoutingInput): ModelRoutingDecision {
     reasons.push(`Engine ${own}: ${task.engine || task.provider ? 'pinned on the task' : "this agent's own engine"}`);
     return unchanged(reasons);
   }
-  // The tier stays what it is wherever the run goes: it maps onto the chosen engine's tier table.
-  const engine = chooseEngine(input, own, provider);
-  reasons.push(...engine.reasons);
-  const { engine: chosen } = engine;
-
-  const catalog = environment.modelCatalog?.[chosen as AgentProvider] ?? [];
-  if (catalog.length === 0) {
-    return unchanged([...reasons, "This runner has not reported its models — keeps the agent's model"]);
+  if (!input.pool) return unchanged([...reasons, "No providers were read — keeps the agent's model"]);
+  // The pick is the SubAgent router's (§4.2), at this tier: every provider × engine × model the owner has.
+  const pool = taskRunPool(input, input.pool, level, mode);
+  const route = routeSubagent(pool);
+  const candidates = fallbackOrder(route);
+  const runnable = candidates.filter((c) => autoEligible(c, environment));
+  if (runnable.length < candidates.length || pool.modelCatalog !== input.pool.modelCatalog) {
+    reasons.push('Models without Auto permission support were excluded');
   }
-  let model: RunnerModelInfo | undefined;
-  let effort: string | null;
-  if (chosen === AgentProvider.CODEX) {
-    const defaultModel = environment.runtimeDefaultModels?.codex;
-    model = catalog.find((row) => row.value === defaultModel) ?? catalog[0];
-    effort = DEFAULT_MODEL_TIER_TABLE.codex[level].effort;
-    if (defaultModel && model.value !== defaultModel) {
-      reasons.push(`Runner default ${defaultModel} is not in its model catalog — using ${model.label}`);
-    }
+  const verified = input.engines?.verifiedRunEngine ?? null;
+  const fresh = verified ? runnable.find((c) => c.engine !== verified) : undefined;
+  // The Agent's own engine and credential keep the run while they can take it at this tier (owner, 2026-11-20): the
+  // router's ranking only decides where it goes when they cannot. A verification's fresh pair of eyes comes first.
+  const credential = task.provider ?? baseline.provider;
+  const ownPick = runnable.find((c) => c.engine === own && c.provider === credential && c.level === level);
+  const pick = fresh ?? ownPick ?? runnable[0];
+  // The router's own words, less what only a SubAgent says: the caller that set the tier, and its refusal.
+  const lines = route.reasons.filter((r) =>
+    !r.startsWith(`Tier ${level}, set by the caller`) && !r.startsWith('No provider can run a SubAgent'));
+  if (!pick) {
+    return unchanged([...reasons, ...lines, "No provider can run it at this tier — keeps the agent's model"]);
+  }
+  if (!fresh && ownPick && pick === ownPick) {
+    reasons.push(`Engine ${own}: this agent's own engine, which can take the run at tier ${level}`);
+  }
+  if (verified) {
+    reasons.push(fresh
+      ? `Engine ${pick.engine}: the task it verifies last ran on ${verified}`
+      : `Engine ${pick.engine}: no other engine it may use is available; the task it verifies last ran on ${verified}`);
+  }
+  if (pick !== candidates[0]) {
+    // The router's "Picked …" names the candidate it ranked first, not this one.
+    reasons.push(...lines.filter((r) => !r.startsWith('Picked ')));
+    reasons.push(`Runs on ${pick.model}${pick.effort ? ` · ${pick.effort}` : ''} on ${pick.provider}${pick.note ? `, ${pick.note}` : ''}`);
   } else {
-    const eligible = catalog.filter((row) =>
-      environment.defaultPermissionMode !== PermissionMode.AUTO ||
-      autoAvailable(chosen, row.value, false, environment.modelCatalog),
-    );
-    if (eligible.length < catalog.length) {
-      reasons.push('Models without Auto permission support were excluded');
-    }
-    const utilization = environment.planUsage?.claude?.sevenDayOpus?.utilization;
-    const opusBlocked = utilization != null && utilization >= 90;
-    const family = (prefix: string): RunnerModelInfo | undefined => eligible
-      .filter((row) => row.value.startsWith(prefix) && !(opusBlocked && prefix === 'claude-opus-'))
-      .reduce<RunnerModelInfo | undefined>((best, row) =>
-        !best || (row.priority ?? Infinity) < (best.priority ?? Infinity) ? row : best,
-      undefined);
-    const tier = DEFAULT_MODEL_TIER_TABLE.claude[level];
-    effort = tier.effort;
-    model = family(tier.prefix);
-    if (opusBlocked) {
-      reasons.push(`Opus weekly quota at ${utilization}% — Opus is unavailable for this run`);
-    } else if (tier.prefix === 'claude-opus-' && utilization != null) {
-      reasons.push(`Opus weekly quota at ${utilization}% — no quota step-down needed`);
-    }
-    if (!model) {
-      const wantedOpus = tier.prefix === 'claude-opus-';
-      model = family(wantedOpus ? 'claude-sonnet-' : 'claude-opus-');
-      if (wantedOpus) effort = 'xhigh';
-      if (!model) {
-        return unchanged([...reasons, "Neither Sonnet nor Opus is available — keeps the agent's model"]);
-      }
-      reasons.push(`${wantedOpus ? 'Opus' : 'Sonnet'} is unavailable — using ${model.label} · ${effort} at tier ${level}`);
-    }
-  }
-
-  if (model.reasoningLevels && !model.reasoningLevels.includes(effort)) {
-    const requested = effort;
-    const accepted = EFFORT_ORDER.filter((entry) => model.reasoningLevels!.includes(entry));
-    const distance = (entry: string) => Math.abs(EFFORT_ORDER.indexOf(entry) - EFFORT_ORDER.indexOf(requested));
-    // Lowest first; <= selects the higher effort when two accepted levels are equally close.
-    effort = accepted.length ? accepted.reduce((best, entry) =>
-      distance(entry) <= distance(best) ? entry : best,
-    ) : null;
-    reasons.push(`${model.label} does not support ${requested} effort — ${effort ? `using ${effort}` : 'no effort will be sent'}`);
+    reasons.push(...lines);
   }
   return {
     policyVersion: MODEL_ROUTING_POLICY_VERSION,
     level,
-    engine: chosen,
-    provider: engine.provider,
-    model: model.value,
-    effort,
+    engine: pick.engine,
+    provider: pick.provider,
+    model: pick.model,
+    effort: pick.effort,
     reasons,
   };
+}
+
+/** The SubAgent router's input for one task run at `level`: the owner's providers as read for the Agent's runner,
+ *  less what the task's engine or provider pin rules out, and in Auto mode less the runner's Claude models that
+ *  cannot use Auto, so a tier's family is picked among the ones that can. */
+function taskRunPool(
+  input: ModelRoutingInput,
+  pool: SubagentRoutingInput,
+  level: ModelRoutingLevel,
+  mode: ModelRoutingOptimizeFor,
+): SubagentRoutingInput {
+  const { engine, provider } = input.task;
+  const providers = pool.providers
+    .filter((p) => !provider || p.slug === provider)
+    .map((p) => (engine ? { ...p, engines: p.engines.filter((spec) => spec.engine === engine) } : p))
+    .filter((p) => p.engines.length > 0);
+  const claude = pool.modelCatalog?.[AgentProvider.CLAUDE];
+  const auto = claude?.filter((row) => autoEligible(
+    { engine: AgentProvider.CLAUDE, provider: '', model: row.value, effort: null }, input.environment));
+  const modelCatalog = claude && auto && auto.length < claude.length
+    ? { ...pool.modelCatalog, [AgentProvider.CLAUDE]: auto }
+    : pool.modelCatalog;
+  return {
+    ...pool,
+    modelCatalog,
+    type: 'task',
+    definitionName: 'the task',
+    caller: { size: level },
+    definition: {},
+    optimizeFor: mode,
+    providers,
+    smartSelection: true,
+    strictNamedModel: false,
+    runnerLabel: "this agent's runner",
+  };
+}
+
+/** The pick and then its fallbacks, in the router's order. */
+function fallbackOrder(route: SubagentRoutingDecision): SubagentFallback[] {
+  const first = route.engine && route.provider && route.model
+    ? [{
+      engine: route.engine, provider: route.provider, model: route.model, effort: route.effort, level: route.pickLevel ?? null,
+      ...(route.note ? { note: route.note } : {}),
+    }]
+    : [];
+  return [...first, ...route.fallbacks];
+}
+
+/** A Claude model a run in Auto permission mode can use: Auto has to be available for it. */
+function autoEligible(c: SubagentFallback, environment: ModelRoutingInput['environment']): boolean {
+  return c.engine !== AgentProvider.CLAUDE
+    || environment.defaultPermissionMode !== PermissionMode.AUTO
+    || autoAvailable(c.engine, c.model, false, environment.modelCatalog);
 }
 
 // ─────────────────────────── SubAgent routing (docs/subagent-design.md §4.1, §4.2) ───────────────────────────
 
 /** What a recorded SubAgent decision was made under: bump when a rule below changes what it picks. */
-export const SUBAGENT_ROUTING_POLICY_VERSION = 'p3-applied-1';
+export const SUBAGENT_ROUTING_POLICY_VERSION = 'p5-expiry-first-1';
 
-/** Which row of §4.1 set the tier — or, for the first two, the model. */
-export type SubagentTierSource = 'named-model' | 'definition-model' | 'size' | 'definition-size' | 'type-default';
+/** Which row of §4.1 set the tier — or, for the first two, the model; `not-routed`: smart model selection is off. */
+export type SubagentTierSource =
+  'not-routed' | 'named-model' | 'definition-model' | 'size' | 'definition-size' | 'type-default';
 
 /** One row of the tier table: a model on one engine at one effort, its tier and its price (§4.2). */
 export interface SubagentModelRow {
   model: string;
   effort: string | null;
-  /** Null: the model has no tier, so routing never picks it. */
+  /** Null: the model has no tier; an engine with no tiers at all routes its default model, after every tiered one. */
   level: ModelRoutingLevel | null;
   /** USD per million output tokens, for a metered key; null when nobody knows it. */
   outputPricePerMTok?: number | null;
@@ -429,6 +400,8 @@ export interface SubagentProviderEngine {
   models?: readonly SubagentModelRow[];
   /** For a key on that catalogue: USD per million output tokens by model id (models.dev). */
   prices?: Readonly<Record<string, number>>;
+  /** The model it runs when none is named (the provider's own default): what an engine with no tiers routes onto. */
+  defaultModel?: string | null;
 }
 
 /** One account of an account pool, as its quota and pause stand. */
@@ -441,6 +414,9 @@ export interface SubagentPoolMember {
   refused?: boolean;
   /** Its quota could not be read: nothing was reported, or the endpoint will not report on it. */
   unreadable?: boolean;
+  /** When its quota goes to waste (ms), null when unknown; and whether a window is nearly spent. */
+  expiresAt?: number | null;
+  nearLimit?: boolean;
 }
 
 /** One provider the owner has, in the owner's order (provider_list). */
@@ -454,7 +430,10 @@ export interface SubagentProvider {
   /** The credential it spends, as far as the Claude region check asks (credentialIsAnthropicBound, contract §8). */
   credential: AnthropicBoundCredential;
   /** A subscription's account on the parent's runner: its fullest window, and whether it is paused. */
-  account?: { quota?: ModelRoutingEngineState['quota']; paused?: boolean; refused?: boolean; unreadable?: boolean } | null;
+  account?: {
+    quota?: ModelRoutingEngineState['quota']; paused?: boolean; refused?: boolean; unreadable?: boolean;
+    expiresAt?: number | null; nearLimit?: boolean;
+  } | null;
   /** An account pool: a subscription on its members' own credentials, whose headroom is its best member's. */
   pool?: { members: readonly SubagentPoolMember[] };
 }
@@ -489,6 +468,9 @@ export interface SubagentRoutingInput {
    *  passes the §4.2 filters is a candidate, the rest are removed with their reason, and none left is no pick at
    *  all — never the parent's model. Absent: the first provider in the owner's order that lists it, else the parent's. */
   strictNamedModel?: boolean;
+  /** The account's smart model selection switch (common/model-routing-switch.ts). False: no tier is routed —
+   *  a named model is still used, anything else runs on the parent's. Absent: on. */
+  smartSelection?: boolean;
 }
 
 /** A candidate taken out of the pool, and why. Null model: the whole provider or engine went. */
@@ -511,7 +493,7 @@ export interface SubagentRoutingDecision {
   effort: string | null;
   reasons: string[];
   candidates: SubagentRemovedCandidate[];
-  /** The rest of the tier's pool after the pick, in the order it was ranked: where a SubAgent whose account
+  /** The rest of the pool after the pick, every tier, in the order it was ranked: where a SubAgent whose account
    *  hit its limit moves next (§4.3). Empty when the model was named rather than routed. */
   fallbacks: SubagentFallback[];
   /** SUBAGENT_ROUTING_POLICY_VERSION. */
@@ -520,6 +502,9 @@ export interface SubagentRoutingDecision {
   tierNote: string;
   /** Why the pick, in a few words (its billing and headroom); absent for a model that was named. */
   note?: string;
+  /** The pick's own tier, which may differ from `level` when none in that tier could run; null when untiered.
+   *  Absent for a model that was named or not routed. */
+  pickLevel?: ModelRoutingLevel | null;
 }
 
 /** One candidate a SubAgent may move to after a usage-limit or capacity failure (§4.3). */
@@ -530,6 +515,8 @@ export interface SubagentFallback {
   effort: string | null;
   /** Its billing and headroom in a few words, as the Why line says it once it runs there. */
   note?: string;
+  /** Its own tier, null for an untiered default model: what says so when it runs instead of the asked tier. */
+  level?: ModelRoutingLevel | null;
 }
 
 const levelIndex = (level: ModelRoutingLevel): number => MODEL_ROUTING_LEVELS.indexOf(level);
@@ -538,7 +525,8 @@ const OPTIMIZE_LABEL = { cost: 'Cost', balance: 'Balance', intelligence: 'Intell
 /**
  * The built-in tier table's rows for an engine's runner-reported catalogue: Claude's families at the
  * table's efforts, the family's first model by catalogue priority (as routeTaskRun picks it), and Codex's
- * runner default at each effort. Every other engine's catalogue has no tier, model by model.
+ * runner default at each effort, and Kimi's first reported model of each tier. Every other engine's
+ * catalogue has no tier, model by model.
  */
 type SubagentCatalogInput = Pick<SubagentRoutingInput, 'modelCatalog' | 'runtimeDefaultModels'>;
 
@@ -570,6 +558,13 @@ function builtinRows(engine: string, input: SubagentCatalogInput): SubagentModel
       ? MODEL_ROUTING_LEVELS.map((level) => ({ model: model.value, effort: DEFAULT_MODEL_TIER_TABLE.codex[level].effort, level }))
       : [];
   }
+  if (engine === AgentProvider.KIMI) {
+    return MODEL_ROUTING_LEVELS.flatMap((level) => {
+      const tier = DEFAULT_MODEL_TIER_TABLE.kimi[level];
+      const model = tier.models.find((value) => catalog.some((row) => row.value === value));
+      return model ? [{ model, effort: tier.effort, level }] : [];
+    });
+  }
   return catalog.map((row) => ({ model: row.value, effort: null, level: null }));
 }
 
@@ -587,12 +582,25 @@ interface SubagentCandidate extends SubagentModelRow {
   providerIndex: number;
   engine: string;
   engineIndex: number;
-  /** The highest tier any row of this model reaches on this provider and engine. */
+  /** The highest tier any row of this model reaches on this provider and engine; the asked tier for an untiered one. */
   ceiling: ModelRoutingLevel;
   /** For a pool: the quota of its account with the most left, which is its headroom. */
   quota?: ModelRoutingEngineState['quota'];
+  /** A subscription whose quota was not read: ranked after those whose headroom is known. */
+  quotaUnknown: boolean;
+  /** A subscription's: when what it has left goes to waste (null: no reset known), and whether it is nearly spent. */
+  expiresAt: number | null;
+  nearLimit: boolean;
   poolMember?: string;
+  /** How it fits the asked tier (§4.2): the tier itself, a higher one, an untiered default model, a lower one. */
+  fit: SubagentFit;
+  /** For a higher or lower tier: how many tiers away. */
+  distance: number;
 }
+
+/** The order the fits are tried in, best first. */
+const SUBAGENT_FITS = ['exact', 'higher', 'untiered', 'lower'] as const;
+type SubagentFit = (typeof SUBAGENT_FITS)[number];
 
 /** Quota left on a subscription's account, in percent; a key has no quota to run out of. */
 const headroom = (c: SubagentCandidate): number =>
@@ -601,16 +609,35 @@ const headroom = (c: SubagentCandidate): number =>
 const marginalPrice = (c: SubagentCandidate): number =>
   c.provider.billing === 'subscription' ? 0 : c.outputPricePerMTok ?? Infinity;
 
+/**
+ * Quota that goes to waste first is spent first (owner, 2026-11-19), as account selection does (rankAccounts in
+ * planUsage.ts): one nearly spent last, then the soonest expiry. A key, and a subscription with no reset known,
+ * expire never.
+ */
+function expiryOrder(a: SubagentCandidate, b: SubagentCandidate): number {
+  const near = Number(a.nearLimit) - Number(b.nearLimit);
+  if (near) return near;
+  const x = a.expiresAt ?? Infinity;
+  const y = b.expiresAt ?? Infinity;
+  return x === y ? 0 : x < y ? -1 : 1;
+}
+
 function compareCandidates(mode: ModelRoutingOptimizeFor, a: SubagentCandidate, b: SubagentCandidate): number {
+  const fit = SUBAGENT_FITS.indexOf(a.fit) - SUBAGENT_FITS.indexOf(b.fit) || a.distance - b.distance;
+  if (fit) return fit;
+  const unknown = (c: SubagentCandidate) => (c.quotaUnknown ? 1 : 0);
   let order = 0;
   if (mode === 'cost') {
     const subscription = (c: SubagentCandidate) => (c.provider.billing === 'subscription' ? 0 : 1);
     order = subscription(a) - subscription(b)
-      || (subscription(a) === 0 ? headroom(b) - headroom(a) : marginalPrice(a) - marginalPrice(b));
+      || (subscription(a) === 0
+        ? unknown(a) - unknown(b) || expiryOrder(a, b) || headroom(b) - headroom(a)
+        : marginalPrice(a) - marginalPrice(b));
   } else if (mode === 'balance') {
-    order = headroom(b) - headroom(a) || marginalPrice(a) - marginalPrice(b);
+    order = unknown(a) - unknown(b) || expiryOrder(a, b) || headroom(b) - headroom(a) || marginalPrice(a) - marginalPrice(b);
   } else {
-    order = levelIndex(b.ceiling) - levelIndex(a.ceiling) || marginalPrice(a) - marginalPrice(b);
+    order = levelIndex(b.ceiling) - levelIndex(a.ceiling) || unknown(a) - unknown(b) || expiryOrder(a, b)
+      || marginalPrice(a) - marginalPrice(b);
   }
   // NaN only from Infinity - Infinity: two keys nobody knows the price of, which tie.
   return (Number.isNaN(order) ? 0 : order) || a.providerIndex - b.providerIndex || a.engineIndex - b.engineIndex;
@@ -618,43 +645,63 @@ function compareCandidates(mode: ModelRoutingOptimizeFor, a: SubagentCandidate, 
 
 /** A candidate's billing and headroom, in the few words the Why line gives it. */
 function candidateNote(c: SubagentCandidate): string {
-  if (c.poolMember) return `subscription pool, ${c.poolMember} with ${headroom(c)}% quota left`;
-  if (c.provider.billing === 'subscription') return `subscription with ${headroom(c)}% quota left`;
+  if (c.poolMember) return `subscription pool, ${c.poolMember} with ${c.quotaUnknown ? 'quota unknown' : `${headroom(c)}% quota left`}`;
+  if (c.provider.billing === 'subscription') return c.quotaUnknown ? 'subscription, quota unknown' : `subscription with ${headroom(c)}% quota left`;
   return c.outputPricePerMTok != null ? `key at $${c.outputPricePerMTok}/M output tokens` : 'key, price unknown';
 }
 
-function pickLine(mode: ModelRoutingOptimizeFor, c: SubagentCandidate, level: ModelRoutingLevel): string {
+function pickLine(mode: ModelRoutingOptimizeFor, c: SubagentCandidate): string {
   // The provider once, and the engine only when it is another name.
   const what = `${c.model}${c.effort ? ` · ${c.effort}` : ''} on ${c.provider.slug}${c.engine === c.provider.slug ? '' : ` (${c.engine})`}`;
   const price = c.outputPricePerMTok != null ? `$${c.outputPricePerMTok} per million output tokens` : 'an unknown price';
+  const resets = c.expiresAt !== null ? ` until ${new Date(c.expiresAt).toISOString().slice(0, 16)}Z` : '';
   const why = c.poolMember
-    ? `a subscription pool whose account ${c.poolMember} has ${headroom(c)}% of its quota left`
+    ? `a subscription pool whose account ${c.poolMember} ${c.quotaUnknown ? 'has no quota reading' : `has ${headroom(c)}% of its quota left${resets}`}`
     : c.provider.billing === 'subscription'
-      ? `a subscription with ${headroom(c)}% of its quota left`
+      ? (c.quotaUnknown ? 'a subscription whose quota was not read' : `a subscription with ${headroom(c)}% of its quota left${resets}`)
       : `a metered key at ${price}`;
-  const lead = mode === 'intelligence' ? `the strongest model in tier ${level} (reaches ${c.ceiling}), ${why}`
-    : mode === 'balance' ? `the most quota headroom in tier ${level}, ${why}`
+  const among = c.level ? `tier ${c.level}` : 'the untiered models';
+  const lead = mode === 'intelligence' ? `the strongest model in ${among}${c.level ? ` (reaches ${c.ceiling})` : ''}, ${why}`
+    : mode === 'balance' ? `${c.expiresAt !== null ? 'the quota that expires soonest' : 'the most quota headroom'} in ${among}, ${why}`
       : c.provider.billing === 'subscription' ? `${why}, used before any metered key`
-        : `the cheapest in tier ${level}: ${why}`;
+        : `the cheapest in ${among}: ${why}`;
   return `Picked ${what} (${OPTIMIZE_LABEL[mode]}): ${lead}`;
 }
 
 /**
- * The account an account pool would run on: of the members that can run — not refused, not paused, quota
- * read and under ENGINE_QUOTA_LIMIT — the one with the most quota left. Otherwise why the pool can't run,
- * in words that name its accounts.
+ * Why what runs is not in the asked tier, when it is not: for the router's pick, and for a candidate further down
+ * that runs because the ones before it could not start (appliedDecision).
+ */
+export function subagentFitLine(
+  asked: ModelRoutingLevel,
+  c: { level: ModelRoutingLevel | null; model: string; provider: string; engine: string },
+): string | null {
+  if (c.level === null) {
+    return `Nothing in tier ${asked} or above can run: ${c.model} is the default model of ${c.provider} (${c.engine}), which has no tiers`;
+  }
+  const away = levelIndex(c.level) - levelIndex(asked);
+  if (away > 0) return `Nothing in tier ${asked} can run: the nearest tier above that can is ${c.level}`;
+  if (away < 0) return `Nothing in tier ${asked} or above, and no untiered model, can run: the nearest tier below is ${c.level}`;
+  return null;
+}
+
+/**
+ * The account an account pool would run on: of the members that can run — not refused, not paused, under
+ * ENGINE_QUOTA_LIMIT — the one with the most quota left, else one whose quota was not read. Otherwise why the
+ * pool can't run, in words that name its accounts.
  */
 function bestPoolMember(members: readonly SubagentPoolMember[]): { member: SubagentPoolMember } | { reason: string } {
   if (members.length === 0) return { reason: 'The pool has no account that can run' };
   const live = members.filter((m) => !m.refused && !m.paused);
+  const expires = (m: SubagentPoolMember) => m.expiresAt ?? Infinity;
   const eligible = live
     .filter((m) => !m.unreadable && (m.quota?.utilization ?? 0) < ENGINE_QUOTA_LIMIT)
-    .sort((a, b) => (a.quota?.utilization ?? 0) - (b.quota?.utilization ?? 0));
+    .sort((a, b) => Number(a.nearLimit === true) - Number(b.nearLimit === true)
+      || (expires(a) === expires(b) ? 0 : expires(a) < expires(b) ? -1 : 1)
+      || (a.quota?.utilization ?? 0) - (b.quota?.utilization ?? 0));
   if (eligible.length > 0) return { member: eligible[0] };
-  const unreadable = live.filter((m) => m.unreadable).map((m) => m.label);
-  if (unreadable.length > 0) {
-    return { reason: `The pool's quota cannot be read for ${unreadable.join(', ')}, and no other account in it can run` };
-  }
+  const unreadable = live.find((m) => m.unreadable);
+  if (unreadable) return { member: unreadable };
   const each = members.map((m) => `${m.label} ${m.refused ? 'refused its key' : m.paused ? 'paused'
     : `at ${m.quota!.utilization}% of its ${m.quota!.window} quota`}`);
   return { reason: `Every account in the pool is at or above ${ENGINE_QUOTA_LIMIT}% of its quota or paused: ${each.join('; ')}` };
@@ -675,7 +722,9 @@ function engineVerdict(
   input: SubagentRoutingInput,
   provider: SubagentProvider,
   engine: string,
-): { reason: string } | { quota: ModelRoutingEngineState['quota']; poolMember?: string } {
+): { reason: string } | {
+  quota: ModelRoutingEngineState['quota']; quotaUnknown: boolean; expiresAt: number | null; nearLimit: boolean; poolMember?: string;
+} {
   const where = input.runnerLabel ?? "the parent's runner";
   const report = input.engines?.[engine];
   // A runner that reported nothing is not judged on it; one that reported others lacks this one.
@@ -688,7 +737,10 @@ function engineVerdict(
     // A pool runs on its members' own credentials, not the runner's sign-in: its best member decides.
     const best = bestPoolMember(provider.pool.members);
     if ('reason' in best) return best;
-    return { quota: best.member.quota, poolMember: best.member.label };
+    return {
+      quota: best.member.quota, quotaUnknown: best.member.unreadable === true,
+      expiresAt: best.member.expiresAt ?? null, nearLimit: best.member.nearLimit === true, poolMember: best.member.label,
+    };
   }
   const quota = provider.account?.quota;
   if (provider.billing === 'subscription') {
@@ -698,9 +750,13 @@ function engineVerdict(
     }
     if (provider.account?.paused) return { reason: 'The account is paused' };
     if (provider.account?.refused) return { reason: "The endpoint refused the account's key" };
-    if (provider.account?.unreadable) return { reason: "The account's quota cannot be read" };
+    // No reading of its quota (nothing reported for it, or none read at all): it runs, after those whose headroom is known.
+    return {
+      quota, quotaUnknown: !provider.account || provider.account.unreadable === true,
+      expiresAt: provider.account?.expiresAt ?? null, nearLimit: provider.account?.nearLimit === true,
+    };
   }
-  return { quota };
+  return { quota, quotaUnknown: false, expiresAt: null, nearLimit: false };
 }
 
 /**
@@ -854,6 +910,10 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
     }
     autoNotes.push(`${input.definitionName} names ${definitionModel}, which no enabled provider lists — routed as auto`);
   }
+  if (input.smartSelection === false) {
+    return { ...base, level: null, tierSource: 'not-routed', tierNote: 'Smart model selection is off', ...parentPick,
+      reasons: [...autoNotes, `Smart model selection is off: runs on the parent's ${input.parent.model}`] };
+  }
 
   // Rows 3 to 5: the tier.
   let level: ModelRoutingLevel;
@@ -883,7 +943,8 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
     }
   }
 
-  // The pool (§4.2), each removal with its reason.
+  // The pool (§4.2): every provider × engine that can run, each removal with its reason. Every tier joins; the
+  // asked one comes first, then the tiers above it, then each untiered engine's default model, then the tiers below.
   const removed: SubagentRemovedCandidate[] = [];
   const drop = (provider: string, engine: string | null, model: string | null, effort: string | null, reason: string) =>
     removed.push({ provider, engine, model, effort, reason });
@@ -892,12 +953,28 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
     const slug = provider.slug;
     const refused = providerRefusal(input, provider);
     if (refused) return drop(slug, null, null, null, refused);
-    provider.engines.forEach(({ engine }, engineIndex) => {
+    provider.engines.forEach((spec, engineIndex) => {
+      const { engine } = spec;
       const verdict = engineVerdict(input, provider, engine);
       if ('reason' in verdict) return drop(slug, engine, null, null, verdict.reason);
-      const { quota, poolMember } = verdict;
-      const rows = subagentEngineRows(provider.engines[engineIndex], input);
-      if (rows.length === 0) return drop(slug, engine, null, null, `No models with a tier on ${engine}`);
+      const { quota, quotaUnknown, expiresAt, nearLimit, poolMember } = verdict;
+      const join = (row: SubagentModelRow, ceiling: ModelRoutingLevel, fit: SubagentFit, distance: number) => pool.push({
+        ...row, provider, providerIndex, engine, engineIndex, ceiling, quota, quotaUnknown, expiresAt, nearLimit,
+        ...(poolMember ? { poolMember } : {}), fit, distance,
+      });
+      const rows = subagentEngineRows(spec, input);
+      if (!rows.some((row) => row.level)) {
+        // No tiers at all: its default model runs, untiered; the rest of what it lists is reachable by name.
+        // A list of the provider's own is its model space, even empty; only an engine on its catalogue reads the runner's.
+        const listed = rows.length > 0 || spec.models ? rows : (input.modelCatalog?.[engine as AgentProvider] ?? [])
+          .map((row) => ({ model: row.value, effort: null, level: null, outputPricePerMTok: spec.prices?.[row.value] ?? null }));
+        if (listed.length === 0) return drop(slug, engine, null, null, `No models listed for ${engine}`);
+        const preferred = spec.defaultModel || input.runtimeDefaultModels?.[engine as AgentProvider];
+        const chosen = listed.find((row) => row.model === preferred) ?? listed[0];
+        join(chosen, level, 'untiered', 0);
+        for (const row of listed) if (row !== chosen) drop(slug, engine, row.model, row.effort, `The model has no tier; ${slug} runs ${chosen.model}`);
+        return;
+      }
       const ceilings = new Map<string, ModelRoutingLevel>();
       for (const row of rows) {
         if (!row.level) continue;
@@ -907,12 +984,10 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
       for (const row of rows) {
         if (!row.level) {
           drop(slug, engine, row.model, row.effort, 'The model has no tier');
-        } else if (row.level === level) {
-          pool.push({
-            ...row, provider, providerIndex, engine, engineIndex, ceiling: ceilings.get(row.model)!,
-            quota, ...(poolMember ? { poolMember } : {}),
-          });
+          continue;
         }
+        const away = levelIndex(row.level) - levelIndex(level);
+        join(row, ceilings.get(row.model)!, away === 0 ? 'exact' : away > 0 ? 'higher' : 'lower', Math.abs(away));
       }
     });
   });
@@ -920,19 +995,27 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
   const decision = { ...base, level, tierSource, tierNote, candidates: removed };
   if (pool.length === 0) {
     return { ...decision, engine: null, provider: null, model: null, effort: null,
-      reasons: [...reasons, `No provider can run tier ${level}: the SubAgent is refused with NO_SUBAGENT_PROVIDER`] };
+      reasons: [...reasons, 'No provider can run a SubAgent: the SubAgent is refused with NO_SUBAGENT_PROVIDER'] };
   }
   const [best, ...rest] = [...pool].sort((a, b) => compareCandidates(mode, a, b));
-  reasons.push(pickLine(mode, best, level));
+  const away = subagentFitLine(level, { level: best.level, model: best.model, provider: best.provider.slug, engine: best.engine });
+  if (away) reasons.push(away);
+  reasons.push(pickLine(mode, best));
   const priceless = new Set(pool
-    .filter((c) => c.provider.billing === 'key' && c.outputPricePerMTok == null)
+    .filter((c) => c.fit === best.fit && c.provider.billing === 'key' && c.outputPricePerMTok == null)
     .map((c) => `No price known for ${c.model} on ${c.provider.slug}; ordered after priced keys`));
   reasons.push(...priceless);
-  if (pool.length > 1) reasons.push(`${pool.length} candidates in tier ${level}; ties go by the owner's provider order`);
+  const exact = pool.filter((c) => c.fit === 'exact').length;
+  if (pool.length > 1) {
+    const others = pool.length - exact;
+    reasons.push(`${exact} candidate${exact === 1 ? '' : 's'} in tier ${level}${others ? `, ${others} more in other tiers or untiered` : ''}; ties go by the owner's provider order`);
+  }
   if (removed.length > 0) reasons.push(`${removed.length} candidate${removed.length === 1 ? '' : 's'} removed, each with its reason`);
-  const fallbacks = rest.map((c) => ({ engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, note: candidateNote(c) }));
+  const fallbacks = rest.map((c) => ({
+    engine: c.engine, provider: c.provider.slug, model: c.model, effort: c.effort, note: candidateNote(c), level: c.level,
+  }));
   return {
     ...decision, engine: best.engine, provider: best.provider.slug, model: best.model, effort: best.effort,
-    note: candidateNote(best), reasons, fallbacks,
+    note: candidateNote(best), pickLevel: best.level, reasons, fallbacks,
   };
 }

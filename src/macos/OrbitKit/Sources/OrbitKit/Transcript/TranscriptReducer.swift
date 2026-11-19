@@ -1189,19 +1189,21 @@ public struct TranscriptReducer: Sendable, Codable {
             state.items.append(.error(id: nextID(), message: settled))
             return
         }
+        // Already in the owner's language: the translation is the reply, so draw the reply alone.
+        let shown = { (text: String) in translation?.unchanged(from: text) == true ? nil : translation }
         if let i = openAssistant, case .assistant(var b) = state.items[i] {
             b.text = full.isEmpty ? b.streamingText : full
             b.streamingText = ""
             b.seq = seq
             b.turnId = turnId ?? b.turnId
             if ts != nil { b.ts = ts }
-            b.translation = translation
+            b.translation = shown(b.text)
             b.awaitsTranslation = translation == nil && turnTranslated ? true : nil
             state.items[i] = .assistant(b)
         } else {
             state.items.append(.assistant(AssistantBubble(id: nextID(), text: full, streamingText: "",
                                                           seq: seq, turnId: turnId, ts: ts,
-                                                          translation: translation,
+                                                          translation: shown(full),
                                                           awaitsTranslation: translation == nil && turnTranslated ? true : nil)))
         }
         openAssistant = nil
@@ -1226,7 +1228,7 @@ public struct TranscriptReducer: Sendable, Codable {
             if case .assistant(let b) = $0 { return b.seq == of }
             return false
         }), case .assistant(var b) = state.items[i] else { return }
-        b.translation = translation
+        b.translation = translation.unchanged(from: b.text) ? nil : translation
         b.awaitsTranslation = nil
         state.items[i] = .assistant(b)
     }
@@ -2052,7 +2054,8 @@ public struct TranscriptReducer: Sendable, Codable {
         let appr = PendingApproval(id: id, kind: approvalKind(ev),
                                    toolName: str(ev, "toolName") ?? str(ev, "name"),
                                    input: ev.payload["input"],
-                                   translation: ApprovalTranslation.parse(ev.payload["translation"]))
+                                   translation: ApprovalTranslation.parse(ev.payload["translation"]),
+                                   toolUseId: str(ev, "toolUseId"))
         // A translated card is published again under the same id (3A): it replaces the one drawn.
         if let i = state.pendingApprovals.firstIndex(where: { $0.id == id }) {
             state.pendingApprovals[i] = appr
@@ -2125,7 +2128,10 @@ public struct TranscriptReducer: Sendable, Codable {
                 if state.background[i].startedAt == nil { state.background[i].startedAt = proc.startedAt }
                 if state.background[i].kind == nil { state.background[i].kind = proc.kind }
                 if state.background[i].taskId == nil { state.background[i].taskId = proc.taskId }
+                if state.background[i].endedAt == nil { state.background[i].endedAt = proc.endedAt }
                 if state.background[i].status == "running" { state.background[i].status = proc.status }
+                // The server knows a bg_run by its job record, which a live launch does not carry.
+                if proc.kind == "job" { state.background[i].kind = "job" }
             } else {
                 state.background.append(proc)
             }
@@ -2153,8 +2159,19 @@ public struct TranscriptReducer: Sendable, Codable {
         }
         let index = toolUseID.flatMap { id in state.background.firstIndex { $0.id == id } }
             ?? taskID.flatMap { tid in state.background.firstIndex { $0.taskId == tid || $0.id == tid } }
+        // A runner-hosted bg_run's own record states its kind (an engine's shell, agent or workflow
+        // states none, and a SubAgent's report is not about a launch listed here): a `service` is
+        // not listed, a `job` or `watch` is a `job` (shared `deriveBackgroundShells`).
+        let runnerKind = ev.payload["subagentRunId"] == nil ? nonEmpty(str(ev, "kind")) : nil
+        if runnerKind == "service" {
+            if let i = index { state.background.remove(at: i) }
+            return
+        }
+        let ended = ["completed", "done", "failed", "killed", "stopped"].contains(status)
         if let i = index {
             state.background[i].status = status
+            if ended { state.background[i].endedAt = ev.ts ?? state.background[i].endedAt }
+            if runnerKind != nil { state.background[i].kind = "job" }
             if let command { state.background[i].command = command }
             if state.background[i].taskId == nil { state.background[i].taskId = taskID }
         } else {
@@ -2165,7 +2182,8 @@ public struct TranscriptReducer: Sendable, Codable {
             state.background.append(BackgroundProc(id: id, command: command,
                                                    description: launch?.description ?? named?.title,
                                                    status: status, outputTail: "", startedAt: ev.ts,
-                                                   kind: named?.kind, taskId: taskID))
+                                                   kind: runnerKind != nil ? "job" : named?.kind, taskId: taskID,
+                                                   endedAt: ended ? ev.ts : nil))
         }
     }
 

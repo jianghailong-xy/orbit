@@ -1,3 +1,4 @@
+import { LANDING_CHECK_COPY, baselineTitle } from '../lib/landingCheck';
 import { useCallback, useId, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -13,6 +14,7 @@ import type {
   ProjectIntegrationView,
   ProjectOpenItemRow,
   ProjectOpenItemsView,
+  ProjectSignInWait,
 } from '@orbit/shared';
 import { SessionLifecycleState } from '@orbit/shared';
 import { api } from '../api';
@@ -62,6 +64,7 @@ import { TaskRunHandoffNotice } from './TaskRunHandoffNotice';
 import { useOwnerCardTranslation, useOwnerLanguageTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
+import { signInHref } from './TaskSignInHold';
 import { Dialog } from './ui/Dialog';
 import { Textarea } from './ui/Textarea';
 
@@ -109,7 +112,6 @@ export const FROM_ORBIT_TITLE =
 
 export const OPEN_ITEMS_HEADING = 'Open items';
 export const NEEDS_YOU_GROUP = 'Needs you';
-export const WITH_COORDINATOR_GROUP = 'With the coordinator';
 
 /**
  * The word an exception card wears for where the coordinator's handling of it stands (§4.7 H1–H5).
@@ -124,6 +126,16 @@ export const WITH_COORDINATOR_GROUP = 'With the coordinator';
 export const HANDLING_TAG = 'Handling';
 export const HANDLED_TAG = 'Handled';
 export const SUPERSEDED_TAG = 'Superseded';
+/** The tag an item wears while a repair task filed for it is still live (board card-ui-polish D1). */
+export const FIXING_TAG = 'Fixing';
+export const BEING_FIXED_IN = 'Being fixed in';
+export const FIXING_NOTHING_FOR_YOU = 'In progress · nothing for you to do unless it fails.';
+
+/** The repair tasks still working on an item: any not DONE or CANCELLED, the server's own test
+ *  (`openItemRequiredAction`'s `hasLiveFix`), so the card and the sentence it replaces agree. */
+export function liveRepairs(row: Pick<ProjectOpenItemRow, 'handledBy'>): NonNullable<ProjectOpenItemRow['handledBy']> {
+  return (row.handledBy ?? []).filter((task) => task.state !== 'DONE' && task.state !== 'CANCELLED');
+}
 
 /**
  * What each exception card is called, by kind (§7.5, from mock 5).
@@ -155,6 +167,7 @@ const TITLED_KINDS: ReadonlySet<OpenItemKind> = new Set<OpenItemKind>([
 ]);
 
 function itemHeading(row: ProjectOpenItemRow): string {
+  if (row.baseline) return baselineTitle(row.facts?.targetRef?.replace(/^refs\/heads\//u, '') ?? 'the project branch');
   if (row.kind === 'DELIVERY_REVIEW') {
     const reason = row.facts?.review?.reason;
     return (reason ? REVIEW_HEADING[reason] : undefined) ?? row.title;
@@ -295,6 +308,8 @@ export const ACTION_LABEL: Partial<Record<OpenItemAction, string>> = {
 export const REVIEW_ACTION_LABEL = ACTION_LABEL.REVIEW!;
 export const RETRY_ACTION_LABEL = ACTION_LABEL.RETRY!;
 export const RERUN_CHECK_ACTION_LABEL = 'Re-run the check';
+/** What Review does on an `EVIDENCE_UNDECIDED` item (1110): it opens the task's evidence, not a merge card. */
+export const EVIDENCE_REVIEW_CONSEQUENCE = 'Open the task’s evidence to confirm it or send it back.';
 export const REQUIRED_ACTION_FALLBACK = 'Review what needs to happen next.';
 export const RETRY_REASON_FALLBACK = 'Retry the integration after the failed check.';
 export const PROMOTION_RETRY_CONSEQUENCE = 'The current candidate is checked again with your reason.';
@@ -342,6 +357,7 @@ function actionConsequence(
   row: Pick<ProjectOpenItemRow, 'promotionId' | 'kind' | 'lease'>,
   action: OpenItemAction,
 ): string {
+  if (action === 'REVIEW' && row.kind === 'EVIDENCE_UNDECIDED') return EVIDENCE_REVIEW_CONSEQUENCE;
   if (action === 'RETRY') {
     // Three doors under one name, each wearing the words for what it actually re-runs: a
     // candidate's check, a task's landing, or — on a failed task — the task itself
@@ -405,6 +421,10 @@ function actionHref(
 ): string | null {
   switch (action) {
     case 'REVIEW':
+      // 1110: undecided evidence is reviewed on its task, whose Evidence section shows the revision.
+      if (row.kind === 'EVIDENCE_UNDECIDED') {
+        return row.taskId ? `/tasks/${encodeURIComponent(encodeId(row.taskId))}` : null;
+      }
       // The merge card, mounted beside this list by both hosts — the same anchor the question's
       // press uses, and for the same reason: one merge, confirmed in one place (§7.5).
       return row.promotionId != null
@@ -1382,7 +1402,15 @@ export function OpenItemCard({
       onChat={onChat}
       main={main}
     >
-      <CardActions projectId={projectId} row={row} currentPromotionId={currentPromotionId} />
+      {cardActions(row, currentPromotionId).length > 0 || (row.assignee === 'OWNER' && HAND_CLOSABLE_KINDS.has(row.kind))
+        ? (
+          <CardActions
+            projectId={projectId}
+            row={row}
+            currentPromotionId={currentPromotionId}
+            quiet={liveRepairs(row).length > 0}
+          />
+        ) : null}
     </ItemCard>
   );
 }
@@ -1398,6 +1426,27 @@ function FactRow({ label, children }: { label: string; children: ReactNode }): J
       <span className="criteria-decision-k">{label}</span>
       <span className="criteria-decision-v">{children}</span>
     </div>
+  );
+}
+
+/** A row's paths: the first few, and the rest one press away — a delivery can name hundreds, and
+ *  unfolded they push everything after the card out of sight. */
+function PathList({ paths }: { paths: readonly string[] }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const hidden = Math.max(0, paths.length - DETAIL_FILES_SHOWN);
+  const shown = open || hidden === 0 ? paths : paths.slice(0, DETAIL_FILES_SHOWN);
+  return (
+    <>
+      <span className="project-open-item-mono">{shown.join(' · ')}</span>
+      {hidden > 0 ? (
+        <>
+          {' '}
+          <button className="chat-more" onClick={() => setOpen((o) => !o)}>
+            {open ? 'Show less' : `Show ${hidden} more`}
+          </button>
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -1488,6 +1537,17 @@ function ItemFactRows({
   folded?: { projectName: string | null };
 }): JSX.Element | null {
   const facts = row.facts;
+  if (row.baseline) return <div className="project-open-item-facts" data-baseline-card="true">
+    <p>{LANDING_CHECK_COPY.BASELINE_BODY}</p>
+    <FactRow label={LANDING_CHECK_COPY.HELD}>{row.heldTaskIds?.length ?? 0}</FactRow>
+    <FactRow label={LANDING_CHECK_COPY.UPSTREAM}>{row.baseline.upstreamSha}</FactRow>
+    <FactRow label={LANDING_CHECK_COPY.TIP}>{row.baseline.targetSha}</FactRow>
+    <FactRow label={LANDING_CHECK_COPY.BASELINE}>{row.baseline.mergeTreeSha}</FactRow>
+    <FactRow label={LANDING_CHECK_COPY.LABEL}>{row.baseline.check.command}</FactRow>
+    <details><summary>{LANDING_CHECK_COPY.VIEW_HELD}</summary>{row.heldTaskIds?.map((id) =>
+      <div key={id}><Link to={`/tasks/${encodeId(id)}`}>{id}</Link></div>)}</details>
+    <p>{LANDING_CHECK_COPY.RESUMES}</p>
+  </div>;
   // §4.6 X-E5's card draws the claim it is about in three rows (board v4 06 c): which landing, on
   // which runner and since when, and where the runner had got to. An item an older build opened
   // carries none of it and keeps the sentence it always did.
@@ -1518,7 +1578,7 @@ function ItemFactRows({
         <FactRow label="Into">
           {folded?.projectName ? `${folded.projectName}’s branch ` : null}
           <span className="project-open-item-mono">
-            {folded ? shortRef(facts.targetRef) : facts.targetRef}
+            {folded ? shortRef(facts.targetRef) : facts.targetRef.replace(/^refs\/heads\//u, '')}
           </span>
           {facts.targetSha ? ` at ${facts.targetSha.slice(0, 7)}` : null}
           {facts.nothingLanded ? ' · nothing landed' : null}
@@ -1535,8 +1595,8 @@ function ItemFactRows({
               : null}
           </FactRow>
         ) : (
-          <FactRow label="Files">
-            <span className="project-open-item-mono">{facts.files.join(' · ')}</span>
+          <FactRow label={facts.files.length > DETAIL_FILES_SHOWN ? `Files (${facts.files.length})` : 'Files'}>
+            <PathList paths={facts.files} />
           </FactRow>
         )
       ) : null}
@@ -1546,11 +1606,9 @@ function ItemFactRows({
         <FactRow label="Its reason">{facts.review.argument ?? ''}</FactRow>
       ) : facts.review ? (
         <FactRow label="Declared">
-          <span className="project-open-item-mono">
-            {facts.review.declaredPaths.length > 0
-              ? facts.review.declaredPaths.join(' · ')
-              : 'no paths'}
-          </span>
+          {facts.review.declaredPaths.length > 0
+            ? <PathList paths={facts.review.declaredPaths} />
+            : <span className="project-open-item-mono">no paths</span>}
         </FactRow>
       ) : null}
       {facts.task && facts.files.length > 0 && !facts.review && !folded ? (
@@ -1891,10 +1949,14 @@ function CardActions({
   projectId,
   row,
   currentPromotionId,
+  quiet = false,
 }: {
   projectId: string;
   row: ProjectOpenItemRow;
   currentPromotionId?: string | null;
+  /** A repair task is already on it: nothing here is the reader's next step, so every door is a
+   *  quiet link with no consequence line (board card-ui-polish D1 = A). */
+  quiet?: boolean;
 }): JSX.Element {
   const actions = cardActions(row, currentPromotionId);
   // The pair in its own order — the step this kind is asking for, then the alternative beside it —
@@ -1903,7 +1965,7 @@ function CardActions({
   const leading = leadingDoors(row, actions);
   const [primary, secondary] = leading;
   const tierOf = (action: OpenItemAction): PressTier =>
-    action === primary ? 'primary' : action === secondary ? 'secondary' : 'link';
+    quiet ? 'link' : action === primary ? 'primary' : action === secondary ? 'secondary' : 'link';
   const ordered = [...leading, ...actions.filter((action) => !leading.includes(action))];
   const handClosable = row.assignee === 'OWNER' && HAND_CLOSABLE_KINDS.has(row.kind);
   const door = (action: OpenItemAction): JSX.Element => (
@@ -1919,12 +1981,12 @@ function CardActions({
         <ItemLink
           row={row}
           action={action}
-          primary={action === primary}
-          quiet={action !== primary}
+          primary={!quiet && action === primary}
+          quiet={quiet || action !== primary}
           currentPromotionId={currentPromotionId}
         />
       )}
-      <span className="project-open-item-consequence">{actionConsequence(row, action)}</span>
+      {quiet ? null : <span className="project-open-item-consequence">{actionConsequence(row, action)}</span>}
     </div>
   );
   return (
@@ -1933,7 +1995,7 @@ function CardActions({
       {handClosable ? (
         <div className="project-open-item-door" key="MARK_HANDLED">
           <MarkHandledPress row={row} projectId={projectId} />
-          <span className="project-open-item-consequence">{ACTION_CONSEQUENCES.MARK_HANDLED}</span>
+          {quiet ? null : <span className="project-open-item-consequence">{ACTION_CONSEQUENCES.MARK_HANDLED}</span>}
         </div>
       ) : null}
     </>
@@ -1976,10 +2038,19 @@ export function EscalatedItemCard({
       />
     );
   }
-  const heading = escalationHeading(row, now) ?? itemHeading(row);
+  // A baseline item is named by what it is about, whoever has it: the branch whose checks fail.
+  const heading = row.baseline ? itemHeading(row) : escalationHeading(row, now) ?? itemHeading(row);
   return (
     <ItemCard row={row} heading={heading} tone="owner" now={now} onChat={onChat} main={main}>
-      <CardActions projectId={projectId} row={row} currentPromotionId={currentPromotionId} />
+      {cardActions(row, currentPromotionId).length > 0 || (row.assignee === 'OWNER' && HAND_CLOSABLE_KINDS.has(row.kind))
+        ? (
+          <CardActions
+            projectId={projectId}
+            row={row}
+            currentPromotionId={currentPromotionId}
+            quiet={liveRepairs(row).length > 0}
+          />
+        ) : null}
     </ItemCard>
   );
 }
@@ -2085,7 +2156,13 @@ function ItemCard({
   main?: string;
   children?: ReactNode;
 }): JSX.Element {
-  const tag = handlingTag(row);
+  const repairs = liveRepairs(row);
+  const fixing = repairs.length > 0;
+  const tag = handlingTag(row) ?? (fixing ? { text: FIXING_TAG, tone: 'handling' as const } : null);
+  // While a repair is live the server's sentence only says so, and the line below says it with a
+  // link to the task — one of the two is enough.
+  const requiredAction = fixing ? null : row.requiredAction?.trim() || row.detailLine?.trim()
+    || (row.baseline ? null : REQUIRED_ACTION_FALLBACK);
   return (
     <div
       className={`approval-card project-open-item-card is-${tone}`}
@@ -2107,10 +2184,25 @@ function ItemCard({
         </span>
       </div>
       <div className="approval-body is-plan project-open-item-body">
-        <div className="project-open-item-next">
-          <p className="project-open-item-required-action">
-            {row.requiredAction ?? row.detailLine ?? REQUIRED_ACTION_FALLBACK}
-          </p>
+        {fixing ? (
+          <div className="project-open-item-fixing">
+            <span className="project-open-item-fixing-spin" aria-hidden="true" />
+            <div>
+              <div>
+                {BEING_FIXED_IN}{' '}
+                {repairs.map((task, index) => (
+                  <span key={task.taskId}>
+                    {index > 0 ? ' · ' : ''}
+                    <Link to={`/tasks/${encodeURIComponent(encodeId(task.taskId))}`}>{task.title} ↗</Link>
+                  </span>
+                ))}
+              </div>
+              <div className="project-open-item-fixing-sub">{FIXING_NOTHING_FOR_YOU}</div>
+            </div>
+          </div>
+        ) : null}
+        {!fixing && (requiredAction || row.handledBy?.length || children) ? <div className="project-open-item-next">
+          {requiredAction ? <p className="project-open-item-required-action">{requiredAction}</p> : null}
           {row.handledBy?.length ? (
             <p className="project-open-item-handled-by">
               {row.handledBy.map((task, index) => (
@@ -2122,10 +2214,15 @@ function ItemCard({
             </p>
           ) : null}
           {children ? <div className="project-open-item-actions">{children}</div> : null}
-        </div>
+        </div> : null}
         <ItemFactRows row={row} heading={heading} />
         <ItemHandlingRows row={row} now={now} main={main} />
-        <ItemChatRow row={row} onChat={onChat} />
+        {fixing ? (
+          <div className="project-open-item-actions project-open-item-quiet-row">
+            {children}
+            <ItemChatRow row={row} onChat={onChat} />
+          </div>
+        ) : <ItemChatRow row={row} onChat={onChat} />}
       </div>
       <div className="project-open-item-foot">
         {tone === 'settled' ? settledLine(row, now) : ownerLine(row, now)}
@@ -2220,7 +2317,8 @@ export interface CoordinatorWorkspaceFacts {
 
 /** The kinds the "Who fixes it?" card draws, once they are the owner's by escalation, a hand-over, an
  *  ended or missing coordinator. A failed chain's 3rd failure and a silent landing claim keep cards
- *  of their own. */
+ *  of their own, and so does a baseline item (`row.baseline`): it is about the project branch with
+ *  main, not one task's branch, so its heading, facts, held tasks and resume line are the card. */
 const WHO_FIXES_KINDS: ReadonlySet<OpenItemKind> = new Set<OpenItemKind>([
   'INTEGRATION_CONFLICT',
   'INTEGRATION_CHECK_FAILED',
@@ -2231,6 +2329,7 @@ const WHO_FIXES_KINDS: ReadonlySet<OpenItemKind> = new Set<OpenItemKind>([
 
 export function whoFixesIt(row: ProjectOpenItemRow): boolean {
   return row.assignee === 'OWNER'
+    && !row.baseline
     && WHO_FIXES_KINDS.has(row.kind)
     && row.assigneeReason !== 'CHAIN_LIMIT'
     && row.assigneeReason !== 'DEFAULT';
@@ -2878,7 +2977,7 @@ export function isOwnerExceptionCard(row: ProjectOpenItemRow): boolean {
 }
 
 /**
- * Every open exception of this project, as cards, wherever a transcript wants them: the project's
+ * The owner’s exceptions for this project, as cards, wherever a transcript wants them: the project's
  * coordinator conversation draws these INTO its own turns, at the moment each one happened, and the
  * project page expands the same components (§7.5).
  *
@@ -2916,14 +3015,9 @@ export function exceptionCardRows(
  * the thing that stopped the project.
  */
 function ordered(items: ProjectOpenItemsView | undefined): ProjectOpenItemRow[] {
-  // The settled ones too (§4.7 H5): a card the conversation drew while the coordinator handled it
-  // stays at the moment it happened and says how it ended, rather than vanishing from under the
-  // reader the moment its rerun lands.
-  const all = [
-    ...(items?.needsYou ?? []),
-    ...(items?.withCoordinator ?? []),
-    ...(items?.settled ?? []),
-  ];
+  // Keep settled cards for items the owner could see before they ended.
+  const all = [...(items?.needsYou ?? []), ...(items?.settled ?? [])]
+    .filter((row) => row.assignee === 'OWNER');
   const paused = all.filter((row) => row.kind === 'FUSE_PAUSED');
   const rest = all
     .filter((row) => row.kind !== 'FUSE_PAUSED')
@@ -3069,6 +3163,31 @@ function OwnStartRowView({ onStart }: { onStart: () => void }): JSX.Element {
   );
 }
 
+/**
+ * One sign-in the project's held tasks wait for (`signIns`): "2 tasks wait for a sign-in", which engine on
+ * which machine, and Sign in into that machine's sign-in. Derived by the server on each read, so it goes
+ * once the engine is signed in.
+ */
+export function SignInWaitRowView({ wait }: { wait: ProjectSignInWait }): JSX.Element {
+  return (
+    <li className="project-open-item-row is-owner" data-kind="SIGN_IN_WAIT">
+      <span className="project-open-item-dot" aria-hidden="true" />
+      <div className="project-open-item-main">
+        <div className="project-open-item-title" title={wait.title}>{wait.title}</div>
+        <div className="project-open-item-line" title={wait.detailLine}>{wait.detailLine}</div>
+      </div>
+      <div className="project-open-item-who">
+        <span>{WHO.OWNER}</span>
+      </div>
+      <div className="project-open-item-press">
+        <Link className="project-open-item-action is-primary" to={signInHref(wait)}>
+          Sign in
+        </Link>
+      </div>
+    </li>
+  );
+}
+
 /** The owner-facing DONE_REQUEST row opens the same settlement card as the transcript. */
 function DoneRequestRowView({
   row,
@@ -3208,12 +3327,12 @@ export function ProjectOpenItems({
     ...(doneRequest ? [doneRequest] : []),
     ...(items.data?.needsYou ?? []).filter((row) => row.kind !== 'FUSE_PAUSED' && row.kind !== 'DONE_REQUEST'),
   ];
-  const withCoordinator = items.data?.withCoordinator ?? [];
+  const signIns = items.data?.signIns ?? [];
   const ownStart = start?.kind === 'own' && onStartProject ? onStartProject : null;
   const ownDone = items.data !== undefined && !doneRequest && onRecordDone ? onRecordDone : null;
   if (
     !projectId
-    || (paused.length + needsYou.length + withCoordinator.length === 0 && !ownStart && !ownDone)
+    || (paused.length + needsYou.length + signIns.length === 0 && !ownStart && !ownDone)
   ) return null;
 
   return (
@@ -3221,18 +3340,21 @@ export function ProjectOpenItems({
       <header className="project-open-items-head">
         <span className="project-open-items-title">{OPEN_ITEMS_HEADING}</span>
         <span className="project-open-items-hint">
-          {`${needsYou.length} need you · ${withCoordinator.length} with the coordinator · oldest first`}
+          {`${needsYou.length + signIns.length} need you · oldest first`}
         </span>
       </header>
       {paused.map((row) => (
         <FusePauseCard key={row.itemId} projectId={projectId} row={row} now={now} />
       ))}
-      {needsYou.length > 0 || ownStart || ownDone ? (
+      {needsYou.length > 0 || signIns.length > 0 || ownStart || ownDone ? (
         <>
           <div className="project-open-items-group">{NEEDS_YOU_GROUP}</div>
           <ul className="project-open-items-list">
             {ownStart ? <OwnStartRowView onStart={ownStart} /> : null}
             {ownDone ? <OwnDoneRowView onRecord={ownDone} /> : null}
+            {signIns.map((wait) => (
+              <SignInWaitRowView key={`${wait.runnerId}:${wait.engine}`} wait={wait} />
+            ))}
             {needsYou.map((row) =>
               row === startRequest ? (
                 <StartRequestRowView
@@ -3261,22 +3383,6 @@ export function ProjectOpenItems({
                 />
               ),
             )}
-          </ul>
-        </>
-      ) : null}
-      {withCoordinator.length > 0 ? (
-        <>
-          <div className="project-open-items-group">{WITH_COORDINATOR_GROUP}</div>
-          <ul className="project-open-items-list">
-            {withCoordinator.map((row) => (
-              <OpenItemRowView
-                key={row.itemId}
-                row={row}
-                now={now}
-                currentPromotionId={currentPromotionId}
-                main={main}
-              />
-            ))}
           </ul>
         </>
       ) : null}

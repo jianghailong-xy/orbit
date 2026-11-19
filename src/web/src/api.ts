@@ -1,5 +1,6 @@
 import type {
   ApprovalTranslation,
+  BranchCommit,
   GuestSessionSummary,
   MainCheckoutActionAnswer,
   MainCheckoutActionPost,
@@ -985,6 +986,11 @@ export interface ApprovalInfo {
 /** Pending (default) tool-permission approvals awaiting a human allow/deny. */
 export const listApprovals = (sessionId: string, status = 'PENDING') =>
   api<ApprovalInfo[]>(`/sessions/${sessionId}/approvals?status=${status}`);
+
+/** Every AskUserQuestion card of the session, decided or not: an answered question's record shows
+ *  the questions as its card did, in the owner's language (`translation`). */
+export const listQuestionApprovals = (sessionId: string) =>
+  api<ApprovalInfo[]>(`/sessions/${sessionId}/approvals?toolName=AskUserQuestion`);
 
 /** A claude permission rule so future "same kind" calls are auto-allowed
  *  (mirrors PermissionRule in @orbit/shared). */
@@ -2149,6 +2155,9 @@ export interface SessionDetail {
   branch?: string | null;
   baseSha?: string | null;
   changedFiles?: SessionChangedFile[] | null;
+  /** The branch's commits, base to tip, newest first, as the runner last read them. Null/absent from a
+   *  runner too old to report them: the bar then counts files, as it did before. */
+  branchCommits?: BranchCommit[] | null;
   isolationStatus?: string | null;
   // "Merge to main" outcome (see mergeSessionToMain): 'pending' while the runner works,
   // then 'merged' (mergedAt set) | 'conflict' | 'error' (mergeError carries why). Null

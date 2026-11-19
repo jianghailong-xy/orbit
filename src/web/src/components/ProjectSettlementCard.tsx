@@ -704,12 +704,14 @@ export function SessionProjectSettlementCard({
   const project = projectId ?? '';
   const documentRead = useQuery({
     queryKey: ['project', project],
+    meta: { entities: ['project', 'task'] },
     queryFn: () => api<SettlementProjectDocument>(`/projects/${encodeURIComponent(project)}`),
     enabled: Boolean(projectId) && coordinator,
     refetchInterval: streamPoll(20_000),
   });
   const openItemsRead = useQuery({
     queryKey: ['project', project, 'open-items'],
+    meta: { entities: ['project', 'task', 'session'] },
     queryFn: () => api<{ doneRequest?: ProjectOpenItemRow | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(`/projects/${encodeURIComponent(project)}/open-items`),
     enabled: Boolean(projectId) && coordinator,
     refetchInterval: streamPoll(20_000),
@@ -744,12 +746,14 @@ export function SessionProjectSettlementCard({
   const needsStanding = doneDelivered || doneRequest !== null || hasDoneSignal;
   const standingRead = useQuery({
     queryKey: acceptanceConfirmationKey(project),
+    meta: { entities: ['project', 'task'] },
     queryFn: () => readAcceptanceConfirmation(project),
     enabled: Boolean(projectId) && needsStanding,
     refetchInterval: needsStanding ? streamPoll(20_000) : false,
   });
   const doneCheckRead = useQuery({
     queryKey: ['project', project, 'done-check'],
+    meta: { entities: ['project', 'task', 'session'] },
     queryFn: () => api<ProjectDoneCheck>(`/projects/${encodeURIComponent(project)}/done-check`),
     enabled: Boolean(projectId) && needsStanding && !doneRequest,
     refetchInterval: needsStanding ? streamPoll(20_000) : false,
@@ -828,6 +832,7 @@ export function SessionProjectSettlementCard({
         notYetRefused={answerRefusedUntranslated(decline.error) && decline.variables
           ? (sendAsWritten) => decline.mutateAsync({ note: decline.variables!.note, sendAsWritten })
           : null}
+        notYetRefusal={decline.error}
         notYetBusy={decline.isPending}
         openItemsCount={orbitCheckedOpenItemCount(openItemsRead.data)}
         runningCount={doneProject.derivedDone?.counts?.byReason?.IN_FLIGHT ?? 0}
@@ -877,6 +882,8 @@ export interface ProjectDoneCardProps {
   /** The Not yet note the server refused 422 TRANSLATION_FAILED, so nothing was sent: posts it again,
    *  with `sendAsWritten: true` for Send as written. Null when nothing was refused. */
   notYetRefused?: ((sendAsWritten: boolean) => Promise<unknown>) | null;
+  /** That refusal itself, whose failureReason/httpStatus the line says why with (policy board frame 5). */
+  notYetRefusal?: unknown;
   onRecordDone?: () => void;
   onNotYet?: (note: string) => void;
   onReopen?: () => void;
@@ -1165,6 +1172,7 @@ export function ProjectDoneCard({
   notYetBusy = false,
   translation = null,
   notYetRefused = null,
+  notYetRefusal,
   onRecordDone,
   onNotYet,
   onReopen,
@@ -1308,7 +1316,7 @@ export function ProjectDoneCard({
               disabled={notYetBusy}
             />
             <p>{PROJECT_DONE_COPY.notYetHint}</p>
-            {notYetRefused ? <RefusedAnswerFoot resend={notYetRefused} /> : null}
+            {notYetRefused ? <RefusedAnswerFoot resend={notYetRefused} error={notYetRefusal} /> : null}
             <div className="project-done-not-yet-actions">
               <button type="button" className="card-action card-action--primary" disabled={notYetBusy || !note.trim()} onClick={() => onNotYet?.(note.trim())}>
                 {PROJECT_DONE_COPY.sendToCoordinator}
@@ -1371,23 +1379,27 @@ export function ProjectDoneDialog({
   const qc = useQueryClient();
   const projectRead = useQuery({
     queryKey: ['project', projectId],
+    meta: { entities: ['project', 'task'] },
     queryFn: () => api<ProjectDoneDocument>(`/projects/${encodeURIComponent(projectId)}`),
     enabled: open && Boolean(projectId) && suppliedProject == null,
   });
   const openItemsRead = useQuery({
     queryKey: ['project', projectId, 'open-items'],
+    meta: { entities: ['project', 'task', 'session'] },
     queryFn: () => api<{ doneRequest?: ProjectOpenItemRow | null; startRequest?: ProjectOpenItemRow | null; needsYou?: ProjectOpenItemRow[]; withCoordinator?: ProjectOpenItemRow[] }>(`/projects/${encodeURIComponent(projectId)}/open-items`),
     enabled: open && Boolean(projectId) && suppliedRow === undefined,
     refetchInterval: open ? streamPoll(20_000) : false,
   });
   const standingRead = useQuery({
     queryKey: acceptanceConfirmationKey(projectId),
+    meta: { entities: ['project', 'task'] },
     queryFn: () => readAcceptanceConfirmation(projectId),
     enabled: open && Boolean(projectId),
     refetchInterval: open ? streamPoll(20_000) : false,
   });
   const doneCheckRead = useQuery({
     queryKey: ['project', projectId, 'done-check'],
+    meta: { entities: ['project', 'task', 'session'] },
     queryFn: () => api<ProjectDoneCheck>(`/projects/${encodeURIComponent(projectId)}/done-check`),
     enabled: open && Boolean(projectId) && !(suppliedRow ?? openItemsRead.data?.doneRequest)?.doneRequest,
     refetchInterval: open ? streamPoll(20_000) : false,
@@ -1457,6 +1469,7 @@ export function ProjectDoneDialog({
           notYetRefused={answerRefusedUntranslated(declineError) && decline.variables
             ? (sendAsWritten) => decline.mutateAsync({ ...decline.variables!, sendAsWritten })
             : null}
+          notYetRefusal={declineError}
           notYetBusy={decline.isPending}
           doneCheck={doneCheckRead.data}
           ownerInitiated={!request}
@@ -1476,6 +1489,7 @@ export function ProjectSessionsDoneCard({ projectId, project }: { projectId: str
   const qc = useQueryClient();
   const standing = useQuery({
     queryKey: acceptanceConfirmationKey(projectId),
+    meta: { entities: ['project', 'task'] },
     queryFn: () => readAcceptanceConfirmation(projectId),
     enabled: project.doneBy === 'DERIVED',
   });
