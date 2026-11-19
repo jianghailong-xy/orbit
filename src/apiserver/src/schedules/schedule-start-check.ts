@@ -19,7 +19,7 @@ import { isWiderThanStarter, resolvePermissionMode } from '../common/permission-
 import { agentProviderSeed } from '../workspaces/workspace-provider';
 import { scheduleRunMode, scheduleRunPermissionMode } from './schedule-access';
 import { widenedParts, type AccessLevel, type Envelope } from './schedule-envelope';
-import { instantOfLocal, offsetAt, parseRule, ruleCommandHash, runsPerWeek } from './schedule-time';
+import { instantOfLocal, offsetAt, parseRule, ruleCommandHash, ruleDiagnosticCommands, runsPerWeek } from './schedule-time';
 
 export type ScheduleHeldReason =
   | 'WORKSPACE_NOT_OWNED'
@@ -91,6 +91,7 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<St
     runsPerWeek: schedule.envelopeRunsPerWeek,
     runLimitMinutes: schedule.envelopeRunLimitMinutes,
     commandHash: schedule.envelopeCommandHash,
+    diagnosticCommands: schedule.envelopeDiagnosticCommands,
   };
   const rule = parseRule(schedule.rule);
   const need: Envelope = {
@@ -99,6 +100,7 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<St
     runsPerWeek: runsPerWeek(rule),
     runLimitMinutes: schedule.runLimitMinutes,
     commandHash: ruleCommandHash(rule),
+    diagnosticCommands: ruleDiagnosticCommands(rule),
   };
   if (widenedParts(envelope, need).length > 0) return { ok: false, reason: 'OUTSIDE_ENVELOPE' };
 

@@ -31,6 +31,15 @@ const conditionProbeRules = "The condition's command is a probe: the workspace's
 	"Today, a condition that already holds fires at once, and a call without a baseline is refused. On an Orbit Cloud " +
 	"workspace a condition keeps the workspace awake while it waits, which costs the owner compute."
 
+// conditionDiagnosticRules says what a WHEN rule's diagnosticCommands are, for its schema and schedule_create's
+// description (docs/condition-triggers-design.md §7).
+const conditionDiagnosticRules = "the exact read-only shell commands a run its condition starts may run with nobody " +
+	"asked, such as [\"ceph df\", \"ceph osd df\", \"ceph -s\"]: the create card shows them under the probe command, " +
+	"and the same Create approves both. Such a run raises no approval card: a listed command, matched whole and exactly " +
+	"as written, runs; any other command that needs approval is refused at once, and the run goes on and says so in " +
+	"its report. List the commands the run will need to look further when it fires, having run each once yourself; " +
+	"no prefixes or wildcards, and never the probe command itself. Adding one later waits for the owner's Allow."
+
 // conditionProps are a condition's fields as both create tools take them. A WHEN rule also takes rearm and
 // repeatSeconds; a task's startWhen fires once and takes neither.
 func conditionProps(when bool) map[string]interface{} {
@@ -106,6 +115,11 @@ func whenRuleProps(obj func(map[string]interface{}, ...string) map[string]interf
 		"runsPerWeek": map[string]interface{}{
 			"type": "integer", "minimum": 1, "maximum": 7,
 			"description": "WHEN only: how many runs its firings may start in 7 days, 3 when omitted; a firing over it is recorded as missed.",
+		},
+		"diagnosticCommands": map[string]interface{}{
+			"type": "array", "maxItems": 10,
+			"items":       map[string]interface{}{"type": "string"},
+			"description": "WHEN only: the diagnostic commands, " + conditionDiagnosticRules,
 		},
 	}
 }

@@ -10171,6 +10171,10 @@ model Schedule {
   envelopeRunLimitMinutes  Int                 @map("envelope_run_limit_minutes")
   /// A WHEN rule's approved probe command, as its sha256 (migration 1040); NULL for a timed schedule.
   envelopeCommandHash      String?             @map("envelope_command_hash")
+  /// A WHEN rule's approved diagnostic commands (migration 1255, docs/condition-triggers-design.md §7): the exact
+  /// read-only commands a run its condition started may run with no card. Written only by the owner's press, like the
+  /// rest of the envelope; empty for a timed schedule and a WHEN rule with none.
+  envelopeDiagnosticCommands String[]          @default([]) @map("envelope_diagnostic_commands")
   state                    ScheduleState       @default(ACTIVE)
   heldReason               String?             @map("held_reason")
   endedReason              ScheduleEndedReason? @map("ended_reason")
@@ -10242,6 +10246,9 @@ model ScheduleRun {
   /// The level the run started with (§6.2, migration 0860): what its session is held to, whatever the schedule
   /// says later. NULL until the run starts.
   accessLevel      ScheduleAccessLevel? @map("access_level")
+  /// The commands a CONDITION run asked to run that were not among its schedule's diagnostic commands, refused at the
+  /// approval door with no card (migration 1255, docs/condition-triggers-design.md §7), in the order asked.
+  refusedCommands  String[]           @default([]) @map("refused_commands")
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions         Session[]
 

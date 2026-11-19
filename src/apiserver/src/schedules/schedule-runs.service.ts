@@ -77,6 +77,7 @@ import {
 import type { ConditionFiring } from '../conditions/conditions.service';
 import { sampleHolds } from '../conditions/condition-evaluation';
 import { RUN_BLOCK_MAX_SAMPLES, reading, scheduledRunTurn, type RunBlockFiring } from './schedule-run-block';
+import { conditionRunDiagnosticCommands } from './schedule-access';
 import {
   scheduleBudgetStarts,
   scheduleOverBudget,
@@ -1524,6 +1525,8 @@ export class ScheduleRunsService {
       accessLevel: schedule.accessLevel,
       runLimitMinutes: schedule.runLimitMinutes,
       firing: run.trigger === 'CONDITION' ? await this.firingOf(tx, schedule, run) : null,
+      // What the approval door lets this run run with no card (docs/condition-triggers-design.md §7).
+      diagnosticCommands: run.trigger === 'CONDITION' ? conditionRunDiagnosticCommands(schedule) : null,
     });
   }
 
