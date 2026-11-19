@@ -3194,6 +3194,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1240 adds a plain index on project_coordinator_wake (idempotency_key); no row is written, and no preserved
       // relation, trigger, function or DONE fence changes.
       '1240_project_coordinator_wake_key_idx',
+      // 1250 renames each account's managed runner from orbit-managed to Orbit Cloud: an UPDATE of runner.name joined to
+      // managed_runner; runner is not a preserved relation, and no trigger, function or DONE fence changes.
+      '1250_managed_runner_name_orbit_cloud',
       // 1255 adds schedule.envelope_diagnostic_commands and schedule_run.refused_commands (TEXT[] NOT NULL DEFAULT
       // '{}'); no row is rewritten, and no preserved relation, trigger, function or DONE fence changes.
       '1255_schedule_diagnostic_commands'],
