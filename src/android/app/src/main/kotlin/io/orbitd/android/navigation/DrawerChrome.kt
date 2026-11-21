@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -46,7 +47,9 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import io.orbitd.android.R
 import io.orbitd.android.directory.QueuedDiskLow
@@ -138,6 +141,12 @@ fun OrbitDrawerShell(state: OrbitDrawerState, drawer: @Composable () -> Unit, co
             if (shown) Box(Modifier.fillMaxSize().testTag("drawer-scrim")
                 .semantics { contentDescription = "Close navigation"; onClick { scope.launch { state.close() }; true } }
                 .pointerInput(Unit) { detectTapGestures { scope.launch { state.close() } } })
+        }
+        // Closed, the left edge's swipe opens the drawer instead of going Back. Android honours at most 200 dp of exclusion per
+        // edge, so a 200 dp strip mid-height takes it; the edge above and below still goes Back.
+        if (!shown) {
+            val edge = max(with(density) { WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr).toDp() }, 24.dp)
+            Box(Modifier.align(Alignment.CenterStart).width(edge).height(200.dp).testTag("drawer-edge").systemGestureExclusion())
         }
     }
 }
