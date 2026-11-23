@@ -68,21 +68,33 @@ public struct ModelIdentity: Codable, Equatable, Sendable {
     }
 }
 
-/// One row of the Model tiers table: a provider's model, placed in its model's block. A block is one model's rows on
-/// every provider listing it; the first row names the model and carries its Quality, the rest only their provider.
-public struct ModelTierTableRow: Identifiable, Equatable, Sendable {
-    public let provider: ProviderTierRow
-    public let model: ProviderModelTier
+/// One model of the Model tiers table, as web's Model routing draws it: the accounts (providers) listing it, by the
+/// server's `identity`. One account's model is one row; several open, closed at first, to a row per account.
+public struct ModelTierBlock: Identifiable, Equatable, Sendable {
+    /// One account listing the model: its provider, and the model as that provider lists it (its id and tier).
+    public struct Account: Identifiable, Equatable, Sendable {
+        public let provider: ProviderTierRow
+        public let model: ProviderModelTier
+        public var id: String { provider.slug + "\n" + model.model }
+    }
+
+    public let key: String
     /// The model's vendor name when known, else its id.
     public let name: String
-    /// The row above is the same model.
-    public let continues: Bool
-    /// The row below is the same model.
-    public let continued: Bool
-    /// The other providers listing the same model, whose runs its Quality counts too.
-    public let pooledWith: [String]
+    /// In the order the providers come.
+    public let accounts: [Account]
 
-    public var id: String { provider.slug + "\n" + model.model }
+    public var id: String { key }
+    /// The account, when there is only one.
+    public var single: Account? { accounts.count == 1 ? accounts[0] : nil }
+}
+
+/// A model's Quality on one line (web's qualitySummary): the figures there are, "Not enough data" with neither, "No runs
+/// yet" with no run at all. `detail` is its tooltip: both lines in full, and who rated.
+public struct QualitySummary: Equatable, Sendable {
+    public let text: String
+    public let muted: Bool
+    public let detail: String?
 }
 
 /// Who rated a model's SubAgent runs: a parent session's own model, and how many ratings it gave (shared ModelQualityRater).
@@ -241,7 +253,6 @@ public enum SubagentSettings {
     public static let saveBlockedFailed = "Couldn't save blocked providers"
 
     public static let modelTiers = "Model tiers"
-    public static let columnProvider = "Provider"
     public static let columnModel = "Model"
     public static let columnTier = "Tier"
     public static let columnPrice = "Price / M out"
@@ -256,11 +267,12 @@ public enum SubagentSettings {
     public static let yours = "Yours"
     public static let tierSaveFailed = "Couldn't save the tier"
     public static let columnQuality = "Quality"
-    public static let qualitySubagents = "SubAgents"
-    public static let qualityTasks = "Tasks"
     public static let notEnoughRatings = "Not enough ratings"
     public static let notEnoughTasks = "Not enough tasks"
     public static let noRunsYet = "No runs yet"
+    public static let notEnoughData = "Not enough data"
+    /// A model's Tier or Price when its accounts differ.
+    public static let varies = "Varies"
     public static let qualityFooter = "Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating "
         + "of each result, last 90 days, recent ratings weighed more. Tasks: share of done tasks that passed on their "
         + "first run; runs that hit a usage limit or a model at capacity are left out."
@@ -310,39 +322,58 @@ public enum SubagentSettings {
         providers.filter { !$0.models.isEmpty }
     }
 
-    /// The table's rows, one block per model, as web's Model routing draws them: each model's rows right after its first,
-    /// in the order the first came. A row with no identity (an older server) is a block of its own.
-    public static func tableRows(_ providers: [ProviderTierRow]) -> [ModelTierTableRow] {
-        let listed = providers.flatMap { provider in provider.models.map { (provider, $0) } }
-        let key = { (provider: ProviderTierRow, model: ProviderModelTier) in model.identity?.key ?? provider.slug + "\n" + model.model }
+    /// The table's models, one per identity (a model the server names none of, from an older server, is its provider's
+    /// own), by name with the numbers in it as numbers: GPT-5.6 Sol, GPT-6.1 Sol, GPT-6.2 Sol.
+    public static func tableModels(_ providers: [ProviderTierRow]) -> [ModelTierBlock] {
         var order: [String] = []
-        var blocks: [String: [(ProviderTierRow, ProviderModelTier)]] = [:]
-        for (provider, model) in listed {
-            let k = key(provider, model)
-            if blocks[k] == nil { order.append(k) }
-            blocks[k, default: []].append((provider, model))
-        }
-        return order.flatMap { k -> [ModelTierTableRow] in
-            let block = blocks[k]!
-            var labels: [String] = []
-            for (provider, _) in block where !labels.contains(provider.label) { labels.append(provider.label) }
-            return block.enumerated().map { index, entry in
-                ModelTierTableRow(provider: entry.0, model: entry.1, name: entry.1.identity?.name ?? entry.1.model,
-                                  continues: index > 0, continued: index < block.count - 1,
-                                  pooledWith: labels.filter { $0 != entry.0.label })
+        var accounts: [String: [ModelTierBlock.Account]] = [:]
+        for provider in providers {
+            for model in provider.models {
+                let key = model.identity?.key ?? provider.slug + "\n" + model.model
+                if accounts[key] == nil { order.append(key) }
+                accounts[key, default: []].append(.init(provider: provider, model: model))
             }
         }
+        return order.map { key in
+            let listed = accounts[key]!
+            let name = listed.lazy.compactMap { $0.model.identity?.name }.first ?? listed[0].model.model
+            return ModelTierBlock(key: key, name: name, accounts: listed)
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Under a model's Quality: how many providers its figures count, said only where there is a figure to explain.
-    public static func pooledText(_ lines: QualityLines, pooledWith: [String]) -> String? {
-        if pooledWith.isEmpty || lines.empty || (lines.subagents.muted && lines.tasks.muted) { return nil }
-        return "Pooled across \(pooledWith.count + 1) providers"
+    /// Beside a model's name: its provider when it has one account, else how many.
+    public static func accountsText(_ block: ModelTierBlock) -> String {
+        block.single?.provider.label ?? "\(block.accounts.count) accounts"
     }
 
-    /// The pooled line's tooltip: the other providers by name.
-    public static func pooledTip(_ pooledWith: [String]) -> String {
-        "Runs on " + pooledWith.joined(separator: ", ") + " are counted too"
+    /// A model's Tier, its accounts' when they all agree, else "Varies".
+    public static func blockTierText(_ block: ModelTierBlock) -> String {
+        let texts = Set(block.accounts.map { modelTierText($0.model) })
+        return texts.count == 1 ? texts.first! : varies
+    }
+
+    /// A model's Price, its accounts' when they all agree, else "Varies".
+    public static func blockPriceText(_ block: ModelTierBlock) -> String {
+        let texts = Set(block.accounts.map { priceText($0.model, billing: $0.provider.billing) })
+        return texts.count == 1 ? texts.first! : varies
+    }
+
+    /// A model's Quality on one line (web's qualitySummary).
+    public static func qualitySummary(_ quality: ModelQuality) -> QualitySummary {
+        let lines = qualityLines(quality)
+        if lines.empty { return QualitySummary(text: noRunsYet, muted: true, detail: nil) }
+        var parts: [String] = []
+        if let rating = quality.subagent.averageRating {
+            parts.append("Rated " + String(format: "%.1f", rating) + " (\(quality.subagent.ratedCount))")
+        }
+        if let rate = quality.tasks.firstPassRate {
+            parts.append("\(Int((rate * 100).rounded()))% first pass · \(quality.tasks.completedTaskCount) tasks")
+        }
+        let detail = (["SubAgents: " + lines.subagents.text, "Tasks: " + lines.tasks.text] + (lines.raters.map { [$0] } ?? []))
+            .joined(separator: "\n")
+        return parts.isEmpty ? QualitySummary(text: notEnoughData, muted: true, detail: detail)
+            : QualitySummary(text: parts.joined(separator: " · "), muted: false, detail: detail)
     }
 
     /// A model's Tier cell: "Not set", "S–XL by effort", or the levels joined ("L · XL").
