@@ -65,6 +65,8 @@ stay as the light way to bring one outsider into one thing.
 
 ### 3.1 Acting in an account
 
+How a person sees which account they are in (switcher, cues, cards): board `docs/mocks/team-accounts/`.
+
 Each request carries the account it acts in: a header (`X-Orbit-Account`) from the clients, defaulting to the
 personal account. `JwtAuthGuard` checks membership once and sets two values the rest of the code reads:
 
