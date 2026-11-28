@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from pathlib import Path
 import task_card_states
+import composer_refs_fixture
 
 SESSION='01a0cca7-8609-70ed-a0e2-d4b55b832b60'
 CREATED='01a0cca7-8609-70ed-a0e2-d4b55b832b70'
@@ -133,6 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             key=str(uuid.uuid4()); state.attachments[key]={'name':part.get_filename(),'mime':part.get_content_type(),'size':len(data),
                 'sha256':hashlib.sha256(data).hexdigest(),'sessionId':parse_qs(url.query).get('sessionId',[None])[0], 'bytes':data,'references':[]}
             return self.reply({'id':key})
+        if path=='/api/link-previews': return self.reply(composer_refs_fixture.previews(body.get('refs',[]),SESSION,'Composer conversation'))
         if path.endswith('/turns') and method=='POST' or path.endswith('/resume'):
             key=body['clientTurnId']
             # An answer on its way (seconds): the Sending… bubble's wait, or — past 20 s — one the device ends.
@@ -242,6 +244,10 @@ class Handler(BaseHTTPRequestHandler):
         if path==f'/api/projects/{PROJECT}': return self.reply({'id':PROJECT,'title':'Composer discussion','acceptanceCriteriaItems':[{'ordinal':0,'text':'Keep the discussion draft'}]})
         if path==f'/api/projects/{PROJECT}/acceptance/confirmation': return self.reply({'state':'UNCONFIRMED','currentVersion':{'digest':'fixture-criteria-seal'}})
         if path.endswith('/confirmation-under-review'): return self.reply(None)
+        # The composer's `@` and `#` menus (composer_refs_fixture).
+        if path=='/api/sessions/search': return self.reply(composer_refs_fixture.hits(SESSION,'Composer conversation',parse_qs(url.query).get('q',[''])[0]))
+        if path=='/api/projects/sidebar': return self.reply(composer_refs_fixture.projects(PROJECT))
+        if path=='/api/tasks/page': return self.reply(composer_refs_fixture.tasks(parse_qs(url.query).get('q',[''])[0]))
         return self.reply([])
     def drive(self,url):
         path=url.path[len('/api/drive/'):]; query=parse_qs(url.query)
