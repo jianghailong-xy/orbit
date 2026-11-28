@@ -45,7 +45,9 @@ data class SentMessage(val turnId: String, val words: String, val attachments: L
 @Serializable
 data class ComposerDraft(val text: String = "", val selectionStart: Int = 0, val selectionEnd: Int = 0,
     val attachments: List<StagedAttachment> = emptyList(), val pending: PendingSend? = null,
-    val resumeConfig: JsonObject = JsonObject(emptyMap()), val createdSessionId: String? = null)
+    val resumeConfig: JsonObject = JsonObject(emptyMap()), val createdSessionId: String? = null,
+    /** The `@`/`#` chips in [text], by the title the box shows: which session, project or task each was picked for ([ComposerRefs]). */
+    val refs: Map<String, PickedReference> = emptyMap())
 
 data class DraftTarget(val workspaceId: String, val folderId: String? = null, val runnerId: String? = null,
     /** A page's chat whose first message opens it through the page's own door ([ChatDoor]): "drive". Its draft is its own. */
