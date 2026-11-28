@@ -3633,7 +3633,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '1821_permission_mode_change_correction_refusal',
       // 1830 adds the nullable session.disk_floor_waived_at (Start anyway) with no default, index or backfill; no row is
       // written, and no preserved relation, trigger, function or DONE fence changes.
-      '1830_session_disk_floor_waived'],
+      '1830_session_disk_floor_waived',
+      // 1840 sets `drive_sync.handled_at` on failed syncs a later clean sync of the same source and destination had
+      // already fixed; rows of `drive_sync` only, no catalog change. No `task`, `session`, ledger table or preserved
+      // trigger/function is touched, and no DONE fence changes. Written as 1810, renumbered to 1840 after main took 1810-1830.
+      '1840_drive_sync_handled_backfill'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
