@@ -185,6 +185,8 @@ func (c *conn) handshake() bool {
 		if piece == nil {
 			break
 		}
+		c.logFrame("in", f)
+		m.framesReceived.inc(bodyName(f))
 		var joined *linkpb.Frame
 		joined, err = c.chunks.add(piece)
 		if err != nil {

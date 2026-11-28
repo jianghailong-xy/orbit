@@ -70,6 +70,7 @@ func TestChunkedHelloIsAnsweredWithWelcome(t *testing.T) {
 	if len(b) <= piece {
 		t.Fatalf("the Hello is %d bytes, not over the sender's piece size", len(b))
 	}
+	pieces := 0
 	for index := 0; index*piece < len(b); index++ {
 		end := (index + 1) * piece
 		if end > len(b) {
@@ -78,10 +79,39 @@ func TestChunkedHelloIsAnsweredWithWelcome(t *testing.T) {
 		tc.send(&linkpb.Frame{Body: &linkpb.Frame_Chunk{Chunk: &linkpb.Chunk{
 			FrameId: 1, Index: uint32(index), Last: end == len(b), Data: b[index*piece : end],
 		}}})
+		pieces++
 	}
 	w := tc.expect("welcome", 5*time.Second).GetWelcome()
 	if w.GetProtocolVersion() != 1 || !strings.HasPrefix(w.GetConnectionId(), "c-") {
 		t.Fatalf("welcome %v", w)
+	}
+	// Every piece is counted, as the read loop counts those after the handshake, and so is the Hello they join into.
+	m := h.g.metrics
+	if m.framesReceived.get("chunk") != float64(pieces) || m.framesReceived.get("hello") != 1 {
+		t.Fatalf("frames received: chunk %v of %d, hello %v", m.framesReceived.get("chunk"), pieces, m.framesReceived.get("hello"))
+	}
+}
+
+// TestMalformedChunkedHelloIsAProtocolError covers a Hello whose pieces arrive out of order: the handshake closes with
+// the reassembler's protocol error rather than waiting for a Hello that cannot be joined.
+func TestMalformedChunkedHelloIsAProtocolError(t *testing.T) {
+	h := newHarness(t, nil)
+	tc, _, err := h.dial(h.token(runnerA, processA))
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	b, err := proto.Marshal(helloFrame(processA))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	tc.send(&linkpb.Frame{Body: &linkpb.Frame_Chunk{Chunk: &linkpb.Chunk{FrameId: 1, Index: 0, Data: b[:5]}}})
+	tc.send(&linkpb.Frame{Body: &linkpb.Frame_Chunk{Chunk: &linkpb.Chunk{FrameId: 1, Index: 2, Last: true, Data: b[5:]}}})
+	cl := tc.closed(5 * time.Second)
+	if cl.GetCode() != linkpb.CloseCode_CLOSE_CODE_PROTOCOL_ERROR || !strings.HasPrefix(cl.GetMessage(), "chunk: ") {
+		t.Fatalf("close %v %q", cl.GetCode(), cl.GetMessage())
+	}
+	if m := h.g.metrics; m.handshakes.get("protocol_error") != 1 {
+		t.Fatalf("handshakes protocol_error %v", m.handshakes.get("protocol_error"))
 	}
 }
 
