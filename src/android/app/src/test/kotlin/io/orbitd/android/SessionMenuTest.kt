@@ -169,7 +169,11 @@ class SessionMenuTest {
         val handle = (app().session.state.value as AuthState.SignedIn).handle
         val store = io.orbitd.android.cards.OwnerRequestStore.of(app().session, handle, app().processScope)
         store.load(io.orbitd.android.cards.OwnerRequestStore.OPEN)
-        await { store.state.value.lists.containsKey(io.orbitd.android.cards.OwnerRequestStore.OPEN) }
+        // The store reads on the app's Main scope: drain the paused main looper while waiting, or the read can sit queued past the wait.
+        await {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            store.state.value.lists.containsKey(io.orbitd.android.cards.OwnerRequestStore.OPEN)
+        }
     }
     private fun completeBodies() = NavShell.bodies.filter { it.first == "POST sessions/${NavShell.PLAIN}/complete" }.map { it.second }
 
