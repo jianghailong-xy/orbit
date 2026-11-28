@@ -9,6 +9,7 @@ import {
   HttpCode,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Post,
   ServiceUnavailableException,
@@ -23,6 +24,7 @@ import {
   admissionReviewResponse,
   claimNamesOf,
   decidePodAdmission,
+  podImages,
   type PodAdmissionDecision,
   type PodAdmissionMapping,
   type PodAdmissionRequest,
@@ -147,6 +149,9 @@ export class ManagedRunnerAdmissionController {
     @Inject(MANAGED_RUNNER_RUNTIME) private readonly runtime: ManagedRunnerRuntime | null,
   ) {}
 
+  /** Every refusal is said here: the API server keeps no record of who was refused or why. */
+  log: Pick<Logger, 'log' | 'warn'> = new Logger('ManagedRunnerAdmission');
+
   @Post()
   @HttpCode(200)
   async review(@Body() body: AdmissionReviewBody) {
@@ -154,6 +159,22 @@ export class ManagedRunnerAdmissionController {
     const runtime = this.runtime;
     if (!runtime?.available) throw new ServiceUnavailableException(managedRunnerUnavailableReason());
     if (runtime.profile.backend === 'docker') throw admissionNotApplicable();
-    return admissionReviewResponse(request.uid, await reviewPodAdmission(this.prisma, runtime.profile, request));
+    const decision = await reviewPodAdmission(this.prisma, runtime.profile, request);
+    if (!decision.allowed) this.sayRefusal(request, decision, runtime.profile.runner.image);
+    return admissionReviewResponse(request.uid, decision);
+  }
+
+  /**
+   * A dry run is the manager's own probe, which the guard must refuse (`requireInstanceGuard`), so it is
+   * said quietly; any other refusal is a warning.
+   */
+  private sayRefusal(request: PodAdmissionRequest, decision: { code: string; message: string }, pinned: string): void {
+    const pod = request.object ?? request.oldObject;
+    const name = request.name || pod?.metadata?.name || '(unnamed)';
+    const line = `refused ${request.operation}${request.subResource ? ` ${request.subResource}` : ''}${request.dryRun ? ' (dry run)' : ''}`
+      + ` of Pod ${request.namespace}/${name} by ${request.userInfo?.username ?? '(unknown)'}: ${decision.code}: ${decision.message}`
+      + ` (images ${podImages(pod).join(', ') || 'none'}; pinned ${pinned})`;
+    if (request.dryRun) this.log.log(line);
+    else this.log.warn(line);
   }
 }

@@ -390,6 +390,16 @@ test('KubernetesBackend proves the admission guard before a Pod, and words failu
     log: `Kubernetes answered 403 Forbidden: ${quota}`,
   });
   assert.equal((backend.failure(new KubeApiError(422, 'Invalid', quota)) as { code: string }).code, 'KUBERNETES_REJECTED', 'only a 403 is the quota\'s');
+  // The single-Pod guard's refusal (orbit-ws03 saw this one on 2026-11-28) is an admission refusal, not a permission problem.
+  const refusal = 'admission webhook "pods.managed-runner.orbit.dev" denied the request: '
+    + 'orbit-cloud-runner-admission: NOT_THE_TEMPLATE: the Pod is not the managed runner template: a container does not run the pinned runner image';
+  assert.deepEqual(backend.failure(new KubeApiError(403, 'Forbidden', `POST pods mr-x: ${refusal}`)), {
+    retryable: false,
+    code: 'KUBERNETES_ADMISSION_REFUSED',
+    detail: refusal,
+    log: `Kubernetes answered 403 Forbidden: POST pods mr-x: ${refusal}`,
+  });
+  assert.equal((backend.failure(new KubeApiError(400, 'BadRequest', refusal)) as { code: string }).code, 'KUBERNETES_REJECTED', 'only a 403 is a refusal');
   assert.deepEqual(backend.failure(new KubeApiError(422, '', 'invalid')), {
     retryable: false, code: 'KUBERNETES_REJECTED', detail: 'HTTP 422', log: 'Kubernetes answered 422 : invalid',
   });

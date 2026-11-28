@@ -408,8 +408,16 @@ test('the webhook fails closed: a malformed review is 400, a database that fails
     namespace: NS,
     pvcName: { in: [managedPvcName(RUNNER)] },
   }, 'ownership is looked up by the claim, in this cluster and namespace');
+  const said: string[][] = [];
+  controller.log = { log: (line: string) => said.push(['log', line]), warn: (line: string) => said.push(['warn', line]) } as never;
   const refused = await controller.review(review(create(podUsingTheVolume('other'), 'system:serviceaccount:orbit-cloud-test:default')) as never);
   assert.equal(refused.response.allowed, false);
+  assert.equal(said.length, 1, 'a refusal is said once; the admission above was not');
+  assert.equal(said[0][0], 'warn');
+  assert.match(said[0][1], /^refused CREATE of Pod [^/]+\/other by system:serviceaccount:[^:]+:default: NOT_THE_MANAGER: .* \(images .+; pinned .+\)$/);
+  await controller.review(review({ ...create(podUsingTheVolume('probe')), dryRun: true }) as never);
+  assert.deepEqual(said[1]?.[0], 'log', "the manager's dry-run probe is refused quietly");
+  assert.match(said[1][1], /^refused CREATE \(dry run\) of Pod /);
 
   const failing = new ManagedRunnerAdmissionController({ managedRunner: { findMany: async () => { throw new Error('database down'); } } } as never, available);
   await assert.rejects(failing.review(review(create(authorizedPod())) as never), /database down/);

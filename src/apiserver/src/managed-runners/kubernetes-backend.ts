@@ -430,6 +430,11 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     // the same create through.
     const quota = error.status === 403 ? /exceeded quota: .*/.exec(error.message) : null;
     if (quota) return { retryable: false, waitForRoom: true, code: 'KUBERNETES_QUOTA_EXCEEDED', detail: quota[0], log };
+    // An admission webhook refused the object — this server's own single-Pod guard ("orbit-cloud-runner-admission:
+    // <code>: …") or any other — and the API server answers that 403 too. The manager's permissions were fine:
+    // the webhook's own words are the operator's detail.
+    const admission = error.status === 403 ? /admission webhook ".*/.exec(error.message) : null;
+    if (admission) return { retryable: false, code: 'KUBERNETES_ADMISSION_REFUSED', detail: admission[0], log };
     return {
       retryable: false,
       code: error.status === 401 || error.status === 403 ? 'KUBERNETES_FORBIDDEN' : 'KUBERNETES_REJECTED',
