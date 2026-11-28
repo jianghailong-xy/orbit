@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Session list: the created-tasks badge as progress (1/2)</title>
+<!-- Frames use the shipped index.css and the list's real classes (.session-row, .session-title-row,
+     .session-row-icon.session-created-tasks…), so each frame maps onto WorkspaceView's SessionEntryRow.
+     The column shell, the hover tip and the progress ring are drawn by hand. -->
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e9ebef; }
+  .b-part { width: 1880px; padding: 26px 30px 34px; font: 13px/1.6 Inter, sans-serif; color: #1f2329; }
+  .b-part h1 { font-size: 21px; font-weight: 650; margin: 0 0 6px; }
+  .b-sub { color: #4a4f57; margin: 0 0 18px; line-height: 1.65; max-width: 1780px; }
+  .b-part code { font-family: ui-monospace, monospace; font-size: 11.5px; background: #dfe2e7; border-radius: 4px; padding: 1px 4px; }
+  .b-cols { display: flex; gap: 22px; align-items: flex-start; }
+  .b-col { width: 440px; }
+  .b-cap { font-size: 13.5px; font-weight: 650; margin: 0 0 8px; }
+  .b-cap.b-now { color: #b3380a; } .b-cap.b-rec { color: #1a7f37; } .b-cap.b-alt { color: #4a4f57; }
+  .b-cap span { font-weight: 400; color: #646a73; margin-left: 6px; font-size: 12.5px; }
+  .b-frame { background: var(--bg-base); border: 1px solid #d5d8dd; border-radius: 10px; padding: 4px 10px 6px; }
+  .b-frame .session-row { cursor: default; }
+  .b-ann { font-size: 12px; color: #4a4f57; margin: 10px 2px 0; line-height: 1.6; }
+  .b-ann b { color: #1f2329; }
+  .b-mark { outline: 2px dashed #e8590c; outline-offset: 2px; border-radius: 3px; }
+  .b-num { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%;
+    background: #e8590c; color: #fff; font-size: 10.5px; font-weight: 700; margin-right: 4px; vertical-align: 1px; }
+  .b-ring { display: inline-block; }
+  .b-ring circle { fill: none; stroke-width: 2.2; }
+  .b-ring .track { stroke: var(--text-4); }
+  .b-frac { font-variant-numeric: tabular-nums; }
+  .b-frac .of { opacity: .55; font-weight: 500; }
+  .b-done { color: var(--success) !important; }
+  .b-tip { position: absolute; z-index: 3; background: rgba(0,0,0,.85); color: #fff; font-size: 12px; line-height: 1.45; padding: 5px 9px;
+    border-radius: 6px; white-space: nowrap; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+  .b-zoom { display: flex; gap: 22px; margin-top: 26px; align-items: flex-start; }
+  .b-box { background: #fff; border: 1px solid #d5d8dd; border-radius: 10px; padding: 14px 18px; }
+  .b-box h3 { margin: 0 0 8px; font-size: 14.5px; }
+  .b-rec-tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 5px; background: #dff3e4; color: #1d7a3a; font-size: 12px; font-weight: 600; }
+  table.b-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.b-tab th, table.b-tab td { padding: 7px 10px; border-top: 1px solid #e6e6ea; text-align: left; vertical-align: top; line-height: 1.55; }
+  table.b-tab th { color: #6b6b70; font-weight: 600; font-size: 12px; }
+  .b-zoomrow { display: flex; gap: 26px; align-items: center; padding: 8px 0; }
+  .b-zoomrow .b-big { transform: scale(3); transform-origin: left center; width: 150px; height: 40px; display: flex; align-items: center; }
+  .b-zoomrow .b-lbl { font-size: 12px; color: #4a4f57; width: 260px; }
+</style>
+</head>
+<body>
+<div class="b-part">
+  <h1>Session list: show the created-tasks badge as progress (done / total)</h1>
+  <p class="b-sub">
+    Today the badge is a checkbox and <b>running + queued</b> (<code>createdTasksActive: { running, queued }</code>), so "2" says how many are in flight but not how far along the batch is.
+    Proposal: draw <b>done / total</b> of the tasks this session created, while any of them is still running or queued.
+    Same rows in every column: ① idle session, 3 tasks just started (0 done); ② running session, 1 of 2 done; ③ 2 of 4 done, one failed, one running; ④ 4 of 5 done, last one queued; ⑤ an ordinary session.
+  </p>
+
+  <div class="b-cols" id="cols"></div>
+
+  <div class="b-zoom">
+    <div class="b-box" style="width:720px">
+      <h3>Close-up (3×) and the hover tip</h3>
+      <div id="zoom"></div>
+      <div class="b-ann">
+        <b>Tip</b> (all variants): <code>1 of 2 tasks done · 1 running</code>, <code>3 of 4 tasks done · 1 failed</code>, <code>4 of 5 tasks done · 1 queued</code>. Leaves out what is none.<br/>
+        <b>Ring</b>: green arc = done, blue = running/queued, red = failed, grey track = not started. At 12px only the green share really reads; the colours are for the close look.
+      </div>
+    </div>
+    <div class="b-box" style="flex:1">
+      <h3>Decisions for you</h3>
+      <table class="b-tab">
+        <tr><th style="width:40px">#</th><th style="width:230px">Question</th><th>Options</th><th style="width:330px">Suggestion</th></tr>
+        <tr><td>D1</td><td>Glyph</td><td>A checkbox + 1/2 · B progress ring + 1/2 · C ring only</td><td><b>B</b><span class="b-rec-tag">suggested</span><br/>The ring says "progress" before you read the number, and keeps the badge's width close to today's. C loses the exact count at 12px.</td></tr>
+        <tr><td>D2</td><td>What the denominator counts</td><td>Every task the session created · only this batch (since the last time all were finished)</td><td><b>Every task, cancelled left out</b><span class="b-rec-tag">suggested</span><br/>Simple and stable. A long-lived coordinator reads 38/40, which is still true. "Batch" needs a server notion of batch that doesn't exist.</td></tr>
+        <tr><td>D3</td><td>Failed tasks</td><td>Count in total, not in done (2/4 + red arc) · leave out of total</td><td><b>Count in total, red arc</b><span class="b-rec-tag">suggested</span><br/>A failure shouldn't make the batch look finished.</td></tr>
+        <tr><td>D4</td><td>When nothing is running or queued any more</td><td>Badge disappears (as now) · stays as a green 2/2 until the session is opened</td><td><b>Disappears</b><span class="b-rec-tag">suggested</span><br/>Keeps today's meaning: the badge = "work is still going on for this session". Done-ness already shows in the Tasks strip.</td></tr>
+        <tr><td>D5</td><td>Native clients</td><td>Web first, iOS/macOS and Android read the same fields</td><td>Server adds the fields once; all three draw them.</td></tr>
+      </table>
+      <div class="b-ann">
+        <b>Needed whichever is chosen</b>: the row field grows from <code>{ running, queued }</code> to <code>{ running, queued, done, failed, total }</code> (new keys optional, so older clients keep drawing the in-flight count).
+        <code>readCreatedTasksActive</code> keeps finding the creators with carried tasks, then counts those creators' tasks by status in one more grouped query (only for sessions that have a badge at all, so a handful of rows).
+        A task reaching DONE / FAILED must also refresh its <b>creator's</b> row — the row already refreshes when a carrier starts or stops (session-row-created-tasks.pg.spec), so the new counts ride the same push.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const SVG = (body, size = 12) => `<svg class="session-mark-svg" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const BUBBLE = '<path d="M2.7 3.7h10.6a.7.7 0 0 1 .7.7v6a.7.7 0 0 1-.7.7H6.7l-3 2.3V11.1h-1a.7.7 0 0 1-.7-.7v-6a.7.7 0 0 1 .7-.7z" />';
+const TASK = '<rect x="2" y="2" width="12" height="12" rx="2.4" /><path d="M5 8.2l2.1 2.1L11 6" />';
+const EYE = '<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.9"/>';
+const spinner = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5a6.5 6.5 0 1 1-6.5 6.5" fill="none" stroke="var(--brand)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+const idle = `<span class="session-state-glyph" style="color:var(--text-3)">${SVG(BUBBLE, 16)}</span>`;
+
+const ROWS = [
+  { title: 'Session card reappears after complete', time: '1m ago', state: 'idle', t: { running: 2, queued: 1, done: 0, failed: 0, total: 3 },
+    line: 'Recorded three follow-up tasks (iOS/macOS, Android, web wiki chat)…' },
+  { title: 'Duplicate notification won’t open', time: '6m ago', state: 'running', eye: true, t: { running: 1, queued: 0, done: 1, failed: 0, total: 2 },
+    line: 'Running npm test -- WorkspaceView', tone: 'running' },
+  { title: 'Deploy after landing', time: '22m ago', state: 'idle', t: { running: 1, queued: 0, done: 2, failed: 1, total: 4 },
+    line: 'Waiting for the branch to reach main, then deploy…' },
+  { title: 'Wiki chat agent-first', time: '40m ago', state: 'idle', t: { running: 0, queued: 1, done: 4, failed: 0, total: 5 },
+    line: 'Holding T8 until the migration lands…' },
+  { title: 'Wiki search ranking', time: '11/27, 18:02', state: 'idle', line: 'Ranking now weights title hits 3× over body hits…' },
+];
+
+const tip = (t) => {
+  const parts = [`${t.done} of ${t.total} task${t.total === 1 ? '' : 's'} done`];
+  if (t.running) parts.push(`${t.running} running`);
+  if (t.queued) parts.push(`${t.queued} queued`);
+  if (t.failed) parts.push(`${t.failed} failed`);
+  return parts.join(' · ');
+};
+
+// A 12px ring: arcs for done (green), failed (red), in flight (blue), on a grey track.
+function ring(t, size = 12) {
+  const r = 5, c = 2 * Math.PI * r;
+  let at = 0;
+  const arc = (n, colour) => {
+    if (!n) return '';
+    const len = n / t.total * c, gap = t.total > 1 ? 0.9 : 0;
+    const s = `<circle cx="8" cy="8" r="${r}" stroke="${colour}" stroke-dasharray="${Math.max(len - gap, 0.01)} ${c}" stroke-dashoffset="${-at}" transform="rotate(-90 8 8)"/>`;
+    at += len; return s;
+  };
+  return `<svg class="b-ring" width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true"><circle class="track" cx="8" cy="8" r="${r}"/>`
+    + arc(t.done, 'var(--success)') + arc(t.failed, 'var(--error)') + arc(t.running + t.queued, 'var(--brand)') + '</svg>';
+}
+const frac = (t) => `<span class="b-frac">${t.done}<span class="of">/${t.total}</span></span>`;
+
+function badge(t, v, mark = true) {
+  const cls = `session-row-icon session-created-tasks${mark ? ' b-mark' : ''}`;
+  if (v === 'now') return `<span class="${cls}">${SVG(TASK, 12)}${t.running + t.queued}</span>`;
+  if (v === 'A') return `<span class="${cls}">${SVG(TASK, 12)}${frac(t)}</span>`;
+  if (v === 'B') return `<span class="${cls}" style="gap:3px">${ring(t)}${frac(t)}</span>`;
+  if (v === 'C') return `<span class="${cls}">${ring(t, 13)}</span>`;
+}
+
+function row(r, v, i) {
+  const icon = `<span class="session-icon">${r.state === 'running' ? spinner : idle}</span>`;
+  let icons = r.eye ? `<span class="session-row-icon">${SVG(EYE, 12)}</span>` : '';
+  if (r.t) icons += badge(r.t, v, v !== 'now');
+  const num = v === 'now' ? `<span class="b-num">${i + 1}</span>` : '';
+  return `<div class="session-row"><div class="session-swipe">${icon}<div class="session-main">
+    <div class="session-title-row"><div class="session-title">${num}${r.title}</div>${icons}<span class="session-time">${r.time}</span></div>
+    <div class="session-sub"><div class="session-preview${r.tone ? ' tone-' + r.tone : ''}">${r.line}</div></div></div></div></div>`;
+}
+const frame = (v) => `<div class="b-frame"><div class="session-section-head">Today</div>${ROWS.map((r, i) => row(r, v, i)).join('')}</div>`;
+
+const COLS = [
+  { v: 'now', cls: 'b-now', cap: 'Now', sub: 'running + queued',
+    ann: '① reads 3, ② 1, ③ 1, ④ 1. ②③④ look the same though ② is half done, ③ has a failure and ④ is one step from finished.' },
+  { v: 'A', cls: 'b-alt', cap: 'A · checkbox + done/total', sub: 'smallest change',
+    ann: 'Same glyph, the number becomes <b>0/3, 1/2, 2/4, 4/5</b>. Reads at once.<br/>Weak spot: the checkbox suggests "done", so <b>0/3</b> next to a tick reads oddly; the failure in ③ is invisible until hover.' },
+  { v: 'B', cls: 'b-rec', cap: 'B · progress ring + done/total', sub: 'suggested',
+    ann: 'The ring fills green as tasks finish; a failed task is a red arc (③), in-flight blue. The number gives the exact count.<br/>About as wide as today’s badge plus two characters; stays beside the eye/background icons.' },
+  { v: 'C', cls: 'b-alt', cap: 'C · ring only', sub: 'narrowest',
+    ann: 'No number; the count is in the tip.<br/>At 12px 2/4 and 3/5 are hard to tell apart, and "how many are left" — the thing the old number answered — is gone. Only if title width is tight.' },
+];
+document.getElementById('cols').innerHTML = COLS.map((c) => `<div class="b-col">
+  <div class="b-cap ${c.cls}">${c.cap}<span>${c.sub}</span></div>${frame(c.v)}<div class="b-ann">${c.ann}</div></div>`).join('');
+
+document.getElementById('zoom').innerHTML = ROWS.slice(0, 4).map((r) => `<div class="b-zoomrow">
+  <div class="b-big">${badge(r.t, 'B', false)}</div>
+  <div class="b-lbl"><b>${r.t.done}/${r.t.total}</b> — ${tip(r.t)}</div>
+  <div style="position:relative;height:28px;width:230px"><div class="b-tip" style="position:static;display:inline-block">${tip(r.t)}</div></div></div>`).join('');
+</script>
+</body>
+</html>
