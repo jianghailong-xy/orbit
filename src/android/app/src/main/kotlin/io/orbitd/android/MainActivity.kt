@@ -644,6 +644,9 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                     fun openSession(id: String) {
                         if (route.destination != Destination.SESSION || !ObjectId.same(route.id, id)) open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK))
                     }
+                    io.orbitd.android.directory.CompleteAskDialog()
+                    // Complete asks first when the session has a question waiting (CompleteAsk): the Open list it counts from is kept read.
+                    LaunchedEffect(signedIn.handle, revision) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope).load(OwnerRequestStore.OPEN) }
                     ToastHost(open = { toast -> OrbitToasts.dismiss(toast.id); toast.sessionId?.let(::openSession) },
                         undo = { toast ->
                             OrbitToasts.dismiss(toast.id)
