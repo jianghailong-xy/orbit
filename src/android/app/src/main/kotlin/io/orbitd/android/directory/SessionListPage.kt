@@ -137,6 +137,7 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(session.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             SessionRowIcons(rowIcons)
+            session.createdTasksActive?.let { SessionCreatedTasksMark(it) }
             SessionLiveMark(session, watching)
             SessionListTime.format(session)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, softWrap = false) }
         }
