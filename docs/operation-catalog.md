@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.12.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `1feab9ce60d6c6850947a28ed7c96e651f6263fdcf31bf152d7566c686e78e0f`.
+> Content hash: `4c4e01e3e51aabaa6e32c97fed570f7ff739b8e4e62faf44c9f17263b20b08ee`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -119,6 +119,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `session_reply` | session | medium | yes | none | no | caller_key | refused | orchestration | orchestration — `orbit session reply` | Answer a request this session was sent. |
 | `session_search` | session | low | no | none | no | read | runs | orchestration | orchestration — `orbit session search` | Search sessions by their text. |
 | `session_send` | session | medium | yes | none | no | caller_key | refused | orchestration | orchestration — `orbit session send` | Send a message to a session. |
+| `session_turns` | session | low | no | none | no | read | runs | orchestration | absent | Read a range of a session's turns. |
 | `settings_get` | account | low | no | none | no | read | runs | always | session — `orbit settings get` | Read the owner's Settings a conversation can propose a change to, with their tiers. |
 | `settings_propose` | account | high | yes | owner | no | none | runs | always | session — `orbit settings propose` | Propose a change to the owner's own Settings, on a card only they can save. |
 | `subagent_rate` | subagent | medium | yes | none | no | none | runs | always | session — `orbit subagent rate` | Rate how useful a SubAgent's result was. |
@@ -227,6 +228,7 @@ An operation missing from one surface is a declared decision, not drift: the cat
 | `schedule_run_stop` | CLI | controls a schedule as the calling session: a terminal outside one is refused by the server |
 | `schedule_update` | CLI | changes a schedule as the calling session, which the envelope rule judges: a terminal outside one is refused by the server |
 | `schedule_wakeup` | CLI | wakes the calling session: there is no session to wake at a terminal outside one |
+| `session_turns` | CLI | reads another session's conversation as the calling session, which the server's door requires: a terminal outside one is refused |
 | `withdraw_owner_request` | CLI | withdraws as the calling session what it filed: a terminal outside one is refused by the server |
 | `api` | MCP | calls any user REST route with the person's own token; a general escape hatch, not an agent operation |
 | `login` | MCP | signs this machine's account in; a person's own terminal act |

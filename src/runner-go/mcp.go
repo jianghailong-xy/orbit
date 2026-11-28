@@ -1923,6 +1923,20 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		}
 		return toolResult(text, false)
 
+	case "session_turns":
+		if !s.orchestrationEnabled() {
+			return toolResult(orchestrationOffMsg, true)
+		}
+		id := getString(args, "sessionId")
+		if id == "" {
+			return toolResult("sessionId is required", true)
+		}
+		raw, err := s.t.sessionTurns(s.sessionID, s.orchestrationToken, id, sessionTurnsQuery(args))
+		if err != nil {
+			return toolResult("read session turns failed: "+err.Error(), true)
+		}
+		return toolResult(prettyJSON(raw), false)
+
 	case "session_send":
 		if !s.orchestrationEnabled() {
 			return toolResult(orchestrationOffMsg, true)
@@ -3618,6 +3632,22 @@ func sessionSearchQuery(args map[string]interface{}) string {
 	q.Set("q", getString(args, "query"))
 	if n := getNumber(args, "limit"); n > 0 {
 		q.Set("limit", strconv.Itoa(n))
+	}
+	return "?" + q.Encode()
+}
+
+// sessionTurnsQuery builds ?around=&limit= for session_turns. The server defaults and caps the
+// limit, so an absent or unusable one is left off, as session_search leaves its own.
+func sessionTurnsQuery(args map[string]interface{}) string {
+	q := url.Values{}
+	if v := getString(args, "around"); v != "" {
+		q.Set("around", v)
+	}
+	if n := getNumber(args, "limit"); n > 0 {
+		q.Set("limit", strconv.Itoa(n))
+	}
+	if len(q) == 0 {
+		return ""
 	}
 	return "?" + q.Encode()
 }

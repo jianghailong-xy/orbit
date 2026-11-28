@@ -2881,6 +2881,17 @@ func (t *Transport) getSession(callerSessionID, orchestrationToken, id string) (
 	return out, err
 }
 
+// sessionTurns reads a bounded page of one of the owner's sessions' turns (`session_turns`). The query
+// is sessionTurnsQuery's; the server bounds the page and every text whatever it says.
+func (t *Transport) sessionTurns(callerSessionID, orchestrationToken, id, query string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(id); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doOrchestration("GET", "/runner/sessions/"+url.PathEscape(id)+"/turns"+query, nil, &out, callerSessionID, orchestrationToken)
+	return out, err
+}
+
 func (t *Transport) sendSessionMessage(callerSessionID, orchestrationToken, id string, body interface{}) (json.RawMessage, error) {
 	if err := validatePathSegmentID(id); err != nil {
 		return nil, err
