@@ -5645,6 +5645,15 @@ button.toast--pill:focus-visible {
   background: transparent;
   font-family: inherit;
 }
+/* A member's mark names its project instead of drawing its progress (docs/mocks/session-row-project-abbr). */
+.session-project-abbr {
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
 .session-project-progress.done {
   color: var(--success);
   border-color: var(--success-border);

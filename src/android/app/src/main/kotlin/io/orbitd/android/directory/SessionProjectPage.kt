@@ -260,13 +260,17 @@ internal fun ProjectProgressChip(counts: ProjectTaskCounts?, running: Int, statu
     }
 }
 
-/** The project's progress leading the second line of a member's own row, where its project has no row (owner 2026-11-07,
- * docs/mocks/project-rows-by-workspace, option A; iOS `SessionProjectMarkChip`): the project row's own chip. A phone does not press it on
- * its own — the long press has Sessions — so a screen reader hears it as the web's hover, beside the progress it shows. */
+/** The project leading the second line of a member's own row, where its project has no row (owner 2026-11-07,
+ * docs/mocks/project-rows-by-workspace, option A; iOS `SessionProjectMarkChip`): the project row's chip, naming the project by its
+ * abbreviation rather than drawing its progress (owner 2026-11-29, docs/mocks/session-row-project-abbr). A phone does not press it on
+ * its own — the long press has Sessions — so a screen reader hears it as the web's hover, progress included. */
 @Composable
 internal fun SessionProjectMarkChip(mark: SessionProjectMark) {
-    Box(Modifier.testTag("session-project-mark:${mark.projectId}").semantics { contentDescription = SessionProjectCopy.markHint(mark.title) }) {
-        ProjectProgressChip(mark.taskCounts, mark.runningCount, mark.status)
+    val ink = if (mark.status == "DONE") LocalOrbitColors.current.success else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(Modifier.testTag("session-project-mark:${mark.projectId}").semantics { contentDescription = mark.hint }
+        .background(ink.copy(alpha = 0.14f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+        Text(mark.abbreviation.ifEmpty { SessionProjectCopy.statusLabel(mark.status) },
+            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1, softWrap = false)
     }
 }
 

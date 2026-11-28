@@ -1069,10 +1069,11 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let chip = try slice(page, from: "struct SessionProjectMarkChip: View {", to: "\n}\n")
-        XCTAssertTrue(chip.contains("SessionProjectProgressChip(counts: mark.taskCounts, running: mark.runningCount, status: mark.status)"),
-                      "the project row's own chip")
-        XCTAssertTrue(chip.contains(".accessibilityLabel(SessionProjectCopy.markHint(title: mark.title))"),
-                      "read out as the web's hover says it")
+        // The project's abbreviation, not its progress (owner 2026-11-29, docs/mocks/session-row-project-abbr).
+        XCTAssertTrue(chip.contains("Text(name.isEmpty ? mark.status.label : name)"), "the mark names its project")
+        XCTAssertFalse(chip.contains("SessionProjectProgressChip") || chip.contains("SessionProjectProgressBar"),
+                       "no progress drawn on the mark")
+        XCTAssertTrue(chip.contains(".accessibilityLabel(mark.hint)"), "read out as the web's hover says it")
         XCTAssertFalse(chip.contains("Button") || chip.contains("onTapGesture"), "not a press of its own on a phone")
         XCTAssertEqual(try branches(of: "struct SessionProjectMarkChip: View {", in: page), [])
 

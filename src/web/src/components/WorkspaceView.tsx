@@ -215,6 +215,7 @@ import {
   SESSION_LANDINGS_COPY,
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
+  projectAbbreviation,
   projectStateAction,
   landingsRowSummary,
   listShowsProjects,
@@ -2043,6 +2044,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // A member whose project has no row here is a row of its own, filed by its own folder
   // (owner 2026-11-07).
   const mark = s.projectMark;
+  const markName = mark ? projectAbbreviation(mark.title) : '';
   const movable = sessionMovable(s) || !!mark;
   const swipeActions = sessionSwipeActions(memberView, movable);
   const canCompleteRow = sessionCapabilityOf(actionSession, 'canComplete', true);
@@ -2165,9 +2167,15 @@ const SessionEntryRow = memo(function SessionEntryRow({
                 filtered by, not drawn on the row (the owner, 2026-10-22). */}
             <div className="session-sub">
               {/* A member whose project has no row in this workspace: the project's
-                  progress, which opens its sessions page (owner 2026-11-07). */}
+                  abbreviation, which opens its sessions page (owner 2026-11-07); its
+                  progress is in the hover (owner 2026-11-29, docs/mocks/session-row-project-abbr). */}
               {mark && (
-                <Tooltip content={SESSION_PROJECT_COPY.markHint(mark.title)} align="start">
+                <Tooltip
+                  content={mark.taskCounts
+                    ? SESSION_PROJECT_COPY.markProgressHint(mark.title, mark.taskCounts.done, mark.taskCounts.total)
+                    : SESSION_PROJECT_COPY.markHint(mark.title)}
+                  align="start"
+                >
                   <button
                     type="button"
                     className={`session-project-progress${mark.status === 'DONE' ? ' done' : ''}`}
@@ -2176,12 +2184,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
                       if (rows.takeClick()) actions.current.projectSessions(mark.projectId, s.id);
                     }}
                   >
-                    {mark.taskCounts ? (
-                      <>
-                        <SessionProjectProgressBar counts={mark.taskCounts} runningCount={mark.runningCount} />
-                        {SESSION_PROJECT_COPY.progress(mark.taskCounts.done, mark.taskCounts.total)}
-                      </>
-                    ) : mark.status}
+                    {markName ? <span className="session-project-abbr">{markName}</span> : mark.status}
                   </button>
                 </Tooltip>
               )}

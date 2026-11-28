@@ -115,15 +115,17 @@ class SessionRowTest {
         assertEquals("with no machine known it is plain Queued", SessionLine(SessionLineCopy.queued, SessionLine.Tone.QUEUED), SessionLine.make(held, live = true))
     }
 
-    /** A member whose project has no row in the list (owner 2026-11-07, option A) leads its second line with the project row's own
-     * progress chip, before what the session says; a screen reader hears it as the web's hover, beside the progress it shows. */
-    @Test fun aMarkedMemberLeadsItsSecondLineWithItsProjectsProgress() {
-        draw(parked().copy(projectMembership = SessionProjectMembership("p1", "Launch", "OPEN", "TASK"), lastAssistantText = "Checked the index."),
-            mark = SessionProjectMark("p1", "Launch", "OPEN", ProjectTaskCounts(10, 0, 12), 1))
+    /** A member whose project has no row in the list (owner 2026-11-07, option A) leads its second line with its project's
+     * abbreviation (owner 2026-11-29, docs/mocks/session-row-project-abbr), before what the session says; a screen reader hears it
+     * as the web's hover, progress included. */
+    @Test fun aMarkedMemberLeadsItsSecondLineWithItsProjectsAbbreviation() {
+        draw(parked().copy(projectMembership = SessionProjectMembership("p1", "Launch day", "OPEN", "TASK"), lastAssistantText = "Checked the index."),
+            mark = SessionProjectMark("p1", "Launch day", "OPEN", ProjectTaskCounts(10, 0, 12), 1))
         val chip = compose.onNodeWithTag("session-project-mark:p1", useUnmergedTree = true)
-        chip.assert(hasContentDescription("Part of Launch · open its sessions"))
-        compose.onNode(hasText("10/12") and hasAnyAncestor(hasTestTag("project-progress-chip")) and hasAnyAncestor(hasTestTag("session-project-mark:p1")),
-            useUnmergedTree = true).assertExists()
+        chip.assert(hasContentDescription("Launch day · 10/12 done · open its sessions"))
+        compose.onNode(hasText("LD") and hasAnyAncestor(hasTestTag("session-project-mark:p1")), useUnmergedTree = true).assertExists()
+        compose.onAllNodes(hasText("10/12") and hasAnyAncestor(hasTestTag("session-project-mark:p1")), useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithTag("project-progress-chip", useUnmergedTree = true).assertCountEquals(0)
         val line = compose.onNodeWithTag("session-state:s", useUnmergedTree = true).fetchSemanticsNode()
         assertEquals("Checked the index.", line.config[SemanticsProperties.Text].joinToString { it.text })
         val head = chip.fetchSemanticsNode()
@@ -135,16 +137,23 @@ class SessionRowTest {
         assertEquals("Waiting for your reply", row.getOrNull(SemanticsProperties.StateDescription))
     }
 
-    /** A project the sidebar does not list (a DONE one): the mark is its status, as the project row's chip is. */
-    @Test fun aMarkWithoutProgressSaysTheProjectsStatus() {
+    /** A project the sidebar does not list (a DONE one) is named too; with no count, the hover is the title alone. */
+    @Test fun aMarkWithoutProgressStillNamesTheProject() {
         draw(parked(), mark = SessionProjectMark("p1", "Launch", "DONE", null, 0))
+        compose.onNode(hasText("L") and hasAnyAncestor(hasTestTag("session-project-mark:p1")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("session-project-mark:p1", useUnmergedTree = true).assert(hasContentDescription("Launch · open its sessions"))
+    }
+
+    /** A title with no letter or digit has no abbreviation: the mark says the project's status, as it did before. */
+    @Test fun aMarkWithNoAbbreviationSaysTheProjectsStatus() {
+        draw(parked(), mark = SessionProjectMark("p1", "—", "DONE", null, 0))
         compose.onNode(hasText("Done") and hasAnyAncestor(hasTestTag("session-project-mark:p1")), useUnmergedTree = true).assertExists()
     }
 
     @Test fun aRowWithNoMarkDrawsNoChip() {
         draw(parked().copy(projectMembership = SessionProjectMembership("p1", "Launch", "OPEN", "TASK")))
         compose.onAllNodesWithTag("project-progress-chip", useUnmergedTree = true).assertCountEquals(0)
-        compose.onAllNodesWithContentDescription("Part of Launch · open its sessions", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Launch · open its sessions", useUnmergedTree = true).assertCountEquals(0)
     }
 
     /** A coordinator a list draws flat says so (Trash, a tag). */

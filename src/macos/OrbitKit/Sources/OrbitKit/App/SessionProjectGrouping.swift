@@ -114,6 +114,44 @@ public struct SessionProjectMark: Equatable, Sendable {
     /// Nil for a project the sidebar does not list (a DONE one, an older server): the mark is its status.
     public let taskCounts: ProjectSidebarTaskCounts?
     public let runningCount: Int
+
+    /// What the mark says: the project's abbreviation, its progress being in `hint` (owner 2026-11-29,
+    /// docs/mocks/session-row-project-abbr). Empty for a title with no letter or digit: the mark is its status.
+    public var abbreviation: String { SessionProjectAbbreviation.of(title) }
+    /// The web's hover, and here the mark's accessibility label: the title, the progress where it is known.
+    public var hint: String {
+        taskCounts.map { SessionProjectCopy.markProgressHint(title: title, done: $0.done, total: $0.total) }
+            ?? SessionProjectCopy.markHint(title: title)
+    }
+}
+
+/// The web's `projectAbbreviation` (src/web/src/lib/sessionProjects.ts), and Android's: a title that starts with a
+/// CJK character gives its first two letters, any other the initials of its first four words, upper-cased, without
+/// a/an/the/of/for/and unless nothing else is left.
+public enum SessionProjectAbbreviation {
+    private static let cjk: [ClosedRange<UInt32>] = [
+        0x3040...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF, 0x20000...0x2FFFF,
+    ]
+    private static let skips: Set<String> = ["a", "an", "the", "of", "for", "and"]
+    /// The web's `\p{L}\p{N}`: a letter or a number of any kind; everything else separates words.
+    private static let wordCategories: Set<Unicode.GeneralCategory> = [
+        .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+        .decimalNumber, .letterNumber, .otherNumber,
+    ]
+
+    public static func of(_ title: String) -> String {
+        let words = title.unicodeScalars
+            .split { !wordCategories.contains($0.properties.generalCategory) }
+            .map { String(String.UnicodeScalarView($0)) }
+        guard let first = words.first, let head = first.unicodeScalars.first else { return "" }
+        if cjk.contains(where: { $0.contains(head.value) }) {
+            return String(String.UnicodeScalarView(first.unicodeScalars.prefix(2)))
+        }
+        let kept = words.filter { !skips.contains($0.lowercased()) }
+        return (kept.isEmpty ? words : kept).prefix(4)
+            .compactMap { $0.unicodeScalars.first.map { String($0).uppercased() } }
+            .joined()
+    }
 }
 
 public enum SessionProjectEntry: Identifiable, Equatable, Sendable {
