@@ -342,6 +342,25 @@ function makeOwnerService() {
         return [];
       },
     },
+    // `at` resolution: SQL carries the record, so the stub answers by what it was asked about.
+    $queryRaw: async (sql: any) => {
+      queries.push('turn.resolve');
+      return sql.values.includes(RECORD_ID) && sql.values.includes(SESSION_ID) ? [{ id: TURN_ID }] : [];
+    },
+    conversationTurn: {
+      findFirst: async ({ where }: any) =>
+        where.id === TURN_ID && where.sessionId === SESSION_ID
+          ? {
+              content: `Fix the flaky test ${'x'.repeat(300)}`,
+              displayPrompt: null,
+              outcome: 'FAILED',
+              status: 'ANSWERED',
+              error: 'runner offline\nstack line 2',
+              answeredAt: new Date('2026-11-28T09:02:00.000Z'),
+              createdAt: new Date('2026-11-28T09:00:00.000Z'),
+            }
+          : null,
+    },
     approval: { count: async () => 0 },
     projectBlocker: { count: async () => 1 },
     projectOpenItem: { count: async () => 1 },
@@ -438,4 +457,71 @@ test('URLs are recognised on the owner\'s message only, with any query string af
   assert.deepEqual(parseReferences(`https://x.test/projects/${PROJECT_PUBLIC_ID}`, { recognise: true }), [
     { kind: 'project', id: PROJECT_ID },
   ]);
+});
+
+const RECORD_ID = '0198b0a1-7c3e-7d2a-9b11-5f2e8c4d6a91';
+const TURN_ID = '0198b0a1-7c3e-7d2a-9b11-5f2e8c4d6a92';
+
+test('a session URL with ?at= adds the turn that record belongs to', async () => {
+  const { service } = makeOwnerService();
+  const url = `https://orbit.example.com/sessions/${SESSION_PUBLIC_ID}?at=${uuidToBase62(RECORD_ID)}`;
+
+  const out = (await service.expand(OWNER, `why did this fail? ${url}`, OWNER_OPTS))!;
+
+  assert.match(out, /Linked turn "Fix the flaky test x+…"/);
+  assert.match(out, /Turn result FAILED · error runner offline · at 2026-11-28T09:02:00.000Z/);
+  assert.equal(out.includes('stack line 2'), false);
+  assert.equal(out.match(/<referenced-session /g)?.length, 1);
+  assert.ok(out.indexOf('Linked turn') < out.indexOf('</referenced-session>'));
+});
+
+test('the same URL without at, and a bare id, give the same block, with no lookup', async () => {
+  const withAt = makeOwnerService();
+  const plain = `https://orbit.example.com/sessions/${SESSION_PUBLIC_ID}`;
+  const anchored = (await withAt.service.expand(OWNER, `${plain}?at=${uuidToBase62(RECORD_ID)}`, OWNER_OPTS))!;
+  const block = (s: string) => s.slice(s.indexOf('<referenced-session'));
+
+  const a = makeOwnerService();
+  const urlOut = (await a.service.expand(OWNER, plain, OWNER_OPTS))!;
+  const bare = makeOwnerService();
+  const bareOut = (await bare.service.expand(OWNER, SESSION_PUBLIC_ID, OWNER_OPTS))!;
+
+  assert.equal(block(urlOut), block(bareOut));
+  assert.equal(block(urlOut).includes('Linked turn'), false);
+  assert.equal(a.queries.includes('turn.resolve'), false);
+  assert.equal(
+    block(anchored).split('\n').filter((l) => !/Linked turn|Turn result/.test(l)).join('\n'),
+    block(urlOut),
+  );
+  assert.deepEqual(parseReferences(plain, { recognise: true }), [{ kind: 'session', id: SESSION_ID }]);
+});
+
+test('an at that is not in that session, or not an id, adds nothing and delivery goes on', async () => {
+  const { service } = makeOwnerService();
+  const plain = `https://orbit.example.com/sessions/${SESSION_PUBLIC_ID}`;
+  const base = (await service.expand(OWNER, plain, OWNER_OPTS))!;
+  const stranger = uuidToBase62('0198b0a1-7c3e-7d2a-9b11-5f2e8c4d6aee');
+
+  for (const at of [stranger, 'not-an-id']) {
+    const out = (await service.expand(OWNER, `${plain}?at=${at}`, OWNER_OPTS))!;
+    assert.equal(out.slice(out.indexOf('<referenced-session')), base.slice(base.indexOf('<referenced-session')));
+  }
+  // A lookup that throws costs the section only.
+  const broken = makeOwnerService();
+  (broken.service as any).prisma.$queryRaw = async () => {
+    throw new Error('boom');
+  };
+  const out = (await broken.service.expand(OWNER, `${plain}?at=${uuidToBase62(RECORD_ID)}`, OWNER_OPTS))!;
+  assert.ok(out.includes('<referenced-session'));
+  assert.equal(out.includes('Linked turn'), false);
+});
+
+test('the cap of 8 references still holds with anchored URLs', () => {
+  const ids = Array.from({ length: 10 }, (_, i) => uuidToBase62(`0198b0a1-7c3e-7d2a-9b11-5f2e8c4d6b${String(i).padStart(2, '0')}`));
+  const text = ids.map((id) => `https://x.test/sessions/${id}?at=${uuidToBase62(RECORD_ID)}`).join(' ');
+
+  const refs = parseReferences(text, { recognise: true });
+
+  assert.equal(refs.length, 8);
+  assert.equal(refs[0].at, RECORD_ID);
 });
