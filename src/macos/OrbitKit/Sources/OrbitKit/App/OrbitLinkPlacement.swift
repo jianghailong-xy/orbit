@@ -72,6 +72,36 @@ public enum OrbitLinkPlacement {
         return out
     }
 
+    /// The task a block names when it is nothing but `[名字](orbit-task:<id>)`: what a paragraph of
+    /// its own draws as a card. Nil for anything else, and for a reference to another kind.
+    public static func loneTaskReference(_ text: String) -> OrbitLinkRef? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let groups = loneReference.groups(trimmed), groups.count > 2, let destination = groups[2],
+              let target = OrbitLinkParser.target(forReference: destination), target.kind == .task else { return nil }
+        return OrbitLinkRef(target: target, source: .reference(destination))
+    }
+
+    /// Two or more task cards in a row become one task list (docs/mocks/task-link-card/board.png, B);
+    /// every other item, and a task card alone, stays as it was. Only drawing changes: which links
+    /// become cards, and where they stand, is still `place`'s rule and the fixture the clients share.
+    /// `task` says which items are task cards, and the task each one names.
+    public static func taskRuns<Item>(_ items: [Item], task: (Item) -> OrbitLinkRef?) -> [OrbitTaskRun<Item>] {
+        var out: [OrbitTaskRun<Item>] = []
+        var run: [(Item, OrbitLinkRef)] = []
+        func flush() {
+            if run.count >= 2 { out.append(.tasks(run.map(\.1))) }
+            else { out.append(contentsOf: run.map { .item($0.0) }) }
+            run = []
+        }
+        for item in items {
+            if let ref = task(item) { run.append((item, ref)); continue }
+            flush()
+            out.append(.item(item))
+        }
+        flush()
+        return out
+    }
+
     /// The text either side of a card, as a paragraph — unless there is nothing left of it.
     private static func append(_ out: inout [OrbitRenderBlock], _ block: MarkdownBlock) {
         guard case .paragraph(let text) = block else { return }
@@ -90,4 +120,11 @@ public enum OrbitLinkPlacement {
         let punctuation = ".,;:!?…·、。，；：！？'\"“”‘’()[]{}<>「」『』（）【】《》"
         return text.allSatisfy { $0.isWhitespace || punctuation.contains($0) }
     }
+}
+
+/// An item of a rendered conversation after `OrbitLinkPlacement.taskRuns`: as it was, or two or more
+/// task cards in a row as one task list.
+public enum OrbitTaskRun<Item> {
+    case item(Item)
+    case tasks([OrbitLinkRef])
 }
