@@ -348,7 +348,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 // Frame 6: the press failed; the draft below is untouched.
                 if (optimizer.failed) PromptOptimizationFailureLine(retry = model::retryOptimize, dismiss = model::dismissOptimization)
             }
-            refMenu?.let { ComposerRefMenu(it, pickRef) }
+            refMenu?.let { ComposerRefMenuAbove(it, pickRef) }
             // The card: staged attachments, the text across its whole width, and the toolbar pinned to its foot. The text grows
             // upward and the toolbar never moves, so `+` and Send stay where the thumb left them however long the message gets.
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())

@@ -403,7 +403,21 @@ class ComposerDeviceTest {
         val project = "01a0cca7-8609-70ed-a0e2-d4b55b832b69"
         val deploy = "01a0cca7-8609-70ed-a0e2-d4b55b832c01"
         val upgrade = "01a0cca7-8609-70ed-a0e2-d4b55b832c05"
-        login("""{"extraDetail":{"projectMembership":{"projectId":"$project","projectTitle":"Runner link hardening","isCoordinator":false}}}""")
+        login()
+        // The conversation belongs to a project, which `#` lists first. Given after the list is read, which files a member session under its
+        // project, so the home list still shows the conversation to open.
+        control("""{"extraDetail":{"projectMembership":{"projectId":"$project","projectTitle":"Runner link hardening","isCoordinator":false}}}""")
+        compose.runOnIdle { app.realtime.refreshSession() }
+        compose.waitUntil(10000) { (app.realtime.state.value.session?.snapshot?.detail?.get("projectMembership") as? JsonObject) != null }
+        // A loaded emulator can show the system process's "isn't responding" over the app, which takes the keyboard's focus and the
+        // screenshot: it is not this app's, and it is closed (as CoordinatorHandoffDeviceTest does).
+        fun calm() {
+            instrument.uiAutomation.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS").close()
+            systemNode("Wait")?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            compose.waitForIdle()
+        }
+        fun shot(name: String) { calm(); SystemClock.sleep(500); capture(name) }
+        calm()
         compose.onNodeWithTag("composer-input").performClick()
         fun editor(view: View): View? {
             if (view.onCheckIsTextEditor()) return view
@@ -426,21 +440,22 @@ class ComposerDeviceTest {
         assertTrue(compose.onAllNodes(row("Composer conversation")).fetchSemanticsNodes().isEmpty())
         assertTrue(compose.onAllNodes(row("Task: write the release notes")).fetchSemanticsNodes().isEmpty())
         awaitText("Recent sessions"); awaitText("Running"); awaitText("Failed"); awaitText("Waiting on you")
-        capture("at-menu")
+        shot("at-menu")
 
         // Picked, the title is a chip; one backspace (the keyboard's delete before the caret) takes it and its space.
         pick("Deploy main to staging")
         compose.waitUntil(5000) { draft() == "@Deploy main to staging " }
         // The pick closes the menu: the chip is not a new query.
         compose.waitUntil(5000) { compose.onAllNodesWithTag("composer-ref-menu").fetchSemanticsNodes().isEmpty() }
-        capture("chip-before-backspace")
+        shot("chip-before-backspace")
         ime { it.deleteSurroundingText(1, 0) }
         compose.waitUntil(5000) { draft() == "" }
-        capture("chip-after-backspace")
+        shot("chip-after-backspace")
         // A hardware keyboard's Delete at the chip's end does the same.
         ime { it.commitText("@Upg", 1) }
         awaitRow("Upgrade compose stack"); pick("Upgrade compose stack")
         compose.waitUntil(5000) { draft() == "@Upgrade compose stack " }
+        calm()
         instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
         compose.waitUntil(5000) { draft() == "" }
 
@@ -452,13 +467,13 @@ class ComposerDeviceTest {
         ime { it.commitText("still show Running? See #", 1) }
         awaitRow("Runner link hardening"); awaitRow("Help center")
         awaitText("This conversation's project · 3 of 8 tasks done")
-        capture("hash-menu")
+        shot("hash-menu")
         pick("Runner link hardening")
         ime { it.commitText("and ", 1) }
         val pasted = "$server/sessions/${io.orbitd.android.navigation.ObjectId.toPublic(upgrade)}"
         ime { it.commitText(pasted, 1) }
         compose.waitUntil(15000) { draft().endsWith("and @Upgrade compose stack") }
-        capture("pasted-link-chip")
+        shot("pasted-link-chip")
         assertEquals("Why does @Deploy main to staging still show Running? See #Runner link hardening and @Upgrade compose stack", draft())
 
         ready()
@@ -470,7 +485,7 @@ class ComposerDeviceTest {
             "[Runner link hardening](orbit-project:$project) and [Upgrade compose stack](orbit-session:${io.orbitd.android.navigation.ObjectId.toPublic(upgrade)})", sent)
         compose.waitUntil(10000) { model.state.value.draft.pending == null }
         SystemClock.sleep(1500)
-        capture("sent")
+        shot("sent")
     }
     private fun login(setup: String? = null) {
         compose.waitUntil(10000) { app.session.state.value !is AuthState.Restoring }
