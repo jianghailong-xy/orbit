@@ -57,6 +57,7 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
     'mcp__orbit__task_list',
     'mcp__orbit__session_get',
     'mcp__orbit__session_search',
+    'mcp__orbit__session_turns',
     'mcp__orbit__project_get',
     'mcp__orbit__wiki_search',
     'mcp__orbit__wiki_get',

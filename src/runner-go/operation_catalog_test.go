@@ -577,7 +577,7 @@ func TestCatalogCoversTheContractBaselineGap(t *testing.T) {
 		"open_item_resolve", "permission_prompt", "project_ruling_record", "schedule_create",
 		"schedule_delete", "schedule_end", "schedule_get", "schedule_list", "schedule_pause",
 		"schedule_resume", "schedule_run_now", "schedule_run_report", "schedule_run_stop",
-		"schedule_update", "schedule_wakeup", "withdraw_owner_request",
+		"schedule_update", "schedule_wakeup", "session_turns", "withdraw_owner_request",
 	}
 	wantCLIOnly := []string{"api", "login", "logout", "session_import", "whoami", "wiki_import", "wiki_verify"}
 	sort.Strings(mcpOnly)
