@@ -528,7 +528,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sessions/:id/checkout/discard` | path `id` | `SessionsController.discardCheckout` |
 | `POST` | `/api/sessions/:id/commit` | path `id` | `SessionsController.commitWorktree` |
 | `GET` | `/api/sessions/:id/compact` | path `id` | `SessionsController.getCompact` |
-| `POST` | `/api/sessions/:id/complete` | path `id` | `SessionsController.complete` |
+| `POST` | `/api/sessions/:id/complete` | body `Object`; path `id` | `SessionsController.complete` |
 | `PATCH` | `/api/sessions/:id/config` | body `Object`; path `id` | `SessionsController.updateConfig` |
 | `GET` | `/api/sessions/:id/created-tasks` | path `id`; query `limit` | `SessionCreatedTasksController.read` |
 | `GET` | `/api/sessions/:id/diff` | path `id` | `SessionsController.diff` |
