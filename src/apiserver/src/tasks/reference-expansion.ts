@@ -169,7 +169,7 @@ export class ReferenceExpansionService {
   /**
    * What the agent needs to look into a session someone pointed at — the question behind ~70% of
    * session references ("it finished but still shows Running", "why did it fail"). Facts and ids,
-   * never its conversation: `session_get` reads that.
+   * never its conversation: `session_turns` reads that, and `session_get` where it stands now.
    *
    * `List shows` is the phase every client's session list draws the row from, beside the facts it is
    * derived from, so a mismatch between what the person sees and what happened is visible on the
@@ -240,7 +240,7 @@ export class ReferenceExpansionService {
       `  Last error  ${s.error ? firstLine(s.error) : 'none'}`,
       `  Pending     ${pendingApprovals} approval${pendingApprovals === 1 ? '' : 's'}`,
       ...turnLines,
-      `  For its output and status, call session_get; this gives the facts, not the conversation.`,
+      `  Read more   session_get for its status and latest output; session_turns for its turns (around a turn id to centre on one).`,
       `</referenced-session>`,
     ];
     return lines.join('\n');

@@ -399,6 +399,7 @@ import {
   type TranscriptPage,
   type TranscriptRecordKind,
 } from './transcript-around';
+import { readSessionTurns } from './session-turns';
 import {
   ClaudeRegionConflict,
   EngineSignedOutConflict,
@@ -3664,6 +3665,14 @@ export class SessionsService {
       ...(landing ? { landing } : {}),
     }, landing);
     return worded;
+  }
+
+  /**
+   * `session_turns`: a bounded page of one of the owner's sessions' turns, newest first or around one turn
+   * (session-turns.ts). Owner-scoped like getForOrchestration: another owner's session is not found.
+   */
+  turnsForOrchestration(ownerId: string, id: string, opts: { around?: string; limit?: number }) {
+    return readSessionTurns(this.prisma, ownerId, id, opts);
   }
 
   /**

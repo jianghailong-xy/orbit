@@ -391,6 +391,8 @@ test('a pasted session URL on the owner\'s message appends the facts of that ses
   assert.match(out, /Turns {7}14; last ANSWERED at 2026-11-28T09:02:00.000Z/);
   assert.match(out, /Code {8}branch orbit\/session-ab12 · merged no · nothing uncommitted/);
   assert.match(out, /Pending {5}0 approvals/);
+  // The way on once the block runs out: the session's earlier turns.
+  assert.match(out, /Read more {3}session_get for its status and latest output; session_turns for its turns/);
   assert.equal(out.includes(SESSION_ID), false, 'the raw uuid reached the agent');
 });
 

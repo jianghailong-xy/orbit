@@ -363,6 +363,32 @@ export class RunnerSessionsController {
   }
 
   /**
+   * `session_turns`: a bounded page of one of the owner's sessions' turns — who sent each, its text, the
+   * reply, how it ended (sessions/session-turns.ts). `around` is a turn id, or a transcript event's, to
+   * centre the page on; `limit` and every text's length are bounded there, whatever is asked.
+   *
+   * No headless path, for the reason search has none: this is conversation text, from sessions on any of
+   * the owner's machines, which a machine-local credential must not reach.
+   */
+  @Get('sessions/:id/turns')
+  async sessionTurns(
+    @CurrentRunner() runner: Runner,
+    @CurrentServiceGrant() grant: ServiceTokenGrant | undefined,
+    @Headers('x-orbit-session-id') callingSessionId: string | undefined,
+    @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Query('around', PublicIdPipe) around: string | undefined,
+    @Query('limit') limit: string | undefined,
+  ) {
+    this.assertNoServiceToken(grant);
+    await this.orchestration.assert(runner, callingSessionId, orchestrationToken);
+    return this.sessions.turnsForOrchestration(runner.ownerId, id, {
+      around,
+      limit: limit === undefined || limit === '' ? undefined : Number(limit),
+    });
+  }
+
+  /**
    * Revision 42 (§12.5 W6, §12.7): a task's own work session reading its task's landing — `session_get` on the landing
    * session id its landing-fix turn names — whether or not the account has Session orchestration on. Not one of the
    * orchestration doors: it reads one thing, a landing of the calling session's own task, and answers 404 for any other

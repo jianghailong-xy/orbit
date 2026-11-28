@@ -502,6 +502,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
 
   // ── sessions, from a shell, a bridge's service token, or another session ─────────────────────────
   'GET /runner/sessions/:id': { as: ['runner', 'service', 'session'], request: (of) => ({ params: { id: of.sessionId } }) },
+  // `session_turns`: conversation text, so in-session only, as search is.
+  'GET /runner/sessions/:id/turns': { as: SESSION, request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /runner/sessions/:id/turns': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: { id: of.sessionId }, body: { message: 'from the census' } }),
@@ -951,6 +953,7 @@ const ownSessionRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenant
   'GET /runner/sessions': () => ({ params: {} }),
   'GET /runner/sessions/search': () => ({ params: {}, query: { q: 'census' } }),
   'GET /runner/sessions/:id': (mine) => ({ params: { id: mine.sessionId } }),
+  'GET /runner/sessions/:id/turns': (mine) => ({ params: { id: mine.sessionId } }),
   'POST /runner/sessions/:id/turns': (mine) => ({ params: { id: mine.sessionId }, body: { message: 'from the census' } }),
   'POST /runner/session-requests/:id/reply': (mine) => ({ params: { id: mine.runner.replyRequestId }, body: { message: 'answered by the census' } }),
   'POST /runner/sessions/:id/interrupt': (mine) => ({ params: { id: mine.runner.interruptSessionId }, body: {} }),
@@ -1220,6 +1223,11 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
       params: {},
       body: { claudeSessionId: of.runner.runtimeSessionId, workspaceId: mine.workspaceId, title: 'imported by the census' },
     }),
+  },
+  // A page of B's own session centred on A's turn: answered as a turn that does not exist, never as A's.
+  'GET /runner/sessions/:id/turns query around': {
+    as: SESSION,
+    request: (of, mine) => ({ params: { id: mine.sessionId }, query: { around: of.turnId } }),
   },
   'GET /runner/sessions query parentSessionId': {
     as: ['runner', 'service', 'session'],
