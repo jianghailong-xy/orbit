@@ -46,6 +46,45 @@ func TestHelloIsAnsweredWithWelcome(t *testing.T) {
 	eventually(t, 5*time.Second, "the handshake's duration observed", func() bool { n, _ := m.handshakeDuration.snapshot(); return n == 1 })
 }
 
+// TestChunkedHelloIsAnsweredWithWelcome covers a Hello over the sender's piece size: a runner supervising many
+// sessions carries one SessionResume per session (link_mode.go's hello), and a frame over linkSendPieceBytes travels
+// as Chunks. The handshake joins them before it checks that the first frame is Hello.
+func TestChunkedHelloIsAnsweredWithWelcome(t *testing.T) {
+	h := newHarness(t, nil)
+	tc, _, err := h.dial(h.token(runnerA, processA))
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	hello := helloFrame(processA)
+	for i := 0; i < 1000; i++ {
+		hello.GetHello().Sessions = append(hello.GetHello().Sessions, &linkpb.SessionResume{
+			SessionId: fmt.Sprintf("0190a0b0-0000-7000-8000-%012d", i),
+			LastSeq:   uint64(i + 1),
+		})
+	}
+	b, err := proto.Marshal(hello)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	const piece = 16 << 10
+	if len(b) <= piece {
+		t.Fatalf("the Hello is %d bytes, not over the sender's piece size", len(b))
+	}
+	for index := 0; index*piece < len(b); index++ {
+		end := (index + 1) * piece
+		if end > len(b) {
+			end = len(b)
+		}
+		tc.send(&linkpb.Frame{Body: &linkpb.Frame_Chunk{Chunk: &linkpb.Chunk{
+			FrameId: 1, Index: uint32(index), Last: end == len(b), Data: b[index*piece : end],
+		}}})
+	}
+	w := tc.expect("welcome", 5*time.Second).GetWelcome()
+	if w.GetProtocolVersion() != 1 || !strings.HasPrefix(w.GetConnectionId(), "c-") {
+		t.Fatalf("welcome %v", w)
+	}
+}
+
 // refusal reads an HTTP refusal of an upgrade.
 func refusalBody(t *testing.T, resp *http.Response) map[string]any {
 	t.Helper()
