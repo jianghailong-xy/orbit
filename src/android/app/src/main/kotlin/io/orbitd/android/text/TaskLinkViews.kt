@@ -154,7 +154,7 @@ private fun TaskLinkRow(ref: TaskLinkRef, answer: TaskLinkCards.Answer?, shared:
                 }
                 else -> {
                     Text(task.title.ifBlank { ref.reference.substringAfter(':') }, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(TaskLinkCopy.rowLine(task, shared), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
