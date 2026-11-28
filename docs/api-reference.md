@@ -89,7 +89,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 41 |
 | `user` | 596 |
 | `admin` | 31 |
-| `runner` | 259 |
+| `runner` | 260 |
 | `channel` | 1 |
 | `link gateway` | 3 |
 | **Total** | **931** |
@@ -966,6 +966,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/subagents/:runId/stop` | path `id`, `runId` | `RunnerSubagentsController.stopRemoteSubagentRun` |
 | `POST` | `/api/runner/sessions/:id/takeover-leases` | body `Object`; path `id` | `RunnerApiController.takeoverLeases` |
 | `POST` | `/api/runner/sessions/:id/turn-complete` | body `Object`; path `id` | `RunnerApiController.turnComplete` |
+| `GET` | `/api/runner/sessions/:id/turns` | path `id`; query `around`, `limit` | `RunnerSessionsController.sessionTurns` |
 | `POST` | `/api/runner/sessions/:id/turns` | body `Object`; path `id` | `RunnerSessionsController.sendMessage` |
 | `POST` | `/api/runner/sessions/:id/turns/:turnId/suggestion` | path `id`, `turnId` | `RunnerApiController.turnSuggestion` |
 | `POST` | `/api/runner/sessions/:id/workflows` | body `WorkflowRunCreateDto`; path `id` | `RunnerSubagentsController.openWorkflowRun` |
