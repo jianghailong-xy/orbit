@@ -164,6 +164,9 @@ type transportHTTPError struct {
 	// explained is what the answer means and what to do about it, said in place of the raw answer: a
 	// personal access token's 401, which every command acting as the person words the same way.
 	explained string
+	// permanent is a refusal the runner link says sending the call again will not change (linkFailureAnswer): its
+	// status is the far side's, 502, but no caller retries it.
+	permanent bool
 }
 
 func (e *transportHTTPError) Error() string {
@@ -346,6 +349,9 @@ func isRetryableTransportError(err error) bool {
 	httpErr, ok := err.(*transportHTTPError)
 	if !ok {
 		return true // network/timeout failures
+	}
+	if httpErr.permanent {
+		return false
 	}
 	return httpErr.statusCode == http.StatusRequestTimeout ||
 		httpErr.statusCode == http.StatusTooManyRequests ||
@@ -593,13 +599,44 @@ func (t *Transport) waitForWake(ctx context.Context) (bool, error) {
 // reclaim lists every open session assigned to this runner so its lightweight
 // supervisor and checkout survive a runner restart. Only entries whose status is
 // RUNNING start active; other open states stay cold until a normal claim arrives.
+//
+// The snapshot is read in pages of reclaimPageSize sessions, in ascending id order, joined here into one: over the
+// runner link an answer is at most one frame, 8 MiB, and on 2026-11-29 the whole snapshot of a runner holding 1692 open
+// sessions was 8.4 MB, which the gateway refused to relay. A page that is still too large is asked for again in
+// halves. A control plane that pages nothing answers the whole snapshot with no nextAfter, which ends the reading.
 func (t *Transport) reclaim(ctx context.Context) (*ReclaimResponse, error) {
-	var r ReclaimResponse
-	if err := t.do(ctx, "GET", t.withResidentEngines("/runner/sessions/reclaim"), nil, &r, 15*time.Second); err != nil {
-		return nil, err
+	base := t.withResidentEngines("/runner/sessions/reclaim")
+	limit := reclaimPageSize
+	var all ReclaimResponse
+	after := ""
+	for {
+		path := linkWithQuery(base, "limit", strconv.Itoa(limit))
+		if after != "" {
+			path = linkWithQuery(path, "after", after)
+		}
+		var page ReclaimResponse
+		err := t.do(ctx, "GET", path, nil, &page, 15*time.Second)
+		if err != nil && limit > 1 && linkAnswerTooLarge(err) {
+			limit /= 2
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		all.Sessions = append(all.Sessions, page.Sessions...)
+		if page.NextAfter == "" {
+			return &all, nil
+		}
+		if page.NextAfter == after {
+			return nil, fmt.Errorf("reclaim: the page after %s names itself as the next", after)
+		}
+		after = page.NextAfter
 	}
-	return &r, nil
 }
+
+// reclaimPageSize is how many sessions one page of the reclaim snapshot asks for: about 1 MB of a snapshot's ~5 KB a
+// session, well inside the 8 MiB one link frame carries.
+const reclaimPageSize = 200
 
 // withResidentEngines is path naming the sessions whose engine runs in this process now (residentEngines), so the
 // control plane does not record a claim's mode over the mode such an engine reported. Nothing is added when there are

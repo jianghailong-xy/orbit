@@ -1972,6 +1972,8 @@ type ReclaimSession struct {
 
 type ReclaimResponse struct {
 	Sessions []ReclaimSession `json:"sessions"`
+	// NextAfter is the after of the next page of a snapshot asked for in pages (Transport.reclaim); "" on the last.
+	NextAfter string `json:"nextAfter,omitempty"`
 }
 
 type TurnCompleteRequest struct {
