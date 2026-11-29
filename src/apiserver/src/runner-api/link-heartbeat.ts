@@ -423,6 +423,15 @@ export function periodicReconcileDue(runnerId: string, reconciledAtMs: number, n
 
 // ── The beat statement ───────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * As many sessions as a heartbeat (supervisedSessionIds) or a Welcome (runner-link-welcome.ts) may name; a body naming
+ * more is refused (400). A runner names every session it supervises on every beat, idle ones included: on 2026-11-29 a
+ * runner holding 65,535 open sessions was refused every beat at the old bound of 10,000, and with no HintState coming
+ * back it stopped claiming. Every read of the list takes it as one parameter (`ANY(uuid[])`), so what bounds it is the
+ * body: 100,000 ids are about 3.9 MB of JSON, well inside the link's 8 MiB frame and the apiserver's 10 MB body limit.
+ */
+export const MAX_SUPERVISED_SESSIONS = 100_000;
+
 /** What readLinkBeat is asked: the caller as its link token names it, and what the beat says. */
 export interface LinkBeatInput {
   runnerId: string;

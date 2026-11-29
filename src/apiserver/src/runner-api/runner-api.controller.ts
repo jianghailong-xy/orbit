@@ -523,6 +523,7 @@ import {
   heartbeatAnswerHandsOut,
   LinkReportUnwritable,
   linkBeatDigests,
+  MAX_SUPERVISED_SESSIONS,
   linkBeatVerdict,
   quietHeartbeatAnswer,
   readFactsHash,
@@ -2195,7 +2196,7 @@ export class RunnerApiController {
     admission: NonNullable<RunnerLinkContext['admission']>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
     const leaseOwner = parseLeaseGeneration(dto?.leaseOwner);
-    if ((dto?.supervisedSessionIds?.length ?? 0) > 10_000) {
+    if ((dto?.supervisedSessionIds?.length ?? 0) > MAX_SUPERVISED_SESSIONS) {
       throw new BadRequestException('too many supervised session IDs');
     }
     const supervised = leaseOwner
@@ -2379,7 +2380,7 @@ export class RunnerApiController {
     const managedWorkload = managedSleepOn ? sanitizeManagedWorkload(dto?.managedWorkload) : null;
     const beatAt = new Date();
     const reportedCapabilities = parseRunnerCapabilities(capabilities);
-    if ((dto?.supervisedSessionIds?.length ?? 0) > 10_000) {
+    if ((dto?.supervisedSessionIds?.length ?? 0) > MAX_SUPERVISED_SESSIONS) {
       throw new BadRequestException('too many supervised session IDs');
     }
     const supervisedSessionIds = heartbeatLeaseOwner

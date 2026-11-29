@@ -3,6 +3,7 @@ import { toUuid } from '@orbit/shared';
 
 import type { PrismaService } from '../prisma/prisma.service';
 import { sessionHeldSql } from '../common/session-release';
+import { MAX_SUPERVISED_SESSIONS } from './link-heartbeat';
 
 /**
  * Where a runner process's sessions stand as it connects to the runner link (docs/runner-link-design.md §5.3, §5.4,
@@ -54,7 +55,7 @@ export interface RunnerLinkWelcomeAnswer {
 }
 
 /** As many sessions as a heartbeat may name (RunnerApiController.heartbeat). */
-export const MAX_WELCOME_SESSIONS = 10_000;
+export const MAX_WELCOME_SESSIONS = MAX_SUPERVISED_SESSIONS;
 
 /** The sessions a request names; 400 for a body that names none as a list of strings. */
 export function welcomeSessionIds(body: unknown): string[] {

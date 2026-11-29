@@ -91,6 +91,7 @@ import { RunnerApiController } from './runner-api.controller';
 import { RunnerAuthGuard } from './runner-auth.guard';
 import { listenForRunnerLinkCalls } from './runner-link-call';
 import { readRunnerLink, RUNNER_LINK, runnerLinkCredential, signRunnerLinkToken, type RunnerLinkState } from './runner-link-token';
+import { MAX_WELCOME_SESSIONS } from './runner-link-welcome';
 import { RunnerLinkWelcomeController } from './runner-link-welcome.controller';
 import { RunnerOrchestrationAuthorizer } from './runner-orchestration-authorizer';
 import { assignRunnerRelease, loadRunnerReleasePolicy, RUNNER_RELEASE_POLICY_FILE } from './runner-release';
@@ -495,7 +496,7 @@ test('the link Welcome: each session\'s durable seq and lease, and the release t
     assert.deepEqual(stateOf(theirOwn), [[theirs, 4, true]]);
 
     // Too many at once is refused, as a heartbeat naming too many is.
-    const tooMany = await welcome(Array.from({ length: 10_001 }, () => nobodys));
+    const tooMany = await welcome(Array.from({ length: MAX_WELCOME_SESSIONS + 1 }, () => nobodys));
     assert.equal(tooMany.status, 400);
     assert.equal(tooMany.body.code, 'RUNNER_LINK_WELCOME_INVALID');
     const notAList = await send(door.linkPort, 'POST', '/api/runner/link/welcome', viaLink(), { sessionIds: mine });
