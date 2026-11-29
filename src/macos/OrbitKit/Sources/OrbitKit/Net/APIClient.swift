@@ -493,7 +493,11 @@ public final class APIClient: @unchecked Sendable {
     // Open/Completed/Trash, and permanently purge. Canonical transport names are attempted first;
     // the pre-Completed aliases remain a narrow compatibility fallback.
     public func endSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/end", body: Optional<Empty>.none) }
-    public func completeSession(_ id: String) async throws {
+    public func completeSession(_ id: String, withdrawPendingQuestions: Bool = false) async throws {
+        if withdrawPendingQuestions {
+            _ = try await postRaw("sessions/\(id)/complete", body: ["withdrawPendingQuestions": true])
+            return
+        }
         do {
             _ = try await postRaw("sessions/\(id)/complete", body: Optional<Empty>.none)
         } catch APIError.http(let status, _) where status == 404 || status == 405 {

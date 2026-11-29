@@ -51,6 +51,16 @@ public enum OwnerRequests {
         return at <= now
     }
 
+    /// The open owner requests Complete would withdraw. Schedule and condition cards decode
+    /// separately from `OwnerRequest` and so never appear in this list.
+    public static func questionsCompleteEnds(_ requests: [OwnerRequest], sessionID: String,
+                                             now: Date = Date()) -> [OwnerRequest] {
+        let key = PublicID.storageKey(sessionID)
+        return requests.filter {
+            PublicID.storageKey($0.askedBySessionId) == key && $0.state == .pending && !pastDeadline($0, now: now)
+        }
+    }
+
     /// "expires in 3d", "expired", or nil when there is no deadline.
     public static func expiryText(_ request: OwnerRequest, now: Date = Date()) -> String? {
         guard let at = request.expiresAt.flatMap(RelativeTime.parse) else { return nil }
