@@ -29,6 +29,10 @@ import { sessionTurnStateSql } from '../sessions/session-turn-state';
  * to a reason it is not (TAKEOVER_COLUMNS). Generous on purpose: a session named that needs nothing costs the runner a
  * cold supervisor, while one left out is cleaned up only when its next claim takes it over.
  *
+ * `options.queuedTurnIsNoReason` is P without the queued turn (turn state QUEUED, a PENDING conversation turn): the
+ * attach list's reading, since that turn reaches the runner as a claim, which takes a dormant session over and starts
+ * its supervisor, and attaching it first costs a second takeover. P itself, for scope=needed at startup, keeps it.
+ *
  * `alias` names the session row of the query this goes into (a constant, never input), which reads held rows already;
  * the clause reads held anyway, so it never names a released one.
  *
@@ -36,10 +40,14 @@ import { sessionTurnStateSql } from '../sessions/session-turn-state';
  * 88 ms over 65,387 rows on the scale VM. So no clause may be a subquery planned once per row that a hash could
  * answer: the runner's presence is read as one uncorrelated list, not looked up again for each session.
  */
-export function sessionNeededSql(alias: string): Prisma.Sql {
+export function sessionNeededSql(alias: string, options: { queuedTurnIsNoReason?: boolean } = {}): Prisma.Sql {
   const s = Prisma.raw(alias);
+  // The attach list's P (readAttachSessionIds): a queued turn reaches the runner as a claim, which takes the session
+  // over itself, so a turn QUEUED or PENDING is no reason there. Every other clause is the same text as P's.
+  const turnStates = options.queuedTurnIsNoReason ? Prisma.sql`('IN_FLIGHT')` : Prisma.sql`('QUEUED', 'IN_FLIGHT')`;
+  const turnStatuses = options.queuedTurnIsNoReason ? Prisma.sql`('IN_FLIGHT')` : Prisma.sql`('PENDING', 'IN_FLIGHT')`;
   return Prisma.sql`(${sessionHeldSql(alias)} AND (
-    ${sessionTurnStateSql(alias)} IN ('QUEUED', 'IN_FLIGHT')
+    ${sessionTurnStateSql(alias)} IN ${turnStates}
     OR ${s}."engine_turn_active"
     OR cardinality(${s}."running_bg_shells") > 0
     OR cardinality(${s}."running_bg_jobs") > 0
@@ -51,7 +59,7 @@ export function sessionNeededSql(alias: string): Prisma.Sql {
     OR ${s}."import_source_cwd" IS NOT NULL
     OR EXISTS (
       SELECT 1 FROM "conversation_turn" t
-      WHERE t."session_id" = ${s}."id" AND t."status" IN ('PENDING', 'IN_FLIGHT')
+      WHERE t."session_id" = ${s}."id" AND t."status" IN ${turnStatuses}
     )
     OR EXISTS (SELECT 1 FROM "approval" a WHERE a."session_id" = ${s}."id" AND a."status" = 'PENDING')
     OR EXISTS (
@@ -73,7 +81,7 @@ export const ATTACH_SESSION_IDS_MAX = 200;
  * holds for that the beating process does not supervise, as the beat's supervisedSessionIds say until the server holds
  * that set (§5.5). A Merge, a Commit or an end on a dormant session, a set-aside or late-claimed row: each makes P hold
  * for a session no process supervises, and the list names it on every full reconcile until a beat names it supervised.
- * At most ATTACH_SESSION_IDS_MAX, the RUNNING ones (a turn in flight) first, so a turn somebody watches is never left
+ * A session whose only reason is a queued turn is left out: its claim takes it over. At most ATTACH_SESSION_IDS_MAX, the RUNNING ones (a turn in flight) first, so a turn somebody watches is never left
  * out behind a page of pending merges; then by id, so a list cut short names the same rows from one beat to the next.
  *
  * A filter of P over the runner's open rows, without an index on P's columns (design §10.2 question 6, decided in step 3
@@ -95,7 +103,7 @@ export async function readAttachSessionIds(
     FROM "session" s
     WHERE s."assigned_runner_id" = ${runner.id}::uuid AND s."owner_id" = ${runner.ownerId}::uuid
       AND s."kind" = 'CONVERSATION'
-      AND ${sessionNeededSql('s')}
+      AND ${sessionNeededSql('s', { queuedTurnIsNoReason: true })}
       AND s."id" <> ALL(${[...supervised]}::uuid[])
     ORDER BY ${sessionTurnStateSql('s')} IS NOT DISTINCT FROM 'IN_FLIGHT' DESC, s."id"
     LIMIT ${ATTACH_SESSION_IDS_MAX}
