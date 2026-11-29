@@ -108,9 +108,9 @@ class TaskLinkCardsTest {
         assertNull("a row still loading or unavailable", TaskLinkCopy.sharedProject(listOf(task(), null)))
     }
 
-    private fun preview(id: String, title: String, project: String = "orbit") = """{"kind":"task","id":"$id","state":"ok","task":{"title":"$title",
-        "status":"DONE","running":false,"queued":false,"project":{"id":"p","title":"$project"},"assignee":{"id":"w","name":"orbit-ws01"},
-        "runs":1,"lastRun":{"status":"FINISHED","runState":"SUCCEEDED","numTurns":191,"endedAt":"2026-11-29T08:00:00Z"},"updatedAt":"2026-11-29T08:00:00Z"}}"""
+    private fun preview(id: String, title: String, project: String = "orbit", status: String = "DONE", runnable: Boolean? = null) = """{"kind":"task","id":"$id","state":"ok","task":{"title":"$title",
+        "status":"$status","running":false,"queued":false,"project":{"id":"p","title":"$project"},"assignee":{"id":"w","name":"orbit-ws01"},
+        "runs":1,"lastRun":{"status":"FINISHED","runState":"SUCCEEDED","numTurns":191,"endedAt":"2026-11-29T08:00:00Z"},"updatedAt":"2026-11-29T08:00:00Z"${runnable?.let { ",\"runnable\":$it" } ?: ""}}}"""
 
     @Test fun aConversationViewReadsItsTaskReferencesInOneRequest() {
         val server = FakeReaderServer().apply {
@@ -150,6 +150,50 @@ class TaskLinkCardsTest {
         compose.onNodeWithText("inline", substring = true).assertExists()
         compose.onNodeWithText("First task").performClick()
         assertEquals(listOf("orbit-task:${ObjectId.toPublic(a)}"), opened)
+    }
+
+    @Test fun aTaskOffersRunWhereTheServerWouldStartIt() {
+        fun t(status: String, runnable: Boolean, running: Boolean = false) =
+            task(status = status, running = running).copy(runnable = runnable)
+        assertTrue(TaskLinkCopy.startable(t("OPEN", true)))
+        assertEquals("Run", TaskLinkCopy.runLabel(t("OPEN", true)))
+        assertTrue(TaskLinkCopy.startable(t("FAILED", true)))
+        assertEquals("Retry", TaskLinkCopy.runLabel(t("FAILED", true)))
+        assertFalse(TaskLinkCopy.startable(t("OPEN", false)))
+        assertFalse(TaskLinkCopy.startable(t("OPEN", true, running = true)))
+        assertFalse(TaskLinkCopy.startable(t("DONE", true)))
+        // The wire: `runnable` read when the server sends it, false from one that does not.
+        val withIt = TaskLinkPreview.of(Json.parseToJsonElement(preview(a, "x", runnable = true)).jsonObject)!!
+        assertTrue(withIt.runnable)
+        assertFalse(TaskLinkPreview.of(Json.parseToJsonElement(preview(a, "x")).jsonObject)!!.runnable)
+    }
+
+    @Test fun aRunPressStartsTheTaskAndReadsItsCardAgain() {
+        val server = FakeReaderServer().apply {
+            respond = { api ->
+                when (api.path) {
+                    listOf("link-previews") -> ApiResponse(200, """{"previews":[${preview(a, "First task", status = "OPEN", runnable = true)}]}""".encodeToByteArray())
+                    else -> ApiResponse(200, "{}".encodeToByteArray())
+                }
+            }
+        }
+        val handle = runBlocking { server.signIn() }
+        val cards = TaskLinkCards.of(server.auth, handle)
+        compose.runOnUiThread { compose.activity.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalTaskLinkCards provides cards) {
+                TaskLinkCardsReads(cards, 0L)
+                MarkdownText("Next:\n\n${ref(a)}")
+            }
+        } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("First task").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("task-link-run", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Run", useUnmergedTree = true).performClick()
+        compose.waitUntil(10_000) { server.calls.count { it.path == listOf("link-previews") } >= 2 }
+        val runs = server.calls.filter { it.path.lastOrNull() == "execute" }
+        assertEquals(1, runs.size)
+        assertEquals(listOf("tasks", a, "execute"), runs[0].path)
+        assertEquals(HttpMethod.POST, runs[0].method)
+        assertNotNull(Json.parseToJsonElement(runs[0].body!!.decodeToString()).jsonObject["triggerId"])
     }
 
     @Test fun showBothLanguagesDrawsAdjacentReferencesOnceAsAList() {

@@ -21,6 +21,7 @@ import io.orbitd.android.R
 import io.orbitd.android.text.TaskLinkCopy.Glyph
 import io.orbitd.android.text.TaskLinkCopy.Tone
 import io.orbitd.android.ui.LocalOrbitColors
+import kotlinx.coroutines.launch
 
 private val cardShape = RoundedCornerShape(8.dp)
 private val glyphSize = 16.dp
@@ -60,6 +61,27 @@ private fun SkeletonBar(width: Float) {
 
 private fun Modifier.opens(ref: TaskLinkRef, open: (String) -> Unit) = clickable(role = Role.Button) { open(ref.reference) }
 
+/** A task card's start press (the Tasks list's Run, Retry for a failed task), drawn only where the server says the task would start
+ * now and the view can start one. Busy while the run is asked for; a refusal goes to [failed] for the card to say under itself. */
+@Composable
+private fun RunPress(cards: TaskLinkCards, ref: TaskLinkRef, task: TaskLinkPreview, failed: (String?) -> Unit) {
+    if (!cards.canRun || !TaskLinkCopy.startable(task)) return
+    val scope = rememberCoroutineScope()
+    val busy = ref.id in cards.starting
+    TextButton(onClick = { failed(null); scope.launch { failed(cards.run(ref)) } }, enabled = !busy,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.heightIn(min = 32.dp).testTag("task-link-run")) {
+        if (busy) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+        else Icon(painterResource(if (task.status == "FAILED") R.drawable.ic_refresh else R.drawable.ic_play), null, Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(TaskLinkCopy.runLabel(task), style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun RunFailure(text: String?, modifier: Modifier = Modifier) {
+    if (text != null) Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
 /** Registers [refs] with the view's reader; the answers come back through [TaskLinkCards.answer]. */
 @Composable
 private fun Registered(cards: TaskLinkCards, refs: List<TaskLinkRef>) {
@@ -96,14 +118,17 @@ fun TaskLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = 
                 val task = answer.task
                 val state = TaskLinkCopy.state(task)
                 val tone = toneColor(state.tone)
+                var failure by remember(ref.id) { mutableStateOf<String?>(null) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(glyphGap)) {
                     StateGlyph(state.glyph, tone)
                     Text(task.title.ifBlank { ref.reference.substringAfter(':') }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    RunPress(cards, ref, task) { failure = it }
                     Text(state.word, style = MaterialTheme.typography.labelMedium, color = tone, maxLines = 1)
                 }
                 Text(TaskLinkCopy.cardLine(task, TaskLinkCopy.time(task)), Modifier.padding(start = glyphSize + glyphGap),
                     style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                RunFailure(failure, Modifier.padding(start = glyphSize + glyphGap))
             }
         }
     }
@@ -131,14 +156,15 @@ fun TaskLinkList(refs: List<TaskLinkRef>, open: (String) -> Unit, modifier: Modi
         }
         refs.forEachIndexed { index, ref ->
             HorizontalDivider(color = line, thickness = 0.5.dp)
-            TaskLinkRow(ref, answers[index], shared, open)
+            TaskLinkRow(cards, ref, answers[index], shared, open)
         }
     }
 }
 
 @Composable
-private fun TaskLinkRow(ref: TaskLinkRef, answer: TaskLinkCards.Answer?, shared: String?, open: (String) -> Unit) {
+private fun TaskLinkRow(cards: TaskLinkCards, ref: TaskLinkRef, answer: TaskLinkCards.Answer?, shared: String?, open: (String) -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var failure by remember(ref.id) { mutableStateOf<String?>(null) }
     Row(Modifier.fillMaxWidth().opens(ref, open).padding(horizontal = 12.dp, vertical = 8.dp).testTag("task-link-row"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(glyphGap)) {
         val task = (answer as? TaskLinkCards.Ready)?.task
@@ -157,9 +183,11 @@ private fun TaskLinkRow(ref: TaskLinkRef, answer: TaskLinkCards.Answer?, shared:
                         fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(TaskLinkCopy.rowLine(task, shared), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
+                    RunFailure(failure)
                 }
             }
         }
+        if (task != null) RunPress(cards, ref, task) { failure = it }
         if (task != null && state != null) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(state.word, style = MaterialTheme.typography.labelMedium, color = toneColor(state.tone), maxLines = 1)
             TaskLinkCopy.time(task)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }

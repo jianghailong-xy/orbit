@@ -82,7 +82,9 @@ object TaskLinkPlacement {
 
 /** What the server said of one task (`LinkPreviewTask` in src/shared/src/link-preview.ts). */
 data class TaskLinkPreview(val title: String, val status: String, val running: Boolean, val queued: Boolean, val project: String?,
-    val assignee: String?, val runs: Int, val lastRun: LastRun?, val updatedAt: String?) {
+    val assignee: String?, val runs: Int, val lastRun: LastRun?, val updatedAt: String?,
+    /** Whether a press of Run would start it now: the task list's own `runnable`. False from an older server, which does not say. */
+    val runnable: Boolean = false) {
     data class LastRun(val runState: String, val numTurns: Int, val endedAt: String?)
 
     companion object {
@@ -94,7 +96,7 @@ data class TaskLinkPreview(val title: String, val status: String, val running: B
             return TaskLinkPreview(task.text("title").orEmpty(), task.text("status").orEmpty(), task.flag("running"), task.flag("queued"),
                 task.obj("project")?.text("title")?.takeIf { it.isNotEmpty() }, task.obj("assignee")?.text("name"),
                 task.number("runs") ?: 0, last?.let { LastRun(it.text("runState").orEmpty(), it.number("numTurns") ?: 0, it.text("endedAt")) },
-                task.text("updatedAt"))
+                task.text("updatedAt"), (task["runnable"] as? JsonPrimitive)?.booleanOrNull == true)
         }
     }
 }
@@ -106,6 +108,13 @@ object TaskLinkCopy {
     const val SEPARATOR = " · "
     const val UNASSIGNED = "Unassigned"
     const val NEVER_RUN = "never run"
+    /** A task card's start press: the Tasks list's row action (web `RUN_ENTRY_LABEL`), Retry for a failed task. */
+    const val RUN = "Run"
+    const val RETRY = "Retry"
+
+    /** A press of Run would start it now: the server says it is runnable and nothing carries it yet — the Tasks list's row rule. */
+    fun startable(task: TaskLinkPreview): Boolean = task.runnable && !task.running && !task.queued && task.status != "DONE"
+    fun runLabel(task: TaskLinkPreview): String = if (task.status == "FAILED") RETRY else RUN
 
     fun runs(count: Int) = when (count) { 0 -> NEVER_RUN; 1 -> "1 run"; else -> "%,d runs".format(java.util.Locale.US, count) }
     fun turns(count: Int) = if (count == 1) "1 turn" else "%,d turns".format(java.util.Locale.US, count)
@@ -161,7 +170,9 @@ object TaskLinkCopy {
  * "Not available".
  */
 @Stable
-class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray) {
+class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray,
+    /** Start a task: the Tasks list's Run (`POST /tasks/:id/execute`), one name per press. Null where nothing can start one. */
+    private val execute: (suspend (String) -> Unit)? = null) {
     sealed interface Answer
     data class Ready(val task: TaskLinkPreview) : Answer
     data object Unavailable : Answer
@@ -171,6 +182,30 @@ class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray) {
     private val answers = mutableStateMapOf<String, Answer>()
 
     fun answer(id: String): Answer? = answers[id]
+
+    /** Whether a card here can start a task at all. */
+    val canRun: Boolean get() = execute != null
+    /** The tasks a Run press is starting, so the button says so until the run is accepted. */
+    val starting = mutableStateListOf<String>()
+
+    /** A card's Run press: start the task, then read its card again so it turns Running rather than offering a second run. The
+     * answer is null once the run is accepted, else why it was not. */
+    suspend fun run(ref: TaskLinkRef): String? {
+        val execute = execute ?: return null
+        if (ref.id in starting) return null
+        starting += ref.id
+        try {
+            execute(ref.id)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            return "Couldn't start the task — ${error.message ?: "the server refused it"}."
+        } finally {
+            starting -= ref.id
+        }
+        read(listOf(ref.id))
+        return null
+    }
 
     fun register(refs: List<TaskLinkRef>) {
         val fresh = refs.map { it.id }.filter { known.add(it) }
@@ -193,14 +228,17 @@ class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray) {
         const val MAX_REFS = 50
 
         /** `POST /api/link-previews` with the signed-in owner's credentials. */
-        fun of(auth: AuthSession, handle: SessionHandle) = TaskLinkCards { ids ->
+        fun of(auth: AuthSession, handle: SessionHandle) = TaskLinkCards(fetch = { ids ->
             val body = buildJsonObject {
                 putJsonArray("refs") { ids.forEach { id -> add(buildJsonObject { put("kind", "task"); put("id", id) }) } }
             }
             val answer = Wire.decode(auth.request(handle, ApiRequest(listOf("link-previews"), HttpMethod.POST,
                 body = body.toString().encodeToByteArray())).body, JsonElement.serializer())
             (answer as? JsonObject)?.get("previews") as? JsonArray ?: JsonArray(emptyList())
-        }
+        }, execute = { id ->
+            // The Tasks list's own write: one trigger id per press, resent under the same name when an answer is lost.
+            io.orbitd.android.tasks.TaskApi(auth, handle).execute(id, java.util.UUID.randomUUID().toString(), revision = "link-card:$id")
+        })
     }
 }
 
