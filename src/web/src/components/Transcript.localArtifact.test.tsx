@@ -215,7 +215,7 @@ describe('a path in the session’s own directories', () => {
 /**
  * An HTML file a reply links is an agent's mock board, made to be looked at. A relative link to one
  * (`docs/mocks/x/board.html`, a reply whose upload was lost) used to be an ordinary link that opened
- * a page of the app that does not exist; an attached one downloaded. Both open a sandboxed preview.
+ * a page of the app that does not exist; an attached one downloaded. Both open a preview whose scripts run.
  */
 describe('an HTML file', () => {
   const PAGE = '<!doctype html><h1>Task link card</h1>';
@@ -241,6 +241,18 @@ describe('an HTML file', () => {
     return document.querySelector<HTMLIFrameElement>('iframe.chat-html-preview-page');
   }
 
+  /** The page the frame is sent once it says it is ready, and not before. */
+  function pageSentTo(frame: HTMLIFrameElement): unknown[] {
+    const win = frame.contentWindow!;
+    const send = vi.spyOn(win, 'postMessage').mockImplementation(() => undefined);
+    expect(send).not.toHaveBeenCalled();
+    // A ready from any other window is not this frame's.
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'orbit-html-preview-ready' }, source: window }));
+    expect(send).not.toHaveBeenCalled();
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'orbit-html-preview-ready' }, source: win }));
+    return send.mock.calls[0] ?? [];
+  }
+
   it('named relative to the checkout opens in a sandboxed preview, not a link into the app', async () => {
     resolve.mockResolvedValue('blob:board');
     await renderReply('The HTML source is [board.html](docs/mocks/task-link-card/board.html).\n');
@@ -248,8 +260,11 @@ describe('an HTML file', () => {
     expect(resolve).not.toHaveBeenCalled(); // read when opened
     const frame = await openPreview();
     expect(resolve).toHaveBeenCalledWith(SESSION, 'docs/mocks/task-link-card/board.html');
-    expect(frame?.getAttribute('sandbox')).toBe('');
-    expect(frame?.getAttribute('srcdoc')).toBe(PAGE);
+    // Its own scripts run, in the frame page whose policy gives it an origin of its own (nginx.conf).
+    expect(frame?.getAttribute('src')).toBe('/html-frame.html');
+    expect(frame?.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(frame?.hasAttribute('srcdoc')).toBe(false);
+    expect(pageSentTo(frame!)).toEqual([{ type: 'orbit-html-preview', html: PAGE }, '*']);
   });
 
   it('attached to the reply opens in the same preview instead of downloading', async () => {
@@ -257,7 +272,7 @@ describe('an HTML file', () => {
     await renderReply('[board.html](orbit-attachment:01a0c992-61c0-727a-bbbb-d985dd45d0e0 "board.html")\n');
     const frame = await openPreview();
     expect(resolveAttachment).toHaveBeenCalledWith('01a0c992-61c0-727a-bbbb-d985dd45d0e0');
-    expect(frame?.getAttribute('srcdoc')).toBe(PAGE);
+    expect(pageSentTo(frame!)).toEqual([{ type: 'orbit-html-preview', html: PAGE }, '*']);
   });
 });
 

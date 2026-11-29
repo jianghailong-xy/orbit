@@ -4539,10 +4539,16 @@ function LocalArtifactFile({
   );
 }
 
-// An HTML file's chip: pressing it opens the page in a dialog, in a frame with no scripts and no
-// origin of its own (sandbox="", as Drive's HtmlPreview), with Download beside it. The bytes are
-// read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
+// An HTML file's chip: pressing it opens the page in a dialog, with Download beside it. The bytes
+// are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
 // says so itself (an attachment whose bytes have gone).
+//
+// The page is drawn in HTML_FRAME_URL with its own scripts running: an agent's mock board builds
+// itself with them, and a frame of this page's own making (srcdoc) would hold it to this page's
+// policy, which runs no inline script. That page's policy puts it in an origin of its own
+// (nginx.conf), and so does the frame's sandbox. It says when it is ready, and is then sent the page.
+const HTML_FRAME_URL = '/html-frame.html';
+
 function HtmlFileChip({
   name,
   label,
@@ -4562,6 +4568,21 @@ function HtmlFileChip({
   const [attempt, setAttempt] = useState(0);
   const loadRef = useRef({ load, onError });
   loadRef.current = { load, onError };
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const htmlRef = useRef<string | null>(null);
+  // Listening from the moment the dialog opens, so the frame's ready can never come first. Its
+  // origin is opaque, so the page goes to `*`: it is sent only to this frame's own window.
+  useEffect(() => {
+    if (!open) return;
+    const onMessage = (event: MessageEvent) => {
+      const frame = frameRef.current?.contentWindow;
+      const html = htmlRef.current;
+      if (!frame || event.source !== frame || html == null) return;
+      if (event.data?.type === 'orbit-html-preview-ready') frame.postMessage({ type: 'orbit-html-preview', html }, '*');
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -4585,6 +4606,7 @@ function HtmlFileChip({
     };
   }, [open, attempt]);
   const html = page && page !== 'failed' ? page.html : null;
+  htmlRef.current = html;
   return (
     <>
       <Tooltip content={`Preview ${name}`}>
@@ -4610,7 +4632,7 @@ function HtmlFileChip({
         }
       >
         {html != null ? (
-          <iframe className="chat-html-preview-page" sandbox="" srcDoc={html} title={name} />
+          <iframe ref={frameRef} className="chat-html-preview-page" sandbox="allow-scripts" src={HTML_FRAME_URL} title={name} />
         ) : page === 'failed' ? (
           <div className="chat-html-preview-state">
             Couldn't load {name}.{' '}
