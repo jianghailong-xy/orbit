@@ -32,7 +32,7 @@ export class PublicIdInterceptor implements NestInterceptor {
     const machine = this.reflector.get<boolean>(MACHINE_PROTOCOL, context.getClass()) === true;
     // This stage is the last one that knows the controller class. Write the answer down for the
     // exception filter, which does not get one — see `rememberBoundary`.
-    const twin = !machine || this.reflector.get<boolean>(KEEPS_PUBLIC_ID_TWIN, context.getHandler()) === true;
+    const twin = !machine || (context.getHandler && this.reflector.get<boolean>(KEEPS_PUBLIC_ID_TWIN, context.getHandler()) === true);
     rememberBoundary(context, !machine, !twin);
     // The machine protocol keeps its UUIDs and carries no twin: no runner reads one, and on a
     // reclaim snapshot of every open session the twins were bytes on a frame the link could not
