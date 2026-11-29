@@ -1445,12 +1445,18 @@ function AccountRow({
   const machineNameOf = useMachineName();
   const message = useToast();
   const qc = useQueryClient();
-  const kind = envKey ? 'in' : accountKindOf(account);
+  const panel = accountPanel(engine, account.id);
+  // Signed in from the card under this row: the runner list can lag that by a heartbeat or more, so
+  // while the card says "Signed in" the row says it too rather than "Signed out" right above it.
+  const [signedInHere, setSignedInHere] = useState(false);
+  const kind = envKey || (signedInHere && signIn === panel) ? 'in' : accountKindOf(account);
+  useEffect(() => {
+    if (signIn !== panel) setSignedInHere(false);
+  }, [signIn, panel]);
   const [editing, setEditing] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [confirmingDefault, setConfirmingDefault] = useState(false);
   const isDefault = account.id === 'default';
-  const panel = accountPanel(engine, account.id);
   // What became of the last removal asked for here, if it was this account's of this engine's: the
   // button says it is under way, and a machine that refused says why.
   const removal = runner.accountRemove;
@@ -1748,7 +1754,13 @@ function AccountRow({
       )}
       {signIn === panel && (
         <div className="re-panel">
-          <RunnerSignIn runnerId={runner.id} engine={engine} account={account.id} autoStart={engine !== 'kimi'} />
+          <RunnerSignIn
+            runnerId={runner.id}
+            engine={engine}
+            account={account.id}
+            autoStart={engine !== 'kimi'}
+            onSignedIn={() => setSignedInHere(true)}
+          />
         </div>
       )}
     </div>
