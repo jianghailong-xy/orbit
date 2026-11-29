@@ -351,6 +351,9 @@ struct ImagePagerView: View {
         .overlay(alignment: .top) { noticeCard }
         .statusBarHidden(inset == nil)
         .presentationBackground(.clear)
+        // The zoom transition closes on a pinch in, and it takes that pinch before ours does: a zoomed
+        // image could only be shrunk by closing the viewer. While zoomed, the pinch is ours to zoom out.
+        .interactiveDismissDisabled(zoomed)
         .onChange(of: notice) { _, new in
             if let new { AccessibilityNotification.Announcement(new.message).post() }
         }
