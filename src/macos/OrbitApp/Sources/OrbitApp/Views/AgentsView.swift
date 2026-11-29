@@ -1995,21 +1995,8 @@ struct AgentSessionRow: View {
     }
 
     @ViewBuilder private var createdTasksBadge: some View {
-        if let active = session.createdTasksActive, active.count > 0 {
-            HStack(spacing: 3) {
-                Image(systemName: "checkmark.square")
-                    .font(.system(size: 12))
-                Text("\(active.count)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .monospacedDigit()
-            }
-            .fixedSize()
-            .foregroundStyle(.blue)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(active.tip)
-            #if os(macOS)
-            .help(active.tip)
-            #endif
+        if let active = session.createdTasksActive {
+            SessionCreatedTasksBadge(active: active)
         }
     }
 
