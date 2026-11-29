@@ -2,10 +2,7 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -151,8 +148,12 @@ func (p *sessionPool) retireCold(after time.Duration, needed func(sessionID stri
 }
 
 // supervisorNeededOutsidePool is what retireCold asks of the rest of this process: whether one of its approval cards
-// is being read here, or its event stream holds what the control plane has not stored yet, or its spool keeps a turn
-// completion still to be sent.
+// is being read here, or its event stream holds what the control plane has not stored yet.
+//
+// A turn completion the spool keeps (turn_complete_journal.go) does not hold a supervisor: a cold one never sends it.
+// The run the session's next claim starts sends it before its first inbox fetch, and that run is the same whether this
+// supervisor waited for the claim or retired before it. On the scale VM on 2026-11-29, 64 sessions with one kept
+// completion each and no events would otherwise have held their supervisors for good.
 func supervisorNeededOutsidePool(t *Transport) func(sessionID string) bool {
 	return func(sessionID string) bool {
 		if t.readsApproval(sessionID) {
@@ -163,23 +164,13 @@ func supervisorNeededOutsidePool(t *Transport) func(sessionID string) bool {
 	}
 }
 
-// holds reports whether the session's stream holds events the control plane has not stored, or its spool directory a
-// turn completion it has not answered (turn_complete_journal.go).
+// holds reports whether the session's stream holds events the control plane has not stored: what an idle supervisor
+// sends (waitActiveSendingHeld).
 func (e *linkEvents) holds(sessionID string) bool {
-	if s := e.stream(sessionID); s != nil {
-		if held, _ := s.holding(); held > 0 {
-			return true
-		}
-	}
-	entries, err := os.ReadDir(filepath.Join(e.spool.dir, spoolNamePart(decodeSessionID(sessionID))))
-	if err != nil {
+	s := e.stream(sessionID)
+	if s == nil {
 		return false
 	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasPrefix(name, turnCompletionPrefix) && strings.HasSuffix(name, turnCompletionSuffix) {
-			return true
-		}
-	}
-	return false
+	held, _ := s.holding()
+	return held > 0
 }

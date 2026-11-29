@@ -232,8 +232,8 @@ func TestAColdSupervisorWithAnApprovalReaderDoesNotRetire(t *testing.T) {
 	assertRetired(t, r.retire(needed), retireA)
 }
 
-// One whose event stream holds what an earlier process could not send, or whose spool keeps a turn completion still to
-// be sent, does not retire.
+// One whose event stream holds what an earlier process could not send does not retire. One whose spool keeps only a
+// turn completion does: a cold supervisor never sends that, and the run its next claim starts sends it all the same.
 func TestAColdSupervisorWithHeldEventsDoesNotRetire(t *testing.T) {
 	events := linkEventsWithoutSender(t)
 	spoolLeftBehind(t, linkSpoolDir(), retireA, 1, 3, "turn-0")
@@ -246,8 +246,7 @@ func TestAColdSupervisorWithHeldEventsDoesNotRetire(t *testing.T) {
 	if err := os.MkdirAll(completions, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	kept := filepath.Join(completions, turnCompletionPrefix+"turn-1"+turnCompletionSuffix)
-	if err := os.WriteFile(kept, []byte(`{}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(completions, turnCompletionPrefix+"turn-1"+turnCompletionSuffix), []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	tr := NewTransport("http://127.0.0.1:1", "runner-token")
@@ -256,12 +255,7 @@ func TestAColdSupervisorWithHeldEventsDoesNotRetire(t *testing.T) {
 
 	r, _ := newRetireRig(t, retireA, retireB, retireC)
 	r.clock.Advance(supervisorRetireAfterDefault + time.Hour)
-	assertRetired(t, r.retire(needed), retireC)
-
-	if err := os.Remove(kept); err != nil {
-		t.Fatal(err)
-	}
-	assertRetired(t, r.retire(needed), retireB)
+	assertRetired(t, r.retire(needed), retireB, retireC)
 }
 
 // No supervisor retires while a claim is in flight: its answer may name any of them.
