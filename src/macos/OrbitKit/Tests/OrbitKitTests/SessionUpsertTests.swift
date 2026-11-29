@@ -15,6 +15,29 @@ final class SessionUpsertTests: XCTestCase {
         try JSONDecoder().decode(ControlSessionSummary.self, from: Data(json.utf8))
     }
 
+    func testDecodesCreatedTasksActiveOnListRows() throws {
+        let active = try session(#"{"id":"s1","status":"SUCCEEDED","createdTasksActive":{"running":2,"queued":1}}"#)
+        XCTAssertEqual(active.createdTasksActive, SessionCreatedTasksActive(running: 2, queued: 1))
+        let zero = try session(#"{"id":"s1","status":"SUCCEEDED","createdTasksActive":{"running":0,"queued":0}}"#)
+        XCTAssertEqual(zero.createdTasksActive?.count, 0)
+        XCTAssertNil(try session(#"{"id":"s1","status":"SUCCEEDED","createdTasksActive":null}"#).createdTasksActive)
+        XCTAssertNil(try session(#"{"id":"s1","status":"SUCCEEDED"}"#).createdTasksActive)
+    }
+
+    func testFoldsCreatedTasksActiveFromSummaries() throws {
+        let row = try loadedRow()
+        let updated = try summary(#"{"id":"s1","status":"RUNNING","pendingApprovals":0,"createdTasksActive":{"running":2,"queued":1}}"#)
+        let active = row.applying(updated)
+        XCTAssertEqual(active.createdTasksActive?.count, 3)
+
+        let omitted = try summary(#"{"id":"s1","status":"RUNNING","pendingApprovals":0}"#)
+        XCTAssertEqual(active.applying(omitted).createdTasksActive, active.createdTasksActive)
+        XCTAssertEqual(active.settingTitle("New title").createdTasksActive, active.createdTasksActive)
+
+        let cleared = try summary(#"{"id":"s1","status":"RUNNING","pendingApprovals":0,"createdTasksActive":null}"#)
+        XCTAssertNil(active.applying(cleared).createdTasksActive)
+    }
+
     /// A fully-populated list row: everything the `GET /sessions` payload carries, including the
     /// fields the control summary does not.
     private func loadedRow() throws -> Session {

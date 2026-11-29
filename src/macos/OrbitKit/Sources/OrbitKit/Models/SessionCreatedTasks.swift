@@ -1,5 +1,25 @@
 import Foundation
 
+/// The active task counts carried by session list rows and their control summaries.
+public struct SessionCreatedTasksActive: Codable, Equatable, Sendable {
+    public let running: Int
+    public let queued: Int
+
+    public var count: Int { running + queued }
+
+    /// The row badge's accessibility and hover text, matching the web's sessionCreatedTasksTip.
+    public var tip: String {
+        if running > 0 {
+            let runningText = "\(running) \(running == 1 ? "task" : "tasks") running"
+            return queued > 0 ? runningText + SessionCreatedTasksCopy.separator + "\(queued) queued" : runningText
+        }
+        if queued > 0 {
+            return "\(queued) \(queued == 1 ? "task" : "tasks") queued"
+        }
+        return ""
+    }
+}
+
 // `GET /api/sessions/:id/created-tasks?limit=`: what the "Tasks created here" card above a session's
 // composer is drawn from. Mirrors `@orbit/shared`'s `sessionCreatedTasks.ts`; every id is the
 // base62 public id.

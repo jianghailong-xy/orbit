@@ -1866,10 +1866,10 @@ struct AgentSessionRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(session.title ?? "Untitled session").lineLimit(1)
-                        if !rowIcons.isEmpty {
-                            Spacer(minLength: 4)
-                            SessionRowIconsView(icons: rowIcons)
-                        }
+                        Spacer(minLength: 4)
+                        SessionRowIconsView(icons: rowIcons)
+                        createdTasksBadge
+                        rowTime
                     }
                     HStack(spacing: 7) {
                         // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
@@ -1918,12 +1918,8 @@ struct AgentSessionRow: View {
                 Spacer(minLength: 8)
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
-                if let rel = relTime {
-                    Text(rel)
-                        .font(.orbitMeta)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
+                createdTasksBadge
+                rowTime
             }
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
@@ -1952,9 +1948,8 @@ struct AgentSessionRow: View {
                 Spacer(minLength: 8)
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
-                if let rel = relTime {
-                    Text(rel).font(.orbitMeta).foregroundStyle(.secondary)
-                }
+                createdTasksBadge
+                rowTime
             }
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
@@ -1987,14 +1982,38 @@ struct AgentSessionRow: View {
     private var liveIndicator: some View {
         SessionLiveIndicator(session: session, watching: watching)
     }
+    #endif
 
     /// Relative last-activity time ("just now", "3m ago", "2d ago", "7/8"). A working row omits
     /// it while its spinner is visible: the live cue already carries the useful information and a
     /// column of continuously refreshed "just now" labels only competes with session titles.
-    private var relTime: String? {
-        SessionListTime.format(for: session)
+    @ViewBuilder private var rowTime: some View {
+        if let time = SessionListTime.format(for: session) {
+            Text(time)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
+        }
     }
-    #endif
+
+    @ViewBuilder private var createdTasksBadge: some View {
+        if let active = session.createdTasksActive, active.count > 0 {
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark.square")
+                    .font(.system(size: 12))
+                Text("\(active.count)")
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+            }
+            .fixedSize()
+            .foregroundStyle(.blue)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(active.tip)
+            #if os(macOS)
+            .help(active.tip)
+            #endif
+        }
+    }
 
     private func lineColor(_ tone: SessionLine.Tone) -> Color {
         switch tone {
