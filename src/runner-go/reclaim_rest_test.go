@@ -121,7 +121,7 @@ func TestTheClaimLoopOpensBeforeTheIdleRestOfTheSnapshotIsRead(t *testing.T) {
 	if handed, took, restTook := rig.starter.idlePhase(); handed != 300 || restTook <= 0 || took < restTook {
 		t.Fatalf("idle phase reports %d sessions in %s, %s of it reading the rest; want 300, and some time for each", handed, took, restTook)
 	}
-	if rig.starter.setAside() || len(rig.pool.reclaiming) != 0 {
+	if len(rig.starter.setAside()) > 0 || len(rig.pool.reclaiming) != 0 {
 		t.Fatalf("set aside %v, still reclaiming %v", rig.starter.setAside(), rig.pool.reclaiming)
 	}
 }
@@ -268,8 +268,8 @@ func TestTheLateClaimCheckReadsOnlyTheRunningRows(t *testing.T) {
 		pool := newSessionPool(4)
 		starts, skipped, err := reclaimClaimedSessions(context.Background(), tr, pool.reclaimStates, nil)
 		srv.Close()
-		if err != nil || skipped {
-			t.Fatalf("honor=%v: reclaimClaimedSessions skipped %v, err %v", honor, skipped, err)
+		if err != nil || len(skipped) > 0 {
+			t.Fatalf("honor=%v: reclaimClaimedSessions set aside %v, err %v", honor, skipped, err)
 		}
 		if len(starts) != 1 || starts[0].job.SessionID != late || !starts[0].initiallyActive {
 			t.Fatalf("honor=%v: starts = %+v, want the one RUNNING session, active", honor, starts)

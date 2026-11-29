@@ -292,6 +292,23 @@ func (p *sessionPool) hasAdoptedJobs(sessionID string) bool {
 	return false
 }
 
+// adoptedJobSessions is every session with jobs adopted for it that wait for its supervisor (hasAdoptedJobs): what the
+// startup reclaim of a runner that supervises by need reads by id, since the control plane may not know of the jobs yet.
+func (p *sessionPool) adoptedJobSessions() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var ids []string
+	for sessionID, jobs := range p.hostless {
+		for _, job := range jobs {
+			if job.formerHost == nil {
+				ids = append(ids, sessionID)
+				break
+			}
+		}
+	}
+	return ids
+}
+
 // endHostlessJobs ends every job the pool keeps, because the image it was kept for is not coming: the
 // runner stopped for something other than a re-exec, or the re-exec failed. reason is what a job
 // killed now is reported as.

@@ -984,16 +984,116 @@ func (s *worktreeSweeper) makeRoom(t *Transport, pool *sessionPool, pressure wor
 // response was lost). Every process takes rows over in stable session-id order,
 // and no supervisor starts until the whole snapshot's CAS operations succeed.
 // The starts come back in orderReclaimedStarts' order, not the takeovers'.
-// The bool result reports that at least one conflicted session was set aside;
-// the caller must schedule another reclaim so it does not stay unsupervised.
+// The ids returned are the conflicted sessions it set aside; the caller must
+// schedule another reclaim of them so they do not stay unsupervised.
 func reclaimMissingSessions(
 	ctx context.Context,
 	t *Transport,
 	knownStates func() map[string]bool,
 	prepareTakeover func(*ClaimedSession) (func(), error),
-) ([]reclaimedStart, bool, error) {
-	starts, _, skipped, err := reclaimSessions(ctx, t, knownStates, prepareTakeover, nil, false)
-	return starts, skipped, err
+) ([]reclaimedStart, []string, error) {
+	starts, _, setAside, err := reclaimSessions(ctx, t, knownStates, prepareTakeover, reclaimReadWhere(t, nil), nil, false)
+	return starts, setAside, err
+}
+
+// reclaimRead is one read of the reclaim snapshot as reclaimSessions makes it, and makes again when a takeover
+// conflict refreshes the snapshot.
+type reclaimRead func(ctx context.Context) (*ReclaimResponse, error)
+
+// reclaimReadWhere reads the open rows whose status is one of statuses, every open row with none (Transport.reclaimWhere).
+func reclaimReadWhere(t *Transport, statuses []string) reclaimRead {
+	return func(ctx context.Context) (*ReclaimResponse, error) { return t.reclaimWhere(ctx, statuses) }
+}
+
+// reclaimNeededSessions is the startup reclaim of a runner that supervises by need (session-attach/v1, design §5.2):
+// the open sessions a supervisor is needed for (scope=needed), then by id those of named it did not list, the ones
+// only this process knows need a host (sessionsNeedingAHost). Nothing else is read: a dormant session gets no row, no
+// takeover and no supervisor, and its claim takes it on as a claim takes on any session the pool does not hold. The
+// rows are taken over as reclaimWaitedOnSessions takes its own: the RUNNING and PENDING ones before the claim loop
+// opens, and the rest handed back untaken for the idle phase.
+//
+// A control plane older than the filter answers scope=needed with every open row and no scope echo, and ids= with every
+// row: then nothing is taken over and errReclaimUnfiltered is returned, and the run loop reads the whole snapshot as
+// it did before (reclaimWaitedOnSessions, the rest in the background). So is one page from such a replica during a
+// rolling upgrade, in the first read or in a refresh.
+func reclaimNeededSessions(
+	ctx context.Context,
+	t *Transport,
+	knownStates func() map[string]bool,
+	prepareTakeover func(*ClaimedSession) (func(), error),
+	named []string,
+) ([]reclaimedStart, []*ClaimedSession, []string, error) {
+	read := func(ctx context.Context) (*ReclaimResponse, error) {
+		rec, err := t.reclaimNeeded(ctx)
+		if err != nil {
+			return nil, err
+		}
+		listed := make(map[string]bool, len(rec.Sessions))
+		for _, row := range rec.Sessions {
+			listed[decodeSessionID(row.SessionID)] = true
+		}
+		var rest []string
+		for _, id := range named {
+			if key := decodeSessionID(id); !listed[key] {
+				listed[key] = true
+				rest = append(rest, id)
+			}
+		}
+		more, err := t.reclaimNamed(ctx, rest)
+		if err != nil {
+			return nil, err
+		}
+		rec.Sessions = append(rec.Sessions, more.Sessions...)
+		return rec, nil
+	}
+	return reclaimSessions(ctx, t, knownStates, prepareTakeover, read, nil, true)
+}
+
+// reclaimNamedSessions is reclaimMissingSessions over the named sessions alone, read by id (ids=): an attach list's
+// (attachSessionIds, design §5.3), and the deferred retry's of the sessions set aside. Every row goes through the rules
+// every reclaim keeps: one the pool holds active under this process's lease is passed over, and so is one it holds
+// idle unless its row is RUNNING. A control plane that does not read by id answers every row (errReclaimUnfiltered):
+// with orWhole the named rows are then taken from the whole snapshot (readNamedOrWhole); without it nothing is taken
+// over and the error is returned.
+func reclaimNamedSessions(
+	ctx context.Context,
+	t *Transport,
+	knownStates func() map[string]bool,
+	prepareTakeover func(*ClaimedSession) (func(), error),
+	ids []string,
+	orWhole bool,
+) ([]reclaimedStart, []string, error) {
+	read := func(ctx context.Context) (*ReclaimResponse, error) { return t.reclaimNamed(ctx, ids) }
+	if orWhole {
+		read = func(ctx context.Context) (*ReclaimResponse, error) { return readNamedOrWhole(ctx, t, ids) }
+	}
+	starts, _, setAside, err := reclaimSessions(ctx, t, knownStates, prepareTakeover, read, nil, false)
+	return starts, setAside, err
+}
+
+// readNamedOrWhole reads the named sessions by id, and from a control plane that does not read by id the rows of the
+// whole snapshot that name them: what the deferred retry and the idle phase's refresh need answered whatever the
+// replica, at the cost of the whole snapshot from an old one.
+func readNamedOrWhole(ctx context.Context, t *Transport, ids []string) (*ReclaimResponse, error) {
+	rec, err := t.reclaimNamed(ctx, ids)
+	if !errors.Is(err, errReclaimUnfiltered) {
+		return rec, err
+	}
+	whole, err := t.reclaim(ctx)
+	if err != nil {
+		return nil, err
+	}
+	named := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		named[decodeSessionID(id)] = true
+	}
+	out := &ReclaimResponse{}
+	for _, row := range whole.Sessions {
+		if named[decodeSessionID(row.SessionID)] {
+			out.Sessions = append(out.Sessions, row)
+		}
+	}
+	return out, nil
 }
 
 // reclaimClaimedSessions is reclaimMissingSessions over the RUNNING rows alone: what a claim committed without this
@@ -1006,9 +1106,9 @@ func reclaimClaimedSessions(
 	t *Transport,
 	knownStates func() map[string]bool,
 	prepareTakeover func(*ClaimedSession) (func(), error),
-) ([]reclaimedStart, bool, error) {
-	starts, _, skipped, err := reclaimSessions(ctx, t, knownStates, prepareTakeover, claimedStatuses, false)
-	return starts, skipped, err
+) ([]reclaimedStart, []string, error) {
+	starts, _, setAside, err := reclaimSessions(ctx, t, knownStates, prepareTakeover, reclaimReadWhere(t, claimedStatuses), claimedStatuses, false)
+	return starts, setAside, err
 }
 
 // The statuses the startup reclaim's priority phase asks for (reclaimWaitedOn), and the one a claim's reconciliation
@@ -1046,8 +1146,8 @@ func reclaimWaitedOnSessions(
 	t *Transport,
 	knownStates func() map[string]bool,
 	prepareTakeover func(*ClaimedSession) (func(), error),
-) ([]reclaimedStart, []*ClaimedSession, bool, error) {
-	return reclaimSessions(ctx, t, knownStates, prepareTakeover, waitedOnStatuses, true)
+) ([]reclaimedStart, []*ClaimedSession, []string, error) {
+	return reclaimSessions(ctx, t, knownStates, prepareTakeover, reclaimReadWhere(t, waitedOnStatuses), waitedOnStatuses, true)
 }
 
 // reclaimWaitedOn says whether a snapshot row is one the startup reclaim's priority phase takes over.
@@ -1055,30 +1155,33 @@ func reclaimWaitedOn(status string) bool {
 	return status == "" || status == stRunning || status == stPending
 }
 
-// reclaimSessions asks for the rows whose status is one of statuses (every open row with none). leaveIdle
-// hands back the rows that are not waited on untaken (reclaimWaitedOnSessions); without it a row outside
-// statuses, from a control plane older than the filter, is passed over.
+// reclaimSessions reads the snapshot with read, and takes its rows over. statuses, when read asks for some, are the
+// only ones taken over: a row outside them, from a control plane older than the filter, is passed over. leaveIdle hands
+// back the rows that are not waited on untaken (reclaimWaitedOnSessions, reclaimNeededSessions) and ignores statuses.
+// The ids returned are the sessions set aside over takeover conflicts. A read answered without its filter
+// (errReclaimUnfiltered) is returned at once, nothing taken over.
 func reclaimSessions(
 	ctx context.Context,
 	t *Transport,
 	knownStates func() map[string]bool,
 	prepareTakeover func(*ClaimedSession) (func(), error),
+	read reclaimRead,
 	statuses []string,
 	leaveIdle bool,
-) ([]reclaimedStart, []*ClaimedSession, bool, error) {
+) ([]reclaimedStart, []*ClaimedSession, []string, error) {
 	delay := 250 * time.Millisecond
 	conflicts := map[string]int{}
 	failing := newPersistentFailure("reclaim", "GET /runner/sessions/reclaim")
 	for ctx.Err() == nil {
-		rec, err := t.reclaimWhere(ctx, statuses)
+		rec, err := read(ctx)
 		if err != nil {
-			if !isRetryableTransportError(err) {
-				return nil, nil, false, err
+			if errors.Is(err, errReclaimUnfiltered) || !isRetryableTransportError(err) {
+				return nil, nil, nil, err
 			}
 			failing.note(err)
 			select {
 			case <-ctx.Done():
-				return nil, nil, false, ctx.Err()
+				return nil, nil, nil, ctx.Err()
 			case <-time.After(delay):
 			}
 			if delay < 5*time.Second {
@@ -1111,7 +1214,8 @@ func reclaimSessions(
 			}
 		}
 		retrySnapshot := false
-		skippedAny := false
+		// The sessions this pass sets aside: every one whose takeover conflicted takeoverConflictLimit times.
+		var setAside []string
 		lastID := ""
 		// The rows this pass takes over, in ascending id order. They are taken over in chunks of
 		// takeoverBatchSize, one request each, and each row's answer is judged in that order as the
@@ -1133,7 +1237,7 @@ func reclaimSessions(
 				continue
 			}
 			if conflicts[r.SessionID] >= takeoverConflictLimit {
-				skippedAny = true
+				setAside = append(setAside, r.SessionID)
 				continue
 			}
 			knownActive, locallyKnown := localStates[r.SessionID]
@@ -1173,7 +1277,7 @@ func reclaimSessions(
 					prepared, prepareErr := prepareTakeover(c.job)
 					if prepareErr != nil {
 						endTakeoversExcept(nil)
-						return nil, nil, false, prepareErr
+						return nil, nil, nil, prepareErr
 					}
 					endTakeovers[k] = prepared
 					begun[c.job.SessionID] = prepared
@@ -1191,7 +1295,7 @@ func reclaimSessions(
 			}
 			if chunkErr != nil {
 				endTakeoversExcept(nil)
-				return nil, nil, false, chunkErr
+				return nil, nil, nil, chunkErr
 			}
 			for k, c := range chunk {
 				job := c.job
@@ -1207,7 +1311,7 @@ func reclaimSessions(
 						if conflicts[job.SessionID] >= takeoverConflictLimit {
 							logln(fmt.Sprintf("reclaim: setting session %s aside after %d takeover conflicts (last: %v); retrying on a later reclaim",
 								job.SessionID, conflicts[job.SessionID], takeoverErr))
-							skippedAny = true
+							setAside = append(setAside, job.SessionID)
 							continue
 						}
 						logln(fmt.Sprintf("reclaim: takeover conflict for %s: %v; refreshing snapshot", job.SessionID, takeoverErr))
@@ -1215,7 +1319,7 @@ func reclaimSessions(
 						break chunks
 					}
 					endTakeoversExcept(nil)
-					return nil, nil, false, takeoverErr
+					return nil, nil, nil, takeoverErr
 				}
 				// Answered without an error: the takeover made this process the lease owner.
 				if !reclaimStatusOpen(status, true) {
@@ -1236,33 +1340,39 @@ func reclaimSessions(
 		if !retrySnapshot {
 			endTakeoversExcept(pending)
 			orderReclaimedStarts(pending)
-			return pending, idle, skippedAny, nil
+			return pending, idle, setAside, nil
 		}
 		// The refreshed snapshot prepares its own takeovers; end this pass's first.
 		endTakeoversExcept(nil)
 		select {
 		case <-ctx.Done():
-			return nil, nil, false, ctx.Err()
+			return nil, nil, nil, ctx.Err()
 		case <-time.After(delay):
 		}
 		if delay < 5*time.Second {
 			delay *= 2
 		}
 	}
-	return nil, nil, false, ctx.Err()
+	return nil, nil, nil, ctx.Err()
 }
 
 // reclaimSnapshot reads the reclaim snapshot, retrying a transport failure with reclaimMissingSessions'
 // backoff, and returns its rows.
 func reclaimSnapshot(ctx context.Context, t *Transport) ([]ReclaimSession, error) {
+	return reclaimRows(ctx, reclaimReadWhere(t, nil))
+}
+
+// reclaimRows is reclaimSnapshot of any read: the idle phase's refresh of a reclaim by need reads by id
+// (readNamedOrWhole).
+func reclaimRows(ctx context.Context, read reclaimRead) ([]ReclaimSession, error) {
 	delay := 250 * time.Millisecond
 	failing := newPersistentFailure("reclaim", "GET /runner/sessions/reclaim")
 	for {
-		rec, err := t.reclaim(ctx)
+		rec, err := read(ctx)
 		if err == nil {
 			return rec.Sessions, nil
 		}
-		if !isRetryableTransportError(err) {
+		if errors.Is(err, errReclaimUnfiltered) || !isRetryableTransportError(err) {
 			return nil, err
 		}
 		failing.note(err)
@@ -1752,6 +1862,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	}
 	// The merges and commits a beat left for later because their session's reclaim start had not ended.
 	var reclaimDeferred reclaimDeferredOps
+	// The sessions heartbeat answers named for this process to attach (attachSessionIds), which the claim loop takes.
+	var attachments sessionAttachments
 	// The owner's "Update Runner Now" (HeartbeatResponse.CheckSelfUpdate) runs the release check
 	// below without waiting for its next tick. Buffered by one, like hbNow.
 	checkSelfUpdateNow := make(chan struct{}, 1)
@@ -2304,6 +2416,12 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				if snapshot, ok := supervisors[id]; ok && snapshot.cancel != nil {
 					snapshot.cancel()
 				}
+			}
+			// Needed sessions this process does not supervise (session_attach.go): the claim loop attaches them, where
+			// every reconciliation runs. A name not kept yet makes its claim gate due, so that loop comes round now,
+			// not once a claim's wait for a hint has run out.
+			if attachments.add(resp.AttachSessionIDs) && t.link != nil {
+				t.link.gates.markClaim()
 			}
 			// Remote SubAgents this runner is the target of: claimed while it takes work, stopped whenever asked.
 			remoteSubagents.onHeartbeat(t, resp.RemoteSubagentRuns, resp.StopSubagentRunIDs, draining)
@@ -3016,6 +3134,16 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// When a reclaim sets conflicted sessions aside, retry at this time so they do
 	// not stay unsupervised; zero means nothing is waiting.
 	var reclaimRetryAt time.Time
+	// The sessions set aside, which the deferred retry reads again by id, and nothing else.
+	setAside := map[string]bool{}
+	retrySetAside := func(ids []string) {
+		for _, id := range ids {
+			setAside[id] = true
+		}
+		if len(ids) > 0 {
+			reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
+		}
+	}
 	// A claim that commits after the request asking for it was given up on is RUNNING with no
 	// supervisor: the process this one replaced may have stopped with a claim open, and a failed claim
 	// of this process's own may still be committing. The reclaim each of those is followed by runs too
@@ -3023,23 +3151,35 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// 2026-10-03 a session claimed while this reclaim was still running read "Starting" for 15 minutes.
 	lateClaimCheckAt := time.Now().Add(lateClaimWindow)
 	// The startup reclaim's sessions start in the background once their takeovers have answered
-	// (reclaimStarter); nil until then, and if the reclaim never answers. Only the sessions somebody may
-	// be waiting on (RUNNING, PENDING) are read and taken over before the claim loop opens; the idle ones
-	// are read and taken over in the background (reclaimWaitedOnSessions, reclaimStarter.expectRest).
+	// (reclaimStarter); nil until then, and if the reclaim never answers. Only the sessions a supervisor is
+	// needed for are read, and the ones only this process knows need one (reclaimNeededSessions): the
+	// RUNNING and PENDING ones are taken over before the claim loop opens, the rest in the background. A
+	// dormant session is not read at all; its claim takes it on. A control plane that does not read by need
+	// gets today's read of the whole snapshot instead: the RUNNING and PENDING rows before the claim loop
+	// opens, the idle rest read and taken over in the background (reclaimWaitedOnSessions,
+	// reclaimStarter.expectRest), and every open session supervised, since such a control plane names
+	// nothing to attach.
 	var startupStarts *reclaimStarter
 	reclaimBegan := time.Now()
-	pendingStarts, idleReclaims, reclaimSkipped, reclaimErr := reclaimWaitedOnSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
+	hostNeeded := sessionsNeedingAHost(pool, t)
+	byNeed := true
+	pendingStarts, idleReclaims, reclaimSetAside, reclaimErr := reclaimNeededSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, hostNeeded)
+	if errors.Is(reclaimErr, errReclaimUnfiltered) {
+		byNeed = false
+		logln("startup reclaim: the control plane does not read the reclaim by need (an answer had no scope echo, or rows it was not asked for); reading the whole snapshot and supervising every open session, as before")
+		pendingStarts, idleReclaims, reclaimSetAside, reclaimErr = reclaimWaitedOnSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
+	}
+	reclaimSkipped := len(reclaimSetAside) > 0
 	if reclaimErr != nil && loopCtx.Err() == nil {
 		logln("reclaim permanently failed; stopping runner:", reclaimErr)
 		loopCancel()
 	} else if reclaimErr == nil {
-		if reclaimSkipped {
-			reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
-		}
+		retrySetAside(reclaimSetAside)
 		// Prune a crashed store's temporary file before any reclaimed provider can start and refresh its
 		// credential, which would race cleanup against the temporary file a live refresh writes. The
-		// credentials of sessions the reclaim no longer lists are pruned once the idle phase has read the
-		// rest of the snapshot (onRestRead below): only then are they all known.
+		// credentials of sessions the reclaim no longer lists are pruned once every session it holds is
+		// known: now, by need, and once the idle phase has read the rest of the snapshot otherwise
+		// (onRestRead below).
 		if err := pruneOrchestrationTemporaries(); err != nil {
 			logln("credential cleanup failed:", err)
 		}
@@ -3048,20 +3188,40 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// counted as being reclaimed from then on and taken over there. The claim loop and the first
 		// heartbeat wait for none of it.
 		answeredIn := time.Since(reclaimBegan)
+		if byNeed {
+			logln(fmt.Sprintf("startup reclaim: read by need in %s: %d session(s) to supervise, %d of them RUNNING or PENDING and taken over, %d to take over in the background; %d named by this runner for adopted jobs or held events; dormant sessions are left to their claims",
+				answeredIn.Round(time.Millisecond), len(pendingStarts)+len(idleReclaims), len(pendingStarts), len(idleReclaims), len(hostNeeded)))
+		}
 		startupStarts = newReclaimStarter(pool, pendingStarts, idleReclaims, func(pending reclaimedStart) {
 			logln(fmt.Sprintf("reclaiming session %s — %s", pending.job.SessionID, pending.job.Title))
 			startSession(pending.job, pending.initiallyActive)
 		})
-		startupStarts.expectRest()
-		// The credentials of every session the reclaim does not hold are crash leftovers. A start stages its
-		// session's own, so none is pruned under a session being started: those are all held, and a claim's
-		// start settles first (reclaimStarter.onRestRead). What a live refresh writes first is left alone.
-		startupStarts.onRestRead = func(reclaimed map[string]bool) {
-			for id := range pool.ids() {
-				reclaimed[id] = true
+		if byNeed {
+			// Every session the reclaim holds is one of these: the credentials of every other session are a
+			// dormant one's, whose claim stages it again (startSession), or crash leftovers. Pruned before
+			// any session starts, so no start or live refresh has written one yet.
+			held := make(map[string]bool, len(pendingStarts)+len(idleReclaims))
+			for _, pending := range pendingStarts {
+				held[pending.job.SessionID] = true
 			}
-			if err := pruneOrchestrationCredentials(reclaimed); err != nil {
+			for _, job := range idleReclaims {
+				held[job.SessionID] = true
+			}
+			if err := pruneOrchestrationCredentials(held); err != nil {
 				logln("credential cleanup failed:", err)
+			}
+		} else {
+			startupStarts.expectRest()
+			// The credentials of every session the reclaim does not hold are crash leftovers. A start stages its
+			// session's own, so none is pruned under a session being started: those are all held, and a claim's
+			// start settles first (reclaimStarter.onRestRead). What a live refresh writes first is left alone.
+			startupStarts.onRestRead = func(reclaimed map[string]bool) {
+				for id := range pool.ids() {
+					reclaimed[id] = true
+				}
+				if err := pruneOrchestrationCredentials(reclaimed); err != nil {
+					logln("credential cleanup failed:", err)
+				}
 			}
 		}
 		startupStarts.takeover = func(job *ClaimedSession) (func(), string, error) {
@@ -3087,10 +3247,20 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			idleHanded, idleTook, restTook := startupStarts.idlePhase()
 			logln(startupReclaimFinishedLine(time.Since(reclaimBegan), len(pendingStarts), answeredIn, idleHanded, idleTook, restTook))
 		})
+		// The idle phase's refresh after a takeover conflict, and its read of the rest: the whole snapshot, or
+		// by need, the rows of the sessions still waiting for their takeovers, by id.
+		refreshIdle := func(ctx context.Context) ([]ReclaimSession, error) {
+			return reclaimSnapshot(ctx, t)
+		}
+		if byNeed {
+			refreshIdle = func(ctx context.Context) ([]ReclaimSession, error) {
+				return reclaimRows(ctx, func(ctx context.Context) (*ReclaimResponse, error) {
+					return readNamedOrWhole(ctx, t, startupStarts.awaitingIDs())
+				})
+			}
+		}
 		go func() {
-			if err := startupStarts.takeOverIdle(loopCtx, func(ctx context.Context) ([]ReclaimSession, error) {
-				return reclaimSnapshot(ctx, t)
-			}); err != nil && loopCtx.Err() == nil {
+			if err := startupStarts.takeOverIdle(loopCtx, refreshIdle); err != nil && loopCtx.Err() == nil {
 				logln("reclaim of idle sessions permanently failed; stopping runner:", err)
 				loopCancel()
 			}
@@ -3171,10 +3341,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// startup (worktreeSweeper's `armed`).
 		if armOnceStarted && startupStarts.finished() {
 			armOnceStarted = false
-			if startupStarts.setAside() {
+			if idleSetAside := startupStarts.setAside(); len(idleSetAside) > 0 {
 				// The idle phase set sessions aside over takeover conflicts: as when the startup reclaim
 				// sets one aside, the deferred retry takes them over, and arms the sweep once nothing is left.
-				reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
+				retrySetAside(idleSetAside)
 			} else {
 				worktreeGC.armed = true
 				pool.endUnclaimedHostlessJobs()
@@ -3189,8 +3359,17 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// Not while the startup reclaim's sessions are still starting: one not started yet is missing from
 		// the pool, so this reclaim would take it over and start it a second time. So for the late check
 		// below and the reconciliations after a failed claim, which wait for the late check meanwhile.
+		//
+		// It reads the sessions set aside, by id, and nothing else: the whole snapshot of a runner holding
+		// 65,535 sessions held this loop for four minutes on 2026-11-29. From a control plane that does not
+		// read by id, it takes them from the whole snapshot (readNamedOrWhole).
 		if !reclaimRetryAt.IsZero() && time.Now().After(reclaimRetryAt) && !claims.kept() && startupStarts.finished() {
-			recovered, skipped, recoverErr := reclaimMissingSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
+			retryIDs := make([]string, 0, len(setAside))
+			for id := range setAside {
+				retryIDs = append(retryIDs, id)
+			}
+			sort.Strings(retryIDs)
+			recovered, skipped, recoverErr := reclaimNamedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, retryIDs, true)
 			if recoverErr != nil {
 				if loopCtx.Err() == nil {
 					logln("deferred reclaim retry failed; stopping runner:", recoverErr)
@@ -3205,14 +3384,13 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				pending.endTakeover()
 			}
 			reclaimRetryAt = time.Time{}
-			if skipped {
-				reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
-			}
+			setAside = map[string]bool{}
+			retrySetAside(skipped)
 			// A reclaim that finally answered with nothing set aside is the gate the startup
-			// sweep failed: every live session now has a local supervisor, so an orphan checkout
-			// can be told apart from one about to resume. Never disarmed again — a later partial
-			// retry cannot take those supervisors back out of the pool.
-			if !skipped {
+			// sweep failed: every session the reclaims took on now has a local supervisor, so an
+			// orphan checkout can be told apart from one about to resume. Never disarmed again — a
+			// later partial retry cannot take those supervisors back out of the pool.
+			if len(skipped) == 0 {
 				worktreeGC.armed = true
 				pool.endUnclaimedHostlessJobs()
 			}
@@ -3232,14 +3410,44 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			}
 			logln(fmt.Sprintf("late claim check: %d session(s) to start, read and taken over in %s",
 				len(recovered), time.Since(checkBegan).Round(time.Millisecond)))
-			if skipped {
-				reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
-			}
+			retrySetAside(skipped)
 			for _, pending := range recovered {
 				logln(fmt.Sprintf("reclaiming session %s — %s (late claim check)", pending.job.SessionID, pending.job.Title))
 				admitReclaimed(pending)
 				startSession(pending.job, pending.initiallyActive)
 				pending.endTakeover()
+			}
+		}
+		// The sessions heartbeat answers named to attach (attachSessionIds, session_attach.go): needed, and not
+		// supervised here when their beat went out. Under the gates the reconciliations above wait for, so that
+		// neither a startup start still to come nor a claim whose answer is still owed is started a second time.
+		// Their rows are read by id and taken over by reclaimSessions' rules, which pass over a session a claim
+		// has started meanwhile, and one held idle here unless its row is RUNNING; one attached here and claimed
+		// later is the supervisor its claim wakes (startSession). A read that fails, or a control plane that does
+		// not read by id, leaves them to the next full reconcile, which names them again.
+		if attachments.waiting() && !claims.kept() && startupStarts.finished() {
+			attachIDs := attachments.take()
+			attachBegan := time.Now()
+			recovered, skipped, attachErr := reclaimNamedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover, attachIDs, false)
+			if attachErr != nil && loopCtx.Err() != nil {
+				break
+			}
+			if attachErr != nil {
+				logln(fmt.Sprintf("attach of %d session(s) the control plane named failed: %v; the next heartbeat names them again", len(attachIDs), attachErr))
+			} else {
+				logln(fmt.Sprintf("attach: %d session(s) named, %d to start, read and taken over in %s",
+					len(attachIDs), len(recovered), time.Since(attachBegan).Round(time.Millisecond)))
+			}
+			retrySetAside(skipped)
+			for _, pending := range recovered {
+				logln(fmt.Sprintf("attaching session %s — %s", pending.job.SessionID, pending.job.Title))
+				admitReclaimed(pending)
+				startSession(pending.job, pending.initiallyActive)
+				pending.endTakeover()
+			}
+			if len(recovered) > 0 {
+				// The beat that names them supervised carries what they were attached for: now, not a tick away.
+				beatNow()
 			}
 		}
 		// Re-sweep leftover checkouts on the way round the loop. Finalization no longer removes
@@ -3318,9 +3526,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					}
 					break
 				}
-				if skipped {
-					reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
-				}
+				retrySetAside(skipped)
 				for _, pending := range recovered {
 					logln(fmt.Sprintf("recovering ambiguously claimed session %s — %s", pending.job.SessionID, pending.job.Title))
 					admitReclaimed(pending)
@@ -3406,9 +3612,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				}
 				break
 			}
-			if skipped {
-				reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
-			}
+			retrySetAside(skipped)
 			for _, pending := range recovered {
 				admitReclaimed(pending)
 				startSession(pending.job, pending.initiallyActive)

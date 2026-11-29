@@ -66,7 +66,12 @@ const (
 	// transcript watcher's directory, follow the claim's (runInteractiveSession), and nothing before the claim reads
 	// the reclaim row's env, tools or prompts (ClaimedSession.configOnClaim). The control plane then reclaims such a
 	// row with its scalars alone, and none of its secrets.
-	reclaimColdConfigOnClaimV1     = "reclaim-cold-config-on-claim/v1"
+	reclaimColdConfigOnClaimV1 = "reclaim-cold-config-on-claim/v1"
+	// This runner supervises by need (docs/design/runner-sync-at-scale.md §5.2, §5.3): its startup reclaim reads the
+	// sessions a supervisor is needed for (scope=needed) and the ones only it knows need one (ids=), and nothing else,
+	// so a dormant session has no supervisor here until its claim. A full heartbeat reconcile then names the needed
+	// sessions this process does not supervise (attachSessionIds), which the claim loop attaches by id.
+	sessionAttachV1                = "session-attach/v1"
 	orchestrationCredentialMissing = "ORCHESTRATION_CREDENTIAL_MISSING"
 	orchestrationCredentialInvalid = "ORCHESTRATION_CREDENTIAL_INVALID"
 )
@@ -149,6 +154,7 @@ func init() {
 		bgOutputTailCapabilityV1,
 		overCapacityCapabilityV1,
 		reclaimColdConfigOnClaimV1,
+		sessionAttachV1,
 	}, append(cursorAccountCapabilities(), defaultSignOutCapabilities()...)...), declaredSteerCapabilities()...), ",")
 	// Where 0600 means something (secret_file_unix.go); a Windows runner is never handed a secret.
 	if secretFilesSupported {
@@ -636,6 +642,62 @@ func (t *Transport) reclaimWhere(ctx context.Context, statuses []string) (*Recla
 	if len(statuses) > 0 {
 		base = linkWithQuery(base, "status", strings.Join(statuses, ","))
 	}
+	return t.reclaimPages(ctx, base, nil)
+}
+
+// errReclaimUnfiltered is a reclaim read answered without the filter it asked for: a control plane older than the filter
+// ignores the word and answers every open row (docs/design/runner-sync-at-scale.md §6), and during a rolling upgrade one
+// page can come from such a replica. Nothing more of the read is read. Sending it again asks the same question, so it is
+// never retried as a transport failure is; what to read instead is the caller's.
+var errReclaimUnfiltered = errors.New("the control plane answered the reclaim without the filter it was asked for")
+
+// reclaimNeeded reads the open sessions a supervisor is needed for (scope=needed): the startup reclaim of a runner that
+// supervises by need. Every page must echo the scope; one that does not ends the read with errReclaimUnfiltered.
+func (t *Transport) reclaimNeeded(ctx context.Context) (*ReclaimResponse, error) {
+	base := linkWithQuery(t.withResidentEngines("/runner/sessions/reclaim"), "scope", reclaimScopeNeeded)
+	return t.reclaimPages(ctx, base, func(page *ReclaimResponse) bool { return page.Scope == reclaimScopeNeeded })
+}
+
+// reclaimNamed reads exactly the named sessions (ids=), those still open and assigned to this runner: reclaimIDsMax of
+// them a request, each request paged as the snapshot is, in public ids, which keep the request line short. The control
+// plane echoes nothing for ids, so a row that was not named is what says it ignored the filter, and ends the read with
+// errReclaimUnfiltered. No ids reads nothing.
+func (t *Transport) reclaimNamed(ctx context.Context, ids []string) (*ReclaimResponse, error) {
+	var all ReclaimResponse
+	for start := 0; start < len(ids); start += reclaimIDsMax {
+		chunk := ids[start:min(start+reclaimIDsMax, len(ids))]
+		named := make(map[string]bool, len(chunk))
+		spelled := make([]string, len(chunk))
+		for k, id := range chunk {
+			named[decodeSessionID(id)] = true
+			spelled[k] = publicID(id)
+		}
+		base := linkWithQuery(t.withResidentEngines("/runner/sessions/reclaim"), "ids", strings.Join(spelled, ","))
+		rec, err := t.reclaimPages(ctx, base, func(page *ReclaimResponse) bool {
+			for _, row := range page.Sessions {
+				if !named[decodeSessionID(row.SessionID)] {
+					return false
+				}
+			}
+			return true
+		})
+		if err != nil {
+			return nil, err
+		}
+		all.Sessions = append(all.Sessions, rec.Sessions...)
+	}
+	return &all, nil
+}
+
+// reclaimScopeNeeded is the reclaim's scope=needed, and the echo a control plane that honours it answers with.
+const reclaimScopeNeeded = "needed"
+
+// reclaimIDsMax is the most sessions one ids= of the reclaim names: the control plane's RECLAIM_IDS_MAX.
+const reclaimIDsMax = 200
+
+// reclaimPages reads base in pages and joins them. honoured, if set, judges each page, and a page it refuses ends the
+// read with errReclaimUnfiltered.
+func (t *Transport) reclaimPages(ctx context.Context, base string, honoured func(*ReclaimResponse) bool) (*ReclaimResponse, error) {
 	limit := reclaimPageSize
 	var all ReclaimResponse
 	after := ""
@@ -656,7 +718,11 @@ func (t *Transport) reclaimWhere(ctx context.Context, statuses []string) (*Recla
 		if err != nil {
 			return nil, err
 		}
+		if honoured != nil && !honoured(&page) {
+			return nil, errReclaimUnfiltered
+		}
 		all.Sessions = append(all.Sessions, page.Sessions...)
+		all.Scope = page.Scope
 		if page.NextAfter == "" {
 			return &all, nil
 		}

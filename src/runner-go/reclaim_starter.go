@@ -92,10 +92,10 @@ type reclaimStarter struct {
 	claimed    map[string]bool
 
 	// What the idle phase did, for the log line: how many sessions it handed over, when it began and
-	// when it returned, and whether it set any aside over takeover conflicts.
+	// when it returned, and which it set aside over takeover conflicts.
 	idleHanded           int
 	idleBegan, idleEnded time.Time
-	idleSetAside         bool
+	idleSetAside         []string
 	// restRead is when the idle phase finished reading the rest of the snapshot; zero without one.
 	restRead time.Time
 }
@@ -407,7 +407,7 @@ func (r *reclaimStarter) takeoverInline(e *reclaimStartEntry) (handed bool, err 
 //
 // A 409 or 403 is handled as reclaimMissingSessions handles one: the snapshot is read again (refresh),
 // and the sessions still waiting take their lease owner from it, or are given up if it no longer lists
-// them; one that conflicts takeoverConflictLimit times is set aside, and setAside then says so for the
+// them; one that conflicts takeoverConflictLimit times is set aside, and setAside then names it for the
 // run loop's deferred retry. Sessions already handed over are not taken over again. Any other failure
 // gives every waiting session up and is returned: the reclaim failed, as it fails when blocking.
 //
@@ -501,7 +501,7 @@ func (r *reclaimStarter) takeOverIdle(ctx context.Context, refresh func(context.
 				logln(fmt.Sprintf("reclaim: setting session %s aside after %d takeover conflicts (last: %v); retrying on a later reclaim",
 					id, conflicts[id], a.err))
 				r.mu.Lock()
-				r.idleSetAside = true
+				r.idleSetAside = append(r.idleSetAside, id)
 				r.mu.Unlock()
 				r.giveUp(e)
 				continue
@@ -721,12 +721,26 @@ func (r *reclaimStarter) finished() bool {
 	}
 }
 
-// setAside reports whether the idle phase set a session aside over takeover conflicts. Read once
-// finished.
-func (r *reclaimStarter) setAside() bool {
+// setAside is the sessions the idle phase set aside over takeover conflicts, which the deferred retry reads again. Read
+// once finished.
+func (r *reclaimStarter) setAside() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.idleSetAside
+	return append([]string(nil), r.idleSetAside...)
+}
+
+// awaitingIDs is the idle sessions whose takeovers are still to be made, in ascending id order: all that a refresh of
+// the idle phase reads of a reclaim by need (refreshIdle), by id.
+func (r *reclaimStarter) awaitingIDs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var ids []string
+	for _, e := range r.idle {
+		if e.state == entryAwaitingTakeover {
+			ids = append(ids, e.pending.job.SessionID)
+		}
+	}
+	return ids
 }
 
 // startupReclaimFinishedLine is the log line the startup reclaim ends with: every session it started in
