@@ -649,6 +649,48 @@ final class MainCheckoutTests: XCTestCase {
         XCTAssertEqual(sent[0].path, "/api/workspaces/w1/main-checkout")
         XCTAssertEqual(sent[0].query, "diff=src/web/src/index.css&commit=\(sha)")
     }
+
+    /// The runner's real answers, decoded exactly as the fixture holds them: `plain.snapshot` (21 ahead,
+    /// 20 commits, `commitsTruncated`, 3 dirty files) and `commit` (that snapshot plus one file's real patch).
+    /// The shapes are taken as they arrive: a commit's files are `BranchCommitFile` — no status letter and no
+    /// `filesTruncated`; `binary` is a JSON boolean; the patch keeps git's full diff headers.
+    func testTheRunnersRealAnswersDecodeAsIs() throws {
+        struct CommitRead: Decodable {
+            let snapshot: MainCheckoutSnapshot
+            let diffs: [MainCheckoutFileDiff]
+        }
+        let fx = try Self.unpushed()
+        let plainObject = try XCTUnwrap((fx["plain"] as? [String: Any])?["snapshot"])
+        let plain = try Self.decode(MainCheckoutSnapshot.self, plainObject)
+        XCTAssertEqual(plain.ahead, 21)
+        XCTAssertEqual(plain.commits?.count, 20)
+        XCTAssertEqual(plain.commitsTruncated, true)
+        XCTAssertEqual(plain.files.count, 3)
+        XCTAssertEqual(plain.fileCount, 3)
+        XCTAssertEqual(plain.branch, "develop")
+        XCTAssertEqual(plain.upstream, "origin/develop")
+        XCTAssertEqual(plain.files.map(\.path),
+                       ["notes.md", "src/web/src/index.css", "src/web/src/pages/SettingsLayout.tsx"])
+        // A commit's files carry no status letter and no filesTruncated — BranchCommitFile is exactly that shape.
+        XCTAssertEqual(plain.commits?.first?.files.map(\.path),
+                       ["src/web/src/index.css", "src/web/src/pages/SettingsLayout.tsx"])
+        XCTAssertNil(plain.commits?.first?.filesTruncated)
+
+        let commitRead = try Self.decode(CommitRead.self, try XCTUnwrap(fx["commit"] as? [String: Any]))
+        XCTAssertEqual(commitRead.snapshot.commits?.count, 20)
+        XCTAssertEqual(commitRead.snapshot.commitsTruncated, true)
+        XCTAssertEqual(commitRead.snapshot.files.count, 3)
+        let diff = try XCTUnwrap(commitRead.diffs.first)
+        XCTAssertEqual(diff.path, "src/web/src/index.css")
+        XCTAssertFalse(diff.binary)
+        let patch = try XCTUnwrap(diff.patch)
+        let lines = patch.split(separator: "\n", omittingEmptySubsequences: false)
+        XCTAssertTrue(patch.hasPrefix("diff --git a/src/web/src/index.css b/src/web/src/index.css"))
+        XCTAssertTrue(lines.contains { $0.hasPrefix("--- a/src/web/src/index.css") })
+        XCTAssertTrue(lines.contains { $0.hasPrefix("+++ b/src/web/src/index.css") })
+        XCTAssertTrue(lines.contains { $0.hasPrefix("@@ -1,3 +1,2 @@") })
+        XCTAssertTrue(lines.contains { $0 == "+/* v21 */" })
+    }
 }
 
 private final class MainCheckoutURLProtocol: URLProtocol, @unchecked Sendable {
