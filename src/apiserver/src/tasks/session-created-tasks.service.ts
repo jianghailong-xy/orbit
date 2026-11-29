@@ -44,7 +44,8 @@ interface PickedRow {
  * is; this is how it is read without holding the session's tasks in memory — one pipeline session
  * created 109,874.
  *
- *  - The tallies are aggregates, in the statement. The list row's progress badge counts the same
+ *  - The tallies are aggregates, in the statement. A cancelled task is listed but not counted, in
+ *    `total` either (the owner, 2026-11-29). The list row's progress badge counts the same
  *    way for many sessions at once (sessions/created-task-tallies.ts): a change here goes there too.
  *  - Only a task that was taken over has its chain walked, and the walk stops after
  *    SESSION_CREATED_TASKS_MAX_HOPS; a successor that was deleted empties the pointer (SET NULL),
@@ -133,7 +134,7 @@ export class SessionCreatedTasksService {
            AND ${Prisma.raw(sessionCarriesTaskSql('carrier'))}
       ),
       tally AS (
-        SELECT count(*)::int AS "total",
+        SELECT (count(*) FILTER (WHERE l."status" <> ${TaskStatus.CANCELLED}::task_status))::int AS "total",
                (count(*) FILTER (WHERE l."status" = ${TaskStatus.FAILED}::task_status))::int AS "failed",
                (count(*) FILTER (WHERE l."status" = ${TaskStatus.DONE}::task_status))::int AS "done"
           FROM (SELECT o."status" FROM own o UNION ALL SELECT e."status" FROM beyond e) l

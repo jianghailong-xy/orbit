@@ -177,7 +177,7 @@ test("a run in another workspace moving rebuilds the creator's row, and that row
   assert.deepEqual(answer.removedIds, []);
 });
 
-test('the progress tallies count done and failed, and a task taken over once, as the Tasks strip does', { skip }, async (t) => {
+test('the progress tallies count done and failed, a task taken over once and a cancelled one not at all, as the Tasks strip does', { skip }, async (t) => {
   const f = await fixture(t);
   await f.task('srct done', TaskStatus.DONE);
   // A failed task and the retry that took it over are one task: the retry's status counts.
@@ -188,6 +188,8 @@ test('the progress tallies count done and failed, and a task taken over once, as
     where: { id: failed },
     data: { supersededByTaskId: retry, terminalReason: 'SUPERSEDED', supersededAt: new Date() },
   });
+  // Cancelled: listed in the strip, counted nowhere.
+  await f.task('srct cancelled', TaskStatus.CANCELLED);
   const another = await f.task('srct failed for good');
   await f.db.task.update({ where: { id: another }, data: { status: 'FAILED' } });
   const counts = await readCreatedTasksActive(f.db as never, f.ownerId, [f.creator]);

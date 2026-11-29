@@ -8,7 +8,7 @@ export const SESSION_CREATED_TASKS_MAX_HOPS = 10;
 export const taskTakenOverSql = (alias: string) =>
   Prisma.raw(`(${alias}."terminal_reason" = 'SUPERSEDED' AND ${alias}."superseded_by_task_id" IS NOT NULL)`);
 
-/** The Tasks strip's three tallies for one session: `done` and `failed` of `total`. */
+/** The Tasks strip's three tallies for one session: `done` and `failed` of `total`, cancelled tasks left out. */
 export interface CreatedTaskTally {
   total: number;
   failed: number;
@@ -18,7 +18,8 @@ export interface CreatedTaskTally {
 /**
  * Per session in `creators`, the tallies the Tasks strip above its composer draws (`done/total done`,
  * `N failed`; tasks/session-created-tasks.service.ts), counted the same way: a task another one took
- * over is counted as the task its chain reaches, once per chain end. Read for the list row's progress
+ * over is counted as the task its chain reaches, once per chain end, and a cancelled one is not counted at all
+ * (the owner, 2026-11-29). Read for the list row's progress
  * badge (docs/mocks/session-row-task-progress), only for the sessions that have one, so a handful.
  * A session with no tasks is absent.
  */
@@ -64,7 +65,7 @@ export async function readCreatedTaskTallies(
           OR ${taskTakenOverSql('t')} IS TRUE
     )
     SELECT l."creator_id"::text AS "creatorId",
-           count(*)::int AS "total",
+           (count(*) FILTER (WHERE l."status" <> ${TaskStatus.CANCELLED}::task_status))::int AS "total",
            (count(*) FILTER (WHERE l."status" = ${TaskStatus.FAILED}::task_status))::int AS "failed",
            (count(*) FILTER (WHERE l."status" = ${TaskStatus.DONE}::task_status))::int AS "done"
       FROM (SELECT o."creator_id", o."status" FROM own o UNION ALL SELECT e."creator_id", e."status" FROM beyond e) l
