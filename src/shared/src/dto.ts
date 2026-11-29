@@ -4275,6 +4275,8 @@ export interface ReclaimSession {
 /** Control plane → runner response for GET /runner/sessions/reclaim. */
 export interface ReclaimResponse {
   sessions: ReclaimSession[];
+  /** Asked for as a page (`limit`): the `after` of the next page, absent once this page is the last. */
+  nextAfter?: string;
 }
 
 /** Runner-authenticated response for refreshing a live session's orchestration proof. */

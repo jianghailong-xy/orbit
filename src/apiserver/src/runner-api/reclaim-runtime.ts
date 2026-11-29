@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { AgentProvider } from '@orbit/shared';
 
 export interface ReclaimRuntimeInput {
@@ -28,4 +29,26 @@ export function reclaimRuntimeIds(input: ReclaimRuntimeInput): ReclaimRuntimeIds
     sessionUuid: runtimeSessionId ?? input.sessionId,
     runtimeSessionId,
   };
+}
+
+/** The most sessions one page of the reclaim snapshot holds, whatever a runner asks for. */
+export const RECLAIM_PAGE_MAX = 500;
+
+export interface ReclaimPage {
+  /** The last session id of the page before, already a UUID (PublicIdPipe); absent for the first page. */
+  after?: string;
+  limit: number;
+}
+
+/**
+ * The page of GET /runner/sessions/reclaim a runner asked for, or null for the whole snapshot: an older runner sends no
+ * `limit`. `after` without `limit` names no page, so it is refused rather than read as the whole snapshot from there.
+ */
+export function reclaimPage(after: string | undefined, limit: string | undefined): ReclaimPage | null {
+  if (limit === undefined) {
+    if (after !== undefined) throw new BadRequestException('after is only read with limit');
+    return null;
+  }
+  if (!/^[1-9][0-9]*$/.test(limit)) throw new BadRequestException('limit must be a whole number from 1');
+  return { ...(after ? { after } : {}), limit: Math.min(Number(limit), RECLAIM_PAGE_MAX) };
 }

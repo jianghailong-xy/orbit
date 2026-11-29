@@ -353,7 +353,7 @@ import {
 } from '../tasks/task-dispatch-refusal';
 import { CurrentManagedRunnerInstance, CurrentRunner } from './current-runner.decorator';
 import { NotifyDto } from './runner-notify.controller';
-import { reclaimRuntimeIds } from './reclaim-runtime';
+import { reclaimPage, reclaimRuntimeIds } from './reclaim-runtime';
 import {
   RUNTIME_STARTED_EVENT_TYPES,
   RUNTIME_STARTED_SYSTEM_SUBTYPE,
@@ -4656,8 +4656,17 @@ export class RunnerApiController {
      * reclaim does not record its mode over what that engine reported (claimRecordsMode).
      */
     @Query('residentEngines') residentEnginesParam?: string,
+    /**
+     * A page of the snapshot (reclaimPage): at most `limit` sessions, in ascending id order, after the session `after`
+     * names. A runner over the link asks for pages because the whole snapshot of a runner holding a few thousand open
+     * sessions is more than one link frame may carry (8 MiB), and the gateway refuses to relay it. Without `limit` the
+     * answer is the whole snapshot, as an older runner reads it.
+     */
+    @Query('after', PublicIdPipe) after?: string,
+    @Query('limit') limitParam?: string,
   ): Promise<ReclaimResponse> {
     const residentEngines = new Set(residentEnginesParam === undefined ? [] : parseDrainScope(residentEnginesParam));
+    const page = reclaimPage(after, limitParam);
     const sessions = await this.prisma.session.findMany({
       where: {
         assignedRunnerId: runner.id,
@@ -4666,7 +4675,9 @@ export class RunnerApiController {
         // A reclaim re-hands live work to a runner that lost contact; a LANDING is never work a
         // runner holds (§2.9 LS6).
         sessionKind: 'CONVERSATION',
+        ...(page?.after ? { id: { gt: page.after } } : {}),
       },
+      ...(page ? { orderBy: { id: 'asc' as const }, take: page.limit } : {}),
       include: {
         // Same standing "always allow" grants the claim path sends: a reclaimed session must
         // not start re-asking about calls this workspace already approved permanently.
@@ -5028,7 +5039,10 @@ export class RunnerApiController {
         ),
       });
     }
-    return { sessions: out };
+    // The cursor is the last row read, not the last row answered: a row left out above (an engine this runner cannot
+    // drive, a provider no longer usable) must not end the paging early, nor be read again.
+    const nextAfter = page && sessions.length === page.limit ? sessions[sessions.length - 1].id : undefined;
+    return { sessions: out, ...(nextAfter ? { nextAfter } : {}) };
   }
 
   /**
