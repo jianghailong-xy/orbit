@@ -335,9 +335,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     var sheetCount by remember(projectId) { mutableStateOf<Int?>(null) }
     val link = remember(handle, route.id) { "${handle.account.server.trimEnd('/')}/sessions/${ObjectId.toPublic(route.id!!)}" }
     val currentRows by rememberUpdatedState(shownRows)
-    val nested = remember { object : NestedScrollConnection {
+    val nested = remember(route.id) { object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source == NestedScrollSource.UserInput) { follow = false; dragging = true }
+            // A card being brought into view scrolls the list as user input too; that is not the reader's drag.
+            if (source == NestedScrollSource.UserInput && !CardFocus.bringing(route.id!!)) { follow = false; dragging = true }
             return Offset.Zero
         }
     } }
