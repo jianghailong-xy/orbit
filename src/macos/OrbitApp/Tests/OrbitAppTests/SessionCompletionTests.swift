@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 import OrbitKit
@@ -91,6 +92,7 @@ final class SessionCompletionTests: XCTestCase {
     }
 
     private func setup(kinds: [String]) async -> (AppModel, APIClient, SessionCompletionFixture) {
+        _ = NSApplication.shared
         let fixture = SessionCompletionFixture(kinds: kinds)
         SessionCompletionURLProtocol.handler = { fixture.respond($0) }
         let configuration = URLSessionConfiguration.ephemeral
