@@ -4971,8 +4971,9 @@ export class SessionsService {
     const watching = new Set(account.watching ?? []);
     const shared = new Set(account.shared ?? []);
     const guests = new Set(account.guests ?? []);
-    // The tasks each row created that are carried now: other sessions' rows, which the row's own version cannot see.
-    const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, null);
+    // What each row's task badge reads: its created tasks carried now, still open, and their tallies. Other sessions'
+    // and tasks' rows, which the row's own version cannot see.
+    const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((row) => row.id));
     const nowMs = Date.now();
     return { questions: shortHash(account.questions ?? null), rows: rows.map((row) => {
       let unknown = false;

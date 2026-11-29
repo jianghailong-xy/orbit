@@ -176,10 +176,13 @@ export async function readOneSessionBackgroundFields(
  * (`sessionCarriesTaskSql`, the definition every Running/Queued surface reads): the count beside a list row's title
  * (docs/mocks/session-row-running-tasks). A task counts once: running when any of its carriers has a turn in flight
  * or is parked with a wake source, queued when every carrier's turn is queued. A session none of whose tasks is
- * carried is absent. `creators` narrows the read to those sessions; null reads the whole account, which is a
- * handful of rows: only carried tasks are read here. Each session found also carries its Tasks strip tallies,
- * `done`, `failed` and `total` (`readCreatedTaskTallies`), which the row draws as progress
- * (docs/mocks/session-row-task-progress): those read every task of those sessions alone.
+ * carried is absent, unless one of its tasks is still open (OPEN or IN_PROGRESS) with nothing carrying it: that
+ * session is present with `running` and `queued` 0, so its row keeps a still ring (docs/mocks/session-row-task-idle,
+ * the owner's choice A, 2026-11-29). A session whose tasks have all finished (done, failed or cancelled) is absent.
+ * `creators` narrows the read to those sessions; null reads the whole account's carried tasks only (a handful of
+ * rows) and no idle sessions. Each session found also carries its Tasks strip tallies, `done`, `failed` and `total`
+ * (`readCreatedTaskTallies`), which the row draws as progress (docs/mocks/session-row-task-progress): those read
+ * every task of those sessions alone.
  */
 export async function readCreatedTasksActive(
   prisma: Pick<PrismaService, '$queryRaw'>,
@@ -205,8 +208,27 @@ export async function readCreatedTasksActive(
     else counts.running += 1;
     out.set(row.creatorId, counts);
   }
+  // The sessions of `creators` with a task of their own still open and nothing carrying any: a still ring. Asked
+  // per session on the (owner, creator, status) index, so only the rows asked about are read.
+  if (creators !== null) {
+    const open = await prisma.$queryRaw<Array<{ creatorId: string }>>(Prisma.sql`
+      SELECT DISTINCT t."creator_session_id" AS "creatorId"
+        FROM "task" t
+       WHERE t."owner_id" = ${ownerId}::uuid
+         AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
+         AND t."status" IN ('OPEN'::task_status, 'IN_PROGRESS'::task_status)`);
+    for (const { creatorId } of open) if (!out.has(creatorId)) out.set(creatorId, { running: 0, queued: 0 });
+  }
   const tallies = await readCreatedTaskTallies(prisma, ownerId, [...out.keys()]);
-  for (const [creatorId, counts] of out) Object.assign(counts, tallies.get(creatorId));
+  for (const [creatorId, counts] of out) {
+    const tally = tallies.get(creatorId);
+    Object.assign(counts, tally);
+    // Nothing in flight and, counted as the Tasks strip counts (a task taken over counts as the one that took it
+    // over), nothing left unfinished: the badge goes, failures included (D3).
+    if (counts.running + counts.queued === 0 && (!tally || tally.total - tally.done - tally.failed <= 0)) {
+      out.delete(creatorId);
+    }
+  }
   return out;
 }
 

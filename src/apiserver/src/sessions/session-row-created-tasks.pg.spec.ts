@@ -170,11 +170,51 @@ test("a run in another workspace moving rebuilds the creator's row, and that row
   assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 1, queued: 0, done: 0, failed: 0, total: 3 }]]);
   cursor = answer.cursor;
 
-  // Its run ends: nothing runs, and the row says none.
+  // Its run ends: nothing runs, but all three tasks are still open, so the row keeps a still ring
+  // (docs/mocks/session-row-task-idle, choice A): nothing in flight, the tallies as they stand.
   await f.db.session.update({ where: { id: f.runQ }, data: { turnState: null, finishedAt: new Date() } });
   answer = delta(await f.readB(cursor));
-  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, null]]);
+  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 0, queued: 0, done: 0, failed: 0, total: 3 }]]);
   assert.deepEqual(answer.removedIds, []);
+});
+
+test('with nothing running, a row keeps its ring while a task is open, and loses it once every task has finished, failures included', { skip }, async (t) => {
+  const f = await fixture(t);
+  // No run carries anything.
+  await f.db.session.updateMany({ where: { id: { in: [f.runA, f.runQ] } }, data: { turnState: null, finishedAt: new Date() } });
+  let counts = await readCreatedTasksActive(f.db as never, f.ownerId, [f.creator, f.plain]);
+  assert.deepEqual([...counts], [[f.creator, { running: 0, queued: 0, done: 0, failed: 0, total: 3 }]], 'open tasks keep a still ring; plain has none');
+  // The account-wide read (no sessions named) is carried tasks only: no idle rings.
+  assert.deepEqual([...(await readCreatedTasksActive(f.db as never, f.ownerId, null))], []);
+
+  const first = await f.readB('');
+  f.take();
+  // Two of the three fail: one is still open, so the ring stays, with its red share.
+  await f.db.task.updateMany({ where: { id: { in: [f.running, f.queued] } }, data: { status: 'FAILED' } });
+  let answer = delta(await f.readB(first.cursor));
+  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 0, queued: 0, done: 0, failed: 2, total: 3 }]]);
+  assert.deepEqual(f.take(), [1], 'a task status change rebuilt more than its creator row');
+
+  // The last one fails too: nothing is left unfinished, so the badge goes (D3: a failure alone does not keep it).
+  await f.db.task.update({ where: { id: f.idle }, data: { status: 'FAILED' } });
+  answer = delta(await f.readB(answer.cursor));
+  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, null]]);
+  counts = await readCreatedTasksActive(f.db as never, f.ownerId, [f.creator]);
+  assert.deepEqual([...counts], []);
+});
+
+test('a session whose tasks are all done or cancelled has no badge', { skip }, async (t) => {
+  const f = await fixture(t);
+  // The plain session files two tasks that are already settled.
+  for (const status of [TaskStatus.DONE, TaskStatus.CANCELLED]) {
+    await f.db.task.create({
+      data: {
+        ownerId: f.ownerId, title: `srct plain ${status}`, creatorType: 'USER', creatorId: f.ownerId, creatorSessionId: f.plain,
+        completionCriterion: 'OWNER_CONFIRMED', status,
+      },
+    });
+  }
+  assert.deepEqual([...(await readCreatedTasksActive(f.db as never, f.ownerId, [f.plain]))], []);
 });
 
 test('the progress tallies count done and failed, a task taken over once and a cancelled one not at all, as the Tasks strip does', { skip }, async (t) => {
