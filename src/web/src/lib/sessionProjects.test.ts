@@ -13,6 +13,7 @@ import {
   landingsWindowGroups,
   listShowsProjects,
   PROJECT_ROW_FULL_SWIPE,
+  projectAbbreviation,
   projectStateAction,
   SESSION_PROJECT_COPY,
   SESSION_PROJECT_COORDINATOR_COPY,
@@ -425,7 +426,8 @@ describe('session project copy', () => {
   it('keeps the progress and navigation words in the cross-client contract', () => {
     expect(SESSION_PROJECT_COPY.progress(3, 8)).toBe('3/8');
     expect(SESSION_PROJECT_COPY.progressHint(9, 2)).toBe('9 sessions · 2 running');
-    expect(SESSION_PROJECT_COPY.markHint('Project one')).toBe('Part of Project one · open its sessions');
+    expect(SESSION_PROJECT_COPY.markHint('Project one')).toBe('Project one · open its sessions');
+    expect(SESSION_PROJECT_COPY.markProgressHint('Project one', 57, 85)).toBe('Project one · 57/85 done · open its sessions');
     expect(SESSION_PROJECT_COPY.pageSubtitle(9)).toBe('Project · 9 sessions');
     expect(SESSION_PROJECT_COPY.pageProgress(3, 8, 2)).toBe('3/8 done · 2 running');
     expect([SESSION_PROJECT_COPY.openSession, SESSION_PROJECT_COPY.openCoordinator, SESSION_PROJECT_COPY.sessions, SESSION_PROJECT_COPY.openProject, SESSION_PROJECT_COPY.pin, SESSION_PROJECT_COPY.unpin, SESSION_PROJECT_COPY.move]).toEqual(['Open Session', 'Open Coordinator', 'Sessions', 'Open Project', 'Pin', 'Unpin', 'Move…']);
@@ -767,5 +769,26 @@ describe('project row Pause / Resume (design §4.2 2a/2b, §4.3)', () => {
     expect(SESSION_PROJECT_COPY.refusedReason('pause', 500, undefined, 'Server said')).toBe('Server said');
     expect(SESSION_PROJECT_COPY.pausedStill(0)).toBe('Nothing new starts or merges');
     expect(SESSION_PROJECT_COPY.pausedStill(1)).toBe('1 run still going · nothing new starts or merges');
+  });
+});
+
+// The same cases as OrbitKit's SessionProjectAbbreviationTests and Android's ProjectAbbreviationTest.
+describe('projectAbbreviation', () => {
+  it.each([
+    ['Whiteboard fleet gate', 'WFG'],
+    ['Runner link v1', 'RLV'],
+    ['The list freshness project', 'LFP'],
+    ['Orbit files: drive, sync and share for the web', 'OFDS'],
+    ['launch', 'L'],
+    ['The', 'T'],
+    ['機隊作業目錄', '機隊'],
+    ['白板選門：純測試腳本', '白板'],
+    ['「白板」機組', '白板'],
+    ['機', '機'],
+    ['CDD14 NRSA 起步', 'CN起'],
+    ['  --- ', ''],
+    ['', ''],
+  ])('%j → %j', (title, abbreviation) => {
+    expect(projectAbbreviation(title)).toBe(abbreviation);
   });
 });

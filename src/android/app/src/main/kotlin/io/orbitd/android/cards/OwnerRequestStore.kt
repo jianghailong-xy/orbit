@@ -98,6 +98,10 @@ class OwnerRequestStore internal constructor(private val auth: AuthSession, val 
         }
     }
 
+    /** The questions a Complete of [sessionId] would end, off the Open list as last read (the app keeps it read). */
+    fun questionsCompleteEnds(sessionId: String): List<OwnerRequest> =
+        OwnerRequests.questionsCompleteEnds(mutable.value.open, sessionId, java.time.Instant.now())
+
     fun loadSavedSecrets() {
         scope.launch {
             try { api.accountSecrets().let { secrets -> if (live()) mutable.update { it.copy(savedSecrets = secrets) } } }

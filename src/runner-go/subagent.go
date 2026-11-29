@@ -731,7 +731,7 @@ func (s *bgJobService) handleSubagent(op string, args map[string]interface{}) bg
 
 // startSubagent opens the run on the server and starts its child engine. Returns once the child is running.
 func (s *bgJobService) startSubagent(args map[string]interface{}) (subagentReport, error) {
-	if s.job == nil || s.t == nil || s.bg == nil {
+	if s.currentJob() == nil || s.t == nil || s.bg == nil {
 		return subagentReport{}, errors.New("this session's runner cannot host a SubAgent")
 	}
 	toolUseID := getString(args, "toolUseId")
@@ -849,7 +849,7 @@ func (s *bgJobService) startSubagent(args map[string]interface{}) (subagentRepor
 		defer s.subagents.mu.Unlock()
 		return run.reportLocked(), nil
 	}
-	engine := subagentEngine(created.Exec, s.job)
+	engine := subagentEngine(created.Exec, s.currentJob())
 	if resumeFrom != nil && resumeFrom.Engine != "" {
 		if engine != resumeFrom.Engine {
 			// A control plane that routed the resume afresh, onto another engine: that engine would get the model and
@@ -975,7 +975,7 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 		scratch = subagentAttemptDir(dir, next.Attempt)
 		_ = os.MkdirAll(scratch, 0o700)
 		engineSession := ""
-		engine := subagentEngine(next.Exec, s.job)
+		engine := subagentEngine(next.Exec, s.currentJob())
 		if engine == providerClaude {
 			if engineSession, err = randomUUID(); err != nil {
 				break
@@ -1256,7 +1256,7 @@ func (s *bgJobService) runSubagentChild(ctx context.Context, run *subagentRun, e
 		return ExecResult{}, fmt.Errorf("SubAgents cannot run on the %s engine on this runner", engine)
 	}
 	res, conversation, err := runChild(withSubagentApprovals(ctx, run.id), subagentChild{
-		t: s.t, parent: s.job, exec: exec, def: def, runID: run.id, engineSession: engineSession, resume: resume,
+		t: s.t, parent: s.currentJob(), exec: exec, def: def, runID: run.id, engineSession: engineSession, resume: resume,
 		cwd: s.execDir, scratch: scratch, stateDir: stateDir, prompt: prompt, emit: emit, spawned: spawned, stderr: stderr,
 	})
 	if conversation != "" && conversation != engineSession {

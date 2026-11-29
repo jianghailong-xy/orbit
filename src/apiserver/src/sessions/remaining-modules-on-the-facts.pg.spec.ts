@@ -250,7 +250,14 @@ test('the remaining modules read the facts, and answer as the stored word did', 
       taskCards: (ownerId: string, ids: string[]) => Promise<Map<string, { lastRun: { status: string } | null }>>;
     }).taskCards;
     const cards = await taskCards.call(
-      { prisma, tasks: { withRunning: async (_owner: string, found: object[]) => found.map((task) => ({ ...task, running: false, queued: false })) } },
+      {
+        prisma,
+        tasks: {
+          withRunning: async (_owner: string, found: object[]) => found.map((task) => ({ ...task, running: false, queued: false })),
+          // The card's Run answer (5ab19ad797); this case is about the last run's word, so nothing is runnable.
+          runnableTaskIds: async () => new Set<string>(),
+        },
+      },
       ids.ownerId, tasks.map((task) => task.taskId),
     );
     for (const { taskId, row } of tasks) assert.equal(cards.get(taskId)?.lastRun?.status, row.word, row.title);

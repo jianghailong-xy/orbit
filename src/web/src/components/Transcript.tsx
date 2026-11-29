@@ -12,6 +12,7 @@ import {
   DownOutlined,
   EditOutlined,
   EyeOutlined,
+  DownloadOutlined,
   FileAddOutlined,
   FileTextOutlined,
   FolderAddOutlined,
@@ -78,7 +79,7 @@ import {
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { saveUserFile } from '../lib/userFile';
+import { inertObjectUrl, saveUserFile } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -93,6 +94,7 @@ import { buildBatchGraph, describeShape, type BatchTaskInput } from '../lib/batc
 import { RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 import { sandboxFixView } from '../lib/agentFix';
 import { AGENT_FIX_BUTTON, AGENT_FIX_OPEN_SESSION, agentFixFixed, agentFixFixing } from '../lib/runnerCopy';
 import type { RunnerAgentFix } from '@orbit/shared';
@@ -202,7 +204,14 @@ export const ArtifactResolverContext =
 // signed out: the page's resolver answers for every AppLink and SameOriginLink in the tree.
 export { PublicLinkResolverCtx, type PublicLinkResolver } from '../lib/publicLinks';
 import Markdown from './Markdown';
-import { canonicalId, orbitLinkRemarkPlugin, type OrbitLinkRef } from '../lib/orbitLink';
+import {
+  canonicalId,
+  loneReference,
+  orbitLinkGroupRemarkPlugin,
+  orbitLinkRemarkPlugin,
+  targetForReference,
+  type OrbitLinkRef,
+} from '../lib/orbitLink';
 import { OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
@@ -4096,6 +4105,7 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState<{ at: string | null } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const label = name || 'file';
   // Static export: the download endpoint is bearer-guarded and non-image files aren't
   // embedded, so surface the attachment's name as an inert chip rather than a dead button.
@@ -4117,6 +4127,22 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
           <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
         </span>
       </Tooltip>
+    );
+  }
+  if (looksLikeHtmlPath(label)) {
+    return (
+      <HtmlFileChip
+        name={label}
+        label={label}
+        open={previewing}
+        onOpenChange={setPreviewing}
+        load={() => resolveFileObjectUrl(resolve, id)}
+        onError={(error) => {
+          if (!(error instanceof ExpiredAttachmentError)) return;
+          setPreviewing(false);
+          setExpired({ at: error.expiredAt });
+        }}
+      />
     );
   }
   const download = async (): Promise<void> => {
@@ -4327,10 +4353,31 @@ function isCheckoutRelativeImageSrc(src: string): boolean {
     && !/^(?:[a-z][a-z0-9+.-]*:|\/|\\|~)/i.test(src);
 }
 
+// An HTML file a reply links (an agent's mock board, most of the time) is read in place rather than
+// downloaded: drawn in a sandboxed frame, as Drive previews one (HtmlFilePreview).
+function looksLikeHtmlPath(name: string): boolean {
+  return /\.html?$/i.test(name.split(/[?#]/)[0] ?? name);
+}
+
 // Source references often add `:line` (or `:line-line`) after the file name. It is useful to the
 // reader, but the artifact route and the runner need the path without that location hint.
 function artifactPathFromLink(src: string): string {
   return src.replace(/:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/, '');
+}
+
+// A link to a file named relative to the checkout, as an agent names what it wrote or read
+// (`docs/mocks/x/board.html`, `src/web/src/App.tsx:42`, `./README.md`): the runner attaches it when
+// its upload lands, and a reply whose upload was lost still holds the path. Left as a link, the
+// browser would resolve it against the page's own address and open a page that does not exist.
+// The path the artifact route reads (no `./`, no `:line`), or null when the link is not one: a URL,
+// a site or home path, an anchor, a path that climbs out with `..` (the route refuses it), or a
+// last segment with no extension, which may as well be an ordinary relative link.
+function checkoutRelativeFilePath(src: string): string | null {
+  const path = artifactPathFromLink(src).replace(/^(?:\.\/)+/, '');
+  if (/[?#]/.test(path) || /^(?:[a-z][a-z0-9+.-]*:|\/|\\|~)/i.test(path)) return null;
+  const parts = path.split('/');
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return null;
+  return /\.[a-z0-9]{1,10}$/i.test(parts[parts.length - 1]) ? path : null;
 }
 
 function isLegacyArtifactSrc(src: string): boolean {
@@ -4438,6 +4485,7 @@ function LocalArtifactFile({
   const exp = useContext(ExportCtx);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const shown = label || fileLabel(artifactPath);
   const filename = downloadName || fileLabel(artifactPath);
   if (!resolve || exp) {
@@ -4464,6 +4512,17 @@ function LocalArtifactFile({
       setBusy(false);
     }
   };
+  if (looksLikeHtmlPath(filename)) {
+    return (
+      <HtmlFileChip
+        name={filename}
+        label={shown}
+        open={previewing}
+        onOpenChange={setPreviewing}
+        load={() => resolveFileObjectUrl(resolve, artifactPath)}
+      />
+    );
+  }
   return (
     <Tooltip content={failed ? `Retry download ${filename}` : `Download ${filename}`}>
       <button
@@ -4477,6 +4536,115 @@ function LocalArtifactFile({
         <span className="chat-file-name">{shown}</span>
       </button>
     </Tooltip>
+  );
+}
+
+// An HTML file's chip: pressing it opens the page in a dialog, with Download beside it. The bytes
+// are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
+// says so itself (an attachment whose bytes have gone).
+//
+// The page is drawn in HTML_FRAME_URL with its own scripts running: an agent's mock board builds
+// itself with them, and a frame of this page's own making (srcdoc) would hold it to this page's
+// policy, which runs no inline script. That page's policy puts it in an origin of its own
+// (nginx.conf), and so does the frame's sandbox. It says when it is ready, and is then sent the page.
+const HTML_FRAME_URL = '/html-frame.html';
+
+function HtmlFileChip({
+  name,
+  label,
+  open,
+  onOpenChange,
+  load,
+  onError,
+}: {
+  name: string;
+  label: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  load: () => Promise<string>;
+  onError?: (error: unknown) => void;
+}) {
+  const [page, setPage] = useState<{ html: string } | 'failed' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const loadRef = useRef({ load, onError });
+  loadRef.current = { load, onError };
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const htmlRef = useRef<string | null>(null);
+  // Listening from the moment the dialog opens, so the frame's ready can never come first. Its
+  // origin is opaque, so the page goes to `*`: it is sent only to this frame's own window.
+  useEffect(() => {
+    if (!open) return;
+    const onMessage = (event: MessageEvent) => {
+      const frame = frameRef.current?.contentWindow;
+      const html = htmlRef.current;
+      if (!frame || event.source !== frame || html == null) return;
+      if (event.data?.type === 'orbit-html-preview-ready') frame.postMessage({ type: 'orbit-html-preview', html }, '*');
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setPage(null);
+    loadRef.current.load()
+      .then(async (url) => {
+        try {
+          const html = await (await fetch(url)).text();
+          if (active) setPage({ html });
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setPage('failed');
+        loadRef.current.onError?.(error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, attempt]);
+  const html = page && page !== 'failed' ? page.html : null;
+  htmlRef.current = html;
+  return (
+    <>
+      <Tooltip content={`Preview ${name}`}>
+        <button type="button" className="chat-file" onClick={() => onOpenChange(true)} aria-label={`Preview ${name}`}>
+          <PaperClipOutlined />
+          <span className="chat-file-name">{label}</span>
+        </button>
+      </Tooltip>
+      <Dialog
+        open={open}
+        onClose={() => onOpenChange(false)}
+        title={name}
+        width="min(1100px, 94vw)"
+        className="chat-html-preview"
+        footer={
+          <Button
+            icon={<DownloadOutlined />}
+            disabled={html == null}
+            onClick={() => html != null && saveUserFile(inertObjectUrl(new Blob([html], { type: 'text/html' })), name)}
+          >
+            Download
+          </Button>
+        }
+      >
+        {html != null ? (
+          <iframe ref={frameRef} className="chat-html-preview-page" sandbox="allow-scripts" src={HTML_FRAME_URL} title={name} />
+        ) : page === 'failed' ? (
+          <div className="chat-html-preview-state">
+            Couldn't load {name}.{' '}
+            <Button size="small" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <div className="chat-html-preview-state">Loading preview…</div>
+        )}
+      </Dialog>
+    </>
   );
 }
 
@@ -4526,6 +4694,14 @@ function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
         downloadName={fileLabel(artifactPath)}
       />
     );
+  }
+  const relativePath = typeof href === 'string' ? checkoutRelativeFilePath(href) : null;
+  if (relativePath) {
+    const label = nodeText(children).trim() || fileLabel(relativePath);
+    if (looksLikeImagePath(relativePath)) {
+      return <LocalArtifactImage artifactPath={relativePath} alt={label} />;
+    }
+    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} />;
   }
   if (typeof href === 'string' && isLocalFileSrc(href)) {
     return (
@@ -4623,7 +4799,7 @@ export const MD = memo(function MD({
   // The plugin and its options, as unified's own tuple: an entry here is an *attacher*, and a card
   // plugin handed over already called would be installed as one and asked to read a tree it was
   // never given.
-  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host }]);
+  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host }], orbitLinkGroupRemarkPlugin);
   if (tail) plugins.push(remarkTail);
   return (
     <div className="md">
@@ -4754,8 +4930,33 @@ function TranslatedReply({ node }: { node: TextNode }) {
 // the translation with the original's matching block right under it, smaller and grey, and no divider
 // inside a pair. An item's original sits under its own words, indented with them; a heading's under the
 // heading, in a lighter weight. Code, tables and images are drawn once, from the translation.
-function InterleavedReply({ pairs, seq }: { pairs: BilingualPair[]; seq?: number }) {
+//
+// A block that is nothing but a reference to a task is drawn as its card, as anywhere MD draws a block
+// on its own: an item that is only a card wears no bullet beside it, and two or more such blocks in a
+// row are one task list (docs/mocks/task-link-card/board.png, B), drawn once from the translation like
+// code and tables — the rows say the tasks as they are now, in no language of their own.
+function InterleavedReply({ pairs: blocks, seq }: { pairs: BilingualPair[]; seq?: number }) {
   const agentLanguage = useContext(TranslationCtx)?.agentLanguage ?? DEFAULT_AGENT_LANGUAGE;
+  const cards = useContext(OrbitLinkCardsCtx);
+  const exporting = useContext(ExportCtx) != null;
+  const isTaskCard = (pair: BilingualPair) => {
+    if (!cards || exporting || (pair.kind !== 'item' && pair.kind !== 'paragraph')) return false;
+    const ref = loneReference(pair.text);
+    return ref !== null && targetForReference(ref)?.kind === 'task';
+  };
+  const pairs: Array<BilingualPair & { taskCard?: boolean }> = [];
+  for (let i = 0; i < blocks.length; ) {
+    let end = i;
+    while (end < blocks.length && isTaskCard(blocks[end])) end++;
+    if (end - i >= 2) {
+      const run = blocks.slice(i, end);
+      pairs.push({ kind: 'other', depth: run[0].depth, text: run.map((pair) => pair.text.trim()).join('\n\n') });
+      i = end;
+    } else {
+      pairs.push(end > i ? { ...blocks[i], taskCard: true } : blocks[i]);
+      i++;
+    }
+  }
   const original = (pair: BilingualPair) =>
     pair.original ? (
       <div className={pair.kind === 'heading' ? 'chat-bilingual-original is-heading' : 'chat-bilingual-original'} lang={agentLanguage}>
@@ -4767,7 +4968,14 @@ function InterleavedReply({ pairs, seq }: { pairs: BilingualPair[]; seq?: number
       {pairs.map((pair, i) => {
         const indent = pair.depth > 0 ? { paddingLeft: `${pair.depth * 22}px` } : undefined;
         let body: ReactNode;
-        if (pair.kind === 'item') {
+        if (pair.kind === 'item' && pair.taskCard) {
+          body = (
+            <>
+              <MD>{pair.text}</MD>
+              {original(pair)}
+            </>
+          );
+        } else if (pair.kind === 'item') {
           const ordered = /^\d/.test(pair.marker ?? '');
           const item = (
             <li>

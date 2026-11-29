@@ -241,6 +241,15 @@ final class OrbitLinkCopyParityTests: XCTestCase {
                      "how a task's newest run is said")
     }
 
+    /// "4 tasks", the count in a task list's header (docs/mocks/task-link-card/board.png, B).
+    func testTheTaskListCountIsTheWebsWords() throws {
+        let web = try flat(Self.webCard)
+        XCTAssertEqual(OrbitLinkCopy.taskCount(1), "1 task")
+        XCTAssertEqual(OrbitLinkCopy.taskCount(4), "4 tasks")
+        assertBuilds(web, "count === 1 ? '1 task' : `${orbitLinkNumber(count)} tasks`",
+                     "how a task list counts its rows")
+    }
+
     /// The words a card does NOT write: a session's status is the page's own, handed to the card
     /// rather than invented in it. Both ends ask; neither spells out a status vocabulary of its own.
     func testTheSessionWordComesFromThePageOnBothEnds() throws {

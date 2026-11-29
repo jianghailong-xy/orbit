@@ -91,6 +91,29 @@ export interface SessionProjectMark {
   runningCount: number;
 }
 
+/** Ideographs, kana and Hangul: a title that starts with one is shortened to its first two characters. */
+const CJK_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x3040, 0x30ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xac00, 0xd7af], [0xf900, 0xfaff], [0x20000, 0x2ffff],
+];
+const isCjk = (ch: string): boolean => {
+  const cp = ch.codePointAt(0) ?? 0;
+  return CJK_RANGES.some(([lo, hi]) => cp >= lo && cp <= hi);
+};
+const ABBREVIATION_SKIPS = new Set(['a', 'an', 'the', 'of', 'for', 'and']);
+
+/** What a member's mark calls its project (owner 2026-11-29, docs/mocks/session-row-project-abbr): a title that
+ *  starts with a CJK character gives its first two letters, any other the initials of its first four words, upper-cased,
+ *  without a/an/the/of/for/and unless nothing else is left. Empty when the title has no letter or digit. The same rule
+ *  as OrbitKit's `SessionProjectAbbreviation` and Android's `projectAbbreviation`. */
+export function projectAbbreviation(title: string): string {
+  const words = title.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (words.length === 0) return '';
+  const first = Array.from(words[0]);
+  if (isCjk(first[0])) return first.slice(0, 2).join('');
+  const kept = words.filter((w) => !ABBREVIATION_SKIPS.has(w.toLowerCase()));
+  return (kept.length > 0 ? kept : words).slice(0, 4).map((w) => Array.from(w)[0].toUpperCase()).join('');
+}
+
 export type SessionProjectEntry<T> =
   | (T & { kind: 'session'; projectMark?: SessionProjectMark })
   | (SessionProjectRow<T> & { kind: 'project' });
@@ -109,7 +132,9 @@ export const SESSION_PROJECT_COPY = {
   progress: (done: number, total: number) => `${done}/${total}`,
   progressHint: (sessions: number, running: number) => `${sessions} sessions · ${running} running`,
   /** The progress mark on a member's own row, where its project has no row (owner 2026-11-07). */
-  markHint: (title: string) => `Part of ${title} · open its sessions`,
+  markHint: (title: string) => `${title} · open its sessions`,
+  /** The same, for a project the sidebar lists: its progress, which the mark itself no longer draws. */
+  markProgressHint: (title: string, done: number, total: number) => `${title} · ${done}/${total} done · open its sessions`,
   waitingSession: (text: string, title: string) => `${text} · ${title}`,
   noCoordinator: 'No coordinator',
   /** A project row whose title nothing the list read names: a project with no coordinator, no sidebar row and

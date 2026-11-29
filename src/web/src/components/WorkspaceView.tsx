@@ -215,6 +215,7 @@ import {
   SESSION_LANDINGS_COPY,
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
+  projectAbbreviation,
   projectStateAction,
   landingsRowSummary,
   listShowsProjects,
@@ -241,7 +242,7 @@ import {
 } from '../lib/sessionGrouping';
 import {
   type ConfiguredProvider,
-  clampPermissionModeForModel,
+  clampPermissionModeForEngine,
   fallbackPermissionMode,
   permissionModeSupported,
   contextWindowFor,
@@ -358,6 +359,7 @@ import {
   cancelAutoRetry,
   cancelQueuedTurn,
   runQueuedSessionNow,
+  startSessionAnyway,
   steerQueuedTurn,
   adoptSessionBranch,
   dismissMergeFailure,
@@ -587,6 +589,15 @@ import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
 import { Textarea } from './ui/Textarea';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { modeChangeInserts } from './PermissionModeLine';
+import { ModeCapsuleValue, ModeOptionLabel, ModeReason, useModeCapsule } from './ModeCapsule';
+import {
+  autoMenuNote,
+  type ModeCapsule,
+  modeCorrectionRefusals,
+  standingRefusal,
+} from '../lib/sessionPermissionMode';
+import { usePermissionModeChangeHistory } from '../lib/permissionModeChangeHistory';
 import type {
   SessionSourceLanding,
   SessionTurnIntent,
@@ -731,6 +742,9 @@ import {
   queuedLabel,
   queuedNoticeVisible,
   queuedTitle,
+  DISK_LOW_START_ANYWAY,
+  DISK_LOW_START_ANYWAY_FAILED,
+  isDiskLowHeld,
   runnerSlotUsage,
   startingDescription,
   startingLabel,
@@ -889,6 +903,17 @@ const PERMISSION_TO_MODE: Record<string, string> = Object.fromEntries(
   Object.entries(MODE_TO_PERMISSION).map(([label, value]) => [value, label]),
 );
 const MODE_OPTIONS = Object.keys(MODE_TO_PERMISSION);
+
+type RecordedMode = { actualPermissionMode?: string | null; actualPermissionModeAt?: string | null };
+/** The mode the server last recorded a session's engine running in, from whichever of its list row and its
+ *  detail recorded it later: the row moves first (the Open list draws the column), the detail on its own read. */
+function newerRecordedMode(row: RecordedMode | null | undefined, detail: RecordedMode | null | undefined): string | null {
+  const rowAt = Date.parse(row?.actualPermissionModeAt ?? '');
+  const detailAt = Date.parse(detail?.actualPermissionModeAt ?? '');
+  if (!row?.actualPermissionMode) return detail?.actualPermissionMode ?? null;
+  if (!detail?.actualPermissionMode) return row.actualPermissionMode;
+  return detailAt > rowAt ? detail.actualPermissionMode : row.actualPermissionMode;
+}
 
 // New-session hotkey hint. The chord itself accepts ⌘/Ctrl on every platform; only the
 // label differs — ⌘ on macOS, Ctrl elsewhere (matches ApprovalPanel's convention). The
@@ -1564,7 +1589,10 @@ export const sessionLine = (
     // Held by its clone, the row says git's percentage once this tab has heard one (board clone-progress-wait-card ④).
     const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
     if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
-    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: !held && isRunnerUpdating(s) ? 'warning' : 'queued' };
+    // Keep Free's hold takes the warning colour too: only the owner can free the space (board
+    // workspace-disk-low-mark, S2).
+    const owners = !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor');
+    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the
@@ -2016,6 +2044,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // A member whose project has no row here is a row of its own, filed by its own folder
   // (owner 2026-11-07).
   const mark = s.projectMark;
+  const markName = mark ? projectAbbreviation(mark.title) : '';
   const movable = sessionMovable(s) || !!mark;
   const swipeActions = sessionSwipeActions(memberView, movable);
   const canCompleteRow = sessionCapabilityOf(actionSession, 'canComplete', true);
@@ -2138,9 +2167,15 @@ const SessionEntryRow = memo(function SessionEntryRow({
                 filtered by, not drawn on the row (the owner, 2026-10-22). */}
             <div className="session-sub">
               {/* A member whose project has no row in this workspace: the project's
-                  progress, which opens its sessions page (owner 2026-11-07). */}
+                  abbreviation, which opens its sessions page (owner 2026-11-07); its
+                  progress is in the hover (owner 2026-11-29, docs/mocks/session-row-project-abbr). */}
               {mark && (
-                <Tooltip content={SESSION_PROJECT_COPY.markHint(mark.title)} align="start">
+                <Tooltip
+                  content={mark.taskCounts
+                    ? SESSION_PROJECT_COPY.markProgressHint(mark.title, mark.taskCounts.done, mark.taskCounts.total)
+                    : SESSION_PROJECT_COPY.markHint(mark.title)}
+                  align="start"
+                >
                   <button
                     type="button"
                     className={`session-project-progress${mark.status === 'DONE' ? ' done' : ''}`}
@@ -2149,12 +2184,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
                       if (rows.takeClick()) actions.current.projectSessions(mark.projectId, s.id);
                     }}
                   >
-                    {mark.taskCounts ? (
-                      <>
-                        <SessionProjectProgressBar counts={mark.taskCounts} runningCount={mark.runningCount} />
-                        {SESSION_PROJECT_COPY.progress(mark.taskCounts.done, mark.taskCounts.total)}
-                      </>
-                    ) : mark.status}
+                    {markName ? <span className="session-project-abbr">{markName}</span> : mark.status}
                   </button>
                 </Tooltip>
               )}
@@ -3243,6 +3273,9 @@ export function WorkspaceView({
   const textRef = useRef('');
   const prevDraftKey = useRef(draftKey);
   const [mode, setMode] = useState('Auto');
+  // When this client last changed the live session's mode: while the change travels to the engine, the
+  // Mode capsule says it is switching rather than showing a gap (lib/sessionPermissionMode).
+  const [modePickedAt, setModePickedAt] = useState<{ sessionId: string; at: number } | null>(null);
   const [model, setModel] = useState(DEFAULT_MODEL);
   // Runtime catalogs and configured providers arrive asynchronously. Track whether the user has
   // touched Model within the current draft/session context so a late default can fill an untouched
@@ -3830,6 +3863,14 @@ export function WorkspaceView({
       return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
     },
   });
+  const startAnywayMut = useMutation({
+    mutationFn: startSessionAnyway,
+    onError: (error: Error) => message.error(DISK_LOW_START_ANYWAY_FAILED, error.message),
+    onSettled: (_data, _error, id) => {
+      refreshSessionLists();
+      return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
+    },
+  });
   const flatSessionsQ = useQuery({
     ...sessionsOpts,
     enabled: !listProjectId && !listingRead,
@@ -4055,7 +4096,8 @@ export function WorkspaceView({
   // until asked for: the overlay would cover the conversation it was opened for.
   const ownRunSessionId: string | null = selected?.taskId && !selectedTrashed ? selected.id : null;
   const ownRunTaskId: string | null = ownRunSessionId ? selected!.taskId! : null;
-  useEffect(() => {
+  // Before paint, so a run switched to never draws the project column for a frame in the task's slot.
+  useLayoutEffect(() => {
     if (!ownRunSessionId || !ownRunTaskId || !taskColumnRoomy || settingsOpen || taskOverPage != null) return;
     if (taskRunSidebarClosed(ownRunSessionId)) return;
     showTaskOverPage(encodeId(ownRunTaskId));
@@ -4366,6 +4408,17 @@ export function WorkspaceView({
         ? new Set([...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])]
           .filter((s) => s.sessionKind !== 'LANDING').map((s) => s.id)).size
         : null;
+  // The coordinator of the open member's project, which places the list where the project's row is (below). None
+  // for the coordinator itself or a landing, which are no member conversation.
+  const selectedRole = selectedSession?.projectMembership?.role ?? null;
+  const headerCoordinator = titleBarProjectId && selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING'
+    ? (titleBarOwnRead ? [...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])] : allProjectMembers)
+      .find((s) => s.projectMembership?.role === 'COORDINATOR') ?? null
+    : null;
+  // Whether the project reads that find it have answered, so "no coordinator" is an answer, not a wait.
+  const headerCoordinatorRead = !titleBarProjectId || (titleBarOwnRead
+    ? titleBarOpenQ.isSuccess && titleBarCompletedQ.isSuccess
+    : projectSessionsQ.isSuccess && completedProjectSessionsQ.isSuccess);
   const pageMenuCoordinator = pageCoordinator;
   const pageProject = projectsQ.data?.find((p) => p.id === openProjectId);
   const pageProjectDetailsQ = useQuery({
@@ -4573,15 +4626,22 @@ export function WorkspaceView({
     if (!selectedId || placedSessionId.current === selectedId || !selectedSession) return;
     if (!scopeWorkspaceId || scopeWorkspaceId !== resolvedWorkspaceId) return;
     if (!sessionsQ.isSuccess || sessionsQ.isPlaceholderData || !foldersQ.isSuccess) return;
+    // A member is placed where its project's row is, the coordinator's place, once the project's reads say where.
+    if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
     placedSessionId.current = selectedId;
     if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
     const memberOf = selectedSession.projectMembership?.projectId;
     if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
-    const place = selectedSession.runSource === 'SCHEDULE' ? SCHEDULED_RUNS_FOLDER
-      : selectedSession.folderId ? encodeId(selectedSession.folderId) : null;
+    // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
+    // task's runs) takes the list to the coordinator's page, where that row is selected for it. A coordinator in
+    // another workspace has no row in this list: the member is placed where it is filed itself.
+    const filed = headerCoordinator && headerCoordinator.workspaceId === scopeWorkspaceId ? headerCoordinator : selectedSession;
+    const place = filed.runSource === 'SCHEDULE' ? SCHEDULED_RUNS_FOLDER
+      : filed.folderId ? encodeId(filed.folderId) : null;
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
-    sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam]);
+    sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
+    selectedRole, headerCoordinator, headerCoordinatorRead]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder
     ? `?folder=${encodeId(openFolder.id)}`
@@ -4770,13 +4830,6 @@ export function WorkspaceView({
     titleBarIntegrationQ.data,
     titleBarPromotionQ.data,
   );
-  // A member conversation's way back to its project's coordinator (docs/mocks/right-panel-stack ⑥): the head of
-  // every session of a project but the coordinator itself, and the project's landings, which are no conversation.
-  const selectedRole = selectedSession?.projectMembership?.role ?? null;
-  const headerCoordinator = titleBarProjectId && selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING'
-    ? (titleBarOwnRead ? [...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])] : allProjectMembers)
-      .find((s) => s.projectMembership?.role === 'COORDINATOR') ?? null
-    : null;
   // Esc folds the column too, unless focus is in a field, a dialog or a menu, which own the key.
   // With the settings column over it, Esc is the settings column's: it closes that, and the project column
   // underneath comes back.
@@ -4805,11 +4858,14 @@ export function WorkspaceView({
   foldProjectColumnRef.current = foldProjectColumn;
   const foldUnderTask = useCallback(() => foldProjectColumnRef.current(true), []);
   const taskOverProjectTitle = taskColumnShown && projectColumnOpen && columnProjectId ? pageProjectTitle : null;
-  useEffect(() => {
-    if (taskOverProjectTitle == null) return;
-    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask });
+  // The element in the project column the task draws into: the same column, at the same width, so going from
+  // the coordinator to a run changes what the column shows and nothing else (owner 2026-11-29).
+  const [taskHost, setTaskHost] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (taskOverProjectTitle == null || !taskHost) return;
+    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask, host: taskHost });
     return () => setTaskColumnProject(null);
-  }, [taskOverProjectTitle, foldUnderTask]);
+  }, [taskOverProjectTitle, foldUnderTask, taskHost]);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
   // already open. Read by the effect below, so it is written first.
@@ -5313,10 +5369,6 @@ export function WorkspaceView({
         runner.runtimeDefaultModels,
       )
     : null;
-  const pickedProviderCapabilitiesResolved = providerIdentityResolved(
-    pickedProvider,
-    configuredProvidersLoaded,
-  );
 
   const currentDraftEngine = useMemo(
     () =>
@@ -5431,49 +5483,33 @@ export function WorkspaceView({
 
   // A new session defaults to Auto — the app-level default (DEFAULT_PERMISSION_MODE) — rather
   // than inheriting the picked workspace's stored mode, which still governs task-launched runs
-  // server-side. Clamp when the effective provider/model can't run Auto, as elsewhere.
-  const pickedModeSeed =
-    PERMISSION_TO_MODE[
-      pickedProviderCapabilitiesResolved
-        ? clampPermissionModeForModel(
-            'auto',
-            pickedModelDefault ?? DEFAULT_MODEL,
-            pickedEngine,
-            pickedProvider,
-            configuredProviders,
-            runner.modelCatalog,
-          )
-        : 'auto'
-    ] ?? 'Default';
+  // server-side. Auto stays the pick on a model that has no Auto: the server starts such a session
+  // in Default and keeps the intent, and the capsule says so (docs/mocks/permission-mode-actual, C1).
+  // Only a mode the engine refuses outright is replaced (clampPermissionModeForEngine).
+  const pickedModeSeed = PERMISSION_TO_MODE[clampPermissionModeForEngine('auto', pickedEngine)] ?? 'Default';
   const modeSeed = selectedId
     ? !live && selected
       ? PERMISSION_TO_MODE[
           shownProviderCapabilitiesResolved
-            ? clampPermissionModeForModel(
-                effectivePermissionMode,
-                selectedModelDefault ?? DEFAULT_MODEL,
-                shownEngine,
-                shownProvider,
-                configuredProviders,
-                runner.modelCatalog,
-              )
+            ? clampPermissionModeForEngine(effectivePermissionMode, shownEngine)
             : effectivePermissionMode
         ] ?? 'Default'
       : null
     : pickedModeSeed;
 
   // Mode follows the same context/dirty invariant as Model. This matters when a configured
-  // provider resolves after the draft first renders: Auto may need to clamp to Default for its
-  // effective model, but that late result must not replace a Mode the user already picked.
+  // provider resolves after the draft first renders: an engine that refuses the mode needs its
+  // fallback, but that late result must not replace a Mode the user already picked.
   useEffect(() => {
     const decision = decideContextSeed(modeSeedState.current, modelContextKey, !!modeSeed);
     modeSeedState.current = decision.state;
     if (decision.apply && modeSeed) setMode(modeSeed);
   }, [modelContextKey, modeSeed]);
 
-  // Model and Mode have independent dirty guards. If an untouched model is refined by a late
-  // Runtime heartbeat after the user explicitly chose Auto, correctness still wins: never keep
-  // an invalid pair merely because Mode is dirty.
+  // Model and Mode have independent dirty guards. If the engine is refined by a late resolution
+  // after the user explicitly chose a mode it refuses, correctness still wins: never keep an
+  // invalid pair merely because Mode is dirty. Auto on a model with no Auto is not invalid: the
+  // server runs it as Default and keeps the intent (docs/mocks/permission-mode-actual).
   //
   // Not in the commit a new context arrives in: that commit still holds the previous context's
   // model and mode, the seeds above having only queued this one's. Judged on those, a stopped Claude
@@ -5486,26 +5522,11 @@ export function WorkspaceView({
       clampContextKey.current = modelContextKey;
       return;
     }
-    if (
-      !live &&
-      shownProviderCapabilitiesResolved &&
-      ((mode === 'Auto' && !supportsAuto(model, shownEngine, shownProvider, configuredProviders, runner.modelCatalog)) ||
-        !permissionModeSupported(MODE_TO_PERMISSION[mode], shownEngine))
-    ) {
+    if (!live && shownProviderCapabilitiesResolved && !permissionModeSupported(MODE_TO_PERMISSION[mode], shownEngine)) {
       // Default, except where the engine has none: Cursor CLI starts in Accept Edits (D6).
       setMode(PERMISSION_TO_MODE[fallbackPermissionMode(shownEngine)] ?? 'Default');
     }
-  }, [
-    configuredProviders,
-    live,
-    mode,
-    model,
-    modelContextKey,
-    runner.modelCatalog,
-    shownEngine,
-    shownProvider,
-    shownProviderCapabilitiesResolved,
-  ]);
+  }, [live, mode, modelContextKey, shownEngine, shownProviderCapabilitiesResolved]);
 
   // A fresh interactive session starts from the account's last-picked effort. Older workspaces can
   // still carry the per-workspace default that preceded that preference, so use it only when the
@@ -5982,6 +6003,15 @@ export function WorkspaceView({
   // The tag says it on each turn of the queued tail the update holds — what is actually waiting
   // (board queued-card-runner-updating ②⑤) — and falls back to that last message only where the
   // tail holds none.
+  // Keep Free's hold, with the press that starts the session on the full disk regardless.
+  const startAnywayAction = selectedId && !selectedTrashed && isDiskLowHeld(selectedSession ?? selected) ? (
+    <div className="queued-start-anyway">
+      <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
+        onClick={() => startAnywayMut.mutate(selectedId)}>
+        {DISK_LOW_START_ANYWAY}
+      </Button>
+    </div>
+  ) : null;
   const queuedHeldTag = runnerUpdatingGate ? (
     <RunnerUpdatingTag
       gate={runnerUpdatingGate}
@@ -6824,11 +6854,75 @@ export function WorkspaceView({
     taskMoveSignal(selectedSession as { taskMoves?: Array<{ handoffIds?: string[] }> } | null),
   );
 
+  // The mode this session's engine is actually running in, as the server recorded it, and how it came to be:
+  // each change drawn where it happened, with who or what made it (docs/mocks/permission-mode-actual, B1).
+  // Only a live session runs in one; an ended one's capsule shows the mode its next start runs in, so no line
+  // of it is the reason for a gap.
+  const recordedPermissionMode = live ? newerRecordedMode(selected as RecordedMode | null, detailForSelected) : null;
+  // The detail's newest changes, and the older ones as far back as the transcript is loaded (permissionModeChangeHistory).
+  const permissionModeChanges = usePermissionModeChangeHistory(selectedTrashed ? null : selectedId, detailForSelected, {
+    oldestEventTs: transcriptEvents[0]?.ts,
+    reachesStart: transcriptEvents.length > 0 && !hasOlderNow(),
+  });
+  // A correction Claude refused is a system event of the conversation, not a mode change: read off the events loaded.
+  const permissionModeRefusals = useMemo(() => modeCorrectionRefusals(transcriptEvents), [transcriptEvents]);
+  // The list row learns of a new mode before the detail, whose changes the lines are read from: read it again.
+  const rowModeAt = (selected as RecordedMode | null)?.actualPermissionModeAt ?? null;
+  const detailModeAt = detailForSelected?.actualPermissionModeAt ?? null;
+  const detailLoaded = !!detailForSelected;
+  useEffect(() => {
+    if (!selectedId || !detailLoaded || !rowModeAt) return;
+    if (Date.parse(detailModeAt ?? '') >= Date.parse(rowModeAt)) return;
+    void qc.invalidateQueries({ queryKey: ['session', selectedId], exact: true });
+  }, [qc, selectedId, detailLoaded, rowModeAt, detailModeAt]);
+  const lineModelLabel =
+    (shownProviderCapabilitiesResolved
+      ? modelOptionsFor(shownEngine, shownProvider, runner.modelCatalog, configuredProviders).find(
+          (option) => option.value === effectiveSelectedModel,
+        )?.label
+      : undefined) ?? (shownEngine === AgentProvider.CLAUDE ? claudeModelName(effectiveSelectedModel) : effectiveSelectedModel);
+  const lineModelHasAuto =
+    !shownProviderCapabilitiesResolved ||
+    supportsAuto(effectiveSelectedModel, shownEngine, shownProvider, configuredProviders, runner.modelCatalog);
+  const permissionModeInserts = useMemo(
+    () =>
+      !selectedId || selectedTrashed || !permissionModeChanges
+        ? []
+        : modeChangeInserts(
+            permissionModeChanges,
+            {
+              intent: effectivePermissionMode,
+              actual: recordedPermissionMode,
+              engine: shownEngine,
+              modelHasAuto: lineModelHasAuto,
+              modelLabel: lineModelLabel,
+              runsAsRoot: runner.runsAsRoot,
+              scheduled: isScheduleRun,
+              refusals: permissionModeRefusals,
+            },
+            transcriptEvents,
+          ),
+    [
+      effectivePermissionMode,
+      permissionModeRefusals,
+      isScheduleRun,
+      lineModelHasAuto,
+      lineModelLabel,
+      permissionModeChanges,
+      recordedPermissionMode,
+      runner.runsAsRoot,
+      selectedId,
+      selectedTrashed,
+      shownEngine,
+      transcriptEvents,
+    ],
+  );
+
   // One array for the transcript, memoized: a fresh array on every render would rebuild the whole
   // conversation with it (`Transcript` memoizes on this prop).
   const transcriptInserts = useMemo(
-    () => [...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards],
-    [decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards],
+    () => [...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
+    [decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
   );
 
   // Follow `/sessions/<id>?item=<itemId>` only after the open-item insert has been rendered. The
@@ -8520,6 +8614,7 @@ export function WorkspaceView({
       account?: string;
     }) => updateSessionConfig(selected!.id, cfg),
     onMutate: async (cfg) => {
+      if (cfg.permissionMode !== undefined) setModePickedAt({ sessionId: selected!.id, at: Date.now() });
       await qc.cancelQueries({ queryKey: sessionsKey });
       const prev = qc.getQueryData<any[]>(sessionsKey);
       qc.setQueryData<any[]>(sessionsKey, (old) =>
@@ -8634,7 +8729,8 @@ export function WorkspaceView({
       engine: ENGINE_CLI_NAMES[shownEngine],
       provider: providerNameOn(shownEngine, shownProviderChoice(shownProvider)),
       model: shownModel,
-      permissionMode: shownMode,
+      // The capsule's own words, so `/status` and the composer cannot disagree about the mode running.
+      permissionMode: shownModeCapsule.label,
       effort: shownEffort,
       // The pill's own answer, so `/status` and the composer row cannot disagree: usable says
       // there is a lane, shown says this session is in it.
@@ -9903,20 +9999,9 @@ export function WorkspaceView({
       qc,
     ],
   );
-  const shownMode: string = live
-    ? (PERMISSION_TO_MODE[
-        shownProviderCapabilitiesResolved
-          ? clampPermissionModeForModel(
-              effectivePermissionMode,
-              effectiveModel,
-              shownEngine,
-              shownProvider,
-              configuredProviders,
-              runner.modelCatalog,
-            )
-          : effectivePermissionMode
-      ] ?? 'Default')
-    : mode;
+  // The intent, where the Mode menu's check sits: the session's stored mode while it is live, else the
+  // pick the next start sends. What the capsule itself says is the mode actually running (`shownModeCapsule`).
+  const shownMode: string = live ? (PERMISSION_TO_MODE[effectivePermissionMode] ?? 'Default') : mode;
   // Effort is the engine's vocabulary, never the provider slug's: a key on Codex's protocol offers
   // Codex's levels, a key under OpenCode OpenCode's variants.
   const shownEffort: string = normalizeEffortFor(
@@ -10478,15 +10563,13 @@ export function WorkspaceView({
     }
     // Each credential owns its model space on the engine, so carry the running model only when the
     // new one offers it (two Anthropic accounts do; a third-party endpoint with its own list does not)
-    // and otherwise take that one's default. Mode and effort follow the model, exactly as a model
-    // switch makes them.
+    // and otherwise take that one's default. Effort follows the model, exactly as a model switch makes
+    // it; the mode stays the intent, which the server runs as Default on a model with no Auto.
     const nextModel = modelOptionsFor(shownEngine, v, runner.modelCatalog, configuredProviders).some(
       (option) => option.value === shownModelName,
     )
       ? shownModel
       : defaultModelFor(shownEngine, v, runner.modelCatalog, configuredProviders, runner.runtimeDefaultModels);
-    const drop =
-      shownMode === 'Auto' && !supportsAuto(nextModel, shownEngine, v, configuredProviders, runner.modelCatalog);
     const currentEffort = live ? effectiveEffort : effort;
     const nextEffort = normalizeEffortFor(
       shownEngine,
@@ -10501,7 +10584,6 @@ export function WorkspaceView({
         provider: v,
         ...(account !== undefined ? { account } : {}),
         ...(nextModel !== shownModel ? { model: nextModel } : {}),
-        ...(drop ? { permissionMode: 'default' } : {}),
         ...(nextEffort !== currentEffort ? { effort: nextEffort } : {}),
       });
       return;
@@ -10516,10 +10598,6 @@ export function WorkspaceView({
     if (nextModel !== shownModel) {
       modelSeedState.current = dirtyContextSeed(modelContextKey);
       setModel(nextModel);
-    }
-    if (drop) {
-      modeSeedState.current = dirtyContextSeed(modelContextKey);
-      setMode('Default');
     }
     if (nextEffort !== currentEffort) {
       effortSeedState.current = dirtyContextSeed(effortContextKey);
@@ -10694,10 +10772,8 @@ export function WorkspaceView({
       modelSeedState.current = dirtyContextSeed(modelContextKey);
       return;
     }
-    // Switching to a model that can't do Auto while Auto is selected would send a mode claude
-    // rejects — snap back to Default.
-    const drop =
-      shownMode === 'Auto' && !supportsAuto(v, shownEngine, shownProvider, configuredProviders, runner.modelCatalog);
+    // The mode is not touched: on a model with no Auto the server runs an Auto session as Default and
+    // keeps the intent, which applies again on a model that has it (docs/mocks/permission-mode-actual).
     // An OpenCode variant is model-defined: a model switch can strip it.
     const currentEffort = live ? effectiveEffort : effort;
     const nextEffort = normalizeEffortFor(
@@ -10712,17 +10788,12 @@ export function WorkspaceView({
     if (live) {
       configMut.mutate({
         model: v,
-        ...(drop ? { permissionMode: 'default' } : {}),
         ...(resetEffort ? { effort: nextEffort } : {}),
       });
       return;
     }
     modelSeedState.current = dirtyContextSeed(modelContextKey);
     setModel(v);
-    if (drop) {
-      modeSeedState.current = dirtyContextSeed(modelContextKey);
-      setMode('Default');
-    }
     if (resetEffort) {
       effortSeedState.current = dirtyContextSeed(effortContextKey);
       setEffort(nextEffort);
@@ -10758,6 +10829,29 @@ export function WorkspaceView({
     else setFastMode(next);
   };
   const shownModelLabel = shownModelOptions.find((o) => o.value === shownModelName)?.label ?? shownModelName;
+  // The Mode capsule (docs/mocks/permission-mode-actual, A1 and C1): the mode the session's engine actually
+  // runs in, as the server recorded it, with any gap from the intent the menu's check stays on; before the
+  // session runs, the mode it will start in.
+  const shownModeFacts = {
+    intent: MODE_TO_PERMISSION[shownMode] ?? 'default',
+    engine: shownEngine,
+    modelHasAuto:
+      !shownProviderCapabilitiesResolved ||
+      supportsAuto(shownModel, shownEngine, shownProvider, configuredProviders, runner.modelCatalog),
+    modelLabel: shownModelLabel,
+    runsAsRoot: runner.runsAsRoot,
+    scheduled: isScheduleRun,
+  };
+  const shownModeCapsule = useModeCapsule({
+    ...shownModeFacts,
+    actual: recordedPermissionMode,
+    latest: permissionModeChanges?.at(-1) ?? null,
+    pickedAt: modePickedAt?.sessionId === selectedId ? modePickedAt.at : null,
+    // The detail's, which stands whether or not its event is loaded; else the newest of those loaded.
+    refusal: standingRefusal(detailForSelected?.permissionModeCorrectionRefusal, permissionModeRefusals),
+  });
+  // Auto stays selectable on a model with no Auto, and its row says what the session does instead (C1).
+  const autoModeNote = autoMenuNote(shownModeFacts, !!recordedPermissionMode);
   const shownEffortLabel = shownEffortOptions.find((o) => o.value === shownEffort)?.label ?? shownEffort;
   // Cursor CLI on Auto — its catalogue's `default`, or no model named at all, which runs as Auto.
   const cursorAuto = shownEngine === AgentProvider.CURSOR && (!shownModelName || shownModelName === 'default');
@@ -12045,21 +12139,6 @@ export function WorkspaceView({
               {isMobile && capsuleMounted && (
                 <div className="workspace-title-jump" hidden={!topPillShown}>{topPill(decisionStrip('line'))}</div>
               )}
-              {/* docs/mocks/right-panel-stack ⑥: a member of a project leads back to its coordinator in one press,
-                  however it was reached; the column beside the conversation is left as it is. */}
-              {!isMobile && !composing && headerCoordinator && (
-                <button
-                  type="button"
-                  className="workspace-coordinator-back"
-                  aria-label={`Back to the coordinator · ${selectedSession?.projectMembership?.projectTitle ?? headerCoordinator.title}`}
-                  onClick={() => navigate(sessionPath(headerCoordinator.id))}
-                >
-                  <LeftOutlined aria-hidden />
-                  <span className="workspace-coordinator-back-text">
-                    {selectedSession?.projectMembership?.projectTitle ?? headerCoordinator.title}
-                  </span>
-                </button>
-              )}
               {selected && !selectedTrashed && !composing ? (
                 // A click opens the session's settings, and again closes them (docs/mocks/session-settings-column ③);
                 // it is renamed there, in the Name field.
@@ -12445,7 +12524,9 @@ export function WorkspaceView({
             onClose={() => setAgentToolsOpen(false)}
             report={detailForSelected?.agentTools}
             engine={detailForSelected?.engine ?? selectedSession?.engine}
-            permissionMode={effectivePermissionMode}
+            // The mode the capsule says, and its gap from the intent (docs/mocks/permission-mode-actual).
+            permissionMode={shownModeCapsule.mode}
+            modeGap={shownModeCapsule.reason}
           />
         )}
         {selected && !selectedTrashed && !composing && (
@@ -12539,6 +12620,7 @@ export function WorkspaceView({
                       <>
                         <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
                         <div className="chat-queued-desc">{slotWaitDescription}</div>
+                        {startAnywayAction}
                       </>
                     )
                   )}
@@ -12779,6 +12861,7 @@ export function WorkspaceView({
                 ) : <div className="chat-note chat-slot-wait">
                   <span>{queuedTitle(selectedSession ?? selected)}</span>
                   <span>{slotWaitDescription}</span>
+                  {startAnywayAction}
                 </div>
               )}
               {/* The one-line form for a transcript that already has content. A run whose engine
@@ -13264,6 +13347,8 @@ export function WorkspaceView({
           lockedWorkspaceId={lockedWorkspaceId}
           live={live}
           shownMode={shownMode}
+          modeCapsule={shownModeCapsule}
+          autoModeNote={autoModeNote}
           configMut={configMut}
           onDraftMode={(v) => {
             modeSeedState.current = dirtyContextSeed(modelContextKey);
@@ -13364,7 +13449,7 @@ export function WorkspaceView({
           <SessionSettingsDrawer {...settingsProps} variant="column" width={settingsColWidth} overlay={settingsColumnCrowds} />
         </>
       )}
-      {projectColumnOpen && columnProjectId && !settingsColumnShown && !taskColumnShown && (
+      {projectColumnOpen && columnProjectId && !settingsColumnShown && (
         <>
           {!projectColumnOnDemand && (
             <div
@@ -13379,16 +13464,22 @@ export function WorkspaceView({
               selected one, and ✕ folds the column (the button in the title bar brings it back). */}
           <aside className={`session-col session-project-column${projectColumnOnDemand ? ' session-project-column-over' : ''}`}
             style={{ width: projectColWidth }}
-            aria-label={PROJECT_COLUMN_COPY.label}>
-            {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
-            <div className="workspace-sessions session-col-list autohide-scrollbar">
-              {projectPageItems(columnProjectId)}
-              {loadingProjectSessions && (
-                <div className="session-list-more">
-                  <Spinner size="small" />
+            aria-label={taskColumnShown ? undefined : PROJECT_COLUMN_COPY.label}>
+            {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
+                portals into it): the column stays, its width and its divider with it, and its head leads back. */}
+            {taskColumnShown ? <div className="session-project-task-host" ref={setTaskHost} /> : (
+              <>
+                {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
+                <div className="workspace-sessions session-col-list autohide-scrollbar">
+                  {projectPageItems(columnProjectId)}
+                  {loadingProjectSessions && (
+                    <div className="session-list-more">
+                      <Spinner size="small" />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
           </aside>
         </>
       )}
@@ -13477,7 +13568,13 @@ export interface SessionComposerProps {
   setWorkspaceId: (id: string | undefined) => void;
   lockedWorkspaceId?: string | null;
   live: boolean;
+  /** The intent, which the Mode menu's check sits on. */
   shownMode: string;
+  /** What the Mode capsule says: the mode running (or the one it will start in) and any gap from the intent.
+   *  Without one the capsule says the intent, as a composer that reads no session's mode does. */
+  modeCapsule?: ModeCapsule;
+  /** The Auto row's note where the model has no Auto (C1). */
+  autoModeNote?: string | null;
   /** A live session's config door (`PATCH /sessions/:id/config`); a draft keeps its mode by `onDraftMode`. */
   configMut: { mutate: (config: { permissionMode: string }) => void };
   onDraftMode: (mode: string) => void;
@@ -13566,6 +13663,8 @@ export function SessionComposer({
   lockedWorkspaceId,
   live,
   shownMode,
+  modeCapsule: shownCapsule,
+  autoModeNote = null,
   configMut,
   onDraftMode,
   permissionSemanticsFor,
@@ -13603,6 +13702,14 @@ export function SessionComposer({
   contextActions,
   promptOptimizer,
 }: SessionComposerProps) {
+  const capsule: ModeCapsule = shownCapsule ?? {
+    mode: MODE_TO_PERMISSION[shownMode] ?? shownMode,
+    gap: 'none',
+    label: shownMode,
+    to: null,
+    reason: null,
+    switchingUntil: null,
+  };
   // Settings › Translation (6A): the account's switch and language, for the composer's tag.
   const navigate = useNavigate();
   const me = useQuery(meQuery());
@@ -13747,7 +13854,7 @@ export function SessionComposer({
   // session at itself.
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-  const mentionToken = referenceToken(text, '@');
+  const mentionToken = referenceToken(text, '@', composerRefs);
   const mentionSearchQ = useQuery({
     ...sessionSearchQuery(mentionToken?.trim() ?? ''),
     enabled: mentionToken !== null && !composerDisabled,
@@ -13789,7 +13896,7 @@ export function SessionComposer({
   // caret aligned with it.
   const [refIndex, setRefIndex] = useState(0);
   const [refDismissed, setRefDismissed] = useState<string | null>(null);
-  const refToken = referenceToken(text);
+  const refToken = referenceToken(text, '#', composerRefs);
   const refProjectsQ = useQuery({
     ...openProjectsQuery(),
     // Only once the user reaches for the menu: most drafts never contain a reference.
@@ -14593,12 +14700,20 @@ export function SessionComposer({
             />
           </span>
         )}
+        {/* Mode: the mode the engine actually runs in, as the server recorded it, and the gap from the
+            intent the menu's check stays on (docs/mocks/permission-mode-actual, A1 and C1). The reason
+            for a gap is said on hover and at the head of the menu. */}
+        <Tooltip content={capsule.reason ? `${capsule.reason.lead} ${capsule.reason.rest}` : null}>
         <span className="composer-pill">
           <Select
             size="small"
             variant="borderless"
             showArrow={false}
             value={shownMode}
+            renderValue={() => <ModeCapsuleValue capsule={capsule} />}
+            renderOption={(option) => <ModeOptionLabel label={option.label} />}
+            header={capsule.reason ? <ModeReason reason={capsule.reason} /> : undefined}
+            popupClassName={capsule.reason ? 'composer-mode-popup' : undefined}
             onValueChange={(v) => {
               if (v === null) return;
               if (live) {
@@ -14628,7 +14743,8 @@ export function SessionComposer({
               const runnable =
                 permissionModeAvailableOnRunner(MODE_TO_PERMISSION[m], runner.runsAsRoot) &&
                 permissionModeSupported(MODE_TO_PERMISSION[m], shownEngine);
-              const shortNote = semantics?.shortNote;
+              // Auto on a model with no Auto names the model and what the session does instead (C1).
+              const shortNote = m === 'Auto' && autoModeNote ? autoModeNote : semantics?.shortNote;
               return {
                 value: m,
                 label: shortNote ? `${m} — ${shortNote}` : m,
@@ -14639,6 +14755,7 @@ export function SessionComposer({
             matchTriggerWidth={false}
           />
         </span>
+        </Tooltip>
         <span className="composer-pill-spacer" />
         {/* Provider, model, effort and — on a model with a fast lane — speed are one control, the
             way a reference composer writes "model · effort" as one button: the model in the

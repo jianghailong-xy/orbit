@@ -178,6 +178,9 @@ public struct LinkPreviewTask: Codable, Equatable, Sendable {
     public let runs: Int?
     public let lastRun: LinkPreviewTaskRun?
     public let updatedAt: String?
+    /// Whether a press of Run would start it now: the task list's own `runnable`, the predicate its
+    /// Ready filter and `task_start` share. Nil from an older server, which offers no Run.
+    public var runnable: Bool? = nil
 
     /// When the last run ended, for the card's relative time; the task's own clock when there is no
     /// run to date.

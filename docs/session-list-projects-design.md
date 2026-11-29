@@ -165,7 +165,7 @@
 - **Open / Completed**：视图里有这个项目的任何一个会话就显示条目，状态点、时间只算这个视图里的会话（同文件夹）。执行会话在任务 DONE 后会自动进 Completed（`docs/session-lifecycle-design.md` §3），所以 Completed 里的条目收着已完成的执行会话。
 - **Trash、Filter by Tag、Group by Tag、搜索**：平铺，不合并，免得两套分组叠在一起（同文件夹）。
 - **文件夹**：coordinator 在哪个文件夹，条目就在哪个文件夹（文件夹行的数字和标记把条目里的会话算进去）。成员会话一律收在条目后面，忽略它们自己的 `folderId`；非 coordinator 成员的 `Move…` 隐藏。这只在 coordinator 所在的 Workspace：别处的成员是普通行，按自己的 `folderId`，`Move…` 照常（11-07）。
-- **跨 Workspace**（owner 11-07，方案 A；取代 10-04 的「每个有成员会话的 Workspace 列表里都出现这个条目」和 10-17 的跨过规则）：项目条目只出现在 coordinator 所在的 Workspace。别的 Workspace 里没有项目条目：项目在那里的成员会话照普通会话显示——自己的时间分组、状态点、置顶、文件夹、`Move…`、`Complete`、方向键——第 2 行开头带项目的进度小标签（`<done>/<total>`，项目不在 `/projects/sidebar` 里时写它的状态），悬停写 `Part of <项目名> · open its sessions`。Web 点小标签进项目会话页（会话栏留在本 Workspace）；iOS、Android 的小标签不单独点，长按菜单加 `Sessions` 进项目会话页。Open 和 Completed 都按这条规则。规则只看 coordinator 在哪：coordinator 就在这个 Workspace 的项目照旧是一个条目。没有 coordinator 的项目（从没开过、在回收站或已清除）照旧：每个有成员会话的 Workspace 都出现条目，像文件夹行（§4.3）。从项目会话页或菜单的 `Open Session` 打开别的 Workspace 的会话时，会话栏跟着换到那个 Workspace（Web 本来就这样）。
+- **跨 Workspace**（owner 11-07，方案 A；取代 10-04 的「每个有成员会话的 Workspace 列表里都出现这个条目」和 10-17 的跨过规则）：项目条目只出现在 coordinator 所在的 Workspace。别的 Workspace 里没有项目条目：项目在那里的成员会话照普通会话显示——自己的时间分组、状态点、置顶、文件夹、`Move…`、`Complete`、方向键——第 2 行开头带项目的小标签：写项目名缩写（owner 11-29 取代进度条和 `<done>/<total>`，效果图 docs/mocks/session-row-project-abbr；规则：标题以中日韩字开头取前 2 个字，否则取前 4 个词的首字母大写，跳过 a/an/the/of/for/and，除非只剩这些；标题里没有字母或数字时写项目状态），项目完成时标签变绿。悬停写 `<项目名> · <done>/<total> done · open its sessions`，项目不在 `/projects/sidebar` 里时写 `<项目名> · open its sessions`。Web 点小标签进项目会话页（会话栏留在本 Workspace）；iOS、Android、macOS 的小标签不单独点（macOS 11-29 起也画这个标签，悬停显示同样的文字），长按菜单或右键菜单加 `Sessions` 进项目会话页。Open 和 Completed 都按这条规则。规则只看 coordinator 在哪：coordinator 就在这个 Workspace 的项目照旧是一个条目。没有 coordinator 的项目（从没开过、在回收站或已清除）照旧：每个有成员会话的 Workspace 都出现条目，像文件夹行（§4.3）。从项目会话页或菜单的 `Open Session` 打开别的 Workspace 的会话时，会话栏跟着换到那个 Workspace（Web 本来就这样）。
 - **老服务器**：没有 `projectMembership` 时平铺，和现在一样。项目不在 `/projects/sidebar` 里（比如已 DONE）时，进度小标签只显示 `projectStatus`，不画进度条。
 - **Needs-you 提示条、推送**：不变，照旧直接跳到等你的那个会话。
 
@@ -190,7 +190,7 @@
 | 执行会话等你 | `<等待原话> · <会话名>` |
 | coordinator 处理例外 | `Resolving a merge conflict · <age>`、`Checks failed · <age>`、`Handling an integration error · <age>`、`Handling a failed task · <age>`、`Reviewing a delivery · <age>` |
 | 没有 coordinator | `No coordinator` |
-| 别处成员行的进度小标签悬停（Web，11-07） | `Part of <项目名> · open its sessions` |
+| 别处成员行的项目小标签悬停（Web，11-07；11-29 改） | `<项目名> · <done>/<total> done · open its sessions`；没有进度时 `<项目名> · open its sessions` |
 | 别处成员行的长按菜单（iOS、Android，11-07） | `Sessions`（进项目会话页） |
 | 做完的项目条目菜单（11-07） | `Complete` |
 | 会话行里别的会话发来、还没回的消息（三端，11-07） | `<会话标题>: <消息>`，发送会话没有标题时 `Untitled session: <消息>`；你自己发的仍是 `You: <消息>` |

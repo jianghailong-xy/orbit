@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import io.orbitd.android.R
+import io.orbitd.android.directory.QueuedDiskLow
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 
@@ -199,14 +200,17 @@ private fun DrawerDisc(icon: Int, description: String, raised: Boolean, onClick:
  * rounded tint. Said as a tab, selected or not, as Material's drawer item was. */
 @Composable
 fun DrawerRow(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null, iconTint: Color? = null,
-    trailing: (@Composable () -> Unit)? = null, label: @Composable () -> Unit) {
+    iconBadge: (@Composable BoxScope.() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, label: @Composable () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Row(modifier.padding(horizontal = DrawerMetrics.hInset, vertical = 1.dp).fillMaxWidth()
         .background(if (selected) accent.copy(alpha = 0.14f) else Color.Transparent, RoundedCornerShape(DrawerMetrics.corner))
         .selectable(selected, onClick = onClick, role = Role.Tab)
         .padding(horizontal = DrawerMetrics.padH, vertical = DrawerMetrics.padV),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) Icon(painterResource(icon), null, Modifier.size(24.dp), tint = iconTint ?: if (selected) accent else MaterialTheme.colorScheme.onSurface)
+        if (icon != null) Box {
+            Icon(painterResource(icon), null, Modifier.size(24.dp), tint = iconTint ?: if (selected) accent else MaterialTheme.colorScheme.onSurface)
+            iconBadge?.invoke(this)
+        }
         Box(Modifier.weight(1f)) {
             ProvideTextStyle(MaterialTheme.typography.bodyLarge.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)) { label() }
         }
@@ -237,15 +241,22 @@ fun DrawerWorkspacesHeading(title: String, trailing: (@Composable () -> Unit)? =
 /** iOS `WorkspaceNavigationRow` in its drawer pill: the folder (Orbit Cloud's cloud for a workspace there, board
  * docs/mocks/workspace-machine-icon B), "name · runner" on one line (a disabled workspace says so after its
  * name), and one trailing slot for its state — how many wait on you, else the running spinner while the drawer shows, else its
- * runner's state (Offline, or a managed runner's Asleep…). An offline runner's folder is dimmed. */
+ * runner's state (Offline, or a managed runner's Asleep…). An offline runner's folder is dimmed. While Keep Free holds one of its
+ * sessions for low disk ([diskHeld]), the folder wears an amber corner badge (board docs/mocks/workspace-disk-low-mark, B); an
+ * offline or asleep runner's state wins, as on Apple. */
 @Composable
 fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, disabled: Boolean, stateLabel: String?, waiting: Int, running: Int, live: Boolean,
-    selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, diskHeld: Boolean = false) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val badged = diskHeld && stateLabel == null
     // How many run is said whether or not the spinner is drawn: the drawer stays composed while closed.
-    DrawerRow(selected, onClick, modifier.semantics { if (running > 0) stateDescription = "$running running" },
+    DrawerRow(selected, onClick, modifier.semantics {
+            listOfNotNull("$running running".takeIf { running > 0 }, QueuedDiskLow.TITLE.takeIf { badged })
+                .takeIf { it.isNotEmpty() }?.let { stateDescription = it.joinToString(", ") }
+        },
         icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_workspace,
         iconTint = if (stateLabel != null && !selected) secondary.copy(alpha = 0.6f) else null,
+        iconBadge = if (badged) ({ LowDiskBadge(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)) }) else null,
         trailing = when {
             waiting > 0 -> ({ NeedsYouCount(waiting) })
             running > 0 && live -> ({ RunningMark() })
@@ -282,6 +293,15 @@ internal fun NeedsYouCount(count: Int, modifier: Modifier = Modifier) {
     Text("$count", modifier.background(amber.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp)
         .clearAndSetSemantics { contentDescription = DrawerCopy.waitingForYou(count) },
         color = amber, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+}
+
+/** The amber corner badge on a workspace's folder while Keep Free holds one of its sessions (Apple `WorkspaceFolderIcon`'s
+ * `exclamationmark.circle.fill`), ringed in the drawer's surface so it reads apart from the folder. */
+@Composable
+internal fun LowDiskBadge(modifier: Modifier = Modifier) {
+    Icon(painterResource(R.drawable.ic_badge_exclamation), null,
+        modifier.background(MaterialTheme.colorScheme.surface, CircleShape).padding(1.dp).size(11.dp).testTag("workspace-low-disk"),
+        tint = LocalOrbitColors.current.needsYou)
 }
 
 /** The running spinner in a drawer row's trailing slot (iOS `SpinnerGlyph(color: .secondary)`, said "Running"). */

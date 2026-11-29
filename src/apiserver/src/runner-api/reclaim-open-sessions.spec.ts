@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
-import { AgentProvider } from '@orbit/shared';
+import { AgentExecConfig, AgentProvider, RECLAIM_COLD_CONFIG_ON_CLAIM_V1 } from '@orbit/shared';
+import { BadRequestException } from '@nestjs/common';
+import { RECLAIM_PAGE_MAX, reclaimExecConfig, reclaimPage } from './reclaim-runtime';
 import { RunnerApiController } from './runner-api.controller';
 
 const LEASE_OWNER = '44444444-4444-4444-8444-444444444444';
@@ -252,4 +254,213 @@ test('session meta preserves the Antigravity runtime provider', async () => {
     workDir: null,
     title: 'Antigravity session',
   });
+});
+
+// A runner holding a few thousand open sessions has a snapshot larger than one link frame may carry (8 MiB): on
+// 2026-11-29 one with 1692 answered 8.4 MB, which the gateway refused to relay. Asked for with `limit`, the reclaim
+// answers a page in ascending id order and names where the next one starts.
+test('reclaim answers a page of the snapshot, in id order, with the cursor of the next', async () => {
+  const ids = [
+    '11111111-1111-4111-8111-111111111111',
+    '11111111-1111-4111-8111-111111111112',
+    '11111111-1111-4111-8111-111111111113',
+  ];
+  const row = (id: string) => ({
+    id,
+    ownerId: '22222222-2222-4222-8222-222222222222',
+    status: RunStatus.AWAITING_INPUT,
+    provider: 'codex',
+    providerBuiltin: true,
+    model: 'gpt-catalog',
+    permissionMode: null,
+    effort: null,
+    title: 'idle session',
+    runtimeSessionId: null,
+    inboxLeaseOwner: null,
+    branch: null,
+    mergeTarget: null,
+    workspaceId: null,
+    taskId: null,
+    workspace: null,
+    assignedRunner: { runtimeDefaultModels: {}, modelCatalog: { codex: [{ value: 'gpt-catalog', label: 'Catalog' }] } },
+  });
+  const asked: Array<{ where: Record<string, unknown>; orderBy?: unknown; take?: number }> = [];
+  const prisma = {
+    modelProvider: { findMany: async () => [] },
+    user: { findUnique: async () => null },
+    session: {
+      findMany: async (args: { where: { id?: { gt: string } }; orderBy?: unknown; take?: number }) => {
+        asked.push(args);
+        const after = args.where.id?.gt;
+        const rest = ids.filter((id) => after === undefined || id > after);
+        return rest.slice(0, args.take ?? rest.length).map(row);
+      },
+    },
+    $queryRaw: async () => [{ max: 0 }],
+    $executeRaw: async () => 1,
+  } as never;
+  const controller = new RunnerApiController(
+    prisma,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { appendFor: async (_tx: unknown, _sessionId: unknown, content?: string) => content } as never,
+  );
+  const runner = { id: '33333333-3333-4333-8333-333333333333', ownerId: '22222222-2222-4222-8222-222222222222' };
+
+  const first = await controller.reclaim(runner, undefined, undefined, undefined, '2');
+  assert.deepEqual(first.sessions.map((s) => s.sessionId), ids.slice(0, 2));
+  assert.equal(first.nextAfter, ids[1]);
+  assert.deepEqual(asked[0].orderBy, { id: 'asc' });
+  assert.equal(asked[0].take, 3, 'one row past the page says whether another follows');
+  assert.equal(asked[0].where.id, undefined, 'the first page starts at the first session');
+
+  const last = await controller.reclaim(runner, undefined, undefined, first.nextAfter, '2');
+  assert.deepEqual(last.sessions.map((s) => s.sessionId), ids.slice(2));
+  assert.equal('nextAfter' in last, false, 'a page shorter than its limit is the last');
+  assert.deepEqual(asked[1].where.id, { gt: ids[1] });
+
+  // A snapshot that is a whole number of pages ends on its last full page, without asking for an empty one.
+  const exact = await controller.reclaim(runner, undefined, undefined, undefined, '3');
+  assert.deepEqual(exact.sessions.map((s) => s.sessionId), ids);
+  assert.equal('nextAfter' in exact, false);
+
+  // An older runner names no page and is answered the whole snapshot, with no cursor.
+  const whole = await controller.reclaim(runner);
+  assert.deepEqual(whole.sessions.map((s) => s.sessionId), ids);
+  assert.equal('nextAfter' in whole, false);
+  assert.equal(asked[3].take, undefined);
+  assert.equal(asked[3].orderBy, undefined);
+});
+
+test('reclaimPage bounds the page a runner asks for and refuses one it cannot read', () => {
+  assert.equal(reclaimPage(undefined, undefined), null);
+  assert.deepEqual(reclaimPage(undefined, '200'), { limit: 200 });
+  assert.deepEqual(reclaimPage('11111111-1111-4111-8111-111111111111', '200'), {
+    after: '11111111-1111-4111-8111-111111111111',
+    limit: 200,
+  });
+  assert.deepEqual(reclaimPage(undefined, '100000'), { limit: RECLAIM_PAGE_MAX });
+  for (const limit of ['0', '-1', '1.5', 'ten', '']) {
+    assert.throws(() => reclaimPage(undefined, limit), BadRequestException, JSON.stringify(limit));
+  }
+  assert.throws(() => reclaimPage('11111111-1111-4111-8111-111111111111', undefined), BadRequestException);
+});
+
+// A row the runner keeps cold never starts its engine from the reclaim: its claim brings the config. A runner that
+// declares it takes a cold session's config from that claim (RECLAIM_COLD_CONFIG_ON_CLAIM_V1) is sent such a row with
+// its scalars alone, and none of the env that carries its provider keys.
+test('reclaimExecConfig sends a capable runner a cold row without tools, prompts or env', () => {
+  const whole: AgentExecConfig = {
+    provider: AgentProvider.CLAUDE,
+    model: 'claude-opus-5',
+    permissionMode: 'auto' as AgentExecConfig['permissionMode'],
+    effort: 'high',
+    fastMode: true,
+    promptSuggestions: true,
+    systemPrompt: 'be brief',
+    appendSystemPrompt: 'the workspace instructions',
+    allowedTools: ['Bash(git status)'],
+    disallowedTools: ['WebFetch'],
+    env: { ANTHROPIC_API_KEY: 'sk-secret' },
+  };
+  const capable = [RECLAIM_COLD_CONFIG_ON_CLAIM_V1];
+  for (const status of [RunStatus.AWAITING_INPUT, RunStatus.PENDING, RunStatus.INTERRUPTED]) {
+    assert.deepEqual(reclaimExecConfig(whole, status, capable), {
+      provider: AgentProvider.CLAUDE,
+      model: 'claude-opus-5',
+      permissionMode: 'auto',
+      effort: 'high',
+      fastMode: true,
+      promptSuggestions: true,
+      allowedTools: [],
+      disallowedTools: [],
+    }, status);
+  }
+  // A RUNNING row is respawned from it, and so is a blank one (an older reading of RUNNING).
+  assert.equal(reclaimExecConfig(whole, RunStatus.RUNNING, capable), whole);
+  assert.equal(reclaimExecConfig(whole, undefined, capable), whole);
+  assert.equal(reclaimExecConfig(whole, '' as RunStatus, capable), whole);
+  // A runner without the capability reads a cold row's env before any claim.
+  assert.equal(reclaimExecConfig(whole, RunStatus.AWAITING_INPUT, undefined), whole);
+  assert.equal(reclaimExecConfig(whole, RunStatus.AWAITING_INPUT, ['session-release/v1']), whole);
+});
+
+test('a capable runner is reclaimed its cold rows with their scalars alone, and its RUNNING rows whole', async () => {
+  const coldId = '11111111-1111-4111-8111-111111111111';
+  const runningId = '11111111-1111-4111-8111-111111111112';
+  const row = (id: string, turnState: string | null) => ({
+    id,
+    ownerId: '22222222-2222-4222-8222-222222222222',
+    turnState,
+    provider: 'codex',
+    providerBuiltin: true,
+    model: 'gpt-catalog',
+    permissionMode: null,
+    effort: null,
+    title: 'a session',
+    runtimeSessionId: null,
+    inboxLeaseOwner: null,
+    branch: null,
+    mergeTarget: null,
+    workspaceId: null,
+    taskId: null,
+    workspace: {
+      deletedAt: null,
+      permissionRules: [],
+      systemPrompt: 'be brief',
+      appendSystemPrompt: 'the workspace instructions',
+      disallowedTools: ['WebFetch'],
+      env: { ORBIT_WORKSPACE_SECRET: 'secret' },
+    },
+    assignedRunner: { runtimeDefaultModels: {}, modelCatalog: { codex: [{ value: 'gpt-catalog', label: 'Catalog' }] } },
+  });
+  const prisma = {
+    modelProvider: { findMany: async () => [] },
+    user: { findUnique: async () => null },
+    session: { findMany: async () => [row(coldId, null), row(runningId, 'IN_FLIGHT')] },
+    $queryRaw: async () => [{ max: 0 }],
+    $executeRaw: async () => 1,
+  } as never;
+  const controller = new RunnerApiController(
+    prisma,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { appendFor: async (_tx: unknown, _sessionId: unknown, content?: string) => content } as never,
+  );
+  const runner = { id: '33333333-3333-4333-8333-333333333333', ownerId: '22222222-2222-4222-8222-222222222222' };
+  const byId = (answer: { sessions: Array<{ sessionId: string; status?: RunStatus; agent: AgentExecConfig }> }) =>
+    new Map(answer.sessions.map((s) => [s.sessionId, s]));
+  const assertWhole = (agent: AgentExecConfig | undefined, what: string) => {
+    assert.equal(agent?.systemPrompt, 'be brief', what);
+    assert.equal(agent?.appendSystemPrompt, 'the workspace instructions', what);
+    assert.deepEqual(agent?.disallowedTools, ['WebFetch'], what);
+    assert.ok((agent?.allowedTools.length ?? 0) > 0, `${what}: its standing tool grants`);
+    assert.equal(agent?.env?.ORBIT_WORKSPACE_SECRET, 'secret', what);
+  };
+
+  const capable = byId(await controller.reclaim(
+    runner, undefined, undefined, undefined, undefined, `session-release/v1, ${RECLAIM_COLD_CONFIG_ON_CLAIM_V1}`,
+  ));
+  const cold = capable.get(coldId);
+  assert.equal(cold?.status, RunStatus.AWAITING_INPUT);
+  assert.deepEqual(cold?.agent.allowedTools, []);
+  assert.deepEqual(cold?.agent.disallowedTools, []);
+  for (const key of ['systemPrompt', 'appendSystemPrompt', 'env'] as const) {
+    assert.equal(key in (cold?.agent ?? {}), false, `the cold row carries no ${key}`);
+  }
+  assert.equal(cold?.agent.model, 'gpt-catalog', 'the scalars stay');
+  assert.equal(cold?.agent.provider, AgentProvider.CODEX);
+  assert.equal(capable.get(runningId)?.status, RunStatus.RUNNING);
+  assertWhole(capable.get(runningId)?.agent, 'a RUNNING row');
+
+  // A runner that does not declare it gets every row whole, cold ones included.
+  const older = byId(await controller.reclaim(runner));
+  assertWhole(older.get(coldId)?.agent, 'a cold row to a runner without the capability');
+  assertWhole(older.get(runningId)?.agent, 'a RUNNING row to a runner without the capability');
 });

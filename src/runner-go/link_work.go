@@ -857,7 +857,8 @@ func linkRPCBackoff(attempt int) time.Duration {
 
 // linkFailureAnswer is a Failure the gateway will not have sent again, as the HTTP answer the call's caller reads: a
 // request it refused to forward is the caller's mistake (400), anything else the far side's (502). The body carries the
-// failure's code and message.
+// failure's code and message. It is permanent: a 502 is otherwise retried, and a caller that sends the call again in a
+// loop (reclaimSessions) would ask for an answer too large to relay forever, without a word.
 func linkFailureAnswer(rpc *linkpb.Rpc, f *linkpb.Failure) error {
 	status := http.StatusBadGateway
 	if f.GetCode() == "RPC_BAD_REQUEST" {
@@ -865,7 +866,7 @@ func linkFailureAnswer(rpc *linkpb.Rpc, f *linkpb.Failure) error {
 	}
 	body, _ := json.Marshal(map[string]any{"code": f.GetCode(), "message": f.GetMessage(), "retryable": false})
 	t := rpc.GetTunnel()
-	return &transportHTTPError{method: t.GetMethod(), path: t.GetPath(), statusCode: status, body: string(body)}
+	return &transportHTTPError{method: t.GetMethod(), path: t.GetPath(), statusCode: status, body: string(body), permanent: true}
 }
 
 // ── Token renewal and redirects ─────────────────────────────────────────────────────────────────

@@ -163,7 +163,7 @@ let mobile = false;
 /** A window wide enough for a task to dock beside the conversation (TASK_COLUMN_QUERY). */
 let taskRoom = false;
 /** The project column a docked task says it stands in for (lib/taskColumnProject). */
-let underTask: { title: string } | null = null;
+let underTask: { title: string; host: HTMLElement } | null = null;
 let projectReadError = false;
 let withControlPlane = false;
 /** What the project's two promotion doors serve: the candidate on offer, and the merges made. */
@@ -1093,39 +1093,21 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
 // Owner decisions of 2026-11-11 (docs/mocks/project-sessions-column, board 5): at phone width a project row
 // opens the coordinator's conversation itself, and the title bar's button brings the project's sessions up
 // in a bottom sheet over it.
-describe('one column on the right: a docked task over the project column, and the way back to the coordinator (docs/mocks/right-panel-stack)', { timeout: 60_000 }, () => {
+describe('one column on the right: a docked task over the project column (docs/mocks/right-panel-stack)', { timeout: 60_000 }, () => {
   const column = (): HTMLElement | null => mounted().querySelector<HTMLElement>('aside.session-project-column');
   const coordinatorBack = (): HTMLButtonElement | null => mounted().querySelector<HTMLButtonElement>('.workspace-header .workspace-coordinator-back');
   const headerTitle = (): string | null | undefined => mounted().querySelector('.workspace-header .workspace-name')?.textContent;
   const TASK_ID = encodeId(pid(899));
 
-  it('leads a member back to its coordinator from the head of its conversation, with the column kept', async () => {
+  it('draws no link back to the coordinator at the top of a member’s conversation (owner 2026-11-29)', async () => {
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
-    // The coordinator is the top of the project: no way back drawn.
-    expect(coordinatorBack()).toBeNull();
     await act(async () => routerNavigate(`/sessions/${TASK.id}`));
     await until(() => expect(headerTitle()).toBe(TASK.title));
-    await until(() => expect(coordinatorBack()?.textContent).toBe('Project Alpha'));
-    expect(coordinatorBack()!.getAttribute('aria-label')).toBe('Back to the coordinator · Project Alpha');
-    // Before the title, at the start of the head.
-    expect(coordinatorBack()!.compareDocumentPosition(mounted().querySelector('.workspace-header .workspace-name')!)
-      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await click(coordinatorBack(), 'the way back to the coordinator');
-    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
-    expect(column()).not.toBeNull();
-    // A session in no project has none.
-    await act(async () => routerNavigate(`/sessions/${LOOSE.id}`));
-    await until(() => expect(headerTitle()).toBe(LOOSE.title));
-    expect(coordinatorBack()).toBeNull();
-  });
-
-  it('draws no way back on a phone, where the sheet is the project’s', async () => {
-    mobile = true;
-    await mount(() => expect(headerTitle()).toBe(TASK.title), `/sessions/${TASK.id}`);
     await settle();
     expect(coordinatorBack()).toBeNull();
+    expect(mounted().querySelector('.workspace-header .workspace-title-line')?.textContent).not.toContain('Project Alpha');
   });
 
   it('gives a task docked beside the conversation the project column’s slot, and names the column under it', async () => {
@@ -1134,9 +1116,17 @@ describe('one column on the right: a docked task over the project column, and th
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
     expect(underTask).toBeNull();
+    const before = column();
+    const width = before!.style.width;
+    const host = (): HTMLElement | null => column()?.querySelector<HTMLElement>(':scope > .session-project-task-host') ?? null;
     await act(async () => routerNavigate(`/sessions/${COORDINATOR.id}?task=${TASK_ID}`));
-    await until(() => expect(column()).toBeNull());
+    // The task draws in the project column itself: the same element at the same width, its rows gone.
+    await until(() => expect(host()).not.toBeNull());
+    expect(column()).toBe(before);
+    expect(column()!.style.width).toBe(width);
+    expect(column()!.querySelectorAll('.session-row')).toHaveLength(0);
     expect(underTask?.title).toBe('Project Alpha');
+    expect(underTask?.host).toBe(host());
     // The title bar's button is not pressed: the project's page is not what shows.
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
     // Esc is the task's (its panel goes back one level); the column under it is not folded.
@@ -1145,9 +1135,30 @@ describe('one column on the right: a docked task over the project column, and th
     expect(localStorage.getItem('orbit.projectColumnFolded')).not.toBe('1');
     // The title bar's button hands the slot back: the task closes and the project column returns.
     await click(projectSessionsButton(), 'the Project sessions button');
-    await until(() => expect(column()).not.toBeNull());
+    await until(() => expect(host()).toBeNull());
+    expect(column()).toBe(before);
+    expect(column()!.querySelectorAll('.session-row').length).toBeGreaterThan(0);
     expect(address).toBe(`/sessions/${COORDINATOR.id}`);
     expect(underTask).toBeNull();
+  });
+
+  it('takes the list to the coordinator’s folder for a member opened from elsewhere, its project row selected', async () => {
+    folders = [FOLDER];
+    rows = [LOOSE, { ...COORDINATOR, folderId: FOLDER.id }, TASK];
+    // A link, a notification or a task's runs: the member is filed nowhere, its project's row is in the folder.
+    await mount(() => expect(headerTitle()).toBe(TASK.title), `/sessions/${TASK.id}`);
+    const listTitle = () => mounted().querySelector('aside.session-col:not(.session-project-column) .session-folder-title')?.textContent;
+    await until(() => expect(listTitle()).toBe(FOLDER.name));
+    expect(projectRows()).toHaveLength(1);
+    expect(projectRow().classList.contains('active')).toBe(true);
+  });
+
+  it('places a member whose coordinator is in another workspace where the member is filed', async () => {
+    folders = [FOLDER];
+    rows = [LOOSE, { ...COORDINATOR, workspaceId: OTHER_WORKSPACE_ID, workspace: { id: OTHER_WORKSPACE_ID, name: 'other workspace' }, folderId: null }, TASK];
+    await mount(() => expect(headerTitle()).toBe(TASK.title), `/sessions/${TASK.id}`);
+    await settle();
+    expect(mounted().querySelector('aside.session-col:not(.session-project-column) .session-folder-title')).toBeNull();
   });
 
   it('names no column under a docked task while the project column is folded', async () => {

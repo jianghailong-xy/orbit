@@ -230,7 +230,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let view = code(try appSource("Views/Console/ConsoleView.swift"))
         // The transcript's rows are built in `builtRows`; `rows` folds settled cards on top of them.
         let rows = try slice(view, from: "private var builtRows: [TranscriptRow] {", to: "\n    }")
-        XCTAssertTrue(rows.contains("decisionCards: console.decisionCards,"))
+        XCTAssertTrue(rows.contains("decisionCards: console.decisionCards + console.permissionModeCards,"))
         XCTAssertTrue(rows.contains("conversationCreatedAt: app.session(id: console.sessionID)?.createdAt,"))
         let card = try slice(view, from: ".onChange(of: console.cardRequest, initial: true) { _, request in",
                              to: "\n        }")
@@ -1053,7 +1053,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
     /// Where a project has no row (owner 2026-11-07, docs/mocks/project-rows-by-workspace, option A), a
     /// member is a row of its own: the project row's chip leads its second line, read out as the web's
     /// hover; its long press opens the project's sessions; it moves on its own; and the iPad's arrow keys
-    /// reach it as they reach any tagged row. The project's own page and the Mac draw no mark.
+    /// reach it as they reach any tagged row. The Mac's row leads with it too (owner 2026-11-29); the
+    /// project's own page draws no mark.
     func testAMemberWhoseProjectHasNoRowHereCarriesTheMarkAndSessions() throws {
         let agents = code(try appSource("Views/AgentsView.swift"))
         let rowView = try slice(agents, from: "struct AgentSessionRow: View {", to: "private func lineColor(")
@@ -1065,14 +1066,22 @@ final class SessionProjectPageWiringTests: XCTestCase {
             XCTAssertEqual(lines.dropFirst().first, "if let projectMark { SessionProjectMarkChip(mark: projectMark) }",
                            "\(layout) leads its second line with the mark")
         }
-        XCTAssertEqual(try branches(of: "SessionProjectMarkChip(mark: projectMark)", in: agents), ["os(iOS)"])
+        let mac = try slice(rowView, from: "        #else\n        HStack(spacing: 0) {", to: "        #endif")
+        let macLine = try slice(mac, from: "HStack(spacing: 7) {", to: "Text(line.text)")
+        XCTAssertEqual(macLine.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.dropFirst().first,
+                       "if let projectMark { SessionProjectMarkChip(mark: projectMark) }",
+                       "the Mac's row leads its second line with the mark")
+        XCTAssertEqual(try branches(of: "SessionProjectMarkChip(mark: projectMark)", in: rowView), ["!os(iOS)"],
+                       "the first draw is the Mac's, in the body's #else")
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let chip = try slice(page, from: "struct SessionProjectMarkChip: View {", to: "\n}\n")
-        XCTAssertTrue(chip.contains("SessionProjectProgressChip(counts: mark.taskCounts, running: mark.runningCount, status: mark.status)"),
-                      "the project row's own chip")
-        XCTAssertTrue(chip.contains(".accessibilityLabel(SessionProjectCopy.markHint(title: mark.title))"),
-                      "read out as the web's hover says it")
+        // The project's abbreviation, not its progress (owner 2026-11-29, docs/mocks/session-row-project-abbr).
+        XCTAssertTrue(chip.contains("Text(name.isEmpty ? mark.status.label : name)"), "the mark names its project")
+        XCTAssertFalse(chip.contains("SessionProjectProgressChip") || chip.contains("SessionProjectProgressBar"),
+                       "no progress drawn on the mark")
+        XCTAssertTrue(chip.contains(".accessibilityLabel(mark.hint)"), "read out as the web's hover says it")
+        XCTAssertTrue(chip.contains(".help(mark.hint)"), "and shown as it, under a pointer")
         XCTAssertFalse(chip.contains("Button") || chip.contains("onTapGesture"), "not a press of its own on a phone")
         XCTAssertEqual(try branches(of: "struct SessionProjectMarkChip: View {", in: page), [])
 

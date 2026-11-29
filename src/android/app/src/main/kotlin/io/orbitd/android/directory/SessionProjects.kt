@@ -86,7 +86,38 @@ data class SessionProjectRow(
  * (owner 2026-11-07, docs/mocks/project-rows-by-workspace, option A). OrbitKit `SessionProjectMark`, the web's `SessionProjectMark`. */
 data class SessionProjectMark(val projectId: String, val title: String, val status: String,
     /** Null for a project the sidebar does not list (a DONE one, an older server): the mark is its status. */
-    val taskCounts: ProjectTaskCounts?, val runningCount: Int)
+    val taskCounts: ProjectTaskCounts?, val runningCount: Int) {
+    /** What the mark says: the project's abbreviation, its progress being in [hint] (owner 2026-11-29,
+     * docs/mocks/session-row-project-abbr). Empty for a title with no letter or digit: the mark is its status. */
+    val abbreviation: String get() = projectAbbreviation(title)
+    /** The web's hover, here what the mark says to a screen reader: the title, the progress where it is known. */
+    val hint: String get() = taskCounts?.let { SessionProjectCopy.markProgressHint(title, it.done, it.total) }
+        ?: SessionProjectCopy.markHint(title)
+}
+
+private val CJK_RANGES = listOf(0x3040..0x30FF, 0x3400..0x4DBF, 0x4E00..0x9FFF, 0xAC00..0xD7AF, 0xF900..0xFAFF, 0x20000..0x2FFFF)
+private val ABBREVIATION_SKIPS = setOf("a", "an", "the", "of", "for", "and")
+/** The web's `\p{L}\p{N}`: a letter or a number of any kind; everything else separates words. */
+private val WORD_TYPES = setOf(Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER,
+    Character.OTHER_LETTER, Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER).map { it.toInt() }.toSet()
+
+/** The web's `projectAbbreviation` (src/web/src/lib/sessionProjects.ts) and OrbitKit's `SessionProjectAbbreviation`: a title that
+ * starts with a CJK character gives its first two letters, any other the initials of its first four words, upper-cased, without
+ * a/an/the/of/for/and unless nothing else is left. */
+fun projectAbbreviation(title: String): String {
+    val words = mutableListOf<IntArray>()
+    var word = mutableListOf<Int>()
+    title.codePoints().forEach { cp ->
+        if (Character.getType(cp) in WORD_TYPES) word.add(cp)
+        else if (word.isNotEmpty()) { words.add(word.toIntArray()); word = mutableListOf() }
+    }
+    if (word.isNotEmpty()) words.add(word.toIntArray())
+    val first = words.firstOrNull() ?: return ""
+    val text = { cps: IntArray -> String(cps, 0, cps.size) }
+    if (CJK_RANGES.any { first[0] in it }) return text(first.take(2).toIntArray())
+    val kept = words.filter { text(it).lowercase() !in ABBREVIATION_SKIPS }
+    return kept.ifEmpty { words }.take(4).joinToString("") { text(intArrayOf(it[0])).uppercase() }
+}
 
 /** A row of the list: an ordinary session, or a project in place of its members. */
 sealed interface SessionProjectEntry {
@@ -277,7 +308,9 @@ object SessionProjectCopy {
     fun progress(done: Int, total: Int) = "$done/$total"
     /** The progress mark on a member's own row, where its project has no row (owner 2026-11-07): the web's hover, here what the mark
      * says to a screen reader. The way in is the long press's Sessions. */
-    fun markHint(title: String) = "Part of $title · open its sessions"
+    fun markHint(title: String) = "$title · open its sessions"
+    /** The same, for a project the sidebar lists: its progress, which the mark itself no longer draws. */
+    fun markProgressHint(title: String, done: Int, total: Int) = "$title · $done/$total done · open its sessions"
     fun waitingSession(text: String, title: String) = "$text · $title"
     const val noCoordinator = "No coordinator"
     const val openSession = "Open Session"

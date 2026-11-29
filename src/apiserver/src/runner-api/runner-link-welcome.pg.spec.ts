@@ -532,8 +532,8 @@ test('the link Welcome: each session\'s durable seq and lease, and the release t
     const answer = await welcome([mine]);
     assert.deepEqual(stateOf(answer), [[mine, 0, true]]);
     assert.deepEqual(answer.body.release, expected);
-    // The machine protocol keeps the UUID it was asked by, and adds the public id beside it (PublicIdInterceptor).
-    assert.deepEqual(Object.keys(answer.body.sessions[0]).sort(), ['durableSeq', 'leaseHeld', 'sessionId', 'sessionPublicId']);
+    // The machine protocol keeps the UUID it was asked by, and carries no public-id twin beside it (PublicIdInterceptor).
+    assert.deepEqual(Object.keys(answer.body.sessions[0]).sort(), ['durableSeq', 'leaseHeld', 'sessionId']);
 
     const beat = { status: 'ONLINE', idleCapacity: 1, leaseOwner, supervisedSessionIds: [mine] };
     const linkBeat = await send(door.linkPort, 'POST', '/api/runner/heartbeat', viaLink(), beat);

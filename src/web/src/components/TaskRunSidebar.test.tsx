@@ -277,7 +277,8 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
     });
     return container;
   };
-  const panel = () => container!.querySelector('.project-task-panel')!;
+  // Over a project column the panel draws into the column's host (a portal), outside the mount point.
+  const panel = () => document.querySelector('.project-task-panel')!;
 
   it('docks as the compact column in the task\'s own run conversation on a wide window', async () => {
     windowWidth(DOCK_WIDTH);
@@ -335,16 +336,26 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
 
   describe('over a project column, one column at a time (docs/mocks/right-panel-stack)', () => {
     const fold = vi.fn();
+    let host: HTMLDivElement;
     beforeEach(() => {
       fold.mockClear();
-      setTaskColumnProject({ title: 'Permission mode: Auto is guaranteed', fold });
+      host = document.createElement('div');
+      host.className = 'session-project-task-host';
+      document.body.appendChild(host);
+      setTaskColumnProject({ title: 'Permission mode: Auto is guaranteed', fold, host });
     });
-    afterEach(() => setTaskColumnProject(null));
+    afterEach(() => {
+      setTaskColumnProject(null);
+      host.remove();
+    });
     const back = () => panel().querySelector<HTMLButtonElement>('.tdp-compact-back');
 
     it('its head leads back to the project, which closes the task and leaves the project column open', async () => {
       windowWidth(DOCK_WIDTH);
       await open(`/sessions/${OTHER_SESSION}`);
+      // It draws inside the project column, not as a column of its own beside it.
+      expect(host.contains(panel())).toBe(true);
+      expect(panel().className).toBe('project-task-panel is-docked is-in-column');
       expect(back()!.textContent).toBe('Permission mode: Auto is guaranteed');
       expect(back()!.getAttribute('aria-label')).toBe('Back to Permission mode: Auto is guaranteed');
       await act(async () => back()!.click());
@@ -379,6 +390,7 @@ describe('docked beside a conversation from 1640 px, the overlay below that and 
       windowWidth(DOCK_WIDTH - 1);
       await open(`/sessions/${OTHER_SESSION}`);
       expect(back()).toBeNull();
+      expect(host.contains(panel())).toBe(false);
     });
   });
 

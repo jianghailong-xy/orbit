@@ -73,9 +73,10 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     private fun launch(block: suspend () -> Unit) = scope.launch {
         try { block() } catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { error(e) }
     }
-    fun edit(text: String, start: Int, end: Int) {
+    /** [refs]: the chips' ids after a pick, a paste or a whole-chip delete ([ComposerRefs]); null keeps them. */
+    fun edit(text: String, start: Int, end: Int, refs: Map<String, PickedReference>? = null) {
         if (!state.value.loaded) return
-        mutable.update { it.copy(draft = it.draft.copy(text = text, selectionStart = start, selectionEnd = end)) }
+        mutable.update { it.copy(draft = it.draft.copy(text = text, selectionStart = start, selectionEnd = end, refs = refs ?: it.draft.refs)) }
         launch { persist() }
     }
     fun clearError() { mutable.update { it.copy(error = null) } }
@@ -249,7 +250,8 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 } else sendEndpoint(detail)
                 val raw = draft.text.trim()
                 val shell = raw.startsWith("!")
-                val content = if (shell) raw.drop(1).trim() else raw
+                // `@title` and `#title` chips go out as the links the server expands at delivery (ComposerRefs).
+                val content = if (shell) raw.drop(1).trim() else ComposerRefs.materialize(raw, draft.refs)
                 if (content.isEmpty() && (shell || draft.attachments.isEmpty())) return@launch
                 val id = UUID.randomUUID().toString()
                 // D2: the unedited gloss goes with the optimizer's agent-language prompt as its translation — on a turn, a revive and

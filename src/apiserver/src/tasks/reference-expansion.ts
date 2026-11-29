@@ -49,7 +49,15 @@ type ReferenceKind = 'list' | 'task' | 'session' | 'project';
 interface Reference {
   kind: ReferenceKind;
   id: string;
+  /** A session URL's `?at=<record id>` (web lib/transcriptDeepLink.ts RECORD_PARAM), as a uuid: the point in the session it names. */
+  at?: string;
 }
+
+/** The query parameter a session URL names its record in; the web's RECORD_PARAM. */
+const RECORD_PARAM = 'at';
+
+/** How much of a turn's prompt the block carries. */
+const MAX_TURN_PROMPT = 160;
 
 /** Who sent the message being expanded, and from where. */
 export interface ExpandOptions {
@@ -123,7 +131,7 @@ export class ReferenceExpansionService {
           : ref.kind === 'task'
             ? await this.describeTask(ownerId, ref.id)
             : ref.kind === 'session'
-              ? await this.describeSession(ownerId, ref.id, opts.runnerId ?? null)
+              ? await this.describeSession(ownerId, ref.id, opts.runnerId ?? null, ref.at)
               : await this.describeProject(ownerId, ref.id);
       if (block) blocks.push(block);
     }
@@ -161,14 +169,19 @@ export class ReferenceExpansionService {
   /**
    * What the agent needs to look into a session someone pointed at — the question behind ~70% of
    * session references ("it finished but still shows Running", "why did it fail"). Facts and ids,
-   * never its conversation: `session_get` reads that.
+   * never its conversation: `session_turns` reads that, and `session_get` where it stands now.
    *
    * `List shows` is the phase every client's session list draws the row from, beside the facts it is
    * derived from, so a mismatch between what the person sees and what happened is visible on the
    * first read. `Runs on` says outright when it is another machine — a third of the sessions people
    * reference — so the agent does not go looking for local logs that are not there.
    */
-  private async describeSession(ownerId: string, id: string, runnerId: string | null): Promise<string | null> {
+  private async describeSession(
+    ownerId: string,
+    id: string,
+    runnerId: string | null,
+    at?: string,
+  ): Promise<string | null> {
     const s = await this.prisma.session.findFirst({
       where: { id, ownerId },
       select: {
@@ -202,6 +215,7 @@ export class ReferenceExpansionService {
           (runnerId == null ? '' : s.assignedRunnerId === runnerId ? ' (this runner)' : ' (not this runner)');
     const status = s.sessionKind === 'LANDING' ? null : legacySessionStatus(s);
     const project = s.coordinatorForProject ?? s.task?.project ?? null;
+    const turnLines = at ? await this.describeTurnAt(id, at) : [];
     const lines = [
       `<referenced-session id="${uuidToBase62(s.id)}">`,
       `  Title       ${s.title}`,
@@ -225,10 +239,49 @@ export class ReferenceExpansionService {
         : []),
       `  Last error  ${s.error ? firstLine(s.error) : 'none'}`,
       `  Pending     ${pendingApprovals} approval${pendingApprovals === 1 ? '' : 's'}`,
-      `  For its output and status, call session_get; this gives the facts, not the conversation.`,
+      ...turnLines,
+      `  Read more   session_get for its status and latest output; session_turns for its turns (around a turn id to centre on one).`,
       `</referenced-session>`,
     ];
     return lines.join('\n');
+  }
+
+  /**
+   * The lines for the turn a pasted `?at=<record>` names in session `sessionId`: its prompt, how it
+   * ended, the first line of its error and when. The record may be the turn itself, a run event or a
+   * tool call of it (what a link can name, sessions/transcript-around.ts). Every read is keyed by the
+   * session the owner was already shown, so a record of another session resolves to nothing; so does a
+   * failed lookup, which must cost the section and never the delivery.
+   */
+  private async describeTurnAt(sessionId: string, at: string): Promise<string[]> {
+    try {
+      const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT t.id FROM conversation_turn t
+         WHERE t.id = ${at}::uuid AND t.session_id = ${sessionId}::uuid
+        UNION ALL
+        SELECT e.turn_id FROM run_event e
+         WHERE e.id = ${at}::uuid AND e.session_id = ${sessionId}::uuid AND e.turn_id IS NOT NULL
+        UNION ALL
+        SELECT e.turn_id FROM tool_call c
+          JOIN run_event e ON e.session_id = c.session_id AND e.type = 'tool_use' AND e.payload->>'id' = c.tool_use_id
+         WHERE c.id = ${at}::uuid AND c.session_id = ${sessionId}::uuid AND e.turn_id IS NOT NULL
+        LIMIT 1`);
+      if (rows.length === 0) return [];
+      const turn = await this.prisma.conversationTurn.findFirst({
+        where: { id: rows[0].id, sessionId },
+        select: { content: true, displayPrompt: true, outcome: true, status: true, error: true, answeredAt: true, createdAt: true },
+      });
+      if (!turn) return [];
+      const prompt = (turn.displayPrompt ?? turn.content ?? '').replace(/\s+/g, ' ').trim();
+      const shown = prompt.length > MAX_TURN_PROMPT ? `${prompt.slice(0, MAX_TURN_PROMPT - 1)}…` : prompt;
+      return [
+        `  Linked turn "${shown || '(no text)'}"`,
+        `  Turn result ${turn.outcome ?? turn.status}${turn.error ? ` · error ${firstLine(turn.error)}` : ''}` +
+          ` · at ${(turn.answeredAt ?? turn.createdAt).toISOString()}`,
+      ];
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -406,7 +459,7 @@ export class ReferenceExpansionService {
 export function parseReferences(content: string, opts: { recognise?: boolean } = {}): Reference[] {
   const seen = new Set<string>();
   const out: Reference[] = [];
-  const push = (kind: ReferenceKind, raw: string): void => {
+  const push = (kind: ReferenceKind, raw: string, record?: string): void => {
     // Normalised so the two spellings of one id dedupe against each other, and so a value that
     // is neither is dropped rather than reaching a `::uuid` cast: prose is allowed to contain
     // anything, and a malformed reference must cost the expansion, not the delivery.
@@ -418,10 +471,10 @@ export function parseReferences(content: string, opts: { recognise?: boolean } =
     }
     if (seen.has(id)) return;
     seen.add(id);
-    out.push({ kind, id });
+    out.push(record ? { kind, id, at: record } : { kind, id });
   };
   // In the order they were written, links and URLs alike, so the cap keeps the first ones.
-  const found: Array<{ at: number; kind: ReferenceKind; raw: string }> = [];
+  const found: Array<{ at: number; kind: ReferenceKind; raw: string; record?: string }> = [];
   for (const m of content.matchAll(REFERENCE_RE)) {
     const kind = m[1] as ReferenceKind;
     // A session or project link is the composer's chip on the owner's message; elsewhere (an agent's
@@ -432,15 +485,28 @@ export function parseReferences(content: string, opts: { recognise?: boolean } =
   if (opts.recognise) {
     for (const m of content.matchAll(URL_RE)) {
       const kind = ({ sessions: 'session', projects: 'project', tasks: 'task' } as const)[m[1] as 'sessions'];
-      found.push({ at: m.index, kind, raw: m[2] });
+      found.push({ at: m.index, kind, raw: m[2], ...(kind === 'session' ? recordOf(content, m.index + m[0].length) : {}) });
     }
   }
   found.sort((a, b) => a.at - b.at);
   for (const f of found) {
-    push(f.kind, f.raw);
+    push(f.kind, f.raw, f.record);
     if (out.length >= MAX_REFERENCES) break;
   }
   return out;
+}
+
+/** The `at` of a query string that starts at `from` (right after a URL's id), as `{ record: uuid }`, or nothing. */
+function recordOf(content: string, from: number): { record?: string } {
+  if (content[from] !== '?') return {};
+  const query = /^[^\s<>()"'`#]*/.exec(content.slice(from + 1))![0];
+  const raw = new URLSearchParams(query).get(RECORD_PARAM)?.trim();
+  if (!raw) return {};
+  try {
+    return { record: toUuid(raw) };
+  } catch {
+    return {};
+  }
 }
 
 /**

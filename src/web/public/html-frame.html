@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>HTML preview</title>
+<!--
+  The page an HTML file from a reply is drawn in (Transcript.tsx HtmlFileChip), with its own scripts running.
+  nginx.conf serves this file with `Content-Security-Policy: sandbox allow-scripts`, so it never runs as this
+  site: the browser gives it an origin of its own, with no reach into the login in localStorage, whether it
+  is framed or opened on its own. The app's policy forbids inline scripts; this page's does not, which is
+  what lets a mock board build itself. It says it is ready, takes one page from the app that framed it, and
+  becomes that page. Ready is sent, not inferred from the frame's load event, which can come before this listens.
+-->
+<script>
+  addEventListener('message', function take(event) {
+    var data = event.data;
+    if (event.source !== parent || event.origin !== location.origin) return;
+    if (!data || data.type !== 'orbit-html-preview' || typeof data.html !== 'string') return;
+    removeEventListener('message', take);
+    document.open();
+    document.write(data.html);
+    document.close();
+  });
+  parent.postMessage({ type: 'orbit-html-preview-ready' }, '*');
+</script>

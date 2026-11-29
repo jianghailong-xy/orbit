@@ -980,6 +980,32 @@ button.toast--pill:focus-visible {
   color: var(--text-3);
   font-size: 9px;
 }
+/* A session Keep Free holds for low disk (board docs/mocks/workspace-disk-low-mark, B): the offline badge's corner
+   and size, in amber, because only the owner can free the space. */
+.tp-workspace-icon-disk {
+  position: absolute;
+  right: -6px;
+  bottom: -5px;
+  z-index: 1;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--bg-raised);
+  color: var(--warning-solid);
+  font-size: 11px;
+}
+.tp-item.active .tp-workspace-icon-disk {
+  background: var(--brand-tint);
+  box-shadow: 0 0 0 1px var(--brand-tint);
+}
+.tp-rail-disk {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  color: var(--warning-solid);
+  font-size: 14px;
+  border-radius: 50%;
+  background: var(--bg-raised);
+}
 .tp-item.active .tp-workspace-icon-offline {
   background: var(--brand-tint);
   box-shadow: 0 0 0 1px var(--brand-tint);
@@ -3616,29 +3642,6 @@ button.toast--pill:focus-visible {
 .coordinator-badge-link:focus-visible { outline: var(--orbit-focus-width) solid var(--orbit-focus-color); outline-offset: 1px; }
 /* The Task badge while its task is open beside the conversation: pressed, and a press closes it. */
 .coordinator-badge-link[aria-pressed='true'] { background: color-mix(in srgb, var(--brand) 14%, var(--bg-base)); border-color: var(--brand); }
-/* A project member's way back to its coordinator, before the title (docs/mocks/right-panel-stack ⑥): the
-   project's name as a link, cut short so the session's own title keeps the room. */
-.workspace-coordinator-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 220px;
-  margin: 0 8px 0 0;
-  padding: 1px 6px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--link);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.workspace-coordinator-back .anticon { flex: none; font-size: 10px; }
-.workspace-coordinator-back-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-coordinator-back:hover { background: var(--bg-hover); }
-.workspace-coordinator-back:focus-visible { outline: var(--orbit-focus-width) solid var(--orbit-focus-color); outline-offset: 1px; }
 /* The title as the button that opens the session's settings (docs/mocks/session-settings-column ③): plain at
    rest, while the settings are open (owner 11-25: the open state needs no look of its own) and on hover. */
 .workspace-name-button {
@@ -5665,6 +5668,15 @@ button.toast--pill:focus-visible {
   background: transparent;
   font-family: inherit;
 }
+/* A member's mark names its project instead of drawing its progress (docs/mocks/session-row-project-abbr). */
+.session-project-abbr {
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
 .session-project-progress.done {
   color: var(--success);
   border-color: var(--success-border);
@@ -6419,16 +6431,63 @@ button.toast--pill:focus-visible {
 .session-row-icon.tone-red {
   color: var(--error);
 }
-/* The tasks a session created that are running or queued now: the checkbox and its count, in the running blue
+/* The tasks a session created, while any is running or queued: a progress ring and done/total, in the running blue
+   (docs/mocks/session-row-task-progress); from an older control plane the checkbox and the in-flight count
    (docs/mocks/session-row-running-tasks). */
 .session-row-icon.session-created-tasks {
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   color: var(--brand);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+.session-created-tasks-total {
+  opacity: 0.55;
+  font-weight: 500;
+}
+.session-created-tasks-ring circle {
+  fill: none;
+  stroke-width: 2.2;
+}
+.session-created-tasks-track {
+  stroke: var(--text-4);
+}
+.session-created-tasks-arc.is-done {
+  stroke: var(--success);
+}
+.session-created-tasks-arc.is-failed {
+  stroke: var(--error);
+}
+.session-created-tasks-arc.is-inFlight {
+  stroke: var(--brand);
+}
+/* While a task runs, a light segment runs along the blue arc (masked to it) once every 2.4 s, the period the row's
+   breathing terminal uses; done and failed stay still (docs/mocks/session-row-task-motion, option A). Off under
+   reduced motion, where the ring is the still one. */
+.session-created-tasks-ring .session-created-tasks-flow {
+  stroke: #fff;
+  stroke-opacity: 0.9;
+  animation: session-created-tasks-flow 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+:root[data-theme='dark'] .session-created-tasks-ring .session-created-tasks-flow {
+  stroke: #0b1530;
+  stroke-opacity: 0.55;
+}
+@keyframes session-created-tasks-flow {
+  from {
+    stroke-dashoffset: var(--flow-from);
+  }
+  to {
+    stroke-dashoffset: var(--flow-to);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-created-tasks-ring .session-created-tasks-flow {
+    animation: none;
+    display: none;
+  }
 }
 /* A public link opens this session (the list row's `shared`): a globe beside the time. */
 .session-shared {
@@ -8548,6 +8607,46 @@ button.toast--pill:focus-visible {
 .composer-pill:hover {
   background: var(--bg-hover);
 }
+/* The Mode capsule while the mode running is not the one asked for (board
+   docs/mocks/permission-mode-actual, A1): amber, with a spinner while it switches ("Default → Auto")
+   and a dot while the gap lasts. */
+.composer-mode-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.composer-toolbar .orbit-select:not([data-disabled]) .composer-mode-value.is-gap {
+  color: var(--warning);
+}
+.composer-mode-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--warning);
+  flex: none;
+}
+.composer-mode-spin {
+  font-size: 11px;
+  flex: none;
+}
+.composer-mode-arrow {
+  opacity: 0.8;
+}
+/* The Mode menu with a reason at its head: wide enough for the reason to read as a sentence. */
+.composer-mode-popup {
+  min-width: 300px;
+}
+/* What a mode does here, after its name in the Mode menu: quieter than the name, as the board draws it. */
+.composer-mode-note {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.orbit-select-option[data-selected] .composer-mode-note {
+  color: var(--text-2);
+}
+.orbit-select-option[data-disabled] .composer-mode-note {
+  color: inherit;
+}
 /* Pushes the model control, the gauges and Send to the right edge, leaving `+` and Mode on the
    left. */
 .composer-pill-spacer {
@@ -9065,6 +9164,37 @@ button.composer-usage:focus-visible {
   font: inherit;
   cursor: pointer;
 }
+/* A change of the session's permission mode, where it happened (PermissionModeLine; board
+   docs/mocks/permission-mode-actual, B1): the note's grey and size, a shield, the time at the right.
+   Amber while it is the change behind the gap the Mode capsule shows. */
+.chat-mode-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-size: 13px;
+  padding: 6px 4px;
+}
+.chat-mode-line-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.chat-mode-line b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.chat-mode-line-time {
+  margin-left: auto;
+  padding-left: 12px;
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
+}
+.chat-mode-line.is-gap,
+.chat-mode-line.is-gap b {
+  color: var(--warning);
+}
 /* What is above the loaded window: a page in flight, or the way back to the first message. Sticky
    inside the scroller — it has to stay reachable wherever the reader is, and the top of the content
    is not a place they can stop: arriving there pulls in the next page, which lands anchored and
@@ -9369,6 +9499,11 @@ button.chat-jump-start:hover {
 }
 .runner-updating-pop p {
   margin: 0;
+}
+.queued-start-anyway {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
 }
 .queued-run-now-action {
   display: flex;
@@ -10247,6 +10382,154 @@ button.chat-jump-start:hover {
 .orbit-link-card .olc-title a:hover {
   text-decoration: underline;
 }
+/* A task, in two lines (docs/mocks/task-link-card/board.png, A) or as a row of a task list (B): the
+   state's glyph and word in its tone, the title one line in the text colour, the facts under it. */
+.orbit-link-card.is-compact {
+  padding: 8px 12px 8px 10px;
+}
+.olc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.olc-glyph {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  width: 18px;
+  font-size: 15px;
+}
+.olc-glyph.is-live,
+.olc-word.is-live {
+  color: var(--brand);
+}
+.olc-glyph.is-done,
+.olc-word.is-done {
+  color: var(--success);
+}
+.olc-glyph.is-failed,
+.olc-word.is-failed {
+  color: var(--error);
+}
+.olc-glyph.is-idle,
+.olc-word.is-idle {
+  color: var(--text-3);
+}
+.olc-row .olc-title,
+.olc-group-row .olc-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.orbit-link-card .olc-row .olc-title a,
+.olc-group-row .olc-title a {
+  color: var(--text-1);
+  text-decoration: none;
+}
+.olc-group-row .olc-title a:hover {
+  text-decoration: underline;
+}
+/* A task the server would start now: the Tasks list's own Run, at the row's end before its state —
+   in the brand colour and the state word's size, so it reads as the row's one action and not as a
+   word louder than the state beside it. */
+.orbit-button.olc-run {
+  flex: none;
+  height: 24px;
+  margin-right: 4px;
+  padding-inline: 6px;
+  gap: 4px;
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.orbit-button.olc-run:hover:where(:not(:disabled)) {
+  color: var(--brand);
+  background: var(--brand-tint);
+}
+.olc-word {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.olc-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.is-compact .olc-meta {
+  margin-top: 1px;
+  padding-left: 26px;
+}
+.olc-group {
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  overflow: hidden;
+}
+.chat-user .olc-group {
+  border-radius: 8px;
+  border-color: color-mix(in srgb, var(--brand) 20%, transparent);
+}
+.olc-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.olc-group-project {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.olc-group-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+}
+.olc-group-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px 9px 12px;
+}
+.olc-group-row + .olc-group-row {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.olc-group-row:hover {
+  background: var(--bg-subtle);
+}
+.olc-group-body {
+  flex: 1;
+  min-width: 0;
+}
+.olc-group-body .olc-title {
+  display: block;
+}
+.olc-group-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+.olc-group-side .olc-meta {
+  font-size: 12px;
+}
 .olc-line {
   display: flex;
   align-items: baseline;
@@ -10342,6 +10625,9 @@ button.chat-jump-start:hover {
 .olc-skeleton span:last-child {
   width: 55%;
 }
+.olc-group-row .olc-skeleton {
+  margin-top: 0;
+}
 /* Nothing to show: a grey tile and a title that says so rather than a card that looks half-drawn. */
 .orbit-link-card.is-unavailable .olc-tile {
   background: var(--fill-inset);
@@ -10372,6 +10658,18 @@ button.chat-jump-start:hover {
   color: var(--text-1);
   font-size: 12px;
   cursor: pointer;
+}
+.chat-html-preview-page {
+  display: block;
+  width: 100%;
+  height: 70vh;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: #fff;
+}
+.chat-html-preview-state {
+  padding: 24px 0;
+  color: var(--text-secondary);
 }
 .chat-file:hover {
   background: var(--bg-hover);
@@ -32138,6 +32436,28 @@ td > .routing-report-tier + .model-routing-flag {
     /* No slide-in: the conversation narrows at once, so a column fading in left a blank strip for a
        few frames and then a ghost of the panel, which read as the page flickering (owner 11-27). */
     animation: none;
+  }
+  /* Over an open project column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
+     column's own box, width and divider stay, so going from the coordinator to a run moves nothing. */
+  .app-shell .session-project-column:has(> .session-project-task-host) {
+    padding: 0;
+  }
+  .app-shell .session-project-task-host {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+  .app-shell .project-task-panel.is-docked.is-in-column > .task-detail-panel {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
   }
 
   /* Scheduled: the list is one panel and the inspector beside it another. */

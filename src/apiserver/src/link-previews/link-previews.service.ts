@@ -263,8 +263,10 @@ export class LinkPreviewsService {
       },
     });
     if (rows.length === 0) return new Map();
-    const [live, runs] = await Promise.all([
+    const [live, runnable, runs] = await Promise.all([
       this.tasks.withRunning(ownerId, rows, true),
+      // What a card's Run press needs to know first: the task list's own predicate, not a guess at it.
+      this.tasks.runnableTaskIds(ownerId, rows.map((row) => row.id)),
       // How many sessions each task has had, and the newest of them, in one pass over its own.
       this.prisma.$queryRaw<
         Array<{
@@ -297,6 +299,7 @@ export class LinkPreviewsService {
             status: task.status,
             running: task.running,
             queued: task.queued,
+            runnable: runnable.has(task.id),
             project: task.project,
             assignee: task.assignee,
             runs: last?.runs ?? 0,

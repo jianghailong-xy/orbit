@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.ui.LocalOrbitColors
@@ -75,6 +78,19 @@ internal fun SessionRowIcons(icons: List<SessionRowIcon>) {
         }
         Icon(painterResource(drawable), icon.tip, Modifier.size(14.dp).testTag("session-row-icon:${icon.name}"),
             tint = if (icon.red) MaterialTheme.colorScheme.error else muted)
+    }
+}
+
+/** The Tasks mark after the title-line icons: the Tasks checkbox and the count of tasks this session created that run or wait, in the
+ *  running blue, saying [SessionCreatedTasksActive.tip]. Nothing when none is. */
+@Composable
+internal fun SessionCreatedTasksMark(active: SessionCreatedTasksActive) {
+    val count = active.markCount() ?: return
+    val blue = LocalOrbitColors.current.running
+    Row(Modifier.testTag("session-created-tasks").clearAndSetSemantics { contentDescription = active.tip() },
+        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_created_tasks), null, Modifier.size(12.dp), tint = blue)
+        Text("$count", color = blue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 

@@ -423,6 +423,10 @@ type ModelInfo struct {
 	// silence as "no". Deliberately not narrowed by this machine's root-ness: that is a property
 	// of the runner, reported separately as runsAsRoot.
 	PermissionModes []string `json:"permissionModes,omitempty"`
+	// How many trusted probe readings in a row have found this model without Auto. Runner-side
+	// only (never sent): carryOverModelCapabilities withdraws Auto only once it reaches
+	// claudeAutoWithdrawReadings.
+	autoMissStreak int
 	// Whether this model has the runtime's fast lane. A pointer for the same reason: nil is "could
 	// not say" and false is "asked, and it does not", which the clients must tell apart.
 	FastMode *bool `json:"fastMode,omitempty"`
@@ -1616,6 +1620,11 @@ type ClaimedSession struct {
 	// liveMode is the session's permission mode as the goroutines serving its socket read it
 	// (background_gate.go); nil until that service starts.
 	liveMode *sessionLiveMode
+	// configOnClaim marks a reclaim row this runner keeps cold (not RUNNING or blank): no engine starts from it, and
+	// a server answering a runner that declares reclaimColdConfigOnClaimV1 sends it without its tools, prompts or env.
+	// What the session runs with arrives in its claim (sessionPool.activatePrepared), so a read before then of an
+	// account the env names is answered from the session's record instead (writeSessionMetaRecord, the account swap).
+	configOnClaim bool
 	// readonlySubagent marks a read-only SubAgent's child claim (subagentChildJob). A Claude child keeps the parent's
 	// mode without edit tools; every other engine keeps its own read-only setup, and Codex reads this to run in its
 	// read-only sandbox, since its plan mode refuses every command (codexPermissionMode).
@@ -1968,6 +1977,8 @@ type ReclaimSession struct {
 
 type ReclaimResponse struct {
 	Sessions []ReclaimSession `json:"sessions"`
+	// NextAfter is the after of the next page of a snapshot asked for in pages (Transport.reclaim); "" on the last.
+	NextAfter string `json:"nextAfter,omitempty"`
 }
 
 type TurnCompleteRequest struct {

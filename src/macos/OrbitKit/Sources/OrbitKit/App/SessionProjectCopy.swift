@@ -9,7 +9,11 @@ public enum SessionProjectCopy {
     }
     /// The progress mark on a member's own row, where its project has no row (owner 2026-11-07): the
     /// web's hover, and here the mark's accessibility label. The way in is the long press's Sessions.
-    public static func markHint(title: String) -> String { "Part of \(title) · open its sessions" }
+    public static func markHint(title: String) -> String { "\(title) · open its sessions" }
+    /// The same, for a project the sidebar lists: its progress, which the mark itself no longer draws.
+    public static func markProgressHint(title: String, done: Int, total: Int) -> String {
+        "\(title) · \(done)/\(total) done · open its sessions"
+    }
     public static func waitingSession(_ text: String, title: String) -> String {
         "\(text) · \(title)"
     }

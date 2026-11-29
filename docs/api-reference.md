@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 41 |
-| `user` | 594 |
+| `user` | 596 |
 | `admin` | 31 |
-| `runner` | 259 |
+| `runner` | 260 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **929** |
+| **Total** | **932** |
 
 ## Public routes
 
@@ -528,7 +528,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sessions/:id/checkout/discard` | path `id` | `SessionsController.discardCheckout` |
 | `POST` | `/api/sessions/:id/commit` | path `id` | `SessionsController.commitWorktree` |
 | `GET` | `/api/sessions/:id/compact` | path `id` | `SessionsController.getCompact` |
-| `POST` | `/api/sessions/:id/complete` | path `id` | `SessionsController.complete` |
+| `POST` | `/api/sessions/:id/complete` | body `Object`; path `id` | `SessionsController.complete` |
 | `PATCH` | `/api/sessions/:id/config` | body `Object`; path `id` | `SessionsController.updateConfig` |
 | `GET` | `/api/sessions/:id/created-tasks` | path `id`; query `limit` | `SessionCreatedTasksController.read` |
 | `GET` | `/api/sessions/:id/diff` | path `id` | `SessionsController.diff` |
@@ -552,6 +552,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sessions/:id/merge-repair` | body `Object`; path `id` | `SessionsController.mergeRepair` |
 | `POST` | `/api/sessions/:id/move` | body `MoveSessionDto`; path `id` | `SessionsController.move` |
 | `GET` | `/api/sessions/:id/move-targets` | path `id` | `SessionsController.moveTargets` |
+| `GET` | `/api/sessions/:id/permission-mode-changes` | path `id`; query `before`, `limit` | `SessionsController.permissionModeChangePage` |
 | `DELETE` | `/api/sessions/:id/pin` | path `id` | `SessionsController.unpin` |
 | `POST` | `/api/sessions/:id/pin` | path `id` | `SessionsController.pin` |
 | `DELETE` | `/api/sessions/:id/purge` | path `id` | `SessionsController.purge` |
@@ -568,6 +569,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sessions/:id/share` | path `id` | `ShareLinksController.sessionLink` |
 | `POST` | `/api/sessions/:id/share` | path `id` | `ShareLinksController.enableSessionLink` |
 | `PUT` | `/api/sessions/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putSessionLink` |
+| `POST` | `/api/sessions/:id/start-anyway` | path `id` | `SessionsController.startAnyway` |
 | `GET` | `/api/sessions/:id/subagents` | path `id` | `SessionsController.subagentRuns` |
 | `PUT` | `/api/sessions/:id/tags` | body `SetSessionTagsDto`; path `id` | `SessionsController.setTags` |
 | `GET` | `/api/sessions/:id/task-moves` | path `id` | `SessionTaskMovesController.list` |
@@ -964,13 +966,14 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/subagents/:runId/stop` | path `id`, `runId` | `RunnerSubagentsController.stopRemoteSubagentRun` |
 | `POST` | `/api/runner/sessions/:id/takeover-leases` | body `Object`; path `id` | `RunnerApiController.takeoverLeases` |
 | `POST` | `/api/runner/sessions/:id/turn-complete` | body `Object`; path `id` | `RunnerApiController.turnComplete` |
+| `GET` | `/api/runner/sessions/:id/turns` | path `id`; query `around`, `limit` | `RunnerSessionsController.sessionTurns` |
 | `POST` | `/api/runner/sessions/:id/turns` | body `Object`; path `id` | `RunnerSessionsController.sendMessage` |
 | `POST` | `/api/runner/sessions/:id/turns/:turnId/suggestion` | path `id`, `turnId` | `RunnerApiController.turnSuggestion` |
 | `POST` | `/api/runner/sessions/:id/workflows` | body `WorkflowRunCreateDto`; path `id` | `RunnerSubagentsController.openWorkflowRun` |
 | `PATCH` | `/api/runner/sessions/:id/workflows/:workflowRunId` | body `WorkflowRunUpdateDto`; path `id`, `workflowRunId` | `RunnerSubagentsController.updateWorkflowRun` |
-| `GET` | `/api/runner/sessions/claim` | query `drainScope`, `fullScope` | `RunnerApiController.claim` |
+| `GET` | `/api/runner/sessions/claim` | query `drainScope`, `fullScope`, `residentEngines` | `RunnerApiController.claim` |
 | `POST` | `/api/runner/sessions/import` | body `Object` | `RunnerSessionsController.importSession` |
-| `GET` | `/api/runner/sessions/reclaim` | — | `RunnerApiController.reclaim` |
+| `GET` | `/api/runner/sessions/reclaim` | query `after`, `limit`, `residentEngines` | `RunnerApiController.reclaim` |
 | `GET` | `/api/runner/sessions/search` | query `limit`, `q` | `RunnerSessionsController.searchSessions` |
 | `POST` | `/api/runner/sessions/takeover-leases` | body `Object` | `RunnerApiController.takeoverLeasesBatch` |
 | `POST` | `/api/runner/sessions/worktrees-removable` | body `Object` | `RunnerApiController.worktreesRemovable` |

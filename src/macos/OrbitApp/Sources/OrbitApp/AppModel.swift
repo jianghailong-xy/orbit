@@ -356,6 +356,8 @@ final class AppModel {
     /// Workspace ids with at least one Session that draws the shared running spinner. Cached beside
     /// `agentNeedsYou` so the drawer, the iPad sidebar and the Mac sidebar never rescan Open once per row/render.
     private(set) var runningWorkspaceIDs: Set<String> = []
+    /// Workspace ids with a session Keep Free holds for low disk: the row's amber folder badge.
+    private(set) var diskHeldWorkspaceIDs: Set<String> = []
     /// Each project's coordinator conversation as the Open list shows it, by project — what the
     /// drawer's project rows read beside their fetched summaries (`ProjectCoordinatorPulse`).
     private(set) var projectCoordinators: [String: ProjectCoordinatorPulse] = [:]
@@ -612,7 +614,8 @@ final class AppModel {
         // asks for its cards again as it redraws, and only what has gone stale costs a request.
         linkCards = OrbitLinkCards(baseURL: url,
                                    store: OrbitLinkPreviewStore(client: client,
-                                                                maxAge: OrbitLinkCards.maxAge))
+                                                                maxAge: OrbitLinkCards.maxAge),
+                                   execute: { id in try await client.executeTask(id, triggerId: PublicID.newToken()) })
         let tasksModel = TasksModel(baseURL: url, tokenStore: tokenStore)
         tasksModel.onSelectedDetailMissing = { [weak self] id in
             // A task deleted under either container closes it: the Tasks page pops the frame, the
@@ -765,8 +768,8 @@ final class AppModel {
     }
 
     /// Persist a Mode the user picked when starting a session as the account default (synced across
-    /// devices), so the runs nobody starts from a composer — task-launched, MCP-created — inherit it
-    /// server-side. Same fire-and-forget shape as `rememberDefaultEffort`.
+    /// devices). Sessions created without an explicit mode can inherit it server-side. Task runs
+    /// and coordinator judgments ask for Auto. Same fire-and-forget shape as `rememberDefaultEffort`.
     func rememberDefaultPermissionMode(_ raw: String) {
         guard let api, user?.preferences?.defaultPermissionMode != raw else { return }
         Task {
@@ -1005,6 +1008,7 @@ final class AppModel {
         needsYouSessions = []
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
+        diskHeldWorkspaceIDs = []
         projectCoordinators = [:]
         projectSessions = []
         projectSessionsAddress = nil
@@ -1584,6 +1588,9 @@ final class AppModel {
                 }
             }
         case .sessionRow:
+            if let console = consoleRegistry?.peek(ev.sessionId) {
+                Task { await console.refreshPermissionMode() }
+            }
             if let summary = ev.payload(ControlSessionSummary.self) {
                 // Progress comes from the sidebar read rather than the session summary. Include
                 // a former member too, so removing its relation refreshes that project at once.
@@ -2138,6 +2145,7 @@ final class AppModel {
         sessionDetails.reconcile(with: [row])
 
         let activity = OpenListDerived.Activity(runningWorkspaceIDs: runningWorkspaceIDs,
+                                                diskHeldWorkspaceIDs: diskHeldWorkspaceIDs,
                                                 coordinatorPulses: projectCoordinators)
         var derived = OpenListDerived(needsYou: needsYouSessions, agentNeedsYou: agentNeedsYou,
                                       menu: menuSummary, activity: activity)
@@ -2150,6 +2158,7 @@ final class AppModel {
         if derived.agentNeedsYou != agentNeedsYou { agentNeedsYou = derived.agentNeedsYou }
         if let marks = derived.activity {
             if marks.runningWorkspaceIDs != runningWorkspaceIDs { runningWorkspaceIDs = marks.runningWorkspaceIDs }
+            if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
         agents?.applyOpenRow(sessions, workspaceIDs: [old.agent?.id ?? old.agentId, row.agent?.id ?? row.agentId])
@@ -2189,6 +2198,7 @@ final class AppModel {
         needsYouSessions = SessionGrouping.group(list).needsYou
         agentNeedsYou = NeedsYouLogic.byAgent(list)
         runningWorkspaceIDs = WorkspaceActivityLogic.runningWorkspaceIDs(list)
+        diskHeldWorkspaceIDs = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
         projectCoordinators = ProjectAttention.coordinatorPulses(list)
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.

@@ -86,8 +86,8 @@ func addClaudeBrowserMCPServer(servers map[string]interface{}, exe string) {
 // serveBrowserAcquire is the runner's half of op browser_acquire: one browser tool call by this socket's session.
 func (s *bgJobService) serveBrowserAcquire() bgSocketResponse {
 	title := ""
-	if s.job != nil {
-		title = s.job.Title
+	if job := s.currentJob(); job != nil {
+		title = job.Title
 	}
 	b := runnerBrowserForSpawn()
 	if err := b.Acquire(s.sessionID, title); err != nil {
@@ -100,8 +100,8 @@ func (s *bgJobService) serveBrowserAcquire() bgSocketResponse {
 // while the owner is asked to sign in (browserSupervisor.YieldForSignIn). It answers whether the session held it.
 func (s *bgJobService) serveBrowserSignInYield() bgSocketResponse {
 	title := ""
-	if s.job != nil {
-		title = s.job.Title
+	if job := s.currentJob(); job != nil {
+		title = job.Title
 	}
 	held, err := runnerBrowserForSpawn().YieldForSignIn(s.sessionID, title)
 	if err != nil {
@@ -113,8 +113,8 @@ func (s *bgJobService) serveBrowserSignInYield() bgSocketResponse {
 // serveBrowserSignInEnd is op browser_sign_in_end: the wait is over, and with retake the session takes the lease back.
 func (s *bgJobService) serveBrowserSignInEnd(retake bool) bgSocketResponse {
 	title := ""
-	if s.job != nil {
-		title = s.job.Title
+	if job := s.currentJob(); job != nil {
+		title = job.Title
 	}
 	if err := runnerBrowserForSpawn().EndSignIn(s.sessionID, title, retake); err != nil {
 		return bgSocketResponse{Error: err.Error()}

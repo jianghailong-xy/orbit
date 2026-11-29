@@ -327,6 +327,8 @@ test('the owner channel refuses a personal access token door by door and field b
     // Run now: this session's runner never beat, so the door itself refuses the login, 409 RUN_NOW_REFUSED (a free slot
     // would not start it); queued-run-now.pg.spec.ts presses it for real.
     { route: 'POST /sessions/:id/run-now', path: `/sessions/${sessionId}/run-now`, login: 409 },
+    // Start anyway: no runner is below its Keep Free floor here, so the door itself refuses the login, 409 START_ANYWAY_REFUSED.
+    { route: 'POST /sessions/:id/start-anyway', path: `/sessions/${sessionId}/start-anyway`, login: 409 },
     { route: 'GET /sessions/:id/guests', path: `/sessions/${sessionId}/guests`, login: 200 },
     { route: 'GET /sessions/:id/guests/suggestions', path: `/sessions/${sessionId}/guests/suggestions`, login: 200 },
     {
@@ -528,6 +530,9 @@ test('the owner channel refuses a personal access token door by door and field b
     // A Drive chat that says nothing is not made: the door answers a login 400, text is the owner's first message.
     { route: 'POST /drive/chats', path: '/drive/chats', body: {}, login: 400 },
     { route: 'POST /documents/chats', path: '/documents/chats', body: {}, login: 400 },
+    // A sync that names nothing: the login is answered the door's 404.
+    { route: 'POST /drive/syncs/:id/fix', path: `/drive/syncs/${nobody()}/fix`, body: {}, login: 404 },
+    { route: 'POST /documents/syncs/:id/fix', path: `/documents/syncs/${nobody()}/fix`, body: {}, login: 404 },
     // A Drive chat's presses on a chat that is none: the login is answered the door's 404.
     ...['drive', 'documents'].flatMap((prefix) => [
       { route: `POST /${prefix}/chats/:sessionId/groups/:groupId/undo`, path: `/${prefix}/chats/${nobody()}/groups/${nobody()}/undo`, login: 404 },

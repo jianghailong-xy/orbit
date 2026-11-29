@@ -502,7 +502,20 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 	claudeDir := claudeSessionConfigDirToRecord(job, execDir)
 	antigravityDir := antigravitySessionGoogleDirToRecord(job)
 	kimiHome := kimiSessionHomeToRecord(job, execDir)
+	cursorDir := cursorSessionAccountDirToRecord(job)
 	existing := readSessionMeta(filepath.Join(scratch, "meta.json"))
+	// A cold reclaim row's env is not the session's (configOnClaim): the accounts its record names stay until the
+	// claim's write, so a removal meanwhile still finds the session on the account it runs on. A conversation carried
+	// to another account before then (an account swap's carryHeldClaudeConversation) is recorded where it went.
+	if job.configOnClaim && existing != nil {
+		antigravityDir, cursorDir = existing.AntigravityGoogleDir, existing.CursorAccountDir
+		if !claudeStarted {
+			claudeDir = existing.ClaudeConfigDir
+		}
+		if !kimiStarted {
+			kimiHome = existing.KimiCodeHome
+		}
+	}
 	// A Kimi conversation stays in the account it ran on until the engine that starts on another
 	// carries it there, so a write before then — a cold claim already naming the account it moves to —
 	// keeps the account it is in: the one `orbit resume` has to open, and a removal has to leave alone.
@@ -546,7 +559,7 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		ClaudeConfigDir:      claudeDir,
 		AntigravityGoogleDir: antigravityDir,
 		KimiCodeHome:         kimiHome,
-		CursorAccountDir:     cursorSessionAccountDirToRecord(job),
+		CursorAccountDir:     cursorDir,
 		CursorIdentity:       cursorIdentity,
 		WorkDir:              execDir,
 		PreviousWorkDir:      previousWorkDir,
@@ -870,13 +883,10 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		if len(taken) == 0 {
 			return nil
 		}
-		// Bounded, because this runs under the flush permit: a server that takes the whole 35s
-		// the upload itself allows would hold back every later event with it — the rest of the
-		// reply, and the turn's own completion. Spent, the budget costs the file its rewrite,
-		// which is the chip that was there before this existed.
-		uploadCtx, cancelUploads := context.WithTimeout(flushCtx, replyAttachmentBudget)
-		attachLocalReplyFiles(uploadCtx, t, sessionID, taken, replyFileRoots, replyFiles)
-		cancelUploads()
+		// This runs under the flush permit, so a slow upload holds back the events after it. Each
+		// file is still given its own time (replyAttachmentUploadTimeout): a reply whose pictures
+		// arrive late beats one whose pictures never arrive.
+		attachLocalReplyFiles(flushCtx, t, sessionID, taken, replyFileRoots, replyFiles)
 		return taken
 	}
 	// flushWithoutLink posts what is buffered on a transport with no link, which no daemon has: the session
@@ -1242,7 +1252,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// idle, but only streams them to stdout on the next turn; tail the transcript so a shell
 	// that finishes between turns still clears from the "Background processes" tray. (Claude
 	// only — Codex has no such transcript; the glob would simply never match.)
-	if runtimeProvider(job) == providerClaude {
+	// Watched again for each claim a cold supervisor adopts (below), whose env may name another account.
+	watchClaudeTranscript := func(job *ClaimedSession) {
+		if runtimeProvider(job) != providerClaude {
+			return
+		}
 		// The account's own config directory when dispatch named one: the transcript is written
 		// wherever that session's CLI keeps its state, not necessarily in the runner's own.
 		configDir, err := claudeSessionAccountDir(job.Agent.Env, execDir)
@@ -1252,6 +1266,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		}
 		bg.startTranscriptWatcher(job.SessionUUID, configDir)
 	}
+	watchClaudeTranscript(job)
 	// The door the agent's background jobs come in through, served for the life of
 	// this session run rather than of any one engine: a job outlives the engine
 	// that asked for it, and the agent finds it again by the same id after a
@@ -1546,13 +1561,17 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		}
 		// A cold supervisor receives a fresh claim payload before it starts. Adopt
 		// its current model/env/runtime ids while retaining the runner-local WT that
-		// sessionPool.activate copied over.
+		// sessionPool.activate copied over. The job service and the transcript watcher
+		// started from the reclaim row, whose env a server may withhold (configOnClaim):
+		// they follow the claim too.
 		if claimedJob != nil && claimedJob != lastClaimJob {
 			job = claimedJob
 			lastClaimJob = claimedJob
 			firstSpawn = firstSpawnFor(job)
 			writeSessionMeta(scratch, job, execDir)
 			engineProvider.Store(runtimeProvider(job))
+			adoptSessionClaim(job)
+			watchClaudeTranscript(job)
 		}
 		// From the first activation attempt onward the server may have committed this
 		// generation even if its response never reaches us. Keep a release backstop before
@@ -2312,6 +2331,9 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	var contextReset atomic.Bool
 	contextReset.Store(!firstSpawn)
 	args := claudeCommandArgs(job, scratchDir, firstSpawn)
+	// This process's one chance to put an engine that settles below the Auto it is spawned with back in
+	// Auto, judged on its first init frame (claude_mode_correction.go).
+	modeFix := newClaudeModeCorrection(args)
 	// What this process's running totals start from, read from the transcript --resume is about to
 	// read, before it reads it: every completion it sends carries it (claude_running_totals.go).
 	runningTotals := claudeRunningTotals(job, execDir, firstSpawn)
@@ -2929,7 +2951,10 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// `interrupt` queued behind it waits out the deadline — only ever reached by a CLI
 				// that has stopped servicing control at all, which would have left the interrupt
 				// unanswered too.
-				frames, err := setConfigFrames(resp.Content, job.Agent)
+				// The mode is judged against the one the engine said it runs in, too: a process spawned in Auto
+				// that settled lower still reads `auto` in job.Agent, and the Auto the control plane hands has to
+				// reach it as a frame (setConfigFramesFor, claude_mode_correction.go).
+				frames, err := setConfigFramesFor(resp.Content, job.Agent, modeFix.engineMode())
 				if err != nil {
 					// The control plane builds this payload with JSON.stringify, so an unreadable
 					// one is version skew rather than anything a person did. Nothing to apply, and
@@ -2938,6 +2963,14 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 					logln("unreadable setconfig payload for", job.SessionID+":", err)
 					settleSetConfigTurn(resp.TurnID, "unreadable payload: "+err.Error(), job, completeTurn)
 					continue
+				}
+				for _, f := range frames {
+					if f.subtype == ctrlSetPermissionMode {
+						// The mode the session's config now names (the owner's pick, or a change Orbit made)
+						// is about to reach the engine, and no correction may overtake it
+						// (claude_mode_correction.go).
+						modeFix.supersede()
+					}
 				}
 				var refused error
 				for _, f := range frames {
@@ -2967,6 +3000,11 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				}
 				job.notePermissionMode(job.Agent.PermissionMode)
 				if refused == nil {
+					for _, f := range frames {
+						if f.subtype == ctrlSetPermissionMode {
+							modeFix.took(job.Agent.PermissionMode)
+						}
+					}
 					// In place: no procCancel, no reloadRequested, and so no `resumed` marker
 					// either. Nothing was resumed, and a transcript that says otherwise teaches
 					// people to read a restart into every setting they change.
@@ -3158,11 +3196,13 @@ scanLoop:
 		if msg["type"] == "system" && msg["subtype"] == "init" {
 			version, _ := msg["claude_code_version"].(string)
 			rt.noteAnnouncedVersion(version)
-			// The same frame names the MCP servers it started and the tools and skills it has: the
-			// session's Agent Tools report, in the engine's own words. A subagent's init is not the session's.
-			if msg["parent_tool_use_id"] == nil {
-				agentTools.send(claudeAgentToolsReport(job, msg), emit)
-			}
+		}
+		// The init frame also names the MCP servers it started, the tools and skills it has and its mode: the
+		// session's Agent Tools report, in the engine's own words, restated with the mode each status frame
+		// names. Then the first turn's mode is judged against the Auto the process may have been spawned with
+		// (claude_mode_correction.go). A subagent's frames are not the session's.
+		if p := claudeEngineModeFrame(job, rt, msg, &agentTools, modeFix, emit); p != nil {
+			go modeFix.report(procCtx, rt, p, emit, job.SessionID)
 		}
 		if msg["type"] == "system" && msg["subtype"] == "compact_boundary" {
 			compactedThisTurn = true
