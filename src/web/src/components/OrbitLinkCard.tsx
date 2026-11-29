@@ -17,6 +17,8 @@ import {
   FolderOutlined,
   LoadingOutlined,
   MinusSquareOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
   MessageOutlined,
   ProjectOutlined,
   UnorderedListOutlined,
@@ -24,7 +26,7 @@ import {
 } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import type { Components } from 'react-markdown';
-import { keepPreviousData, useQueries, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import {
   LINK_PREVIEW_MAX_REFS,
   type LinkPreview,
@@ -35,12 +37,20 @@ import {
   type LinkPreviewTask,
   type LinkPreviewWiki,
 } from '@orbit/shared';
+import { api } from '../api';
 import { linkPreviewsQuery } from '../lib/queries';
+import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
+import { RETRY_ENTRY_LABEL, RUN_ENTRY_LABEL } from '../lib/taskRunHandoff';
+import { refreshTaskScheduleViews } from '../lib/taskSchedule';
+import { useToast } from '../lib/toast';
+import { reportTaskRunConflict } from './TaskRunHandoffNotice';
+import { Button } from './ui/Button';
 import { sessionCardHref } from '../lib/transcriptDeepLink';
 import {
   canonicalId,
   linkKey,
   pathLabel,
+  publicId,
   targetHref,
   ORBIT_LINK_CARD_TAG,
   ORBIT_LINK_GROUP_TAG,
@@ -276,6 +286,54 @@ function taskTime(task: LinkPreviewTask): string | null {
   return at ? relTime(at) : null;
 }
 
+/** Whether a press of Run would start the task now: the server's own `runnable` (the task list's
+ *  predicate) and nothing already carrying it — the Tasks list's row rule (`canStartTask`). An older
+ *  server sends no `runnable`, and gets no button. */
+function taskStartable(task: LinkPreviewTask): boolean {
+  return task.runnable === true && !task.running && !task.queued && task.status !== 'DONE';
+}
+
+/**
+ * The Tasks list's row action, on a card: Run, or Retry for a task that failed — the same request the
+ * list and the task panel send, named by the press that made it. Once the run is accepted the task's
+ * views and every card are read again, so the row turns Running rather than offering a second run.
+ */
+function TaskRunButton({ link, task }: { link: OrbitLinkRef; task: LinkPreviewTask }) {
+  const qc = useQueryClient();
+  const message = useToast();
+  const id = publicId(link.target);
+  const run = useMutation({
+    ...runRequestResend,
+    mutationFn: ({ triggerId }: { triggerId: string }) =>
+      api(`/tasks/${id}/execute`, { method: 'POST', body: { triggerId } }),
+    onSuccess: async () => {
+      message.success('Run started');
+      await Promise.all([
+        refreshTaskScheduleViews(qc, id, task.project?.id ?? null),
+        qc.invalidateQueries({ queryKey: LINK_PREVIEWS_KEY }),
+      ]);
+    },
+    onError: (e: Error) => reportTaskRunConflict(message, e),
+  });
+  const retry = task.status === 'FAILED';
+  return (
+    <Button
+      size="small"
+      variant="text"
+      className="olc-run"
+      icon={retry ? <ReloadOutlined /> : <PlayCircleOutlined />}
+      loading={run.isPending}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        run.mutate({ triggerId: newRunRequestToken() });
+      }}
+    >
+      {retry ? RETRY_ENTRY_LABEL : RUN_ENTRY_LABEL}
+    </Button>
+  );
+}
+
 /** The title as a one-line link, its full text on hover when the line cuts it off. */
 function RowTitle({ title, href }: { title: string; href: string | null }) {
   return (
@@ -357,6 +415,7 @@ export function OrbitLinkCard({
         <div className="olc-row">
           <span className={`olc-glyph is-${shown.tone}`} aria-hidden="true">{shown.glyph}</span>
           <RowTitle title={cardTitle(task.title, link)} href={href} />
+          {taskStartable(task) && <TaskRunButton link={link} task={task} />}
           <span className={`olc-word is-${shown.tone}`}>{shown.word}</span>
         </div>
         <div className="olc-meta">{facts.join(ORBIT_LINK_SEPARATOR)}</div>
@@ -753,6 +812,7 @@ export function OrbitLinkGroup({
               <RowTitle title={cardTitle(task.title, link)} href={href} />
               <div className="olc-meta">{[project, taskFacts(task, stateWord)].filter(Boolean).join(ORBIT_LINK_SEPARATOR)}</div>
             </div>
+            {taskStartable(task) && <TaskRunButton link={link} task={task} />}
             <div className="olc-group-side">
               <span className={`olc-word is-${shown.tone}`}>{shown.word}</span>
               {time && <span className="olc-meta">{time}</span>}

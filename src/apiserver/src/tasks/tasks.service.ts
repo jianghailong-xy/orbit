@@ -9008,8 +9008,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     return (await this.runnableTaskIds(ownerId, [id])).has(id);
   }
 
-  /** Exact task_start eligibility for one bounded response page, in one shared-predicate read. */
-  private async runnableTaskIds(ownerId: string, ids: readonly string[]): Promise<Set<string>> {
+  /** Exact task_start eligibility for one bounded response page, in one shared-predicate read. The
+   *  link cards read it too (`LinkPreviewsService`), so a card offers Run exactly where the list does. */
+  async runnableTaskIds(ownerId: string, ids: readonly string[]): Promise<Set<string>> {
     if (ids.length === 0) return new Set();
     const rows = await this.prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
       SELECT t.id

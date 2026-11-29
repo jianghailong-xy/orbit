@@ -534,11 +534,24 @@ test('link previews: five kinds of card, one answer for everything out of reach,
     });
     assert.ok(card.updatedAt);
 
+    // Done is not Run; neither is a task nobody is assigned to run.
+    assert.equal(card.runnable, false);
+
     const bare = byId(pub(bareTaskId)).task;
+    assert.equal(bare.runnable, false);
     assert.equal(bare.project, null);
     assert.equal(bare.assignee, null);
     assert.equal(bare.runs, 0);
     assert.equal(bare.lastRun, null);
+  });
+
+  await t.test('a task card offers Run where the task list does: ready, and not while blocked', async () => {
+    // p4 is open, assigned to an enabled workspace on a runner, with nothing ahead of it; p3 waits on p2.
+    const asked = await ask([{ kind: 'task', id: pub(p4) }, { kind: 'task', id: pub(p3) }]);
+    assert.equal(asked.status, 200, asked.body);
+    const [ready, blocked] = asked.json.previews;
+    assert.equal(ready.task.runnable, true);
+    assert.equal(blocked.task.runnable, false);
   });
 
   await t.test('a project card: readProjectPanorama’s lanes, ready with nothing running, and its coordinator', async () => {

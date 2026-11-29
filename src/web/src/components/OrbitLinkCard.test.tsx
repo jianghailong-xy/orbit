@@ -377,19 +377,52 @@ describe('task cards in a row, as one list', () => {
     target: { kind: 'task', id: decodeId(id) as string },
     source: { kind: 'ref', ref: `orbit-task:${id}` },
   });
-  async function renderGroup(answer: (id: string) => LinkPreview | undefined) {
+  async function renderGroup(answer: (id: string) => LinkPreview | undefined, client = queryClient()) {
     await act(async () => {
       root.render(
-        <MemoryRouter>
-          <OrbitLinkGroup
-            links={[ref(TASK), ref(OTHER)]}
-            previewFor={(l) => answer(l.target.id)}
-            stateWord={statusLabel}
-          />
-        </MemoryRouter>,
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <OrbitLinkGroup
+              links={[ref(TASK), ref(OTHER)]}
+              previewFor={(l) => answer(l.target.id)}
+              stateWord={statusLabel}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>,
       );
     });
   }
+
+  it('offers Run on a row the server would start, Retry on a failed one, and nothing on the rest', async () => {
+    await renderGroup((id) =>
+      previews.task(id === decodeId(OTHER)
+        ? { status: 'FAILED', runnable: true }
+        : { status: 'OPEN', runnable: true, lastRun: null, runs: 0 }),
+    );
+    expect(text('.olc-group-row .olc-run')).toEqual(['Run', 'Retry']);
+
+    // Not runnable, already running, done, or from a server that does not say: no button.
+    for (const over of [{ status: 'OPEN', runnable: false }, { status: 'OPEN', runnable: true, running: true },
+      { status: 'DONE', runnable: true }, { status: 'OPEN' }]) {
+      await renderGroup(() => previews.task(over));
+      expect(text('.olc-run'), JSON.stringify(over)).toEqual([]);
+    }
+  });
+
+  it('a press starts the task, named by the press, and reads the cards again', async () => {
+    fetchMock = vi.fn(async (url: string) => okJson(url === '/api/link-previews' ? { previews: [] } : { ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = queryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    await renderGroup(() => previews.task({ status: 'OPEN', runnable: true }), client);
+    await act(async () => (container.querySelector('.olc-group-row .olc-run') as HTMLButtonElement).click());
+    await settle();
+    const runs = requests().filter(([url]) => url.endsWith('/execute'));
+    expect(runs.map(([url]) => url)).toEqual([`/api/tasks/${TASK}/execute`]);
+    expect(runs[0][1]).toMatchObject({ method: 'POST' });
+    expect(JSON.parse(String(runs[0][1].body)).triggerId).toEqual(expect.any(String));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['link-previews'] });
+  });
 
   it('says the project once when every row shares it, and the count', async () => {
     await renderGroup((id) =>

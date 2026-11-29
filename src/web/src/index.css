@@ -10353,6 +10353,10 @@ button.chat-jump-start:hover {
 .olc-group-row .olc-title a:hover {
   text-decoration: underline;
 }
+/* A task the server would start now: the Tasks list's own Run, at the row's end before its state. */
+.olc-run {
+  flex: none;
+}
 .olc-word {
   flex: none;
   font-size: 12.5px;
