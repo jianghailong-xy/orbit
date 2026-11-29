@@ -2831,6 +2831,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// next claim wakes it without creating a duplicate supervisor.
 	startSession := func(job *ClaimedSession, initiallyActive bool) {
 		noteDocumentsDisabled(job.DocumentsDisabled)
+		// Only a reclaim starts a session cold, and its row's config is the claim's to give (configOnClaim).
+		job.configOnClaim = !initiallyActive
 		// §6.3 steps 2–3, and the only place they can go: BEFORE anything is staged, before a
 		// worktree exists and before an engine could be spawned. SR33 makes engine start a
 		// conjunction — the SOURCE is PINNED *and* the checkout stands on that commit — so a run

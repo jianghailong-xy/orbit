@@ -112,7 +112,7 @@ func (s *bgJobService) routineOnDsh(spec bgJobSpec) bool {
 // requestSetsEnv reports whether a job's environment holds anything beyond the agent's own.
 func (s *bgJobService) requestSetsEnv(spec bgJobSpec) bool {
 	for key, value := range spec.Env {
-		if own, ok := s.env[key]; !ok || own != value {
+		if own, ok := s.currentEnv()[key]; !ok || own != value {
 			return true
 		}
 	}
@@ -134,7 +134,7 @@ func (s *bgJobService) cardInput(spec bgJobSpec) map[string]interface{} {
 	if s.requestSetsEnv(spec) {
 		env := map[string]string{}
 		for key, value := range spec.Env {
-			if own, ok := s.env[key]; !ok || own != value {
+			if own, ok := s.currentEnv()[key]; !ok || own != value {
 				env[key] = value
 			}
 		}
@@ -443,7 +443,8 @@ func (s *bgJobService) startOwnerWait(args map[string]interface{}) bgSocketRespo
 	// switch. The timeout is cleared so the job waits as long as the owner takes, and only this tool is
 	// served. The request file is unlinked once open, so nothing is left behind however the job ends.
 	// The browser switch too, which browser_request_sign_in is served under (browser_tools.go).
-	browserOn := s.job != nil && s.job.BrowserEnabled
+	job := s.currentJob()
+	browserOn := job != nil && job.BrowserEnabled
 	command := fmt.Sprintf("{ rm -f %s && ORBIT_AGENT_ID=%s ORBIT_TASK_ID=%s %s=%s %s=%s %s=%s %s= %s mcp; } < %s",
 		shellQuote(file.Name()), shellQuote(s.agentID), shellQuote(s.taskID),
 		envMCPOrchestration, orchestrationEnv(s.allowOrchestration), envBrowser, browserEnv(browserOn),
@@ -455,7 +456,7 @@ func (s *bgJobService) startOwnerWait(args map[string]interface{}) bgSocketRespo
 		Dir:         s.execDir,
 		ScratchDir:  s.scratchDir,
 		Description: "Orbit " + name + ownerWaitJobDescriptionSuffix,
-		Env:         mergedBgEnv(s.env, nil),
+		Env:         mergedBgEnv(s.currentEnv(), nil),
 		SessionID:   s.sessionID,
 		WakeOnExit:  true,
 	})

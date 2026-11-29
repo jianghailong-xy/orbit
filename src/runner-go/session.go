@@ -502,7 +502,20 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 	claudeDir := claudeSessionConfigDirToRecord(job, execDir)
 	antigravityDir := antigravitySessionGoogleDirToRecord(job)
 	kimiHome := kimiSessionHomeToRecord(job, execDir)
+	cursorDir := cursorSessionAccountDirToRecord(job)
 	existing := readSessionMeta(filepath.Join(scratch, "meta.json"))
+	// A cold reclaim row's env is not the session's (configOnClaim): the accounts its record names stay until the
+	// claim's write, so a removal meanwhile still finds the session on the account it runs on. A conversation carried
+	// to another account before then (an account swap's carryHeldClaudeConversation) is recorded where it went.
+	if job.configOnClaim && existing != nil {
+		antigravityDir, cursorDir = existing.AntigravityGoogleDir, existing.CursorAccountDir
+		if !claudeStarted {
+			claudeDir = existing.ClaudeConfigDir
+		}
+		if !kimiStarted {
+			kimiHome = existing.KimiCodeHome
+		}
+	}
 	// A Kimi conversation stays in the account it ran on until the engine that starts on another
 	// carries it there, so a write before then — a cold claim already naming the account it moves to —
 	// keeps the account it is in: the one `orbit resume` has to open, and a removal has to leave alone.
@@ -546,7 +559,7 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		ClaudeConfigDir:      claudeDir,
 		AntigravityGoogleDir: antigravityDir,
 		KimiCodeHome:         kimiHome,
-		CursorAccountDir:     cursorSessionAccountDirToRecord(job),
+		CursorAccountDir:     cursorDir,
 		CursorIdentity:       cursorIdentity,
 		WorkDir:              execDir,
 		PreviousWorkDir:      previousWorkDir,
@@ -1239,7 +1252,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// idle, but only streams them to stdout on the next turn; tail the transcript so a shell
 	// that finishes between turns still clears from the "Background processes" tray. (Claude
 	// only — Codex has no such transcript; the glob would simply never match.)
-	if runtimeProvider(job) == providerClaude {
+	// Watched again for each claim a cold supervisor adopts (below), whose env may name another account.
+	watchClaudeTranscript := func(job *ClaimedSession) {
+		if runtimeProvider(job) != providerClaude {
+			return
+		}
 		// The account's own config directory when dispatch named one: the transcript is written
 		// wherever that session's CLI keeps its state, not necessarily in the runner's own.
 		configDir, err := claudeSessionAccountDir(job.Agent.Env, execDir)
@@ -1249,6 +1266,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		}
 		bg.startTranscriptWatcher(job.SessionUUID, configDir)
 	}
+	watchClaudeTranscript(job)
 	// The door the agent's background jobs come in through, served for the life of
 	// this session run rather than of any one engine: a job outlives the engine
 	// that asked for it, and the agent finds it again by the same id after a
@@ -1543,13 +1561,17 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		}
 		// A cold supervisor receives a fresh claim payload before it starts. Adopt
 		// its current model/env/runtime ids while retaining the runner-local WT that
-		// sessionPool.activate copied over.
+		// sessionPool.activate copied over. The job service and the transcript watcher
+		// started from the reclaim row, whose env a server may withhold (configOnClaim):
+		// they follow the claim too.
 		if claimedJob != nil && claimedJob != lastClaimJob {
 			job = claimedJob
 			lastClaimJob = claimedJob
 			firstSpawn = firstSpawnFor(job)
 			writeSessionMeta(scratch, job, execDir)
 			engineProvider.Store(runtimeProvider(job))
+			adoptSessionClaim(job)
+			watchClaudeTranscript(job)
 		}
 		// From the first activation attempt onward the server may have committed this
 		// generation even if its response never reaches us. Keep a release backstop before

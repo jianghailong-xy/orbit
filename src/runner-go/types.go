@@ -1620,6 +1620,11 @@ type ClaimedSession struct {
 	// liveMode is the session's permission mode as the goroutines serving its socket read it
 	// (background_gate.go); nil until that service starts.
 	liveMode *sessionLiveMode
+	// configOnClaim marks a reclaim row this runner keeps cold (not RUNNING or blank): no engine starts from it, and
+	// a server answering a runner that declares reclaimColdConfigOnClaimV1 sends it without its tools, prompts or env.
+	// What the session runs with arrives in its claim (sessionPool.activatePrepared), so a read before then of an
+	// account the env names is answered from the session's record instead (writeSessionMetaRecord, the account swap).
+	configOnClaim bool
 	// readonlySubagent marks a read-only SubAgent's child claim (subagentChildJob). A Claude child keeps the parent's
 	// mode without edit tools; every other engine keeps its own read-only setup, and Codex reads this to run in its
 	// read-only sandbox, since its plan mode refuses every command (codexPermissionMode).

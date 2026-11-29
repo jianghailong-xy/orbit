@@ -61,7 +61,12 @@ const (
 	// rather than listed here — see declaredSteerCapabilities — because a runner that names
 	// it is telling the control plane to file codex steers for this machine, and one whose
 	// loop still refuses them would make every mid-turn message fail instead of queue.
-	sessionCodexSteerV1            = "session-codex-steer-v1"
+	sessionCodexSteerV1 = "session-codex-steer-v1"
+	// A cold session's supervisor takes its config from its claim: the job service's env and job, and the Claude
+	// transcript watcher's directory, follow the claim's (runInteractiveSession), and nothing before the claim reads
+	// the reclaim row's env, tools or prompts (ClaimedSession.configOnClaim). The control plane then reclaims such a
+	// row with its scalars alone, and none of its secrets.
+	reclaimColdConfigOnClaimV1     = "reclaim-cold-config-on-claim/v1"
 	orchestrationCredentialMissing = "ORCHESTRATION_CREDENTIAL_MISSING"
 	orchestrationCredentialInvalid = "ORCHESTRATION_CREDENTIAL_INVALID"
 )
@@ -143,6 +148,7 @@ func init() {
 		bgOwnerStopCapabilityV1,
 		bgOutputTailCapabilityV1,
 		overCapacityCapabilityV1,
+		reclaimColdConfigOnClaimV1,
 	}, append(cursorAccountCapabilities(), defaultSignOutCapabilities()...)...), declaredSteerCapabilities()...), ",")
 	// Where 0600 means something (secret_file_unix.go); a Windows runner is never handed a secret.
 	if secretFilesSupported {
