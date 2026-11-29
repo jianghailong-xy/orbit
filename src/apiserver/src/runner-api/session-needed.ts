@@ -76,8 +76,14 @@ export const ATTACH_SESSION_IDS_MAX = 200;
  * At most ATTACH_SESSION_IDS_MAX, the RUNNING ones (a turn in flight) first, so a turn somebody watches is never left
  * out behind a page of pending merges; then by id, so a list cut short names the same rows from one beat to the next.
  *
- * A filter of P over the runner's open rows, without an index on P's columns (decided in step 3, design §10.2
- * question 6; see the comment on sessionNeededSql).
+ * A filter of P over the runner's open rows, without an index on P's columns (design §10.2 question 6, decided in step 3
+ * on the scale VM, 2026-11-29): over 65,535 rows it is one sequential scan of 41 to 56 ms, all buffers cached (38 ms
+ * mean through Prisma on full reconciles), and 34 ms to run plus 41 ms to plan with 65,403 supervised ids excluded,
+ * the set a runner of today sends. A partial index on P's session columns is not used: P ORs them with EXISTS over
+ * other tables, so the plan stays the scan (49 ms with the index in place); only the session columns alone use it.
+ * Serving P from indexes would mean a UNION of one indexed branch per reason, and a second spelling of P beside the one
+ * the census holds; for one scan at least every five minutes per runner (LINK_RECONCILE_EVERY_MS), and on each beat
+ * only while the list is non-empty, it is not worth it.
  */
 export async function readAttachSessionIds(
   prisma: Pick<PrismaService, '$queryRaw'>,

@@ -516,6 +516,10 @@ full-reconcile churn; whether it is worth building once step 5 has shipped is qu
    settled by the reaper after `CANCEL_GRACE_MS` (two minutes) as "end not honored". §5.3 attaches the session so the
    end is honoured promptly. With part C the server could settle it at once and skip the attach.
 6. **Partial index for the attach query**, or accept a scan of the runner's open sessions every five minutes?
+   *Decided in step 3 (2026-11-29, scale VM, 65,535 rows): no index.* The attach query is one sequential scan of
+   41 to 56 ms (38 ms mean through Prisma on full reconciles; 34 ms plus 41 ms of planning with today's 65,403
+   supervised ids excluded). A partial index on P's session columns is not used, because P ORs them with EXISTS over
+   other tables; using indexes would need P rewritten as a UNION of per-reason branches. See `readAttachSessionIds`.
 7. **One-day resync interval** as the bound on undetected drift: acceptable, or should it be tied to something
    observable instead?
 
