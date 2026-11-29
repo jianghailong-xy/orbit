@@ -120,7 +120,7 @@ describe('the create card in a conversation (board 2/2 ①)', () => {
       When: 'Daily 10:00 · Asia/Shanghai · first run tomorrow',
       'Runs in': 'apiserver · Codex agent',
       May: 'Check only · reads and reports, edits nothing',
-      Costs: 'Up to 7 runs a week, 30 min each',
+      Costs: 'Up to 7 runs a week',
       Today: 'Codex 0.48.0, same as pinned. Nothing to report.',
     });
     expect(card.querySelector('[data-fact="may"] b')!.textContent).toBe('Check only');
@@ -187,7 +187,7 @@ describe('the envelope card (board 2/2 ② ③)', () => {
     expect(card.querySelector('.sched-card-head')!.textContent).toBe('Let Codex stable check run more often?');
     expect(facts(card)).toEqual({
       Now: 'Daily 09:00 · up to 1 run a week',
-      Asked: 'Daily 10:00 · up to 7 runs a week, 30 min each',
+      Asked: 'Daily 10:00 · up to 7 runs a week',
     });
     expect(card.querySelector('[data-fact="asked"] b')!.textContent).toBe('Daily 10:00');
     expect(card.querySelector('.sched-card-note')!.textContent).toBe('Applies from the next run.');
