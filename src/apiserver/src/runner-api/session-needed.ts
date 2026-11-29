@@ -1,0 +1,130 @@
+import { Prisma } from '@prisma/client';
+import { sessionHeldSql } from '../common/session-release';
+import { sessionTurnStateSql } from '../sessions/session-turn-state';
+
+/**
+ * P(session): an open session of the runner needs a supervisor on it, a process of the runner holding it, for a reason
+ * the server can see (docs/design/runner-sync-at-scale.md §3, §4). A session for which it does not hold is dormant: the
+ * runner need not know it exists until the claim that brings it work, which carries the whole config. What only the
+ * runner knows — jobs handed across a self-update with no host yet, events still in a session's spool — it reads by
+ * `ids=` (§5.2).
+ *
+ * The reasons, one clause each:
+ *
+ *   a turn is queued or in flight      the turn state is QUEUED or IN_FLIGHT; or a conversation turn is PENDING or
+ *                                      IN_FLIGHT (what the inbox hands out, and what a takeover expires)
+ *   the engine generates on its own    engine_turn_active (a parked session's self-driven turn; a takeover clears it)
+ *   runner-hosted background work      running_bg_shells, running_bg_jobs, running_bg_job_activity, and the runner's
+ *                                      last beat naming the session (runner_presence.background_job_session_ids)
+ *   SubAgents and workflows            running_subagents; a RUNNING local SubAgent run or RUNNING workflow run, which a
+ *                                      takeover ends INTERRUPTED (interruptOrphanedSubagentRuns, …WorkflowRuns)
+ *   an approval card being read        a PENDING approval, which a takeover collects (reapApprovalsOfReplacedSupervisor)
+ *   an end to honour                   cancel_requested_at
+ *   a Merge or Commit to run           merge_status or commit_status 'pending'
+ *   an import not finished             import_source_cwd
+ *
+ * Every column a takeover clears is one of these, so a session it would clean up after is never left out: the census in
+ * session-needed.spec.ts holds each column takeoverLeases and takeoverLeasesBatch read or write to being named here, or
+ * to a reason it is not (TAKEOVER_COLUMNS). Generous on purpose: a session named that needs nothing costs the runner a
+ * cold supervisor, while one left out is cleaned up only when its next claim takes it over.
+ *
+ * `alias` names the session row of the query this goes into (a constant, never input), which reads held rows already;
+ * the clause reads held anyway, so it never names a released one.
+ */
+export function sessionNeededSql(alias: string): Prisma.Sql {
+  const s = Prisma.raw(alias);
+  return Prisma.sql`(${sessionHeldSql(alias)} AND (
+    ${sessionTurnStateSql(alias)} IN ('QUEUED', 'IN_FLIGHT')
+    OR ${s}."engine_turn_active"
+    OR cardinality(${s}."running_bg_shells") > 0
+    OR cardinality(${s}."running_bg_jobs") > 0
+    OR ${s}."running_bg_job_activity" <> '{}'::jsonb
+    OR cardinality(${s}."running_subagents") > 0
+    OR ${s}."cancel_requested_at" IS NOT NULL
+    OR ${s}."merge_status" = 'pending'
+    OR ${s}."commit_status" = 'pending'
+    OR ${s}."import_source_cwd" IS NOT NULL
+    OR EXISTS (
+      SELECT 1 FROM "conversation_turn" t
+      WHERE t."session_id" = ${s}."id" AND t."status" IN ('PENDING', 'IN_FLIGHT')
+    )
+    OR EXISTS (SELECT 1 FROM "approval" a WHERE a."session_id" = ${s}."id" AND a."status" = 'PENDING')
+    OR EXISTS (
+      SELECT 1 FROM "subagent_run" r
+      WHERE r."session_id" = ${s}."id" AND r."status" = 'RUNNING' AND r."target_runner_id" IS NULL
+    )
+    OR EXISTS (SELECT 1 FROM "subagent_workflow_run" w WHERE w."session_id" = ${s}."id" AND w."status" = 'RUNNING')
+    OR EXISTS (
+      SELECT 1 FROM "runner_presence" p
+      WHERE p."runner_id" = ${s}."assigned_runner_id" AND ${s}."id" = ANY (p."background_job_session_ids")
+    )
+  ))`;
+}
+
+/**
+ * Every column the takeover routes (RunnerApiController.takeoverLeases, takeoverLeasesBatch) read or write, as
+ * `table.column`, and what P makes of it: `inP` says which reason of sessionNeededSql reads it; `outside` why it is no
+ * reason for a supervisor. A takeover clears what the process it replaces left behind, so a column it reads or clears
+ * that P does not name is either state of the dead process that a dormant session could still carry — a reason missing
+ * from P — or one of the few columns below that say who owns or what runs the session. session-needed.spec.ts runs both
+ * routes and refuses a column that is in neither list, and an `inP` column that sessionNeededSql does not read.
+ */
+export const TAKEOVER_COLUMNS: Record<string, { inP: string } | { outside: string }> = {
+  'session.finished_at': { inP: 'held: P reads open sessions only' },
+  'session.turn_state': { inP: 'a turn queued or in flight' },
+  'session.engine_turn_active': { inP: 'the engine generates on its own; a takeover clears it' },
+  'session.running_bg_shells': { inP: 'runner-hosted background work; a takeover clears it' },
+  'session.running_bg_jobs': { inP: 'runner-hosted background work; a takeover clears it' },
+  'session.running_bg_job_activity': { inP: 'runner-hosted background work; a takeover clears it' },
+  'session.running_subagents': { inP: 'SubAgents the session hosts; a takeover clears it' },
+  'session.merge_status': { inP: 'a Merge to run: the takeover refuses while one may be executing' },
+  'session.commit_status': { inP: 'a Commit to run: the takeover refuses while one may be executing' },
+  'session.import_source_cwd': { inP: 'an import not finished (read by the takeover for the word it answers)' },
+  'conversation_turn.status': { inP: 'a turn in flight, whose lease a takeover expires' },
+  'approval.status': { inP: 'a PENDING card, which a takeover collects' },
+  'subagent_run.status': { inP: 'a RUNNING SubAgent run, which a takeover ends' },
+  'subagent_run.target_runner_id': { inP: 'only a local run ends with the process; a remote one is not the session\'s' },
+  'subagent_workflow_run.status': { inP: 'a RUNNING workflow run, which a takeover ends' },
+
+  'session.id': { outside: 'identity' },
+  'session.owner_id': { outside: 'identity: the reclaim reads the runner owner\'s sessions alone' },
+  'session.assigned_runner_id': { outside: 'scope: the reclaim reads the calling runner\'s sessions alone' },
+  'session.provider_builtin': { outside: 'which engine runs the session, not work for one' },
+  'session.inbox_lease_owner': {
+    outside: 'the lease a takeover rotates: a dormant session keeps a dead process\'s, safely (design §5.2)',
+  },
+  'session.inbox_lease_generation': { outside: 'the lease fence a takeover rotates, as inbox_lease_owner' },
+  'session.end_reason': { outside: 'the word of a released row; P reads held rows' },
+  'session.last_turn_outcome': { outside: 'the word of a released row; P reads held rows' },
+  'session.started_at': { outside: 'the word of a released row; P reads held rows' },
+  'session.kind': { outside: 'a LANDING is never a runner\'s work; the reclaim reads CONVERSATION rows alone' },
+  'session.merge_operation_id': { outside: 'judges a pending Merge, which merge_status names' },
+  'session.merge_operation_owner': { outside: 'judges a pending Merge, which merge_status names' },
+  'session.merge_requested_at': { outside: 'judges a pending Merge, which merge_status names' },
+  'session.commit_operation_id': { outside: 'judges a pending Commit, which commit_status names' },
+  'session.commit_operation_owner': { outside: 'judges a pending Commit, which commit_status names' },
+  'session.commit_requested_at': { outside: 'judges a pending Commit, which commit_status names' },
+  'project_landing.session_id': { outside: 'the word of a released LANDING row' },
+  'project_landing.settled_as': { outside: 'the word of a released LANDING row' },
+  'inbox_lease_generation.generation': { outside: 'the retired lease generation the takeover records' },
+  'inbox_lease_generation.session_id': { outside: 'the retired lease generation the takeover records' },
+  'inbox_lease_generation.lease_owner': { outside: 'the retired lease generation the takeover records' },
+  'inbox_lease_generation.retired_at': { outside: 'the retired lease generation the takeover records' },
+  'conversation_turn.session_id': { outside: 'the join key' },
+  'conversation_turn.lease_deadline_at': { outside: 'written on the in-flight turns P names by status' },
+  'conversation_turn.kind': { outside: 'a takeover expires message and shell turns; P names an in-flight turn of any kind' },
+  'approval.id': { outside: 'identity of the cards a takeover collects' },
+  'subagent_run.id': { outside: 'identity of the runs a takeover ends' },
+  'subagent_workflow_run.id': { outside: 'identity of the runs a takeover ends' },
+  'approval.session_id': { outside: 'the join key' },
+  'approval.message': { outside: 'written on the PENDING cards P names by status' },
+  'subagent_run.session_id': { outside: 'the join key' },
+  'subagent_run.result_summary': { outside: 'written on the RUNNING runs P names by status' },
+  'subagent_run.ended_at': { outside: 'written on the RUNNING runs P names by status' },
+  'subagent_run.wake_owed': { outside: 'written on the RUNNING runs P names by status' },
+  'subagent_run.workflow_run_id': { outside: 'written on the RUNNING runs P names by status' },
+  'subagent_workflow_run.session_id': { outside: 'the join key' },
+  'subagent_workflow_run.ended_at': { outside: 'written on the RUNNING runs P names by status' },
+  'subagent_workflow_run.wake_owed': { outside: 'written on the RUNNING runs P names by status' },
+  'subagent_workflow_run.error': { outside: 'written on the RUNNING runs P names by status' },
+};

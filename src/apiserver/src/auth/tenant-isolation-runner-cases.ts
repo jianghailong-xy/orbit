@@ -1229,6 +1229,9 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     as: SESSION,
     request: (of, mine) => ({ params: { id: mine.sessionId }, query: { around: of.turnId } }),
   },
+  // The reclaim of the sessions a runner names (design runner-sync-at-scale §5.2): only the calling runner's own open rows
+  // are read, so A's session there is answered as one that names nothing, an empty page.
+  'GET /runner/sessions/reclaim query ids': { as: RUNNER, request: (of) => ({ params: {}, query: { ids: of.sessionId } }) },
   'GET /runner/sessions query parentSessionId': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }),

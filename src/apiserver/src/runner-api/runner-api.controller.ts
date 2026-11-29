@@ -353,7 +353,8 @@ import {
 } from '../tasks/task-dispatch-refusal';
 import { CurrentManagedRunnerInstance, CurrentRunner } from './current-runner.decorator';
 import { NotifyDto } from './runner-notify.controller';
-import { reclaimExecConfig, reclaimPage, reclaimRuntimeIds, reclaimStatusFilter } from './reclaim-runtime';
+import { reclaimExecConfig, reclaimIds, reclaimPage, reclaimRuntimeIds, reclaimScope, reclaimStatusFilter } from './reclaim-runtime';
+import { sessionNeededSql } from './session-needed';
 import {
   RUNTIME_STARTED_EVENT_TYPES,
   RUNTIME_STARTED_SYSTEM_SUBTYPE,
@@ -4678,11 +4679,40 @@ export class RunnerApiController {
      * rows alone. Without it, every open row. Pages the same way, by id.
      */
     @Query('status') statusParam?: string,
+    /**
+     * `needed`: only the open rows a supervisor is needed for (sessionNeededSql), answered with `scope: "needed"`
+     * (reclaimScope). Pages the same way, by id.
+     */
+    @Query('scope') scopeParam?: string,
+    /** Exactly these sessions, comma-separated, at most 200, if open and this runner's (reclaimIds). Pages the same way. */
+    @Query('ids') idsParam?: string,
   ): Promise<ReclaimResponse> {
     const runnerDeclares = parseRunnerCapabilities(capabilitiesHeader);
     const residentEngines = new Set(residentEnginesParam === undefined ? [] : parseDrainScope(residentEnginesParam));
     const page = reclaimPage(after, limitParam);
     const statusFilter = reclaimStatusFilter(statusParam);
+    const scope = reclaimScope(scopeParam);
+    const named = reclaimIds(idsParam);
+    if (scope && (statusFilter || named)) throw new BadRequestException('scope is read alone, without status or ids');
+    // The needed rows of the page, in one statement that reads P (sessionNeededSql) over the runner's open rows and
+    // answers their ids alone; the rows themselves are read below by id, as any page's are. It decides the page, so
+    // a row released between the two reads does not end the paging early.
+    const needed = scope ? await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s."id"::text AS "id"
+      FROM "session" s
+      WHERE s."assigned_runner_id" = ${runner.id}::uuid AND s."owner_id" = ${runner.ownerId}::uuid
+        AND s."kind" = 'CONVERSATION'
+        ${page?.after ? Prisma.sql`AND s."id" > ${page.after}::uuid` : Prisma.empty}
+        AND ${sessionNeededSql('s')}
+      ORDER BY s."id"
+      ${page ? Prisma.sql`LIMIT ${page.limit + 1}` : Prisma.empty}
+    ` : undefined;
+    const neededPage = needed && page && needed.length > page.limit ? needed.slice(0, page.limit) : needed;
+    const idFilter = neededPage
+      ? { in: neededPage.map((row) => row.id) }
+      : page?.after || named
+        ? { ...(page?.after ? { gt: page.after } : {}), ...(named ? { in: named } : {}) }
+        : undefined;
     const read = await this.prisma.session.findMany({
       where: {
         assignedRunnerId: runner.id,
@@ -4691,10 +4721,10 @@ export class RunnerApiController {
         // A reclaim re-hands live work to a runner that lost contact; a LANDING is never work a
         // runner holds (§2.9 LS6).
         sessionKind: 'CONVERSATION',
-        ...(page?.after ? { id: { gt: page.after } } : {}),
+        ...(idFilter ? { id: idFilter } : {}),
         ...(statusFilter ? { AND: [statusFilter] } : {}),
       },
-      ...(page ? { orderBy: { id: 'asc' as const }, take: page.limit + 1 } : {}),
+      ...(page ? { orderBy: { id: 'asc' as const }, ...(neededPage ? {} : { take: page.limit + 1 }) } : {}),
       include: {
         // Same standing "always allow" grants the claim path sends: a reclaimed session must
         // not start re-asking about calls this workspace already approved permanently.
@@ -4730,8 +4760,8 @@ export class RunnerApiController {
     });
     // One row past the page says another page follows; it is not part of this one, so a snapshot whose size is a whole
     // number of pages ends without asking for an empty one.
-    const sessions = page && read.length > page.limit ? read.slice(0, page.limit) : read;
-    const hasMore = sessions !== read;
+    const sessions = !neededPage && page && read.length > page.limit ? read.slice(0, page.limit) : read;
+    const hasMore = neededPage ? neededPage !== needed : sessions !== read;
     const supportsDsh = runnerAdvertisesProvider(providerHeader, AgentProvider.DSH)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.DSH);
     const supportsCursor = runnerAdvertisesProvider(providerHeader, AgentProvider.CURSOR)
@@ -5081,8 +5111,8 @@ export class RunnerApiController {
     }
     // The cursor is the last row read, not the last row answered: a row left out above (an engine this runner cannot
     // drive, a provider no longer usable) must not end the paging early, nor be read again.
-    const nextAfter = hasMore ? sessions[sessions.length - 1].id : undefined;
-    return { sessions: out, ...(nextAfter ? { nextAfter } : {}) };
+    const nextAfter = !hasMore ? undefined : neededPage ? neededPage[neededPage.length - 1].id : sessions[sessions.length - 1].id;
+    return { sessions: out, ...(nextAfter ? { nextAfter } : {}), ...(scope ? { scope } : {}) };
   }
 
   /**

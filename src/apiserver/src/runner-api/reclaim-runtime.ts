@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { AgentExecConfig, AgentProvider, RECLAIM_COLD_CONFIG_ON_CLAIM_V1, RunStatus } from '@orbit/shared';
+import { AgentExecConfig, AgentProvider, RECLAIM_COLD_CONFIG_ON_CLAIM_V1, RunStatus, toUuid } from '@orbit/shared';
 
 import { TurnState, turnStateFilter, turnStateOfWord } from '../sessions/session-turn-state';
 
@@ -74,6 +74,40 @@ export function reclaimStatusFilter(status: string | undefined): Prisma.SessionW
   }
   const states = [...new Set(words.map((word): TurnState | null => turnStateOfWord(word)))];
   return turnStateFilter(states);
+}
+
+/**
+ * The `scope` of GET /runner/sessions/reclaim: `needed` reads only the open rows a supervisor is needed for
+ * (sessionNeededSql, docs/design/runner-sync-at-scale.md §5.2), and the answer says `scope: "needed"` so a runner can
+ * tell this server from one that ignored the word and answered every row. Without it, every row, as an older runner
+ * reads them. Any other word is refused rather than read as none. It is a filter of its own: with `status` or `ids`
+ * beside it the request is refused, since neither is what a runner reading by need asks.
+ */
+export function reclaimScope(scope: string | undefined): 'needed' | undefined {
+  if (scope === undefined) return undefined;
+  if (scope !== 'needed') throw new BadRequestException('scope must be needed');
+  return scope;
+}
+
+/** The most sessions one `ids=` of the reclaim names. */
+export const RECLAIM_IDS_MAX = 200;
+
+/**
+ * The `ids` of GET /runner/sessions/reclaim, comma-separated (public ids or UUIDs), as UUIDs: exactly these rows, if
+ * they are open and assigned to the runner asking, paged as the snapshot is. What only the runner knows makes a
+ * session need a host — jobs it adopted across a self-update, events in a session's spool — so it names them (design
+ * §5.2). An empty list, more than RECLAIM_IDS_MAX, or an id that is none is refused.
+ */
+export function reclaimIds(ids: string | undefined): string[] | undefined {
+  if (ids === undefined) return undefined;
+  const named = ids.split(',').map((id) => id.trim()).filter((id) => id !== '');
+  if (named.length === 0) throw new BadRequestException('ids must name at least one session');
+  if (named.length > RECLAIM_IDS_MAX) throw new BadRequestException(`ids names at most ${RECLAIM_IDS_MAX} sessions`);
+  try {
+    return [...new Set(named.map((id) => toUuid(id)))];
+  } catch {
+    throw new BadRequestException('ids must name sessions');
+  }
 }
 
 /**

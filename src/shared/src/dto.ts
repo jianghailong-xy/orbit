@@ -4284,6 +4284,12 @@ export interface ReclaimResponse {
   sessions: ReclaimSession[];
   /** Asked for as a page (`limit`): the `after` of the next page, absent once this page is the last. */
   nextAfter?: string;
+  /**
+   * Asked for with `scope=needed`: the rows are the open sessions a supervisor is needed for, not every open one. A
+   * server that predates the filter ignores the word and answers every row without this, which is how a runner tells
+   * the two apart (docs/design/runner-sync-at-scale.md §5.2, §6).
+   */
+  scope?: 'needed';
 }
 
 /** Runner-authenticated response for refreshing a live session's orchestration proof. */

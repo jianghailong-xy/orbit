@@ -4,7 +4,9 @@ import { RunStatus } from '@orbit/shared';
 import { AgentExecConfig, AgentProvider, RECLAIM_COLD_CONFIG_ON_CLAIM_V1 } from '@orbit/shared';
 import { BadRequestException } from '@nestjs/common';
 import { turnStateFilter } from '../sessions/session-turn-state';
-import { RECLAIM_PAGE_MAX, reclaimExecConfig, reclaimPage, reclaimStatusFilter } from './reclaim-runtime';
+import {
+  RECLAIM_IDS_MAX, RECLAIM_PAGE_MAX, reclaimExecConfig, reclaimIds, reclaimPage, reclaimScope, reclaimStatusFilter,
+} from './reclaim-runtime';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { RunnerApiController } from './runner-api.controller';
 
@@ -576,4 +578,128 @@ test('a reclaim pass writes a mode record only where the mode moved, and reads e
   const second = await controller.reclaim(runner);
   assert.deepEqual(modeWrites, []);
   assert.deepEqual(second, first);
+});
+
+// docs/design/runner-sync-at-scale.md §5.2: a restarting runner reads only the sessions a supervisor is needed for, and
+// the answer says it filtered, so a runner can tell this server from one that ignored the word and answered every row.
+test('reclaim scope=needed pages the rows P names, and says so', async () => {
+  const ids = [
+    '11111111-1111-4111-8111-111111111111',
+    '11111111-1111-4111-8111-111111111112',
+    '11111111-1111-4111-8111-111111111113',
+  ];
+  const row = (id: string) => ({
+    id, ownerId: '22222222-2222-4222-8222-222222222222', status: RunStatus.AWAITING_INPUT, provider: 'codex',
+    providerBuiltin: true, model: 'gpt-catalog', permissionMode: null, effort: null, title: 'needed session',
+    runtimeSessionId: null, inboxLeaseOwner: null, branch: null, mergeTarget: null, workspaceId: null, taskId: null,
+    workspace: null,
+    assignedRunner: { runtimeDefaultModels: {}, modelCatalog: { codex: [{ value: 'gpt-catalog', label: 'Catalog' }] } },
+  });
+  const neededReads: Array<{ text: string; values: readonly unknown[] }> = [];
+  const asked: Array<{ where: Record<string, unknown>; take?: number; orderBy?: unknown }> = [];
+  const prisma = {
+    modelProvider: { findMany: async () => [] },
+    user: { findUnique: async () => null },
+    session: {
+      findMany: async (args: { where: { id?: { in?: string[] } }; take?: number; orderBy?: unknown }) => {
+        asked.push(args);
+        return (args.where.id?.in ?? []).map(row);
+      },
+    },
+    $queryRaw: async (...args: unknown[]) => {
+      const { text, values } = renderRawQuery(args);
+      if (!text.includes('"running_bg_jobs"')) return [];
+      neededReads.push({ text, values });
+      const after = values.find((v) => typeof v === 'string' && ids.includes(v)) as string | undefined;
+      const limit = values.find((v) => typeof v === 'number') as number | undefined;
+      const rest = ids.filter((id) => after === undefined || id > after);
+      return rest.slice(0, limit ?? rest.length).map((id) => ({ id }));
+    },
+    $executeRaw: async () => 1,
+  } as never;
+  const controller = new RunnerApiController(
+    prisma, {} as never, {} as never, {} as never, {} as never, {} as never,
+    { appendFor: async (_tx: unknown, _sessionId: unknown, content?: string) => content } as never,
+  );
+  const runner = { id: '33333333-3333-4333-8333-333333333333', ownerId: '22222222-2222-4222-8222-222222222222' };
+  const needed = (after?: string, limit?: string) =>
+    controller.reclaim(runner, undefined, undefined, after, limit, undefined, undefined, 'needed');
+
+  const first = await needed(undefined, '2');
+  assert.equal(first.scope, 'needed', 'the answer says it read by need');
+  assert.deepEqual(first.sessions.map((s) => s.sessionId), ids.slice(0, 2));
+  assert.equal(first.nextAfter, ids[1]);
+  assert.match(neededReads[0].text, /ORDER BY s\."id"/);
+  assert.ok(neededReads[0].values.includes(3), 'one row past the page says whether another follows');
+  assert.deepEqual(asked[0].where.id, { in: ids.slice(0, 2) }, 'the rows are read by the ids P answered');
+  assert.equal(asked[0].take, undefined, 'P decided the page');
+  assert.equal(asked[0].where.finishedAt, null, 'still only open rows');
+
+  const last = await needed(first.nextAfter, '2');
+  assert.deepEqual(last.sessions.map((s) => s.sessionId), ids.slice(2));
+  assert.equal('nextAfter' in last, false);
+  assert.equal(last.scope, 'needed');
+  assert.ok(neededReads[1].values.includes(ids[1]), 'the next page starts after the cursor');
+
+  // A row P named but released before its read: the paging goes on from the row P read, not the row answered.
+  const released = await controller.reclaim(runner, undefined, undefined, undefined, '1', undefined, undefined, 'needed');
+  assert.equal(released.nextAfter, ids[0]);
+
+  // An older runner names no scope: no P read, and no echo.
+  const reads = neededReads.length;
+  const whole = await controller.reclaim(runner, undefined, undefined, undefined, '2');
+  assert.equal(neededReads.length, reads);
+  assert.equal('scope' in whole, false);
+
+  // scope is read alone.
+  await assert.rejects(controller.reclaim(runner, undefined, undefined, undefined, '2', undefined, 'RUNNING', 'needed'), BadRequestException);
+  await assert.rejects(controller.reclaim(runner, undefined, undefined, undefined, '2', undefined, undefined, 'needed', ids[0]), BadRequestException);
+});
+
+test('reclaim ids= reads exactly the named rows of the calling runner, a page at a time', async () => {
+  const asked: Array<{ where: Record<string, unknown>; take?: number }> = [];
+  const prisma = {
+    modelProvider: { findMany: async () => [] },
+    user: { findUnique: async () => null },
+    session: {
+      findMany: async (args: { where: Record<string, unknown>; take?: number }) => {
+        asked.push(args);
+        return [];
+      },
+    },
+    $queryRaw: async () => [],
+    $executeRaw: async () => 1,
+  } as never;
+  const controller = new RunnerApiController(
+    prisma, {} as never, {} as never, {} as never, {} as never, {} as never,
+    { appendFor: async (_tx: unknown, _sessionId: unknown, content?: string) => content } as never,
+  );
+  const runner = { id: '33333333-3333-4333-8333-333333333333', ownerId: '22222222-2222-4222-8222-222222222222' };
+  const a = '11111111-1111-4111-8111-111111111111';
+  const b = '11111111-1111-4111-8111-111111111112';
+
+  const answer = await controller.reclaim(runner, undefined, undefined, a, '200', undefined, undefined, undefined, `${a},${b}`);
+  assert.deepEqual(asked[0].where.id, { gt: a, in: [a, b] }, 'the named rows, paged by id');
+  assert.equal(asked[0].where.assignedRunnerId, runner.id, 'the calling runner\'s rows alone');
+  assert.equal(asked[0].where.ownerId, runner.ownerId);
+  assert.equal(asked[0].where.finishedAt, null, 'open rows alone');
+  assert.equal(asked[0].take, 201);
+  assert.equal('scope' in answer, false, 'ids= is no scope');
+});
+
+test('reclaimScope and reclaimIds read the words a runner sends and refuse any other', () => {
+  assert.equal(reclaimScope(undefined), undefined);
+  assert.equal(reclaimScope('needed'), 'needed');
+  for (const scope of ['', 'all', 'NEEDED', 'needed,all']) {
+    assert.throws(() => reclaimScope(scope), BadRequestException, JSON.stringify(scope));
+  }
+  const a = '11111111-1111-4111-8111-111111111111';
+  assert.equal(reclaimIds(undefined), undefined);
+  assert.deepEqual(reclaimIds(`${a}, ${a.toUpperCase()}`), [a], 'one row, however often it is named');
+  assert.deepEqual(reclaimIds(Array.from({ length: RECLAIM_IDS_MAX }, () => a).join(',')), [a]);
+  const tooMany = Array.from({ length: RECLAIM_IDS_MAX + 1 }, (_, i) => `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`);
+  assert.throws(() => reclaimIds(tooMany.join(',')), BadRequestException, 'at most 200');
+  for (const ids of ['', ',', 'not an id!', `${a},../x`]) {
+    assert.throws(() => reclaimIds(ids), BadRequestException, JSON.stringify(ids));
+  }
 });
