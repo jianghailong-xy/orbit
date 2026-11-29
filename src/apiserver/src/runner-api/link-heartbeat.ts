@@ -69,7 +69,8 @@ export type HeartbeatFactRole =
  * interface, so a member added there does not compile until it is classified here.
  *
  *   leaseOwner, draining, supervisedSessionIds   whose merges, commits, integration jobs, repository operations and
- *                                                Codex resets the beat claims, and which leases it reports lost.
+ *                                                Codex resets the beat claims, which leases it reports lost, and
+ *                                                which sessions it is asked to attach.
  *   engines                                      its change runs the signed-out notice and the finished-install
  *                                                cleanup, which read the runner row first.
  *   expiredCommitErrors                          rare, and it clears session rows the worktree snapshots write too:
@@ -161,6 +162,16 @@ export const HEARTBEAT_DELIVERIES = {
     pending: 'carried beside cancelSessionIds, for as long as it carries the session',
   },
   leaseLostSessionIds: { how: 'EVERY_BEAT', reads: 'the lease of every supervised session, by the leaseLostSessionIds rule' },
+  // What makes a dormant session needed is written by the writers below, which mark; a change in what the process
+  // supervises is a DELIVERY fact (supervisedSessionIds), so the beat that names it supervised reconciles in full too.
+  attachSessionIds: {
+    how: 'MARKED',
+    writers: [
+      'sessions/sessions.service.ts#mergeToMain', 'sessions/sessions.service.ts#queueCheckoutAction',
+      'sessions/sessions.service.ts#publishEndIntent',
+    ],
+    pending: 'a session P holds for that the process does not supervise: every full answer lists it until a beat names it supervised',
+  },
   maxConcurrent: { how: 'EVERY_BEAT', reads: 'runner.max_concurrent, which the quiet answer carries' },
   burstConcurrent: { how: 'EVERY_BEAT', reads: 'runner.burst_concurrent, which the quiet answer carries' },
   minFreeDiskMb: {
@@ -983,6 +994,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
   return (
     answer.cancelSessionIds.length > 0
     || (answer.leaseLostSessionIds?.length ?? 0) > 0
+    || (answer.attachSessionIds?.length ?? 0) > 0
     || (answer.mergeRequests?.length ?? 0) > 0
     || (answer.commitRequests?.length ?? 0) > 0
     || (answer.artifactRequests?.length ?? 0) > 0

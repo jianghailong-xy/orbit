@@ -5,7 +5,7 @@ import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
 import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeless-checkout';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY } from '@orbit/shared';
+import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -354,7 +354,7 @@ import {
 import { CurrentManagedRunnerInstance, CurrentRunner } from './current-runner.decorator';
 import { NotifyDto } from './runner-notify.controller';
 import { reclaimExecConfig, reclaimIds, reclaimPage, reclaimRuntimeIds, reclaimScope, reclaimStatusFilter } from './reclaim-runtime';
-import { sessionNeededSql } from './session-needed';
+import { readAttachSessionIds, sessionNeededSql } from './session-needed';
 import {
   RUNTIME_STARTED_EVENT_TYPES,
   RUNTIME_STARTED_SYSTEM_SUBTYPE,
@@ -3078,6 +3078,14 @@ export class RunnerApiController {
       .then(() => this.realtime.keepingWork(cancelSessionIds))
       .then((ids) => (Array.isArray(ids) ? ids : []))
       .catch(() => []);
+    // The sessions a supervisor is needed for that this process does not supervise (session-needed.ts,
+    // readAttachSessionIds), to a runner that supervises by need, and which says what it supervises with a lease owner:
+    // an attach takes over a lease. Read apart, as the kept work is: a read that fails leaves the list out, which the
+    // runner reads as nothing to attach, and the next full reconcile lists them again.
+    const attachSessionIds = heartbeatLeaseOwner && runnerSupportsCapability(capabilities, SESSION_ATTACH_V1)
+      ? await readAttachSessionIds(this.prisma, { id: runner.id, ownerId: updated.ownerId }, supervisedSessionIds)
+        .catch(() => [])
+      : [];
     // The secrets this runner may hold (design §6.3). A read that fails leaves both fields out, which the runner reads
     // as "nothing stated" — never as "remove everything".
     let secretReconcile: Awaited<ReturnType<OwnerSecretsService['reconcileFor']>> | undefined;
@@ -3125,6 +3133,9 @@ export class RunnerApiController {
       cancelSessionIds,
       ...(keepWorkSessionIds.length > 0 ? { keepWorkSessionIds } : {}),
       leaseLostSessionIds: ownershipLostSessionIds,
+      // Only to a runner that declares session-attach/v1, and only when it names one: every other runner's answer keeps
+      // its shape.
+      ...(attachSessionIds.length > 0 ? { attachSessionIds } : {}),
       maxConcurrent,
       burstConcurrent: managedCeiling === undefined
         ? updated.burstConcurrent

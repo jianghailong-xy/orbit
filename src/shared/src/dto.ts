@@ -1746,6 +1746,12 @@ export interface RunnerHeartbeatResponse {
    *  Kept separate from durable user cancellation: a cold supervisor detaches
    *  without finalizing, while active/warm engines observe their endpoint fence. */
   leaseLostSessionIds?: string[];
+  /** Open sessions of the runner a supervisor is needed for (sessionNeededSql: a Merge, a Commit or an end to run, a
+   *  turn in flight, …) that this process does not supervise, at most 200, RUNNING ones first
+   *  (docs/design/runner-sync-at-scale.md §5.3): attach each with GET /runner/sessions/reclaim?ids=. Level-triggered:
+   *  every full answer lists a session until a beat names it supervised. Sent only to a runner that declares
+   *  SESSION_ATTACH_V1, and absent when there are none. */
+  attachSessionIds?: string[];
   /** The runner's authoritative max-concurrent (the editable DB value). The runner
    *  adopts this live on each heartbeat, so a UI/API change to it takes effect within
    *  one heartbeat without restarting the runner. */
@@ -4316,6 +4322,14 @@ export const SESSION_RELEASE_V1 = 'session-release/v1';
  * sends that runner every row it keeps cold with its scalars alone (ReclaimSession.agent).
  */
 export const RECLAIM_COLD_CONFIG_ON_CLAIM_V1 = 'reclaim-cold-config-on-claim/v1';
+
+/**
+ * Runner capability (X-Orbit-Runner-Capabilities, read on each request): the runner supervises by need
+ * (docs/design/runner-sync-at-scale.md §5.3, §6). A full heartbeat reconcile answers it `attachSessionIds`, the open
+ * sessions a supervisor is needed for that this process does not supervise, and the runner attaches each through
+ * GET /runner/sessions/reclaim?ids=. A runner without it is answered no list.
+ */
+export const SESSION_ATTACH_V1 = 'session-attach/v1';
 
 /**
  * One EXECUTABLE acceptance round: what the runner's turn-complete reported for a server-queued acceptance shell turn

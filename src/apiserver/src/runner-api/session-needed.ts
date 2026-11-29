@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import type { PrismaService } from '../prisma/prisma.service';
 import { sessionHeldSql } from '../common/session-release';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 
@@ -62,6 +63,38 @@ export function sessionNeededSql(alias: string): Prisma.Sql {
       SELECT p."runner_id", unnest(p."background_job_session_ids") FROM "runner_presence" p
     )
   ))`;
+}
+
+/** The most sessions one heartbeat answer's attachSessionIds names: what one GET /runner/sessions/reclaim?ids= reads. */
+export const ATTACH_SESSION_IDS_MAX = 200;
+
+/**
+ * The heartbeat answer's attachSessionIds (docs/design/runner-sync-at-scale.md §5.3): the open sessions of the runner P
+ * holds for that the beating process does not supervise, as the beat's supervisedSessionIds say until the server holds
+ * that set (§5.5). A Merge, a Commit or an end on a dormant session, a set-aside or late-claimed row: each makes P hold
+ * for a session no process supervises, and the list names it on every full reconcile until a beat names it supervised.
+ * At most ATTACH_SESSION_IDS_MAX, the RUNNING ones (a turn in flight) first, so a turn somebody watches is never left
+ * out behind a page of pending merges; then by id, so a list cut short names the same rows from one beat to the next.
+ *
+ * A filter of P over the runner's open rows, without an index on P's columns (decided in step 3, design §10.2
+ * question 6; see the comment on sessionNeededSql).
+ */
+export async function readAttachSessionIds(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  runner: { id: string; ownerId: string },
+  supervised: readonly string[],
+): Promise<string[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT s."id"::text AS "id"
+    FROM "session" s
+    WHERE s."assigned_runner_id" = ${runner.id}::uuid AND s."owner_id" = ${runner.ownerId}::uuid
+      AND s."kind" = 'CONVERSATION'
+      AND ${sessionNeededSql('s')}
+      AND s."id" <> ALL(${[...supervised]}::uuid[])
+    ORDER BY ${sessionTurnStateSql('s')} IS NOT DISTINCT FROM 'IN_FLIGHT' DESC, s."id"
+    LIMIT ${ATTACH_SESSION_IDS_MAX}
+  `;
+  return rows.map((row) => row.id);
 }
 
 /**
