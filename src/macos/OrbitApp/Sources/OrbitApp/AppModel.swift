@@ -510,6 +510,12 @@ final class AppModel {
 #if DEBUG
     /// Test-only: a screenshot gallery's Drive model.
     func seedDriveForTesting(_ model: DriveModel) { drive = model }
+
+    func seedSessionCompletionForTesting(api: APIClient) {
+        self.api = api
+        openListReader = OpenListReader(api: api)
+        ownerRequests = OwnerRequestsModel(api: api)
+    }
 #endif
 
     init() {

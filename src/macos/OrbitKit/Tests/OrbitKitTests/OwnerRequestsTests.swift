@@ -62,6 +62,21 @@ final class OwnerRequestsTests: XCTestCase {
     private let sessionID = "0195f3a2-0000-7000-8000-0000000000aa"
     private let now = ISO8601DateFormatter().date(from: "2026-11-07T10:55:00Z")!
 
+    func testCompleteCountsOnlyTheSessionsUnexpiredPendingQuestions() throws {
+        let pending = json("DECISION", extra: #","id":"pending""#)
+        let noDeadline = json("CONFIRM", extra: #","id":"no-deadline","expiresAt":null"#)
+        let boundary = json("MANUAL_STEP", extra: #","id":"expired","expiresAt":"2026-11-07T10:55:00Z""#)
+        let elsewhere = json("SECRET", extra: #","id":"other","askedBySessionId":"another-session""#)
+        let ignored = ["SCHEDULE_FAILED", "SCHEDULE_HELD", "SCHEDULE_APPROVAL", "SCHEDULE_WIDEN",
+                       "CONDITION_UNKNOWN", "CONDITION_STILL_WAITING"].map { json($0) }
+        let rows = [pending, noDeadline, boundary, elsewhere, json("DECISION", state: "DONE")] + ignored
+        let list = try JSONDecoder().decode(OwnerRequestList.self,
+                                           from: Data("{\"requests\":[\(rows.joined(separator: ","))]}".utf8))
+
+        let questions = OwnerRequests.questionsCompleteEnds(list.requests, sessionID: sessionID, now: now)
+        XCTAssertEqual(questions.map(\.id), ["pending", "no-deadline"])
+    }
+
     override func tearDown() {
         OwnerRequestURLProtocol.handler = nil
         super.tearDown()
