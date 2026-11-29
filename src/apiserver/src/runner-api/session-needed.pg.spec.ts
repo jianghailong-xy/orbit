@@ -85,7 +85,13 @@ test('the reclaim reads by need and by id', { skip, concurrency: 1, timeout: 600
     return id;
   }
   const turn = (sessionId: string, status: string) =>
-    db.conversationTurn.create({ data: { sessionId, seq: 1, clientTurnId: randomUUID(), content: 'hi', status } });
+    db.conversationTurn.create({
+      data: {
+        sessionId, seq: 1, clientTurnId: randomUUID(), content: 'hi', status,
+        // A HELD turn is one being translated (conversation_turn_translation_chk).
+        ...(status === 'HELD' ? { displayPrompt: 'salut', translationLang: 'en', translationState: 'TRANSLATING' } : {}),
+      },
+    });
   const approval = (sessionId: string, status: string) =>
     db.approval.create({ data: { sessionId, toolName: 'Bash', input: {}, status } });
   const subagentRun = (of: Runner, sessionId: string, targetRunnerId: string | null) =>
