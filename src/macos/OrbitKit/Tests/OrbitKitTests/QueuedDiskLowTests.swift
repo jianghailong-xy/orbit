@@ -57,5 +57,7 @@ final class QueuedDiskLowTests: XCTestCase {
         XCTAssertTrue(web.contains("export const DISK_LOW_TITLE = '\(QueuedDiskLow.title)';"))
         XCTAssertTrue(web.contains("export const DISK_LOW_WAIT = '\(QueuedDiskLow.wait)';"))
         XCTAssertTrue(web.contains("case '\(QueuedDiskLow.reason)':"))
+        XCTAssertTrue(web.contains("export const DISK_LOW_START_ANYWAY = '\(QueuedDiskLow.startAnyway)';"))
+        XCTAssertTrue(web.contains("export const DISK_LOW_START_ANYWAY_FAILED = \"\(QueuedDiskLow.startAnywayFailed)\";"))
     }
 }
