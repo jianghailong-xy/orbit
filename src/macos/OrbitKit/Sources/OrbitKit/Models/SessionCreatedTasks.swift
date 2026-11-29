@@ -5,8 +5,7 @@ public struct SessionCreatedTasksActive: Codable, Equatable, Sendable {
     public let running: Int
     public let queued: Int
     /// The Tasks strip's tallies (docs/mocks/session-row-task-progress), which the badge draws as a
-    /// progress ring. Optional and ignored here — drawing the ring is a separate task — and omitted
-    /// by older control planes.
+    /// progress ring (`progress`). Optional and omitted by older control planes.
     public let done: Int?
     public let failed: Int?
     public let total: Int?
@@ -21,7 +20,27 @@ public struct SessionCreatedTasksActive: Codable, Equatable, Sendable {
 
     public var count: Int { running + queued }
 
-    /// The row badge's accessibility and hover text, matching the web's sessionCreatedTasksTip.
+    /// What the badge draws as progress (docs/mocks/session-row-task-progress, the owner's choices
+    /// 2026-11-29): `done` of `total`, the Tasks strip's tallies, with `failed` and the tasks in
+    /// flight (running and queued) as the ring's other arcs. Nil when nothing is in flight and
+    /// nothing is left open (the badge is not drawn), or from a control plane that sends no tallies,
+    /// which draws the in-flight count instead.
+    public var progress: SessionCreatedTasksProgress? {
+        guard let total = total else { return nil }
+        let inFlight = count
+        let done = self.done ?? 0
+        let failed = self.failed ?? 0
+        // With nothing in flight the ring still shows while a task is open
+        // (docs/mocks/session-row-task-idle, choice A), and goes once every task has finished,
+        // failures included (D3). The server sends no such row; this is the rule.
+        if inFlight == 0 && total - done - failed <= 0 { return nil }
+        // The tallies and the in-flight count are two reads; never draw more arcs than the ring holds.
+        return SessionCreatedTasksProgress(done: done, failed: failed, inFlight: inFlight,
+                                           total: max(total, done + failed + inFlight))
+    }
+
+    /// The row badge's accessibility and hover text for the checkbox badge, matching the web's
+    /// sessionCreatedTasksTip.
     public var tip: String {
         if running > 0 {
             let runningText = "\(running) \(running == 1 ? "task" : "tasks") running"
@@ -32,6 +51,36 @@ public struct SessionCreatedTasksActive: Codable, Equatable, Sendable {
         }
         return ""
     }
+
+    /// The progress tip, matching the web's sessionCreatedTasksProgressTip: `1 of 2 tasks done`,
+    /// then `N running`, `N queued`, `N open` (not started, or started and not running now) and
+    /// `N failed`, leaving out what is none.
+    public var progressTip: String {
+        guard let p = progress else { return tip }
+        var parts = ["\(p.done) of \(p.total) \(p.total == 1 ? "task" : "tasks") done"]
+        if running > 0 { parts.append("\(running) running") }
+        if queued > 0 { parts.append("\(queued) queued") }
+        let open = p.total - p.done - p.failed - p.inFlight
+        if open > 0 { parts.append("\(open) open") }
+        if p.failed > 0 { parts.append("\(p.failed) failed") }
+        return parts.joined(separator: SessionCreatedTasksCopy.separator)
+    }
+
+    /// Whether the badge's flow segment animates (docs/mocks/session-row-task-motion, option A): the
+    /// badge is a ring (a progress from the tallies), at least one task is running, the user has not
+    /// asked for reduced motion, and the list is the page showing (live cues on). A queued-only or
+    /// idle batch stays still, as does the checkbox badge an older control plane draws.
+    public func animatesFlow(reduceMotion: Bool, liveCues: Bool) -> Bool {
+        progress != nil && running > 0 && !reduceMotion && liveCues
+    }
+}
+
+/// The ring's four numbers, as the web's `sessionCreatedTasksProgress` spells them.
+public struct SessionCreatedTasksProgress: Equatable, Sendable {
+    public let done: Int
+    public let failed: Int
+    public let inFlight: Int
+    public let total: Int
 }
 
 // `GET /api/sessions/:id/created-tasks?limit=`: what the "Tasks created here" card above a session's

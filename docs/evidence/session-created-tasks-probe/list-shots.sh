@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# TEMPORARY evidence probe (never merged): the session-list badge, photographed on a booted iPhone
-# simulator by launching the probe app at stub.py (which serves the list rows) and taking the screen
-# in light and dark. Nothing is pressed: the probe app lands on the list itself.
+# TEMPORARY evidence probe (never merged): the session-list task badge as a progress ring, photographed
+# on a booted iPhone simulator by launching the probe app at stub.py (which serves the list rows) and
+# taking the screen in light and dark, plus a few frames of the running ring so the flow reads. Nothing
+# is pressed: the probe app lands on the list itself.
 set -uo pipefail
 cd "$(dirname "$0")"
 OUT="${OUT:-$PWD/shots}"
@@ -48,16 +49,33 @@ xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
 xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 
-shoot() { # $1 = appearance, $2 = out name
-  xcrun simctl ui "$UDID" appearance "$1"
+launch() { # launch fresh on the list, then wait for it to settle
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
   xcrun simctl launch "$UDID" "$BUNDLE" -orbit.instance "http://127.0.0.1:$PORT" -probe.fresh \
     -probe.list -ApplePersistenceIgnoreState YES > /dev/null
   sleep 14
+}
+
+shoot() { # $1 = appearance, $2 = out name
+  xcrun simctl ui "$UDID" appearance "$1"
+  launch
   xcrun simctl io "$UDID" screenshot "$OUT/$2.png"
   echo "wrote $OUT/$2.png ($(stat -f%z "$OUT/$2.png" 2>/dev/null) bytes)"
 }
 
+# The flow runs once every 2.4 s; four screenshots ~0.7 s apart put it at four different places.
+shootMotion() { # $1 = appearance, $2 = out name prefix
+  xcrun simctl ui "$UDID" appearance "$1"
+  launch
+  for i in 1 2 3 4; do
+    xcrun simctl io "$UDID" screenshot "$OUT/$2-$i.png"
+    sleep 0.7
+  done
+  echo "wrote $OUT/$2-1..4.png"
+}
+
 shoot light iphone-light
 shoot dark iphone-dark
+shootMotion light iphone-motion-light
+shootMotion dark iphone-motion-dark
 ls -la "$OUT"

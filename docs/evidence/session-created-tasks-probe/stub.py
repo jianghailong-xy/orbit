@@ -60,14 +60,28 @@ def row(sid, title, status, active, minutes, preview, lifecycle=None):
 
 
 SESSIONS = {
-    "S1": row("S1", "Ship the two-pane settings", "RUNNING",
-              {"running": 2, "queued": 1}, 3, "Landed the first half; the second is in review."),
-    "S2": row("S2", "Landed: the login redirect", "SUCCEEDED",
-              {"running": 2, "queued": 1}, 22, "The redirect is fixed and the suite is green."),
-    "S3": row("S3", "Sketch the onboarding flow", "SUCCEEDED",
-              None, 95, "Done for now."),
-    "S4": row("S4", "Index the wiki", "RUNNING",
-              {"running": 0, "queued": 0}, 300, "Still building the index."),
+    # The created-tasks badge as progress (docs/mocks/session-row-task-progress / -motion / -idle).
+    "S1": row("S1", "Running: 2/4, one in flight", "RUNNING",
+              {"running": 1, "queued": 0, "done": 2, "failed": 1, "total": 4},
+              3, "The first two are done; one failed and one is running."),
+    "S2": row("S2", "Queued only: 4/5", "RUNNING",
+              {"running": 0, "queued": 1, "done": 4, "failed": 0, "total": 5},
+              5, "The last task is waiting for a slot."),
+    "S3": row("S3", "Idle, open: 1/4 grey", "RUNNING",
+              {"running": 0, "queued": 0, "done": 1, "failed": 0, "total": 4},
+              9, "Three tasks still to start."),
+    "S4": row("S4", "Idle, one failed, two open", "RUNNING",
+              {"running": 0, "queued": 0, "done": 0, "failed": 2, "total": 3},
+              11, "A failure inside an open batch."),
+    "S5": row("S5", "All finished: no badge", "SUCCEEDED",
+              {"running": 0, "queued": 0, "done": 2, "failed": 1, "total": 3},
+              22, "Done and failed alike; the badge is gone."),
+    "S6": row("S6", "No tallies: checkbox + count", "RUNNING",
+              {"running": 2, "queued": 1}, 30, "An older control plane's payload."),
+    "S7": row("S7", "Null: no badge", "SUCCEEDED",
+              None, 95, "No tasks created."),
+    "S8": row("S8", "Zeros: no badge", "RUNNING",
+              {"running": 0, "queued": 0}, 300, "Nothing running."),
 }
 
 STATE = {}
