@@ -1818,7 +1818,7 @@ struct AgentSessionRow: View {
     /// Trash is directly resumable. The status glyph remains the run's actual outcome.
     var deleted: Bool = false
     /// The project this row belongs to where the list has no row for that project (owner 2026-11-07,
-    /// option A): its progress leads the second line, as it leads a project row's.
+    /// option A): its abbreviation leads the second line, on the Mac as on iOS (owner 2026-11-29).
     var projectMark: SessionProjectMark? = nil
     @Environment(AppModel.self) private var app
     /// The live watches that will resume this session: what a parked row says it's doing instead.
@@ -1872,6 +1872,9 @@ struct AgentSessionRow: View {
                         }
                     }
                     HStack(spacing: 7) {
+                        // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
+                        // hover says the title and progress, and the context menu's Sessions opens it.
+                        if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                         SessionCoordinatorBadge(session: session)
                         Text(line.text).font(.orbitListSubtitle)
                             .foregroundStyle(lineColor(line.tone)).lineLimit(1)
