@@ -266,9 +266,9 @@ final class ConditionDisplayTests: XCTestCase {
         XCTAssertEqual(text.asked.text, "ceph df -f json | jq .stats.total_used_ratio")
         XCTAssertEqual(text.keep, "Keep the approved command")
         XCTAssertEqual(text.note, ScheduleConditionCopy.commandNote)
-        let before = ScheduleEnvelope(workspaceId: "w", accessLevel: "CHECK_ONLY", runsPerWeek: 3, runLimitMinutes: 30,
+        let before = ScheduleEnvelope(workspaceId: "w", accessLevel: "CHECK_ONLY", runsPerWeek: 3,
                                       commandHash: "a")
-        let after = ScheduleEnvelope(workspaceId: "w", accessLevel: "CHECK_ONLY", runsPerWeek: 3, runLimitMinutes: 30,
+        let after = ScheduleEnvelope(workspaceId: "w", accessLevel: "CHECK_ONLY", runsPerWeek: 3,
                                      commandHash: "b")
         XCTAssertEqual(ScheduleDisplay.widenedParts(before: before, after: after), ["PROBE_COMMAND"])
     }
