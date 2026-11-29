@@ -38,7 +38,7 @@ import {
 import type { Request, Response } from 'express';
 import { plainToInstance } from 'class-transformer';
 import { PublicIdPipe } from '../common/public-id';
-import { MachineProtocol } from '../common/machine-protocol';
+import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
@@ -6073,6 +6073,7 @@ export class RunnerApiController {
   @UseGuards(RunnerAuthGuard)
   @StaysOnHttps()
   @Post('sessions/:id/files')
+  @KeepsPublicIdTwin()
   @UseInterceptors(
     FileUploadCleanupInterceptor,
     FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),
