@@ -853,3 +853,56 @@ describe('the running-tasks count on a session row', () => {
     expect(sessionCreatedTasksCount(undefined)).toBeNull();
   });
 });
+
+/** The badge moves while a task runs (docs/mocks/session-row-task-motion, option A): a light segment along the blue
+ *  arc only, masked to it; a batch whose only in-flight tasks are queued stays still. */
+describe('the running-tasks badge in motion', () => {
+  const ring = async (active: Record<string, number>) => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    return renderToStaticMarkup(<SessionTitleRow session={{ title: 'Deploy after landing', lastTurnAt: new Date().toISOString(), createdTasksActive: active }} />);
+  };
+
+  it('runs a segment along the blue arc while a task is running, masked to that arc', async () => {
+    const shown = await ring({ running: 1, queued: 0, done: 2, failed: 1, total: 4 });
+    const mask = shown.match(/<mask id="([^"]+)"/)?.[1];
+    expect(mask).toBeTruthy();
+    expect(shown).toContain(`<g mask="url(#${mask})"><circle class="session-created-tasks-flow"`);
+    // The mask is the blue arc itself: a quarter of the ring, starting after done (2/4) and failed (1/4).
+    const len = 2 * Math.PI * 5;
+    const blue = shown.match(/class="session-created-tasks-arc is-inFlight"[^>]*stroke-dasharray="([^"]+)"[^>]*stroke-dashoffset="([^"]+)"/)!;
+    const masked = shown.match(/<mask[^>]*><circle[^>]*stroke-dasharray="([^"]+)"[^>]*stroke-dashoffset="([^"]+)"/)!;
+    expect([masked[1], masked[2]]).toEqual([blue[1], blue[2]]);
+    expect(Number(masked[2])).toBeCloseTo(-len * 3 / 4, 5);
+    // It starts just before the blue arc and ends at its end.
+    const from = Number(shown.match(/--flow-from:(-?[\d.]+)/)![1]);
+    const to = Number(shown.match(/--flow-to:(-?[\d.]+)/)![1]);
+    expect(from).toBeCloseTo(-(len * 3 / 4 - 3.4), 5);
+    expect(to).toBeCloseTo(-(len * 3 / 4 + Number(blue[1].split(' ')[0])), 5);
+  });
+
+  it('stays still when the only tasks in flight are queued, and on the older checkbox badge', async () => {
+    expect(await ring({ running: 0, queued: 2, done: 0, failed: 0, total: 3 })).not.toContain('session-created-tasks-flow');
+    expect(await ring({ running: 0, queued: 1, done: 4, failed: 0, total: 5 })).not.toContain('<mask');
+    expect(await ring({ running: 2, queued: 1 })).not.toContain('session-created-tasks-flow');
+  });
+
+  it('gives each badge its own mask id', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    const two = renderToStaticMarkup(<>
+      <SessionTitleRow session={{ title: 'a', createdTasksActive: { running: 1, queued: 0, done: 0, failed: 0, total: 2 } }} />
+      <SessionTitleRow session={{ title: 'b', createdTasksActive: { running: 1, queued: 0, done: 1, failed: 0, total: 2 } }} />
+    </>);
+    const ids = [...two.matchAll(/<mask id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('turns the motion off under reduced motion', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.session-created-tasks-ring \.session-created-tasks-flow \{\s*animation: none;\s*display: none;/);
+    expect(css).toMatch(/\.session-created-tasks-ring \.session-created-tasks-flow \{[^}]*animation: session-created-tasks-flow 2\.4s/);
+  });
+});

@@ -6440,6 +6440,32 @@ button.toast--pill:focus-visible {
 .session-created-tasks-arc.is-inFlight {
   stroke: var(--brand);
 }
+/* While a task runs, a light segment runs along the blue arc (masked to it) once every 2.4 s, the period the row's
+   breathing terminal uses; done and failed stay still (docs/mocks/session-row-task-motion, option A). Off under
+   reduced motion, where the ring is the still one. */
+.session-created-tasks-ring .session-created-tasks-flow {
+  stroke: #fff;
+  stroke-opacity: 0.9;
+  animation: session-created-tasks-flow 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+:root[data-theme='dark'] .session-created-tasks-ring .session-created-tasks-flow {
+  stroke: #0b1530;
+  stroke-opacity: 0.55;
+}
+@keyframes session-created-tasks-flow {
+  from {
+    stroke-dashoffset: var(--flow-from);
+  }
+  to {
+    stroke-dashoffset: var(--flow-to);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-created-tasks-ring .session-created-tasks-flow {
+    animation: none;
+    display: none;
+  }
+}
 /* A public link opens this session (the list row's `shared`): a globe beside the time. */
 .session-shared {
   display: inline-flex;
