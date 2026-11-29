@@ -10351,9 +10351,22 @@ button.chat-jump-start:hover {
 .olc-group-row .olc-title a:hover {
   text-decoration: underline;
 }
-/* A task the server would start now: the Tasks list's own Run, at the row's end before its state. */
-.olc-run {
+/* A task the server would start now: the Tasks list's own Run, at the row's end before its state —
+   in the brand colour and the state word's size, so it reads as the row's one action and not as a
+   word louder than the state beside it. */
+.orbit-button.olc-run {
   flex: none;
+  height: 24px;
+  margin-right: 4px;
+  padding-inline: 6px;
+  gap: 4px;
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.orbit-button.olc-run:hover:where(:not(:disabled)) {
+  color: var(--brand);
+  background: var(--brand-tint);
 }
 .olc-word {
   flex: none;
