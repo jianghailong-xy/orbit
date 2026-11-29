@@ -86,6 +86,9 @@ export interface ListingActivity {
   running: ReadonlySet<string>;
   /** Background jobs in flight, quiet or not: the tally's `jobs` and `stalledJobs` together. */
   jobs: ReadonlySet<string>;
+  /** Sessions with a task they created running now (`readCreatedTasksActive`): a folder holding one is doing
+   *  something, though the session itself is idle. Read for folder rows only; absent, none is. */
+  tasks?: ReadonlySet<string>;
 }
 
 export interface ListingFolderTally {
@@ -270,7 +273,11 @@ export function buildSessionListing(input: {
         folderId: folder.id,
         rowCount: rows.size,
         needsYou: activity ? filed.filter((session) => activity.needsYou.has(session.id)).length : 0,
-        running: activity ? filed.some((session) => activity.running.has(session.id)) : false,
+        // Its dot: a session in it running, or running a task it created (the owner, 2026-11-30: a folder shows that it
+        // is doing something, not how many of its tasks are).
+        running: activity
+          ? filed.some((session) => activity.running.has(session.id) || !!activity.tasks?.has(session.id))
+          : false,
         jobs: activity ? filed.some((session) => activity.jobs.has(session.id)) : false,
       });
     }
