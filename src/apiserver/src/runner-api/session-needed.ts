@@ -30,6 +30,10 @@ import { sessionTurnStateSql } from '../sessions/session-turn-state';
  *
  * `alias` names the session row of the query this goes into (a constant, never input), which reads held rows already;
  * the clause reads held anyway, so it never names a released one.
+ *
+ * Without an index on its columns it is a filter over every open row of the runner (design §8, decided in step 3):
+ * 88 ms over 65,387 rows on the scale VM. So no clause may be a subquery planned once per row that a hash could
+ * answer: the runner's presence is read as one uncorrelated list, not looked up again for each session.
  */
 export function sessionNeededSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);
@@ -54,9 +58,8 @@ export function sessionNeededSql(alias: string): Prisma.Sql {
       WHERE r."session_id" = ${s}."id" AND r."status" = 'RUNNING' AND r."target_runner_id" IS NULL
     )
     OR EXISTS (SELECT 1 FROM "subagent_workflow_run" w WHERE w."session_id" = ${s}."id" AND w."status" = 'RUNNING')
-    OR EXISTS (
-      SELECT 1 FROM "runner_presence" p
-      WHERE p."runner_id" = ${s}."assigned_runner_id" AND ${s}."id" = ANY (p."background_job_session_ids")
+    OR (${s}."assigned_runner_id", ${s}."id") IN (
+      SELECT p."runner_id", unnest(p."background_job_session_ids") FROM "runner_presence" p
     )
   ))`;
 }
