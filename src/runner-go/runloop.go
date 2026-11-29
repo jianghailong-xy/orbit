@@ -3145,7 +3145,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		pressure := measureWorktreePressure(diskFloorMb.Load(), &storage)
 		gcWorktrees(t, liveSet, pressure)
 		worktreeGC.sweepResumable(t, pool, pressure, false)
-		gcUploads(liveSet)
+		gcUploads(t, liveSet)
 		gcSubagentRuns(t, liveSet)
 	}
 
@@ -3178,7 +3178,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			} else {
 				worktreeGC.armed = true
 				pool.endUnclaimedHostlessJobs()
-				gcUploads(pool.ids())
+				gcUploads(t, pool.ids())
 			}
 		}
 		// Sessions set aside by an earlier reclaim have authoritative rows but no local

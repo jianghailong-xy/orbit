@@ -363,7 +363,7 @@ func TestRunLoopStartsTheStartupReclaimInTheBackground(t *testing.T) {
 		t.Error("the startup reclaim starts its sessions inline again, holding the claim loop behind all of them")
 	}
 	arm := strings.Index(inLoop, "if armOnceStarted && startupStarts.finished() {")
-	if arm < 0 || !strings.Contains(inLoop[arm:arm+strings.Index(inLoop[arm:], "\n\t\t}\n")], "} else {\n\t\t\t\tworktreeGC.armed = true\n\t\t\t\tpool.endUnclaimedHostlessJobs()\n\t\t\t\tgcUploads(pool.ids())") {
+	if arm < 0 || !strings.Contains(inLoop[arm:arm+strings.Index(inLoop[arm:], "\n\t\t}\n")], "} else {\n\t\t\t\tworktreeGC.armed = true\n\t\t\t\tpool.endUnclaimedHostlessJobs()\n\t\t\t\tgcUploads(t, pool.ids())") {
 		t.Error("the claim loop does not arm the sweep, and end unclaimed jobs, once the startup starts have ended")
 	}
 	if arm >= 0 && !strings.Contains(inLoop[arm:arm+strings.Index(inLoop[arm:], "\n\t\t}\n")], "if startupStarts.setAside() {\n\t\t\t\t// The idle phase set sessions aside over takeover conflicts: as when the startup reclaim\n\t\t\t\t// sets one aside, the deferred retry takes them over, and arms the sweep once nothing is left.\n\t\t\t\treclaimRetryAt = time.Now().Add(reclaimRetryInterval)\n\t\t\t} else {") {

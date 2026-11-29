@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -3353,7 +3354,7 @@ func gcWorktrees(t *Transport, live map[string]bool, pressure worktreeGCPressure
 		candidates = append(candidates, candidate{name: e.Name(), touched: touched})
 		names = append(names, e.Name())
 	}
-	removable, err := t.worktreesRemovable(names)
+	removable, err := worktreesRemovableInBatches(t, names)
 	if err != nil {
 		logln("gc: worktrees-removable query failed, keeping all orphan checkouts:", err)
 		return
@@ -4125,19 +4126,53 @@ func absentCheckoutNotice(sessionID, workDir string) string {
 		workDir, publicID(sessionID), publicID(sessionID))
 }
 
-// gcUploads removes per-session attachment scratch dirs (writeUpload) whose session is no
-// longer live, mirroring gcWorktrees. Uploads live outside the worktree, so they get their own
-// sweep — otherwise a crashed or never-resumed session would leak its uploads forever.
-func gcUploads(live map[string]bool) {
+// worktreesRemovableBatch is how many ids the control plane judges in one worktrees-removable call.
+const worktreesRemovableBatch = 1000
+
+// worktreesRemovableInBatches asks worktreesRemovable about every id, a batch at a time, because the
+// control plane reads only the first 1000 of a request. Any failed batch fails the whole question:
+// a sweep keeps what it could not confirm.
+func worktreesRemovableInBatches(t *Transport, ids []string) ([]string, error) {
+	var removable []string
+	for len(ids) > 0 {
+		batch := ids[:min(len(ids), worktreesRemovableBatch)]
+		ids = ids[len(batch):]
+		got, err := t.worktreesRemovable(batch)
+		if err != nil {
+			return nil, err
+		}
+		removable = append(removable, got...)
+	}
+	return removable, nil
+}
+
+// gcUploads removes per-session attachment scratch dirs (writeUpload) of sessions the control plane
+// says are over. A session missing from the pool is not gone: a dormant one is not in it, and its
+// uploads stay until the server calls it removable (the same answer that frees its checkout). A query
+// that fails keeps every directory. Uploads live outside the worktree, so they get their own sweep.
+func gcUploads(t *Transport, live map[string]bool) {
 	entries, err := os.ReadDir(uploadsRootDir())
 	if err != nil {
 		return
 	}
+	var ids []string
 	for _, e := range entries {
 		if !e.IsDir() || live[e.Name()] {
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(uploadsRootDir(), e.Name()))
-		logln("gc: removed orphan uploads dir", e.Name())
+		ids = append(ids, e.Name())
+	}
+	removable, err := worktreesRemovableInBatches(t, ids)
+	if err != nil {
+		logln("gc: worktrees-removable query failed, keeping all uploads dirs:", err)
+		return
+	}
+	for _, id := range removable {
+		// Only a name this sweep asked about, never a path the reply made up.
+		if !slices.Contains(ids, id) {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(uploadsRootDir(), id))
+		logln("gc: removed orphan uploads dir", id)
 	}
 }
