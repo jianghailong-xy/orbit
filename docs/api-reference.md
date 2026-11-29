@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 41 |
-| `user` | 595 |
+| `user` | 596 |
 | `admin` | 31 |
 | `runner` | 259 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **930** |
+| **Total** | **931** |
 
 ## Public routes
 
@@ -569,6 +569,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sessions/:id/share` | path `id` | `ShareLinksController.sessionLink` |
 | `POST` | `/api/sessions/:id/share` | path `id` | `ShareLinksController.enableSessionLink` |
 | `PUT` | `/api/sessions/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putSessionLink` |
+| `POST` | `/api/sessions/:id/start-anyway` | path `id` | `SessionsController.startAnyway` |
 | `GET` | `/api/sessions/:id/subagents` | path `id` | `SessionsController.subagentRuns` |
 | `PUT` | `/api/sessions/:id/tags` | body `SetSessionTagsDto`; path `id` | `SessionsController.setTags` |
 | `GET` | `/api/sessions/:id/task-moves` | path `id` | `SessionTaskMovesController.list` |

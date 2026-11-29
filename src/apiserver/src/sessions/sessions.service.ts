@@ -238,6 +238,7 @@ import { runnerActiveTurns, runnerBackgroundHeldSessions } from '../common/sessi
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
 import { queuedGateLateral, queuedRunNowOf } from './queued-gate';
 import { grantRunNow, refuseRunNowForSession } from './run-now';
+import { grantStartAnyway, refuseStartAnywayForSession } from './start-anyway';
 import { QueueService } from '../queue/queue.service';
 import { mergeDispatchGate } from '../projects/task-checkpoint.service';
 import {
@@ -13797,6 +13798,24 @@ export class SessionsService {
     if (!granted.alreadyPassed) this.realtime.publishSessionUpdated(id);
     this.queue.notifySessionQueued(granted.runnerId);
     return { ok: true, turnId: granted.turnId, alreadyPassed: granted.alreadyPassed };
+  }
+
+  /**
+   * `POST /sessions/:id/start-anyway`: let this session's first run start below its runner's Keep Free floor
+   * (start-anyway.ts). The runner is woken at once so its claim takes it.
+   */
+  async startAnyway(ownerId: string, id: string, actingSessionId: string | null) {
+    refuseStartAnywayForSession(actingSessionId);
+    assertEngineSessionRow(await this.get(ownerId, id)); // ownership check (404s otherwise); a landing is the platform's
+    const granted = await withTransactionRetry(this.prisma, async (tx) => {
+      const [session] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "session" WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
+      if (!session) throw new NotFoundException('session not found');
+      return grantStartAnyway(tx, ownerId, id);
+    }, loggedRetry(this.logger, 'sessions.startAnyway'));
+    if (!granted.alreadyWaived) this.realtime.publishSessionUpdated(id);
+    this.queue.notifySessionQueued(granted.runnerId);
+    return { ok: true, alreadyWaived: granted.alreadyWaived };
   }
 
   /** Remove a session's pin, dropping it back into time order. */

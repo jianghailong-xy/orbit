@@ -3630,7 +3630,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1821 adds three nullable columns on session_permission_mode_change (refusal_requested_mode, refusal_reason,
       // refused_at) and one check on that table; it is none of the preserved relations, no row is written, and no
       // trigger, function or DONE fence changes. It stays after 1805, which creates the table it alters.
-      '1821_permission_mode_change_correction_refusal'],
+      '1821_permission_mode_change_correction_refusal',
+      // 1830 adds the nullable session.disk_floor_waived_at (Start anyway) with no default, index or backfill; no row is
+      // written, and no preserved relation, trigger, function or DONE fence changes.
+      '1830_session_disk_floor_waived'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

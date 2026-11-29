@@ -438,6 +438,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'POST /sessions/:id/retry-message',
   'POST /sessions/:id/run-now',
   'POST /sessions/:id/share',
+  'POST /sessions/:id/start-anyway',
   'POST /sessions/:id/task-moves/decision',
   'POST /sessions/:id/turns/:turnId/steer',
   'POST /sessions/:id/turns/:turnId/translation/retry',

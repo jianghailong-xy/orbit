@@ -2126,6 +2126,10 @@ model Session {
   // running over the limit. Deliberately not a relation: it names a conversation_turn row of this session, and a
   // stale id (a turn withdrawn since) names nothing PENDING, which the claim reads as no pass.
   overCapacityTurnId   String?   @map("over_capacity_turn_id") @db.Uuid
+  // Start anyway (migration 1830, sessions/start-anyway.ts): when its owner let this session's first run start below its
+  // runner's Keep Free floor. The claim's disk gate (common/runner-disk-gate.ts) skips a session with it set; that gate
+  // only holds a session that has never run, so the waiver is spent once the first run is claimed.
+  diskFloorWaivedAt    DateTime? @map("disk_floor_waived_at") @db.Timestamptz(3)
   // Runtime thread/session id, always owned by the runtime named in `provider`. Claude's is
   // pre-generated at creation (--session-id on first spawn, --resume on reclaim/respawn);
   // Codex/Kimi/OpenCode/Antigravity mint their own after process initialization, so it stays

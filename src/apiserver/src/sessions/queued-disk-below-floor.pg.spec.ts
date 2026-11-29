@@ -7,7 +7,10 @@
  *       disk_below_floor; once the runner reports space above the floor it is claimed;
  *   (2) a session that has run before takes its next message whatever the disk;
  *   (3) a runner with Keep Free Off, or a workspace whose free space was never measured, holds nothing;
- *   (4) a new runner's floor is 10 GB (the column default).
+ *   (4) a new runner's floor is 10 GB (the column default);
+ *   (5) Start anyway (sessions/start-anyway.ts, POST /api/sessions/:id/start-anyway) lets a held session be claimed
+ *       below the floor, a second press writes nothing, and it is refused on a session Keep Free does not hold, for
+ *       a request carrying an acting session, for a personal access token and for another account.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/queued-disk-below-floor.pg.spec.ts
  *
@@ -19,10 +22,12 @@ import { test } from 'node:test';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
-import { toUuid } from '@orbit/shared';
+import { toUuid, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
+import { PAT_SCOPES, PatService } from '../auth/pat.service';
+import type { PrismaService } from '../prisma/prisma.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -126,5 +131,46 @@ test('queuedReason disk_below_floor: a new session waits while its runner is bel
     const id = randomUUID();
     await db.runner.create({ data: { id, ownerId, name: `fresh-${RUN}`, tokenHash: sha256(randomBytes(32).toString('base64url')) } });
     assert.equal((await db.runner.findUniqueOrThrow({ where: { id } })).minFreeDiskMb, 10240);
+  });
+
+  await t.test('(5) Start anyway lets a held session start below the floor, and only for its owner in the app', async () => {
+    const r = await runner('start-anyway', { minFreeDiskMb: 10240 }, 5n * GB);
+    const held = await session(r, 'a new session its owner starts anyway');
+    assert.equal(await queuedReason(held), 'disk_below_floor');
+    const path = `/api/sessions/${held}/start-anyway`;
+
+    // Not for an agent: an acting session, or a personal access token, writes nothing.
+    const bySession = await call(server!, 'POST', path, ownerToken, undefined, { 'x-orbit-session-id': uuidToBase62(held) });
+    assert.equal(bySession.status, 403, bySession.text);
+    assert.equal(bySession.json?.code, 'START_ANYWAY_OWNER_CHANNEL_ONLY');
+    const pat = (await new PatService(db as unknown as PrismaService).issue(ownerId, {
+      name: 'every scope', scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB',
+    })).token;
+    const byPat = await call(server!, 'POST', path, pat);
+    assert.equal(byPat.status, 403, byPat.text);
+    assert.equal(byPat.json?.code, 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
+    // Nor for another account.
+    const otherId = randomUUID();
+    const otherEmail = `bob-${RUN}@queued-disk.test`;
+    await db.user.create({ data: { id: otherId, email: otherEmail, name: 'bob', passwordHash: 'x' } });
+    const byOther = await call(server!, 'POST', path, await jwt.signAsync({ sub: otherId, email: otherEmail }));
+    assert.equal(byOther.status, 404, byOther.text);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: held } })).diskFloorWaivedAt, null);
+
+    const pressed = await call(server!, 'POST', path, ownerToken);
+    assert.equal(pressed.status, 200, pressed.text);
+    assert.deepEqual(pressed.json, { ok: true, alreadyWaived: false });
+    const again = await call(server!, 'POST', path, ownerToken);
+    assert.deepEqual(again.json, { ok: true, alreadyWaived: true });
+    assert.equal(await queuedReason(held), null, 'the list no longer says Low disk space');
+    assert.equal(await claim(r), held, 'claimed below the floor');
+
+    // A session Keep Free does not hold is refused with the reason.
+    const fine = await runner('start-anyway-roomy', { minFreeDiskMb: 10240 }, 20n * GB);
+    const notHeld = await session(fine, 'a session on a roomy disk');
+    const refused = await call(server!, 'POST', `/api/sessions/${notHeld}/start-anyway`, ownerToken);
+    assert.equal(refused.status, 409, refused.text);
+    assert.equal(refused.json?.code, 'START_ANYWAY_REFUSED');
+    assert.equal(refused.json?.message, 'This session is not waiting for disk space.');
   });
 });

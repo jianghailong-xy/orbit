@@ -955,6 +955,23 @@ export class SessionsController {
     return this.sessions.runNow(user.userId, id, actingSession(request.headers));
   }
 
+  /**
+   * Start anyway: let this session's first run start although its runner is below its Keep Free floor. A person's own
+   * act, as Run now is: a token is refused here, a terminal by TERMINAL_REFUSED_ROUTES, and a request carrying an acting
+   * session START_ANYWAY_OWNER_CHANNEL_ONLY. 409 START_ANYWAY_REFUSED when Keep Free is not what holds it
+   * (start-anyway.ts).
+   */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post(':id/start-anyway')
+  @HttpCode(HttpStatus.OK)
+  startAnyway(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+  ) {
+    return this.sessions.startAnyway(user.userId, id, actingSession(request.headers));
+  }
+
   /** Remove this session's pin. */
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id/pin')
