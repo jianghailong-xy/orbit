@@ -321,6 +321,19 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             }
         }
     } }
+    // Start anyway on a session Keep Free holds (web `startAnywayMut`): the session starts below its runner's floor. A refusal is said in
+    // a toast; either way the row is read again, so the card goes or the list names what holds it now.
+    var startAnywayPending by remember(route.id) { mutableStateOf(false) }
+    val startAnyway: () -> Unit = {
+        startAnywayPending = true
+        updateNowScope.launch {
+            try { api.mutate(listOf("sessions", route.id!!, "start-anyway")) }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (e: Exception) { OrbitToasts.show(QueuedDiskLow.START_ANYWAY_FAILED, detail = personalFailure(e), tone = ToastTone.ERROR) }
+            app.realtime.refreshDirectory(); app.realtime.refreshSession()
+            startAnywayPending = false
+        }
+    }
     val actions = remember(api) { SessionActions(api, app) { app.realtime.refreshDirectory(); app.realtime.refreshSession() } }
     // The project this conversation is the coordinator or a member of (owner 2026-11-11, docs/mocks/project-sessions-column board 5):
     // its bar carries the button that opens the project's sessions in a sheet. Read off the detail, or the list's row before that.
@@ -1161,6 +1174,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     openRunner = { runner -> open(OrbitRoute(Destination.RUNNER, runner)) },
                     // The region card's Move to another machine: the session's own Move…, as its menu opens it.
                     move = listed?.takeIf { it.workspace != null }?.let { session -> { action = DirectoryDialog.Move(session) } }) }
+                // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`, iOS `DiskLowCardView`).
+                if (runnerUpdatingGate != null && QueuedDiskLow.isDiskHeld(runnerUpdatingGate))
+                    DiskLowCard(startAnywayPending, startAnyway, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 // A07-4: a session queued behind the runner's Antigravity gate says what to fix, above the composer (iOS
                 // `queuedAntigravityRepair`).
                 val queuedDetail = console.detail

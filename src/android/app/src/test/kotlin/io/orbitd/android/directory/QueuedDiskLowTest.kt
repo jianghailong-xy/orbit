@@ -37,5 +37,7 @@ class QueuedDiskLowTest {
         assertTrue(copy.contains("export const DISK_LOW_TITLE = '${QueuedDiskLow.TITLE}';"))
         assertTrue(copy.contains("export const DISK_LOW_WAIT = '${QueuedDiskLow.WAIT}';"))
         assertTrue(copy.contains("case '${QueuedDiskLow.REASON}':"))
+        assertTrue(copy.contains("export const DISK_LOW_START_ANYWAY = '${QueuedDiskLow.START_ANYWAY}';"))
+        assertTrue(copy.contains("export const DISK_LOW_START_ANYWAY_FAILED = \"${QueuedDiskLow.START_ANYWAY_FAILED}\";"))
     }
 }

@@ -38,6 +38,9 @@ import io.orbitd.android.directory.QueuedClone
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.orbitd.android.directory.QueuedDiskLow
+import io.orbitd.android.R
+import io.orbitd.android.ui.LocalOrbitColors
+import androidx.compose.ui.res.painterResource
 import io.orbitd.android.directory.QueuedGate
 import io.orbitd.android.directory.RunningOverLimit
 import androidx.compose.foundation.background
@@ -135,6 +138,31 @@ internal fun RunnerUpdatingFoot(gate: QueuedGate, machine: String?, modifier: Mo
                     Modifier.testTag("runner-updating-pop:text"), style = MaterialTheme.typography.bodyMedium)
                 if (full) runNow?.invoke() else if (!disk) later?.invoke()
             }
+        }
+    }
+}
+
+/**
+ * A session Keep Free holds ([QueuedDiskLow]), as web draws it under a transcript (`.chat-disk-low`, iOS `DiskLowCardView`): a warning
+ * row — the icon, the reason left-aligned, and [QueuedDiskLow.START_ANYWAY] at its end, which starts the session below the floor
+ * regardless.
+ */
+@Composable
+internal fun DiskLowCard(pending: Boolean, press: () -> Unit, modifier: Modifier = Modifier) {
+    val warning = LocalOrbitColors.current.needsYou
+    val shape = RoundedCornerShape(12.dp)
+    Row(modifier.fillMaxWidth().background(warning.copy(alpha = 0.1f), shape).border(1.dp, warning.copy(alpha = 0.4f), shape)
+        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp).testTag("disk-low-card"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_badge_exclamation), null, Modifier.size(18.dp), tint = warning)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(QueuedDiskLow.TITLE, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(QueuedDiskLow.WAIT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedButton(press, Modifier.testTag("start-anyway"), enabled = !pending,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+            if (pending) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(14.dp), strokeWidth = 2.dp)
+            Text(QueuedDiskLow.START_ANYWAY)
         }
     }
 }

@@ -10,6 +10,11 @@ internal object QueuedDiskLow {
     const val TITLE = "Low disk space"
     const val TAG = "low disk space"
     const val WAIT = "This runner has less free disk space than its Keep Free setting. This session starts once space is freed."
+    /** The warning card's press (web `DISK_LOW_START_ANYWAY`): start this session below the floor regardless,
+     *  `POST /sessions/:id/start-anyway`. */
+    const val START_ANYWAY = "Start anyway"
+    /** What a refused press says (web `DISK_LOW_START_ANYWAY_FAILED`), above the server's reason. */
+    const val START_ANYWAY_FAILED = "Couldn't start it"
 
     fun isDiskHeld(gate: QueuedGate?): Boolean = gate?.queuedReason == REASON
 
