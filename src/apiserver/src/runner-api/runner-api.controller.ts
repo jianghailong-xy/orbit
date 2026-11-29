@@ -4671,7 +4671,7 @@ export class RunnerApiController {
      */
     @Headers(RUNNER_CAPABILITIES_HEADER) capabilitiesHeader?: string | string[],
   ): Promise<ReclaimResponse> {
-    const declared = parseRunnerCapabilities(capabilitiesHeader);
+    const runnerDeclares = parseRunnerCapabilities(capabilitiesHeader);
     const residentEngines = new Set(residentEnginesParam === undefined ? [] : parseDrainScope(residentEnginesParam));
     const page = reclaimPage(after, limitParam);
     const read = await this.prisma.session.findMany({
@@ -5007,7 +5007,7 @@ export class RunnerApiController {
         // runner that comes back to an unfinished import finishes it and goes cold the same way.
         importOnly: s.importSourceCwd != null,
         // A row the runner keeps cold, sent to a runner that takes its config from the claim, holds no secrets.
-        agent: reclaimExecConfig(workspaceCfg, status, declared),
+        agent: reclaimExecConfig(workspaceCfg, status, runnerDeclares),
         workDir: workspace?.workDir ?? undefined,
         branch: s.branch ?? undefined,
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
