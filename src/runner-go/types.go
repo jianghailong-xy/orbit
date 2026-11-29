@@ -475,6 +475,11 @@ type HeartbeatResponse struct {
 	// The runner detaches the exact supervisor epoch advertised by this heartbeat;
 	// a delayed response cannot cancel a replacement with the same session id.
 	LeaseLostSessionIDs []string `json:"leaseLostSessionIds,omitempty"`
+	// AttachSessionIDs are open sessions of this runner a supervisor is needed for (a Merge, a Commit or an end to run,
+	// a turn in flight, …) that the beat did not name supervised, at most 200, sent to a runner that declares
+	// session-attach/v1 on a full reconcile (docs/design/runner-sync-at-scale.md §5.3). The claim loop attaches each
+	// by id (sessionAttachments). Level-triggered: every full answer names a session until a beat names it supervised.
+	AttachSessionIDs []string `json:"attachSessionIds,omitempty"`
 	// Server-authoritative max-concurrent (the editable DB value). 0 from an older
 	// control plane that doesn't send it — the runner keeps its current value then.
 	MaxConcurrent int `json:"maxConcurrent"`
@@ -1979,6 +1984,9 @@ type ReclaimResponse struct {
 	Sessions []ReclaimSession `json:"sessions"`
 	// NextAfter is the after of the next page of a snapshot asked for in pages (Transport.reclaim); "" on the last.
 	NextAfter string `json:"nextAfter,omitempty"`
+	// Scope is "needed" on a page asked for with scope=needed (Transport.reclaimNeeded) by a control plane that reads
+	// by need; one older than the filter ignores the word and answers every open row without it.
+	Scope string `json:"scope,omitempty"`
 }
 
 type TurnCompleteRequest struct {

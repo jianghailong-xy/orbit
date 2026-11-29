@@ -445,8 +445,8 @@ func TestReclaimMissingSessionsUsesStableTakeoverOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if skipped {
-		t.Fatal("conflict-free reclaim reported skipped sessions")
+	if len(skipped) > 0 {
+		t.Fatalf("conflict-free reclaim set %v aside", skipped)
 	}
 	mu.Lock()
 	gotOrder := append([]string(nil), takeoverOrder...)
@@ -494,8 +494,8 @@ func TestReclaimSetsAsidePersistentlyConflictedSessionInsteadOfLivelocking(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !skipped {
-		t.Fatal("expected the poisoned session to be reported as set aside")
+	if len(skipped) != 1 {
+		t.Fatalf("set aside %v, want the poisoned session alone", skipped)
 	}
 	if got := poisonedAttempts.Load(); got != takeoverConflictLimit {
 		t.Fatalf("poisoned takeover attempts = %d, want %d", got, takeoverConflictLimit)
