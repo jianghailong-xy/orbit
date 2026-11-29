@@ -74,15 +74,15 @@ sealed class ScheduleRule {
     }
 }
 
-/** What the owner allowed: where it runs, what it may do, how often and how long. */
-data class ScheduleEnvelope(val workspaceId: String, val accessLevel: String, val runsPerWeek: Int, val runLimitMinutes: Int,
+/** What the owner allowed: where it runs, what it may do and how often. */
+data class ScheduleEnvelope(val workspaceId: String, val accessLevel: String, val runsPerWeek: Int,
     /** A WHEN rule's approved probe command, as its sha256; null for a timed schedule. */
     val commandHash: String? = null) {
     companion object {
         fun parse(json: JsonElement?): ScheduleEnvelope? {
             val o = json as? JsonObject ?: return null
             return ScheduleEnvelope(o.scheduleText("workspaceId") ?: return null, o.scheduleText("accessLevel") ?: return null,
-                o.scheduleInt("runsPerWeek") ?: return null, o.scheduleInt("runLimitMinutes") ?: return null, o.scheduleText("commandHash"))
+                o.scheduleInt("runsPerWeek") ?: return null, o.scheduleText("commandHash"))
         }
     }
 }
@@ -164,9 +164,8 @@ data class ScheduleView(
     /** S5: the engine its runs start on ("codex"), when the conversation it came from still names one. */
     val engine: String? = null,
     val accessLevel: String = "CHECK_ONLY",
-    val runLimitMinutes: Int = 30,
     val runsPerWeek: Int = 7,
-    val envelope: ScheduleEnvelope = ScheduleEnvelope(workspaceId, accessLevel, runsPerWeek, runLimitMinutes),
+    val envelope: ScheduleEnvelope = ScheduleEnvelope(workspaceId, accessLevel, runsPerWeek),
     val state: String = "ACTIVE",
     val heldReason: String? = null,
     val endedReason: String? = null,
@@ -196,7 +195,6 @@ data class ScheduleView(
             val o = json as? JsonObject ?: return null
             val workspaceId = o.scheduleText("workspaceId") ?: return null
             val accessLevel = o.scheduleText("accessLevel") ?: "CHECK_ONLY"
-            val runLimitMinutes = o.scheduleInt("runLimitMinutes") ?: 30
             val runsPerWeek = o.scheduleInt("runsPerWeek") ?: 7
             return ScheduleView(
                 id = o.scheduleText("id") ?: return null,
@@ -211,9 +209,8 @@ data class ScheduleView(
                 agentName = o.scheduleText("agentName"),
                 engine = o.scheduleText("engine"),
                 accessLevel = accessLevel,
-                runLimitMinutes = runLimitMinutes,
                 runsPerWeek = runsPerWeek,
-                envelope = ScheduleEnvelope.parse(o["envelope"]) ?: ScheduleEnvelope(workspaceId, accessLevel, runsPerWeek, runLimitMinutes),
+                envelope = ScheduleEnvelope.parse(o["envelope"]) ?: ScheduleEnvelope(workspaceId, accessLevel, runsPerWeek),
                 state = o.scheduleText("state") ?: "ACTIVE",
                 heldReason = o.scheduleText("heldReason"),
                 endedReason = o.scheduleText("endedReason"),
@@ -349,7 +346,7 @@ data class ScheduleChangeOpening(
     val runsIn: String = "",
     /** "Open a PR · edits in its own worktree and opens a PR; can't merge or deploy". */
     val may: String = "",
-    /** "Up to 7 runs a week, 30 min each". */
+    /** "Up to 7 runs a week". */
     val costs: String = "",
 ) {
     companion object {
@@ -430,17 +427,17 @@ data class ScheduleEnvelopeLines(val runsIn: RunsIn, val may: May, val costs: Co
             fun parse(json: JsonElement?): May? = (json as? JsonObject)?.scheduleText("accessLevel")?.let(::May)
         }
     }
-    data class Costs(val runsPerWeek: Int, val runLimitMinutes: Int) {
+    data class Costs(val runsPerWeek: Int) {
         companion object {
             fun parse(json: JsonElement?): Costs? {
                 val o = json as? JsonObject ?: return null
-                return Costs(o.scheduleInt("runsPerWeek") ?: return null, o.scheduleInt("runLimitMinutes") ?: return null)
+                return Costs(o.scheduleInt("runsPerWeek") ?: return null)
             }
         }
     }
 
     /** The envelope these lines describe, for the display rules. */
-    val envelope: ScheduleEnvelope get() = ScheduleEnvelope(runsIn.workspaceId, may.accessLevel, costs.runsPerWeek, costs.runLimitMinutes)
+    val envelope: ScheduleEnvelope get() = ScheduleEnvelope(runsIn.workspaceId, may.accessLevel, costs.runsPerWeek)
 
     companion object {
         fun parse(json: JsonElement?): ScheduleEnvelopeLines? {
