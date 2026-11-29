@@ -10639,6 +10639,86 @@ button.chat-jump-start:hover {
   font-size: 12px;
   cursor: pointer;
 }
+/* The chip of the HTML file open in the right panel (docs/mocks/html-preview-panel). */
+.chat-file.is-open {
+  border-color: var(--brand-border);
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+/* An HTML file a reply linked, in the right column's slot: the project column's head, then the page. */
+.session-html-column {
+  padding-bottom: 12px;
+}
+.session-html-column.is-expanded {
+  flex: 1;
+  min-width: 0;
+}
+.workspace-split.html-expanded > .workspace-view {
+  display: none;
+}
+.app-shell .workspace-split.html-expanded > .session-col:not(.session-project-column, .ss-column) {
+  border-right: 1px solid var(--border-subtle);
+  border-radius: var(--panel-radius);
+}
+.html-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.html-panel-head {
+  height: auto;
+  min-height: 40px;
+}
+.html-panel-head .session-kebab {
+  flex: none;
+  border: 0;
+  background: transparent;
+}
+.html-panel-head .session-kebab:hover:not(:disabled) {
+  background: var(--bg-hover-strong);
+  color: var(--text-1);
+}
+.html-panel-head .session-kebab.is-active {
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.html-panel-head .session-kebab:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.html-panel-back {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+.html-panel-zoom {
+  flex: none;
+  margin-right: 2px;
+}
+.html-panel-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: #fff;
+}
+.html-panel-page {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+.html-panel-state {
+  padding: 24px 16px;
+  color: var(--text-secondary);
+}
 .chat-html-preview-page {
   display: block;
   width: 100%;

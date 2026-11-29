@@ -79,7 +79,7 @@ import {
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { inertObjectUrl, saveUserFile } from '../lib/userFile';
+import { saveUserFile } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -95,6 +95,8 @@ import { RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
+import { HtmlFrame, saveHtml, useHtmlText } from './HtmlFileView';
+import { closeHtmlFile, openHtmlFile, useHtmlFilePanelAvailable, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import { sandboxFixView } from '../lib/agentFix';
 import { AGENT_FIX_BUTTON, AGENT_FIX_OPEN_SESSION, agentFixFixed, agentFixFixing } from '../lib/runnerCopy';
 import type { RunnerAgentFix } from '@orbit/shared';
@@ -4132,14 +4134,17 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
   if (looksLikeHtmlPath(label)) {
     return (
       <HtmlFileChip
+        fileKey={`attachment:${id}`}
         name={label}
         label={label}
+        path={null}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, id)}
         onError={(error) => {
           if (!(error instanceof ExpiredAttachmentError)) return;
           setPreviewing(false);
+          closeHtmlFile();
           setExpired({ at: error.expiredAt });
         }}
       />
@@ -4515,8 +4520,10 @@ function LocalArtifactFile({
   if (looksLikeHtmlPath(filename)) {
     return (
       <HtmlFileChip
+        fileKey={`artifact:${artifactPath}`}
         name={filename}
         label={shown}
+        path={artifactPath}
         open={previewing}
         onOpenChange={setPreviewing}
         load={() => resolveFileObjectUrl(resolve, artifactPath)}
@@ -4539,104 +4546,67 @@ function LocalArtifactFile({
   );
 }
 
-// An HTML file's chip: pressing it opens the page in a dialog, with Download beside it. The bytes
-// are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
+// An HTML file's chip. Beside a conversation it opens the file in the right panel (HtmlFilePanel, drawn by
+// WorkspaceView; docs/mocks/html-preview-panel), and the chip of the file open there reads as pressed. Where
+// no panel is drawn (a phone, the public shared page) it opens the page in a dialog, with Download. The
+// bytes are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
 // says so itself (an attachment whose bytes have gone).
-//
-// The page is drawn in HTML_FRAME_URL with its own scripts running: an agent's mock board builds
-// itself with them, and a frame of this page's own making (srcdoc) would hold it to this page's
-// policy, which runs no inline script. That page's policy puts it in an origin of its own
-// (nginx.conf), and so does the frame's sandbox. It says when it is ready, and is then sent the page.
-const HTML_FRAME_URL = '/html-frame.html';
-
 function HtmlFileChip({
+  fileKey,
   name,
   label,
+  path,
   open,
   onOpenChange,
   load,
   onError,
 }: {
+  fileKey: string;
   name: string;
   label: string;
+  path: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   load: () => Promise<string>;
   onError?: (error: unknown) => void;
 }) {
-  const [page, setPage] = useState<{ html: string } | 'failed' | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const loadRef = useRef({ load, onError });
-  loadRef.current = { load, onError };
-  const frameRef = useRef<HTMLIFrameElement>(null);
-  const htmlRef = useRef<string | null>(null);
-  // Listening from the moment the dialog opens, so the frame's ready can never come first. Its
-  // origin is opaque, so the page goes to `*`: it is sent only to this frame's own window.
-  useEffect(() => {
-    if (!open) return;
-    const onMessage = (event: MessageEvent) => {
-      const frame = frameRef.current?.contentWindow;
-      const html = htmlRef.current;
-      if (!frame || event.source !== frame || html == null) return;
-      if (event.data?.type === 'orbit-html-preview-ready') frame.postMessage({ type: 'orbit-html-preview', html }, '*');
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [open]);
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    setPage(null);
-    loadRef.current.load()
-      .then(async (url) => {
-        try {
-          const html = await (await fetch(url)).text();
-          if (active) setPage({ html });
-        } finally {
-          URL.revokeObjectURL(url);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setPage('failed');
-        loadRef.current.onError?.(error);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open, attempt]);
-  const html = page && page !== 'failed' ? page.html : null;
-  htmlRef.current = html;
+  const panel = useHtmlFilePanelAvailable();
+  const shown = useOpenHtmlFile();
+  const inPanel = panel && shown?.key === fileKey;
+  const dialogOpen = open && !panel;
+  const { html, failed, retry } = useHtmlText(fileKey, load, onError, dialogOpen);
+  const press = (): void => {
+    if (!panel) return onOpenChange(true);
+    if (inPanel) return closeHtmlFile();
+    openHtmlFile({ key: fileKey, name, path, load, onError });
+  };
   return (
     <>
-      <Tooltip content={`Preview ${name}`}>
-        <button type="button" className="chat-file" onClick={() => onOpenChange(true)} aria-label={`Preview ${name}`}>
+      <Tooltip content={inPanel ? `Close ${name}` : `Preview ${name}`}>
+        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}`} onClick={press}
+          aria-label={`Preview ${name}`} aria-pressed={panel ? inPanel : undefined}>
           <PaperClipOutlined />
           <span className="chat-file-name">{label}</span>
         </button>
       </Tooltip>
       <Dialog
-        open={open}
+        open={dialogOpen}
         onClose={() => onOpenChange(false)}
         title={name}
         width="min(1100px, 94vw)"
         className="chat-html-preview"
         footer={
-          <Button
-            icon={<DownloadOutlined />}
-            disabled={html == null}
-            onClick={() => html != null && saveUserFile(inertObjectUrl(new Blob([html], { type: 'text/html' })), name)}
-          >
+          <Button icon={<DownloadOutlined />} disabled={html == null} onClick={() => html != null && saveHtml(html, name)}>
             Download
           </Button>
         }
       >
         {html != null ? (
-          <iframe ref={frameRef} className="chat-html-preview-page" sandbox="allow-scripts" src={HTML_FRAME_URL} title={name} />
-        ) : page === 'failed' ? (
+          <HtmlFrame html={html} title={name} className="chat-html-preview-page" />
+        ) : failed ? (
           <div className="chat-html-preview-state">
             Couldn't load {name}.{' '}
-            <Button size="small" onClick={() => setAttempt((n) => n + 1)}>
+            <Button size="small" onClick={retry}>
               Try again
             </Button>
           </div>

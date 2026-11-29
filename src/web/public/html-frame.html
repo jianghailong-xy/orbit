@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <title>HTML preview</title>
 <!--
-  The page an HTML file from a reply is drawn in (Transcript.tsx HtmlFileChip), with its own scripts running.
+  The page an HTML file from a reply is drawn in (components/HtmlFileView.tsx HtmlFrame), with its own scripts running.
   nginx.conf serves this file with `Content-Security-Policy: sandbox allow-scripts`, so it never runs as this
   site: the browser gives it an origin of its own, with no reach into the login in localStorage, whether it
   is framed or opened on its own. The app's policy forbids inline scripts; this page's does not, which is

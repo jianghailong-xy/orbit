@@ -563,6 +563,7 @@ import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
 import { ShareModal } from './ShareModal';
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
+import { HtmlFilePanel } from './HtmlFileView';
 import type { Runner } from './TasksSidePanel';
 import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
@@ -777,6 +778,7 @@ import { useWikiChatSessionCards } from './WikiDraftCard';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
 import { useCloseTaskOverPage, useOpenTaskOverPage, useShowTaskOverPage, useTaskOverPage } from '../lib/taskInPlace';
 import { setTaskColumnProject } from '../lib/taskColumnProject';
+import { closeHtmlFile, registerHtmlFilePanel, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import {
   OPTIMIZE_SHORTCUT,
   optimizedSendOf,
@@ -1191,6 +1193,14 @@ const SETTINGS_COL_DEFAULT = 340;
 // The conversation may narrow further beside its settings than beside the project column before the column has to
 // lie over it: the settings are a passing look, and floating them is what the column replaced.
 const SETTINGS_MIN_CONVERSATION = 360;
+// An HTML file a reply linked, in the same slot (docs/mocks/html-preview-panel): its own width, wider than a
+// list's, since a mock board is drawn for a desktop. The conversation may narrow to 360px beside it, as beside its
+// settings: the reply that explains the board is short, and looked at in passing. With less room it lies over the
+// conversation, as the project column does.
+const HTML_COL_KEY = 'orbit.htmlColWidth';
+const HTML_MIN_CONVERSATION = 360;
+const HTML_COL_MIN = 360;
+const HTML_COL_DEFAULT = 700;
 const SESSION_COL_MIN = 200;
 const SESSION_COL_MAX = 560;
 const SESSION_COL_DEFAULT = 320;
@@ -3724,7 +3734,11 @@ export function WorkspaceView({
     const saved = Number(localStorage.getItem(SETTINGS_COL_KEY));
     return saved >= SETTINGS_COL_MIN && saved <= SESSION_COL_MAX ? saved : SETTINGS_COL_DEFAULT;
   });
-  const [resizing, setResizing] = useState<'list' | 'project' | 'settings' | null>(null);
+  const [htmlColWidth, setHtmlColWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem(HTML_COL_KEY));
+    return saved >= HTML_COL_MIN ? saved : HTML_COL_DEFAULT;
+  });
+  const [resizing, setResizing] = useState<'list' | 'project' | 'settings' | 'html' | null>(null);
   const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
   // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
   // (no layout yet), the window counts as wide enough.
@@ -3745,6 +3759,13 @@ export function WorkspaceView({
   // The settings column, without room beside the conversation, lies over its right edge instead.
   const settingsColumnCrowds = splitWidth !== null &&
     splitWidth - colWidth - settingsColWidth - 2 < SETTINGS_MIN_CONVERSATION;
+  // The widest an HTML file's column may be dragged while the conversation keeps its 360px beside it.
+  const htmlColMax = splitWidth === null ? Infinity : splitWidth - colWidth - HTML_MIN_CONVERSATION - 2;
+  const htmlColumnCrowds = splitWidth !== null && htmlColMax < HTML_COL_MIN;
+  // The width drawn: the one dragged to, held to the room beside the conversation; lying over it, to the room there is.
+  const htmlWidthShown = htmlColumnCrowds
+    ? Math.min(htmlColWidth, Math.max(HTML_COL_MIN, (splitWidth ?? 0) - colWidth))
+    : Math.max(HTML_COL_MIN, Math.min(htmlColWidth, htmlColMax));
   // Unfolded on demand by the title bar's button while the window is too narrow: the column then lies
   // over the conversation's right edge instead of squeezing it, until it is folded or the window widens.
   const [projectColumnOnDemand, setProjectColumnOnDemand] = useState(false);
@@ -4088,6 +4109,26 @@ export function WorkspaceView({
   // A task docked beside the conversation (TaskOverPagePanel) holds the same slot: the right side is one
   // column (docs/mocks/right-panel-stack), and the task's head leads back to the project column under it.
   const taskColumnShown = taskOverPage != null && taskColumnRoomy && !isMobile && !!selectedId && !settingsColumnShown;
+  // An HTML file a reply linked, opened from its chip (lib/htmlFilePanel), takes the same slot over whatever was
+  // there; on a phone the chip opens a dialog instead, so nothing registers.
+  const htmlFile = useOpenHtmlFile();
+  const htmlColumnShown = htmlFile != null && !isMobile && !!selectedId && !selectedTrashed;
+  const [htmlExpanded, setHtmlExpanded] = useState(false);
+  useEffect(() => (isMobile ? undefined : registerHtmlFilePanel()), [isMobile]);
+  // It belongs to the conversation it was opened from.
+  useEffect(() => { closeHtmlFile(); }, [selectedId]);
+  useEffect(() => { if (!htmlFile) setHtmlExpanded(false); }, [htmlFile]);
+  // One thing in the slot: a file opened closes the settings and a docked task, and either opened closes the file.
+  const htmlFileKey = htmlFile?.key ?? null;
+  useEffect(() => {
+    if (!htmlFileKey) return;
+    setSettingsOpen(false);
+    if (taskOverPage != null && taskColumnRoomy) closeTaskOverPage();
+    // Only a newly opened file closes them: what opens after it closes the file instead (below).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [htmlFileKey]);
+  useEffect(() => { if (settingsOpen) closeHtmlFile(); }, [settingsOpen]);
+  useEffect(() => { if (taskOverPage != null) closeHtmlFile(); }, [taskOverPage]);
   // Whether this session's own task is open beside (or over) it: the Task badge reads pressed then.
   const selectedTaskOpen =
     !!selected?.taskId && taskOverPage != null && routeId(taskOverPage) === routeId(selected.taskId);
@@ -4817,7 +4858,7 @@ export function WorkspaceView({
   // read here only while that page is shut: open, the page reads them itself (the same cache entries),
   // and these stop.
   const titleBarPageShown = !!titleBarProjectId && (isMobile ? sheetProjectId === titleBarProjectId
-    : titleBarProjectId === columnProjectId && projectColumnOpen && !settingsColumnShown && !taskColumnShown);
+    : titleBarProjectId === columnProjectId && projectColumnOpen && !settingsColumnShown && !taskColumnShown && !htmlColumnShown);
   const titleBarReadsLine = !!titleBarProjectId && !selectedTrashed && !titleBarPageShown;
   const titleBarIntegrationQ = useProjectIntegration(titleBarProjectId ?? '', titleBarReadsLine);
   const titleBarPromotionQ = useQuery({
@@ -4836,6 +4877,8 @@ export function WorkspaceView({
   // underneath comes back.
   useEffect(() => {
     if (!projectColumnOpen && !settingsColumnShown) return;
+    // An HTML file over the column answers Esc itself (below).
+    if (htmlColumnShown) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       const focused = document.activeElement;
@@ -4853,7 +4896,22 @@ export function WorkspaceView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [projectColumnOpen, settingsColumnShown, taskColumnShown]);
+  }, [projectColumnOpen, settingsColumnShown, taskColumnShown, htmlColumnShown]);
+  // Esc in an HTML file's column steps back once: out of Expand, then the file closes (the column under it,
+  // if any, comes back). Focus inside the frame is the page's own, so the key does not reach here then.
+  useEffect(() => {
+    if (!htmlColumnShown) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && (focused.isContentEditable ||
+        focused.closest('input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))) return;
+      if (htmlExpanded) setHtmlExpanded(false);
+      else closeHtmlFile();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [htmlColumnShown, htmlExpanded]);
   // Tell the docked task which project column it stands in for, so its head can lead back to it.
   const foldProjectColumnRef = useRef(foldProjectColumn);
   foldProjectColumnRef.current = foldProjectColumn;
@@ -8668,19 +8726,20 @@ export function WorkspaceView({
   // left column. Listeners live on `document` so a fast drag that outruns the 1px
   // handle keeps tracking; body cursor/select are pinned for the drag's duration.
   // The project's column sits at the right edge, so its divider widens it dragged leftwards.
-  const startResize = (e: ReactMouseEvent, which: 'list' | 'project' | 'settings' = 'list'): void => {
+  const startResize = (e: ReactMouseEvent, which: 'list' | 'project' | 'settings' | 'html' = 'list'): void => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = which === 'list' ? colWidth : which === 'project' ? projectColWidth : settingsColWidth;
-    const setWidth = which === 'list' ? setColWidth : which === 'project' ? setProjectColWidth : setSettingsColWidth;
-    const min = which === 'settings' ? SETTINGS_COL_MIN : SESSION_COL_MIN;
+    const startW = which === 'list' ? colWidth : which === 'project' ? projectColWidth : which === 'html' ? htmlWidthShown : settingsColWidth;
+    const setWidth = which === 'list' ? setColWidth : which === 'project' ? setProjectColWidth : which === 'html' ? setHtmlColWidth : setSettingsColWidth;
+    const min = which === 'settings' ? SETTINGS_COL_MIN : which === 'html' ? HTML_COL_MIN : SESSION_COL_MIN;
+    const max = which === 'html' ? Math.max(HTML_COL_MIN, htmlColMax) : SESSION_COL_MAX;
     const sign = which === 'list' ? 1 : -1;
     let latest = startW;
     setResizing(which);
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
     const onMove = (ev: MouseEvent): void => {
-      latest = Math.min(SESSION_COL_MAX, Math.max(min, startW + sign * (ev.clientX - startX)));
+      latest = Math.min(max, Math.max(min, startW + sign * (ev.clientX - startX)));
       setWidth(latest);
     };
     const onUp = (): void => {
@@ -8689,7 +8748,10 @@ export function WorkspaceView({
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       setResizing(null);
-      localStorage.setItem(which === 'list' ? SESSION_COL_KEY : which === 'project' ? PROJECT_COL_KEY : SETTINGS_COL_KEY, String(latest));
+      localStorage.setItem(
+        which === 'list' ? SESSION_COL_KEY : which === 'project' ? PROJECT_COL_KEY : which === 'html' ? HTML_COL_KEY : SETTINGS_COL_KEY,
+        String(latest),
+      );
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
@@ -11853,7 +11915,7 @@ export function WorkspaceView({
   ) : null;
 
   return (
-    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute || landingsProjectId ? ' show-conversation' : ''}`}>
+    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute || landingsProjectId ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
       {/* A machine with no workspace has no sessions to list: its setup page is the card alone. */}
       {!bareMachine && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
@@ -13446,7 +13508,36 @@ export function WorkspaceView({
         </>
         )}
       </div>
-      {settingsColumnShown && settingsProps && (
+      {htmlColumnShown && htmlFile && (
+        <>
+          {!htmlColumnCrowds && !htmlExpanded && (
+            <div
+              className={`session-resizer${resizing === 'html' ? ' resizing' : ''}`}
+              onMouseDown={(e) => startResize(e, 'html')}
+              role="separator"
+              aria-orientation="vertical"
+            />
+          )}
+          {/* An HTML file a reply linked (docs/mocks/html-preview-panel): the project column's card, in its slot.
+              Over the project page it reads "‹ project", which closes the file and the page comes back; ✕ closes both. */}
+          <aside
+            className={`session-col session-project-column session-html-column${htmlColumnCrowds && !htmlExpanded ? ' session-project-column-over' : ''}${htmlExpanded ? ' is-expanded' : ''}`}
+            style={htmlExpanded ? undefined : { width: htmlWidthShown }}
+            aria-label={htmlFile.name}>
+            <HtmlFilePanel
+              file={htmlFile}
+              back={projectColumnOpen && columnProjectId ? { label: pageProjectTitle, onBack: closeHtmlFile } : null}
+              onClose={() => {
+                closeHtmlFile();
+                if (projectColumnOpen && columnProjectId) foldProjectColumn(true);
+              }}
+              expanded={htmlExpanded}
+              onExpandedChange={setHtmlExpanded}
+            />
+          </aside>
+        </>
+      )}
+      {settingsColumnShown && settingsProps && !htmlColumnShown && (
         <>
           {!settingsColumnCrowds && (
             <div
@@ -13459,7 +13550,7 @@ export function WorkspaceView({
           <SessionSettingsDrawer {...settingsProps} variant="column" width={settingsColWidth} overlay={settingsColumnCrowds} />
         </>
       )}
-      {projectColumnOpen && columnProjectId && !settingsColumnShown && (
+      {projectColumnOpen && columnProjectId && !settingsColumnShown && !htmlColumnShown && (
         <>
           {!projectColumnOnDemand && (
             <div
