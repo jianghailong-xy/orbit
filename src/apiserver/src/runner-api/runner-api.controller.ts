@@ -4667,7 +4667,7 @@ export class RunnerApiController {
   ): Promise<ReclaimResponse> {
     const residentEngines = new Set(residentEnginesParam === undefined ? [] : parseDrainScope(residentEnginesParam));
     const page = reclaimPage(after, limitParam);
-    const sessions = await this.prisma.session.findMany({
+    const read = await this.prisma.session.findMany({
       where: {
         assignedRunnerId: runner.id,
         ownerId: runner.ownerId,
@@ -4677,7 +4677,7 @@ export class RunnerApiController {
         sessionKind: 'CONVERSATION',
         ...(page?.after ? { id: { gt: page.after } } : {}),
       },
-      ...(page ? { orderBy: { id: 'asc' as const }, take: page.limit } : {}),
+      ...(page ? { orderBy: { id: 'asc' as const }, take: page.limit + 1 } : {}),
       include: {
         // Same standing "always allow" grants the claim path sends: a reclaimed session must
         // not start re-asking about calls this workspace already approved permanently.
@@ -4711,6 +4711,10 @@ export class RunnerApiController {
         owner: { select: { preferences: true } },
       },
     });
+    // One row past the page says another page follows; it is not part of this one, so a snapshot whose size is a whole
+    // number of pages ends without asking for an empty one.
+    const sessions = page && read.length > page.limit ? read.slice(0, page.limit) : read;
+    const hasMore = sessions !== read;
     const supportsDsh = runnerAdvertisesProvider(providerHeader, AgentProvider.DSH)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.DSH);
     const supportsCursor = runnerAdvertisesProvider(providerHeader, AgentProvider.CURSOR)
@@ -5041,7 +5045,7 @@ export class RunnerApiController {
     }
     // The cursor is the last row read, not the last row answered: a row left out above (an engine this runner cannot
     // drive, a provider no longer usable) must not end the paging early, nor be read again.
-    const nextAfter = page && sessions.length === page.limit ? sessions[sessions.length - 1].id : undefined;
+    const nextAfter = hasMore ? sessions[sessions.length - 1].id : undefined;
     return { sessions: out, ...(nextAfter ? { nextAfter } : {}) };
   }
 

@@ -609,7 +609,10 @@ func (t *Transport) reclaim(ctx context.Context) (*ReclaimResponse, error) {
 	limit := reclaimPageSize
 	var all ReclaimResponse
 	after := ""
-	for {
+	for pages := 0; ; pages++ {
+		if pages == reclaimMaxPages {
+			return nil, reclaimRefused(fmt.Sprintf("the reclaim snapshot still names a next page after %d of them", pages))
+		}
 		path := linkWithQuery(base, "limit", strconv.Itoa(limit))
 		if after != "" {
 			path = linkWithQuery(path, "after", after)
@@ -628,7 +631,7 @@ func (t *Transport) reclaim(ctx context.Context) (*ReclaimResponse, error) {
 			return &all, nil
 		}
 		if page.NextAfter == after {
-			return nil, fmt.Errorf("reclaim: the page after %s names itself as the next", after)
+			return nil, reclaimRefused("the reclaim page after " + after + " names itself as the next")
 		}
 		after = page.NextAfter
 	}
@@ -637,6 +640,16 @@ func (t *Transport) reclaim(ctx context.Context) (*ReclaimResponse, error) {
 // reclaimPageSize is how many sessions one page of the reclaim snapshot asks for: about 1 MB of a snapshot's ~5 KB a
 // session, well inside the 8 MiB one link frame carries.
 const reclaimPageSize = 200
+
+// reclaimMaxPages bounds the pages of one snapshot: 200,000 sessions at reclaimPageSize, past anything one runner holds.
+// A control plane that names next pages without end is refused rather than followed.
+const reclaimMaxPages = 1000
+
+// reclaimRefused is a snapshot the reading will not follow. It is permanent: a bare error reads as a network failure,
+// which reclaimSessions retries forever without a word, and asking again asks the same broken question.
+func reclaimRefused(why string) error {
+	return &transportHTTPError{method: "GET", path: "/runner/sessions/reclaim", permanent: true, explained: why}
+}
 
 // withResidentEngines is path naming the sessions whose engine runs in this process now (residentEngines), so the
 // control plane does not record a claim's mode over the mode such an engine reported. Nothing is added when there are

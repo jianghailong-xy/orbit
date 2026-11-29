@@ -144,3 +144,37 @@ func TestOnlyTheLinksFinalRefusalIsNotRetried(t *testing.T) {
 		t.Error("an apiserver's 502 is no longer retried")
 	}
 }
+
+// A control plane whose pages never end — one naming itself as the next, or one naming a new next page without end — is
+// refused, and the refusal is permanent: a bare error read as a network failure, which reclaimSessions retried forever.
+func TestAReclaimWhosePagesNeverEndIsRefusedForGood(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		next  func(after string) string
+		calls int
+	}{
+		{"names itself", func(after string) string { return "x" }, 2},
+		{"names new pages without end", func(after string) string { return after + "x" }, reclaimMaxPages},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newLinkWorkRig(t)
+			r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+				_, raw, _ := strings.Cut(rpc.GetTunnel().GetPath(), "?")
+				q, _ := url.ParseQuery(raw)
+				body, _ := json.Marshal(ReclaimResponse{Sessions: []ReclaimSession{}, NextAfter: tc.next(q.Get("after"))})
+				return fakeWorkAnswer(rpc, 200, string(body))
+			}
+			r.useLink(t)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			_, _, err := reclaimMissingSessions(ctx, r.t, func() map[string]bool { return nil }, nil)
+			if err == nil || errors.Is(err, context.DeadlineExceeded) || isRetryableTransportError(err) {
+				t.Fatalf("reclaim ended with %v, want a permanent refusal", err)
+			}
+			if n := len(r.g.rpcsTo("/runner/sessions/reclaim")); n != tc.calls {
+				t.Errorf("%d reclaim calls, want %d", n, tc.calls)
+			}
+		})
+	}
+}

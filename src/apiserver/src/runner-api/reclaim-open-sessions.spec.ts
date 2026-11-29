@@ -314,7 +314,7 @@ test('reclaim answers a page of the snapshot, in id order, with the cursor of th
   assert.deepEqual(first.sessions.map((s) => s.sessionId), ids.slice(0, 2));
   assert.equal(first.nextAfter, ids[1]);
   assert.deepEqual(asked[0].orderBy, { id: 'asc' });
-  assert.equal(asked[0].take, 2);
+  assert.equal(asked[0].take, 3, 'one row past the page says whether another follows');
   assert.equal(asked[0].where.id, undefined, 'the first page starts at the first session');
 
   const last = await controller.reclaim(runner, undefined, undefined, first.nextAfter, '2');
@@ -322,12 +322,17 @@ test('reclaim answers a page of the snapshot, in id order, with the cursor of th
   assert.equal('nextAfter' in last, false, 'a page shorter than its limit is the last');
   assert.deepEqual(asked[1].where.id, { gt: ids[1] });
 
+  // A snapshot that is a whole number of pages ends on its last full page, without asking for an empty one.
+  const exact = await controller.reclaim(runner, undefined, undefined, undefined, '3');
+  assert.deepEqual(exact.sessions.map((s) => s.sessionId), ids);
+  assert.equal('nextAfter' in exact, false);
+
   // An older runner names no page and is answered the whole snapshot, with no cursor.
   const whole = await controller.reclaim(runner);
   assert.deepEqual(whole.sessions.map((s) => s.sessionId), ids);
   assert.equal('nextAfter' in whole, false);
-  assert.equal(asked[2].take, undefined);
-  assert.equal(asked[2].orderBy, undefined);
+  assert.equal(asked[3].take, undefined);
+  assert.equal(asked[3].orderBy, undefined);
 });
 
 test('reclaimPage bounds the page a runner asks for and refuses one it cannot read', () => {
