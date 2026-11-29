@@ -29,10 +29,13 @@ export class PublicIdInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     // getClass() only, not getHandler(): keying is a property of the whole protocol, and a
     // per-route opt-out is exactly the kind of thing that gets forgotten on the next route added.
-    const replaceSource = !this.reflector.get<boolean>(MACHINE_PROTOCOL, context.getClass());
+    const machine = this.reflector.get<boolean>(MACHINE_PROTOCOL, context.getClass()) === true;
     // This stage is the last one that knows the controller class. Write the answer down for the
     // exception filter, which does not get one — see `rememberBoundary`.
-    rememberBoundary(context, replaceSource);
-    return next.handle().pipe(map((body) => addTwins(body, replaceSource)));
+    rememberBoundary(context, !machine, machine);
+    // The machine protocol keeps its UUIDs and carries no twin: no runner reads one, and on a
+    // reclaim snapshot of every open session the twins were bytes on a frame the link could not
+    // carry (2026-11-29).
+    return next.handle().pipe(map((body) => (machine ? body : addTwins(body, true))));
   }
 }

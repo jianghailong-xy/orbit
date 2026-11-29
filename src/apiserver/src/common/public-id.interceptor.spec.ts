@@ -154,11 +154,12 @@ test('the machine protocol keeps UUIDs, ids and all', async () => {
   assert.equal(out.leaseOwner, UUID);
 });
 
-// It still gets the twin, so a runner that wants the short form has it without a second request —
-// what it must never get is a DIFFERENT value under the name it already keys by.
-test('the machine protocol still receives the twin alongside', async () => {
+// No twin either: every id there is a key the runner already holds, nothing in the runner protocol
+// reads a `*PublicId` field (src/runner-go has none), and on a reclaim snapshot of every open
+// session the twins were bytes on a frame the link could not carry (2026-11-29).
+test('the machine protocol carries no twin', async () => {
   const out = await through({ id: UUID }, { machine: true });
-  assert.equal((out as Record<string, unknown>).publicId, B62);
+  assert.ok(!('publicId' in (out as object)), 'the machine protocol serves the UUID alone');
 });
 
 // The boundary is the marker, not the URL. These two share the `/api/runner` prefix and the runner
