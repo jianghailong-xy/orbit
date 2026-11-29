@@ -616,7 +616,19 @@ func (t *Transport) waitForWake(ctx context.Context) (bool, error) {
 // sessions was 8.4 MB, which the gateway refused to relay. A page that is still too large is asked for again in
 // halves. A control plane that pages nothing answers the whole snapshot with no nextAfter, which ends the reading.
 func (t *Transport) reclaim(ctx context.Context) (*ReclaimResponse, error) {
+	return t.reclaimWhere(ctx, nil)
+}
+
+// reclaimWhere is reclaim of the open sessions whose status is one of statuses, every open session when there are none.
+// A restart reads the RUNNING and PENDING rows before its claim loop opens and the rest in the background, and the
+// check for a late claim reads the RUNNING rows alone: on 2026-11-29 the whole snapshot of 65,535 sessions took four
+// minutes to read, and a restart read it twice before it could claim. A control plane older than the filter ignores it
+// and answers every open session, so a caller judges each row's status itself as well.
+func (t *Transport) reclaimWhere(ctx context.Context, statuses []string) (*ReclaimResponse, error) {
 	base := t.withResidentEngines("/runner/sessions/reclaim")
+	if len(statuses) > 0 {
+		base = linkWithQuery(base, "status", strings.Join(statuses, ","))
+	}
 	limit := reclaimPageSize
 	var all ReclaimResponse
 	after := ""

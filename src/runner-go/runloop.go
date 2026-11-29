@@ -992,15 +992,48 @@ func reclaimMissingSessions(
 	knownStates func() map[string]bool,
 	prepareTakeover func(*ClaimedSession) (func(), error),
 ) ([]reclaimedStart, bool, error) {
-	starts, _, skipped, err := reclaimSessions(ctx, t, knownStates, prepareTakeover, false)
+	starts, _, skipped, err := reclaimSessions(ctx, t, knownStates, prepareTakeover, nil, false)
 	return starts, skipped, err
+}
+
+// reclaimClaimedSessions is reclaimMissingSessions over the RUNNING rows alone: what a claim committed without this
+// process being told is (lateClaimWindow), and the only row a claim's reconciliation has to find. The control plane
+// is asked for those rows only, so the check costs a page however many idle sessions the runner holds: on 2026-11-29
+// the late check of a runner holding 65,535 read the whole snapshot again, inside the claim loop, for four minutes.
+// A control plane older than the filter answers every open row; the rows that are not RUNNING are passed over here.
+func reclaimClaimedSessions(
+	ctx context.Context,
+	t *Transport,
+	knownStates func() map[string]bool,
+	prepareTakeover func(*ClaimedSession) (func(), error),
+) ([]reclaimedStart, bool, error) {
+	starts, _, skipped, err := reclaimSessions(ctx, t, knownStates, prepareTakeover, claimedStatuses, false)
+	return starts, skipped, err
+}
+
+// The statuses the startup reclaim's priority phase asks for (reclaimWaitedOn), and the one a claim's reconciliation
+// asks for (reclaimClaimedSessions).
+var (
+	waitedOnStatuses = []string{stRunning, stPending}
+	claimedStatuses  = []string{stRunning}
+)
+
+// reclaimStatusIn says whether a snapshot row's status is one of statuses; a legacy server's statusless row is RUNNING.
+func reclaimStatusIn(status string, statuses []string) bool {
+	if status == "" {
+		status = stRunning
+	}
+	return slices.Contains(statuses, status)
 }
 
 // reclaimWaitedOnSessions is the startup reclaim's priority phase: reclaimMissingSessions over the
 // sessions somebody may be waiting on, RUNNING (or a legacy server's statusless row, which is RUNNING)
-// and PENDING, and nothing else. The rest of the snapshot comes back untaken, in ascending id order, for
-// the idle phase to take over in the background (reclaimStarter.takeOverIdle): on 2026-11-13 the
-// takeovers of 339 mostly idle sessions held the claim loop for three minutes.
+// and PENDING, and nothing else. The control plane is asked for those rows alone, and the claim loop
+// opens once they are taken over: the idle rest of the snapshot is read by the idle phase, in the
+// background (reclaimStarter.expectRest), and taken over there (reclaimStarter.takeOverIdle). On
+// 2026-11-13 the takeovers of 339 mostly idle sessions held the claim loop for three minutes; on
+// 2026-11-29 reading the snapshot of 65,535 idle ones held it for four. A control plane older than the
+// filter answers every open row, and the idle ones come back untaken, in ascending id order.
 //
 // Each phase takes its rows over in ascending id order. Two overlapping processes therefore each take
 // the waited-on rows over before the idle ones, every row of a tier in the one order they agree on; a
@@ -1014,7 +1047,7 @@ func reclaimWaitedOnSessions(
 	knownStates func() map[string]bool,
 	prepareTakeover func(*ClaimedSession) (func(), error),
 ) ([]reclaimedStart, []*ClaimedSession, bool, error) {
-	return reclaimSessions(ctx, t, knownStates, prepareTakeover, true)
+	return reclaimSessions(ctx, t, knownStates, prepareTakeover, waitedOnStatuses, true)
 }
 
 // reclaimWaitedOn says whether a snapshot row is one the startup reclaim's priority phase takes over.
@@ -1022,18 +1055,22 @@ func reclaimWaitedOn(status string) bool {
 	return status == "" || status == stRunning || status == stPending
 }
 
+// reclaimSessions asks for the rows whose status is one of statuses (every open row with none). leaveIdle
+// hands back the rows that are not waited on untaken (reclaimWaitedOnSessions); without it a row outside
+// statuses, from a control plane older than the filter, is passed over.
 func reclaimSessions(
 	ctx context.Context,
 	t *Transport,
 	knownStates func() map[string]bool,
 	prepareTakeover func(*ClaimedSession) (func(), error),
+	statuses []string,
 	leaveIdle bool,
 ) ([]reclaimedStart, []*ClaimedSession, bool, error) {
 	delay := 250 * time.Millisecond
 	conflicts := map[string]int{}
 	failing := newPersistentFailure("reclaim", "GET /runner/sessions/reclaim")
 	for ctx.Err() == nil {
-		rec, err := t.reclaim(ctx)
+		rec, err := t.reclaimWhere(ctx, statuses)
 		if err != nil {
 			if !isRetryableTransportError(err) {
 				return nil, nil, false, err
@@ -1092,6 +1129,9 @@ func reclaimSessions(
 				continue
 			}
 			lastID = r.SessionID
+			if !leaveIdle && statuses != nil && !reclaimStatusIn(r.Status, statuses) {
+				continue
+			}
 			if conflicts[r.SessionID] >= takeoverConflictLimit {
 				skippedAny = true
 				continue
@@ -2977,9 +3017,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// 2026-10-03 a session claimed while this reclaim was still running read "Starting" for 15 minutes.
 	lateClaimCheckAt := time.Now().Add(lateClaimWindow)
 	// The startup reclaim's sessions start in the background once their takeovers have answered
-	// (reclaimStarter); nil until then, and if the reclaim never answers. Only the takeovers of the
-	// sessions somebody may be waiting on (RUNNING, PENDING) are made before the claim loop opens; the
-	// idle ones are made in the background (reclaimWaitedOnSessions, reclaimStarter.takeOverIdle).
+	// (reclaimStarter); nil until then, and if the reclaim never answers. Only the sessions somebody may
+	// be waiting on (RUNNING, PENDING) are read and taken over before the claim loop opens; the idle ones
+	// are read and taken over in the background (reclaimWaitedOnSessions, reclaimStarter.expectRest).
 	var startupStarts *reclaimStarter
 	reclaimBegan := time.Now()
 	pendingStarts, idleReclaims, reclaimSkipped, reclaimErr := reclaimWaitedOnSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
@@ -2990,27 +3030,34 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		if reclaimSkipped {
 			reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
 		}
-		// Prune crash leftovers before any reclaimed provider can start and refresh
-		// its credential. This avoids racing cleanup against the atomic temp file used
-		// by a live refresh.
-		credentialLiveSet := make(map[string]bool, len(pendingStarts)+len(idleReclaims))
-		for _, pending := range pendingStarts {
-			credentialLiveSet[pending.job.SessionID] = true
-		}
-		for _, job := range idleReclaims {
-			credentialLiveSet[job.SessionID] = true
-		}
-		if err := pruneOrchestrationCredentials(credentialLiveSet); err != nil {
+		// Prune a crashed store's temporary file before any reclaimed provider can start and refresh its
+		// credential, which would race cleanup against the temporary file a live refresh writes. The
+		// credentials of sessions the reclaim no longer lists are pruned once the idle phase has read the
+		// rest of the snapshot (onRestRead below): only then are they all known.
+		if err := pruneOrchestrationTemporaries(); err != nil {
 			logln("credential cleanup failed:", err)
 		}
 		// Every waited-on session's takeover has answered and holds its fence; each start ends its own
-		// (reclaimStarter). The idle sessions are counted as being reclaimed from here on, and are taken
-		// over in the background. The claim loop and the first heartbeat wait for neither.
+		// (reclaimStarter). The rest of the snapshot is read in the background, and its sessions are
+		// counted as being reclaimed from then on and taken over there. The claim loop and the first
+		// heartbeat wait for none of it.
 		answeredIn := time.Since(reclaimBegan)
 		startupStarts = newReclaimStarter(pool, pendingStarts, idleReclaims, func(pending reclaimedStart) {
 			logln(fmt.Sprintf("reclaiming session %s — %s", pending.job.SessionID, pending.job.Title))
 			startSession(pending.job, pending.initiallyActive)
 		})
+		startupStarts.expectRest()
+		// The credentials of every session the reclaim does not hold are crash leftovers. A start stages its
+		// session's own, so none is pruned under a session being started: those are all held, and a claim's
+		// start settles first (reclaimStarter.onRestRead). What a live refresh writes first is left alone.
+		startupStarts.onRestRead = func(reclaimed map[string]bool) {
+			for id := range pool.ids() {
+				reclaimed[id] = true
+			}
+			if err := pruneOrchestrationCredentials(reclaimed); err != nil {
+				logln("credential cleanup failed:", err)
+			}
+		}
 		startupStarts.takeover = func(job *ClaimedSession) (func(), string, error) {
 			endTakeover, err := prepareTakeover(job)
 			if err != nil {
@@ -3031,8 +3078,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		startupStarts.admit = func() { pool.waitReclaimPermit(loopCtx, turnMemory) }
 		startupStarts.onStarted = func(id string) { reclaimDeferred.started(id, beatNow) }
 		startupStarts.run(reclaimStartWorkers, func() {
-			idleHanded, idleTook := startupStarts.idlePhase()
-			logln(startupReclaimFinishedLine(time.Since(reclaimBegan), len(pendingStarts), answeredIn, idleHanded, idleTook))
+			idleHanded, idleTook, restTook := startupStarts.idlePhase()
+			logln(startupReclaimFinishedLine(time.Since(reclaimBegan), len(pendingStarts), answeredIn, idleHanded, idleTook, restTook))
 		})
 		go func() {
 			if err := startupStarts.takeOverIdle(loopCtx, func(ctx context.Context) ([]ReclaimSession, error) {
@@ -3164,9 +3211,12 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				pool.endUnclaimedHostlessJobs()
 			}
 		}
+		// It reads the RUNNING rows alone, which a late claim is (reclaimClaimedSessions): a page, where the whole
+		// snapshot of 65,535 idle sessions held the claim loop for four minutes on 2026-11-29.
 		if !lateClaimCheckAt.IsZero() && time.Now().After(lateClaimCheckAt) && !claims.kept() && startupStarts.finished() {
 			lateClaimCheckAt = time.Time{}
-			recovered, skipped, recoverErr := reclaimMissingSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
+			checkBegan := time.Now()
+			recovered, skipped, recoverErr := reclaimClaimedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
 			if recoverErr != nil {
 				if loopCtx.Err() == nil {
 					logln("late claim reconciliation failed; stopping runner:", recoverErr)
@@ -3174,6 +3224,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				}
 				break
 			}
+			logln(fmt.Sprintf("late claim check: %d session(s) to start, read and taken over in %s",
+				len(recovered), time.Since(checkBegan).Round(time.Millisecond)))
 			if skipped {
 				reclaimRetryAt = time.Now().Add(reclaimRetryInterval)
 			}
@@ -3250,9 +3302,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				lateClaimCheckAt = time.Now().Add(lateClaimWindow)
 			} else {
 				// The claim transaction may have committed before its response was lost.
-				// Reclaim all runner-owned rows and attach any authoritative RUNNING row
+				// Reclaim the runner's RUNNING rows and attach any authoritative one
 				// missing from the local pool before issuing another claim.
-				recovered, skipped, recoverErr := reclaimMissingSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
+				recovered, skipped, recoverErr := reclaimClaimedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
 				if recoverErr != nil {
 					if loopCtx.Err() == nil {
 						logln("ambiguous claim reconciliation failed; stopping runner:", recoverErr)
@@ -3340,7 +3392,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				lateClaimCheckAt = time.Now()
 				continue
 			}
-			recovered, skipped, recoverErr := reclaimMissingSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
+			recovered, skipped, recoverErr := reclaimClaimedSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)
 			if recoverErr != nil {
 				if loopCtx.Err() == nil {
 					logln("claim lease reconciliation failed for", job.SessionID+":", recoverErr)

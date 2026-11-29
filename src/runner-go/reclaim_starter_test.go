@@ -349,7 +349,9 @@ func TestRunLoopStartsTheStartupReclaimInTheBackground(t *testing.T) {
 		"reclaimWaitedOnSessions(loopCtx, t, pool.reclaimStates, prepareTakeover)",
 		"startupStarts = newReclaimStarter(pool, pendingStarts, idleReclaims,",
 		"startupStarts.run(reclaimStartWorkers,",
-		"logln(startupReclaimFinishedLine(time.Since(reclaimBegan), len(pendingStarts), answeredIn, idleHanded, idleTook))",
+		"startupStarts.expectRest()",
+		"startupStarts.onRestRead = func(reclaimed map[string]bool) {",
+		"logln(startupReclaimFinishedLine(time.Since(reclaimBegan), len(pendingStarts), answeredIn, idleHanded, idleTook, restTook))",
 		"go func() {\n\t\t\tif err := startupStarts.takeOverIdle(loopCtx,",
 		"armed: reclaimed && !reclaimSkipped && startupStarts.finished()}",
 	} {

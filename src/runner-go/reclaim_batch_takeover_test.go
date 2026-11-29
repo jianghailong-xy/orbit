@@ -61,7 +61,7 @@ func TestTheStartupReclaimTakesItsSessionsOverInBatches(t *testing.T) {
 			t.Fatalf("session %s got %d supervisors, want 1", r.SessionID, rig.ledger.registered[r.SessionID])
 		}
 	}
-	if handed, _ := rig.starter.idlePhase(); handed != 600 {
+	if handed, _, _ := rig.starter.idlePhase(); handed != 600 {
 		t.Fatalf("idle phase handed %d sessions over, want 600", handed)
 	}
 }
@@ -135,13 +135,14 @@ func TestAnIdleBatchTakeoverConflictIsSetAsideAfterBoundedRefreshes(t *testing.T
 		t.Fatal("a session set aside over takeover conflicts does not schedule the deferred retry")
 	}
 	fake.mu.Lock()
-	refreshes, batches, singles := fake.reclaims-1, len(fake.batches), fake.singles
+	// Less the priority phase's read and the idle phase's read of the rest of the snapshot.
+	refreshes, batches, singles := fake.reclaims-2, len(fake.batches), fake.singles
 	fake.mu.Unlock()
 	if refreshes != takeoverConflictLimit-1 || batches != takeoverConflictLimit || singles != 0 {
 		t.Fatalf("%d refreshes, %d batches, %d single takeovers; want %d, %d, 0",
 			refreshes, batches, singles, takeoverConflictLimit-1, takeoverConflictLimit)
 	}
-	if handed, _ := rig.starter.idlePhase(); handed != 3 {
+	if handed, _, _ := rig.starter.idlePhase(); handed != 3 {
 		t.Fatalf("idle phase handed %d sessions over, want 3", handed)
 	}
 }
