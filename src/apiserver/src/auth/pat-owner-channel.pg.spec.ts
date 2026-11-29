@@ -528,6 +528,9 @@ test('the owner channel refuses a personal access token door by door and field b
     // A Drive chat that says nothing is not made: the door answers a login 400, text is the owner's first message.
     { route: 'POST /drive/chats', path: '/drive/chats', body: {}, login: 400 },
     { route: 'POST /documents/chats', path: '/documents/chats', body: {}, login: 400 },
+    // A sync that names nothing: the login is answered the door's 404.
+    { route: 'POST /drive/syncs/:id/fix', path: `/drive/syncs/${nobody()}/fix`, body: {}, login: 404 },
+    { route: 'POST /documents/syncs/:id/fix', path: `/documents/syncs/${nobody()}/fix`, body: {}, login: 404 },
     // A Drive chat's presses on a chat that is none: the login is answered the door's 404.
     ...['drive', 'documents'].flatMap((prefix) => [
       { route: `POST /${prefix}/chats/:sessionId/groups/:groupId/undo`, path: `/${prefix}/chats/${nobody()}/groups/${nobody()}/undo`, login: 404 },

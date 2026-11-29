@@ -1834,6 +1834,13 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'a SubAgent run looked up only among the calling account\'s RUNNING runs of the session the path names that were '
     + 'handed to this runner (runner-api/subagent-remote.ts:659); any other id, another account\'s run included, is '
     + 'the 403 of naming none; files/file-tools.pg.spec.ts (11)',
+  'GET /runner/sessions/:id/attachments/:attId query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), then the attachment is read within '
+    + 'that session (FilesService.readableInSession); any other id, another account\'s run included, falls to the runner\'s '
+    + 'own session check and is the 403 of naming none; files/file-tools.pg.spec.ts (11)',
+  'GET /runner/sessions/:id/files/:fileId query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), run by hostedSession '
+    + '(runner-api/runner-files.controller.ts:98), then the file is read within that session; files/file-tools.pg.spec.ts (11)',
   'PUT /runner/sessions/:id/files/:fileId/pin query subagentRunId':
     'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), then the file is read within '
     + 'that session; files/file-tools.pg.spec.ts (11)',
