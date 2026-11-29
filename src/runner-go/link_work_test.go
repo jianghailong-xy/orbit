@@ -828,6 +828,94 @@ func TestLinkLongPollsWaitForHints(t *testing.T) {
 	}
 }
 
+// A refused heartbeat does not stop claims (2026-11-29: a runner supervising 65,535 sessions had every beat refused,
+// 400 too many supervised session IDs, and claimed 1 of 50 queued turns in five minutes). Its ack carries no HintState,
+// so a ClaimHint that was lost, or that one gate already stood for, is never made good by the next beat: while the
+// beats go unheard, a claim that waits its whole window asks anyway. Once a beat is answered with a HintState again,
+// an unhinted claim asks nothing, as before. And a claim that was handed a session asks again at once: one gate stands
+// for every ClaimHint that came while it was due, so only a claim answered with none says the queue is empty.
+func TestARefusedHeartbeatDoesNotStopClaims(t *testing.T) {
+	shortenLinkWaits(t, 300*time.Millisecond, linkApprovalRecheck, linkAfterSeqWait)
+	r := newLinkWorkRig(t)
+	var queued atomic.Int32
+	r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+		if rpc.GetTunnel().GetPath() == "/runner/sessions/claim" && queued.Add(-1) >= 0 {
+			return fakeWorkAnswer(rpc, 200, `{"sessionId":"session-c","title":"t"}`)
+		}
+		return fakeWorkAnswer(rpc, 200, ``)
+	}
+	refuse := func(refused bool) {
+		r.g.mu.Lock()
+		defer r.g.mu.Unlock()
+		if refused {
+			// What the gateway acks a beat the heartbeat route refused with: no reconcile_json and no HintState.
+			r.g.reconcile = func(*fakeWorkConn, map[string]json.RawMessage) []byte { return nil }
+			r.g.ackHints = nil
+		} else {
+			r.g.reconcile = nil
+			r.g.ackHints = &linkpb.HintState{}
+		}
+	}
+	r.useLink(t)
+	ctx := context.Background()
+	claims := func() int { return len(r.g.rpcsTo("/runner/sessions/claim")) }
+
+	// The new connection's claim, asked at once and answered with nothing.
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil {
+		t.Fatalf("first claim: %+v %v", job, err)
+	}
+	// Beats answered with a HintState: an unhinted claim waits its window and asks nothing.
+	refuse(false)
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); err != nil {
+		t.Fatalf("an answered beat: %v", err)
+	}
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil || claims() != 1 {
+		t.Fatalf("an unhinted claim while beats are heard: %+v %v, %d claims asked", job, err, claims())
+	}
+
+	// The beats are refused. Two sessions wait, and no hint says so.
+	refuse(true)
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); !errors.Is(err, errLinkBeatUnreconciled) {
+		t.Fatalf("a refused beat: %v", err)
+	}
+	queued.Store(2)
+	began := time.Now()
+	job, err := r.t.claimSession(ctx, nil)
+	if err != nil || job == nil || job.SessionID != "session-c" {
+		t.Fatalf("a claim while beats are refused: %+v %v", job, err)
+	}
+	if took := time.Since(began); took < 250*time.Millisecond {
+		t.Errorf("the unheard claim asked after %s, before its window ran out", took)
+	}
+	// Handed a session, the claim asks again at once, and again until it is answered with none.
+	began = time.Now()
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job == nil {
+		t.Fatalf("the claim after one that was handed a session: %+v %v", job, err)
+	}
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil {
+		t.Fatalf("the claim that empties the queue: %+v %v", job, err)
+	}
+	if took := time.Since(began); took > 250*time.Millisecond {
+		t.Errorf("two claims after a handed session took %s: they waited for a hint", took)
+	}
+	if n := claims(); n != 4 {
+		t.Errorf("%d claims asked, want 4", n)
+	}
+	// Still unheard: the next claim asks at the end of its window, so claims go on while every beat is refused.
+	if _, err := r.t.claimSession(ctx, nil); err != nil || claims() != 5 {
+		t.Fatalf("a further unheard claim: %v, %d claims asked", err, claims())
+	}
+
+	// Beats are answered again: an unhinted claim asks nothing.
+	refuse(false)
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); err != nil {
+		t.Fatalf("an answered beat: %v", err)
+	}
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil || claims() != 5 {
+		t.Fatalf("an unhinted claim once beats are heard again: %+v %v, %d claims asked", job, err, claims())
+	}
+}
+
 // Hints and HintState mark only the gates a long poll made: an approval nobody reads, or one already read and decided
 // that HintState keeps naming until its tool call returns (task B4b), leaves no gate behind, and neither does a hint
 // for a session nobody fetches the inbox of.

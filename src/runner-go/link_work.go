@@ -700,6 +700,7 @@ func (w *linkWork) onFrame(conn *linkWorkConn, f *linkpb.Frame) {
 		}
 	case *linkpb.Frame_HeartbeatAck:
 		ack := body.HeartbeatAck
+		w.m.gates.beatHeard(ack.GetHints() != nil)
 		w.m.gates.state(ack.GetHints())
 		w.m.events.hintState(ack.GetHints())
 		if len(ack.GetReconcileJson()) > 0 || ack.GetRelease() != nil {
