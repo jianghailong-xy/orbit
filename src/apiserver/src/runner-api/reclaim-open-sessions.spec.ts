@@ -4,6 +4,7 @@ import { RunStatus } from '@orbit/shared';
 import { AgentExecConfig, AgentProvider, RECLAIM_COLD_CONFIG_ON_CLAIM_V1 } from '@orbit/shared';
 import { BadRequestException } from '@nestjs/common';
 import { RECLAIM_PAGE_MAX, reclaimExecConfig, reclaimPage } from './reclaim-runtime';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { RunnerApiController } from './runner-api.controller';
 
 const LEASE_OWNER = '44444444-4444-4444-8444-444444444444';
@@ -495,8 +496,8 @@ test('a reclaim pass writes a mode record only where the mode moved, and reads e
     modelProvider: { findMany: async () => [] },
     session: { findMany: async () => ids.map(row) },
     user: { findUnique: async () => null },
-    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
-      const text = strings.join('?');
+    $queryRaw: async (...args: unknown[]) => {
+      const { text, values } = renderRawQuery(args);
       if (text.includes('"actual_permission_mode"')) {
         modeWrites.push(values.find((v) => typeof v === 'string' && /^[A-Z_]+$/.test(v)) as string);
         return [];
