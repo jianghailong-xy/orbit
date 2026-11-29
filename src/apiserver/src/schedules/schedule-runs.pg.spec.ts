@@ -9,7 +9,7 @@
  *   * §6.1: each start check that fails HOLDS the run and the schedule, which then fires nothing; resume re-checks;
  *   * §6.2 / §6.3: the run's session — runSource SCHEDULE, scheduleRunId, the mode for its level, its first turn's
  *     scheduled-run block — opened through the real SessionsService.create;
- *   * §7.1 / §7.2: the report's four rules; NO_REPORT, RUN_LIMIT, APPROVAL_TIMEOUT; retries only for a run whose first
+ *   * §7.1 / §7.2: the report's four rules; NO_REPORT, APPROVAL_TIMEOUT; no run limit; retries only for a run whose first
  *     turn has no delivered_at; consecutive failures counted and the schedule never paused;
  *   * §7.2: a session a full runner holds waits for its slot until the catch-up deadline (RUNNER_FULL past it);
  *     one held by anything else keeps the 10-minute RUNNER_UNAVAILABLE rule;
@@ -354,7 +354,7 @@ test('§5 overlap: a slot while a run is in progress queues; a third slot SKIPS 
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('overlap');
-  const { schedule: s, run: first, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { schedule: s, run: first, sessionId } = await runningRun(w);
   at('2026-11-15T02:00:00Z');
   await fireAndStart(s.id);
   let all = await runsOf(s.id);
@@ -606,10 +606,10 @@ test('§6.3 the run is a new session: runSource SCHEDULE, scheduleRunId, the mod
       '    codex@0.48.0  baseline',
       '    codex@0.48.1  first reported 2026-11-13',
       '  Note from the last run: release notes moved to github.com/openai/codex/releases, the old changelog URL is 404.',
-      '  Access: CHECK_ONLY. Limit: 30 minutes.',
+      '  Access: CHECK_ONLY.',
       '  When you are done, call mcp__orbit__schedule_run_report exactly once.',
       '  Ending your turn without it fails this run (NO_REPORT) unless something is set to wake you: a bg_run job, a '
-        + 'SubAgent, schedule_wakeup, task_await or session_await. Your run limit counts the wait.',
+        + 'SubAgent, schedule_wakeup, task_await or session_await.',
       '</scheduled-run>',
       'Check the latest stable Codex release against the pinned version.',
     ].join('\n'),
@@ -784,7 +784,7 @@ test('§7.1 an idle session waiting on a bg_run job, or on the wake its end file
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('no-report-bg-job');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { run, sessionId } = await runningRun(w);
   // The turn ends to wait for a job set to wake it: silent for 40 minutes, as one waiting on a lock is.
   await db.conversationTurn.updateMany({ where: { sessionId }, data: { status: 'ANSWERED' } });
   await db.session.update({
@@ -800,24 +800,24 @@ test('§7.1 an idle session waiting on a bg_run job, or on the wake its end file
   await db.conversationTurn.updateMany({ where: { sessionId }, data: { status: 'ANSWERED' } });
   await idleSettles(run.id);
 
-  // A job that never ends is still capped by the run limit.
+  // There is no run limit: a job that runs for hours holds the run for as long as it runs.
   at('2026-11-14T00:00:00Z');
-  const w2 = await world('no-report-bg-job-limit');
-  const { run: r2, sessionId: s2 } = await runningRun(w2, { runLimitMinutes: 20 });
+  const w2 = await world('no-report-bg-job-long');
+  const { run: r2, sessionId: s2 } = await runningRun(w2);
   await db.conversationTurn.updateMany({ where: { sessionId: s2 }, data: { status: 'ANSWERED' } });
   await db.session.update({
     where: { id: s2 }, data: { turnState: null, runningBgShells: ['bgj_2'], runningBgJobs: ['bgj_2'] },
   });
-  advance(20 * MINUTE);
-  assert.equal(await runs.reconcileRun(r2.id), 'FAILED');
-  assert.equal((await runOf(r2.id)).failureReason, 'RUN_LIMIT');
+  advance(5 * HOUR);
+  assert.equal(await runs.reconcileRun(r2.id), 'UNCHANGED');
+  assert.deepEqual(calls.filter((c) => c.op === 'interrupt'), [], 'nothing is interrupted for time');
 });
 
 test('§7.1 an idle session set to wake, by a schedule_wakeup or a task_await watch, is still working', { skip }, async () => {
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('no-report-wakeup');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { run, sessionId } = await runningRun(w);
   await db.conversationTurn.updateMany({ where: { sessionId }, data: { status: 'ANSWERED' } });
   await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
   const wakeup = await db.sessionScheduledWakeup.create({
@@ -852,7 +852,7 @@ test('§7.1 a crash with a retry armed holds the run; the revived session report
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('crash-retry-armed');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { run, sessionId } = await runningRun(w);
   await db.session.update({
     where: { id: sessionId },
     data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: clockNow, error: 'engine exited', retryAt: advance(MINUTE) },
@@ -869,7 +869,7 @@ test('§7.1 a crash or an end with only a watch left behind is not waited on: a 
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('crash-leftover-watch');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { run, sessionId } = await runningRun(w);
   await resumeWatch(w.ownerId, sessionId);
   await db.session.update({
     where: { id: sessionId }, data: { turnState: null, lastTurnOutcome: 'FAILED', finishedAt: clockNow, error: 'engine exited' },
@@ -879,7 +879,7 @@ test('§7.1 a crash or an end with only a watch left behind is not waited on: a 
 
   at('2026-11-14T00:00:00Z');
   const w2 = await world('ended-leftover-watch');
-  const { run: r2, sessionId: s2 } = await runningRun(w2, { runLimitMinutes: 120 });
+  const { run: r2, sessionId: s2 } = await runningRun(w2);
   await resumeWatch(w2.ownerId, s2);
   await db.session.update({
     where: { id: s2 },
@@ -919,7 +919,7 @@ test('§7.1 an owner request the run filed does not hide the watch it waits on',
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('owner-request-and-watch');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { run, sessionId } = await runningRun(w);
   await db.conversationTurn.updateMany({ where: { sessionId }, data: { status: 'ANSWERED' } });
   await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
   await db.ownerRequest.create({
@@ -938,7 +938,7 @@ test('§7.1 idle fails the run only after the settle time, and any work in betwe
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('idle-settle');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { run, sessionId } = await runningRun(w);
   await db.conversationTurn.updateMany({ where: { sessionId }, data: { status: 'ANSWERED' } });
   await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
   assert.equal(await runs.reconcileRun(run.id), 'UNCHANGED');
@@ -1025,7 +1025,7 @@ test('§7.1 a late FAILED report keeps one failure counted and files its own ite
   assert.equal(pushed[1].collapseId, pushed[0].collapseId);
 });
 
-test('§7.1 an ENGINE_CRASHED run the owner revives takes a late report; a RUN_LIMIT one never does', { skip }, async () => {
+test('§7.1 an ENGINE_CRASHED run the owner revives takes a late report; an APPROVAL_TIMEOUT one never does', { skip }, async () => {
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('late-crashed');
@@ -1047,11 +1047,12 @@ test('§7.1 an ENGINE_CRASHED run the owner revives takes a late report; a RUN_L
   assert.equal(pushed.at(-1)!.kind, 'REPORTED_LATE');
 
   at('2026-11-14T00:00:00Z');
-  const w2 = await world('late-run-limit');
-  const { run: r2, sessionId: s2 } = await runningRun(w2, { runLimitMinutes: 20 });
-  advance(20 * MINUTE);
+  const w2 = await world('late-approval-timeout');
+  const { run: r2, sessionId: s2 } = await runningRun(w2);
+  await db.approval.create({ data: { sessionId: s2, toolName: 'Bash', input: { command: 'ls' }, createdAt: clockNow } });
+  advance(SCHEDULE_APPROVAL_TIMEOUT_MS);
   assert.equal(await runs.reconcileRun(r2.id), 'FAILED');
-  assert.equal((await runOf(r2.id)).failureReason, 'RUN_LIMIT');
+  assert.equal((await runOf(r2.id)).failureReason, 'APPROVAL_TIMEOUT');
   await turnAfterEnd(s2, 2, true);
   await refusedWith(runs.report(w2.ownerId, s2, { outcome: 'NO_CHANGE', summary: 'late' }), 'SCHEDULE_RUN_ENDED');
 });
@@ -1073,39 +1074,24 @@ test('§7.1 no late report once a newer run of the schedule has started', { skip
   assert.equal((await runOf(run.id)).failureReason, 'NO_REPORT');
 });
 
-test('§7.2 RUN_LIMIT: a run past runLimitMinutes from its delivery is interrupted and fails', { skip }, async () => {
+test('§7.2 there is no run limit: a run working for hours is never stopped for time', { skip }, async () => {
   reset();
   at('2026-11-14T00:00:00Z');
-  const w = await world('run-limit');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 20 });
-  advance(19 * MINUTE);
-  assert.equal(await runs.reconcileRun(run.id), 'UNCHANGED');
-  advance(MINUTE);
-  assert.equal(await runs.reconcileRun(run.id), 'FAILED');
-  assert.equal((await runOf(run.id)).failureReason, 'RUN_LIMIT');
-  assert.deepEqual(calls, [{ op: 'interrupt', sessionId }]);
-});
-
-test('§7.2 RUN_LIMIT counts working time: minutes spent waiting on an answered card are not counted', { skip }, async () => {
-  reset();
-  at('2026-11-14T00:00:00Z');
-  const w = await world('run-limit-card');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 20 });
-  advance(10 * MINUTE);
-  const card = await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'ls' }, createdAt: clockNow } });
-  advance(30 * MINUTE);
-  await db.approval.update({ where: { id: card.id }, data: { status: 'ALLOWED', decidedAt: clockNow } });
-  assert.equal(await runs.reconcileRun(run.id), 'UNCHANGED', '10 minutes of work, 30 on a card');
-  advance(10 * MINUTE);
-  assert.equal(await runs.reconcileRun(run.id), 'FAILED', '20 minutes of work');
-  assert.equal((await runOf(run.id)).failureReason, 'RUN_LIMIT');
+  const w = await world('no-run-limit');
+  const { run } = await runningRun(w);
+  for (const hours of [1, 2, 6]) {
+    at(new Date(Date.parse('2026-11-14T00:00:00Z') + hours * HOUR).toISOString());
+    assert.equal(await runs.reconcileRun(run.id), 'UNCHANGED', `still working after ${hours} h`);
+  }
+  assert.equal((await runOf(run.id)).state, 'RUNNING');
+  assert.deepEqual(calls, []);
 });
 
 test('§6.4 / §7.2 a card moves the run to AWAITING_APPROVAL; an answer moves it back; two hours unanswered is APPROVAL_TIMEOUT', { skip }, async () => {
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('approval');
-  const { run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { run, sessionId } = await runningRun(w);
   const card = await db.approval.create({
     data: { sessionId, toolName: 'WebFetch', input: { url: 'https://example.com' }, createdAt: clockNow },
   });
@@ -1116,7 +1102,7 @@ test('§6.4 / §7.2 a card moves the run to AWAITING_APPROVAL; an answer moves i
   await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'curl x' }, createdAt: clockNow } });
   assert.equal(await runs.reconcileRun(run.id), 'AWAITING_APPROVAL');
   advance(SCHEDULE_APPROVAL_TIMEOUT_MS - 1);
-  assert.equal(await runs.reconcileRun(run.id), 'UNCHANGED', 'time on a card does not count toward the 120-minute limit');
+  assert.equal(await runs.reconcileRun(run.id), 'UNCHANGED', 'a card answered in time');
   advance(1);
   assert.equal(await runs.reconcileRun(run.id), 'FAILED');
   assert.equal((await runOf(run.id)).failureReason, 'APPROVAL_TIMEOUT');
@@ -1671,7 +1657,7 @@ test('§5 a run AWAITING_APPROVAL is in progress: the next slot is QUEUED behind
   reset();
   at('2026-11-14T00:00:00Z');
   const w = await world('overlap-approval');
-  const { schedule: s, run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+  const { schedule: s, run, sessionId } = await runningRun(w);
   await db.approval.create({ data: { sessionId, toolName: 'Bash', input: { command: 'curl x' }, createdAt: clockNow } });
   assert.equal(await runs.reconcileRun(run.id), 'AWAITING_APPROVAL');
   at('2026-11-14T02:30:00Z');
@@ -1841,10 +1827,10 @@ test('LAND: a merge refusal or red merge check fails the run and waits on the ow
   }
 });
 
-test('LAND: a FAILED report or a run that hit its limit never lands', { skip }, async () => {
-  for (const limit of [false, true]) {
-    const { w, run, sessionId } = await landFixture(`land-failed-${limit}`);
-    if (limit) await runs.fail(run.id, 'RUN_LIMIT', { sessionId });
+test('LAND: a FAILED report or a run whose card timed out never lands', { skip }, async () => {
+  for (const timedOut of [false, true]) {
+    const { w, run, sessionId } = await landFixture(`land-failed-${timedOut}`);
+    if (timedOut) await runs.fail(run.id, 'APPROVAL_TIMEOUT', { sessionId });
     else await runs.report(w.ownerId, sessionId, { outcome: 'FAILED', summary: 'Could not validate.' });
     await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
     await runs.landReportedRuns();
@@ -1868,15 +1854,14 @@ test('LAND: start requires a repository and enabled worktrees', { skip }, async 
 });
 
 
-test('LAND: a report does not bypass the working-time limit while the turn is still running', { skip }, async () => {
-  const { w, run, sessionId } = await landFixture('land-limit-after-report');
+test('LAND: a reported run waits to land, however long, while its turn is still running', { skip }, async () => {
+  const { w, run, sessionId } = await landFixture('land-wait-after-report');
   await runs.report(w.ownerId, sessionId, { outcome: 'CHANGED', key: 'early', summary: 'Committed the bump.' });
-  advance(31 * MINUTE);
+  advance(3 * HOUR);
   await runs.landReportedRuns();
-  assert.equal((await runOf(run.id)).state, 'FAILED');
-  assert.equal((await runOf(run.id)).failureReason, 'RUN_LIMIT');
+  assert.equal((await runOf(run.id)).landingStatus, 'WAITING');
   assert.equal((await runOf(run.id)).landedSha, null);
-  assert.ok(calls.some((c) => c.op === 'interrupt' && c.sessionId === sessionId));
+  assert.ok(!calls.some((c) => c.op === 'interrupt'), 'nothing is interrupted for time');
   assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).mergeStatus, null);
 });
 
@@ -1909,7 +1894,7 @@ for (const work of OUTSIDE_TURN_WORK) {
     reset();
     at('2026-11-14T00:00:00Z');
     const w = await world(`no-report-executing-${work.kind.replace(/\W+/g, '-')}`);
-    const { run, sessionId } = await runningRun(w, { runLimitMinutes: 120 });
+    const { run, sessionId } = await runningRun(w);
     await db.conversationTurn.updateMany({ where: { sessionId }, data: { status: 'ANSWERED' } });
     await db.session.update({ where: { id: sessionId }, data: { turnState: null, ...work.running } });
     advance(40 * MINUTE);
@@ -1919,16 +1904,15 @@ for (const work of OUTSIDE_TURN_WORK) {
   });
 }
 
-test('LAND: the working-time limit still bounds a run waiting on a background job after its turn', { skip }, async () => {
-  const { w, run, sessionId } = await landFixture('land-limit-bg-job');
+test('LAND: a reported run waiting on a background job after its turn waits, however long, to land', { skip }, async () => {
+  const { w, run, sessionId } = await landFixture('land-wait-bg-job');
   await runs.report(w.ownerId, sessionId, { outcome: 'CHANGED', key: 'early', summary: 'Committed the bump.' });
-  await db.session.update({ where: { id: sessionId }, data: { turnState: null, runningBgJobs: ['bgj_never_ends'] } });
-  advance(31 * MINUTE);
+  await db.session.update({ where: { id: sessionId }, data: { turnState: null, runningBgJobs: ['bgj_still_going'] } });
+  advance(3 * HOUR);
   await runs.landReportedRuns();
-  assert.equal((await runOf(run.id)).state, 'FAILED');
-  assert.equal((await runOf(run.id)).failureReason, 'RUN_LIMIT');
+  assert.equal((await runOf(run.id)).landingStatus, 'WAITING');
   assert.equal((await runOf(run.id)).landedSha, null);
-  assert.ok(calls.some((c) => c.op === 'interrupt' && c.sessionId === sessionId));
+  assert.ok(!calls.some((c) => c.op === 'interrupt'), 'nothing is interrupted for time');
 });
 
 test('LAND: a pending landing keeps prior failures and Waiting on you until a confirmed success', { skip }, async () => {

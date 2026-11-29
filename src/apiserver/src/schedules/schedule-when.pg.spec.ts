@@ -416,7 +416,7 @@ test('create-card-and-views', { skip }, async () => {
     awake: null,
   });
   assert.equal(card.when?.text, 'Raw used above 90% for 10 min');
-  assert.equal(card.costs?.text, 'Up to 3 runs a week, 30 min each', 'Costs still counts runs a week');
+  assert.equal(card.costs?.text, 'Up to 3 runs a week', 'Costs still counts runs a week');
   assert.equal(card.today?.text, 'Raw used is 6.9%. Nothing to report.');
 
   const decided = await schedules.decide(w.owner, asked.request.id, 'ALLOW');

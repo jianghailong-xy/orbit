@@ -36,7 +36,10 @@ export const SCHEDULE_RUN_STATES = [
 ] as const;
 export type ScheduleRunState = (typeof SCHEDULE_RUN_STATES)[number];
 
-/** §7.2, plus OVER_BUDGET, which S2d adds for a MISSED run. */
+/**
+ * §7.2, plus OVER_BUDGET, which S2d adds for a MISSED run. RUN_LIMIT names runs that failed before the run limit was
+ * removed (migration 1850); no run fails for it now.
+ */
 export const SCHEDULE_FAILURE_REASONS = [
   'RUNNER_UNAVAILABLE', 'RUNNER_FULL', 'QUOTA', 'ENGINE_CRASHED_BEFORE_START', 'REPORTED_FAILED', 'NO_REPORT', 'ENGINE_CRASHED',
   'APPROVAL_TIMEOUT', 'RUN_LIMIT', 'CANCELLED_BY_OWNER', 'OVER_BUDGET', 'LANDING_FAILED',
@@ -51,7 +54,7 @@ export const SCHEDULE_HELD_REASONS = [
 export type ScheduleHeldReason = (typeof SCHEDULE_HELD_REASONS)[number];
 
 /** PROBE_COMMAND: a WHEN rule's probe command other than the one the owner approved. */
-export const SCHEDULE_ENVELOPE_PARTS = ['WORKSPACE', 'ACCESS_LEVEL', 'RUNS_PER_WEEK', 'RUN_LIMIT', 'PROBE_COMMAND'] as const;
+export const SCHEDULE_ENVELOPE_PARTS = ['WORKSPACE', 'ACCESS_LEVEL', 'RUNS_PER_WEEK', 'PROBE_COMMAND'] as const;
 export type ScheduleEnvelopePart = (typeof SCHEDULE_ENVELOPE_PARTS)[number];
 
 export const SCHEDULE_REQUEST_KINDS = ['CREATE', 'UPDATE'] as const;
@@ -155,8 +158,7 @@ export const SCHEDULE_COPY = {
   },
   landing: { landed: 'Landed on main: {sha}.', failed: 'Could not land on main: {reason}' },
   costs: {
-    upTo: 'Up to {runs}, {minutes} min each',
-    upToLower: 'up to {runs}, {minutes} min each',
+    upTo: 'Up to {runs}',
     runsOnly: 'up to {runs}',
     runs: { one: '{count} run a week', other: '{count} runs a week' },
     allowed: 'Allowed: {costs}',
@@ -322,7 +324,6 @@ export const SCHEDULE_COPY = {
   keep: {
     ACCESS_LEVEL: 'Keep check only',
     RUNS_PER_WEEK: 'Keep weekly',
-    RUN_LIMIT: 'Keep {minutes} min',
     WORKSPACE: 'Keep in {workspace}',
     other: 'Keep as it is',
   },
@@ -363,7 +364,6 @@ export const SCHEDULE_COPY = {
       endAt: 'Ends',
       maxRuns: 'Runs',
       accessLevel: 'Access',
-      runLimitMinutes: 'Run limit',
       workspaceId: 'Workspace',
     },
     change: '{field} {before} → {after}',
@@ -375,7 +375,6 @@ export const SCHEDULE_COPY = {
     resumed: 'Resumed',
     ended: 'Ended: {reason}',
     renamed: 'Renamed from “{title}”',
-    minutes: '{minutes} min',
     noEnd: 'no end',
   },
   /** A schedule's change conversation (§8.2, board 03-change): Orbit's opening, its strip, its input. */
@@ -389,7 +388,7 @@ export const SCHEDULE_COPY = {
     costs: 'Costs',
     tail:
       'I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, '
-      + 'longer runs, more access or another workspace need your Allow.',
+      + 'more access or another workspace need your Allow.',
     placeholder: 'Say what to change…',
     openSchedule: 'Open',
     openInScheduled: 'Open in Scheduled',
@@ -422,7 +421,6 @@ export const SCHEDULE_COPY = {
     titles: {
       ACCESS_LEVEL: 'Let {title} open PRs?',
       RUNS_PER_WEEK: 'Let {title} run more often?',
-      RUN_LIMIT: 'Let {title} run longer?',
       WORKSPACE: 'Let {title} run in {workspace}?',
       PROBE_COMMAND: 'Let {title} check with a new command?',
     },
@@ -595,7 +593,6 @@ export interface ScheduleEnvelope {
   workspaceId: string;
   accessLevel: ScheduleAccessLevel;
   runsPerWeek: number;
-  runLimitMinutes: number;
   /** A WHEN rule's approved probe command, as its sha256; null or absent for a timed schedule. */
   commandHash?: string | null;
 }
@@ -648,7 +645,6 @@ export interface ScheduleView {
   engine: string | null;
   accessLevel: ScheduleAccessLevel;
   may: string;
-  runLimitMinutes: number;
   runsPerWeek: number;
   envelope: ScheduleEnvelope;
   state: ScheduleState;
@@ -814,7 +810,7 @@ export interface ScheduleRunsInLine {
 export interface ScheduleEnvelopeLines {
   runsIn: ScheduleRunsInLine;
   may: { accessLevel: ScheduleAccessLevel; text: string };
-  costs: { runsPerWeek: number; runLimitMinutes: number; text: string };
+  costs: { runsPerWeek: number; text: string };
 }
 
 interface ScheduleCardBase {
@@ -1334,32 +1330,29 @@ export function scheduleRunsPerWeekText(runsPerWeek: number): string {
 }
 
 /**
- * The Costs line, "Up to 7 runs a week, 30 min each". `emphasis` is the part the card sets in bold. The apiserver's
+ * The Costs line, "Up to 7 runs a week". `emphasis` is the part the card sets in bold. The apiserver's
  * card lines read this same function (schedule-views.ts).
  */
-export function scheduleCostsParts(runsPerWeek: number, runLimitMinutes: number): {
+export function scheduleCostsParts(runsPerWeek: number): {
   text: string;
   before: string;
   emphasis: string;
   after: string;
 } {
   const emphasis = scheduleRunsPerWeekText(runsPerWeek);
-  const text = scheduleFill(C.costs.upTo, { runs: emphasis, minutes: runLimitMinutes });
+  const text = scheduleFill(C.costs.upTo, { runs: emphasis });
   const at = text.indexOf(emphasis);
   return { text, before: text.slice(0, at), emphasis, after: text.slice(at + emphasis.length) };
 }
 
-export function scheduleCostsText(runsPerWeek: number, runLimitMinutes: number): string {
-  return scheduleCostsParts(runsPerWeek, runLimitMinutes).text;
+export function scheduleCostsText(runsPerWeek: number): string {
+  return scheduleCostsParts(runsPerWeek).text;
 }
 
-/** "Allowed: up to 7 runs a week, 30 min each", under This month. */
-export function scheduleAllowedText(envelope: Pick<ScheduleEnvelope, 'runsPerWeek' | 'runLimitMinutes'>): string {
+/** "Allowed: up to 7 runs a week", under This month. */
+export function scheduleAllowedText(envelope: Pick<ScheduleEnvelope, 'runsPerWeek'>): string {
   return scheduleFill(C.costs.allowed, {
-    costs: scheduleFill(C.costs.upToLower, {
-      runs: scheduleRunsPerWeekText(envelope.runsPerWeek),
-      minutes: envelope.runLimitMinutes,
-    }),
+    costs: scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(envelope.runsPerWeek) }),
   });
 }
 
@@ -1756,7 +1749,6 @@ export function scheduleWidenedParts(before: ScheduleEnvelope, after: ScheduleEn
   if (after.workspaceId !== before.workspaceId) parts.push('WORKSPACE');
   if (ACCESS_ORDER[after.accessLevel] > ACCESS_ORDER[before.accessLevel]) parts.push('ACCESS_LEVEL');
   if (after.runsPerWeek > before.runsPerWeek) parts.push('RUNS_PER_WEEK');
-  if (after.runLimitMinutes > before.runLimitMinutes) parts.push('RUN_LIMIT');
   if (after.commandHash && after.commandHash !== (before.commandHash ?? null)) parts.push('PROBE_COMMAND');
   return parts;
 }
@@ -1768,9 +1760,9 @@ export interface ScheduleEnvelopeSide {
   text: string;
 }
 
-/** The part a card is about: access first, then where it runs, how often, how long. */
+/** The part a card is about: access first, then where it runs, how often. */
 function headPart(widens: readonly ScheduleEnvelopePart[]): ScheduleEnvelopePart | null {
-  for (const p of ['ACCESS_LEVEL', 'WORKSPACE', 'PROBE_COMMAND', 'RUNS_PER_WEEK', 'RUN_LIMIT'] as const) if (widens.includes(p)) return p;
+  for (const p of ['ACCESS_LEVEL', 'WORKSPACE', 'PROBE_COMMAND', 'RUNS_PER_WEEK'] as const) if (widens.includes(p)) return p;
   return null;
 }
 
@@ -1780,9 +1772,9 @@ function headPart(widens: readonly ScheduleEnvelopePart[]): ScheduleEnvelopePart
  *   access:      Now "Check only — reads and reports"
  *                Asked "Open a PR — edits in its own worktree and opens a PR. It can't merge or deploy."
  *   how often:   Now "Mondays 10:00 · up to 1 run a week"
- *                Asked "Daily 10:00 · up to 7 runs a week, 30 min each"
+ *                Asked "Daily 10:00 · up to 7 runs a week"
  *
- * Now names the run limit only where it differs from Asked. `ruleNow` / `ruleAsked` are the schedule's rule and the
+ * `ruleNow` / `ruleAsked` are the schedule's rule and the
  * rule the change asks for (the card's `proposed.rule`, else the same).
  */
 export function scheduleEnvelopeSides(input: {
@@ -1805,10 +1797,7 @@ export function scheduleEnvelopeSides(input: {
       const command = rule?.kind === 'WHEN' ? rule.condition.command : '';
       return { lead: command, detail: '', text: command };
     }
-    const sameLimit = input.now?.runLimitMinutes === input.asked.runLimitMinutes;
-    const costs = isNow && sameLimit
-      ? scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(e.runsPerWeek) })
-      : scheduleFill(C.costs.upToLower, { runs: scheduleRunsPerWeekText(e.runsPerWeek), minutes: e.runLimitMinutes });
+    const costs = scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(e.runsPerWeek) });
     const lead = part === 'WORKSPACE'
       ? (input.workspaceNames?.[e.workspaceId] ?? e.workspaceId)
       : rule ? scheduleRuleText(rule, 'short') : '';
@@ -1835,7 +1824,6 @@ export function scheduleKeepLabel(
   const part = headPart(widens);
   if (part === 'ACCESS_LEVEL' && now?.accessLevel === 'CHECK_ONLY') return C.keep.ACCESS_LEVEL;
   if (part === 'RUNS_PER_WEEK' && now?.runsPerWeek === 1) return C.keep.RUNS_PER_WEEK;
-  if (part === 'RUN_LIMIT' && now) return scheduleFill(C.keep.RUN_LIMIT, { minutes: now.runLimitMinutes });
   if (part === 'WORKSPACE' && workspaceName) return scheduleFill(C.keep.WORKSPACE, { workspace: workspaceName });
   if (part === 'PROBE_COMMAND') return CC.keep;
   return C.keep.other;
@@ -1896,7 +1884,6 @@ export function scheduleHistoryWho(record: Pick<ScheduleChangeRecord, 'changedBy
 function fieldValueText(field: string, value: unknown, names: Record<string, string>): string {
   if (value === null || value === undefined) return field === 'endAt' || field === 'maxRuns' ? C.history.noEnd : '';
   if (field === 'accessLevel') return C.access[value as ScheduleAccessLevel]?.label ?? String(value);
-  if (field === 'runLimitMinutes') return scheduleFill(C.history.minutes, { minutes: Number(value) });
   if (field === 'workspaceId') return names[String(value)] ?? String(value);
   return String(value);
 }

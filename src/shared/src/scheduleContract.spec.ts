@@ -188,7 +188,7 @@ describe('board phrases', () => {
   });
 
   it.each(P.costs.map((c: { text: string }) => [c.text, c]))('costs %s', (_n, c: any) => {
-    const parts = scheduleCostsParts(c.runsPerWeek, c.runLimitMinutes);
+    const parts = scheduleCostsParts(c.runsPerWeek);
     expect(parts.text).toBe(c.text);
     expect(parts.emphasis).toBe(c.emphasis);
     expect(parts.before + parts.emphasis + parts.after).toBe(c.text);

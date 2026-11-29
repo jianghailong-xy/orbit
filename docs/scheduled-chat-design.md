@@ -66,7 +66,7 @@ What changed from revision 1:
 5. The person speaks. The agent reads with `schedule_list` / `schedule_get` / the runs, acts, and answers.
 6. Inside the envelope, the existing change line appears with **Undo**, one per change. The row re-reads and
    flashes.
-7. Outside it (more runs, longer runs, more access, another workspace), the existing card appears in the chat.
+7. Outside it (more runs, more access, another workspace), the existing card appears in the chat.
    **Allow** or **Decline** it right there. If the panel is closed, the button's amber count and the session's
    listing (D4) lead back to it.
 8. While the panel is open, the quick-add line's sentence is sent into the chat instead of opening another session.
@@ -110,7 +110,7 @@ Ask about them, or tell me what to change. For example:
   · "Every weekday at 09:00, check a changelog and tell me what's new"
 
 Moving a time, rewording what a task checks or how it reports applies at once, and you can undo it.
-More runs, longer runs, more access or another workspace need your Allow.
+More runs, more access or another workspace need your Allow.
 ```
 
 The page also lists tasks waiting on a condition. The chat answers questions about them but does not manage them in
