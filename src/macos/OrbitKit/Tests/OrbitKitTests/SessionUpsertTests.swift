@@ -20,6 +20,12 @@ final class SessionUpsertTests: XCTestCase {
         XCTAssertEqual(active.createdTasksActive, SessionCreatedTasksActive(running: 2, queued: 1))
         let zero = try session(#"{"id":"s1","status":"SUCCEEDED","createdTasksActive":{"running":0,"queued":0}}"#)
         XCTAssertEqual(zero.createdTasksActive?.count, 0)
+        // A current server also sends the Tasks strip tallies; they decode and are ignored here.
+        let tallied = try session(#"{"id":"s1","status":"SUCCEEDED","createdTasksActive":{"running":2,"queued":1,"done":4,"failed":1,"total":7}}"#)
+        XCTAssertEqual(tallied.createdTasksActive?.done, 4)
+        XCTAssertEqual(tallied.createdTasksActive?.failed, 1)
+        XCTAssertEqual(tallied.createdTasksActive?.total, 7)
+        XCTAssertEqual(tallied.createdTasksActive?.count, 3)
         XCTAssertNil(try session(#"{"id":"s1","status":"SUCCEEDED","createdTasksActive":null}"#).createdTasksActive)
         XCTAssertNil(try session(#"{"id":"s1","status":"SUCCEEDED"}"#).createdTasksActive)
     }

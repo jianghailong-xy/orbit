@@ -4,6 +4,20 @@ import Foundation
 public struct SessionCreatedTasksActive: Codable, Equatable, Sendable {
     public let running: Int
     public let queued: Int
+    /// The Tasks strip's tallies (docs/mocks/session-row-task-progress), which the badge draws as a
+    /// progress ring. Optional and ignored here — drawing the ring is a separate task — and omitted
+    /// by older control planes.
+    public let done: Int?
+    public let failed: Int?
+    public let total: Int?
+
+    public init(running: Int, queued: Int, done: Int? = nil, failed: Int? = nil, total: Int? = nil) {
+        self.running = running
+        self.queued = queued
+        self.done = done
+        self.failed = failed
+        self.total = total
+    }
 
     public var count: Int { running + queued }
 
