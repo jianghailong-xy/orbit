@@ -791,7 +791,40 @@ describe('a session row\'s time', () => {
 
 /** The tasks a row's session created that are running or queued now (docs/mocks/session-row-running-tasks). */
 describe('the running-tasks count on a session row', () => {
-  it('draws the count beside the title with a tip that says what runs and what waits, and nothing when none does', async () => {
+  it('draws progress, a ring and done/total, when the row carries the tallies (docs/mocks/session-row-task-progress)', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    const row = (s: Record<string, unknown>) =>
+      renderToStaticMarkup(<SessionTitleRow session={{ title: 'Deploy after landing', lastTurnAt: new Date().toISOString(), ...s }} />);
+    const shown = row({ createdTasksActive: { running: 1, queued: 0, done: 2, failed: 1, total: 4 } });
+    expect(shown).toContain('aria-label="2 of 4 tasks done · 1 running · 1 failed"');
+    expect(shown).toContain('session-created-tasks-ring');
+    expect(shown).toContain('<span class="session-created-tasks-count" aria-hidden="true">2<span class="session-created-tasks-total">/4</span></span>');
+    // One arc each for done, failed and in flight; the fourth task, not started, is the bare track.
+    expect(shown).toContain('is-done');
+    expect(shown).toContain('is-failed');
+    expect(shown).toContain('is-inFlight');
+    // The checkbox is the older control plane's badge only.
+    expect(shown).not.toContain('rx="2.4"');
+    // Nothing in flight: no badge, however many are done.
+    expect(row({ createdTasksActive: { running: 0, queued: 0, done: 2, failed: 0, total: 2 } })).not.toContain('session-created-tasks');
+    const none = row({ createdTasksActive: { running: 0, queued: 2, done: 0, failed: 0, total: 3 } });
+    expect(none).toContain('aria-label="0 of 3 tasks done · 2 queued"');
+    expect(none).not.toContain('is-done');
+  });
+
+  it('never draws more than the ring holds when the tallies lag the in-flight count', async () => {
+    const { sessionCreatedTasksProgress, sessionCreatedTasksProgressTip } = await import('../lib/sessionDisplay');
+    const active = { running: 2, queued: 0, done: 1, failed: 0, total: 2 };
+    const progress = sessionCreatedTasksProgress(active)!;
+    expect(progress).toEqual({ done: 1, failed: 0, inFlight: 2, total: 3 });
+    expect(sessionCreatedTasksProgressTip(active, progress)).toBe('1 of 3 tasks done · 2 running');
+    expect(sessionCreatedTasksProgressTip({ running: 1, queued: 0 }, { done: 0, failed: 0, inFlight: 1, total: 1 }))
+      .toBe('0 of 1 task done · 1 running');
+    expect(sessionCreatedTasksProgress({ running: 1, queued: 0 })).toBeNull();
+  });
+
+  it('from a control plane without tallies, draws the count beside the title with a tip that says what runs and what waits, and nothing when none does', async () => {
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { SessionTitleRow } = await import('./WorkspaceView');
     const row = (s: Record<string, unknown>) =>

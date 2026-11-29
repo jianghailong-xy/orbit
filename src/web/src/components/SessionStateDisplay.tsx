@@ -4,7 +4,10 @@ import {
   SESSION_MARKS,
   SESSION_ROW_ICON_TIPS,
   sessionCreatedTasksCount,
+  sessionCreatedTasksProgress,
+  sessionCreatedTasksProgressTip,
   sessionCreatedTasksTip,
+  type SessionCreatedTasksProgress,
   type SessionCreatedTasksActive,
   type SessionDisplayState,
   type SessionMark,
@@ -110,20 +113,70 @@ export function SessionRowIcons({ icons }: { icons: readonly SessionRowIcon[] })
   );
 }
 
-/** A list row's count of the tasks its session created that are running or queued now (sessionCreatedTasksCount),
- *  after the title-line icons: the Tasks strip's checkbox and the number, in the running blue, its tip saying how many
- *  run and how many wait (docs/mocks/session-row-running-tasks). Nothing when none is. */
+/** A list row's badge for the tasks its session created, while any is running or queued (sessionCreatedTasksCount):
+ *  a progress ring and `done/total` (sessionCreatedTasksProgress; docs/mocks/session-row-task-progress), in the
+ *  running blue, its tip saying how many are done, run, wait and failed. From a control plane that sends no tallies,
+ *  the Tasks strip's checkbox and the in-flight count (docs/mocks/session-row-running-tasks). Nothing when none is
+ *  in flight. */
 export function SessionCreatedTasksIcon({ active }: { active: SessionCreatedTasksActive | null | undefined }) {
   const count = sessionCreatedTasksCount(active);
   if (count === null || !active) return null;
-  const tip = sessionCreatedTasksTip(active);
+  const progress = sessionCreatedTasksProgress(active);
+  const tip = progress ? sessionCreatedTasksProgressTip(active, progress) : sessionCreatedTasksTip(active);
   return (
     <Tooltip content={tip} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
       <span className="session-row-icon session-created-tasks" data-icon="CREATED_TASKS" aria-label={tip}>
-        {svg(<><rect x="2" y="2" width="12" height="12" rx="2.4" /><path d="M5 8.2l2.1 2.1L11 6" /></>, 12)}
-        <span className="session-created-tasks-count" aria-hidden="true">{count}</span>
+        {progress ? (
+          <>
+            <CreatedTasksRing progress={progress} />
+            <span className="session-created-tasks-count" aria-hidden="true">
+              {progress.done}
+              <span className="session-created-tasks-total">/{progress.total}</span>
+            </span>
+          </>
+        ) : (
+          <>
+            {svg(<><rect x="2" y="2" width="12" height="12" rx="2.4" /><path d="M5 8.2l2.1 2.1L11 6" /></>, 12)}
+            <span className="session-created-tasks-count" aria-hidden="true">{count}</span>
+          </>
+        )}
       </span>
     </Tooltip>
+  );
+}
+
+/** The ring's radius in its 16-unit box, and its length. */
+const RING_R = 5;
+const RING_LENGTH = 2 * Math.PI * RING_R;
+
+/** A 12px ring on a grey track: an arc each for done (green), failed (red) and in flight (blue), clockwise from the
+ *  top in that order; what is left of the track is the tasks not started. */
+function CreatedTasksRing({ progress }: { progress: SessionCreatedTasksProgress }) {
+  let at = 0;
+  const arcs = (['done', 'failed', 'inFlight'] as const).flatMap((part) => {
+    const n = progress[part];
+    if (n === 0) return [];
+    const length = (n / progress.total) * RING_LENGTH;
+    // A hairline gap between arcs, so 1/2 reads as two halves; none on a ring that is one arc.
+    const drawn = n === progress.total ? length : Math.max(length - 0.9, 0.01);
+    const arc = (
+      <circle
+        key={part}
+        className={`session-created-tasks-arc is-${part}`}
+        cx="8" cy="8" r={RING_R}
+        strokeDasharray={`${drawn} ${RING_LENGTH}`}
+        strokeDashoffset={-at}
+        transform="rotate(-90 8 8)"
+      />
+    );
+    at += length;
+    return [arc];
+  });
+  return (
+    <svg className="session-created-tasks-ring" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+      <circle className="session-created-tasks-track" cx="8" cy="8" r={RING_R} />
+      {arcs}
+    </svg>
   );
 }
 
