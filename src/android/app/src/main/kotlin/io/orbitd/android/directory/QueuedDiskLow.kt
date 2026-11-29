@@ -12,4 +12,8 @@ internal object QueuedDiskLow {
     const val WAIT = "This runner has less free disk space than its Keep Free setting. This session starts once space is freed."
 
     fun isDiskHeld(gate: QueuedGate?): Boolean = gate?.queuedReason == REASON
+
+    /** Keep Free holds this session: queued, and the server named that gate (Apple `QueuedDiskLow.holds`). Its workspace's drawer
+     * row wears the amber badge while one does (board docs/mocks/workspace-disk-low-mark, B). */
+    fun holds(s: DirectorySession): Boolean = s.effectiveRunState == RunState.QUEUED && isDiskHeld(s.queuedGate)
 }
