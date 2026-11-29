@@ -53,9 +53,37 @@ final class OrbitLinkCards {
     @ObservationIgnored private var askedAt: [String: Date] = [:]
     @ObservationIgnored private var scheduled = false
 
-    init(baseURL: URL, store: OrbitLinkPreviewStore) {
+    /// Start a task: the Tasks list's Run (`POST /tasks/:id/execute`), named by the press. Nil where
+    /// nothing can start one (a preview, a test), and a card then offers no Run.
+    @ObservationIgnored private let execute: (@Sendable (String) async throws -> Void)?
+    /// The tasks a Run press is starting, so the button says so until the run is accepted.
+    private(set) var starting: Set<String> = []
+
+    init(baseURL: URL, store: OrbitLinkPreviewStore,
+         execute: (@Sendable (String) async throws -> Void)? = nil) {
         self.baseURL = baseURL
         self.store = store
+        self.execute = execute
+    }
+
+    /// Whether a card here can start a task at all.
+    var canRun: Bool { execute != nil }
+
+    /// A card's Run press: start the task, then read its card again so it turns Running rather than
+    /// offering a second run. The answer is nil once the run is accepted, else why it was not.
+    func run(_ ref: OrbitLinkRef) async -> String? {
+        guard let execute, !starting.contains(ref.target.key) else { return nil }
+        starting.insert(ref.target.key)
+        defer { starting.remove(ref.target.key) }
+        do {
+            try await execute(ref.id)
+        } catch {
+            return "Couldn't start the task — \(APIClient.failureReason(error))."
+        }
+        await store.forget(ref.target)
+        askedAt[ref.target.key] = nil
+        note([ref])
+        return nil
     }
 
     // MARK: what a view asks

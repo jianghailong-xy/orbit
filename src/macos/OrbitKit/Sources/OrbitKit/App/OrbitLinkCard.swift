@@ -104,6 +104,11 @@ public enum OrbitLinkCopy {
         count == 1 ? "1 task" : "\(number(count)) tasks"
     }
 
+    /// A task card's start press — the Tasks list's row action (web `RUN_ENTRY_LABEL`), and Retry
+    /// for a task that failed (`RETRY_ENTRY_LABEL`).
+    public static let runLabel = "Run"
+    public static let retryLabel = "Retry"
+
     /// "93 turns".
     public static func turns(_ count: Int) -> String {
         count == 1 ? "1 turn" : "\(number(count)) turns"
@@ -128,14 +133,25 @@ public struct OrbitLinkTaskRow: Equatable, Sendable {
     public let facts: String
     /// When anything last happened to it, relative.
     public let time: String?
+    /// A press of Run would start it now: the server says it is runnable and nothing carries it yet —
+    /// the Tasks list's row rule. False from an older server, which does not say.
+    public let startable: Bool
+    /// The press is Retry rather than Run: the task failed.
+    public let retry: Bool
 
-    public init(title: String, pill: TaskPill, project: String?, facts: String, time: String?) {
+    public init(title: String, pill: TaskPill, project: String?, facts: String, time: String?,
+                startable: Bool = false, retry: Bool = false) {
         self.title = title
         self.pill = pill
         self.project = project
         self.facts = facts
         self.time = time
+        self.startable = startable
+        self.retry = retry
     }
+
+    /// What the start press says.
+    public var runLabel: String { retry ? OrbitLinkCopy.retryLabel : OrbitLinkCopy.runLabel }
 
     /// A lone card's second line: the project, the facts, the time.
     public var cardLine: String {
@@ -327,7 +343,9 @@ public struct OrbitLinkCardContent: Equatable, Sendable {
         var content = OrbitLinkCardContent(
             state: .ready, kind: ref.kind, title: title, pill: pill,
             sessionGlyph: nil, meter: [], lines: lines, foot: nil, path: pathLabel(ref, host: host))
-        content.taskRow = OrbitLinkTaskRow(title: title, pill: pill, project: project, facts: facts, time: relative)
+        let startable = task.runnable == true && task.running != true && task.queued != true && task.status != "DONE"
+        content.taskRow = OrbitLinkTaskRow(title: title, pill: pill, project: project, facts: facts, time: relative,
+                                           startable: startable, retry: task.status == "FAILED")
         return content
     }
 

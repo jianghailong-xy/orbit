@@ -26,15 +26,28 @@ struct OrbitLinkCardView: View {
     @Environment(\.opensTasksOverPage) private var overPage
 
     private var cards: OrbitLinkCards? { app?.linkCards }
+    /// Why the last Run press did not start the task, until the next press.
+    @State private var runFailure: String?
     private var content: OrbitLinkCardContent {
         cards?.content(for: ref) ?? .loading(ref, host: "")
     }
 
     var body: some View {
-        Button { open() } label: { card }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contextMenu { menu }
+        if content.taskRow?.startable == true, cards?.canRun == true {
+            // A card with a Run press inside it opens on a tap of its own rather than being a button:
+            // a button inside another button's label does not reliably get its own tap.
+            card
+                .contentShape(Rectangle())
+                .onTapGesture { open() }
+                .accessibilityAddTraits(.isButton)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contextMenu { menu }
+        } else {
+            Button { open() } label: { card }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contextMenu { menu }
+        }
     }
 
     // MARK: the card
@@ -59,6 +72,7 @@ struct OrbitLinkCardView: View {
                     .font(.orbitProse.weight(.medium))
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 6)
+                if row.startable { OrbitLinkRunPress(ref: ref, row: row, failure: $runFailure) }
                 Text(row.pill.label)
                     .font(.orbitLabel.weight(.medium))
                     .foregroundStyle(TaskStateGlyph.color(row.pill.kind))
@@ -69,6 +83,11 @@ struct OrbitLinkCardView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.tail)
                 .padding(.leading, 26)
+            if let runFailure {
+                Text(runFailure).font(.orbitLabel).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 26)
+            }
         }
         .padding(.vertical, 8)
         .padding(.leading, 10)
@@ -273,6 +292,44 @@ struct OrbitLinkCardFrame: ViewModifier {
                     .strokeBorder(inBubble ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.16), lineWidth: 1)
             }
             .shadow(color: inBubble ? .clear : .black.opacity(0.04), radius: 1, y: 1)
+    }
+}
+
+/// A task card's start press: the Tasks list's Run, or Retry for a task that failed, drawn only where
+/// the server says the task would start now (`OrbitLinkTaskRow.startable`) and the app can start one.
+/// Busy while the run is being asked for; a refusal is handed back to the card to say under itself.
+struct OrbitLinkRunPress: View {
+    let ref: OrbitLinkRef
+    let row: OrbitLinkTaskRow
+    @Binding var failure: String?
+
+    @Environment(AppModel.self) private var app: AppModel?
+
+    var body: some View {
+        if let cards = app?.linkCards, cards.canRun {
+            let busy = cards.starting.contains(ref.target.key)
+            Button {
+                failure = nil
+                Task { failure = await cards.run(ref) }
+            } label: {
+                HStack(spacing: 4) {
+                    if busy {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: row.retry ? "arrow.clockwise" : "play.circle")
+                    }
+                    Text(row.runLabel)
+                }
+                .font(.orbitLabel.weight(.medium))
+                .foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(busy)
+            .fixedSize()
+            .accessibilityIdentifier("orbit-link-run")
+        }
     }
 }
 

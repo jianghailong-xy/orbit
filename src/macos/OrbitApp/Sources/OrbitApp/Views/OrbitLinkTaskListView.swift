@@ -23,10 +23,8 @@ struct OrbitLinkTaskListView: View {
             head(list)
             ForEach(refs.indices, id: \.self) { index in
                 if index > 0 { Divider().opacity(0.6) }
-                Button { open(refs[index]) } label: {
-                    row(contents[index], sharedProject: list.sharedProject != nil)
-                }
-                .buttonStyle(.plain)
+                OrbitLinkTaskListRow(ref: refs[index], content: contents[index],
+                                     sharedProject: list.sharedProject != nil, open: { open(refs[index]) })
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -51,8 +49,33 @@ struct OrbitLinkTaskListView: View {
         .overlay(alignment: .bottom) { VStack(spacing: 0) { Divider() } }
     }
 
+    /// A row goes where its task lives, as a card would (`OrbitLinkDestination.tap`).
+    private func open(_ ref: OrbitLinkRef) {
+        guard let app, let cards else { return }
+        app.open(cards.destination(for: ref), overConsole: overConsole, overPage: overPage)
+    }
+}
+
+/// One row of the list: the task, opened by a tap on the row, and its Run press beside its state when the
+/// server would start it. The row opens on a tap of its own rather than being a button, so the Run inside
+/// it gets its own press (a button inside another button's label does not reliably).
+private struct OrbitLinkTaskListRow: View {
+    let ref: OrbitLinkRef
+    let content: OrbitLinkCardContent
+    let sharedProject: Bool
+    let open: () -> Void
+
+    /// Why the last Run press did not start the task, until the next press.
+    @State private var runFailure: String?
+
+    var body: some View {
+        rowBody
+            .onTapGesture { open() }
+            .accessibilityAddTraits(.isButton)
+    }
+
     @ViewBuilder
-    private func row(_ content: OrbitLinkCardContent, sharedProject: Bool) -> some View {
+    private var rowBody: some View {
         HStack(alignment: .center, spacing: 10) {
             if let task = content.taskRow {
                 TaskStateGlyph(pill: task.pill).frame(width: 18)
@@ -61,8 +84,13 @@ struct OrbitLinkTaskListView: View {
                         .lineLimit(1).truncationMode(.tail)
                     Text(task.rowLine(sharedProject: sharedProject)).font(.orbitLabel).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.tail)
+                    if let runFailure {
+                        Text(runFailure).font(.orbitLabel).foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 6)
+                if task.startable { OrbitLinkRunPress(ref: ref, row: task, failure: $runFailure) }
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(task.pill.label).font(.orbitLabel.weight(.medium))
                         .foregroundStyle(TaskStateGlyph.color(task.pill.kind))
@@ -94,9 +122,4 @@ struct OrbitLinkTaskListView: View {
         .contentShape(Rectangle())
     }
 
-    /// A row goes where its task lives, as a card would (`OrbitLinkDestination.tap`).
-    private func open(_ ref: OrbitLinkRef) {
-        guard let app, let cards else { return }
-        app.open(cards.destination(for: ref), overConsole: overConsole, overPage: overPage)
-    }
 }

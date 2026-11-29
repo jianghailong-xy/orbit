@@ -612,7 +612,8 @@ final class AppModel {
         // asks for its cards again as it redraws, and only what has gone stale costs a request.
         linkCards = OrbitLinkCards(baseURL: url,
                                    store: OrbitLinkPreviewStore(client: client,
-                                                                maxAge: OrbitLinkCards.maxAge))
+                                                                maxAge: OrbitLinkCards.maxAge),
+                                   execute: { id in try await client.executeTask(id, triggerId: PublicID.newToken()) })
         let tasksModel = TasksModel(baseURL: url, tokenStore: tokenStore)
         tasksModel.onSelectedDetailMissing = { [weak self] id in
             // A task deleted under either container closes it: the Tasks page pops the frame, the

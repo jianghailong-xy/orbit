@@ -407,15 +407,16 @@ final class OrbitLinkTests: XCTestCase {
     // MARK: tasks as two-line cards and as one list (docs/mocks/task-link-card/board.png, B)
 
     private func taskContent(_ title: String, status: String = "DONE", project: String? = "P",
-                             runs: Int = 1, turns: Int = 191) throws -> OrbitLinkCardContent {
+                             runs: Int = 1, turns: Int = 191, runnable: Bool? = nil,
+                             running: Bool = false) throws -> OrbitLinkCardContent {
         let projectJSON = project.map { #"{"id":"\#(projectID)","title":"\#($0)"}"# } ?? "null"
         let lastRun = runs > 0
             ? #"{"status":"SUCCEEDED","runState":"SUCCEEDED","numTurns":\#(turns),"endedAt":"2026-09-23T12:16:00.000Z"}"#
             : "null"
         let json = """
         {"kind":"task","id":"\(taskID)","state":"ok","task":{"title":"\(title)","status":"\(status)",
-          "running":false,"queued":false,"project":\(projectJSON),"assignee":{"id":"w","name":"orbit-ws01"},
-          "runs":\(runs),"lastRun":\(lastRun),"updatedAt":"2026-09-23T12:16:00.000Z"}}
+          "running":\(running),"queued":false,"project":\(projectJSON),"assignee":{"id":"w","name":"orbit-ws01"},
+          "runs":\(runs),"lastRun":\(lastRun),"updatedAt":"2026-09-23T12:16:00.000Z"\(runnable.map { #","runnable":\#($0)"# } ?? "")}}
         """
         return OrbitLinkCardContent.preview(ref(.task, taskUUID, .reference("orbit-task:\(taskID)")),
                                             try preview(json), host: host, now: now)
@@ -437,6 +438,23 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(bare.pill, TaskPill(kind: .open, label: "Open"))
         // Only a task that has been read has one.
         XCTAssertNil(OrbitLinkCardContent.loading(ref(.task, taskUUID, .reference("orbit-task:\(taskID)")), host: host).taskRow)
+    }
+
+    /// A task the server would start now offers Run, a failed one Retry; nothing else offers either —
+    /// the Tasks list's row rule, from the server's own `runnable`.
+    func testATaskOffersRunWhereTheServerWouldStartIt() throws {
+        let open = try XCTUnwrap(try taskContent("t", status: "OPEN", runnable: true).taskRow)
+        XCTAssertTrue(open.startable)
+        XCTAssertEqual(open.runLabel, "Run")
+        let failed = try XCTUnwrap(try taskContent("t", status: "FAILED", runnable: true).taskRow)
+        XCTAssertTrue(failed.startable)
+        XCTAssertEqual(failed.runLabel, "Retry")
+        for (status, runnable, running) in [("OPEN", false, false), ("OPEN", true, true), ("DONE", true, false)] {
+            let row = try XCTUnwrap(try taskContent("t", status: status, runnable: runnable, running: running).taskRow)
+            XCTAssertFalse(row.startable, "\(status) runnable=\(runnable) running=\(running)")
+        }
+        // An older server says nothing, and gets no button.
+        XCTAssertFalse(try XCTUnwrap(try taskContent("t", status: "OPEN").taskRow).startable)
     }
 
     /// A list says its project once when every row has been read and shares it, and how many rows it has.
@@ -888,6 +906,21 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(second.count, 2)
         let remembered = await store.cachedPreview(for: OrbitLinkTarget(kind: .task, id: taskUUID))
         XCTAssertEqual(remembered?.id, taskID)
+    }
+
+    /// A forgotten answer is asked for again: what a card does after a Run press changed its task.
+    func testTheStoreAsksAgainForWhatItForgot() async {
+        let stub = StubPreviews()
+        let store = OrbitLinkPreviewStore(client: stub)
+        let task = ref(.task, taskUUID, .reference("orbit-task:\(taskID)"))
+        _ = await store.previews(for: [task])
+        _ = await store.previews(for: [task])
+        let once = await stub.requests
+        XCTAssertEqual(once.count, 1)
+        await store.forget(task.target)
+        _ = await store.previews(for: [task])
+        let twice = await stub.requests
+        XCTAssertEqual(twice.count, 2, "the forgotten task is read again")
     }
 
     func testTheStoreBatchesToTheEndpointLimit() async {
