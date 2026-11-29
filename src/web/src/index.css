@@ -980,6 +980,32 @@ button.toast--pill:focus-visible {
   color: var(--text-3);
   font-size: 9px;
 }
+/* A session Keep Free holds for low disk (board docs/mocks/workspace-disk-low-mark, B): the offline badge's corner
+   and size, in amber, because only the owner can free the space. */
+.tp-workspace-icon-disk {
+  position: absolute;
+  right: -6px;
+  bottom: -5px;
+  z-index: 1;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--bg-raised);
+  color: var(--warning-solid);
+  font-size: 11px;
+}
+.tp-item.active .tp-workspace-icon-disk {
+  background: var(--brand-tint);
+  box-shadow: 0 0 0 1px var(--brand-tint);
+}
+.tp-rail-disk {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  color: var(--warning-solid);
+  font-size: 14px;
+  border-radius: 50%;
+  background: var(--bg-raised);
+}
 .tp-item.active .tp-workspace-icon-offline {
   background: var(--brand-tint);
   box-shadow: 0 0 0 1px var(--brand-tint);

@@ -1588,7 +1588,10 @@ export const sessionLine = (
     // Held by its clone, the row says git's percentage once this tab has heard one (board clone-progress-wait-card ④).
     const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
     if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
-    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: !held && isRunnerUpdating(s) ? 'warning' : 'queued' };
+    // Keep Free's hold takes the warning colour too: only the owner can free the space (board
+    // workspace-disk-low-mark, S2).
+    const owners = !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor');
+    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the

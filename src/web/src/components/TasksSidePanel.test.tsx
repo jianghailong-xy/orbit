@@ -382,6 +382,33 @@ describe('TasksSidePanel workspace rows', () => {
     expect(source).toContain('shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}');
   });
 
+  it('badges the folder in amber while Keep Free holds one of its sessions (board workspace-disk-low-mark, B)', () => {
+    const row = (props: { diskHeld: boolean; running?: boolean; offline?: boolean }) =>
+      renderToStaticMarkup(
+        <WorkspaceRow
+          workspace={workspace}
+          runnerLabel="wikova"
+          active={false}
+          offline={props.offline ?? false}
+          running={props.running ?? false}
+          diskHeld={props.diskHeld}
+          needsYou={0}
+          onOpen={() => undefined}
+        />,
+      );
+    expect(row({ diskHeld: true })).toContain('tp-workspace-icon-disk');
+    expect(row({ diskHeld: true })).toContain('aria-label="Low disk space"');
+    expect(row({ diskHeld: false })).not.toContain('tp-workspace-icon-disk');
+    // It takes the corner from the running dot, and yields it to an offline runner's mark.
+    expect(row({ diskHeld: true, running: true })).not.toContain('tp-workspace-icon-running');
+    expect(row({ diskHeld: true, offline: true })).not.toContain('tp-workspace-icon-disk');
+    expect(row({ diskHeld: true, offline: true })).toContain('tp-workspace-icon-offline');
+    expect(styles).toMatch(/\.tp-workspace-icon-disk\s*\{[\s\S]*?color:\s*var\(--warning-solid\)/);
+    // The collapsed rail marks it too, and the list reads the server's tally.
+    expect(renderToStaticMarkup(<WorkspaceStateMark compact offline={false} running diskHeld needsYou={0} />)).toContain('tp-rail-disk');
+    expect(source).toContain('diskHeld={workspaceDiskHeld.has(a.id)}');
+  });
+
   it('gives the drawer the folder dot rather than a trailing spinner of its own', () => {
     // The expanded list's trailing slot is the count's alone at every width, so the drawer's
     // running rows line up with its idle ones instead of pushing a spinner in front of a count.

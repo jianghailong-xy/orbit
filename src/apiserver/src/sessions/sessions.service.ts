@@ -198,7 +198,8 @@ import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
-import { diskBelowFloor } from '../common/runner-disk-gate';
+import { diskBelowFloor, RUNNER_DISK_BELOW_FLOOR } from '../common/runner-disk-gate';
+import { queuedReasonSql } from './queued-reason-sql';
 import {
   reprojectAfterSettledChecks,
   settleChecksOfEndedRun,
@@ -4224,6 +4225,9 @@ export class SessionsService {
    * the Session list draws that row with the waiting glyph, not the spinner or the breathing
    * terminal, and the expanded sidebar shows its activity dot beside the count — where a turn
    * blocked on you would otherwise light the dot for work that is not moving.
+   * `diskHeld` is the queued sessions Keep Free holds (queuedReason `disk_below_floor`, the list's own CASE): the
+   * row's amber folder badge, while low disk costs a session its start (board docs/mocks/workspace-disk-low-mark, B).
+   * A held session is also in `active`, as every queued one is.
    * Sessions with no workspace belong to no row and are skipped.
    */
   async workspaceSessionCounts(ownerId: string) {
@@ -4239,22 +4243,23 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, tallies] = await Promise.all([
+    const [active, tallies, diskHeld] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
         _count: { _all: true },
       }),
       this.sessionTallies(ownerId, open),
+      this.diskHeldWorkspaces(open),
     ]);
     const counts = new Map<
       string,
-      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number }
+      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number }
     >();
     const row = (workspaceId: string) => {
       const existing = counts.get(workspaceId);
       if (existing) return existing;
-      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0 };
+      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0 };
       counts.set(workspaceId, fresh);
       return fresh;
     };
@@ -4267,7 +4272,29 @@ export class SessionsService {
       if (session.stalled) row(session.workspaceId).stalledJobs += 1;
       else row(session.workspaceId).jobs += 1;
     }
+    for (const { workspaceId } of diskHeld) row(workspaceId).diskHeld += 1;
     return [...counts.values()];
+  }
+
+  /**
+   * One row per session `open` selects that Keep Free holds, with its workspace. Only a queued session that has never
+   * run can be held (common/runner-disk-gate.ts), so those are the candidates, a handful at most; the list's own CASE
+   * (queuedReasonSql) then says which of them it names disk_below_floor, so a gate ranked above it (an offline runner,
+   * a clone) leaves the row unbadged exactly where the list says something else.
+   */
+  private async diskHeldWorkspaces(open: Prisma.SessionWhereInput): Promise<Array<{ workspaceId: string }>> {
+    const candidates = await this.prisma.session.findMany({
+      where: { ...open, ...turnStateFilter(['QUEUED']), startedAt: null, cancelRequestedAt: null },
+      select: { id: true },
+    });
+    if (candidates.length === 0) return [];
+    const ids = candidates.map((c) => c.id);
+    return this.prisma.$queryRaw<Array<{ workspaceId: string }>>(Prisma.sql`
+      SELECT s.workspace_id::text AS "workspaceId"
+        FROM "session" s
+        LEFT JOIN runner r ON r.id = s.assigned_runner_id
+       WHERE s.id = ANY(${ids}::uuid[])
+         AND ${queuedReasonSql()} = ${RUNNER_DISK_BELOW_FLOOR}`);
   }
 
   /**

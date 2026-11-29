@@ -10,7 +10,9 @@
  *   (4) a new runner's floor is 10 GB (the column default);
  *   (5) Start anyway (sessions/start-anyway.ts, POST /api/sessions/:id/start-anyway) lets a held session be claimed
  *       below the floor, a second press writes nothing, and it is refused on a session Keep Free does not hold, for
- *       a request carrying an acting session, for a personal access token and for another account.
+ *       a request carrying an acting session, for a personal access token and for another account;
+ *   (6) GET /api/sessions/counts counts a held session as its workspace's `diskHeld` (the sidebar's amber badge, board
+ *       docs/mocks/workspace-disk-low-mark), and no session the list does not name disk_below_floor.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/queued-disk-below-floor.pg.spec.ts
  *
@@ -93,6 +95,11 @@ test('queuedReason disk_below_floor: a new session waits while its runner is bel
     assert.ok(found, 'the queued session is in the list');
     return found.queuedReason;
   }
+  async function diskHeld(workspaceId: string) {
+    const counts = await call(server!, 'GET', '/api/sessions/counts', ownerToken);
+    assert.equal(counts.status, 200, counts.text);
+    return (counts.json as Array<Record<string, any>>).find((c) => toUuid(String(c.workspaceId)) === workspaceId)?.diskHeld ?? 0;
+  }
   async function claim(r: { token: string }) {
     const reply = await call(server!, 'GET', '/api/runner/sessions/claim', r.token);
     assert.ok(reply.status === 200 || reply.status === 204, reply.text);
@@ -103,9 +110,11 @@ test('queuedReason disk_below_floor: a new session waits while its runner is bel
     const r = await runner('low', { minFreeDiskMb: 10240 }, 5n * GB);
     const fresh = await session(r, 'a new session');
     assert.equal(await queuedReason(fresh), 'disk_below_floor');
+    assert.equal(await diskHeld(r.workspaceId), 1, '(6) the workspace row counts it');
     assert.equal(await claim(r), null, 'below the floor: not claimed');
     await db.workspace.update({ where: { id: r.workspaceId }, data: { workDirFreeBytes: 20n * GB } });
     assert.equal(await queuedReason(fresh), null);
+    assert.equal(await diskHeld(r.workspaceId), 0, '(6) space back: the badge goes');
     assert.equal(await claim(r), fresh, 'above the floor: claimed');
   });
 
@@ -113,6 +122,7 @@ test('queuedReason disk_below_floor: a new session waits while its runner is bel
     const r = await runner('low-followup', { minFreeDiskMb: 10240 }, 5n * GB);
     const followUp = await session(r, 'a reply to a running conversation', true);
     assert.equal(await queuedReason(followUp), null);
+    assert.equal(await diskHeld(r.workspaceId), 0, '(6) nothing held, nothing counted');
     assert.equal(await claim(r), followUp);
   });
 
@@ -163,6 +173,7 @@ test('queuedReason disk_below_floor: a new session waits while its runner is bel
     const again = await call(server!, 'POST', path, ownerToken);
     assert.deepEqual(again.json, { ok: true, alreadyWaived: true });
     assert.equal(await queuedReason(held), null, 'the list no longer says Low disk space');
+    assert.equal(await diskHeld(r.workspaceId), 0, '(6) started anyway: the badge goes');
     assert.equal(await claim(r), held, 'claimed below the floor');
 
     // A session Keep Free does not hold is refused with the reason.
