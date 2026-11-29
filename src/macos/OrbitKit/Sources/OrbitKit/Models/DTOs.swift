@@ -753,6 +753,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public let recapText: String?
     public let recapAt: String?
     public let runningBgCount: Int?
+    public let createdTasksActive: SessionCreatedTasksActive?
     /// Of `runningBgCount`, the ones that are jobs with an end (a `bg_run` of kind `job`/`watch`,
     /// never a `service`): the background work a session can be doing with nobody generating in it.
     /// Drives the breathing terminal glyph — see `SessionStatusGlyph.pulse`. Absent from older
@@ -998,6 +999,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         recapText = try values.decodeIfPresent(String.self, forKey: .recapText)
         recapAt = try values.decodeIfPresent(String.self, forKey: .recapAt)
         runningBgCount = try values.decodeIfPresent(Int.self, forKey: .runningBgCount)
+        createdTasksActive = try values.decodeIfPresent(SessionCreatedTasksActive.self, forKey: .createdTasksActive)
         runningBgJobCount = try values.decodeIfPresent(Int.self, forKey: .runningBgJobCount)
         runningSubagentCount = try values.decodeIfPresent(Int.self, forKey: .runningSubagentCount)
         runningSubagentTitle = try values.decodeIfPresent(String.self, forKey: .runningSubagentTitle)
@@ -1047,6 +1049,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 lastUserFromExternal: ExternalMessageFrom? = nil,
                 recapText: String? = nil, recapAt: String? = nil,
                 runningBgCount: Int? = nil,
+                createdTasksActive: SessionCreatedTasksActive? = nil,
                 runningBgJobCount: Int? = nil,
                 runningSubagentCount: Int? = nil,
                 runningSubagentTitle: String? = nil,
@@ -1137,6 +1140,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         self.recapText = recapText
         self.recapAt = recapAt
         self.runningBgCount = runningBgCount
+        self.createdTasksActive = createdTasksActive
         self.runningBgJobCount = runningBgJobCount
         self.runningSubagentCount = runningSubagentCount
         self.runningSubagentTitle = runningSubagentTitle
