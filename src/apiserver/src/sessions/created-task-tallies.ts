@@ -1,0 +1,73 @@
+import { Prisma, TaskStatus } from '@prisma/client';
+import type { PrismaService } from '../prisma/prisma.service';
+
+/** How far a supersession chain is followed before the row settles for the task it got to. */
+export const SESSION_CREATED_TASKS_MAX_HOPS = 10;
+
+/** A task another one took over, and names: the only kind whose chain is walked. */
+export const taskTakenOverSql = (alias: string) =>
+  Prisma.raw(`(${alias}."terminal_reason" = 'SUPERSEDED' AND ${alias}."superseded_by_task_id" IS NOT NULL)`);
+
+/** The Tasks strip's three tallies for one session: `done` and `failed` of `total`. */
+export interface CreatedTaskTally {
+  total: number;
+  failed: number;
+  done: number;
+}
+
+/**
+ * Per session in `creators`, the tallies the Tasks strip above its composer draws (`done/total done`,
+ * `N failed`; tasks/session-created-tasks.service.ts), counted the same way: a task another one took
+ * over is counted as the task its chain reaches, once per chain end. Read for the list row's progress
+ * badge (docs/mocks/session-row-task-progress), only for the sessions that have one, so a handful.
+ * A session with no tasks is absent.
+ */
+export async function readCreatedTaskTallies(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  ownerId: string,
+  creators: readonly string[],
+): Promise<Map<string, CreatedTaskTally>> {
+  if (creators.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<Array<{ creatorId: string } & CreatedTaskTally>>(Prisma.sql`
+    WITH RECURSIVE
+    walk ("creator_id", "origin_id", "node_id", "depth") AS (
+      SELECT t."creator_session_id", t."id", t."superseded_by_task_id", 1
+        FROM "task" t
+       WHERE t."owner_id" = ${ownerId}::uuid
+         AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
+         AND ${taskTakenOverSql('t')}
+      UNION ALL
+      SELECT w."creator_id", w."origin_id", n."superseded_by_task_id", w."depth" + 1
+        FROM walk w
+        JOIN "task" n ON n."id" = w."node_id"
+       WHERE ${taskTakenOverSql('n')}
+         AND w."depth" < ${SESSION_CREATED_TASKS_MAX_HOPS}::int
+    ),
+    reached AS (
+      SELECT DISTINCT e."creator_id", e."head_id"
+        FROM (SELECT DISTINCT ON (w."origin_id") w."creator_id", w."node_id" AS "head_id"
+                FROM walk w
+               ORDER BY w."origin_id", w."depth" DESC) e
+    ),
+    own AS (
+      SELECT t."creator_session_id" AS "creator_id", t."status"
+        FROM "task" t
+       WHERE t."owner_id" = ${ownerId}::uuid
+         AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
+         AND t."id" NOT IN (SELECT w."origin_id" FROM walk w)
+    ),
+    beyond AS (
+      SELECT r."creator_id", t."status"
+        FROM reached r
+        JOIN "task" t ON t."id" = r."head_id"
+       WHERE t."creator_session_id" IS DISTINCT FROM r."creator_id"
+          OR ${taskTakenOverSql('t')} IS TRUE
+    )
+    SELECT l."creator_id"::text AS "creatorId",
+           count(*)::int AS "total",
+           (count(*) FILTER (WHERE l."status" = ${TaskStatus.FAILED}::task_status))::int AS "failed",
+           (count(*) FILTER (WHERE l."status" = ${TaskStatus.DONE}::task_status))::int AS "done"
+      FROM (SELECT o."creator_id", o."status" FROM own o UNION ALL SELECT e."creator_id", e."status" FROM beyond e) l
+     GROUP BY l."creator_id"`);
+  return new Map(rows.map(({ creatorId, total, failed, done }) => [creatorId, { total, failed, done }]));
+}

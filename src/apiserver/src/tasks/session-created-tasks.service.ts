@@ -7,13 +7,13 @@ import {
   type SessionCreatedTasks,
 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { SESSION_CREATED_TASKS_MAX_HOPS, taskTakenOverSql as takenOver } from '../sessions/created-task-tallies';
 import { sessionCarriesTaskSql } from '../sessions/task-work-carrier';
 import { TasksService } from './tasks.service';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** How far a supersession chain is followed before the row settles for the task it got to. */
-export const SESSION_CREATED_TASKS_MAX_HOPS = 10;
+export { SESSION_CREATED_TASKS_MAX_HOPS };
 
 /**
  * Where a row sorts, as the Agents list sorts its runs: the running ones first, then every other
@@ -28,10 +28,6 @@ function groupOf(row: { running: boolean }): number {
 const STATUSES_SQL = Prisma.raw(
   `ARRAY[${Object.values(TaskStatus).map((status) => `'${status}'`).join(', ')}]::task_status[]`,
 );
-
-/** A task another one took over, and names: the only kind whose chain is walked. */
-const takenOver = (alias: string) =>
-  Prisma.raw(`(${alias}."terminal_reason" = 'SUPERSEDED' AND ${alias}."superseded_by_task_id" IS NOT NULL)`);
 
 interface PickedRow {
   total: number;
@@ -48,7 +44,8 @@ interface PickedRow {
  * is; this is how it is read without holding the session's tasks in memory — one pipeline session
  * created 109,874.
  *
- *  - The tallies are aggregates, in the statement.
+ *  - The tallies are aggregates, in the statement. The list row's progress badge counts the same
+ *    way for many sessions at once (sessions/created-task-tallies.ts): a change here goes there too.
  *  - Only a task that was taken over has its chain walked, and the walk stops after
  *    SESSION_CREATED_TASKS_MAX_HOPS; a successor that was deleted empties the pointer (SET NULL),
  *    so that task simply draws itself.

@@ -10,6 +10,7 @@ import {
   RUNNING_BG_JOB,
   RUNNING_SUBAGENT,
 } from '../common/session-working';
+import { readCreatedTaskTallies } from './created-task-tallies';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import type { PrismaService } from '../prisma/prisma.service';
 import { runnerUnavailableSql, sessionIsHeld } from './session-phase';
@@ -176,7 +177,9 @@ export async function readOneSessionBackgroundFields(
  * (docs/mocks/session-row-running-tasks). A task counts once: running when any of its carriers has a turn in flight
  * or is parked with a wake source, queued when every carrier's turn is queued. A session none of whose tasks is
  * carried is absent. `creators` narrows the read to those sessions; null reads the whole account, which is a
- * handful of rows: only carried tasks are read, never a session's other tasks.
+ * handful of rows: only carried tasks are read here. Each session found also carries its Tasks strip tallies,
+ * `done`, `failed` and `total` (`readCreatedTaskTallies`), which the row draws as progress
+ * (docs/mocks/session-row-task-progress): those read every task of those sessions alone.
  */
 export async function readCreatedTasksActive(
   prisma: Pick<PrismaService, '$queryRaw'>,
@@ -202,6 +205,8 @@ export async function readCreatedTasksActive(
     else counts.running += 1;
     out.set(row.creatorId, counts);
   }
+  const tallies = await readCreatedTaskTallies(prisma, ownerId, [...out.keys()]);
+  for (const [creatorId, counts] of out) Object.assign(counts, tallies.get(creatorId));
   return out;
 }
 
