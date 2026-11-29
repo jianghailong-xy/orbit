@@ -9418,6 +9418,11 @@ button.chat-jump-start:hover {
 .runner-updating-pop p {
   margin: 0;
 }
+.queued-start-anyway {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
 .queued-run-now-action {
   display: flex;
   justify-content: flex-end;

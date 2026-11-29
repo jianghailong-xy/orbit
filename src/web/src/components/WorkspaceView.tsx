@@ -358,6 +358,7 @@ import {
   cancelAutoRetry,
   cancelQueuedTurn,
   runQueuedSessionNow,
+  startSessionAnyway,
   steerQueuedTurn,
   adoptSessionBranch,
   dismissMergeFailure,
@@ -740,6 +741,9 @@ import {
   queuedLabel,
   queuedNoticeVisible,
   queuedTitle,
+  DISK_LOW_START_ANYWAY,
+  DISK_LOW_START_ANYWAY_FAILED,
+  isDiskLowHeld,
   runnerSlotUsage,
   startingDescription,
   startingLabel,
@@ -3853,6 +3857,14 @@ export function WorkspaceView({
       return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
     },
   });
+  const startAnywayMut = useMutation({
+    mutationFn: startSessionAnyway,
+    onError: (error: Error) => message.error(DISK_LOW_START_ANYWAY_FAILED, error.message),
+    onSettled: (_data, _error, id) => {
+      refreshSessionLists();
+      return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
+    },
+  });
   const flatSessionsQ = useQuery({
     ...sessionsOpts,
     enabled: !listProjectId && !listingRead,
@@ -5982,6 +5994,15 @@ export function WorkspaceView({
   // The tag says it on each turn of the queued tail the update holds — what is actually waiting
   // (board queued-card-runner-updating ②⑤) — and falls back to that last message only where the
   // tail holds none.
+  // Keep Free's hold, with the press that starts the session on the full disk regardless.
+  const startAnywayAction = selectedId && !selectedTrashed && isDiskLowHeld(selectedSession ?? selected) ? (
+    <div className="queued-start-anyway">
+      <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
+        onClick={() => startAnywayMut.mutate(selectedId)}>
+        {DISK_LOW_START_ANYWAY}
+      </Button>
+    </div>
+  ) : null;
   const queuedHeldTag = runnerUpdatingGate ? (
     <RunnerUpdatingTag
       gate={runnerUpdatingGate}
@@ -12605,6 +12626,7 @@ export function WorkspaceView({
                       <>
                         <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
                         <div className="chat-queued-desc">{slotWaitDescription}</div>
+                        {startAnywayAction}
                       </>
                     )
                   )}
@@ -12845,6 +12867,7 @@ export function WorkspaceView({
                 ) : <div className="chat-note chat-slot-wait">
                   <span>{queuedTitle(selectedSession ?? selected)}</span>
                   <span>{slotWaitDescription}</span>
+                  {startAnywayAction}
                 </div>
               )}
               {/* The one-line form for a transcript that already has content. A run whose engine
