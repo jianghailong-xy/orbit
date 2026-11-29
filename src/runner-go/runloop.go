@@ -3335,6 +3335,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// under it, and the control plane answers it with the session it claimed, if it claimed one (task B2b). While one
 	// waits for its answer nothing reconciles: a reclaim would start that session, and the answer would start it again.
 	var claims linkRequestIDs
+	retireAfter := cfg.supervisorRetireAfter()
+	retireNeeded := supervisorNeededOutsidePool(t)
+	retireCheckedAt := time.Now()
 	for loopCtx.Err() == nil {
 		// The startup reclaim's last start has ended: every session it took over now has its supervisor,
 		// so the sweep, and the end of adopted jobs nobody is coming for, may run as they would have at
@@ -3450,6 +3453,16 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				beatNow()
 			}
 		}
+		// Supervisors cold for supervisorRetireAfter with nothing needing them retire (session_retire.go), here on the
+		// claim loop, between claims, and under the gates the reconciliations above wait for: no claim's answer is
+		// owed, and no startup start is still to come.
+		if !claims.kept() && startupStarts.finished() && time.Since(retireCheckedAt) >= supervisorRetireCheckInterval {
+			retireCheckedAt = time.Now()
+			if retired, left := pool.retireCold(retireAfter, retireNeeded); len(retired) > 0 {
+				logln(fmt.Sprintf("retired %d supervisor(s) cold for %s with nothing needing them; %d supervised now; their next message is a claim: %s",
+					len(retired), retireAfter, left, strings.Join(retired, ", ")))
+			}
+		}
 		// Re-sweep leftover checkouts on the way round the loop. Finalization no longer removes
 		// any checkout, so this is where every reclamation happens — including of a checkout
 		// finalization could not remove at all, which is how a lease loss stops leaking one until
@@ -3491,7 +3504,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				continue
 			}
 		}
+		pool.setClaimInFlight(true)
 		job, err := t.claimSession(loopCtx, &claims, scope...)
+		pool.setClaimInFlight(claims.kept())
 		if err != nil {
 			if loopCtx.Err() != nil {
 				break

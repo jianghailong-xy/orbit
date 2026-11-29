@@ -124,7 +124,10 @@ type liveSession struct {
 
 	idleGeneration uint64
 	warmTimer      poolTimer
-	lastActive     time.Time // LRU key: when active -> warm most recently
+	// coldSince is when this supervisor last went cold (coldLocked), zero while it is not: what retireCold measures
+	// supervisorRetireAfter from. Kept by noteColdLocked, which every state change passes through (signalLocked).
+	coldSince  time.Time
+	lastActive time.Time // LRU key: when active -> warm most recently
 	// lastOrbitTurnAt is when the last turn ORBIT delivered ended — park, and nothing else. The
 	// warm timer moves lastActive at the end of a turn the engine started on its own, and the
 	// Monitor pin must not move with it: an engine a Monitor keeps waking would otherwise push
@@ -273,6 +276,10 @@ type sessionPool struct {
 	// admissionHold is why this runner takes no new work now, or "" (managed_disk_reserve.go). Read
 	// without p.mu, so whoever sets it never measures anything under the pool's lock.
 	admissionHold atomic.Pointer[string]
+
+	// claimInFlight: a claim has been asked for and its answer, which may name any session, has not been taken on yet
+	// (setClaimInFlight). No supervisor retires meanwhile (retireCold).
+	claimInFlight bool
 }
 
 func newSessionPool(max int) *sessionPool {
@@ -904,6 +911,7 @@ func appendWorktreeReceipt(message, note string) string {
 func (p *sessionPool) signalLocked(s *liveSession) {
 	p.noteCapacityLocked()
 	if s != nil {
+		p.noteColdLocked(s)
 		close(s.wake)
 		s.wake = make(chan struct{})
 	}

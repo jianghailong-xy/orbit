@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 const (
@@ -68,6 +69,18 @@ type RunnerConfig struct {
 	// itself, the first time a session needs one. `orbit register` turns it on unless
 	// --no-auto-install-engines is passed; absent in an older config reads as "no".
 	AutoInstallEngines bool `json:"autoInstallEngines,omitempty"`
+	// SupervisorRetireAfter is how long a session's supervisor stays cold, needed for nothing this runner can see,
+	// before it retires (session_retire.go), as a Go duration such as "30m". Absent, or not a positive duration, reads
+	// as supervisorRetireAfterDefault.
+	SupervisorRetireAfter string `json:"supervisorRetireAfter,omitempty"`
+}
+
+// supervisorRetireAfter is SupervisorRetireAfter as a duration.
+func (c *RunnerConfig) supervisorRetireAfter() time.Duration {
+	if d, err := time.ParseDuration(strings.TrimSpace(c.SupervisorRetireAfter)); err == nil && d > 0 {
+		return d
+	}
+	return supervisorRetireAfterDefault
 }
 
 // machineHome is where the runner stores its config + run scratch. One runner per
