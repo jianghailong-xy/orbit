@@ -916,6 +916,67 @@ func TestARefusedHeartbeatDoesNotStopClaims(t *testing.T) {
 	}
 }
 
+// A burst drains without a hint while beats are answered too (docs/design/runner-sync-at-scale.md §2.5, §5.1 rule 1):
+// one ClaimHint for many queued sessions makes the gate due once, and each claim that is handed a session marks it
+// again, so the queue is asked until it answers none. The hint window outlasts the test, and every beat is answered
+// with a HintState, so neither a timeout nor an unheard beat can be what asked.
+func TestABurstOfClaimsDrainsOnOneHintWhileBeatsAreAnswered(t *testing.T) {
+	shortenLinkWaits(t, time.Hour, linkApprovalRecheck, linkAfterSeqWait)
+	r := newLinkWorkRig(t)
+	var queued atomic.Int32
+	r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+		if rpc.GetTunnel().GetPath() == "/runner/sessions/claim" && queued.Add(-1) >= 0 {
+			return fakeWorkAnswer(rpc, 200, `{"sessionId":"session-c","title":"t"}`)
+		}
+		return fakeWorkAnswer(rpc, 200, ``)
+	}
+	r.g.mu.Lock()
+	r.g.ackHints = &linkpb.HintState{}
+	r.g.mu.Unlock()
+	conn := r.useLink(t)
+	ctx := context.Background()
+	claims := func() int { return len(r.g.rpcsTo("/runner/sessions/claim")) }
+
+	// The new connection's claim, answered with nothing; then a beat answered with a HintState that names no claim.
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil {
+		t.Fatalf("first claim: %+v %v", job, err)
+	}
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); err != nil {
+		t.Fatalf("an answered beat: %v", err)
+	}
+	// Fifty sessions are queued, and one ClaimHint says so.
+	const burst = 50
+	queued.Store(burst)
+	conn.send(&linkpb.Frame{Body: &linkpb.Frame_Hint{Hint: &linkpb.Hint{Kind: &linkpb.Hint_Claim{Claim: &linkpb.ClaimHint{}}}}})
+	done := make(chan error, 1)
+	go func() {
+		for i := 0; i < burst; i++ {
+			job, err := r.t.claimSession(ctx, nil)
+			if err != nil || job == nil {
+				done <- fmt.Errorf("claim %d of the burst: %+v %v", i+1, job, err)
+				return
+			}
+		}
+		job, err := r.t.claimSession(ctx, nil)
+		if err != nil || job != nil {
+			done <- fmt.Errorf("the claim that empties the queue: %+v %v", job, err)
+			return
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatalf("the burst stalled after %d claims: a claim waited for a hint", claims()-1)
+	}
+	if n := claims(); n != 1+burst+1 {
+		t.Errorf("%d claims asked, want %d", n, 1+burst+1)
+	}
+}
+
 // Hints and HintState mark only the gates a long poll made: an approval nobody reads, or one already read and decided
 // that HintState keeps naming until its tool call returns (task B4b), leaves no gate behind, and neither does a hint
 // for a session nobody fetches the inbox of.
