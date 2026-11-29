@@ -43,8 +43,7 @@ func newRetireRig(t *testing.T, ids ...string) (*retireRig, map[string]*liveSess
 }
 
 func (r *retireRig) retire(needed func(string) bool) []string {
-	retired, _ := r.pool.retireCold(supervisorRetireAfterDefault, needed)
-	return retired
+	return r.pool.retireCold(supervisorRetireAfterDefault, needed).retired
 }
 
 func assertRetired(t *testing.T, got []string, want ...string) {
@@ -69,10 +68,10 @@ func TestAColdSupervisorRetiresAfterSupervisorRetireAfter(t *testing.T) {
 	}
 
 	r.clock.Advance(time.Nanosecond)
-	retired, left := r.pool.retireCold(supervisorRetireAfterDefault, nil)
-	assertRetired(t, retired, retireA)
-	if left != 0 {
-		t.Fatalf("%d supervisor(s) left besides the retired one, want 0", left)
+	sweep := r.pool.retireCold(supervisorRetireAfterDefault, nil)
+	assertRetired(t, sweep.retired, retireA)
+	if sweep.supervised != 0 {
+		t.Fatalf("%d supervisor(s) left besides the retired one, want 0", sweep.supervised)
 	}
 	if !r.pool.isDetaching(live[retireA]) || r.cancelled[retireA] != 1 {
 		t.Fatalf("the retired supervisor is not detaching (cancel called %d time(s))", r.cancelled[retireA])
@@ -282,11 +281,14 @@ func TestAClaimInFlightPreventsRetirement(t *testing.T) {
 func TestAClaimBeginningMidSweepPreventsRetirement(t *testing.T) {
 	r, live := newRetireRig(t, retireA)
 	r.clock.Advance(supervisorRetireAfterDefault + time.Hour)
-	retired, _ := r.pool.retireCold(supervisorRetireAfterDefault, func(string) bool {
+	sweep := r.pool.retireCold(supervisorRetireAfterDefault, func(string) bool {
 		r.pool.setClaimInFlight(true)
 		return false
 	})
-	assertRetired(t, retired)
+	assertRetired(t, sweep.retired)
+	if !sweep.claimInFlight {
+		t.Fatal("the sweep does not say a claim stopped it")
+	}
 	if r.pool.isDetaching(live[retireA]) {
 		t.Fatal("a supervisor was detached after a claim began")
 	}
@@ -301,5 +303,24 @@ func TestSupervisorRetireAfterSetting(t *testing.T) {
 		if got := (&RunnerConfig{SupervisorRetireAfter: raw}).supervisorRetireAfter(); got != want {
 			t.Errorf("supervisorRetireAfter %q reads as %s, want %s", raw, got, want)
 		}
+	}
+}
+
+// The sweep says where every supervisor it leaves stands: warm or at work, cold briefly, or cold for longer and needed,
+// by the pool or by the rest of the process.
+func TestARetireSweepCountsWhatItLeaves(t *testing.T) {
+	r, _ := newRetireRig(t, retireA, retireB, retireC)
+	registerPoolSession(t, r.pool, "0d000000-0000-4000-8000-00000000000d", true) // holds a turn permit
+	r.pool.holdWorktreeForRunnerJob(retireA, "job-1", "npm test")
+	r.clock.Advance(supervisorRetireAfterDefault)
+	registerPoolSession(t, r.pool, "0e000000-0000-4000-8000-00000000000e", false) // cold, but only just
+	sweep := r.pool.retireCold(supervisorRetireAfterDefault, func(id string) bool { return id == retireB })
+	assertRetired(t, sweep.retired, retireC)
+	want := retireSweep{retired: sweep.retired, supervised: 4, atWork: 1, coldBriefly: 1, neededInPool: 1, neededOutside: 1}
+	if !reflect.DeepEqual(sweep, want) {
+		t.Fatalf("sweep = %+v, want %+v", sweep, want)
+	}
+	if got := sweep.String(); !strings.Contains(got, "4 supervised: 1 warm or at work, 1 cold for less than supervisorRetireAfter, 2 cold for longer and needed (1 by a job") {
+		t.Fatalf("the sweep reads %q", got)
 	}
 }

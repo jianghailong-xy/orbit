@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -59,63 +60,94 @@ func (p *sessionPool) setClaimInFlight(on bool) {
 	p.mu.Unlock()
 }
 
-// retiresLocked: s has been cold for after, and nothing the pool knows of needs it.
-func (p *sessionPool) retiresLocked(s *liveSession, after time.Duration, now time.Time) bool {
+// coldForLocked: s has been cold for after.
+func (p *sessionPool) coldForLocked(s *liveSession, after time.Duration, now time.Time) bool {
 	p.noteColdLocked(s)
-	return !s.coldSince.IsZero() && !now.Before(s.coldSince.Add(after)) && !p.neededLocked(s)
+	return !s.coldSince.IsZero() && !now.Before(s.coldSince.Add(after))
 }
 
-// retireCold detaches every supervisor that has been cold for after and that nothing needs, and returns their
-// sessions in ascending order, with how many supervisors the pool holds besides them. needed answers for what the pool does not hold (approval readers, held events); it is
-// asked without p.mu. Nothing retires while a claim is in flight. The supervisors detach as a takeover's do: each ends
-// without finalizing its session, and pool.finish takes it out of the pool and lowers its fence.
-func (p *sessionPool) retireCold(after time.Duration, needed func(sessionID string) bool) (retired []string, left int) {
+// retireSweep is what one retireCold found: the supervisors it retired, in ascending order of their sessions, and how
+// the ones it left stand.
+type retireSweep struct {
+	retired []string
+	// supervised is how many supervisors the pool holds besides the retired ones: warm or at work, cold for less than
+	// supervisorRetireAfter, or cold for longer and needed, by what the pool holds or by what the rest of the process
+	// does (an approval reader, held events). A claim in flight leaves every one where it stands.
+	supervised, atWork, coldBriefly, neededInPool, neededOutside int
+	claimInFlight                                                bool
+}
+
+func (r retireSweep) String() string {
+	if r.claimInFlight {
+		return fmt.Sprintf("%d supervised; none retired while a claim is in flight", r.supervised)
+	}
+	return fmt.Sprintf("%d supervised: %d warm or at work, %d cold for less than supervisorRetireAfter, %d cold for longer and needed (%d by a job, SubAgent, merge or start here, %d by an approval reader or held events)",
+		r.supervised, r.atWork, r.coldBriefly, r.neededInPool+r.neededOutside, r.neededInPool, r.neededOutside)
+}
+
+// retireCold detaches every supervisor that has been cold for after and that nothing needs. needed answers for what
+// the pool does not hold (approval readers, held events); it is asked without p.mu. Nothing retires while a claim is in
+// flight. The supervisors detach as a takeover's do: each ends without finalizing its session, and pool.finish takes it
+// out of the pool and lowers its fence.
+func (p *sessionPool) retireCold(after time.Duration, needed func(sessionID string) bool) retireSweep {
+	var sweep retireSweep
 	p.mu.Lock()
+	sweep.supervised = len(p.sessions)
 	if p.claimInFlight {
-		left = len(p.sessions)
+		sweep.claimInFlight = true
 		p.mu.Unlock()
-		return nil, left
+		return sweep
 	}
 	now := p.clock.Now()
 	var candidates []*liveSession
 	for _, s := range p.sessions {
-		if p.retiresLocked(s, after, now) {
+		switch {
+		case !coldLocked(s):
+			sweep.atWork++
+		case !p.coldForLocked(s, after, now):
+			sweep.coldBriefly++
+		case p.neededLocked(s):
+			sweep.neededInPool++
+		default:
 			candidates = append(candidates, s)
 		}
 	}
-	left = len(p.sessions)
 	p.mu.Unlock()
 	if len(candidates) == 0 {
-		return nil, left
+		return sweep
 	}
 	free := candidates[:0]
 	for _, s := range candidates {
-		if needed == nil || !needed(s.id) {
+		if needed != nil && needed(s.id) {
+			sweep.neededOutside++
+		} else {
 			free = append(free, s)
 		}
 	}
 	var cancels []func()
 	p.mu.Lock()
-	if !p.claimInFlight {
+	if p.claimInFlight {
+		sweep.claimInFlight = true
+	} else {
 		for _, s := range free {
 			// Asked again under the lock the detach is taken under: what needed was asked for can have changed it.
-			if p.sessions[s.id] != s || !p.retiresLocked(s, after, now) {
+			if p.sessions[s.id] != s || !p.coldForLocked(s, after, now) || p.neededLocked(s) {
 				continue
 			}
 			_, cancel := p.startDetachLocked(s)
 			if cancel != nil {
 				cancels = append(cancels, cancel)
 			}
-			retired = append(retired, s.id)
+			sweep.retired = append(sweep.retired, s.id)
 		}
 	}
-	left = len(p.sessions) - len(retired)
+	sweep.supervised = len(p.sessions) - len(sweep.retired)
 	p.mu.Unlock()
 	for _, cancel := range cancels {
 		cancel()
 	}
-	sort.Strings(retired)
-	return retired, left
+	sort.Strings(sweep.retired)
+	return sweep
 }
 
 // supervisorNeededOutsidePool is what retireCold asks of the rest of this process: whether one of its approval cards

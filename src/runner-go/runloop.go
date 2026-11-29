@@ -3338,6 +3338,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	retireAfter := cfg.supervisorRetireAfter()
 	retireNeeded := supervisorNeededOutsidePool(t)
 	retireCheckedAt := time.Now()
+	retireSaid := ""
 	for loopCtx.Err() == nil {
 		// The startup reclaim's last start has ended: every session it took over now has its supervisor,
 		// so the sweep, and the end of adopted jobs nobody is coming for, may run as they would have at
@@ -3458,9 +3459,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		// owed, and no startup start is still to come.
 		if !claims.kept() && startupStarts.finished() && time.Since(retireCheckedAt) >= supervisorRetireCheckInterval {
 			retireCheckedAt = time.Now()
-			if retired, left := pool.retireCold(retireAfter, retireNeeded); len(retired) > 0 {
-				logln(fmt.Sprintf("retired %d supervisor(s) cold for %s with nothing needing them; %d supervised now; their next message is a claim: %s",
-					len(retired), retireAfter, left, strings.Join(retired, ", ")))
+			sweep := pool.retireCold(retireAfter, retireNeeded)
+			if len(sweep.retired) > 0 {
+				logln(fmt.Sprintf("retired %d supervisor(s) cold for %s with nothing needing them; their next message is a claim: %s",
+					len(sweep.retired), retireAfter, strings.Join(sweep.retired, ", ")))
+			}
+			// What the supervised set holds, said when it changes: the steady count, and what keeps each one.
+			if said := sweep.String(); said != retireSaid {
+				retireSaid = said
+				logln("supervisors: " + said)
 			}
 		}
 		// Re-sweep leftover checkouts on the way round the loop. Finalization no longer removes
