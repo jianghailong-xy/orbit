@@ -196,6 +196,55 @@ struct RunnerUpdatingTagView: View {
     }
 }
 
+/// A session Keep Free holds (`QueuedDiskLow`), as web draws it under a transcript (`.chat-disk-low`): a
+/// warning row — the icon, the reason left-aligned, and Start anyway at its end, which starts the session
+/// below the floor regardless. A refused press says why in an alert; the row goes once the lists say the
+/// hold has lifted.
+struct DiskLowCardView: View {
+    @Environment(AppModel.self) private var app
+    let sessionID: String
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(QueuedDiskLow.title).font(.subheadline.weight(.semibold))
+                Text(QueuedDiskLow.wait).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                busy = true
+                Task {
+                    failure = await app.startAnyway(sessionID)
+                    busy = false
+                }
+            } label: {
+                if busy { ProgressView().controlSize(.small) } else { Text(QueuedDiskLow.startAnyway) }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(busy)
+            .accessibilityIdentifier("start-anyway")
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.35)))
+        .accessibilityIdentifier("disk-low-card")
+        .alert(QueuedDiskLow.startAnywayFailed, isPresented: Binding(
+            get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) { failure = nil }
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+}
+
 /// The waiting card of a session held by its GitHub workspace's clone (web `CloneWaitNotice`, board
 /// docs/mocks/clone-progress-wait-card ②): what is cloning, git's percentage once the stream has relayed one, and
 /// where. `compact` is the one under a transcript; the full-height one stands alone on an empty conversation. Neither

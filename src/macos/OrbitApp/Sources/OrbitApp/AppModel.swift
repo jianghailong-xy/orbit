@@ -2927,6 +2927,23 @@ final class AppModel {
         }
     }
 
+    /// Start anyway on a session Keep Free holds (`QueuedDiskLow`, web `startAnywayMut`): nil once the server
+    /// took it, else the server's reason. Either way the lists are read again, so the hold goes or names what
+    /// holds it now.
+    func startAnyway(_ id: String) async -> String? {
+        guard let api else { return "Not signed in." }
+        var failure: String?
+        do {
+            try await api.startAnyway(id)
+        } catch APIError.http(_, let body) {
+            failure = ComposerLogic.serverMessage(body) ?? QueuedDiskLow.startAnywayFailed
+        } catch {
+            failure = QueuedDiskLow.startAnywayFailed
+        }
+        await reloadSessionLists()
+        return failure
+    }
+
     /// Clear a session out of the pane that has it open (the agent console selection), so a
     /// completed/trashed session can't linger in the detail view. Used by ⌘D and row actions.
     private func dropIfOpen(_ id: String) {

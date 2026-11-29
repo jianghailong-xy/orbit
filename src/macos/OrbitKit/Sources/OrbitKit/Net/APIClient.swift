@@ -310,6 +310,12 @@ public final class APIClient: @unchecked Sendable {
         try await post("sessions/\(id)/restart", body: Optional<Empty>.none)
     }
 
+    /// `POST /sessions/:id/start-anyway`: let a session Keep Free holds start below its runner's floor
+    /// (web `startAnyway`). People only: refused with a reason when nothing holds it there any more.
+    public func startAnyway(_ id: String) async throws {
+        _ = try await postRaw("sessions/\(id)/start-anyway", body: Optional<Empty>.none)
+    }
+
     /// One session request as it stands now — the state a request card shows (`SessionRequestView`).
     public func sessionRequest(_ id: String) async throws -> SessionRequestView {
         try await get("session-requests/\(id)")

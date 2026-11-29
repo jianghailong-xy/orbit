@@ -274,6 +274,11 @@ struct ConsoleView: View {
                 CloneWaitCardView(card: card, machine: console.runnerName, compact: true)
                     .padding(.bottom, .composerBandGap)
             }
+            // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`), under the conversation.
+            if let session = appModel.session(id: console.sessionID), QueuedDiskLow.holds(session) {
+                DiskLowCardView(sessionID: session.id)
+                    .padding(.bottom, .composerBandGap)
+            }
             // The reader's messages nothing has read yet: the conversation's next lines, so the
             // band's first card, right under the conversation and above the parking strip
             // (docs/mocks/pending-tray-above-parking, decided 2026-10-28). Not folded while

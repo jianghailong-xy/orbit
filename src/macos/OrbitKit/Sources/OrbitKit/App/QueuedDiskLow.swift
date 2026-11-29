@@ -10,6 +10,11 @@ public enum QueuedDiskLow {
     public static let title = "Low disk space"
     public static let tag = "low disk space"
     public static let wait = "This runner has less free disk space than its Keep Free setting. This session starts once space is freed."
+    /// The warning card's press (web `DISK_LOW_START_ANYWAY`): start this session below the floor regardless,
+    /// `POST /sessions/:id/start-anyway`.
+    public static let startAnyway = "Start anyway"
+    /// What a refused press says (web `DISK_LOW_START_ANYWAY_FAILED`), above the server's reason.
+    public static let startAnywayFailed = "Couldn't start it"
 
     /// Whether Keep Free holds this session: queued, and the server named that gate.
     public static func holds(_ s: Session) -> Bool {
