@@ -1651,6 +1651,11 @@ const planUsageReadings = Object.fromEntries(
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  // ── the reclaim snapshot's pages ────────────────────────────────────────────────────────────────
+  'GET /runner/sessions/reclaim query after':
+    "a cursor, not an address: it only narrows a read already held to the calling runner's own open sessions (assignedRunnerId "
+    + 'and ownerId, runner-api/runner-api.controller.ts:4670) to the ids after it, so another account\'s session id there reads '
+    + 'some of B\'s own sessions or none, never one of A\'s, and nothing is written by it',
   // ── Push as me's credential door (docs/design/protected-branch-landing.md §5.2) ───────────────────────────
   'POST /runner/git-credential body jobId':
     "read only by (id, the runner's owner) and only when its source session's workspace is the named one, which is first "
