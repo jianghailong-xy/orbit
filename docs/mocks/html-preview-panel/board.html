@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HTML file in a reply: dialog or side panel</title>
+<!--
+  The same reply and the same board (../task-link-card/board.html, the one that started this) in three frames,
+  each a 1440 × 900 window: A the dialog web ships today, B a side panel on the diff drawer's pattern
+  (SessionOutputs.tsx WorktreeDiffDrawer: right, full height, drag to resize, Maximize), C that panel maximized.
+  Render: chromium --headless --screenshot --window-size=1560,3200 board.html
+-->
+<style>
+  :root {
+    --bg-base: #fff; --bg-subtle: #fafbfc; --bg-sunken: #f7f8fa; --bg-hover: #f5f6f7;
+    --border: #dee0e3; --border-subtle: #eceef1; --text-1: #1f2329; --text-2: #4e5969; --text-3: #8a919f;
+    --accent: #3370ff; --green: #1a7f37;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 40px 60px 80px; background: #e9ebef; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--text-1); }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lede { max-width: 1180px; margin: 0 0 34px; color: var(--text-2); font-size: 15px; }
+  .frame-title { display: flex; align-items: baseline; gap: 12px; margin: 0 0 4px; font-size: 19px; font-weight: 650; }
+  .tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: #e8f5ec; color: var(--green); }
+  .tag.today { background: #eef1f6; color: var(--text-2); }
+  .frame-note { margin: 0 0 12px; color: var(--text-2); max-width: 1200px; }
+  .frame-note b { color: var(--text-1); }
+  .window { position: relative; width: 1440px; height: 900px; overflow: hidden; border-radius: 12px; background: var(--bg-base); box-shadow: 0 10px 40px rgba(0,0,0,.12); margin-bottom: 18px; }
+  .pros { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 40px; max-width: 1440px; margin: 0 0 56px; font-size: 13.5px; color: var(--text-2); }
+  .pros ul { margin: 4px 0 0; padding-left: 18px; }
+  .pros h4 { margin: 0; font-size: 13px; color: var(--text-1); }
+
+  /* The app behind: the session list, then the conversation. */
+  .app { position: absolute; inset: 0; display: flex; }
+  .rail { width: 272px; flex: none; border-right: 1px solid var(--border-subtle); background: var(--bg-subtle); padding: 14px 10px; }
+  .rail .row { padding: 8px 10px; border-radius: 8px; margin-bottom: 2px; }
+  .rail .row .t { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail .row .s { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail .row.on { background: #e8edfb; }
+  .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .chat-head { height: 52px; flex: none; display: flex; align-items: center; padding: 0 24px; border-bottom: 1px solid var(--border-subtle); font-weight: 600; }
+  .chat-body { flex: 1; overflow: hidden; padding: 22px 0; }
+  .col { max-width: 760px; margin: 0 auto; padding: 0 24px; }
+  .bubble { margin: 0 0 18px auto; width: fit-content; max-width: 70%; background: #f2f3f5; border-radius: 14px; padding: 9px 13px; }
+  .reply p { margin: 0 0 10px; }
+  .reply ul { margin: 0 0 10px; padding-left: 20px; }
+  .reply li { margin-bottom: 4px; }
+  .shot { height: 150px; border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; margin: 6px 0 12px; position: relative; }
+  .shot iframe { width: 1440px; height: 1000px; border: 0; transform: scale(.48); transform-origin: 0 0; pointer-events: none; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-base); font-size: 13px; vertical-align: 1px; }
+  .chip.on { border-color: var(--accent); background: #eef3ff; color: var(--accent); }
+  .composer { flex: none; margin: 0 auto 18px; width: 712px; height: 92px; border: 1px solid var(--border); border-radius: 16px; padding: 12px 14px; color: var(--text-3); }
+
+  /* A: the dialog, over a dimmed app. */
+  .scrim { position: absolute; inset: 0; background: rgba(0,0,0,.32); }
+  .dialog { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); width: 1100px; height: 820px; background: var(--bg-base); border-radius: 18px; box-shadow: 0 12px 32px rgba(0,0,0,.12); padding: 20px 24px; display: flex; flex-direction: column; }
+  .dialog h3 { margin: 0 0 12px; font-size: 16px; }
+  .x { position: absolute; top: 16px; right: 18px; color: var(--text-3); font-size: 20px; }
+  .page { flex: 1; min-height: 0; border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; background: #fff; position: relative; }
+  .page iframe { border: 0; display: block; }
+  .dialog-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-base); font-size: 13px; color: var(--text-1); }
+  .btn.ghost { border-color: var(--border-subtle); color: var(--text-2); padding: 3px 10px; font-size: 12px; border-radius: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--border-subtle); border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .seg span { padding: 3px 9px; color: var(--text-2); }
+  .seg span.on { background: #eef3ff; color: var(--accent); }
+
+  /* B: the side panel, beside the conversation (no scrim: the reply stays readable and clickable). */
+  .panel { position: absolute; top: 0; right: 0; bottom: 0; background: var(--bg-base); border-left: 1px solid var(--border-subtle); border-radius: 18px 0 0 18px; box-shadow: -12px 0 32px rgba(0,0,0,.08), -2px 0 6px rgba(0,0,0,.04); display: flex; flex-direction: column; }
+  .panel.max { left: 0; border-radius: 0; border-left: 0; }
+  .panel-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px 12px 20px; border-bottom: 1px solid var(--border-subtle); }
+  .panel-head .name { font-weight: 600; font-size: 15px; }
+  .panel-head .src { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .panel-head .x { position: static; font-size: 18px; margin-left: 2px; }
+  .panel-body { flex: 1; min-height: 0; overflow: hidden; background: var(--bg-sunken); position: relative; }
+  .grip { position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; cursor: col-resize; }
+  .grip::after { content: ""; position: absolute; left: 4px; top: 50%; width: 3px; height: 44px; margin-top: -22px; border-radius: 2px; background: #c9cdd4; }
+  .callout { position: absolute; z-index: 5; background: #1f2329; color: #fff; font-size: 12.5px; line-height: 1.4; padding: 6px 10px; border-radius: 8px; max-width: 250px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+  .callout::before { content: counter(c); counter-increment: c; display: inline-grid; place-items: center; width: 17px; height: 17px; margin-right: 6px; border-radius: 50%; background: #3370ff; font-size: 11px; font-weight: 700; }
+  .window { counter-reset: c; }
+</style>
+</head>
+<body>
+<h1>An HTML file in a reply: dialog or side panel</h1>
+<p class="lede">The reply and board from the screenshot, in a 1440 × 900 window. Mock boards are wide (this one is 1,500 px), and the
+reply that links one usually explains it: "A is …, B is …, I recommend B". So the question is whether you read the board
+<b>instead of</b> the reply (a dialog) or <b>beside</b> it (a panel). The panel is the diff drawer's pattern, already in the session view
+when you open a changed file: right side, full height, drag the edge to resize, Maximize for full screen.</p>
+
+<!-- ───────────────────────── A ───────────────────────── -->
+<div class="frame-title">A · Dialog <span class="tag today">Today</span></div>
+<p class="frame-note">What production does now. The board gets 1,050 px; everything else is dimmed and out of reach until you close it.</p>
+<div class="window">
+  <div class="app">
+    <div class="rail">
+      <div class="row on"><div class="t">Improve the Task card rendering</div><div class="s">Running · orbit-ws01</div></div>
+      <div class="row"><div class="t">Images and HTML handling</div><div class="s">2h ago</div></div>
+      <div class="row"><div class="t">Think through the design</div><div class="s">5h ago</div></div>
+      <div class="row"><div class="t">Low disk: Start anyway</div><div class="s">yesterday</div></div>
+    </div>
+    <div class="chat">
+      <div class="chat-head">Improve the Task card rendering</div>
+      <div class="chat-body"><div class="col">
+        <div class="bubble">Can the Task card rendering be improved?</div>
+        <div class="reply">
+          <p>I made a mockup board with four treatments of the same reply from your screenshot, shown at real chat width:</p>
+          <div class="shot"><iframe src="../task-link-card/board.html" tabindex="-1"></iframe></div>
+          <p>The HTML source is <span class="chip on">📎 board.html</span></p>
+          <ul>
+            <li><b>A · Compact card:</b> two lines per card, a state icon replaces the "Task" row.</li>
+            <li><b>B · One list for adjacent cards (my recommendation):</b> adjacent references merge into one bordered list.</li>
+            <li><b>C · Plain lines, no box:</b> the lightest, but it hides runs, turns and the machine.</li>
+          </ul>
+        </div>
+      </div></div>
+      <div class="composer">Reply…</div>
+    </div>
+  </div>
+  <div class="scrim"></div>
+  <div class="dialog">
+    <h3>board.html</h3><span class="x">✕</span>
+    <div class="page"><iframe src="../task-link-card/board.html" style="width:1500px;height:1400px" tabindex="-1"></iframe></div>
+    <div class="dialog-foot"><span class="btn">⤓ Download</span></div>
+  </div>
+</div>
+<div class="pros">
+  <div><h4>Good</h4><ul><li>Already built; one clear focus.</li><li>Widest view without a mode switch.</li></ul></div>
+  <div><h4>Costs</h4><ul><li>The reply's explanation (A/B/C, which is recommended) is hidden while you look at the board: you close, read, reopen.</li><li>Cannot type a choice ("go with B") while the board is open.</li><li>A second session-view pattern for "open a file": changed files already open in the side panel.</li></ul></div>
+</div>
+
+<!-- ───────────────────────── B ───────────────────────── -->
+<div class="frame-title">B · Side panel <span class="tag">Recommended</span></div>
+<p class="frame-note">The diff drawer's panel, opened by the chip. The reply and composer stay live on the left: read option B there, look at it here, type "go with B".
+<b>Fit width</b> scales the page to the panel so a 1,500 px board needs no sideways scrolling; <b>Actual size</b> shows it 1:1.</p>
+<div class="window">
+  <div class="app">
+    <div class="rail">
+      <div class="row on"><div class="t">Improve the Task card rendering</div><div class="s">Running · orbit-ws01</div></div>
+      <div class="row"><div class="t">Images and HTML handling</div><div class="s">2h ago</div></div>
+      <div class="row"><div class="t">Think through the design</div><div class="s">5h ago</div></div>
+      <div class="row"><div class="t">Low disk: Start anyway</div><div class="s">yesterday</div></div>
+    </div>
+    <div class="chat" style="padding-right:820px">
+      <div class="chat-head">Improve the Task card rendering</div>
+      <div class="chat-body"><div class="col" style="max-width:600px">
+        <div class="bubble">Can the Task card rendering be improved?</div>
+        <div class="reply">
+          <p>I made a mockup board with four treatments of the same reply from your screenshot, shown at real chat width:</p>
+          <div class="shot" style="height:120px"><iframe src="../task-link-card/board.html" tabindex="-1" style="transform:scale(.38)"></iframe></div>
+          <p>The HTML source is <span class="chip on">📎 board.html</span></p>
+          <ul>
+            <li><b>A · Compact card:</b> two lines per card, a state icon replaces the "Task" row.</li>
+            <li><b>B · One list for adjacent cards (my recommendation):</b> adjacent references merge into one bordered list.</li>
+            <li><b>C · Plain lines, no box:</b> the lightest, but it hides runs, turns and the machine.</li>
+          </ul>
+        </div>
+      </div></div>
+      <div class="composer" style="width:552px">Go with B…</div>
+    </div>
+  </div>
+  <div class="panel" style="width:820px">
+    <div class="grip"></div>
+    <div class="panel-head">
+      <span class="name">board.html</span>
+      <span class="src">docs/mocks/task-link-card/board.html</span>
+      <span class="seg"><span class="on">Fit width</span><span>Actual size</span></span>
+      <span class="btn ghost">⤓ Download</span>
+      <span class="btn ghost">⤢ Maximize</span>
+      <span class="x">✕</span>
+    </div>
+    <div class="panel-body"><iframe src="../task-link-card/board.html" style="width:1500px;height:1700px;transform:scale(.545);transform-origin:0 0;border:0" tabindex="-1"></iframe></div>
+  </div>
+  <div class="callout" style="left:640px;top:830px">Drag the edge to resize; the width is remembered, as the diff panel's is.</div>
+  <div class="callout" style="left:930px;top:62px">Fit width / Actual size: the page is scaled, not reflowed.</div>
+  <div class="callout" style="left:24px;top:420px;max-width:230px">The chip that is open (blue, beside "The HTML source is") is marked; another HTML chip swaps the panel's page.</div>
+  <div class="callout" style="left:24px;top:600px;max-width:230px">The conversation stays live: no scrim, the composer keeps working.</div>
+</div>
+<div class="pros">
+  <div><h4>Good</h4><ul><li>Board and explanation side by side, the way you compare options.</li><li>Reply without closing anything.</li><li>Same place and controls as a changed file's preview: one pattern in the session view.</li><li>Maximize when the board wants the whole screen (frame C).</li></ul></div>
+  <div><h4>Costs</h4><ul><li>The chat column narrows while it is open (600 px here).</li><li>Below ~1,100 px windows, and on phones, the panel covers the chat: it opens full width there, as the diff panel does.</li></ul></div>
+</div>
+
+<!-- ───────────────────────── C ───────────────────────── -->
+<div class="frame-title">C · Side panel, maximized</div>
+<p class="frame-note">The panel's Maximize: the board at actual size across the window; Restore returns to B at the width you left it.</p>
+<div class="window">
+  <div class="panel max">
+    <div class="panel-head">
+      <span class="name">board.html</span>
+      <span class="src">docs/mocks/task-link-card/board.html</span>
+      <span class="seg"><span>Fit width</span><span class="on">Actual size</span></span>
+      <span class="btn ghost">⤓ Download</span>
+      <span class="btn ghost">⤡ Restore</span>
+      <span class="x">✕</span>
+    </div>
+    <div class="panel-body" style="background:#fff"><iframe src="../task-link-card/board.html" style="width:1440px;height:900px;border:0" tabindex="-1"></iframe></div>
+  </div>
+</div>
+</body>
+</html>
