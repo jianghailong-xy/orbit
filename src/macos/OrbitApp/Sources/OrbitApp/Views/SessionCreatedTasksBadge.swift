@@ -10,11 +10,15 @@ import OrbitKit
 struct SessionCreatedTasksBadge: View {
     let active: SessionCreatedTasksActive
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.liveRowCues) private var liveRowCues
+
     @ViewBuilder var body: some View {
         if let progress = active.progress {
             let idle = progress.inFlight == 0
             HStack(spacing: 3) {
-                SessionCreatedTasksRing(progress: progress, running: active.running > 0)
+                SessionCreatedTasksRing(progress: progress,
+                                        flow: active.animatesFlow(reduceMotion: reduceMotion, liveCues: liveRowCues))
                 HStack(spacing: 0) {
                     Text("\(progress.done)")
                         .font(.system(size: 11, weight: .semibold))
@@ -58,8 +62,9 @@ struct SessionCreatedTasksBadge: View {
 /// are queued stays still.
 struct SessionCreatedTasksRing: View {
     let progress: SessionCreatedTasksProgress
-    /// Whether a task is running now — the flow runs only then; a queued-only or idle batch is still.
-    let running: Bool
+    /// Whether the flow segment runs — decided once by the badge (`SessionCreatedTasksActive.animatesFlow`),
+    /// so the ring draws only what it is told.
+    let flow: Bool
 
     /// The web's geometry (docs/mocks/session-row-task-progress): radius 5 in a 16-unit box, stroke
     /// 2.2. The badge renders the box at 12pt, so every length scales by 12/16.
@@ -73,8 +78,6 @@ struct SessionCreatedTasksRing: View {
     private let period: Double = 2.4
     private let frameInterval: Double = 1.0 / 30.0
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.liveRowCues) private var liveRowCues
     @Environment(\.colorScheme) private var colorScheme
 
     private var ringLength: Double { 2 * .pi * radius }
@@ -91,7 +94,7 @@ struct SessionCreatedTasksRing: View {
             ForEach(segments) { segment in
                 arc(segment)
             }
-            if let flight = flight, running, shouldFlow {
+            if let flight = flight, flow {
                 flow(flight)
             }
         }
@@ -129,10 +132,6 @@ struct SessionCreatedTasksRing: View {
     }
 
     private var flight: Segment? { segments.first { $0.key == "inFlight" } }
-
-    /// Whether the flow is drawn at all: off under Reduce Motion, and held still on a list that is
-    /// not the page showing (see `liveRowCues`), exactly like the other ambient row motion.
-    private var shouldFlow: Bool { !reduceMotion && liveRowCues }
 
     private var trackColor: Color { .secondary.opacity(0.4) }
 

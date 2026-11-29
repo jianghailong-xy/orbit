@@ -98,4 +98,22 @@ final class SessionCreatedTasksProgressTests: XCTestCase {
         XCTAssertEqual(idle.progress?.inFlight, 0)
         XCTAssertFalse(idle.running > 0)
     }
+
+    // MARK: the flow runs only while running, off under Reduce Motion
+
+    func testTheFlowRunsOnlyWhileRunningWithReduceMotionOffAndLiveCuesOn() {
+        // Running + tallies, no reduced motion, list showing: the flow runs.
+        let running = active(1, 0, done: 2, failed: 1, total: 4)
+        XCTAssertTrue(running.animatesFlow(reduceMotion: false, liveCues: true))
+        // Reduce Motion on: still.
+        XCTAssertFalse(running.animatesFlow(reduceMotion: true, liveCues: true))
+        // Queued-only: still.
+        XCTAssertFalse(active(0, 1, done: 4, failed: 0, total: 5).animatesFlow(reduceMotion: false, liveCues: true))
+        // Idle: still.
+        XCTAssertFalse(active(0, 0, done: 1, failed: 0, total: 4).animatesFlow(reduceMotion: false, liveCues: true))
+        // No tallies (checkbox badge): still, however many run.
+        XCTAssertFalse(active(2, 1).animatesFlow(reduceMotion: false, liveCues: true))
+        // List not the page showing: still, however many run.
+        XCTAssertFalse(running.animatesFlow(reduceMotion: false, liveCues: false))
+    }
 }

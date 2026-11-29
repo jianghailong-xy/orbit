@@ -65,6 +65,14 @@ public struct SessionCreatedTasksActive: Codable, Equatable, Sendable {
         if p.failed > 0 { parts.append("\(p.failed) failed") }
         return parts.joined(separator: SessionCreatedTasksCopy.separator)
     }
+
+    /// Whether the badge's flow segment animates (docs/mocks/session-row-task-motion, option A): the
+    /// badge is a ring (a progress from the tallies), at least one task is running, the user has not
+    /// asked for reduced motion, and the list is the page showing (live cues on). A queued-only or
+    /// idle batch stays still, as does the checkbox badge an older control plane draws.
+    public func animatesFlow(reduceMotion: Bool, liveCues: Bool) -> Bool {
+        progress != nil && running > 0 && !reduceMotion && liveCues
+    }
 }
 
 /// The ring's four numbers, as the web's `sessionCreatedTasksProgress` spells them.
