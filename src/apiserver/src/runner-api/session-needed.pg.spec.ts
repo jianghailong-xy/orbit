@@ -165,7 +165,7 @@ test('the reclaim reads by need and by id', { skip, concurrency: 1, timeout: 600
   await subagentRun(mine, remoteRun, sibling.runnerId);
   dormant.set('a remote SubAgent run (it lives on its target runner)', remoteRun);
   const endedRun = await session(mine, 'ended subagent run');
-  await db.subagentRun.update({ where: { id: (await subagentRun(mine, endedRun, null)).id }, data: { status: 'SUCCEEDED' } });
+  await db.subagentRun.update({ where: { id: (await subagentRun(mine, endedRun, null)).id }, data: { status: 'DONE' } });
   dormant.set('an ended SubAgent run', endedRun);
 
   // Needed state where the reclaim never looks.
