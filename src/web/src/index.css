@@ -10909,6 +10909,42 @@ button.chat-jump-start:hover {
   font-weight: 600;
 }
 
+/* Keep Free's hold under a transcript: a warning row, not a centred notice — icon, the reason
+   left-aligned, and Start anyway at the end of the row. */
+.chat-slot-wait.chat-disk-low {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 14px;
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  text-align: left;
+}
+.chat-slot-wait.chat-disk-low .chat-disk-low-icon {
+  flex: none;
+  color: var(--warning-solid);
+  font-size: 16px;
+  font-weight: 400;
+}
+.chat-disk-low-text {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.chat-disk-low-text span:first-child {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.chat-disk-low-text span:last-child {
+  color: var(--text-2);
+}
+.chat-disk-low .queued-start-anyway {
+  flex: none;
+  margin-top: 0;
+}
+
 /* A clone's progress in the waiting card (docs/mocks/clone-progress-wait-card ②): git's percentage between
    the title and where it runs, on the bar the conversation's first line uses, drawn wider here. */
 .chat-clone-meter {

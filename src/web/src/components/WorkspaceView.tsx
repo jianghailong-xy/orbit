@@ -31,6 +31,7 @@ import {
   EditOutlined,
   EllipsisOutlined,
   EyeOutlined,
+  ExclamationCircleFilled,
   ExclamationCircleOutlined,
   ExportOutlined,
   FieldTimeOutlined,
@@ -12858,10 +12859,19 @@ export function WorkspaceView({
                   <div className="chat-note chat-slot-wait chat-clone-wait">
                     <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
                   </div>
+                ) : startAnywayAction ? (
+                  // Keep Free's hold is a warning with a way out: the reason on the left, the press on the right.
+                  <div className="chat-note chat-slot-wait chat-disk-low">
+                    <ExclamationCircleFilled className="chat-disk-low-icon" aria-hidden="true" />
+                    <div className="chat-disk-low-text">
+                      <span>{queuedTitle(selectedSession ?? selected)}</span>
+                      <span>{slotWaitDescription}</span>
+                    </div>
+                    {startAnywayAction}
+                  </div>
                 ) : <div className="chat-note chat-slot-wait">
                   <span>{queuedTitle(selectedSession ?? selected)}</span>
                   <span>{slotWaitDescription}</span>
-                  {startAnywayAction}
                 </div>
               )}
               {/* The one-line form for a transcript that already has content. A run whose engine

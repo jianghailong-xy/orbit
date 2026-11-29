@@ -242,6 +242,20 @@ describe('a session no runner has claimed yet', { timeout: 60_000 }, () => {
     );
   });
 
+  it('under a transcript, draws the Low disk space hold as a warning row ending in Start anyway', async () => {
+    sessionRow = { ...SESSION, queuedReason: 'disk_below_floor' };
+    const el = await openConsole();
+    await publish([
+      { seq: 1, type: 'system', turnId: OPENING_TURN, ts: TS, payload: { subtype: 'init' } },
+      { seq: 2, type: 'user', turnId: OPENING_TURN, ts: TS, payload: { text: OPENING } },
+    ]);
+    await drawn(() => expect(el.querySelector('.chat-disk-low')).not.toBeNull());
+    const row = el.querySelector('.chat-disk-low')!;
+    expect(row.firstElementChild?.classList.contains('chat-disk-low-icon')).toBe(true);
+    expect(row.querySelector('.chat-disk-low-text')?.textContent).toContain('Low disk space');
+    expect(row.lastElementChild?.textContent).toBe('Start anyway');
+  });
+
   it('offers no Start anyway on a session waiting for anything else', async () => {
     sessionRow = { ...SESSION, queuedReason: null };
     const el = await openConsole();
