@@ -5204,6 +5204,13 @@ export class SessionsService {
       (!opts.after && !opts.folderId && folders.length > 0) || projectIds.length > 0 ? tallies() : null,
     ]);
     const coordinators = new Map(found.map((row) => [row.projectId, row.id ? row as ListingCoordinator : null]));
+    // The filed sessions running a task they created: a folder row lights for them too. Read with the tallies only,
+    // so only where folder rows are built, and only for the sessions filed in a folder.
+    const filedIds = folders.length === 0 ? [] : sessions.filter((session) => session.folderId).map((session) => session.id);
+    const tasksRunning = async (): Promise<Set<string>> => new Set(
+      [...(await readCreatedTasksActive(this.prisma, ownerId, filedIds))].filter(([, counts]) => counts.running > 0).map(([id]) => id),
+    );
+    let withTasks: Set<string> | null = null;
     const listing = (activity: Awaited<ReturnType<typeof tallies>> | null) => buildSessionListing({
       view: opts.view,
       workspaceId: opts.workspaceId,
@@ -5217,15 +5224,21 @@ export class SessionsService {
         // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
         // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
         jobs: new Set(activity.jobs.map((session) => session.id)),
+        tasks: withTasks ?? undefined,
       },
     });
+    if (tallied) withTasks = await tasksRunning();
     let built = listing(tallied);
     // A cursor written under the other order (the Completed view's switches on whether anything is held;
     // session-listing.ts) places nothing in this one: the list starts again, and says so with `restarted`,
     // carrying what a first page carries, so a client replaces the pages it holds rather than appending.
     const restarted = !!opts.after && opts.after.order !== built.order;
     const withFolders = !opts.folderId && (!opts.after || restarted);
-    if (restarted && withFolders && folders.length > 0 && !tallied) built = listing(await tallies());
+    if (restarted && withFolders && folders.length > 0 && !tallied) {
+      const late = await tallies();
+      withTasks = await tasksRunning();
+      built = listing(late);
+    }
     const { page, next } = listingPage(built.entries, restarted ? null : opts.after, opts.limit, built.order);
     const shown = page.flatMap((entry) => entry.kind === 'session' ? [entry.id] : entry.coordinatorId ? [entry.coordinatorId] : []);
     const rowConfined = opts.confinedTo
