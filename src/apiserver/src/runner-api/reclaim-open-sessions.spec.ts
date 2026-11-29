@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
 import { AgentExecConfig, AgentProvider, RECLAIM_COLD_CONFIG_ON_CLAIM_V1 } from '@orbit/shared';
 import { BadRequestException } from '@nestjs/common';
-import { RECLAIM_PAGE_MAX, reclaimExecConfig, reclaimPage } from './reclaim-runtime';
+import { turnStateFilter } from '../sessions/session-turn-state';
+import { RECLAIM_PAGE_MAX, reclaimExecConfig, reclaimPage, reclaimStatusFilter } from './reclaim-runtime';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { RunnerApiController } from './runner-api.controller';
 
@@ -348,6 +349,55 @@ test('reclaimPage bounds the page a runner asks for and refuses one it cannot re
     assert.throws(() => reclaimPage(undefined, limit), BadRequestException, JSON.stringify(limit));
   }
   assert.throws(() => reclaimPage('11111111-1111-4111-8111-111111111111', undefined), BadRequestException);
+});
+
+// A restarting runner asks for the rows somebody may be waiting on (RUNNING, PENDING) first and opens its claim loop on
+// them, reading the idle rest in the background; its late-claim check asks for the RUNNING rows alone. On 2026-11-29 a
+// runner holding 65,535 idle sessions read the whole snapshot twice, four minutes each, before it could claim.
+test('reclaim reads only the rows whose held word the runner names, a page at a time', async () => {
+  const asked: Array<{ where: Record<string, unknown> }> = [];
+  const prisma = {
+    modelProvider: { findMany: async () => [] },
+    user: { findUnique: async () => null },
+    session: {
+      findMany: async (args: { where: Record<string, unknown> }) => {
+        asked.push(args);
+        return [];
+      },
+    },
+    $queryRaw: async () => [{ max: 0 }],
+    $executeRaw: async () => 1,
+  } as never;
+  const controller = new RunnerApiController(
+    prisma,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    { appendFor: async (_tx: unknown, _sessionId: unknown, content?: string) => content } as never,
+  );
+  const runner = { id: '33333333-3333-4333-8333-333333333333', ownerId: '22222222-2222-4222-8222-222222222222' };
+
+  await controller.reclaim(runner, undefined, undefined, '11111111-1111-4111-8111-111111111111', '200', undefined, 'RUNNING,PENDING');
+  assert.deepEqual(asked[0].where.AND, [turnStateFilter(['IN_FLIGHT', 'QUEUED'])]);
+  assert.deepEqual(asked[0].where.id, { gt: '11111111-1111-4111-8111-111111111111' }, 'the filter pages as the snapshot does');
+  assert.deepEqual(asked[0].where.finishedAt, null, 'still only open rows');
+
+  // An older runner names no status and reads every open row.
+  await controller.reclaim(runner, undefined, undefined, undefined, '200');
+  assert.equal(asked[1].where.AND, undefined);
+});
+
+test('reclaimStatusFilter reads held words as turn states and refuses any other word', () => {
+  assert.equal(reclaimStatusFilter(undefined), undefined);
+  assert.deepEqual(reclaimStatusFilter('RUNNING'), turnStateFilter(['IN_FLIGHT']));
+  assert.deepEqual(reclaimStatusFilter('RUNNING,PENDING'), turnStateFilter(['IN_FLIGHT', 'QUEUED']));
+  assert.deepEqual(reclaimStatusFilter('AWAITING_INPUT,INTERRUPTED'), turnStateFilter([null, 'ABANDONED']));
+  assert.deepEqual(reclaimStatusFilter('RUNNING,RUNNING'), turnStateFilter(['IN_FLIGHT']));
+  for (const status of ['', ',', 'SUCCEEDED', 'CANCELLED', 'running', 'RUNNING,BOGUS']) {
+    assert.throws(() => reclaimStatusFilter(status), BadRequestException, JSON.stringify(status));
+  }
 });
 
 // A row the runner keeps cold never starts its engine from the reclaim: its claim brings the config. A runner that

@@ -353,7 +353,7 @@ import {
 } from '../tasks/task-dispatch-refusal';
 import { CurrentManagedRunnerInstance, CurrentRunner } from './current-runner.decorator';
 import { NotifyDto } from './runner-notify.controller';
-import { reclaimExecConfig, reclaimPage, reclaimRuntimeIds } from './reclaim-runtime';
+import { reclaimExecConfig, reclaimPage, reclaimRuntimeIds, reclaimStatusFilter } from './reclaim-runtime';
 import {
   RUNTIME_STARTED_EVENT_TYPES,
   RUNTIME_STARTED_SYSTEM_SUBTYPE,
@@ -4672,10 +4672,17 @@ export class RunnerApiController {
      * without tools, prompts or env (reclaimExecConfig).
      */
     @Headers(RUNNER_CAPABILITIES_HEADER) capabilitiesHeader?: string | string[],
+    /**
+     * Only the open rows whose status is one of these held words, comma-separated (reclaimStatusFilter): a restarting
+     * runner reads the rows somebody may be waiting on before the rest, and checks for a late claim with the RUNNING
+     * rows alone. Without it, every open row. Pages the same way, by id.
+     */
+    @Query('status') statusParam?: string,
   ): Promise<ReclaimResponse> {
     const runnerDeclares = parseRunnerCapabilities(capabilitiesHeader);
     const residentEngines = new Set(residentEnginesParam === undefined ? [] : parseDrainScope(residentEnginesParam));
     const page = reclaimPage(after, limitParam);
+    const statusFilter = reclaimStatusFilter(statusParam);
     const read = await this.prisma.session.findMany({
       where: {
         assignedRunnerId: runner.id,
@@ -4685,6 +4692,7 @@ export class RunnerApiController {
         // runner holds (§2.9 LS6).
         sessionKind: 'CONVERSATION',
         ...(page?.after ? { id: { gt: page.after } } : {}),
+        ...(statusFilter ? { AND: [statusFilter] } : {}),
       },
       ...(page ? { orderBy: { id: 'asc' as const }, take: page.limit + 1 } : {}),
       include: {

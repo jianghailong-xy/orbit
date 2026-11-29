@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AgentExecConfig, AgentProvider, RECLAIM_COLD_CONFIG_ON_CLAIM_V1, RunStatus } from '@orbit/shared';
+
+import { TurnState, turnStateFilter, turnStateOfWord } from '../sessions/session-turn-state';
 
 export interface ReclaimRuntimeInput {
   provider: AgentProvider;
@@ -51,6 +54,29 @@ export function reclaimPage(after: string | undefined, limit: string | undefined
   }
   if (!/^[1-9][0-9]*$/.test(limit)) throw new BadRequestException('limit must be a whole number from 1');
   return { ...(after ? { after } : {}), limit: Math.min(Number(limit), RECLAIM_PAGE_MAX) };
+}
+
+/** The words a reclaim's `status` may name: the held ones, the only words a reclaim row reads. */
+const RECLAIM_STATUS_WORDS: ReadonlySet<string> = new Set([
+  RunStatus.RUNNING, RunStatus.PENDING, RunStatus.AWAITING_INPUT, RunStatus.INTERRUPTED,
+]);
+
+/**
+ * The rows of GET /runner/sessions/reclaim a runner asked for by `status` (comma-separated held words), as a filter on
+ * the session, or undefined for every open row: an older runner sends none. A runner restarting asks for the RUNNING and
+ * PENDING rows first, which somebody may be waiting on, and opens its claim loop on them alone; the rest it reads in the
+ * background (runner-go reclaimWaitedOnSessions). Its check for a claim committed after its request was given up on
+ * asks for the RUNNING rows only. On 2026-11-29 a runner holding 65,535 open idle sessions read its whole snapshot in
+ * four minutes, twice, before its first claim. A word that is not a held one is refused rather than read as none.
+ */
+export function reclaimStatusFilter(status: string | undefined): Prisma.SessionWhereInput | undefined {
+  if (status === undefined) return undefined;
+  const words = status.split(',').map((word) => word.trim()).filter((word) => word !== '');
+  if (words.length === 0 || words.some((word) => !RECLAIM_STATUS_WORDS.has(word))) {
+    throw new BadRequestException('status must name held session words: RUNNING, PENDING, AWAITING_INPUT, INTERRUPTED');
+  }
+  const states = [...new Set(words.map((word): TurnState | null => turnStateOfWord(word)))];
+  return turnStateFilter(states);
 }
 
 /**
