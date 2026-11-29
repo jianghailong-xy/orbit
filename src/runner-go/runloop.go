@@ -1031,12 +1031,14 @@ func reclaimSessions(
 ) ([]reclaimedStart, []*ClaimedSession, bool, error) {
 	delay := 250 * time.Millisecond
 	conflicts := map[string]int{}
+	failing := newPersistentFailure("reclaim", "GET /runner/sessions/reclaim")
 	for ctx.Err() == nil {
 		rec, err := t.reclaim(ctx)
 		if err != nil {
 			if !isRetryableTransportError(err) {
 				return nil, nil, false, err
 			}
+			failing.note(err)
 			select {
 			case <-ctx.Done():
 				return nil, nil, false, ctx.Err()
@@ -1214,6 +1216,7 @@ func reclaimSessions(
 // backoff, and returns its rows.
 func reclaimSnapshot(ctx context.Context, t *Transport) ([]ReclaimSession, error) {
 	delay := 250 * time.Millisecond
+	failing := newPersistentFailure("reclaim", "GET /runner/sessions/reclaim")
 	for {
 		rec, err := t.reclaim(ctx)
 		if err == nil {
@@ -1222,6 +1225,7 @@ func reclaimSnapshot(ctx context.Context, t *Transport) ([]ReclaimSession, error
 		if !isRetryableTransportError(err) {
 			return nil, err
 		}
+		failing.note(err)
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()

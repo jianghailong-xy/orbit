@@ -848,7 +848,14 @@ func (t *Transport) takeoverTurnLeases(ctx context.Context, sessionID, expectedL
 }
 
 func retryTakeoverTurnLeases(ctx context.Context, takeover func(context.Context) error) error {
-	return retryIdempotentWhile(ctx, takeover, isRetryableTransportError)
+	failing := newPersistentFailure("reclaim", "POST /runner/sessions/{id}/takeover-leases")
+	return retryIdempotentWhile(ctx, takeover, func(err error) bool {
+		retry := isRetryableTransportError(err)
+		if retry {
+			failing.note(err)
+		}
+		return retry
+	})
 }
 
 // takeoverBatchMax is the most sessions one batch takeover names: the control plane's
@@ -947,12 +954,17 @@ func takeoverClaimedSessions(ctx context.Context, t *Transport, jobs []*ClaimedS
 		return nil, errTakeoverBatchUnsupported
 	}
 	var rows []takeoverRow
+	failing := newPersistentFailure("reclaim", "POST /runner/sessions/takeover-leases")
 	err := retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
 		var err error
 		rows, err = t.takeoverTurnLeasesBatch(attemptCtx, jobs)
 		return err
 	}, func(err error) bool {
-		return !errors.Is(err, errTakeoverBatchUnsupported) && isRetryableTransportError(err)
+		retry := !errors.Is(err, errTakeoverBatchUnsupported) && isRetryableTransportError(err)
+		if retry {
+			failing.note(err)
+		}
+		return retry
 	})
 	if err != nil {
 		return nil, err
