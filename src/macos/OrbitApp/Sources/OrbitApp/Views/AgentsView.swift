@@ -22,9 +22,12 @@ import UIKit
 /// calm native folder and stays decorative; an explicitly-offline Runner adds a small muted
 /// `wifi.slash` corner badge and exposes that state to VoiceOver. A workspace on Orbit Cloud wears its cloud in the
 /// folder's place: hosted, apart from your own machines' tools and keys (board docs/mocks/workspace-machine-icon, B).
+/// While Keep Free holds one of its sessions for low disk, an amber corner badge says only you can free the space
+/// (board docs/mocks/workspace-disk-low-mark, B); offline and the managed runner's state win the corner.
 struct WorkspaceFolderIcon: View {
     let selected: Bool
     let offline: Bool
+    var diskHeld: Bool = false
     var cloud: Bool = false
     /// The account's managed runner, when this workspace runs on it (D4): Asleep is a moon, never the
     /// heartbeat's "Runner offline" slash.
@@ -57,11 +60,18 @@ struct WorkspaceFolderIcon: View {
                         .padding(1)
                         .background(.background, in: Circle())
                         .offset(x: 4, y: 4)
+                } else if diskHeld {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.orange)
+                        .padding(1)
+                        .background(.background, in: Circle())
+                        .offset(x: 4, y: 4)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? "Runner offline")
-            .accessibilityHidden(managed == nil && !offline)
+            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : QueuedDiskLow.title))
+            .accessibilityHidden(managed == nil && !offline && !diskHeld)
     }
 }
 
@@ -78,6 +88,8 @@ struct WorkspaceNavigationRow: View {
     let selected: Bool
     let offline: Bool
     let running: Bool
+    /// Keep Free holds one of its sessions for low disk: the folder's amber badge.
+    var diskHeld: Bool = false
     let waiting: Int
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
@@ -97,7 +109,7 @@ struct WorkspaceNavigationRow: View {
         let status = WorkspaceNavigationStatusLogic.resolve(
             waiting: waiting, running: running, runnerOffline: offlineNow)
         HStack(spacing: 12) {
-            WorkspaceFolderIcon(selected: selected, offline: offlineNow,
+            WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
                                 cloud: RunnerPageFormat.isManaged(agent.runnerId, managedRunnerID: app.managedRunner?.status?.runnerId),
                                 managed: managedRow)
             HStack(spacing: 0) {

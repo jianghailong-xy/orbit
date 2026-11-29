@@ -18,6 +18,31 @@ final class QueuedDiskLowTests: XCTestCase {
         let row = try QueuedCapacityTests.row("disk_below_floor")
         XCTAssertEqual(SessionLine.make(for: row, live: true).text, "Low disk space")
         XCTAssertEqual(SessionHeader.statusWord(for: row), "Low disk space")
+        // Amber, as a draining runner's line is: only the owner can free the space (board S2).
+        XCTAssertEqual(SessionLine.make(for: row, live: true).tone, .warning)
+    }
+
+    /// The workspace row's amber badge (board workspace-disk-low-mark, B): a workspace with a
+    /// held session, and no other.
+    func testTheWorkspaceOfAHeldSessionIsMarked() throws {
+        func row(_ id: String, agent: String, _ reason: String?, runState: String = "QUEUED") throws -> Session {
+            var fields: [String: Any] = ["id": id, "status": "PENDING", "runState": runState, "agentId": agent]
+            if let reason { fields["queuedReason"] = reason }
+            return try JSONDecoder().decode(Session.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        let list = [try row("a", agent: "w1", "disk_below_floor"), try row("b", agent: "w1", nil),
+                    try row("c", agent: "w2", "runner_at_capacity"),
+                    try row("d", agent: "w3", "disk_below_floor", runState: "RUNNING")]
+        XCTAssertEqual(WorkspaceActivityLogic.diskHeldWorkspaceIDs(list), ["w1"])
+
+        // A row event keeps the mark as the full derivation reads it: on when held, off when it starts.
+        var derived = OpenListDerived(list)
+        XCTAssertEqual(derived.activity?.diskHeldWorkspaceIDs, ["w1"])
+        var next = list
+        next[0] = try row("a", agent: "w1", nil, runState: "RUNNING")
+        derived.replace(list[0], with: next[0], in: next)
+        XCTAssertEqual(derived.activity?.diskHeldWorkspaceIDs, [])
+        XCTAssertEqual(derived, OpenListDerived(next))
     }
 
     func testTheWordsAreTheWebs() throws {
