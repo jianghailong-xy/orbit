@@ -1246,3 +1246,153 @@ func TestLinkClientKeepsWhatTheWelcomeSaysOfTheBrowser(t *testing.T) {
 		t.Fatal("a Welcome saying nothing of the browser left the client with it")
 	}
 }
+
+// A full runner whose scoped claim came back empty asks again as soon as a slot frees (a turn completes) or
+// maxConcurrent rises, with no ClaimHint and no HintState in between: the hint window outlasts the test and the
+// beat is never answered with a HintState that names the claim.
+func TestAFullRunnersEmptyClaimAsksAgainWhenASlotFrees(t *testing.T) {
+	shortenLinkWaits(t, time.Hour, linkApprovalRecheck, linkAfterSeqWait)
+	r := newLinkWorkRig(t)
+	r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+		return fakeWorkAnswer(rpc, 200, ``)
+	}
+	r.g.mu.Lock()
+	r.g.ackHints = &linkpb.HintState{}
+	r.g.mu.Unlock()
+	pool := newSessionPool(1)
+	pool.setCapacityClaims(true)
+	r.t.fullClaimScope = pool.claimScope
+	r.t.fullClaimRefused = pool.claimRefusedForCapacity
+	pool.capacityFreed = r.m.gates.markClaim
+	r.useLink(t)
+	ctx := context.Background()
+	claims := func() int { return len(r.g.rpcsTo("/runner/sessions/claim")) }
+	scoped := func() int {
+		n := 0
+		for _, rpc := range r.g.rpcsTo("/runner/sessions/claim") {
+			if strings.Contains(rpc.path, "fullScope=") {
+				n++
+			}
+		}
+		return n
+	}
+	// asks runs one claim, in the background, and says how long it took to ask.
+	asks := func(before int) time.Duration {
+		began := time.Now()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = r.t.claimSession(ctx, nil)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the claim did not ask")
+		}
+		if claims() != before+1 {
+			t.Fatalf("%d claims asked, want %d", claims(), before+1)
+		}
+		return time.Since(began)
+	}
+
+	job := &ClaimedSession{SessionID: "session-a"}
+	pool.register(job, func() {}, true)
+	s, ok := pool.activate(job)
+	if !ok {
+		t.Fatal("the first turn was not admitted")
+	}
+	// The new connection's claim goes out with a full runner's scope and comes back empty.
+	asks(0)
+	if scoped() != 1 {
+		t.Fatalf("the first claim carried no full scope")
+	}
+	// Nothing frees: the gate stays clear.
+	waited := make(chan struct{})
+	go func() { _, _ = r.t.claimSession(ctx, nil); close(waited) }()
+	select {
+	case <-waited:
+		t.Fatalf("a claim asked while the runner was full and nothing had freed")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if claims() != 1 {
+		t.Fatalf("%d claims asked while full", claims())
+	}
+	// The turn completes: the waiting claim asks within a second.
+	began := time.Now()
+	pool.park(s, pool.permitGeneration(s))
+	select {
+	case <-waited:
+	case <-time.After(time.Second):
+		t.Fatal("no claim within a second of a slot freeing")
+	}
+	if claims() != 2 || time.Since(began) > time.Second {
+		t.Fatalf("%d claims asked after a turn completed", claims())
+	}
+
+	// Full again, refused again; a raised maxConcurrent asks the next claim.
+	pool.register(&ClaimedSession{SessionID: "session-b"}, func() {}, true)
+	if _, ok := pool.activate(&ClaimedSession{SessionID: "session-b"}); !ok {
+		t.Fatal("the second turn was not admitted")
+	}
+	// The park above left session-a warm; its slot is not a permit, so the pool is full only by session-b.
+	r.m.gates.markClaim() // setup: something makes the claim due once, as a ClaimHint would; the slot below frees with none
+	asks(2)
+	waited = make(chan struct{})
+	go func() { _, _ = r.t.claimSession(ctx, nil); close(waited) }()
+	select {
+	case <-waited:
+		t.Fatalf("a claim asked while full")
+	case <-time.After(300 * time.Millisecond):
+	}
+	pool.applyConcurrency(2, nil)
+	select {
+	case <-waited:
+	case <-time.After(time.Second):
+		t.Fatal("no claim within a second of maxConcurrent rising")
+	}
+	if claims() != 4 {
+		t.Fatalf("%d claims asked, want 4", claims())
+	}
+}
+
+// A runner that is not full asks no more often than before: with no hint and a HintState answering every beat, a
+// claim waits its window, and a slot freeing marks nothing because no claim was refused for capacity.
+func TestARunnerThatIsNotFullAsksNoMoreOften(t *testing.T) {
+	shortenLinkWaits(t, 300*time.Millisecond, linkApprovalRecheck, linkAfterSeqWait)
+	r := newLinkWorkRig(t)
+	r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+		return fakeWorkAnswer(rpc, 200, ``)
+	}
+	r.g.mu.Lock()
+	r.g.ackHints = &linkpb.HintState{}
+	r.g.mu.Unlock()
+	pool := newSessionPool(2)
+	pool.setCapacityClaims(true)
+	r.t.fullClaimScope = pool.claimScope
+	r.t.fullClaimRefused = pool.claimRefusedForCapacity
+	pool.capacityFreed = r.m.gates.markClaim
+	r.useLink(t)
+	ctx := context.Background()
+	claims := func() int { return len(r.g.rpcsTo("/runner/sessions/claim")) }
+	if _, err := r.t.claimSession(ctx, nil); err != nil || claims() != 1 {
+		t.Fatalf("first claim: %v, %d asked", err, claims())
+	}
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); err != nil {
+		t.Fatal(err)
+	}
+	pool.register(&ClaimedSession{SessionID: "session-a"}, func() {}, true)
+	s, ok := pool.activate(&ClaimedSession{SessionID: "session-a"})
+	if !ok {
+		t.Fatal("not admitted")
+	}
+	pool.park(s, pool.permitGeneration(s)) // a slot frees on a runner that was never refused
+	pool.applyConcurrency(3, nil)
+	for i := 0; i < 3; i++ {
+		if _, err := r.t.claimSession(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := claims(); n != 1 {
+		t.Fatalf("%d claims asked with no hint and no refusal for capacity, want 1", n)
+	}
+}

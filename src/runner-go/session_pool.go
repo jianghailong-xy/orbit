@@ -240,6 +240,13 @@ type sessionPool struct {
 	// claim the runner has no slot for (return-slot reason runner_full). Set from each heartbeat answer; false for an
 	// older control plane, which gets the claims it always got.
 	capacityClaims bool
+	// claimRefusedFull: the last claim went out with a full runner's claim scope and came back empty, so sessions
+	// may be queued for this runner that it had no room for. The next release of capacity (signalLocked) says
+	// capacityFreed once and clears it; a runner whose last claim was not refused for capacity never does.
+	claimRefusedFull bool
+	// capacityFreed makes the claim gate due (linkGates.markClaim). Called under p.mu: it must not block. Nil where
+	// no link stands behind the pool.
+	capacityFreed func()
 	// returnFullSlot gives back to the control plane the claim of a session this runner has no slot for
 	// (POST /runner/sessions/:id/return-slot, reason runner_full), answering the session's status after it and whether
 	// the slot was given back. Set by runLoop; nil in a pool no control plane stands behind.
@@ -895,12 +902,36 @@ func appendWorktreeReceipt(message, note string) string {
 }
 
 func (p *sessionPool) signalLocked(s *liveSession) {
+	p.noteCapacityLocked()
 	if s != nil {
 		close(s.wake)
 		s.wake = make(chan struct{})
 	}
 	close(p.changed)
 	p.changed = make(chan struct{})
+}
+
+// noteCapacityLocked asks for a claim once a slot is free after a claim was refused for want of one: a turn that
+// completed, a warm engine evicted, or a raised maxConcurrent all pass through signalLocked.
+func (p *sessionPool) noteCapacityLocked() {
+	if !p.claimRefusedFull {
+		return
+	}
+	if occupied, _ := p.admissionOccupancyLocked(); occupied < p.max {
+		p.claimRefusedFull = false
+		if p.capacityFreed != nil {
+			p.capacityFreed()
+		}
+	}
+}
+
+// claimRefusedForCapacity records that a claim sent with a full runner's scope came back empty. A slot that freed
+// while that claim was in flight is not lost: it is noted at once.
+func (p *sessionPool) claimRefusedForCapacity() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.claimRefusedFull = true
+	p.noteCapacityLocked()
 }
 
 func (p *sessionPool) activeCountLocked() int {

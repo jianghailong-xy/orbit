@@ -295,6 +295,8 @@ type Transport struct {
 	// fullClaimScope is, on a full runner, the claim scope its next claim sends (sessionPool.claimScope); ok is false
 	// while a slot is free or for an older control plane. Set by runLoop; nil on every other transport.
 	fullClaimScope func() (scope []string, ok bool)
+	// fullClaimRefused is told that a claim sent with a full scope came back empty (sessionPool.claimRefusedForCapacity).
+	fullClaimRefused func()
 	// residentEngines are the sessions whose engine runs in this process now (sessionPool.residentEngineSessionIDs),
 	// which a claim and a reclaim name to the control plane. Set by runLoop; nil on every other transport.
 	residentEngines func() []string
@@ -571,6 +573,7 @@ func (t *Transport) claimSession(ctx context.Context, ids *linkRequestIDs, scope
 	}
 	var r ClaimedSession
 	path := "/runner/sessions/claim"
+	sentFullScope := false
 	if len(scope) > 0 {
 		path = linkWithQuery(path, "drainScope", strings.Join(scope, ","))
 	} else if t.fullClaimScope != nil {
@@ -578,6 +581,7 @@ func (t *Transport) claimSession(ctx context.Context, ids *linkRequestIDs, scope
 		// cannot: an empty scope takes only a Run now claim.
 		if full, ok := t.fullClaimScope(); ok {
 			path = linkWithQuery(path, "fullScope", strings.Join(full, ","))
+			sentFullScope = true
 		}
 	}
 	path = t.withResidentEngines(path)
@@ -590,6 +594,9 @@ func (t *Transport) claimSession(ctx context.Context, ids *linkRequestIDs, scope
 		return nil, err
 	}
 	if r.SessionID == "" {
+		if sentFullScope && t.fullClaimRefused != nil {
+			t.fullClaimRefused() // the next slot to free asks again, without waiting for a heartbeat's HintState
+		}
 		return nil, nil
 	}
 	if t.link != nil {
