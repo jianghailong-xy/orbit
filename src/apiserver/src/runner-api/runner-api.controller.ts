@@ -593,7 +593,7 @@ import {
   forkAuthorityBindings, sessionSourceSnapshot,
 } from '../projects/session-source';
 import { providerDispatchWhereOn } from '../providers/custom-provider';
-import { dispatchKeyRow } from '../providers/engine-provider';
+import { dispatchKeyRow, workspaceHoldsDshKey } from '../providers/engine-provider';
 import { sessionProviderExec } from './session-provider-exec';
 import { gatewayBooksSpend, withKeyGatewayToken } from '../providers/key-gateway';
 import { cursorKeyCheckRelay } from '../providers/cursor-key-check-relay';
@@ -604,6 +604,7 @@ import {
   recordedEngine,
   SESSION_ENGINE_UNKNOWN_MESSAGE,
   sessionEngine,
+  sessionEnginesOf,
   type SessionEngineFacts,
 } from '../providers/session-engine';
 import { storedBrowserState } from '../managed-runners/browser-state';
@@ -4729,8 +4730,8 @@ export class RunnerApiController {
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.CURSOR);
     // The engine each session runs on: its own, else — for a row an older replica wrote — the old
     // rules'. Everything below that asks which CLI rebuilds a session asks this, never its slug.
-    const engines = new Map<string, AgentProvider | null>();
-    for (const session of sessions) engines.set(session.id, await sessionEngine(this.prisma, session));
+    // Asked once per credential for a page, not once per row (sessionEnginesOf).
+    const engines = await sessionEnginesOf(this.prisma, sessions);
     const undrivable = new Set<string>();
     for (const { provider, upgradeError } of ADVERTISED_RUNTIMES) {
       if (
@@ -4790,6 +4791,22 @@ export class RunnerApiController {
     const watchRollout = currentWatchRollout();
     const wikiRollout = currentWikiRollout();
     const out: ReclaimSession[] = [];
+    // The newest event seq of every session on the page, in one query. Raw SQL, never `runEvent.aggregate`: Prisma
+    // compiles an aggregate to a MAX over an OFFSET subquery the planner cannot flatten, so it scans every event a
+    // session has; the grouped max reads one index tuple per session (cf. QueueService.buildSession).
+    const maxSeqs = new Map<string, number>();
+    if (reclaimable.length > 0) {
+      const ids = reclaimable.map((s) => s.id);
+      for (const row of await this.prisma.$queryRaw<Array<{ session_id: string; max: number | bigint }>>`
+        SELECT ids."id"::text AS "session_id",
+          (SELECT coalesce(max(e."seq"), 0) FROM "run_event" e WHERE e."session_id" = ids."id") AS "max"
+        FROM unnest(${ids}::uuid[]) AS ids("id")
+      `) {
+        maxSeqs.set(row.session_id, Number(row.max));
+      }
+    }
+    // The credential row of each (owner, slug, built-in, workspace holds a DeepSeek key) a page's sessions share.
+    const baseKeyRows = new Map<string, ReturnType<typeof dispatchKeyRow>>();
     for (const s of reclaimable) {
       const workspace = s.workspace;
       const taskIntegrationRef = s.task && !s.task.codeless
@@ -4807,9 +4824,17 @@ export class RunnerApiController {
       // As on the claim (QueueService.buildSession): the key the slug names or a retired name of one,
       // and a legacy built-in dsh session's default DeepSeek key when its workspace holds no key itself.
       // Claude Code on an OpenAI key is rebuilt on a token minted for this reclaim, as the claim mints one.
-      const keyRow = await withKeyGatewayToken(this.prisma, s, engines.get(s.id), await dispatchKeyRow(
-        this.prisma, { ownerId: s.ownerId, provider: declared, providerBuiltin: s.providerBuiltin }, workspace?.env,
-      ));
+      const keyRow = await withKeyGatewayToken(this.prisma, s, engines.get(s.id), await (() => {
+        const cacheKey = `${s.ownerId}\u0000${declared ?? ''}\u0000${s.providerBuiltin ? 1 : 0}\u0000${workspaceHoldsDshKey(workspace?.env) ? 1 : 0}`;
+        let pending = baseKeyRows.get(cacheKey);
+        if (!pending) {
+          pending = dispatchKeyRow(
+            this.prisma, { ownerId: s.ownerId, provider: declared, providerBuiltin: s.providerBuiltin }, workspace?.env,
+          );
+          baseKeyRows.set(cacheKey, pending);
+        }
+        return pending;
+      })());
       const customRow = declaredIsBuiltin
         ? keyRow
         : (keyRow ??
@@ -4897,14 +4922,6 @@ export class RunnerApiController {
         runtimeSessionId: s.runtimeSessionId,
       });
       if (!runtime) continue;
-      // Raw SQL, never `runEvent.aggregate`: Prisma compiles an aggregate to a MAX over an
-      // OFFSET subquery the planner cannot flatten, so it scans every event this session has
-      // instead of reading the one index tuple `max(seq)` does (cf. QueueService.buildSession).
-      // This runs once per open session on every reclaim, so the difference is the whole
-      // reclaim storm's disk traffic.
-      const [maxSeqRow] = await this.prisma.$queryRaw<Array<{ max: number }>>`
-        SELECT coalesce(max("seq"), 0) AS "max" FROM "run_event" WHERE "session_id" = ${s.id}::uuid
-      `;
       // As the claim hands it (QueueService.buildSession, claim-permission-mode.ts): the mode asked for but for the
       // substitutions that are not predictions, each logged and recorded. The root check is this runner's own report.
       const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(s.scheduleRun), runner.runsAsRoot);
@@ -4920,7 +4937,8 @@ export class RunnerApiController {
       }
       // The reclaim re-spawns the engine in this mode: until it says otherwise, the session's actual mode, as a
       // claim's is (actual-permission-mode.ts). Not over what a Claude engine the runner still runs reported.
-      if (claimRecordsMode(provider, residentEngines.has(s.id))) {
+      // Only when it differs from the one recorded: a pass over sessions whose mode has not moved writes nothing.
+      if (claimRecordsMode(provider, residentEngines.has(s.id)) && s.actualPermissionMode !== handedPermissionMode) {
         await recordActualPermissionMode(this.prisma, s.id, handedPermissionMode, 'CLAIM', null, claimedMode.substitution);
       }
       // The stored session model wins over Runtime/ModelProvider defaults, so a resumed process
@@ -5000,7 +5018,7 @@ export class RunnerApiController {
         leaseOwner: s.inboxLeaseOwner ?? undefined,
         title: s.title,
         sessionUuid: runtime.sessionUuid,
-        maxSeq: Number(maxSeqRow?.max ?? 0),
+        maxSeq: maxSeqs.get(s.id) ?? 0,
         // cf. the claim path: non-null = import PENDING, and the runner performs the import step
         // inside this claim before the spawn (a runner restarted mid-import resumes it here).
         importSourceCwd: s.importSourceCwd ?? undefined,

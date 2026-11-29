@@ -464,3 +464,65 @@ test('a capable runner is reclaimed its cold rows with their scalars alone, and 
   assertWhole(older.get(coldId)?.agent, 'a cold row to a runner without the capability');
   assertWhole(older.get(runningId)?.agent, 'a RUNNING row to a runner without the capability');
 });
+
+test('a reclaim pass writes a mode record only where the mode moved, and reads every max(seq) in one query', async () => {
+  const ids = ['11111111-1111-4111-8111-111111111111', '11111111-1111-4111-8111-222222222222'];
+  const actual: Array<string | null> = [null, null];
+  const modeWrites: string[] = [];
+  const seqQueries: string[] = [];
+  const row = (id: string, i: number) => ({
+    id,
+    ownerId: '22222222-2222-4222-8222-222222222222',
+    status: RunStatus.AWAITING_INPUT,
+    provider: 'codex',
+    providerBuiltin: true,
+    engine: 'codex',
+    model: 'gpt-pinned',
+    permissionMode: null,
+    actualPermissionMode: actual[i],
+    effort: null,
+    title: `session ${i}`,
+    runtimeSessionId: null,
+    inboxLeaseOwner: LEASE_OWNER,
+    branch: null,
+    mergeTarget: null,
+    workspaceId: null,
+    taskId: null,
+    workspace: null,
+    assignedRunner: { runtimeDefaultModels: null, modelCatalog: null },
+  });
+  const prisma = {
+    modelProvider: { findMany: async () => [] },
+    session: { findMany: async () => ids.map(row) },
+    user: { findUnique: async () => null },
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join('?');
+      if (text.includes('"actual_permission_mode"')) {
+        modeWrites.push(values.find((v) => typeof v === 'string' && /^[A-Z_]+$/.test(v)) as string);
+        return [];
+      }
+      seqQueries.push(text);
+      return [{ session_id: ids[0], max: 7 }, { session_id: ids[1], max: 9 }];
+    },
+    $executeRaw: async () => 0,
+  } as never;
+  const controller = new RunnerApiController(
+    prisma, {} as never, {} as never, {} as never, {} as never, {} as never,
+    { appendFor: async (_tx: unknown, _sessionId: unknown, content?: string) => content } as never,
+  );
+  const runner = { id: '33333333-3333-4333-8333-333333333333', ownerId: '22222222-2222-4222-8222-222222222222' };
+
+  const first = await controller.reclaim(runner);
+  assert.equal(modeWrites.length, 2, 'sessions with no recorded mode are recorded once');
+  assert.deepEqual(first.sessions.map((s) => s.maxSeq), [7, 9]);
+  assert.equal(seqQueries.length, 1, 'one max(seq) query for the page');
+
+  // The mode the claim handed is now what each session records: a second pass writes nothing.
+  const handed = first.sessions.map((s) => s.agent.permissionMode as string);
+  actual[0] = handed[0]!;
+  actual[1] = handed[1]!;
+  modeWrites.length = 0;
+  const second = await controller.reclaim(runner);
+  assert.deepEqual(modeWrites, []);
+  assert.deepEqual(second, first);
+});
