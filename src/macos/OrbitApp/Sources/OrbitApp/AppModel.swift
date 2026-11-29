@@ -3159,13 +3159,13 @@ final class AppModel {
     }
 
     /// Complete a session from its row or console, drop it from any open pane and offer Undo.
-    func completeSession(_ id: String) {
-        guard api != nil else { return }
+    func completeSession(_ id: String) -> SessionCompletionConfirmation? {
+        guard api != nil else { return nil }
         guard session(id: id)?.capabilities?.canComplete != false else {
             errorText = "This session can't be completed right now."
-            return
+            return nil
         }
-        sessionCompletionConfirmation = prepareSessionCompletion(id) { [weak self] withdraw in
+        return prepareSessionCompletion(id) { [weak self] withdraw in
             self?.performSessionCompletion(id, withdrawPendingQuestions: withdraw)
         }
     }

@@ -108,16 +108,13 @@ final class SessionCompletionTests: XCTestCase {
     func testWaitingQuestionsAskFirstAndConfirmRefreshesTheOpenCards() async throws {
         let (model, api, fixture) = await setup(kinds: ["DECISION", "CONFIRM"])
 
-        model.completeSession("S1")
-
-        let prompt = try XCTUnwrap(model.sessionCompletionConfirmation)
+        let prompt = try XCTUnwrap(model.completeSession("S1"))
         XCTAssertEqual(prompt.title, "This session has 2 questions waiting on you")
         XCTAssertEqual(prompt.message, "Completing it withdraws them unanswered, and the session goes ahead as if nobody answered.")
         XCTAssertEqual(fixture.postCount, 0)
         XCTAssertEqual(model.sessions.map(\.id), ["S1"])
         XCTAssertEqual(model.ownerRequests?.open.count, 2)
 
-        model.sessionCompletionConfirmation = nil
         prompt.confirm()
         await fulfillment(of: [fixture.posted, fixture.refreshedQuestions], timeout: 5)
 
@@ -131,12 +128,11 @@ final class SessionCompletionTests: XCTestCase {
 
     func testKeepItOpenDismissesWithoutCompleting() async throws {
         let (model, api, fixture) = await setup(kinds: ["DECISION"])
-        model.completeSession("S1")
-        let prompt = try XCTUnwrap(model.sessionCompletionConfirmation)
-        XCTAssertEqual(prompt.title, "This session has a question waiting on you")
-        XCTAssertEqual(prompt.message, "Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered.")
+        var prompt = model.completeSession("S1")
+        XCTAssertEqual(prompt?.title, "This session has a question waiting on you")
+        XCTAssertEqual(prompt?.message, "Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered.")
 
-        model.sessionCompletionConfirmation = nil
+        prompt = nil
         await model.loadSessions()
 
         XCTAssertEqual(fixture.postCount, 0)
@@ -147,8 +143,7 @@ final class SessionCompletionTests: XCTestCase {
 
     func testNoWaitingQuestionsCompleteImmediately() async {
         let (model, _, fixture) = await setup(kinds: [])
-        model.completeSession("S1")
-        XCTAssertNil(model.sessionCompletionConfirmation)
+        XCTAssertNil(model.completeSession("S1"))
         await fulfillment(of: [fixture.posted], timeout: 5)
         XCTAssertEqual(fixture.postCount, 1)
         XCTAssertFalse(fixture.sentWithdrawal)
@@ -160,8 +155,7 @@ final class SessionCompletionTests: XCTestCase {
                                                       "CONDITION_UNKNOWN", "CONDITION_STILL_WAITING"])
         XCTAssertEqual(model.ownerRequests?.scheduleItems.count, 4)
         XCTAssertEqual(model.ownerRequests?.conditionItems.count, 2)
-        model.completeSession("S1")
-        XCTAssertNil(model.sessionCompletionConfirmation)
+        XCTAssertNil(model.completeSession("S1"))
         await fulfillment(of: [fixture.posted], timeout: 5)
         XCTAssertEqual(fixture.postCount, 1)
         XCTAssertFalse(fixture.sentWithdrawal)

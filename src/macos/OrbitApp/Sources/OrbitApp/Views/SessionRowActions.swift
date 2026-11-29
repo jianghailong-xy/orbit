@@ -80,6 +80,7 @@ struct SessionRow: View {
     /// The rename alert and its draft, seeded from the row's current title when the menu item fires.
     @State private var renaming = false
     @State private var renameDraft = ""
+    @State private var completionConfirmation: SessionCompletionConfirmation?
     private var isCompleted: Bool { scope == .completed }
     private var isTrash: Bool { scope == .trash }
     private var canComplete: Bool { session.capabilities?.canComplete ?? true }
@@ -105,6 +106,7 @@ struct SessionRow: View {
             } message: {
                 Text("This session and its full transcript will be permanently deleted. This can't be undone.")
             }
+            .sessionCompletionConfirmation($completionConfirmation)
     }
 
     @ViewBuilder private var menu: some View {
@@ -177,7 +179,9 @@ struct SessionRow: View {
         }
         return RowSwipeAction(title: SessionCompletionPresentation.actionTitle,
                               systemImage: "checkmark.circle", tint: .green,
-                              isEnabled: canComplete) { model.completeSession(session.id) }
+                              isEnabled: canComplete) {
+            completionConfirmation = model.completeSession(session.id)
+        }
     }
 
     private var renameButton: some View {
