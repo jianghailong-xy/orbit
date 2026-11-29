@@ -68,6 +68,16 @@ object CardFocus {
         val id = session(sessionId)
         held[id]?.let { held[id] = it.copy(at = now()) }
     }
+    /** Conversations whose list is scrolling a focused card into view. Compose sends that scroll through nested scrolling as user
+     * input, so the reader would take it for the reader's own drag: at the list's end, a drag that stops there follows the tail, and
+     * following releases the hold the card is about to take. */
+    private val bringing = HashSet<String>()
+    suspend fun bringIn(sessionId: String, bring: suspend () -> Unit) {
+        val id = session(sessionId)
+        bringing += id
+        try { bring() } finally { bringing -= id }
+    }
+    fun bringing(sessionId: String) = session(sessionId) in bringing
     /** The reader took the scroller, jumped to the tail, or left. */
     fun release(sessionId: String) { held.remove(session(sessionId)) }
     /** The address [focus] names among [cards], drawn in this order: [WAITING] is the first that asks for an answer. */

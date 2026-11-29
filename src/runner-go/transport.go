@@ -592,6 +592,11 @@ func (t *Transport) claimSession(ctx context.Context, ids *linkRequestIDs, scope
 	if r.SessionID == "" {
 		return nil, nil
 	}
+	if t.link != nil {
+		// One gate stands for every ClaimHint that came while it was due, so a claim that was handed a session asks
+		// again: the queue may hold more, and only a claim answered with none says it does not.
+		t.link.gates.markClaim()
+	}
 	return &r, nil
 }
 
