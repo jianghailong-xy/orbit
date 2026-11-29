@@ -315,6 +315,8 @@ struct MainCheckoutReviewSheet: View {
     var console: ConsoleModel?
     /// The files Discard asks about, while its confirmation is up.
     @State private var discarding: [String]?
+    /// The folded "Not pushed" list, unfolded by its "N more" row.
+    @State private var allCommits = false
 
     var body: some View {
         NavigationStack {
@@ -352,28 +354,44 @@ struct MainCheckoutReviewSheet: View {
                 Divider()
                 // The ways out sit with the files they act on: under the list, never under the diff.
                 let actions = read.actionsSupported && !read.snapshot.files.isEmpty
+                // Board 02-native B and D: the commits not pushed, alone when clean, folded below the files when not.
+                let notPushed = MainCheckoutNotPushed.make(snapshot: read.snapshot, expanded: allCommits)
+                let onlyCommits = notPushed != nil && read.snapshot.files.isEmpty
                 #if os(macOS)
-                HStack(spacing: 0) {
+                if let notPushed, onlyCommits {
+                    notPushedGroup(notPushed)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            fileList(read)
+                            if let notPushed { notPushedGroup(notPushed) }
+                            if actions {
+                                Divider()
+                                actionBar(read)
+                            }
+                        }
+                        .frame(width: 280)
+                        Divider()
+                        diffPane
+                    }
+                }
+                #else
+                if let notPushed, onlyCommits {
+                    // Nothing to choose: the empty file chooser is left out, and the group is the sheet.
+                    notPushedGroup(notPushed)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                } else {
                     VStack(spacing: 0) {
-                        fileList(read)
+                        fileList(read).frame(maxHeight: 210)
+                        if let notPushed { notPushedGroup(notPushed) }
                         if actions {
                             Divider()
                             actionBar(read)
                         }
-                    }
-                    .frame(width: 280)
-                    Divider()
-                    diffPane
-                }
-                #else
-                VStack(spacing: 0) {
-                    fileList(read).frame(maxHeight: 210)
-                    if actions {
                         Divider()
-                        actionBar(read)
+                        diffPane
                     }
-                    Divider()
-                    diffPane
                 }
                 #endif
             }
@@ -466,6 +484,92 @@ struct MainCheckoutReviewSheet: View {
             model.focusedPath = file.path
             Task { await model.loadDiff(workspaceID: workspaceID, path: file.path) }
         }
+    }
+
+    // MARK: the commits not pushed (board 02-native B, C and D)
+
+    /// "Not pushed · N": the runner's commits, newest first, in an inset group. Alone when the checkout is
+    /// clean; when it is dirty it sits below the files, folded to the newest one and "N more".
+    private func notPushedGroup(_ group: MainCheckoutNotPushed) -> some View {
+        let rows = VStack(spacing: 0) {
+            ForEach(Array(group.shown.enumerated()), id: \.element.id) { index, commit in
+                if index > 0 { Divider().padding(.leading, 32) }
+                NavigationLink {
+                    MainCheckoutCommitView(model: model, workspaceID: workspaceID, commit: commit,
+                                           onDone: { dismiss() })
+                } label: {
+                    notPushedRow(commit)
+                }
+                .buttonStyle(.plain)
+            }
+            if group.hidden > 0 {
+                if !group.shown.isEmpty { Divider().padding(.leading, 32) }
+                Button { allCommits = true } label: {
+                    HStack(spacing: 8) {
+                        Text(MainCheckoutCopy.moreCommits(group.hidden))
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right").font(.orbitMeta).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("main-checkout-more-commits")
+            }
+        }
+        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(group.heading)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+                .accessibilityIdentifier("main-checkout-not-pushed")
+            if group.shown.count > 4 {
+                ScrollView { rows }.frame(maxHeight: 300)
+            } else {
+                rows
+            }
+            if group.notListed > 0 {
+                Text(MainCheckoutCopy.moreNotListed(group.notListed))
+                    .font(.orbitMeta).foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.top, 6)
+            }
+            Text(group.footer)
+                .font(.orbitMeta).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 10)
+        }
+    }
+
+    /// One commit as the worktree's commit list draws it: subject, then short sha · age · file count.
+    private func notPushedRow(_ commit: BranchCommit) -> some View {
+        HStack(spacing: 10) {
+            Circle().fill(Color.secondary).frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                    .font(.orbitLabel.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine)
+                    Text(commitMeta(commit))
+                }
+                .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right").font(.orbitMeta).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("main-checkout-commit-\(commit.sha)")
+    }
+
+    private func commitMeta(_ commit: BranchCommit) -> String {
+        let n = commit.files.count
+        let files = "\(n)\(commit.filesTruncated == true ? "+" : "") \(n == 1 ? "file" : "files")"
+        if let ago = RelativeTime.ago(commit.committedAt) { return "· \(ago) · \(files)" }
+        return "· \(files)"
     }
 
     @ViewBuilder
@@ -630,6 +734,121 @@ struct MainCheckoutReviewSheet: View {
                 dismiss()
             }
         }
+    }
+}
+
+/// A commit a "Not pushed" row opens (board 02-native C): the worktree's commit screen, its message, that
+/// commit's own files, and a back button that names where it came from. Its files' patches are read with
+/// `commit=<sha>`, so they hold this commit and not the branch's whole change.
+struct MainCheckoutCommitView: View {
+    let model: MainCheckoutModel
+    let workspaceID: String
+    let commit: BranchCommit
+    /// Closes the review sheet; the back button pops to it instead.
+    let onDone: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let stat = WorktreeBarLogic.commitStat(commit)
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                        .font(.headline).textSelection(.enabled)
+                    HStack(spacing: 5) {
+                        if let ago = RelativeTime.ago(commit.committedAt) {
+                            Text(ago)
+                            Text("·")
+                        }
+                        Text("+\(stat.add)").foregroundStyle(.green).font(.orbitMono)
+                        Text("−\(stat.del)").foregroundStyle(.red).font(.orbitMono)
+                        Text("· \(commit.files.count) \(commit.files.count == 1 ? "file" : "files")")
+                        if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) { Text("· \(saved)") }
+                    }
+                    .font(.orbitMeta).foregroundStyle(.secondary)
+                    if let body = commit.body, !body.isEmpty {
+                        Text(body).font(.orbitLabel).textSelection(.enabled).padding(.top, 2)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Section {
+                ForEach(commit.changedFiles) { file in
+                    NavigationLink {
+                        MainCheckoutCommitDiffView(model: model, workspaceID: workspaceID,
+                                                   sha: commit.sha, path: file.path)
+                    } label: {
+                        DiffFileRow(file: file)
+                    }
+                    .accessibilityIdentifier("main-checkout-commit-file-\(file.path)")
+                }
+            } header: {
+                Text("Files")
+            }
+        }
+        .navigationTitle(WorktreeBarLogic.shortSha(commit.sha))
+        .accessibilityIdentifier("main-checkout-commit-screen")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: backPlacement) {
+                Button { dismiss() } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left")
+                        Text(MainCheckoutCopy.notPushed)
+                    }
+                }
+                .accessibilityIdentifier("main-checkout-commit-back")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { onDone() }
+            }
+        }
+    }
+
+    private var backPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .navigationBarLeading
+        #else
+        .navigation
+        #endif
+    }
+}
+
+/// One file of a commit's patch, read from the main checkout with `commit=<sha>` and `<path>`.
+struct MainCheckoutCommitDiffView: View {
+    let model: MainCheckoutModel
+    let workspaceID: String
+    let sha: String
+    let path: String
+
+    var body: some View {
+        ScrollView([.vertical]) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let diff = model.commitDiff(sha: sha, path: path) {
+                    if diff.binary {
+                        Text(MainCheckoutCopy.binaryFile).font(.orbitLabel).foregroundStyle(.secondary)
+                    } else if let patch = diff.patch, !patch.isEmpty {
+                        Text(DiffFileView.colorize(patch).0).font(.orbitDiffLine).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if diff.patchTruncated == true {
+                            Text(MainCheckoutCopy.patchCut).font(.orbitMeta).foregroundStyle(.secondary)
+                        }
+                    }
+                } else if model.isLoadingCommitDiff(sha: sha, path: path) {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle(path)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task { await model.loadCommitDiff(workspaceID: workspaceID, sha: sha, path: path) }
     }
 }
 
