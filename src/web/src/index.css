@@ -6810,8 +6810,10 @@ button.toast--pill:focus-visible {
     opacity: 0;
     pointer-events: none;
   }
+  /* Keyboard focus only: a click focuses the row it opens, which must not keep the ⋯ out. */
   .session-row:hover .session-right,
-  .session-row:focus-within .session-right,
+  .session-row:has(:focus-visible) .session-right,
+  .session-row:focus-visible .session-right,
   .session-row.menu-open .session-right {
     opacity: 1;
     pointer-events: auto;
