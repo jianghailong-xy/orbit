@@ -113,19 +113,21 @@ export function SessionRowIcons({ icons }: { icons: readonly SessionRowIcon[] })
   );
 }
 
-/** A list row's badge for the tasks its session created, while any is running or queued (sessionCreatedTasksCount):
- *  a progress ring and `done/total` (sessionCreatedTasksProgress; docs/mocks/session-row-task-progress), in the
- *  running blue, its tip saying how many are done, run, wait and failed. From a control plane that sends no tallies,
- *  the Tasks strip's checkbox and the in-flight count (docs/mocks/session-row-running-tasks). Nothing when none is
- *  in flight. */
+/** A list row's badge for the tasks its session created, while any is running, queued or still open: a progress ring
+ *  and `done/total` (sessionCreatedTasksProgress; docs/mocks/session-row-task-progress), in the running blue while a
+ *  task is in flight and grey while none is (docs/mocks/session-row-task-idle), its tip saying how many are done,
+ *  run, wait, are open and failed. From a control plane that sends no tallies, the Tasks strip's checkbox and the
+ *  in-flight count (docs/mocks/session-row-running-tasks). Nothing once every task has finished. */
 export function SessionCreatedTasksIcon({ active }: { active: SessionCreatedTasksActive | null | undefined }) {
   const count = sessionCreatedTasksCount(active);
-  if (count === null || !active) return null;
   const progress = sessionCreatedTasksProgress(active);
+  if (!active || (progress === null && count === null)) return null;
   const tip = progress ? sessionCreatedTasksProgressTip(active, progress) : sessionCreatedTasksTip(active);
+  // Grey while nothing runs or waits in the queue: blue keeps meaning work in flight (docs/mocks/session-row-task-idle, D2).
+  const idle = progress !== null && progress.inFlight === 0;
   return (
     <Tooltip content={tip} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-      <span className="session-row-icon session-created-tasks" data-icon="CREATED_TASKS" aria-label={tip}>
+      <span className={`session-row-icon session-created-tasks${idle ? ' is-idle' : ''}`} data-icon="CREATED_TASKS" aria-label={tip}>
         {progress ? (
           <>
             <CreatedTasksRing progress={progress} running={active.running > 0} />

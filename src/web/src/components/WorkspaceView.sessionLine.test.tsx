@@ -809,7 +809,8 @@ describe('the running-tasks count on a session row', () => {
     // Nothing in flight: no badge, however many are done.
     expect(row({ createdTasksActive: { running: 0, queued: 0, done: 2, failed: 0, total: 2 } })).not.toContain('session-created-tasks');
     const none = row({ createdTasksActive: { running: 0, queued: 2, done: 0, failed: 0, total: 3 } });
-    expect(none).toContain('aria-label="0 of 3 tasks done · 2 queued"');
+    // The third task is neither done nor in flight: it is open (docs/mocks/session-row-task-idle).
+    expect(none).toContain('aria-label="0 of 3 tasks done · 2 queued · 1 open"');
     expect(none).not.toContain('is-done');
   });
 
@@ -904,5 +905,43 @@ describe('the running-tasks badge in motion', () => {
     const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.session-created-tasks-ring \.session-created-tasks-flow \{\s*animation: none;\s*display: none;/);
     expect(css).toMatch(/\.session-created-tasks-ring \.session-created-tasks-flow \{[^}]*animation: session-created-tasks-flow 2\.4s/);
+  });
+});
+
+/** With nothing running, the ring stays while a task is open, in grey (docs/mocks/session-row-task-idle, A, D2, D3). */
+describe('the task ring with nothing in flight', () => {
+  const row = async (active: Record<string, number> | null) => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    return renderToStaticMarkup(<SessionTitleRow session={{ title: 'Session list task badge', lastTurnAt: new Date().toISOString(), createdTasksActive: active }} />);
+  };
+
+  it('draws a still, grey 1/4 for one done and three open, none running', async () => {
+    const shown = await row({ running: 0, queued: 0, done: 1, failed: 0, total: 4 });
+    expect(shown).toContain('class="session-row-icon session-created-tasks is-idle"');
+    expect(shown).toContain('aria-label="1 of 4 tasks done · 3 open"');
+    expect(shown).toContain('<span class="session-created-tasks-count" aria-hidden="true">1<span class="session-created-tasks-total">/4</span></span>');
+    expect(shown).toContain('is-done');
+    expect(shown).not.toContain('is-inFlight');
+    expect(shown).not.toContain('session-created-tasks-flow');
+  });
+
+  it('keeps the blue badge while a task runs, and names what is open beside it', async () => {
+    const shown = await row({ running: 1, queued: 0, done: 1, failed: 0, total: 4 });
+    expect(shown).toContain('class="session-row-icon session-created-tasks"');
+    expect(shown).toContain('aria-label="1 of 4 tasks done · 1 running · 2 open"');
+  });
+
+  it('draws nothing once every task has finished, failures included', async () => {
+    expect(await row({ running: 0, queued: 0, done: 2, failed: 1, total: 3 })).not.toContain('session-created-tasks');
+    expect(await row({ running: 0, queued: 0, done: 4, failed: 0, total: 4 })).not.toContain('session-created-tasks');
+    expect(await row(null)).not.toContain('session-created-tasks');
+  });
+
+  it('shows a failure inside an open batch as its red share, grey all the same', async () => {
+    const shown = await row({ running: 0, queued: 0, done: 0, failed: 2, total: 3 });
+    expect(shown).toContain('is-idle');
+    expect(shown).toContain('is-failed');
+    expect(shown).toContain('aria-label="0 of 3 tasks done · 1 open · 2 failed"');
   });
 });
