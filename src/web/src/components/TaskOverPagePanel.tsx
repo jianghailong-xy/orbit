@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { matchPath, useLocation } from 'react-router-dom';
 import { deleteTask } from '../lib/taskDeletion';
@@ -20,7 +21,8 @@ import { TaskDetailPanel } from './TaskDetailPanel';
  * run conversation is remembered there (lib/taskRunSidebar).
  *
  * Docked, it takes the project column's slot (docs/mocks/right-panel-stack): its head reads "‹ project",
- * which closes the task and the project column comes back, as Esc does; ✕ closes both.
+ * which closes the task and the project column comes back, as Esc does; ✕ closes both. It draws inside that
+ * column (lib/taskColumnProject `host`), at the column's width, so nothing beside the conversation moves.
  */
 export function TaskOverPagePanel({ taskId }: { taskId: string }) {
   const qc = useQueryClient();
@@ -54,8 +56,8 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
     },
     onError: (e: Error) => message.error(e.message),
   });
-  return (
-    <div className={`project-task-panel${docked ? ' is-docked' : ''}`}>
+  const panel = (
+    <div className={`project-task-panel${docked ? ' is-docked' : ''}${projectBelow ? ' is-in-column' : ''}`}>
       <TaskDetailPanel
         docked={docked}
         compact={docked}
@@ -69,4 +71,5 @@ export function TaskOverPagePanel({ taskId }: { taskId: string }) {
       />
     </div>
   );
+  return projectBelow ? createPortal(panel, projectBelow.host) : panel;
 }

@@ -12,6 +12,8 @@ export interface TaskColumnProject {
   title: string;
   /** Fold the project column too: the task's ✕ empties the right side. */
   fold: () => void;
+  /** The element in the project column the task draws into, so the column keeps its place and width. */
+  host: HTMLElement;
 }
 
 let current: TaskColumnProject | null = null;

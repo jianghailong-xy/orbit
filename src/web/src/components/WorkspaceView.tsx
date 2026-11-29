@@ -4852,11 +4852,14 @@ export function WorkspaceView({
   foldProjectColumnRef.current = foldProjectColumn;
   const foldUnderTask = useCallback(() => foldProjectColumnRef.current(true), []);
   const taskOverProjectTitle = taskColumnShown && projectColumnOpen && columnProjectId ? pageProjectTitle : null;
+  // The element in the project column the task draws into: the same column, at the same width, so going from
+  // the coordinator to a run changes what the column shows and nothing else (owner 2026-11-29).
+  const [taskHost, setTaskHost] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    if (taskOverProjectTitle == null) return;
-    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask });
+    if (taskOverProjectTitle == null || !taskHost) return;
+    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask, host: taskHost });
     return () => setTaskColumnProject(null);
-  }, [taskOverProjectTitle, foldUnderTask]);
+  }, [taskOverProjectTitle, foldUnderTask, taskHost]);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
   // already open. Read by the effect below, so it is written first.
@@ -13455,7 +13458,7 @@ export function WorkspaceView({
           <SessionSettingsDrawer {...settingsProps} variant="column" width={settingsColWidth} overlay={settingsColumnCrowds} />
         </>
       )}
-      {projectColumnOpen && columnProjectId && !settingsColumnShown && !taskColumnShown && (
+      {projectColumnOpen && columnProjectId && !settingsColumnShown && (
         <>
           {!projectColumnOnDemand && (
             <div
@@ -13470,16 +13473,22 @@ export function WorkspaceView({
               selected one, and ✕ folds the column (the button in the title bar brings it back). */}
           <aside className={`session-col session-project-column${projectColumnOnDemand ? ' session-project-column-over' : ''}`}
             style={{ width: projectColWidth }}
-            aria-label={PROJECT_COLUMN_COPY.label}>
-            {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
-            <div className="workspace-sessions session-col-list autohide-scrollbar">
-              {projectPageItems(columnProjectId)}
-              {loadingProjectSessions && (
-                <div className="session-list-more">
-                  <Spinner size="small" />
+            aria-label={taskColumnShown ? undefined : PROJECT_COLUMN_COPY.label}>
+            {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
+                portals into it): the column stays, its width and its divider with it, and its head leads back. */}
+            {taskColumnShown ? <div className="session-project-task-host" ref={setTaskHost} /> : (
+              <>
+                {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
+                <div className="workspace-sessions session-col-list autohide-scrollbar">
+                  {projectPageItems(columnProjectId)}
+                  {loadingProjectSessions && (
+                    <div className="session-list-more">
+                      <Spinner size="small" />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
           </aside>
         </>
       )}

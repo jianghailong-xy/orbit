@@ -32338,6 +32338,28 @@ td > .routing-report-tier + .model-routing-flag {
        few frames and then a ghost of the panel, which read as the page flickering (owner 11-27). */
     animation: none;
   }
+  /* Over an open project column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
+     column's own box, width and divider stay, so going from the coordinator to a run moves nothing. */
+  .app-shell .session-project-column:has(> .session-project-task-host) {
+    padding: 0;
+  }
+  .app-shell .session-project-task-host {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+  .app-shell .project-task-panel.is-docked.is-in-column > .task-detail-panel {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+  }
 
   /* Scheduled: the list is one panel and the inspector beside it another. */
   .app-shell .app-main > .app-view:has(> .sched-page > .sched-inspector) {

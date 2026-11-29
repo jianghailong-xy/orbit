@@ -163,7 +163,7 @@ let mobile = false;
 /** A window wide enough for a task to dock beside the conversation (TASK_COLUMN_QUERY). */
 let taskRoom = false;
 /** The project column a docked task says it stands in for (lib/taskColumnProject). */
-let underTask: { title: string } | null = null;
+let underTask: { title: string; host: HTMLElement } | null = null;
 let projectReadError = false;
 let withControlPlane = false;
 /** What the project's two promotion doors serve: the candidate on offer, and the merges made. */
@@ -1134,9 +1134,17 @@ describe('one column on the right: a docked task over the project column, and th
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
     expect(underTask).toBeNull();
+    const before = column();
+    const width = before!.style.width;
+    const host = (): HTMLElement | null => column()?.querySelector<HTMLElement>(':scope > .session-project-task-host') ?? null;
     await act(async () => routerNavigate(`/sessions/${COORDINATOR.id}?task=${TASK_ID}`));
-    await until(() => expect(column()).toBeNull());
+    // The task draws in the project column itself: the same element at the same width, its rows gone.
+    await until(() => expect(host()).not.toBeNull());
+    expect(column()).toBe(before);
+    expect(column()!.style.width).toBe(width);
+    expect(column()!.querySelectorAll('.session-row')).toHaveLength(0);
     expect(underTask?.title).toBe('Project Alpha');
+    expect(underTask?.host).toBe(host());
     // The title bar's button is not pressed: the project's page is not what shows.
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
     // Esc is the task's (its panel goes back one level); the column under it is not folded.
@@ -1145,7 +1153,9 @@ describe('one column on the right: a docked task over the project column, and th
     expect(localStorage.getItem('orbit.projectColumnFolded')).not.toBe('1');
     // The title bar's button hands the slot back: the task closes and the project column returns.
     await click(projectSessionsButton(), 'the Project sessions button');
-    await until(() => expect(column()).not.toBeNull());
+    await until(() => expect(host()).toBeNull());
+    expect(column()).toBe(before);
+    expect(column()!.querySelectorAll('.session-row').length).toBeGreaterThan(0);
     expect(address).toBe(`/sessions/${COORDINATOR.id}`);
     expect(underTask).toBeNull();
   });
