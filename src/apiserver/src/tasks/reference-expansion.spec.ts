@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { toUuid, uuidToBase62 } from '@orbit/shared';
 import { parseBareIds, parseReferences, ReferenceExpansionService } from './reference-expansion';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 
 const LIST_ID = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 const TASK_ID = '550e8400-e29b-41d4-a716-446655440000';
@@ -343,9 +344,11 @@ function makeOwnerService() {
       },
     },
     // `at` resolution: SQL carries the record, so the stub answers by what it was asked about.
-    $queryRaw: async (sql: any) => {
+    $queryRaw: async (...args: unknown[]) => {
       queries.push('turn.resolve');
-      return sql.values.includes(RECORD_ID) && sql.values.includes(SESSION_ID) ? [{ id: TURN_ID }] : [];
+      // Through renderRawQuery, which reads both of Prisma's calling conventions (transaction-double-surface.spec).
+      const { values } = renderRawQuery(args);
+      return values.includes(RECORD_ID) && values.includes(SESSION_ID) ? [{ id: TURN_ID }] : [];
     },
     conversationTurn: {
       findFirst: async ({ where }: any) =>
