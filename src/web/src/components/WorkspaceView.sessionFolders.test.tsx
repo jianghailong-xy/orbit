@@ -425,7 +425,9 @@ describe('folders in the session list', { timeout: 60_000 }, () => {
       .toBe('1 session needs your reply · 2 sessions');
     expect(release.querySelector('.session-folder-activity:not(.jobs)'), 'a running session lights the folder').not.toBeNull();
     const wiki = folderRow('Wiki');
-    expect(wiki.querySelector('.session-folder-count')?.textContent).toBe('1');
+    // No count of what a folder holds: only who waits on you, and whether it is doing something.
+    expect(wiki.querySelector('.session-folder-count')).toBeNull();
+    expect(wiki.textContent).toBe('Wiki');
     expect(wiki.querySelector('.session-folder-needs')).toBeNull();
     expect(wiki.querySelector('.session-folder-activity')).toBeNull();
     // A workspace with folders reads its listing a page at a time, the folder rows' counts the server's: never
@@ -672,7 +674,7 @@ describe('Move', { timeout: 60_000 }, () => {
     await click(option('Wiki'), 'the Wiki folder');
     expect(apiModule.moveSession).toHaveBeenCalledWith(LOOSE.id, { folderId: WIKI.id });
     await until(() => expect(document.body.textContent).toContain('Moved to “Wiki”'));
-    await until(() => expect(folderRow('Wiki').querySelector('.session-folder-count')?.textContent).toBe('2'));
+    await until(() => expect(sessionTitles()).not.toContain('Loose one'));
   });
 
   it('moves the open idle session to another workspace in one request, after saying what stays behind', async () => {
@@ -781,7 +783,7 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     expect(apiModule.moveSession).toHaveBeenCalledTimes(1);
     expect(apiModule.moveSession).toHaveBeenCalledWith(LOOSE.id, { folderId: WIKI.id });
     await until(() => expect(document.body.textContent).toContain('Moved to “Wiki”'));
-    await until(() => expect(folderRow('Wiki').querySelector('.session-folder-count')?.textContent).toBe('2'));
+    await until(() => expect(sessionTitles()).not.toContain('Loose one'));
     expect(folderRows().some((r) => r.classList.contains('drop-target'))).toBe(false);
   });
 

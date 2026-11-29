@@ -6983,14 +6983,6 @@ button.toast--pill:focus-visible {
   font-weight: 600;
   line-height: 18px;
 }
-.session-folder-count {
-  flex: none;
-  min-width: 10px;
-  text-align: right;
-  font-size: 12.5px;
-  color: var(--text-4);
-  font-variant-numeric: tabular-nums;
-}
 /* The trailing slot: the chevron at rest, the folder's ⋯ in its place on hover or while its menu
    is open. On touch there is no hover, and the folder's page carries the same ⋯. */
 .session-folder-end {

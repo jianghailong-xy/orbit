@@ -10412,9 +10412,10 @@ export function WorkspaceView({
       dragPointerY.current = null;
     },
   } : {};
-  // A folder row: the folder, who in it waits on you, how many sessions it holds. Activity sits on
-  // the folder itself as on the sidebar's Workspace rows: a still dot while a session runs, a
-  // breathing one while only a background job does. Its ⋯ takes the chevron's place on hover.
+  // A folder row: the folder, and who in it waits on you. No count of what it holds (the owner, 2026-11-30: a
+  // folder shows that it is doing something, not how much is in it). Activity sits on the folder itself as on the
+  // sidebar's Workspace rows: a still dot while a session runs or runs a task it created, a breathing one while
+  // only a background job does. Its ⋯ takes the chevron's place on hover.
   const folderRowView = (row: SessionFolderRow): ReactNode => {
     const enter = (): void => enterFolder(row.folder);
     // One number on the row: who waits on you takes the total's place, which moves into its label.
@@ -10449,9 +10450,7 @@ export function WorkspaceView({
               {row.needsYou}
             </span>
           </Tooltip>
-        ) : (
-          <span className="session-folder-count">{row.sessionCount}</span>
-        )}
+        ) : null}
         <span className="session-folder-end">
           <RightOutlined className="session-folder-chev" />
           <Menu
@@ -10510,9 +10509,7 @@ export function WorkspaceView({
               {needsYou}
             </span>
           </Tooltip>
-        ) : (
-          <span className="session-folder-count">{scheduledRuns.length}</span>
-        )}
+        ) : null}
         <span className="session-folder-end">
           <RightOutlined className="session-folder-chev" />
         </span>
