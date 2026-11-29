@@ -4229,7 +4229,14 @@ export interface ReclaimSession {
   /** Cf. ClaimedSession.importOnly: finishing this reclaimed import does not spawn either. */
   importOnly?: boolean;
   /** How to re-drive `claude` — same shape a fresh claim hands the runner, so the
-   *  resumed process keeps the session's model/permission-mode/tools. */
+   *  resumed process keeps the session's model/permission-mode/tools.
+   *
+   *  Whole only for a row the runner respawns from it: a RUNNING or blank `status`. A row of any other status is
+   *  kept cold, and its engine starts from the claim that wakes it; a runner that declares
+   *  RECLAIM_COLD_CONFIG_ON_CLAIM_V1 is sent such a row with its scalars alone (provider, model, permissionMode,
+   *  effort, fastMode, promptSuggestions and the like): empty `allowedTools` and `disallowedTools`, and no
+   *  `systemPrompt`, `appendSystemPrompt` or `env`, which carries the session's provider keys. A runner without it
+   *  gets every row whole. */
   agent: AgentExecConfig;
   /** Project directory to run claude in (claude's cwd), from the session's agent. */
   workDir?: string;
@@ -4295,6 +4302,14 @@ export interface OrchestrationCredentialResponse {
  * cancel-grace sweep releases the held session as a failure.
  */
 export const SESSION_RELEASE_V1 = 'session-release/v1';
+
+/**
+ * Runner capability (X-Orbit-Runner-Capabilities, read on each request): a cold session's supervisor takes its config
+ * from its claim. Its background job service's env and job, and its Claude transcript watcher's directory, follow the
+ * claim, and nothing before the claim reads the reclaim row's env, tools or prompts. GET /runner/sessions/reclaim then
+ * sends that runner every row it keeps cold with its scalars alone (ReclaimSession.agent).
+ */
+export const RECLAIM_COLD_CONFIG_ON_CLAIM_V1 = 'reclaim-cold-config-on-claim/v1';
 
 /**
  * One EXECUTABLE acceptance round: what the runner's turn-complete reported for a server-queued acceptance shell turn

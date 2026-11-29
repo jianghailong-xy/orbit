@@ -353,7 +353,7 @@ import {
 } from '../tasks/task-dispatch-refusal';
 import { CurrentManagedRunnerInstance, CurrentRunner } from './current-runner.decorator';
 import { NotifyDto } from './runner-notify.controller';
-import { reclaimPage, reclaimRuntimeIds } from './reclaim-runtime';
+import { reclaimExecConfig, reclaimPage, reclaimRuntimeIds } from './reclaim-runtime';
 import {
   RUNTIME_STARTED_EVENT_TYPES,
   RUNTIME_STARTED_SYSTEM_SUBTYPE,
@@ -4664,7 +4664,14 @@ export class RunnerApiController {
      */
     @Query('after', PublicIdPipe) after?: string,
     @Query('limit') limitParam?: string,
+    /**
+     * What the process asking declares, read off this request rather than the runner's last heartbeat: a runner that
+     * restarted into another binary reclaims before it beats. RECLAIM_COLD_CONFIG_ON_CLAIM_V1 has its cold rows sent
+     * without tools, prompts or env (reclaimExecConfig).
+     */
+    @Headers(RUNNER_CAPABILITIES_HEADER) capabilitiesHeader?: string | string[],
   ): Promise<ReclaimResponse> {
+    const declared = parseRunnerCapabilities(capabilitiesHeader);
     const residentEngines = new Set(residentEnginesParam === undefined ? [] : parseDrainScope(residentEnginesParam));
     const page = reclaimPage(after, limitParam);
     const read = await this.prisma.session.findMany({
@@ -4982,10 +4989,11 @@ export class RunnerApiController {
         isHeld(s) &&
         workspace?.deletedAt === null &&
         orchestrationEnabled(s.owner);
+      // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
+      const status = legacySessionStatus(s);
       out.push({
         sessionId: s.id,
-        // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
-        status: legacySessionStatus(s),
+        status,
         provider,
         runtimeSessionId: runtime.runtimeSessionId,
         leaseOwner: s.inboxLeaseOwner ?? undefined,
@@ -4998,7 +5006,8 @@ export class RunnerApiController {
         // …and, cf. the claim path, an import this control plane settles without an engine: a
         // runner that comes back to an unfinished import finishes it and goes cold the same way.
         importOnly: s.importSourceCwd != null,
-        agent: workspaceCfg,
+        // A row the runner keeps cold, sent to a runner that takes its config from the claim, holds no secrets.
+        agent: reclaimExecConfig(workspaceCfg, status, declared),
         workDir: workspace?.workDir ?? undefined,
         branch: s.branch ?? undefined,
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
