@@ -56,11 +56,6 @@ export function reclaimPage(after: string | undefined, limit: string | undefined
   return { ...(after ? { after } : {}), limit: Math.min(Number(limit), RECLAIM_PAGE_MAX) };
 }
 
-/** The words a reclaim's `status` may name: the held ones, the only words a reclaim row reads. */
-const RECLAIM_STATUS_WORDS: ReadonlySet<string> = new Set([
-  RunStatus.RUNNING, RunStatus.PENDING, RunStatus.AWAITING_INPUT, RunStatus.INTERRUPTED,
-]);
-
 /**
  * The rows of GET /runner/sessions/reclaim a runner asked for by `status` (comma-separated held words), as a filter on
  * the session, or undefined for every open row: an older runner sends none. A runner restarting asks for the RUNNING and
@@ -72,7 +67,9 @@ const RECLAIM_STATUS_WORDS: ReadonlySet<string> = new Set([
 export function reclaimStatusFilter(status: string | undefined): Prisma.SessionWhereInput | undefined {
   if (status === undefined) return undefined;
   const words = status.split(',').map((word) => word.trim()).filter((word) => word !== '');
-  if (words.length === 0 || words.some((word) => !RECLAIM_STATUS_WORDS.has(word))) {
+  // A held word is a turn state's, or the parked one's (heldSessionWord): the only words a reclaim row reads.
+  const held = (word: string) => turnStateOfWord(word) !== null || word === RunStatus.AWAITING_INPUT;
+  if (words.length === 0 || !words.every(held)) {
     throw new BadRequestException('status must name held session words: RUNNING, PENDING, AWAITING_INPUT, INTERRUPTED');
   }
   const states = [...new Set(words.map((word): TurnState | null => turnStateOfWord(word)))];
