@@ -462,7 +462,7 @@ Each step ships alone and leaves the system correct. The scale VM is `/mnt/tmp/o
    checkout and uploads still on disk after two sweeps. Repeat against a server built without step 2 to show the
    fallback.
 6. **Supervised set by delta (server, then runner).** Tables, beat statement, sync route, `supervisedDeltaV1` behind
-   its switch; then the runner's `supervised-delta/v1`.
+   its switch; then the runner's `supervised-delta/v1`. *Not built for now: §10.2 question 2.*
    *Verify:* server tests at 20,000 and 100,000 set members. Runner tests: lost beat, lost answer, `resync`,
    crash mid-sync. On the VM with every session forced supervised (step 5 disabled by flag): beat bytes on the link,
    beats accepted at 65,535, then truncate the two tables and watch one resync restore the fence; kill one of two
@@ -506,6 +506,30 @@ full-reconcile churn; whether it is worth building once step 5 has shipped is qu
 2. **Build step 6 at all?** After step 5 a runner with 65,535 open sessions supervises hundreds, well under the
    bound. The delta protocol then buys smaller beats and no full reconcile per set change, for two tables, a route
    and a switch. Recommendation: build it, but after step 7 has shown what the steady set size really is.
+   *Decided after step 7 (2026-11-30): not now.* On the scale VM (65,391 open sessions, steps 2 to 5 and 7,
+   `supervisorRetireAfter` 3 minutes), 100 answered turns to different sessions left 32 supervised while their engines
+   were warm (32 is `maxConcurrent`) and 0 once they went cold, with the server's needed count 0 both times. The steady
+   set is the needed sessions plus at most `maxConcurrent` warm ones. It no longer grows with open sessions, and that
+   growth was the reason for part C. What step 6 would still buy, measured for a runner with 65,535 open sessions and
+   80 supervised (a local PostgreSQL 16 with jit off, as production runs it, and the route in process; task
+   [355uUSVaiK8t1CdWfzxxe](orbit-task:355uUSVaiK8t1CdWfzxxe)):
+   - **Beat size: next to nothing.** Step 5's beats carried 2,776 B of typed fields on the link, all accepted. The
+     body is 3.4 KB of JSON with 80 ids and 2.6 MB with 65,535. `session_ids` would keep the streaming sessions, so a
+     beat would lose only the needed sessions that do not stream: none on the VM.
+   - **The beat and its fence: nothing.** A quiet beat takes 13 ms (255 ms with all 65,535 supervised). A runner of
+     1,692 sessions in the same table takes as long, so with a set this small the cost follows the table, not the set.
+   - **Full reconciles per set change: the one real saving, and a small one.** A supervisor that starts or retires
+     makes the next beat reconcile in full (`INPUTS`): 103 ms against 13 ms, 25 ms of it the attach query (361 ms
+     with PostgreSQL's default jit on). Beats come every 30 s, so a set that changes on every beat adds at most 108
+     full reconciles an hour to the period's 12: about 10 s of apiserver time an hour.
+   For that, step 6 would add two UNLOGGED tables and their sweep, a delta and a digest compare in the beat
+   statement, a paged sync route, the digest kept on both sides, a capability, a server word behind a switch, the
+   fallbacks of §6 and the failures of §7. *What would make it worth building:* a runner whose steady set reaches the
+   thousands, from its needed sessions alone (jobs, SubAgents, approvals, merges) or from a `maxConcurrent` that high.
+   The runner logs the count whenever it changes (`supervisors: N supervised: …`). Measure again then: with 65,535
+   supervised, a quiet beat cost 255 ms, a full reconcile 545 ms, and the body was 2.6 MB. `INPUTS` reconciles alone
+   are not a reason: a full reconcile costs the same whatever forced it. If they ever weigh, make the full reconcile
+   cheaper, since the period's reconciles and every HTTPS beat pay that cost too.
 3. **`supervisorRetireAfter`.** 30 minutes is a guess. Shorter saves memory; longer avoids rebuilding a supervisor
    for a session spoken to every half hour. A rebuild costs about 6 ms plus a checkout that is usually still on disk.
 4. **Should a dormant session's lease stay with a dead process?** It is safe by §5.2, but anything that shows or
@@ -521,7 +545,7 @@ full-reconcile churn; whether it is worth building once step 5 has shipped is qu
    supervised ids excluded). A partial index on P's session columns is not used, because P ORs them with EXISTS over
    other tables; using indexes would need P rewritten as a UNION of per-reason branches. See `readAttachSessionIds`.
 7. **One-day resync interval** as the bound on undetected drift: acceptable, or should it be tied to something
-   observable instead?
+   observable instead? *Falls with question 2 (2026-11-30): without step 6 there is no resync.*
 
 ## 11. Not verified in the code
 
