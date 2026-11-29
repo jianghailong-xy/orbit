@@ -359,7 +359,7 @@ struct MainCheckoutReviewSheet: View {
                 let onlyCommits = notPushed != nil && read.snapshot.files.isEmpty
                 #if os(macOS)
                 if let notPushed, onlyCommits {
-                    notPushedGroup(notPushed)
+                    ScrollView { notPushedGroup(notPushed, fillsSheet: true) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else {
                     HStack(spacing: 0) {
@@ -378,8 +378,9 @@ struct MainCheckoutReviewSheet: View {
                 }
                 #else
                 if let notPushed, onlyCommits {
-                    // Nothing to choose: the empty file chooser is left out, and the group is the sheet.
-                    notPushedGroup(notPushed)
+                    // Nothing to choose: the empty file chooser is left out, and the group is the sheet —
+                    // all of the runner's commits, then the past-the-cap line, scroll as one.
+                    ScrollView { notPushedGroup(notPushed, fillsSheet: true) }
                         .frame(maxHeight: .infinity, alignment: .top)
                 } else {
                     VStack(spacing: 0) {
@@ -490,7 +491,9 @@ struct MainCheckoutReviewSheet: View {
 
     /// "Not pushed · N": the runner's commits, newest first, in an inset group. Alone when the checkout is
     /// clean; when it is dirty it sits below the files, folded to the newest one and "N more".
-    private func notPushedGroup(_ group: MainCheckoutNotPushed) -> some View {
+    /// `fillsSheet`: a clean checkout, where the group is the whole sheet and its scroll carries the
+    /// past-the-cap line with the rows. Otherwise a long unfolded list scrolls inside the group.
+    private func notPushedGroup(_ group: MainCheckoutNotPushed, fillsSheet: Bool = false) -> some View {
         let rows = VStack(spacing: 0) {
             ForEach(Array(group.shown.enumerated()), id: \.element.id) { index, commit in
                 if index > 0 { Divider().padding(.leading, 32) }
@@ -526,10 +529,10 @@ struct MainCheckoutReviewSheet: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
                 .accessibilityIdentifier("main-checkout-not-pushed")
-            if group.shown.count > 4 {
-                ScrollView { rows }.frame(maxHeight: 300)
-            } else {
+            if fillsSheet || group.shown.count <= 4 {
                 rows
+            } else {
+                ScrollView { rows }.frame(maxHeight: 300)
             }
             if group.notListed > 0 {
                 Text(MainCheckoutCopy.moreNotListed(group.notListed))
