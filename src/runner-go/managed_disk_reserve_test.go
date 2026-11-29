@@ -194,7 +194,9 @@ func TestRunLoopHoldsWorkBelowTheReserve(t *testing.T) {
 func runLoopSource(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile("runloop.go")
-	must(t, err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	body := string(data)
 	return body[strings.Index(body, "func runLoop("):]
 }
