@@ -1093,39 +1093,21 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
 // Owner decisions of 2026-11-11 (docs/mocks/project-sessions-column, board 5): at phone width a project row
 // opens the coordinator's conversation itself, and the title bar's button brings the project's sessions up
 // in a bottom sheet over it.
-describe('one column on the right: a docked task over the project column, and the way back to the coordinator (docs/mocks/right-panel-stack)', { timeout: 60_000 }, () => {
+describe('one column on the right: a docked task over the project column (docs/mocks/right-panel-stack)', { timeout: 60_000 }, () => {
   const column = (): HTMLElement | null => mounted().querySelector<HTMLElement>('aside.session-project-column');
   const coordinatorBack = (): HTMLButtonElement | null => mounted().querySelector<HTMLButtonElement>('.workspace-header .workspace-coordinator-back');
   const headerTitle = (): string | null | undefined => mounted().querySelector('.workspace-header .workspace-name')?.textContent;
   const TASK_ID = encodeId(pid(899));
 
-  it('leads a member back to its coordinator from the head of its conversation, with the column kept', async () => {
+  it('draws no link back to the coordinator at the top of a member’s conversation (owner 2026-11-29)', async () => {
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
-    // The coordinator is the top of the project: no way back drawn.
-    expect(coordinatorBack()).toBeNull();
     await act(async () => routerNavigate(`/sessions/${TASK.id}`));
     await until(() => expect(headerTitle()).toBe(TASK.title));
-    await until(() => expect(coordinatorBack()?.textContent).toBe('Project Alpha'));
-    expect(coordinatorBack()!.getAttribute('aria-label')).toBe('Back to the coordinator · Project Alpha');
-    // Before the title, at the start of the head.
-    expect(coordinatorBack()!.compareDocumentPosition(mounted().querySelector('.workspace-header .workspace-name')!)
-      & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await click(coordinatorBack(), 'the way back to the coordinator');
-    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
-    expect(column()).not.toBeNull();
-    // A session in no project has none.
-    await act(async () => routerNavigate(`/sessions/${LOOSE.id}`));
-    await until(() => expect(headerTitle()).toBe(LOOSE.title));
-    expect(coordinatorBack()).toBeNull();
-  });
-
-  it('draws no way back on a phone, where the sheet is the project’s', async () => {
-    mobile = true;
-    await mount(() => expect(headerTitle()).toBe(TASK.title), `/sessions/${TASK.id}`);
     await settle();
     expect(coordinatorBack()).toBeNull();
+    expect(mounted().querySelector('.workspace-header .workspace-title-line')?.textContent).not.toContain('Project Alpha');
   });
 
   it('gives a task docked beside the conversation the project column’s slot, and names the column under it', async () => {

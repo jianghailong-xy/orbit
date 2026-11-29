@@ -4402,8 +4402,8 @@ export function WorkspaceView({
         ? new Set([...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])]
           .filter((s) => s.sessionKind !== 'LANDING').map((s) => s.id)).size
         : null;
-  // A member conversation's way back to its project's coordinator (docs/mocks/right-panel-stack ⑥): the head of
-  // every session of a project but the coordinator itself, and the project's landings, which are no conversation.
+  // The coordinator of the open member's project, which places the list where the project's row is (below). None
+  // for the coordinator itself or a landing, which are no member conversation.
   const selectedRole = selectedSession?.projectMembership?.role ?? null;
   const headerCoordinator = titleBarProjectId && selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING'
     ? (titleBarOwnRead ? [...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])] : allProjectMembers)
@@ -12132,21 +12132,6 @@ export function WorkspaceView({
                   what tells the capsule when something waits. */}
               {isMobile && capsuleMounted && (
                 <div className="workspace-title-jump" hidden={!topPillShown}>{topPill(decisionStrip('line'))}</div>
-              )}
-              {/* docs/mocks/right-panel-stack ⑥: a member of a project leads back to its coordinator in one press,
-                  however it was reached; the column beside the conversation is left as it is. */}
-              {!isMobile && !composing && headerCoordinator && (
-                <button
-                  type="button"
-                  className="workspace-coordinator-back"
-                  aria-label={`Back to the coordinator · ${selectedSession?.projectMembership?.projectTitle ?? headerCoordinator.title}`}
-                  onClick={() => navigate(sessionPath(headerCoordinator.id))}
-                >
-                  <LeftOutlined aria-hidden />
-                  <span className="workspace-coordinator-back-text">
-                    {selectedSession?.projectMembership?.projectTitle ?? headerCoordinator.title}
-                  </span>
-                </button>
               )}
               {selected && !selectedTrashed && !composing ? (
                 // A click opens the session's settings, and again closes them (docs/mocks/session-settings-column ③);
