@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
 import { SESSION_EXECUTING_EXCEPT_BG_JOB_WHERE } from '../common/session-working';
 import { BG_JOB_ACTIVITY_STALE_AFTER_MS } from './background-job-activity';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { SessionsService } from './sessions.service';
 import { turnStateFilter } from './session-turn-state';
 
@@ -43,9 +44,10 @@ test('workspace counts separate queued activity from Session-list spinner work',
   const prisma = {
     // The fold read: which failures the list folds into a project row. `s-failed-member` is a task run
     // in a project whose coordinator shares its workspace.
-    $queryRaw: async (sql: any) => {
+    $queryRaw: async (...args: unknown[]) => {
+      const sql = args[0] as any;
       // The disk-hold read: of the queued candidates, those the list's CASE names disk_below_floor.
-      if (sql.strings.join('').includes('LEFT JOIN runner')) return [{ workspaceId: 'w-disk-held' }];
+      if (renderRawQuery(args).text.includes('LEFT JOIN runner')) return [{ workspaceId: 'w-disk-held' }];
       rawCalls.push(sql);
       return [{ id: 's-failed-member' }];
     },
