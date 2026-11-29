@@ -1886,7 +1886,6 @@ struct AgentSessionRow: View {
                         }
                     }
                 }
-                Spacer()
                 if let n = session.pendingApprovals, n > 0 {
                     Text("\(n)").font(.orbitMeta.bold())
                         .padding(.horizontal, 5).padding(.vertical, 1)
@@ -1984,9 +1983,8 @@ struct AgentSessionRow: View {
     }
     #endif
 
-    /// Relative last-activity time ("just now", "3m ago", "2d ago", "7/8"). A working row omits
-    /// it while its spinner is visible: the live cue already carries the useful information and a
-    /// column of continuously refreshed "just now" labels only competes with session titles.
+    /// Settled rows date their last activity. Working rows show elapsed time when the server
+    /// supplies a turn start.
     @ViewBuilder private var rowTime: some View {
         if let time = SessionListTime.format(for: session) {
             Text(time)
