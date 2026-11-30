@@ -1055,6 +1055,55 @@ func commitForFinalize(wt *Worktree, checkpoint bool) error {
 	return nil
 }
 
+// saveReleasedWork WIP-commits the checkout of a session the control plane released for a replacement run
+// (detachExpectedForRelease, session-released-v1) onto the branch it has checked out. It runs as the released
+// supervisor returns, its engine stopped and its worktree fence still up, so nothing else is writing to the checkout.
+// It is not finalization: nothing is reported, no diff is computed and no LLM is asked for a message — the session is
+// already settled on the control plane, and a replacement run carries the task on in a checkout of its own. Its only
+// job is that the work done while the runner was unreachable is on the branch rather than left loose in a checkout a
+// later sweep may reclaim.
+//
+// The checkout is wt's when the supervisor had one, else the one this runner keys by the session's id. A session with
+// no checkout of its own (it ran in a shared directory), or one whose HEAD is detached, is left as it is: there is no
+// branch of the session's to put the work on. Returns the commit made, or "" when there was nothing to commit.
+func saveReleasedWork(sessionID string, wt *Worktree) (string, error) {
+	path := filepath.Join(worktreesDir(), sessionID)
+	if wt != nil && wt.Path != "" {
+		path = wt.Path
+	}
+	if !isGitRepo(path) {
+		return "", nil
+	}
+	branch, err := git(path, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil || branch == "" {
+		return "", fmt.Errorf("the checkout of session %s is on no branch; its work is left uncommitted", sessionID)
+	}
+	if err := stageForFinalize(path); err != nil {
+		return "", fmt.Errorf("staging the work of released session %s failed: %w", sessionID, err)
+	}
+	unstageHeldSecrets(path, nil, sessionID)
+	unstageSubagentPaths(path, sessionID)
+	if _, err := git(path, "diff", "--cached", "--quiet"); err == nil {
+		return "", nil
+	}
+	msg := withOrbitSaved("WIP: "+diffstatFallbackMessage(path, branch), orbitSavedReleased)
+	if _, err := git(path, "commit", "--no-verify", "-m", msg); err != nil {
+		return "", fmt.Errorf("committing the work of released session %s failed: %w", sessionID, err)
+	}
+	return git(path, "rev-parse", "HEAD")
+}
+
+// saveReleasedWorkLogged is saveReleasedWork for a supervisor on its way out: what it did goes to the runner's log.
+func saveReleasedWorkLogged(sessionID string, wt *Worktree) {
+	sha, err := saveReleasedWork(sessionID, wt)
+	switch {
+	case err != nil:
+		logln("released session", sessionID+":", err)
+	case sha != "":
+		logln(fmt.Sprintf("released session %s — work in progress committed as %s before detaching", sessionID, shortSha(sha)))
+	}
+}
+
 // A named branch, remote-tracking branch or tag distinguishes a detached read of existing history
 // from a commit held only by this checkout. Recovery refs do not count as capture on a branch.
 func detachedHeadHasNamedRef(dir, head string) (bool, error) {

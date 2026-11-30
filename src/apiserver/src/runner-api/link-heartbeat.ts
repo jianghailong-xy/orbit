@@ -162,6 +162,9 @@ export const HEARTBEAT_DELIVERIES = {
     pending: 'carried beside cancelSessionIds, for as long as it carries the session',
   },
   leaseLostSessionIds: { how: 'EVERY_BEAT', reads: 'the lease of every supervised session, by the leaseLostSessionIds rule' },
+  // A subset of leaseLostSessionIds, read with it: a released run is no longer held, so the beat counts its lease lost
+  // and reconciles in full (LEASE), which is when this is read.
+  releasedSessionIds: { how: 'EVERY_BEAT', reads: 'readReleasedLostRuns, of the leases the full answer names lost' },
   // What makes a dormant session needed is written by the writers below, which mark; a change in what the process
   // supervises is a DELIVERY fact (supervisedSessionIds), so the beat that names it supervised reconciles in full too.
   attachSessionIds: {

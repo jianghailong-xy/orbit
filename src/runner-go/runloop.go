@@ -2399,13 +2399,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Process ownership loss first. A terminal row can appear in both lists;
 			// marking its exact advertised epoch detaching before a durable cancel
 			// makes that overlap take the no-finalize path.
-			for _, id := range resp.LeaseLostSessionIDs {
-				if snapshot, ok := supervisors[id]; ok {
-					if _, detached := pool.detachExpectedForTakeover(snapshot.supervisor); detached {
-						logln("detaching supervisor after lease ownership changed:", id)
-					}
-				}
-			}
+			applyLeaseLoss(pool, supervisors, resp)
 			// Before the cancel: a coordinator handing over may be heard of here before its inbox hands over the
 			// end turn that says the same (session_keep_work.go). Only a session this process supervises.
 			for _, id := range resp.KeepWorkSessionIDs {
@@ -3102,6 +3096,11 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					return
 				}
 				if pool.isDetaching(live) {
+					// A cold supervisor of a released session ran no engine, but its checkout may hold what an earlier
+					// process left there: that is committed too, as runInteractiveSession does for an active one.
+					if pool.releasedOnDetach(live) {
+						saveReleasedWorkLogged(j.SessionID, j.WT)
+					}
 					return
 				}
 				// A real cancel of a never-activated cold supervisor still needs the
@@ -3787,4 +3786,35 @@ func logln(args ...interface{}) {
 
 func nowISO() string {
 	return time.Now().UTC().Format("2006-01-02T15:04:05.000Z07:00")
+}
+
+// applyLeaseLoss detaches, without finalizing, the supervisor of every session a heartbeat answer says this process
+// no longer holds the lease of: each exact epoch the beat advertised (supervisors), so a delayed answer cannot detach
+// a replacement. A session the answer also names released (releasedSessionIds, session-released-v1) was released by
+// the control plane for a replacement run rather than taken over by a newer process: its supervisor is detached for
+// release, and WIP-commits its checkout onto its branch before it returns. Every other lease loss is a takeover, which
+// commits nothing. A released id the answer does not also name lost is still a lease this process no longer holds.
+func applyLeaseLoss(pool *sessionPool, supervisors map[string]heartbeatSupervisorSnapshot, resp *HeartbeatResponse) {
+	released := make(map[string]bool, len(resp.ReleasedSessionIDs))
+	for _, id := range resp.ReleasedSessionIDs {
+		if released[id] {
+			continue
+		}
+		released[id] = true
+		if snapshot, ok := supervisors[id]; ok {
+			if _, detached := pool.detachExpectedForRelease(snapshot.supervisor); detached {
+				logln("detaching supervisor after its session was released for a replacement run:", id)
+			}
+		}
+	}
+	for _, id := range resp.LeaseLostSessionIDs {
+		if released[id] {
+			continue
+		}
+		if snapshot, ok := supervisors[id]; ok {
+			if _, detached := pool.detachExpectedForTakeover(snapshot.supervisor); detached {
+				logln("detaching supervisor after lease ownership changed:", id)
+			}
+		}
+	}
 }

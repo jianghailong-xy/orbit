@@ -1746,6 +1746,12 @@ export interface RunnerHeartbeatResponse {
    *  Kept separate from durable user cancellation: a cold supervisor detaches
    *  without finalizing, while active/warm engines observe their endpoint fence. */
   leaseLostSessionIds?: string[];
+  /** Those of leaseLostSessionIds the control plane released because a replacement run took their place (an auto-run
+   *  task's run held for its lost runner, released by its replacement: apiserver sessions/lost-runner-run.ts), not a
+   *  takeover by a newer process. The runner WIP-commits each one's checkout onto its branch, then detaches, still
+   *  without finalizing; every other lost lease is a takeover, which commits nothing. Sent only to a runner that
+   *  declares SESSION_RELEASED_V1, and absent when there are none. */
+  releasedSessionIds?: string[];
   /** Open sessions of the runner a supervisor is needed for (sessionNeededSql: a Merge, a Commit or an end to run, a
    *  turn in flight, …) that this process does not supervise, at most 200, RUNNING ones first
    *  (docs/design/runner-sync-at-scale.md §5.3): attach each with GET /runner/sessions/reclaim?ids=. Level-triggered:
@@ -4330,6 +4336,14 @@ export const RECLAIM_COLD_CONFIG_ON_CLAIM_V1 = 'reclaim-cold-config-on-claim/v1'
  * GET /runner/sessions/reclaim?ids=. A runner without it is answered no list.
  */
 export const SESSION_ATTACH_V1 = 'session-attach/v1';
+
+/**
+ * Runner capability (X-Orbit-Runner-Capabilities, read on each request): the runner tells a session released for a
+ * replacement run from one taken over by a newer process (src/runner-go/transport.go sessionReleasedV1). A full
+ * heartbeat answers it `releasedSessionIds`, the lost leases that are releases, and it WIP-commits each one's checkout
+ * before detaching. A runner without it is answered no list and detaches every lost lease as a takeover, as before.
+ */
+export const SESSION_RELEASED_V1 = 'session-released-v1';
 
 /**
  * One EXECUTABLE acceptance round: what the runner's turn-complete reported for a server-queued acceptance shell turn
