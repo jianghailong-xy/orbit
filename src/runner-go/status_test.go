@@ -403,21 +403,6 @@ func TestReadUserSystemdServiceReadsTheAccountsUserUnit(t *testing.T) {
 	}
 }
 
-// The Mac's own agent (installed 2026-11-24) puts the key and its string on separate lines, which a
-// one-line match read as no service at all.
-func TestPlistNamesHome(t *testing.T) {
-	split := "<dict>\n\t\t<key>ORBIT_HOME</key>\n\t\t<string>/Users/long/.orbit</string>\n\t</dict>"
-	oneLine := "<key>ORBIT_HOME</key><string>/Users/long/.orbit</string>"
-	for _, plist := range []string{split, oneLine} {
-		if !plistNamesHome(plist, "/Users/long/.orbit") {
-			t.Errorf("%q does not name /Users/long/.orbit", plist)
-		}
-		if plistNamesHome(plist, "/tmp/iso") || plistNamesHome(plist, "/Users/long/.orbit/x") {
-			t.Errorf("%q names another home", plist)
-		}
-	}
-}
-
 func TestLaunchdServiceFrom(t *testing.T) {
 	const domain, plist = "gui/501", "/Users/alice/Library/LaunchAgents/com.orbit.runner.plist"
 	cases := []struct {

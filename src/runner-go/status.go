@@ -794,13 +794,6 @@ func readLaunchdService(u *user.User) localServiceStatus {
 	return launchdServiceFrom(out, listErr, installed, launchdDomain(string(plist), u.Uid), plistPath)
 }
 
-// plistNamesHome reports whether a LaunchAgent plist sets ORBIT_HOME to home, however it is laid
-// out: agents installed by earlier releases put the key and its string on separate lines.
-func plistNamesHome(plist, home string) bool {
-	squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
-	return strings.Contains(squeeze(plist), squeeze("<key>ORBIT_HOME</key><string>"+home+"</string>"))
-}
-
 func launchdServiceFrom(out string, listErr error, installed bool, domain, plistPath string) localServiceStatus {
 	st := localServiceStatus{State: "not-running", Manager: "launchd", Name: launchdLabel}
 	switch {
