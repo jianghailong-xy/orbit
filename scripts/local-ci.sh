@@ -27,6 +27,14 @@
 #
 # Each job's full log goes to a directory under ${LOCAL_CI_LOGS:-~/.cache/orbit-local-ci/logs};
 # a failing job prints the tail of its log. Exit status is non-zero if any job failed.
+#
+# Do not edit, merge or switch this checkout while a job runs: swift and the npm build read the
+# tree as it is, and a file changing under them fails as "modified during the build".
+#
+# go-runner runs under a clean environment (env -i with PATH, HOME and the Go cache), as CI's
+# runner has: this session's *_TOKEN / ANTHROPIC_* / CLAUDE_* variables otherwise make the
+# region-check tests read a login that the clean runner never has. Tests that drive an engine
+# installed on this machine (agy, for the Antigravity contract) can still fail here and not on CI.
 set -uo pipefail
 
 root=$(git rev-parse --show-toplevel) || { echo "not in a git checkout" >&2; exit 2; }
@@ -52,6 +60,11 @@ while [ $# -gt 0 ]; do
 done
 if [ ${#jobs[@]} -eq 0 ]; then
   jobs=("${all_jobs[@]}")
+  if [ "$fast" = 1 ]; then
+    quick=()
+    for j in "${jobs[@]}"; do case "$j" in go-runner|pg) ;; *) quick+=("$j") ;; esac; done
+    jobs=("${quick[@]}")
+  fi
   [ "$with_images" = 1 ] && jobs+=(images)
 fi
 
@@ -124,7 +137,9 @@ for job in "${jobs[@]}"; do
     javascript)    need javascript node && run javascript js ;;
     gateway)       need gateway go && run gateway bash -c 'cd src/link-gateway && go test -race ./...' ;;
     agent-eval)    need agent-eval go && run agent-eval scripts/agent-eval.sh deterministic ;;
-    go-runner)     need go-runner go && run go-runner bash -c 'cd src/runner-go && go test -timeout 30m ./...' ;;
+    go-runner)     need go-runner go && run go-runner env -i PATH="$PATH" HOME="$HOME" \
+                     GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
+                     bash -c 'cd src/runner-go && go test -timeout 30m ./...' ;;
     swift)         need swift docker && { mkdir -p "$swift_scratch";
                      run swift docker run --rm --memory=8g -v "$root":/w:ro -v "$swift_scratch":/sb \
                        -w /w/src/macos/OrbitKit swift:6.1 swift test --scratch-path /sb; } ;;
