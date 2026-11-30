@@ -74,6 +74,34 @@ export function heldForLostRunnerSql(alias: string): Prisma.Sql {
 }
 
 /**
+ * Of `sessionIds`, the runs of this runner that were held for it while it was lost and have since been released: the
+ * heartbeat's `releasedSessionIds` (SESSION_RELEASED_V1), read only of the sessions the beat already names lease-lost.
+ * `runner_lost_at` set and `finished_at` set: the hold wrote the one and `releaseLostRun` the other, in the
+ * transaction of the replacement that took the run's place, and only a revive clears `runner_lost_at` — which also
+ * clears `finished_at`. A run that is still held, its retry armed, is not one: its same session resumes in the same
+ * checkout. The runner WIP-commits a released run's checkout before it detaches, where a takeover commits nothing.
+ */
+export async function readReleasedLostRuns(
+  prisma: { session: { findMany: (args: Prisma.SessionFindManyArgs) => Promise<Array<{ id: string }>> } },
+  runnerId: string,
+  sessionIds: string[],
+): Promise<string[]> {
+  if (sessionIds.length === 0) return [];
+  const rows = await prisma.session.findMany({
+    where: {
+      id: { in: sessionIds },
+      assignedRunnerId: runnerId,
+      sessionKind: 'CONVERSATION',
+      runnerLostAt: { not: null },
+      finishedAt: { not: null },
+    },
+    select: { id: true },
+  });
+  const released = new Set(rows.map((row) => row.id));
+  return sessionIds.filter((id) => released.has(id));
+}
+
+/**
  * Release a run held for its lost runner, in the transaction that inserts the session replacing it (the task
  * scheduler's replacement, SessionsService.create `releasesLostRun`). True when it released it; false when the run is
  * no longer one to release, and then the insert beside this meets the run at the execution claim index, which is the

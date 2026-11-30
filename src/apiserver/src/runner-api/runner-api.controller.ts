@@ -3,9 +3,10 @@ import { appendRunQuestionContext, questionRecipient, RUN_QUESTION_PREFIX } from
 import { DRAIN_SKIPS_HELD, translationLanguages, turnTranslationOf } from '../sessions/turn-translation';
 import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
 import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeless-checkout';
+import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1 } from '@orbit/shared';
+import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -2788,6 +2789,13 @@ export class RunnerApiController {
         // Do not cancel on an indeterminate DB read; the next heartbeat retries.
       }
     }
+    // Of those lost leases, the ones that are a release rather than a takeover: runs held for this runner while it was
+    // lost and released by the replacement that took their place (sessions/lost-runner-run.ts). Only to a runner that
+    // declares SESSION_RELEASED_V1, which WIP-commits each before it detaches; any other runner detaches them as it
+    // always has. A read that fails names none, and the runner then detaches them as a takeover, committing nothing.
+    const releasedSessionIds = ownershipLostSessionIds.length > 0 && runnerSupportsCapability(capabilities, SESSION_RELEASED_V1)
+      ? await readReleasedLostRuns(this.prisma, runner.id, ownershipLostSessionIds).catch(() => [])
+      : [];
     // Persist each running session's live worktree diff so the composer's status bar can
     // appear mid-turn, not just at turn-complete. The `status in OPEN` guard stops a
     // straggler heartbeat from overwriting a just-finalized session's committed diff;
@@ -3136,6 +3144,8 @@ export class RunnerApiController {
       cancelSessionIds,
       ...(keepWorkSessionIds.length > 0 ? { keepWorkSessionIds } : {}),
       leaseLostSessionIds: ownershipLostSessionIds,
+      // Only to a runner that declares SESSION_RELEASED_V1, and only when it names one.
+      ...(releasedSessionIds.length > 0 ? { releasedSessionIds } : {}),
       // Only to a runner that declares session-attach/v1, and only when it names one: every other runner's answer keeps
       // its shape.
       ...(attachSessionIds.length > 0 ? { attachSessionIds } : {}),
