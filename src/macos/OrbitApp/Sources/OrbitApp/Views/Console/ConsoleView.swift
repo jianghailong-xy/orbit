@@ -190,11 +190,12 @@ struct ConsoleView: View {
         #if os(iOS)
         if #available(iOS 26.0, *) {
             transcript
-                // The soft fade, always. Left to the system, the edge under the bar follows what the
-                // bar holds: with the composer's glass drawn under the band (`bandGlass`) the folded
-                // pill is no glass of its own, and the system laid a hard-edged white band the
-                // screen's width behind it (the owner, 2026-11-30, on beta.116).
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                // the transcript runs on clear behind the band and the folded pill, and only their
+                // glass softens it. Left to the system, the edge turned hard — a white band the
+                // screen's width behind the folded pill (beta.116) — and the soft style's
+                // blur-to-clear gradient was ruled out too (the owner, 2026-12-01, on beta.118).
+                .scrollEdgeEffectHidden(true, for: .bottom)
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
                 }
