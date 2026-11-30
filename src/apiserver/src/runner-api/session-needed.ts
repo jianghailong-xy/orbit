@@ -37,8 +37,10 @@ import { sessionTurnStateSql } from '../sessions/session-turn-state';
  * the clause reads held anyway, so it never names a released one.
  *
  * Without an index on its columns it is a filter over every open row of the runner (design §8, decided in step 3):
- * 88 ms over 65,387 rows on the scale VM. So no clause may be a subquery planned once per row that a hash could
- * answer: the runner's presence is read as one uncorrelated list, not looked up again for each session.
+ * 88 ms over 65,387 rows on the scale VM. The runner's presence is read by its primary key, one row per session
+ * examined: the uncorrelated list of every runner's background sessions this once was is a Materialize over the whole
+ * runner_presence table when it is too large to hash (150,000 estimated rows against a 4 MB work_mem), so each query
+ * read 15,000 rows however few sessions the runner had (design §10.2 question 6, 2026-11-30).
  */
 export function sessionNeededSql(alias: string, options: { queuedTurnIsNoReason?: boolean } = {}): Prisma.Sql {
   const s = Prisma.raw(alias);
@@ -67,8 +69,9 @@ export function sessionNeededSql(alias: string, options: { queuedTurnIsNoReason?
       WHERE r."session_id" = ${s}."id" AND r."status" = 'RUNNING' AND r."target_runner_id" IS NULL
     )
     OR EXISTS (SELECT 1 FROM "subagent_workflow_run" w WHERE w."session_id" = ${s}."id" AND w."status" = 'RUNNING')
-    OR (${s}."assigned_runner_id", ${s}."id") IN (
-      SELECT p."runner_id", unnest(p."background_job_session_ids") FROM "runner_presence" p
+    OR EXISTS (
+      SELECT 1 FROM "runner_presence" p
+      WHERE p."runner_id" = ${s}."assigned_runner_id" AND ${s}."id" = ANY(p."background_job_session_ids")
     )
   ))`;
 }
