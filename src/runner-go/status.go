@@ -415,7 +415,7 @@ func statusServerFailure(r *statusReport, err error) {
 		next = []string{"curl -fsS " + r.Runner.Server + "/healthz", "check this machine's network, VPN or proxy, then run orbit doctor"}
 	case he.statusCode == 401:
 		c = statusCheck{Kind: "runner.credential-invalid", Level: "err", Short: "the control plane refused this runner's credential"}
-		next = []string{register, "this issues a new credential and restarts the runner's service"}
+		next = []string{register, "this issues a new credential and installs the runner's service"}
 	case he.statusCode == 403:
 		e.ServerCode = he.code()
 		c = statusCheck{Kind: "runner.refused", Level: "err", Short: "the control plane refused this runner"}
@@ -789,7 +789,7 @@ func systemdServiceFrom(unit string, props map[string]string) localServiceStatus
 func readLaunchdService(u *user.User) localServiceStatus {
 	plistPath := launchAgentPath(u.HomeDir)
 	plist, err := os.ReadFile(plistPath)
-	installed := err == nil && strings.Contains(string(plist), "<key>ORBIT_HOME</key><string>"+machineHome()+"</string>")
+	installed := err == nil && plistNamesHome(string(plist), machineHome())
 	out, listErr := serviceQuery("launchctl", "list", launchdLabel)
 	return launchdServiceFrom(out, listErr, installed, launchdDomain(string(plist), u.Uid), plistPath)
 }
