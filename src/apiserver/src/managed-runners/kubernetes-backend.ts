@@ -161,6 +161,9 @@ function madeForAnother(pv: PersistentVolume, pvc: PersistentVolumeClaim): strin
   return `PV ${pv.metadata.name} was created at ${pv.metadata.creationTimestamp}, before PVC ${pvc.metadata.name} (${pvc.metadata.creationTimestamp}): it was made for another claim first`;
 }
 
+/** How much of the cluster's answer a stored failure detail keeps. */
+const DETAIL_MAX = 1000;
+
 /** The waiting reasons the kubelet gives a container it is still making: its image being pulled, the container created. */
 const PREPARING_REASONS: ReadonlySet<string> = new Set(['ContainerCreating', 'PodInitializing']);
 
@@ -434,11 +437,12 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     // <code>: …") or any other — and the API server answers that 403 too. The manager's permissions were fine:
     // the webhook's own words are the operator's detail.
     const admission = error.status === 403 ? /admission webhook ".*/.exec(error.message) : null;
-    if (admission) return { retryable: false, code: 'KUBERNETES_ADMISSION_REFUSED', detail: admission[0], log };
+    if (admission) return { retryable: false, code: 'KUBERNETES_ADMISSION_REFUSED', detail: admission[0].slice(0, DETAIL_MAX), log };
+    // The cluster's own words go into the stored detail too: the log line is gone with its container.
     return {
       retryable: false,
       code: error.status === 401 || error.status === 403 ? 'KUBERNETES_FORBIDDEN' : 'KUBERNETES_REJECTED',
-      detail: `HTTP ${error.status} ${error.reason}`.trim(),
+      detail: `${`HTTP ${error.status} ${error.reason}`.trim()}: ${error.message}`.slice(0, DETAIL_MAX),
       log,
     };
   }

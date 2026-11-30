@@ -1976,3 +1976,20 @@ owner's retry. The heartbeat identity checks were not at fault.
 
 The local evidence is cases (5) and (6) of `managed-runner-image-roll.pg.spec.ts`, run with `scripts/run-pg-spec.sh`.
 The Pod's pull is played by the in-memory cluster's Pending status, not a real kubelet.
+
+## Implementation record: the cluster's words in a stored failure
+
+Recorded 2026-12-01, from production. On 2026-11-30 at 12:30:58Z, during an image roll that overlapped a deploy, the
+single-Pod admission guard refused the manager's Pod create for the hosted runner (`NOT_THE_TEMPLATE: … a container does
+not run the pinned runner image`, k3s journal on `orbit-ws03`). That release read every 403 as `KUBERNETES_FORBIDDEN`
+and stored `HTTP 403 Forbidden` alone as the detail; the guard's words were only in the apiserver's log, which the next
+deploy removed with its container. `75ef1eac92` has since made a webhook's 403 `KUBERNETES_ADMISSION_REFUSED` with
+the webhook's words as the detail. This record adds what that left out.
+
+| Area | As implemented |
+| --- | --- |
+| The cluster's words in the detail | `KUBERNETES_FORBIDDEN` and `KUBERNETES_REJECTED` now store `HTTP <status> <reason>: <the API server's message>` as the detail, not the status line alone, so the reason outlives the apiserver's container (`kubernetes-backend.ts`, `failure`). Every detail taken from the cluster, the admission refusal's included, is cut at 1000 characters. Clients never see the detail. |
+
+The local evidence is `managed-runner-backend.spec.ts` ("KubernetesBackend proves the admission guard before a Pod, and
+words failures as the manager did"). Why the guard refused a Pod the manager built from its own profile is
+docs/managed-runner-image-skew-design.md.
