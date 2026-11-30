@@ -43,7 +43,7 @@ const schedules = [];
 for (const s of specs) {
   const card = await call('POST', '/runner/schedules', {
     runner, session: sessionId,
-    body: { intent: `Every day: ${s.title}`, title: s.title, prompt: `Run the ${s.title.toLowerCase()} and report what changed.`, rule: s.rule, timezone: tz, accessLevel: s.accessLevel, runLimitMinutes: 30 },
+    body: { intent: `Every day: ${s.title}`, title: s.title, prompt: `Run the ${s.title.toLowerCase()} and report what changed.`, rule: s.rule, timezone: tz, accessLevel: s.accessLevel },
   });
   save(`seed-create-${schedules.length}`, card);
   const requestId = card.requestId ?? card.request?.id ?? card.card?.id ?? card.id;

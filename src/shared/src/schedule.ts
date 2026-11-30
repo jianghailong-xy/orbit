@@ -823,7 +823,7 @@ export const SCHEDULE_PAGE_CHAT_COPY = {
   ],
   envelope:
     'Moving a time, rewording what a task checks or how it reports applies at once, and you can undo it. More runs, '
-    + 'longer runs, more access or another workspace need your Allow.',
+    + 'more access or another workspace need your Allow.',
   empty: {
     summary: 'You have no scheduled tasks yet.',
     examplesLead: "Say what should happen and when, and I'll set it up. For example:",

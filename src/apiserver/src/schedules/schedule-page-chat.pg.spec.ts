@@ -183,7 +183,7 @@ test('the Scheduled page chat: an opening that writes nothing, a marked MANUAL s
     assert.deepEqual(opening.examples, [...T.examples]);
     assert.equal(opening.closing,
       'Moving a time, rewording what a task checks or how it reports applies at once, and you can undo it. More runs, '
-      + 'longer runs, more access or another workspace need your Allow.');
+      + 'more access or another workspace need your Allow.');
 
     const before = await writes(owner.id);
     const reply = await api('GET', `${chat}?timezone=Asia%2FShanghai`, ownerToken);

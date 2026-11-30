@@ -165,23 +165,25 @@ test('§4 the page chat is still judged as a session: a widening returns PENDING
   const w = await world('widen');
   const s = await w.create('Codex stable check');
   const chat = await session(w, [
-    { content: 'Give it an hour each run', status: 'IN_FLIGHT' },
-    { content: 'and run it twice a day', status: 'PENDING' },
+    { content: 'Run it every hour', status: 'IN_FLIGHT' },
+    { content: 'and let it open PRs', status: 'PENDING' },
   ]);
 
-  const asked = await service.update(chat, s.id, { runLimitMinutes: 60 });
+  // Every hour of every day: 168 runs a week, more than the daily schedule's envelope allows.
+  const hourly = { kind: 'EVERY', minutes: 60, time: '00:00', weekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] };
+  const asked = await service.update(chat, s.id, { rule: hourly });
   assert.equal(asked.outcome, 'PENDING');
   if (asked.outcome !== 'PENDING') return;
   assert.equal(asked.request.kind, 'UPDATE');
   assert.equal(asked.request.state, 'PENDING');
   assert.equal(asked.request.askedBy, 'USER');
   assert.equal(asked.request.askedBySessionId, chat.sessionId);
-  assert.equal(asked.request.askedText, 'Give it an hour each run');
+  assert.equal(asked.request.askedText, 'Run it every hour');
 
   const after = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
   assert.equal(after.revision, 1, 'nothing applied');
-  assert.equal(after.runLimitMinutes, 30);
-  assert.equal(after.envelopeRunLimitMinutes, 30);
+  assert.deepEqual(after.rule, { kind: 'DAILY', time: '10:00' });
+  assert.equal(after.envelopeRunsPerWeek, 7);
   assert.equal(await db.scheduleRevision.count({ where: { scheduleId: s.id, revision: { gt: 1 } } }), 0);
 });
 
