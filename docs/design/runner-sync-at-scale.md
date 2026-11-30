@@ -462,7 +462,7 @@ Each step ships alone and leaves the system correct. The scale VM is `/mnt/tmp/o
    checkout and uploads still on disk after two sweeps. Repeat against a server built without step 2 to show the
    fallback.
 6. **Supervised set by delta (server, then runner).** Tables, beat statement, sync route, `supervisedDeltaV1` behind
-   its switch; then the runner's `supervised-delta/v1`.
+   its switch; then the runner's `supervised-delta/v1`. *Not built for now: §10.2 question 2.*
    *Verify:* server tests at 20,000 and 100,000 set members. Runner tests: lost beat, lost answer, `resync`,
    crash mid-sync. On the VM with every session forced supervised (step 5 disabled by flag): beat bytes on the link,
    beats accepted at 65,535, then truncate the two tables and watch one resync restore the fence; kill one of two
@@ -506,6 +506,30 @@ full-reconcile churn; whether it is worth building once step 5 has shipped is qu
 2. **Build step 6 at all?** After step 5 a runner with 65,535 open sessions supervises hundreds, well under the
    bound. The delta protocol then buys smaller beats and no full reconcile per set change, for two tables, a route
    and a switch. Recommendation: build it, but after step 7 has shown what the steady set size really is.
+   *Decided after step 7 (2026-11-30): not now.* On the scale VM (65,391 open sessions, steps 2 to 5 and 7,
+   `supervisorRetireAfter` 3 minutes), 100 answered turns to different sessions left 32 supervised while their engines
+   were warm (32 is `maxConcurrent`) and 0 once they went cold, with the server's needed count 0 both times. The steady
+   set is the needed sessions plus at most `maxConcurrent` warm ones. It no longer grows with open sessions, and that
+   growth was the reason for part C. What step 6 would still buy, measured for a runner with 65,535 open sessions and
+   80 supervised (a local PostgreSQL 16 with jit off, as production runs it, and the route in process; task
+   [355uUSVaiK8t1CdWfzxxe](orbit-task:355uUSVaiK8t1CdWfzxxe)):
+   - **Beat size: next to nothing.** Step 5's beats carried 2,776 B of typed fields on the link, all accepted. The
+     body is 3.4 KB of JSON with 80 ids and 2.6 MB with 65,535. `session_ids` would keep the streaming sessions, so a
+     beat would lose only the needed sessions that do not stream: none on the VM.
+   - **The beat and its fence: nothing.** A quiet beat takes 13 ms (255 ms with all 65,535 supervised). A runner of
+     1,692 sessions in the same table takes as long, so with a set this small the cost follows the table, not the set.
+   - **Full reconciles per set change: the one real saving, and a small one.** A supervisor that starts or retires
+     makes the next beat reconcile in full (`INPUTS`): 103 ms against 13 ms, 25 ms of it the attach query (361 ms
+     with PostgreSQL's default jit on). Beats come every 30 s, so a set that changes on every beat adds at most 108
+     full reconciles an hour to the period's 12: about 10 s of apiserver time an hour.
+   For that, step 6 would add two UNLOGGED tables and their sweep, a delta and a digest compare in the beat
+   statement, a paged sync route, the digest kept on both sides, a capability, a server word behind a switch, the
+   fallbacks of §6 and the failures of §7. *What would make it worth building:* a runner whose steady set reaches the
+   thousands, from its needed sessions alone (jobs, SubAgents, approvals, merges) or from a `maxConcurrent` that high.
+   The runner logs the count whenever it changes (`supervisors: N supervised: …`). Measure again then: with 65,535
+   supervised, a quiet beat cost 255 ms, a full reconcile 545 ms, and the body was 2.6 MB. `INPUTS` reconciles alone
+   are not a reason: a full reconcile costs the same whatever forced it. If they ever weigh, make the full reconcile
+   cheaper, since the period's reconciles and every HTTPS beat pay that cost too.
 3. **`supervisorRetireAfter`.** 30 minutes is a guess. Shorter saves memory; longer avoids rebuilding a supervisor
    for a session spoken to every half hour. A rebuild costs about 6 ms plus a checkout that is usually still on disk.
 4. **Should a dormant session's lease stay with a dead process?** It is safe by §5.2, but anything that shows or
@@ -520,8 +544,39 @@ full-reconcile churn; whether it is worth building once step 5 has shipped is qu
    41 to 56 ms (38 ms mean through Prisma on full reconciles; 34 ms plus 41 ms of planning with today's 65,403
    supervised ids excluded). A partial index on P's session columns is not used, because P ORs them with EXISTS over
    other tables; using indexes would need P rewritten as a UNION of per-reason branches. See `readAttachSessionIds`.
+   *Checked at fleet scale (2026-11-30): no table scan, one correlated lookup fixed.* Throwaway PostgreSQL 16 on NVMe
+   (`/var/tmp`), migrated to main, `jit=off`, seeded by `scripts/runner-link/loadgen-seed.sh seed` and `arm` with the
+   defaults (10,000 owners, 15,000 runners, 40,000 open sessions, 5,000 of them running), plus one runner of 2,002 open
+   sessions (about 700 needing a supervisor, 2 queued-only), one of 2,002 parked sessions, and a `runner_presence` row
+   for each of the 15,000 runners (42,000 + 2,000 session rows when measured). Both queries were taken as the server
+   issues them (`readAttachSessionIds`; the page query of `RunnerApiController.reclaim`, limit 200), EXPLAIN (ANALYZE,
+   BUFFERS), second run, all buffers cached. Every plan starts from `session_open_list_runner_idx (owner_id,
+   assigned_runner_id)`, never a scan of `session`: the table's size does not enter. The shape of the cost follows the
+   runner's own rows:
+
+   | runner (open sessions) | query | before: time, buffers | after: time, buffers |
+   |---|---|---|---|
+   | typical, 3, some needed | attach / scope=needed | 0.10 ms, 59 / 0.10 ms, 59 | 0.11 ms, 58 / 0.13 ms, 58 |
+   | typical, 2, parked | attach / scope=needed | 2.7 ms, 232 / 2.4 ms, 225 | 0.11 ms, 15 / 0.11 ms, 16 |
+   | 2,002, about 700 needed | attach / scope=needed | 5.9 ms, 344 / 5.3 ms, 345 | 2.2 ms, 4,164 / 1.9 ms, 3,589 |
+   | 2,002, parked | attach / scope=needed | 7.1 ms, 344 / 7.0 ms, 345 | 2.3 ms, 6,135 / 2.2 ms, 6,136 |
+
+   (Planning 0.2 to 0.3 ms throughout; the first run of a plan, 4 ms with 1,300 catalog buffers, is not counted.)
+   The "before" column showed one defect. The last clause of P, the runner's presence list
+   `(assigned_runner_id, id) IN (SELECT runner_id, unnest(background_job_session_ids) FROM runner_presence)`, is an
+   uncorrelated list over every runner; the planner estimates 150,000 rows for it, more than a hash may hold in the
+   4 MB `work_mem`, and plans a Materialize over a sequential scan of the whole `runner_presence` (215 buffers,
+   about 1.5 to 2.5 ms at 15,000 rows) that every query pays whenever a session gets as far as that clause, which every
+   parked session does. That cost followed the fleet, not the runner: 15,000 runners each doing it every 300 s is
+   50 queries a second at 2 ms, a tenth of a core. It is now `EXISTS (SELECT 1 FROM runner_presence p WHERE
+   p.runner_id = s.assigned_runner_id AND s.id = ANY(p.background_job_session_ids))`: one lookup on the primary key per
+   session examined (`runner_presence_pkey`), the same rows by the same meaning. The cost is then the runner's own
+   sessions (about 1 µs of time and 3 buffers each): 0.11 ms for a parked runner of two, 2.3 ms for one of 2,002,
+   whatever the fleet. No migration: the primary key is the index. `session-tree-sql.ts` has the same uncorrelated
+   list in its own query and was not part of this question. The seed script was also repaired for the dropped
+   `session.status` column.
 7. **One-day resync interval** as the bound on undetected drift: acceptable, or should it be tied to something
-   observable instead?
+   observable instead? *Falls with question 2 (2026-11-30): without step 6 there is no resync.*
 
 ## 11. Not verified in the code
 

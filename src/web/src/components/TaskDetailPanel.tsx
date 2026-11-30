@@ -4,7 +4,6 @@ import {
   CloseOutlined,
   DeleteOutlined,
   EyeOutlined,
-  ExpandAltOutlined,
   FileMarkdownOutlined,
   GlobalOutlined,
   LeftOutlined,
@@ -71,7 +70,6 @@ import {
 import { currentProviderChoice, engineProviders, engineTitleFor, type ChoiceSources } from '../lib/sessionProviderChoices';
 import { BrandMark } from './NewSessionProviderHero';
 import { encodeId, routeId } from '../lib/idCodec';
-import { projectTaskPath } from '../lib/projectTaskRoute';
 import { revealOwnerConfirmationCard } from './DecisionRail';
 import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import { supersessionNote, taskOutcomeChip } from '../lib/taskOutcome';
@@ -2416,7 +2414,6 @@ export function TaskDetailPanel({
     }
     setOutputShown(outputShown === round.id ? null : round.id);
   };
-  const fullPagePath = q.data?.projectId ? projectTaskPath(q.data.projectId, taskId) : `/tasks/${encodeId(taskId)}`;
   const doneMeansRows = doneMeansChecklist({
     criteria: q.data?.acceptanceCriteria ?? null,
     command: executable ? q.data.acceptanceCommand : null,
@@ -2447,9 +2444,6 @@ export function TaskDetailPanel({
         ) : (
           <span className="tdp-compact-kicker">Task</span>
         )}
-        <Tooltip content="Open the full task page">
-          <Button variant="text" icon={<ExpandAltOutlined />} aria-label="Open the full task page" onClick={() => navigate(fullPagePath)} />
-        </Tooltip>
         {moreMenu}
         <Button variant="text" icon={<CloseOutlined />} onClick={onClose} aria-label="Close" />
       </div>

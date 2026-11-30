@@ -2546,6 +2546,7 @@ func askCreateCard(t *Transport, sessionID, toolName string, input interface{}, 
 // prompt's own loop still ended on a deploy's first 502 — the engine asked again, the owner
 // approved the second card, and the first sat PENDING on the conversation's row.
 func awaitApprovalDecision(ctx context.Context, t *Transport, sessionID, approvalID string) (*ApprovalDecisionResponse, error) {
+	defer t.readingApproval(sessionID)()
 	for {
 		dec, err := t.pollApproval(ctx, sessionID, approvalID)
 		if err == nil {

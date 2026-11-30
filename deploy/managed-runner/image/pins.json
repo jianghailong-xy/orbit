@@ -1,5 +1,5 @@
 {
-  "metadataVerifiedOn": "2026-11-29",
+  "metadataVerifiedOn": "2026-11-30",
   "supportedPlatforms": [
     "linux/amd64",
     "linux/arm64"
@@ -19,10 +19,10 @@
     }
   },
   "antigravityCli": {
-    "version": "1.5.19",
+    "version": "1.5.20",
     "sha512": {
-      "linux/amd64": "8160da6ceef2b7b62bb4a630b54b3fb4ee5283377509230736880c4ba4815e848a25cf346954a98134b647eb2f5d34e0364e77fbf74367ffd7dc29c525ddd82d",
-      "linux/arm64": "eeecedfc2a63af281e245d73bb69f949a17c6d3ebcd3d023220056ddcc05e204a00d1d0ea77f68741b2fc15a1f66f740bc0e3bf800d734721c60938e61653010"
+      "linux/amd64": "18f3e9fde2aa605762b1b0950915fa6675ec19c2fbc207119ef20b1e8ff02ff6a85e5c7b90e3db44004127dc32bd0b5da717284624d339b7c559a143a30f2f4c",
+      "linux/arm64": "03b1ead36217ab57eb10ab7ddeb2957133da12011b8b579786419a35c51a94757a66240af2cbd0e6de20a29020f9c8447d46baf8e812330f3f351e247f3755df"
     }
   },
   "cursorCli": {

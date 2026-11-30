@@ -896,7 +896,9 @@ struct ConsoleView: View {
                         }
                         .disabled(session.capabilities?.canRestore == false)
                     } else if session.effectiveLifecycleState == .open {
-                        Button { appModel.completeSession(session.id) } label: {
+                        Button {
+                            appModel.sessionCompletionConfirmation = appModel.completeSession(session.id)
+                        } label: {
                             Label("Complete Session", systemImage: "checkmark.circle")
                             if session.effectiveRunState.isLive { Text("Stops the current run") }
                         }

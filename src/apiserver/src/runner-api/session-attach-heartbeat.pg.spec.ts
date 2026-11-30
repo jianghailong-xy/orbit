@@ -10,7 +10,8 @@
  *   1. a Merge, a Commit and an end on a dormant session each list it on the next beat, the reconcile stays pending
  *      while it is listed, and it stops being listed once the beat names it supervised;
  *   2. a runner that does not declare session-attach/v1 is answered no list, the same sessions waiting;
- *   3. a RUNNING session no process supervises is listed first, ahead of a full list of other needs (HTTPS beat).
+ *   3. a session whose only need is a queued turn is left out (its claim takes it over); any other reason lists it;
+ *   4. a RUNNING session no process supervises is listed first, ahead of a full list of other needs (HTTPS beat).
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/session-attach-heartbeat.pg.spec.ts
  *
@@ -236,6 +237,30 @@ test('the heartbeat answers what to attach', { skip: !URL_, concurrency: 1, time
     const capable = await beat(WITH_ATTACH);
     assert.deepEqual(capable.attachSessionIds, [waiting], 'the same session, to a runner that declares it');
     await sql.query(`UPDATE "session" SET turn_state = NULL, finished_at = now() - interval '10 minutes' WHERE id = $1`, [waiting]);
+  });
+
+  await t.test('a session whose only need is a queued turn is left out of the list', async () => {
+    const queued = await dormant(mine, { turnState: 'QUEUED' });
+    const pending = await dormant(mine);
+    await prisma.conversationTurn.create({
+      data: { sessionId: pending, seq: 1, clientTurnId: randomUUID(), content: 'hi', status: 'PENDING' },
+    });
+    // Each queued session with one more reason of P is listed.
+    const withMerge = await dormant(mine, { turnState: 'QUEUED', mergeStatus: 'pending' });
+    const withEnd = await dormant(mine, { turnState: 'QUEUED', cancelRequestedAt: new Date() });
+    const withJob = await dormant(mine, { turnState: 'QUEUED', runningBgJobs: ['bgj_x'] });
+    const withApproval = await dormant(mine, { turnState: 'QUEUED' });
+    await prisma.approval.create({ data: { sessionId: withApproval, toolName: 'Bash', input: {}, status: 'PENDING' } });
+    const wanted = [withMerge, withEnd, withJob, withApproval].sort();
+    const answer = await beat();
+    const listed = [...(answer.attachSessionIds ?? [])].sort();
+    assert.equal(listed.includes(queued), false, 'a QUEUED turn alone is not listed');
+    assert.equal(listed.includes(pending), false, 'a PENDING conversation turn alone is not listed');
+    assert.deepEqual(listed.filter((id) => wanted.includes(id)), wanted, 'with any other reason it is listed');
+    // P itself is unchanged: scope=needed still reads queued sessions (session-needed.pg.spec.ts).
+    for (const id of [queued, pending, withMerge, withEnd, withJob, withApproval]) {
+      await sql.query(`UPDATE "session" SET turn_state = NULL, finished_at = now() - interval '10 minutes' WHERE id = $1`, [id]);
+    }
   });
 
   await t.test('a RUNNING session nobody supervises is listed first, ahead of a full list (HTTPS)', async () => {

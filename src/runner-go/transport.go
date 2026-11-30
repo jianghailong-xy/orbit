@@ -309,6 +309,35 @@ type Transport struct {
 	// observer hears about every request and card of the tool call it was set for (transport_observe.go).
 	observerMu sync.Mutex
 	observer   func(transportEvent)
+	// approvalReaders counts, by session, the readers in this process waiting on one of its approval cards
+	// (awaitApprovalDecision). A supervisor whose session has one is not retired (sessionPool.retireCold).
+	approvalReadersMu sync.Mutex
+	approvalReaders   map[string]int
+}
+
+// readingApproval counts one reader of the session's approval card until the func it returns is called.
+func (t *Transport) readingApproval(sessionID string) func() {
+	key := decodeSessionID(sessionID)
+	t.approvalReadersMu.Lock()
+	if t.approvalReaders == nil {
+		t.approvalReaders = map[string]int{}
+	}
+	t.approvalReaders[key]++
+	t.approvalReadersMu.Unlock()
+	return func() {
+		t.approvalReadersMu.Lock()
+		if t.approvalReaders[key]--; t.approvalReaders[key] <= 0 {
+			delete(t.approvalReaders, key)
+		}
+		t.approvalReadersMu.Unlock()
+	}
+}
+
+// readsApproval reports whether a reader in this process waits on one of the session's approval cards.
+func (t *Transport) readsApproval(sessionID string) bool {
+	t.approvalReadersMu.Lock()
+	defer t.approvalReadersMu.Unlock()
+	return t.approvalReaders[decodeSessionID(sessionID)] > 0
 }
 
 // eventStreams is the sessions' event streams of the daemon's transport (link_events.go). Nil on any

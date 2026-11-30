@@ -510,6 +510,12 @@ final class AppModel {
 #if DEBUG
     /// Test-only: a screenshot gallery's Drive model.
     func seedDriveForTesting(_ model: DriveModel) { drive = model }
+
+    func seedSessionCompletionForTesting(api: APIClient) {
+        self.api = api
+        openListReader = OpenListReader(api: api)
+        ownerRequests = OwnerRequestsModel(api: api)
+    }
 #endif
 
     init() {
@@ -948,6 +954,7 @@ final class AppModel {
 
     func logout() {
         apiGeneration &+= 1
+        sessionCompletionConfirmation = nil
         #if os(iOS)
         needsYouSeen = nil
         needsYouToasts = []
@@ -2890,19 +2897,19 @@ final class AppModel {
         }
     }
 
-    /// ⌘D: complete the open session. The server ends a live run as part of the same completion
-    /// operation, so this is one immediate action for every run state. Clears the selection, then
-    /// refreshes Open.
+    /// ⌘D: complete the open session. The server also ends any live run.
     func completeCurrentSession() {
         guard let id = currentSessionID else { return }
         guard canCompleteCurrentSession else {
             errorText = "This session can't be completed right now."
             return
         }
-        performCurrentSessionCompletion(id)
+        sessionCompletionConfirmation = prepareSessionCompletion(id) { [weak self] withdraw in
+            self?.performCurrentSessionCompletion(id, withdrawPendingQuestions: withdraw)
+        }
     }
 
-    private func performCurrentSessionCompletion(_ id: String) {
+    private func performCurrentSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
             errorText = "This session can't be completed right now."
@@ -2914,7 +2921,7 @@ final class AppModel {
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do {
-                try await api.completeSession(id)
+                try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions)
             } catch {
                 revealTrashedSession(id)
                 errorText = "Couldn't complete the session."
@@ -2924,6 +2931,7 @@ final class AppModel {
             sessionDetails.remove(id)
             await loadSessions()
             revealTrashedSession(id)
+            if withdrawPendingQuestions { await ownerRequests?.load() }
         }
     }
 
@@ -3137,10 +3145,32 @@ final class AppModel {
         }
     }
 
-    /// Complete a session, drop it from any open pane and offer Undo. Like Delete, the row leaves
-    /// every list on the tap rather than once the server has answered and the lists have been read
-    /// again (`hideTrashedSession`); a refusal brings it back.
-    func completeSession(_ id: String) {
+    var sessionCompletionConfirmation: SessionCompletionConfirmation?
+
+    /// Complete immediately when the session has no open questions. Otherwise the action waits
+    /// for the confirmation in the view that raised it.
+    func prepareSessionCompletion(_ id: String, perform: @escaping (Bool) -> Void) -> SessionCompletionConfirmation? {
+        let count = OwnerRequests.questionsCompleteEnds(ownerRequests?.open ?? [], sessionID: id).count
+        guard count > 0 else {
+            perform(false)
+            return nil
+        }
+        return SessionCompletionConfirmation(count: count, confirm: { perform(true) })
+    }
+
+    /// Complete a session from its row or console, drop it from any open pane and offer Undo.
+    func completeSession(_ id: String) -> SessionCompletionConfirmation? {
+        guard api != nil else { return nil }
+        guard session(id: id)?.capabilities?.canComplete != false else {
+            errorText = "This session can't be completed right now."
+            return nil
+        }
+        return prepareSessionCompletion(id) { [weak self] withdraw in
+            self?.performSessionCompletion(id, withdrawPendingQuestions: withdraw)
+        }
+    }
+
+    private func performSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
             errorText = "This session can't be completed right now."
@@ -3152,7 +3182,7 @@ final class AppModel {
         dropIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
-            do { try await api.completeSession(id) }
+            do { try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions) }
             catch {
                 revealTrashedSession(id)
                 showToast("Couldn't complete the session", sessionID: id, sessionTitle: name,
@@ -3164,6 +3194,7 @@ final class AppModel {
             showToast("Session completed", sessionID: id, sessionTitle: name, canUndo: true)
             await reloadSessionLists()
             revealTrashedSession(id)
+            if withdrawPendingQuestions { await ownerRequests?.load() }
         }
     }
 

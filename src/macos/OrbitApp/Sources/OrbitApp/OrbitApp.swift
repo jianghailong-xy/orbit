@@ -136,11 +136,13 @@ struct OrbitApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
+        @Bindable var model = model
         Group {
             if model.signedIn {
                 MainView()
                     .sessionSearchSheet(model)
                     .wikiCreateHost(model)
+                    .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
             } else {
                 LoginView()
             }
