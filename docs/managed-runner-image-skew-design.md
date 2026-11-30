@@ -18,7 +18,7 @@ NOT_THE_TEMPLATE: the Pod is not the managed runner template: a container does n
 
 The runner went FAILED. It is retried by itself only once work waits for it, or when the owner presses Retry. Two other
 runners rolled 11 and 17 seconds later were admitted. RBAC, credentials and the cluster were fine (k3s journal on
-`orbit-ws03`; the production row and logs). Commit `96d9e266fb` makes such a refusal read as an admission refusal
+`orbit-ws03`; the production row and logs). Commit `75ef1eac92` makes such a refusal read as an admission refusal
 rather than a permissions problem. This proposal is about why the refusal happened.
 
 Which process created the Pod and which one answered the webhook is inferred, not proven. The old apiserver's log went
@@ -134,7 +134,7 @@ by part 1 in the new process; the old process can still roll back once, on the f
 - **A rollback across the change.** When the deploy rolls back to a release without part 1, `-next` runs old code. It
   creates Pods on its pin while the gateway still points at the process with part 1, whose guard read its profile at
   start and admits only the newer image and its own previous one. That is the 2026-11-30 refusal again, once. Since
-  commit `96d9e266fb` it reads as an admission refusal and is retried while work waits.
+  commit `75ef1eac92` it reads as an admission refusal and is retried while work waits.
 
 ## Options considered
 
