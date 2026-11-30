@@ -789,9 +789,16 @@ func systemdServiceFrom(unit string, props map[string]string) localServiceStatus
 func readLaunchdService(u *user.User) localServiceStatus {
 	plistPath := launchAgentPath(u.HomeDir)
 	plist, err := os.ReadFile(plistPath)
-	installed := err == nil && strings.Contains(string(plist), "<key>ORBIT_HOME</key><string>"+machineHome()+"</string>")
+	installed := err == nil && plistNamesHome(string(plist), machineHome())
 	out, listErr := serviceQuery("launchctl", "list", launchdLabel)
 	return launchdServiceFrom(out, listErr, installed, launchdDomain(string(plist), u.Uid), plistPath)
+}
+
+// plistNamesHome reports whether a LaunchAgent plist sets ORBIT_HOME to home, however it is laid
+// out: agents installed by earlier releases put the key and its string on separate lines.
+func plistNamesHome(plist, home string) bool {
+	squeeze := func(s string) string { return strings.Join(strings.Fields(s), "") }
+	return strings.Contains(squeeze(plist), squeeze("<key>ORBIT_HOME</key><string>"+home+"</string>"))
 }
 
 func launchdServiceFrom(out string, listErr error, installed bool, domain, plistPath string) localServiceStatus {
