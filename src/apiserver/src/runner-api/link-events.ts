@@ -4,6 +4,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { ManagedRunnerManagementState, Prisma } from '@prisma/client';
 import { toUuid, type NormalizedRunEvent, type RunEventType } from '@orbit/shared';
 
+import { isTerminalResumeHandoffOwner } from '../common/session-inbox-fence';
 import { NON_REPLAYABLE_EVENT_TYPES, TOMBSTONE_EVENT_TYPE } from '../common/system-noise';
 import { classifyTransactionFault } from '../common/transaction-retry';
 import { managedRunnerInstanceOffer, managedRunnerInstanceVerdict } from '../managed-runners/managed-runner-instance';
@@ -82,6 +83,38 @@ export interface LinkEventsAnswer {
 
 /** What a batch that is not one is answered with. */
 export const EVENT_BATCH_MALFORMED = 'EVENT_BATCH_MALFORMED';
+
+/**
+ * The refusal of a batch of a session that is not open now and will be again (project "Runner disconnects keep their
+ * work", step 2): closed with a retry armed or being claimed (auto-retry.service.ts), or revived and waiting for its
+ * runner's claim, its inbox lease held by a terminal resume's handoff owner (common/session-inbox-fence.ts). Final for
+ * this supervisor, as 'session is no longer open' is, but the runner keeps the session's events in its spool, and the
+ * revived session's supervisor sends them first and numbers its own after them (src/runner-go/link_events.go
+ * failLocked). Answered only to a runner that declares LINK_EVENTS_REVIVABLE_CAPABILITY: an older one would read an
+ * unknown code as a refusal to send again.
+ */
+export const SESSION_CLOSED_REVIVABLE = 'SESSION_CLOSED_REVIVABLE';
+/** What a runner that reads SESSION_CLOSED_REVIVABLE declares (src/runner-go/transport.go linkEventsRevivableV1). */
+export const LINK_EVENTS_REVIVABLE_CAPABILITY = 'link-events-revivable-v1';
+
+/**
+ * Whether a session whose batch the ingest refused will be open again: closed with a retry armed or being claimed, or
+ * revived and waiting for its runner's claim. Read after the refusal, as the session stands now: a retry armed or
+ * disarmed since is what the runner's spool should follow.
+ */
+export async function sessionRevivable(
+  prisma: { session: Pick<Prisma.TransactionClient['session'], 'findUnique'> },
+  sessionId: string,
+): Promise<boolean> {
+  const row = await prisma.session.findUnique({
+    where: { id: sessionId },
+    select: { finishedAt: true, retryAt: true, retryClaimedAt: true, inboxLeaseOwner: true },
+  });
+  if (!row) return false;
+  // A retry the sweep has claimed and is resuming has its retryAt cleared and its claim stamped (auto-retry.service.ts).
+  if (row.finishedAt) return row.retryAt !== null || row.retryClaimedAt !== null;
+  return isTerminalResumeHandoffOwner(row.inboxLeaseOwner);
+}
 
 /** `run_event.seq` is an int4. */
 const MAX_SEQ = 2_147_483_647;

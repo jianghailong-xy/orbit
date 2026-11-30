@@ -474,10 +474,13 @@ import { normalizeToolOutputEvent } from './tool-output';
 import type { KeyObject } from 'node:crypto';
 import {
   admitLinkCallConnections,
+  LINK_EVENTS_REVIVABLE_CAPABILITY,
   linkCallCutShort,
   readLinkEventBatch,
   refusedValueState,
   rejectionOf,
+  SESSION_CLOSED_REVIVABLE,
+  sessionRevivable,
   storedLinkCallSeqs,
   tombstoneRow,
   unstorableTombstone,
@@ -9453,9 +9456,10 @@ export class RunnerApiController {
     @Param('id', PublicIdPipe) sessionId: string,
     @Body() batch: RunEventBatch,
     @CurrentRunnerLink() link?: RunnerLinkContext,
+    @Headers(RUNNER_CAPABILITIES_HEADER) capabilities?: string | string[],
   ) {
     await this.assertEngineSessionById(sessionId, (runner as { ownerId?: string }).ownerId);
-    if (link) return this.linkEvents(runner, sessionId, batch, link);
+    if (link) return this.linkEvents(runner, sessionId, batch, link, parseRunnerCapabilities(capabilities) ?? []);
     const leaseOwner = parseLeaseGeneration(batch?.leaseOwner);
     // Sanitized here, at the edge, so nothing downstream can carry a byte Postgres refuses:
     // every write below — run_event.payload, tool_call, the denormalized preview columns — is
@@ -9485,17 +9489,33 @@ export class RunnerApiController {
    * because the database refuses one of its values (storeLinkEvents). Any other failure fails the batch as it does over
    * HTTPS: the session closed, the lease lost, the database unavailable, a fault in the ingest itself. Nothing is
    * tombstoned for such a failure, because it is not the event's own.
+   *
+   * A session closed with a retry armed, or revived and waiting for its runner's claim, is refused as one that will be
+   * open again (SESSION_CLOSED_REVIVABLE, link-events.ts) to a runner that declares it reads that refusal
+   * (LINK_EVENTS_REVIVABLE_CAPABILITY): it keeps the session's events in its spool, and the revived session's
+   * supervisor sends them first. Any other runner is refused as before, and drops them.
    */
   private async linkEvents(
     runner: { id: string },
     sessionId: string,
     batch: unknown,
     link: RunnerLinkContext,
+    capabilities: readonly string[] = [],
   ): Promise<LinkEventsAnswer> {
     // The process the link token was minted for: the connection is its, whatever the body says.
     const leaseOwner = parseLeaseGeneration(link.leaseOwner, 'leaseOwner');
     const { events, tombstones, firstSeq, lastSeq } = readLinkEventBatch(batch);
-    const { unstorable, alreadyStored } = await this.storeLinkEvents(runner, sessionId, leaseOwner, events, tombstones);
+    let stored: { unstorable: LinkTombstone[]; alreadyStored: number };
+    try {
+      stored = await this.storeLinkEvents(runner, sessionId, leaseOwner, events, tombstones);
+    } catch (error) {
+      if (error instanceof ConflictException && capabilities.includes(LINK_EVENTS_REVIVABLE_CAPABILITY)
+        && await sessionRevivable(this.prisma, sessionId)) {
+        throw new ConflictException({ code: SESSION_CLOSED_REVIVABLE, message: error.message, retryable: false });
+      }
+      throw error;
+    }
+    const { unstorable, alreadyStored } = stored;
     if (alreadyStored === 0 && tombstones.length + unstorable.length === 0) return { ok: true, durableSeq: lastSeq, rejected: [] };
     // What the session's tombstones say of the batch's seqs, whichever delivery wrote them.
     const rejected = (await this.prisma.runEvent.findMany({
