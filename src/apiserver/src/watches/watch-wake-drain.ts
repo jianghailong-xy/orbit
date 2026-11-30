@@ -27,7 +27,10 @@ export type UnrunWake =
   /** The observer was interrupted, and the interrupt deleted everything queued behind the turn it stopped. */
   | { code: 'OBSERVER_TURN_INTERRUPTED' }
   /** The owner withdrew this one queued turn. */
-  | { code: 'WAKE_WITHDRAWN'; turnId: string };
+  | { code: 'WAKE_WITHDRAWN'; turnId: string }
+  /** This one queued turn bounced: its observer's runner was unreachable for as long as a queued turn waits
+   *  (realtime/unreachable-conversation.ts). The observer lives on. */
+  | { code: 'OBSERVER_RUNNER_UNREACHABLE'; turnId: string };
 
 /**
  * A Watch wake taken off its observer's queue before any runner took it (docs/watch-contract.md §3, §5, §6).
@@ -113,5 +116,8 @@ function lastErrorOf(unrun: UnrunWake): string {
         + 'and an interrupt drops what is queued behind the turn it stops';
     case 'WAKE_WITHDRAWN':
       return "WAKE_WITHDRAWN: the wake was withdrawn from the observer session's queue before a runner took it";
+    case 'OBSERVER_RUNNER_UNREACHABLE':
+      return "OBSERVER_RUNNER_UNREACHABLE: the observer session's runner was unreachable, and the wake bounced after "
+        + 'waiting 5 minutes in its queue without a runner taking it';
   }
 }

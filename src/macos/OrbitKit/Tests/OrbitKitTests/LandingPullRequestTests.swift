@@ -131,14 +131,13 @@ final class LandingPullRequestTests: XCTestCase {
         try decode(WorkspaceLandingView.self, try XCTUnwrap(try views()["workspaceLanding"]?[key]))
     }
 
-    func testTheSettingOffersPullRequestAsDefaultAndPushAsMe() throws {
+    func testTheSettingOffersPullRequestAndPushAsMeAsDefault() throws {
         let landing = try workspace("pullRequest")
         XCTAssertEqual(landing.mode, "PULL_REQUEST")
         XCTAssertTrue(WorkspaceLandingCopy.pushAsMeEnabled(landing))
         XCTAssertEqual(WorkspaceLandingCopy.pullRequest, "Pull request")
         XCTAssertEqual(WorkspaceLandingCopy.defaultBadge, "Default")
         XCTAssertEqual(WorkspaceLandingCopy.pushAsMe, "Push as me")
-        XCTAssertEqual(WorkspaceLandingCopy.fasterBadge, "Faster")
         XCTAssertTrue(WorkspaceLandingCopy.pushAsMeBody.contains("doesn't wait for a pull request"))
         XCTAssertTrue(WorkspaceLandingCopy.pushAsMeBody.contains("Needs the right to push to main."))
         XCTAssertNil(WorkspaceLandingCopy.refusal(landing))

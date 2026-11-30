@@ -41,14 +41,17 @@ export const taskRunFingerprint = {
  *    Session, so the TARGET has to be recorded: the token derives the key, but not the session it
  *    goes on, and by the time a crashed attempt is taken over that run may have finished with a
  *    second one opened beside it.
- *  - `CREATE` — a fresh Session under the id the request names.
+ *  - `CREATE` — a fresh Session under the id the request names. `releasesLostRunId` names the run it replaces: its
+ *    task's run held for its lost runner, its retry spent (sessions/lost-runner-run.ts), released in the transaction
+ *    that inserts the new Session. Recorded so a takeover releases the run the holder planned against and no other; a
+ *    binary that does not read it inserts beside a run still held, and the claim index refuses that.
  */
 export type TaskRunPlan =
   | { kind: 'ADOPT'; sessionId: string }
   // `narrowerSessionId` is the narrower session whose press this is (sessions/session-reach.ts): the paused
   // run reads what §2.2 of the session contract says of it, in the block delivered after the brief.
   | { kind: 'RESUME'; sessionId: string; turnId: string; narrowerSessionId?: string }
-  | { kind: 'CREATE'; sessionId: string };
+  | { kind: 'CREATE'; sessionId: string; releasesLostRunId?: string };
 
 /**
  * The model-routing decision a fresh run was planned with (docs/model-routing-design.md §7.4) —

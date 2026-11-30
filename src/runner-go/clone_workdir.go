@@ -43,6 +43,9 @@ const (
 // cloneStallTimeout is how long a clone may go without progress output before it is stopped and fails.
 var cloneStallTimeout = 30 * time.Minute
 
+// cloneProgressBeatEvery is the shortest gap between two beats sent early for a clone's percentage.
+var cloneProgressBeatEvery = 3 * time.Second
+
 // cloneTempPrefix begins the name of a clone's temporary directory, made in the directory its target goes in.
 const cloneTempPrefix = ".orbit-clone-"
 
@@ -94,12 +97,17 @@ type cloner struct {
 	machine string
 	// Called when a clone starts or ends: the work directory is probed again and the next beat sent now.
 	changed func()
+	// Called when git's percentage moves, at most once per cloneProgressBeatEvery: the next beat is sent now, so the
+	// waiting card's bar follows the clone instead of the 30-second heartbeat. Nil sends nothing early.
+	progressed func()
 
 	mu    sync.Mutex
 	jobs  map[string]*cloneJob
 	seq   uint64
 	swept bool
-	wg    sync.WaitGroup
+	// When a percentage last sent a beat early.
+	lastProgressBeat time.Time
+	wg               sync.WaitGroup
 }
 
 func newCloner(ctx context.Context, machine string, changed func()) *cloner {
@@ -184,7 +192,14 @@ func (c *cloner) startLocked(request CloneRequest) {
 		report := cloneWorkDir(ctx, request, c.machine, func(progress int) {
 			c.mu.Lock()
 			job.report.Progress = &progress
+			beat := c.progressed != nil && time.Since(c.lastProgressBeat) >= cloneProgressBeatEvery
+			if beat {
+				c.lastProgressBeat = time.Now()
+			}
 			c.mu.Unlock()
+			if beat {
+				c.progressed()
+			}
 		})
 		if ctx.Err() != nil {
 			return // no longer asked for, or the runner is stopping: nothing to report

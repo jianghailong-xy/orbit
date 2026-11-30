@@ -35,6 +35,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Prisma, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { taskBoundSession } from '../test-support/task-bound-session';
 import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -168,6 +169,8 @@ test('several apiserver processes over one database: one runs the singleton swee
     const id = randomUUID();
     await db.session.create({
       data: {
+        // On a task: a plain conversation is kept through its runner's silence, and the reap is what this exercises.
+        ...(await taskBoundSession(db, ownerId, title)),
         id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title, prompt: title,
         provider: 'claude', providerBuiltin: true, turnState: 'IN_FLIGHT', runtimeSessionId: randomUUID(),
         startedAt: new Date(Date.now() - 10 * MINUTE), runClaimedAt: new Date(Date.now() - 10 * MINUTE),

@@ -181,7 +181,10 @@ final class ComposerBandFoldWiringTests: XCTestCase {
         XCTAssertTrue(motion.contains("#if DEBUG"), "only a debug build reads the slowdown")
         let composer = code(try source("Views/ComposerView.swift"))
         let surface = try slice(composer, from: "private struct ComposerGlassSurface", to: "struct ComposerView: View {")
-        XCTAssertTrue(surface.contains("content.anchorPreference(key: BandGlassFramesKey.self, value: .bounds) {"))
+        XCTAssertTrue(surface.contains("content.anchorPreference(key: BandGlassFramesKey.self, value: .bounds) {"))        // The folded bar holds no glass of its own, and left to the system its edge turned hard: a white
+        // band the screen's width behind the pill (beta.116).
+        let bar = try slice(view, from: "private func transcriptAndBand(", to: "private func composerBand(")
+        XCTAssertTrue(bar.contains(".scrollEdgeEffectStyle(.soft, for: .bottom)\n                .safeAreaBar(edge: .bottom, spacing: 0) {"))
     }
 
     /// The marks read the cards' own logic, so the bar can't say what the cards don't.

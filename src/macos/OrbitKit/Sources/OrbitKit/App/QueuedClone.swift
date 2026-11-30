@@ -25,6 +25,15 @@ public enum QueuedClone {
         "\(state == .cloning ? MachineSetupCopy.CLONE_CLONING : MachineSetupCopy.CLONE_WAITING) \(repository)"
     }
 
+    /// Web `cloneStage`: the stage over the waiting card's bar. Queued before the runner starts, Preparing on GitHub
+    /// until git's first percentage, then Downloading for receiving (the bar's first nine tenths) and Unpacking for
+    /// resolving deltas.
+    public static func stage(state: CloneState, progress: Int?) -> String {
+        if state == .pending { return "Queued" }
+        guard let progress else { return "Preparing on GitHub…" }
+        return progress < 90 ? "Downloading" : "Unpacking"
+    }
+
     /// Web `cloneRowLabel`: a held session's list line once git has reported a percentage.
     public static func rowLabel(progress: Int) -> String { "Cloning · \(progress)%" }
 
@@ -58,6 +67,7 @@ public enum QueuedClone {
             self.repository = repository
         }
         public var title: String { QueuedClone.title(state: state, repository: repository) }
+        public var stage: String { QueuedClone.stage(state: state, progress: progress) }
     }
 
     /// Where a held session's clone stands, or nil when this is not a GitHub clone still under way (then the plain

@@ -244,9 +244,9 @@ struct DiskLowCardView: View {
 }
 
 /// The waiting card of a session held by its GitHub workspace's clone (web `CloneWaitNotice`, board
-/// docs/mocks/clone-progress-wait-card ②): what is cloning, git's percentage once the stream has relayed one, and
-/// where. `compact` is the one under a transcript; the full-height one stands alone on an empty conversation. Neither
-/// has a waiting animation of its own, so the spinner shows while there is no percentage.
+/// docs/mocks/clone-progress-wait-card ②): what is cloning and where, then the stage and git's percentage over a bar,
+/// under both lines. Before git has said a percentage a segment slides along the bar. `compact` is the one under a
+/// transcript; the full-height one stands alone on an empty conversation.
 struct CloneWaitCardView: View {
     let card: QueuedClone.Card
     let machine: String?
@@ -254,31 +254,66 @@ struct CloneWaitCardView: View {
 
     var body: some View {
         VStack(spacing: compact ? 4 : 10) {
-            HStack(spacing: 6) {
-                if card.progress == nil { ProgressView().controlSize(.small) }
-                Text(card.title).font(compact ? .subheadline.weight(.semibold) : .headline)
-            }
-            if let progress = card.progress {
-                HStack(spacing: 8) {
-                    Capsule().fill(.quaternary).frame(width: 160, height: 4)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(Color.accentColor).frame(width: 160 * CGFloat(progress) / 100, height: 4)
-                        }
-                        .accessibilityElement()
-                        .accessibilityLabel(card.title)
-                        .accessibilityValue("\(progress)%")
-                    Text(verbatim: "\(progress)%").font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-                }
-            }
+            Text(card.title).font(compact ? .subheadline.weight(.semibold) : .headline)
+                .multilineTextAlignment(.center)
             Text(QueuedClone.sentence(machine: machine))
                 .font(compact ? .footnote : .callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+            VStack(spacing: 6) {
+                HStack {
+                    Text(card.stage)
+                    Spacer(minLength: 8)
+                    if let progress = card.progress { Text(verbatim: "\(progress)%").monospacedDigit() }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                CloneBar(progress: card.progress)
+                    .accessibilityElement()
+                    .accessibilityLabel(card.title)
+                    .accessibilityValue(card.progress.map { "\($0)%" } ?? card.stage)
+            }
+            .frame(maxWidth: 280)
+            .padding(.top, compact ? 4 : 2)
         }
         .padding(.horizontal, compact ? 16 : 32)
         .padding(.vertical, compact ? 10 : 0)
         .frame(maxWidth: compact ? .infinity : 420)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(compact ? "clone-wait-compact" : "clone-wait")
+    }
+}
+
+/// The clone's bar: filled to git's percentage, or, before there is one, a segment sliding across (still when Reduce
+/// Motion is on). Web `.chat-clone-bar-moving`.
+private struct CloneBar: View {
+    let progress: Int?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sliding = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(.quaternary)
+                if let progress {
+                    Capsule().fill(Color.accentColor).frame(width: width * CGFloat(progress) / 100)
+                        .animation(.easeOut(duration: 0.3), value: progress)
+                } else {
+                    Capsule().fill(Color.accentColor).frame(width: width * 0.3)
+                        .offset(x: reduceMotion ? width * 0.35 : (sliding ? width : -width * 0.3))
+                }
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: 6)
+        .onAppear { startSliding() }
+        .onChange(of: progress == nil) { _, _ in startSliding() }
+    }
+
+    private func startSliding() {
+        guard progress == nil, !reduceMotion else { return }
+        sliding = false
+        withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: false)) { sliding = true }
     }
 }
