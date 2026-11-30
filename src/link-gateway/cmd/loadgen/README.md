@@ -68,6 +68,7 @@ loadgen -fleet fleet.jsonl -api http://127.0.0.1:61086 -link-url wss://link-gate
 | `-renew-before`, `-spread-renewals` | 5m, true | When a connection is replaced. |
 | `-volatile`, `-volatile-edits` | false, 0.5 | Move the parts of a heartbeat that move in production, as above; `-volatile-edits` is the share of a running session's beats on which its worktree moved. |
 | `-live-rate` | 0 | Live deltas a second across the fleet, on the running sessions somebody watches, as above. |
+| `-process-facts` | false | Beat as runner-go does against a gateway that keeps the heartbeat's parts for the runner process (`Welcome.process_facts`): whole on the first such connection, by digest on every one after, to any node, so a reconnect makes the gateway find them on itself or another node over NATS. A `want_facts` is then the gateway asking, noted as `heartbeat_want_facts` and answered whole on the next beat, not an error. |
 | `-drain-timeout` | 30s | After the window, how long runners wait for their last acknowledgements. They send no new beat meanwhile, and close each connection with the close handshake, so the gateway sees them leave. |
 | `-interval` | 10s | How often `series.jsonl` gets a line. |
 | `-seed` | 1 | The random seed. |
