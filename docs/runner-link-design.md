@@ -1026,3 +1026,14 @@ runner 本地的两种暂存，回滚和降级时这样处理：
 - **旧 runner 的 spool。** 会话被持有期间（不论重试还挂着还是已放弃）都算"会再打开"，spool 留着，等同一台 runner 领取。替代运行释放它之后就不会再被复活：拒绝变成最终的，runner 丢掉这份 spool，旧会话断网期间的事件不入库；改动留在旧 worktree 里（第 5 步：收到"已释放"时先提交 WIP）。
 - **不变的。** 托管 runner 上的会话、runner 自己签退的会话、被归档或进了回收站的会话，照旧释放并退回任务，不挂重试，由调度器重新派发。
 - **测试。** `realtime/reap-then-reconnect.pg.spec.ts`：回收线上被持有（不释放、任务仍是 IN_PROGRESS、租约换成占位所有者、只有一个活会话），回连的批次被拒成可复活，心跳报租约丢失；runner 先回来时自动重试在同一个会话上重发，同一台 runner、同一条分支，任务没有第二个运行，领取之后 spool 的每个 seq 只存一次。`realtime/lost-runner-replacement.pg.spec.ts`：重试挂着和被领取时，整轮对账什么都不起，人按 Run 被拒；自动重试按 `runner_lost_at` 等待不花次数，过 `MAX_OFFLINE_WAIT_MS` 放弃；之后一轮对账起一个替代运行，旧会话和新会话的 `xmin` 相同（同一个事务），再跑几轮也不起第二个，旧 runner 的 spool 被最终拒绝；对被释放的旧会话的恢复在唯一索引上输掉，`sessions.resume` 的事务只跑一次、判成永久错误，重试退避 `BACKOFF_MS[0]`；反过来，旧会话先排上 turn，替代运行的插入在同一个索引上输掉，什么都不释放；重试放弃后 runner 在替代之前回来，对账重新挂上重试而不替代，同一个会话续跑。
+
+### 15.20 "已释放"信号：被替代运行释放的会话先 WIP 提交再撒手，被新进程接管的仍然什么都不提交
+
+出处：项目 356PVW9RuVhZopj4IrpNs（runner 断网保住工作，ssh + tmux 语义）第 5 步。接 §15.19。
+
+- **以前。** 心跳回答里的 `leaseLostSessionIds` 同时表示两件事：同一台机器上更新的 runner 进程接管了这个会话（takeover），或者控制面因为替代运行已经起来而释放了它（§15.19 的 `releaseLostRun`）。runner 对两者一样处理：supervisor 撒手（`detachExpectedForTakeover`），不 finalize、不提交。接管时这是对的——worktree 归新进程了；释放时不对——没有别人会再碰这个 worktree，断网期间做的改动就散在里面，迟早被回收清扫删掉。
+- **现在。** 心跳回答多一个字段 `releasedSessionIds`（`@orbit/shared` `RunnerHeartbeatResponse`），是 `leaseLostSessionIds` 的子集：其中被替代运行释放的那些。判定在 `sessions/lost-runner-run.ts` 的 `readReleasedLostRuns`：分配给这台 runner、`runner_lost_at` 非空且 `finished_at` 非空——持有时写前者，替代运行的事务里 `releaseLostRun` 写后者，只有复活会清 `runner_lost_at`（同时清 `finished_at`）。还被持有、重试挂着的会话不算（它会在同一个 worktree 里续跑）。只回答给声明了 `session-released-v1`（`SESSION_RELEASED_V1`）的 runner，名单为空时不带这个字段；读失败时也不带，runner 就按接管处理，什么都不提交。
+- **runner 收到时。** `runloop.go` 的 `applyLeaseLoss` 先处理 `releasedSessionIds`：`detachExpectedForRelease` 把 supervisor 标成"因释放而撒手"再撒手（仍然不 finalize，控制面已经把会话结了）；其余丢失的租约照旧 `detachExpectedForTakeover`。已经在为接管撒手的 supervisor 不会被改成释放。被释放的 supervisor 退出时（`runInteractiveSession` 最早注册、最后执行的 defer：引擎已停、worktree 围栏还在、`pool.finish` 之前；冷 supervisor 在 `runloop.go` 的提前返回处）调 `saveReleasedWork`：`git add -A`（跳过持有的密钥文件和 SubAgent 正在写的路径），有东西就以 `WIP: <diffstat>` 加 `Orbit-Saved: released` 提交到会话检出的分支上，`--no-verify`，不调 LLM，不上报。HEAD 游离或没有自己 worktree 的会话不提交。
+- **兼容。** 老 runner 不声明能力，收不到这个字段，行为不变；老控制面不发这个字段，新 runner 把所有丢失的租约都当接管，行为也不变。
+- **没做的。** 这个 WIP 提交不报给控制面：被释放的会话已经结束，它的 `branchSha` 停在最后一次上报。runner 在被释放之后才重启、没有这个会话的 supervisor 时，心跳里不会有它，worktree 里的改动仍然没人提交。
+- **测试。** `src/runner-go/reap_reconnect_today_test.go`：真实 supervisor 和脚本化引擎、真实 git worktree，接管时不发 `/finalize`、不提交；被释放时 supervisor 一消失，分支上就有一个只含引擎未提交文件的 WIP 提交，worktree 干净，也不发 `/finalize`。`session_pool_test.go` 的 `TestApplyLeaseLossTellsReleaseFromTakeover`、`TestSaveReleasedWorkEdges`。`runner-api/session-released-heartbeat.pg.spec.ts`：真实的回收、自动重试、调度器对账把会话先持有再释放；持有期间和被接管的会话只在 `leaseLostSessionIds` 里；释放后声明了能力的 runner 收到 `releasedSessionIds: [旧会话]`，没声明的收不到这个字段。
