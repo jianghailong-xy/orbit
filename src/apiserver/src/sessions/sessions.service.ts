@@ -1465,7 +1465,7 @@ export class SessionsService {
       changeSchedule?: { scheduleId: string; opening: unknown };
       /**
        * This session is the Scheduled page's chat (docs/scheduled-chat-design.md §4.3). Internal: set only by its door
-       * (schedules/schedule-page-chat.ts). `session.schedule_chat_at` is written in the row's own INSERT, and 1760's
+       * (schedules/schedule-page-chat.ts). `session.schedule_chat_at` is written in the row's own INSERT, and 1860's
        * guard refuses every later write of it; the session is otherwise an ordinary MANUAL one.
        */
       scheduleChat?: boolean;
@@ -2019,7 +2019,7 @@ export class SessionsService {
             scheduleChangeOpening: opts.changeSchedule.opening as Prisma.InputJsonValue,
           }
           : {}),
-        // The page chat for its whole life, from this statement (migration 1760); the guard refuses every later write.
+        // The page chat for its whole life, from this statement (migration 1860); the guard refuses every later write.
         ...(opts?.scheduleChat ? { scheduleChatAt: new Date() } : {}),
         startsTaskWork: opts?.startsTaskWork ?? false,
         // A task session must remain discoverable in Open even if an internal caller

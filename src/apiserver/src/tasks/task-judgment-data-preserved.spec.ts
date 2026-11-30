@@ -3587,14 +3587,6 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1750 adds the nullable `runner_presence.last_heard_at` (catalog only, no row rewritten) to the UNLOGGED presence
       // table. No `task`, `session`, ledger table or preserved trigger/function is touched, and no DONE fence changes.
       '1750_runner_presence_last_heard_at',
-      // 1760 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
-      // change of it; 1761 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
-      // no row is written, and no preserved relation, trigger, function of one or DONE fence changes.
-      '1760_session_schedule_chat',
-      '1761_session_schedule_chat_index',
-      // 1762 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
-      // preserved relation, trigger, function or DONE fence changes.
-      '1762_conversation_turn_schedule_context',
       // 1780 creates `drive_move` only (who moved or renamed a drive entry), with a foreign key to "user"; 1781 builds two
       // indexes CONCURRENTLY on drive_version and drive_chat_change. No row is written, and no preserved relation,
       // trigger, function or DONE fence changes.
@@ -3650,7 +3642,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // schedule_change_request JSON, superseding pending run-limit-only requests and withdrawing their owner_request
       // items. None of the preserved relations, and no trigger, function or DONE fence changes. Written as 1840,
       // renumbered to 1850 after main took 1840.
-      '1850_schedule_run_limit_removed'],
+      '1850_schedule_run_limit_removed',
+      // 1860 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
+      // change of it; 1861 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
+      // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
+      // above main's 1850 when main took 1780-1850.
+      '1860_session_schedule_chat',
+      '1861_session_schedule_chat_index',
+      // 1862 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
+      // preserved relation, trigger, function or DONE fence changes. Renumbered with 1860.
+      '1862_conversation_turn_schedule_context'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -1106,7 +1106,7 @@ interface HandedTurn {
   senderClient: string | null;
   /** A Drive chat's folder and selection, as ids (migration 1680): what `appendDriveChatNotes` reads. */
   driveContext: unknown;
-  /** A Scheduled page chat's workspace filter and selected schedule, as ids (migration 1762): what `appendSchedulePageChatNote` reads. */
+  /** A Scheduled page chat's workspace filter and selected schedule, as ids (migration 1862): what `appendSchedulePageChatNote` reads. */
   scheduleContext: unknown;
 }
 // How many times one message may be handed to an engine with nothing under it answering before the
