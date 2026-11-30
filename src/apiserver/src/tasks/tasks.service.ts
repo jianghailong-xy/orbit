@@ -141,7 +141,7 @@ import {
   isEngineSignedOut,
   signedOutEngineRefusal,
 } from '../sessions/engine-signin-preflight';
-import { RUNNER_BEATS } from '../runners/runner-presence';
+import { RUNNER_BEATS, runnerOfflineSql } from '../runners/runner-presence';
 import { readSessionPhaseFields } from '../sessions/session-phase';
 import {
   LEGACY_STATUS_SELECT,
@@ -12324,16 +12324,22 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * as the candidate scans do: a held list, a cancelled or paused project, a retired task. The quota gate, the failure
    * backoff and the project's budget are not asked: the replacement takes the held run's place rather than adding one,
    * and the 30 minutes the run waited for its runner bound it to one start per lost run.
+   *
+   * The runner coming back first still wins after the retry gave up: a held run whose runner is present again when this
+   * pass reaches it (runnerOfflineSql's negation, presence read as every reader reads it) is not replaced. Its retry is
+   * armed again instead, due at once, so the auto-retry's next sweep resumes the same session in the same worktree.
    */
   private async replaceLostRuns(): Promise<void> {
     const lost = await this.prisma.$queryRaw<Array<{
-      sessionId: string; ownerId: string; taskId: string; epoch: bigint; runSource: string;
+      sessionId: string; ownerId: string; taskId: string; epoch: bigint; runSource: string; runnerAway: boolean;
     }>>(Prisma.sql`
       SELECT s."id" AS "sessionId", s."owner_id" AS "ownerId", s."task_id" AS "taskId",
-             moment."epoch" AS "epoch", s."run_source"::text AS "runSource"
+             moment."epoch" AS "epoch", s."run_source"::text AS "runSource",
+             (r."id" IS NULL OR ${runnerOfflineSql('r')}) AS "runnerAway"
         FROM "session" s
         JOIN "task" t ON t."id" = s."task_id"
         JOIN "task_dispatch_epoch" moment ON moment."task_id" = t."id"
+        LEFT JOIN "runner" r ON r."id" = s."assigned_runner_id"
        WHERE ${heldForLostRunnerSql('s')}
          AND s."starts_task_work" = true
          AND s."deleted_at" IS NULL AND s."completed_at" IS NULL AND s."archived_at" IS NULL
@@ -12351,6 +12357,19 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
        LIMIT ${LOST_RUN_REPLACEMENTS_PER_PASS}`);
     for (const run of lost) {
       try {
+        if (!run.runnerAway) {
+          // Its runner is back before its replacement: the same session resumes. Armed again only while it still
+          // stands where this read found it, so a turn queued or a retry armed meanwhile is left as it is.
+          const rearmed = await this.prisma.$executeRaw`
+            UPDATE "session" s SET "retry_at" = now()
+             WHERE s."id" = ${run.sessionId}::uuid AND ${heldForLostRunnerSql('s')}
+               AND s."retry_at" IS NULL AND s."retry_claimed_at" IS NULL`;
+          if (rearmed > 0) {
+            this.logger.log(`task ${run.taskId}: run ${run.sessionId}, held for its lost runner, has its runner back `
+              + 'before a replacement; its retry is armed again, to resume the same session');
+          }
+          continue;
+        }
         const answer = await this.execute(
           run.ownerId,
           run.taskId,

@@ -28,7 +28,9 @@ import { turnStateOf, type TurnStateFacts } from './session-turn-state';
  *  - the retry is spent — the runner silent for MAX_OFFLINE_WAIT_MS, the auto-retry's 30-minute give-up, or the retry
  *    turned off: the task scheduler starts a replacement (TasksService.replaceLostRuns), and the old run is released
  *    by `releaseLostRun` in the transaction that inserts the replacement's session. Until then the scheduler stands
- *    aside (RUN_RETRY_ARMED): every scan of it asks that nothing holds the task, and this run does.
+ *    aside (RUN_RETRY_ARMED): every scan of it asks that nothing holds the task, and this run does. A runner present
+ *    again by the time that pass reaches the run still came back first: the pass arms its retry again instead, and
+ *    the same session resumes.
  *
  * "Held for its lost runner" is read off four facts together, so that whatever path moves the run on ends it without
  * having to know about it: `runner_lost_at` set, held, parked (no turn queued or in flight), and the inbox lease still

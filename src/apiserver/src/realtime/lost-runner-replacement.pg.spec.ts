@@ -22,7 +22,9 @@
  *       permanent, so the revive is one attempt, refused as the task already running, and the retry backs off
  *       (BACKOFF_MS) rather than firing again;
  *   (5) and the other order: a turn queued on the held run before the replacement's insert keeps it live, and the
- *       replacement's insert then loses at the same index, releasing nothing.
+ *       replacement's insert then loses at the same index, releasing nothing;
+ *   (6) the runner back after the retry gave up but before the replacement: the reconcile pass arms the held run's retry
+ *       again instead of replacing it, and the same session resumes.
  *
  * This settles the comment on the reaper's offline finalize (reaper.service.ts, "Two retries of one task are the
  * hazard").
@@ -421,4 +423,29 @@ test('an auto-run task\'s run held for its lost runner is replaced once its retr
       assert.deepEqual((await runs(v)).map((r) => ({ id: r.id, live: r.live })), [{ id: v.sessionId, live: true }],
         'the held run, its turn queued, is still the task\'s one live session: nothing was released');
     });
+
+  await t.test('(6) the runner back after its retry gave up, before the replacement: the same session resumes', async () => {
+    const u = await scheduledRun('back after the give-up');
+    await lastBeat(u, RUNNER_REAP_AFTER_MS + 1_000);
+    await reap();
+    const lostAt = (await run(u.sessionId)).runnerLostAt!;
+    await autoRetry.sweep(new Date(lostAt.getTime() + MAX_OFFLINE_WAIT_MS + 1_000));
+    assert.deepEqual({ retryAt: (await run(u.sessionId)).retryAt, held: (await run(u.sessionId)).heldForLostRunner },
+      { retryAt: null, held: true }, 'its retry gave up and the run is held, waiting for a replacement');
+    // The runner comes back before the reconcile pass reaches the run.
+    await lastBeat(u, 0);
+    await reconcile();
+    const rearmed = await run(u.sessionId);
+    assert.deepEqual((await runs(u)).map((r) => ({ id: r.id, live: r.live })), [{ id: u.sessionId, live: true }],
+      'no replacement: the runner came back first');
+    assert.ok(rearmed.retryAt !== null && rearmed.heldForLostRunner, 'the held run\'s retry is armed again instead');
+    // The auto-retry's next sweep resumes the same session, for its runner's claim.
+    await autoRetry.sweep(new Date(rearmed.retryAt!.getTime() + 1_000));
+    const resumed = await run(u.sessionId);
+    assert.deepEqual({ released: resumed.released, turnState: resumed.turnState, retryAt: resumed.retryAt },
+      { released: false, turnState: 'QUEUED', retryAt: null }, 'the same session resumes, its next turn queued for its runner');
+    assert.deepEqual((await runs(u)).map((r) => r.id), [u.sessionId], 'still the task\'s one run');
+    await reconcile();
+    assert.deepEqual((await runs(u)).map((r) => r.id), [u.sessionId], 'and the next pass starts nothing either');
+  });
 });
