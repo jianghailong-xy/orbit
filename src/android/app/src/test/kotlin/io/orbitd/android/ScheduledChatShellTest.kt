@@ -248,7 +248,13 @@ class ScheduledChatShellTest {
         compose.waitForIdle()
         val view = compose.activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap))
+        val canvas = Canvas(bitmap)
+        view.draw(canvas)
+        // A modal sheet is a window of its own: drawn over the page it opened on.
+        org.robolectric.shadows.ShadowDialog.getLatestDialog()?.window?.decorView?.takeIf { it.width > 0 }?.let { sheet ->
+            val at = IntArray(2).also(sheet::getLocationOnScreen)
+            canvas.save(); canvas.translate(at[0].toFloat(), at[1].toFloat()); sheet.draw(canvas); canvas.restore()
+        }
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }
