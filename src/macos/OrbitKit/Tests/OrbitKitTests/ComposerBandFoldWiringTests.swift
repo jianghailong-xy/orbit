@@ -80,7 +80,8 @@ final class ComposerBandFoldWiringTests: XCTestCase {
     /// glass cut there loses its rim and shadow.
     func testTheBandFoldsBehindItsBarAndIsNotRemoved() throws {
         let band = try slice(try console, from: "private func composerBand(", to: "private func bandMembers(")
-        XCTAssertTrue(band.contains(".modifier(ComposerBandFold(folded: folded))"))
+        XCTAssertTrue(band.contains(".modifier(ComposerBandFold(folded: folded, sinks: glassByBand))"))
+        XCTAssertTrue(band.contains(".modifier(ComposerBandFold(folded: folded))"), "the Mac's band, which never folds")
         XCTAssertTrue(band.contains("ZStack(alignment: .bottom)"), "the bar takes the band's place, at its foot")
         XCTAssertFalse(band.contains("if folded {\n            bandMembers"), "a branch on the flag swaps the band's identity")
         let fold = try slice(try bar, from: "struct ComposerBandFold: ViewModifier {", to: "\n}\n")
@@ -93,21 +94,21 @@ final class ComposerBandFoldWiringTests: XCTestCase {
 
     /// The pill stands centred, its foot off the screen's edge: the band stands on the safe area, so
     /// the pill reaches into it by the difference, and the folded band is exactly what the rule was
-    /// told it keeps over the list. It hugs what it says, and under Reduce Motion fades in alone rather
-    /// than growing out of the composer card's glass.
+    /// told it keeps over the list. It hugs what it says, and under Reduce Motion fades in alone, with
+    /// glass of its own, rather than taking the composer card's.
     func testThePillStandsCentredOverTheHomeIndicator() throws {
         let band = try slice(try console, from: "private func composerBand(", to: "private func bandMembers(")
         XCTAssertTrue(band.contains("if #available(iOS 26.0, *), folded {"))
         XCTAssertTrue(band.contains(".padding(.bottom, .foldedBandPillFoot - windowBottomInset)"))
-        XCTAssertTrue(band.contains("let morph = reduceMotion ? nil : ComposerGlassMorph("))
-        XCTAssertTrue(band.contains("if morph == nil {\n                        foldedPill(console, glass: nil)"),
-                      "under Reduce Motion the pill stands alone")
+        XCTAssertTrue(band.contains("if #available(iOS 26.0, *) { glassByBand = !reduceMotion }"))
+        XCTAssertTrue(band.contains("foldedPill(console, drawsGlass: !glassByBand)"),
+                      "under Reduce Motion the pill draws its own glass")
         XCTAssertFalse(band.contains(".opacity(morph == nil ? 1 : 0)"), "an invisible pill is still a button")
         let inset = try slice(try console, from: "private var windowBottomInset: CGFloat {", to: "\n    }")
         XCTAssertTrue(inset.contains("safeAreaInsets.bottom"), "the window's own inset, which nothing moves")
         let pill = try bar
         XCTAssertTrue(pill.contains(".frame(height: .foldedBandPill)"))
-        XCTAssertTrue(pill.contains(".glassEffect(.regular.interactive(), in: Capsule())"))
+        XCTAssertTrue(pill.contains("content.glassEffect(.regular.interactive(), in: Capsule())"))
         XCTAssertFalse(pill.contains("maxWidth: .infinity"), "the pill hugs what it says")
     }
 
@@ -146,32 +147,41 @@ final class ComposerBandFoldWiringTests: XCTestCase {
         XCTAssertFalse(view.contains("jumpRequest"))
         XCTAssertFalse(try bar.contains("jump"), "the pill carries no jump")
         let band = try slice(view, from: "private func composerBand(", to: "private func bandMembers(")
-        XCTAssertTrue(band.contains("FoldedBandBar(console: console, glass: glass, open: { bandOpened = true })"))
+        XCTAssertTrue(band.contains("FoldedBandBar(console: console, drawsGlass: drawsGlass, open: { bandOpened = true })"))
     }
 
-    /// The fold is Safari's address bar folding (the owner, 2026-11-30): the composer card's glass and
-    /// the pill's carry one ID in one container, so the card's shape morphs into the capsule. Only those
-    /// two share it, under the band: in a container around the whole band, the container drew the other
-    /// cards' glass itself, so the folded band's fade left the Tasks card and the branch bar standing
-    /// over the transcript, and drew the composer's glass over its field (recorded on the simulator,
-    /// 2026-11-30). The card stays in the tree (its field keeps its state) and draws no glass of its own.
-    func testOnlyTheComposersGlassAndThePillMorphUnderTheBand() throws {
+    /// The fold is Safari's address bar folding (the owner, 2026-11-30, fold-plan.html): the composer
+    /// card's glass is one view whose frame and corner move from the card to the pill and back, so it
+    /// shrinks in place and never fades. The system's glass morph between two shapes in a container was
+    /// tried first and read as a fade whose size followed the position (recorded on the simulator,
+    /// 2026-11-30); a container around the whole band also drew the other cards over the folded band
+    /// and the composer's glass over its field. The card stays in the tree (its field keeps its state)
+    /// and draws no glass of its own; the band's members sink and fade first, on their own timing.
+    func testOneGlassShrinksFromTheCardToThePill() throws {
         let view = try console
         let band = try slice(view, from: "private func composerBand(", to: "private func bandMembers(")
-        XCTAssertTrue(band.contains("ComposerGlassMorph(namespace: bandGlassNS, folded: folded)"))
-        XCTAssertTrue(band.contains(".environment(\\.composerGlassMorph, morph)"))
-        XCTAssertTrue(band.contains(".backgroundPreferenceValue(ComposerGlassFrameKey.self) { card in"))
-        XCTAssertFalse(band.contains(".scale(scale:"), "the pill grows out of the card's glass, not on its own")
+        XCTAssertTrue(band.contains(".environment(\\.composerGlassByBand, glassByBand)"))
+        XCTAssertTrue(band.contains(".backgroundPreferenceValue(BandGlassFramesKey.self) { frames in"))
+        XCTAssertTrue(band.contains(".animation(BandFoldMotion.shape, value: folded)"))
+        XCTAssertTrue(band.contains(".animation(BandFoldMotion.pillIn)"), "the marks come in over the second half")
+        XCTAssertTrue(band.contains(".anchorPreference(key: BandGlassFramesKey.self, value: .bounds) { BandGlassFrames(pill: $0) }"))
         let glass = try slice(band, from: "private func bandGlass(", to: "\n    }\n")
-        XCTAssertTrue(glass.contains("GlassEffectContainer(spacing: 0) {"))
-        XCTAssertTrue(glass.contains("if let card, !morph.folded {"))
-        XCTAssertTrue(glass.contains(".glassEffectID(ComposerGlassMorph.id, in: morph.namespace)"))
-        XCTAssertTrue(glass.contains("foldedPill(console, glass: morph.namespace)"))
-        XCTAssertFalse(try bar.contains("GlassEffectContainer"), "no container around the whole band")
-        XCTAssertTrue(try bar.contains("content.glassEffectID(ComposerGlassMorph.id, in: namespace)"))
+        XCTAssertTrue(glass.contains("? frames.pill.map { let r = proxy[$0]; return (r, r.height / 2) }"))
+        XCTAssertTrue(glass.contains(": frames.card.map { (proxy[$0.bounds], $0.cornerRadius) }"))
+        XCTAssertTrue(glass.contains("if let target {"), "one view in both states, so its frame animates")
+        XCTAssertFalse(glass.contains("opacity"), "the glass never fades")
+        for gone in ["GlassEffectContainer", "glassEffectID"] {
+            XCTAssertFalse(view.contains(gone), "no system morph: \(gone)")
+            XCTAssertFalse(try bar.contains(gone), "no system morph: \(gone)")
+        }
+        let fold = try slice(try bar, from: "struct ComposerBandFold: ViewModifier {", to: "\n}\n")
+        XCTAssertTrue(fold.contains(".animation(sinks ? (folded ? BandFoldMotion.bandOut : BandFoldMotion.bandIn) : nil) {"))
+        XCTAssertTrue(fold.contains(".offset(y: sinks && folded ? 24 : 0)"), "the cards sink toward the pill")
+        let motion = try slice(try bar, from: "enum BandFoldMotion {", to: "\n}\n")
+        XCTAssertTrue(motion.contains("#if DEBUG"), "only a debug build reads the slowdown")
         let composer = code(try source("Views/ComposerView.swift"))
         let surface = try slice(composer, from: "private struct ComposerGlassSurface", to: "struct ComposerView: View {")
-        XCTAssertTrue(surface.contains("content.anchorPreference(key: ComposerGlassFrameKey.self, value: .bounds)"))
+        XCTAssertTrue(surface.contains("content.anchorPreference(key: BandGlassFramesKey.self, value: .bounds) {"))
     }
 
     /// The marks read the cards' own logic, so the bar can't say what the cards don't.

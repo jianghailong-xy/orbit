@@ -10,17 +10,48 @@ extension CGFloat {
     static let foldedBandPillFoot: CGFloat = 22
 }
 
+/// The fold's timings (the owner, 2026-11-30, the plan board fold-plan.html): the glass changes shape
+/// over `shape`; what the band shows is gone by 45% of it and back from about 40% on the way open;
+/// the pill's marks come in from 50%. A debug build stretches them all by `-orbit.bandFoldSlowdown n`
+/// (the argument domain of UserDefaults), so a recording can show every step of the motion.
+enum BandFoldMotion {
+    static var slowdown: Double {
+        #if DEBUG
+        let n = UserDefaults.standard.double(forKey: "orbit.bandFoldSlowdown")
+        return n > 0 ? n : 1
+        #else
+        return 1
+        #endif
+    }
+
+    /// The glass: one smooth curve, no bounce.
+    static var shape: Animation { .smooth(duration: 0.35 * slowdown) }
+    /// The band's members leaving as it folds, and coming back as it opens.
+    static var bandOut: Animation { .easeIn(duration: 0.16 * slowdown) }
+    static var bandIn: Animation { .easeOut(duration: 0.21 * slowdown).delay(0.14 * slowdown) }
+    /// The pill's marks: in over the second half, out at once.
+    static var pillIn: Animation { .easeOut(duration: 0.17 * slowdown).delay(0.18 * slowdown) }
+    static var pillOut: Animation { .easeIn(duration: 0.1 * slowdown) }
+}
+
 /// The band behind its bar while it is folded (`ConsoleView.foldsBand`): no height, faded, out of
 /// reach and out of VoiceOver's — but still there, so an open list, the branch bar's sheet host and
 /// the composer's own field keep their state, as the typing fold keeps them (`TypingFold`). Never
 /// cut to its frame: folded it is invisible, and glass cut at a frame loses its rim and shadow.
+/// Where the composer's glass folds into the pill (`sinks`), the members sink toward it as they fade,
+/// on their own quicker timing (`BandFoldMotion`), so they are gone while the glass is still shrinking.
 struct ComposerBandFold: ViewModifier {
     let folded: Bool
+    var sinks = false
 
     func body(content: Content) -> some View {
         content
             .frame(height: folded ? 0 : nil, alignment: .bottom)
-            .opacity(folded ? 0 : 1)
+            .animation(sinks ? (folded ? BandFoldMotion.bandOut : BandFoldMotion.bandIn) : nil) {
+                $0.opacity(folded ? 0 : 1)
+                    .scaleEffect(sinks && folded ? 0.92 : 1, anchor: .bottom)
+                    .offset(y: sinks && folded ? 24 : 0)
+            }
             .allowsHitTesting(!folded)
             .accessibilityHidden(folded)
     }
@@ -39,9 +70,9 @@ struct ComposerBandFold: ViewModifier {
 struct FoldedBandBar: View {
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
-    /// The namespace of the glass it shares with the composer card (`ComposerGlassMorph`), so the
-    /// card folds into it; nil under Reduce Motion.
-    let glass: Namespace.ID?
+    /// Whether it draws its own capsule of glass: only under Reduce Motion. Otherwise its glass is the
+    /// composer card's, shrunk to it (`ConsoleView.bandGlass`), and the pill is only what it says.
+    let drawsGlass: Bool
     /// Open the band where the reader is.
     let open: () -> Void
 
@@ -88,8 +119,7 @@ struct FoldedBandBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .modifier(SharedGlassID(namespace: glass))
+        .modifier(PillGlass(draws: drawsGlass))
         .accessibilityLabel("Show the composer")
         .accessibilityValue(spoken(draft: draft, turnActive: turnActive, tasks: tasks, branch: branch))
     }
@@ -231,14 +261,15 @@ struct FoldedBandBar: View {
         return parts.joined(separator: ", ")
     }
 }
-/// The pill's glass ID, shared with the composer card's (`ComposerGlassMorph.id`).
+
+/// The pill's own capsule of glass, where it draws one (`FoldedBandBar.drawsGlass`).
 @available(iOS 26.0, *)
-private struct SharedGlassID: ViewModifier {
-    let namespace: Namespace.ID?
+private struct PillGlass: ViewModifier {
+    let draws: Bool
 
     func body(content: Content) -> some View {
-        if let namespace {
-            content.glassEffectID(ComposerGlassMorph.id, in: namespace)
+        if draws {
+            content.glassEffect(.regular.interactive(), in: Capsule())
         } else {
             content
         }
