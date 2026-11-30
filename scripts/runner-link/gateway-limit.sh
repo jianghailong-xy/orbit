@@ -556,7 +556,8 @@ restart_gateway() {
     [ -n "$p90" ] || [ "$n" -lt $((want * 9 / 10)) ] || p90="$(date +%s%3N)"
     [ -n "$p99" ] || [ "$n" -lt $((want * 99 / 100)) ] || p99="$(date +%s%3N)"
     [ "$n" -lt "$want" ] || p100="$(date +%s%3N)"
-    if ! systemctl list-units --no-legend "$unit-loadgen-*.scope" 2> /dev/null | grep -q .; then break; fi
+    # Not `| grep -q`: under pipefail, grep leaving at the first line makes a long listing's systemctl fail on SIGPIPE.
+    [ -n "$(systemctl list-units --no-legend "$unit-loadgen-*.scope" 2> /dev/null || true)" ] || break
     last="$n"
     sleep 1
   done
@@ -566,7 +567,7 @@ restart_gateway() {
     '{signal: $signal, connections: $want, signalMs: $signalMs, exitedMs: $exitedMs, newUpMs: $upMs,
       back50Ms: $p50, back90Ms: $p90, back99Ms: $p99, back100Ms: $p100, lastSeen: $last,
       secondsToAllBack: (if $p100 == null then null else (($p100 - $signalMs) / 1000) end)}' > "$out/restart.json"
-  log "restart: $(jq -c '{secondsToAllBack, back50: (((.back50Ms // 0) - .signalMs) / 1000), back90: (((.back90Ms // 0) - .signalMs) / 1000), back99: (((.back99Ms // 0) - .signalMs) / 1000)}' "$out/restart.json")"
+  log "restart: $(jq -c '. as $r | def after(f): (if f == null then null else ((f - $r.signalMs) / 1000) end); {secondsToAllBack, back50: after(.back50Ms), back90: after(.back90Ms), back99: after(.back99Ms)}' "$out/restart.json")"
 }
 # connections_now prints the gateway's link_connections, or nothing while it is down. awk reads to the end, so curl is not
 # cut off mid-write, and a scrape that fails is not an error: this runs under set -e and pipefail.
