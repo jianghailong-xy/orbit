@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -161,19 +162,33 @@ func privateProbeDir(name string) (string, error) {
 }
 
 func loadConfig() *RunnerConfig {
-	// This is intentionally read-only. ORBIT_HOME is inherited by agent shells,
-	// so an agent-safe command must not chmod an arbitrary environment-selected
-	// path merely by trying to load config. Trusted runner startup/save paths call
-	// hardenConfigStorage to create or migrate the private modes.
-	b, err := os.ReadFile(configPath())
+	cfg, err := readRunnerConfig()
 	if err != nil {
 		return nil
 	}
-	var c RunnerConfig
-	if json.Unmarshal(b, &c) != nil {
-		return nil
+	return cfg
+}
+
+var (
+	errRunnerConfigInvalid    = errors.New("the runner config is not valid JSON")
+	errRunnerConfigIncomplete = errors.New("the runner config has no server or runner id")
+)
+
+// readRunnerConfig is loadConfig with the reason it found nothing, for `orbit status`,
+// which tells a missing config from one it cannot read or cannot parse. It reads only:
+// ORBIT_HOME is inherited by agent shells, so a status run must not chmod an arbitrary
+// environment-selected path; trusted startup/save paths call hardenConfigStorage to
+// create or migrate the private modes.
+func readRunnerConfig() (*RunnerConfig, error) {
+	b, err := os.ReadFile(configPath())
+	if err != nil {
+		return nil, err
 	}
-	return &c
+	var c RunnerConfig
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, fmt.Errorf("%w: %v", errRunnerConfigInvalid, err)
+	}
+	return &c, nil
 }
 
 // configStoragePrivate verifies that using the owner-wide runner token from an

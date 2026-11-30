@@ -3638,6 +3638,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // already fixed; rows of `drive_sync` only, no catalog change. No `task`, `session`, ledger table or preserved
       // trigger/function is touched, and no DONE fence changes. Written as 1810, renumbered to 1840 after main took 1810-1830.
       '1840_drive_sync_handled_backfill',
+      // 1850 gives schedule.envelope_run_limit_minutes a default and strips the run limit from schedule_revision and
+      // schedule_change_request JSON, superseding pending run-limit-only requests and withdrawing their owner_request
+      // items. None of the preserved relations, and no trigger, function or DONE fence changes. Written as 1840,
+      // renumbered to 1850 after main took 1840.
+      '1850_schedule_run_limit_removed',
       // 1853 adds the nullable session.runner_lost_at (catalog only, no default, no row rewritten) and builds the partial
       // index session_runner_lost_held_idx on it CONCURRENTLY. Only `session` is touched; no trigger, function, preserved
       // relation or DONE fence changes.

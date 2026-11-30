@@ -24,7 +24,7 @@ func TestStatusPrintsTheServersRunsWith(t *testing.T) {
 	}
 	var out strings.Builder
 	printStatusAgents(&out, me.Agents)
-	want := "agents:\n" +
+	want := "workspaces:\n" +
 		"  • orbit-develop → /srv/orbit\n" +
 		"      runs with: codex · codex (the newest session a person opened here)\n" +
 		"      project \"Unattended work\": claude · claude (the project's coordinator session)\n" +

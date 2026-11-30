@@ -243,32 +243,27 @@ test(`§3 at most ${SCHEDULE_LIMIT} schedules that are not ENDED per account (SC
 // §4 the envelope
 // ---------------------------------------------------------------------------------------------------------------
 
-test('§4 the envelope is workspace, access, runs per week (ONCE 1, DAILY 7, WEEKLY its weekdays) and run limit (default 30, at most 120)', { skip }, async () => {
+test('§4 the envelope is workspace, access and runs per week (ONCE 1, DAILY 7, WEEKLY its weekdays)', { skip }, async () => {
   const w = await world('measure');
   const daily = await created(w);
   assert.deepEqual(
-    [daily.envelopeWorkspaceId, daily.envelopeAccessLevel, daily.envelopeRunsPerWeek, daily.envelopeRunLimitMinutes],
-    [w.workspaceId, 'CHECK_ONLY', 7, 30],
+    [daily.envelopeWorkspaceId, daily.envelopeAccessLevel, daily.envelopeRunsPerWeek],
+    [w.workspaceId, 'CHECK_ONLY', 7],
   );
-  assert.equal(daily.runLimitMinutes, 30);
   const weekly = await created(w, { rule: { kind: 'WEEKLY', time: '09:00', weekdays: ['MON', 'WED', 'FRI', 'MON'] } });
   assert.equal(weekly.envelopeRunsPerWeek, 3);
   const once = await created(w, { rule: { kind: 'ONCE', at: '2026-11-20T18:00' } });
   assert.equal(once.envelopeRunsPerWeek, 1);
-  const long = await created(w, { runLimitMinutes: 120 });
-  assert.equal(long.envelopeRunLimitMinutes, 120);
-  await refusedWith(service.create(w.owner, { workspaceId: w.workspaceId, ...input({ runLimitMinutes: 121 }) }), 'SCHEDULE_RUN_LIMIT_INVALID');
 });
 
 test('§4 inside the envelope a change applies at once, writes a revision naming who made it, and Undo restores it', { skip }, async () => {
   const w = await world('inside');
-  const s = await created(w, { accessLevel: 'OPEN_PR', runLimitMinutes: 60 });
+  const s = await created(w, { accessLevel: 'OPEN_PR' });
   const result = await service.update(w.session, s.id, {
     prompt: 'Check the releases page instead.',
     title: 'Codex stable',
     rule: { kind: 'WEEKLY', time: '09:00', weekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI'] },
     timezone: 'Europe/Berlin',
-    runLimitMinutes: 45,
     accessLevel: 'CHECK_ONLY',
   });
   assert.equal(result.outcome, 'APPLIED');
@@ -295,11 +290,7 @@ test('§4 inside the envelope a change applies at once, writes a revision naming
   assert.deepEqual(back.rule, s.rule);
   assert.equal(back.timezone, s.timezone);
   assert.equal(back.accessLevel, 'OPEN_PR');
-  assert.equal(back.runLimitMinutes, 60);
-  assert.deepEqual(
-    [back.envelopeAccessLevel, back.envelopeRunsPerWeek, back.envelopeRunLimitMinutes],
-    ['OPEN_PR', 7, 60],
-  );
+  assert.deepEqual([back.envelopeAccessLevel, back.envelopeRunsPerWeek], ['OPEN_PR', 7]);
   const undoRow = await db.scheduleRevision.findUniqueOrThrow({
     where: { scheduleId_revision: { scheduleId: s.id, revision: 3 } },
   });
@@ -308,14 +299,13 @@ test('§4 inside the envelope a change applies at once, writes a revision naming
   await refusedWith(service.undo(w.owner, s.id, 2), 'SCHEDULE_ALREADY_UNDONE');
 });
 
-test('§4 a change outside the envelope does not apply and waits for a decision, for each of the four parts', { skip }, async () => {
+test('§4 a change outside the envelope does not apply and waits for a decision, for each of the three parts', { skip }, async () => {
   const w = await world('outside');
   const s = await created(w, { rule: { kind: 'WEEKLY', time: '10:00', weekdays: ['MON'] } });
   const cases: Array<[string, Record<string, unknown>]> = [
     ['WORKSPACE', { workspaceId: w.otherWorkspaceId }],
     ['ACCESS_LEVEL', { accessLevel: 'OPEN_PR' }],
     ['RUNS_PER_WEEK', { rule: { kind: 'DAILY', time: '10:00' } }],
-    ['RUN_LIMIT', { runLimitMinutes: 60 }],
   ];
   for (const [part, patch] of cases) {
     const result = await service.update(w.session, s.id, patch);
@@ -327,35 +317,35 @@ test('§4 a change outside the envelope does not apply and waits for a decision,
     const now = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
     assert.equal(now.revision, 1, `${part} changed nothing`);
     assert.deepEqual(
-      [now.workspaceId, now.accessLevel, now.runLimitMinutes, now.envelopeWorkspaceId, now.envelopeAccessLevel, now.envelopeRunsPerWeek, now.envelopeRunLimitMinutes],
-      [w.workspaceId, 'CHECK_ONLY', 30, w.workspaceId, 'CHECK_ONLY', 1, 30],
+      [now.workspaceId, now.accessLevel, now.envelopeWorkspaceId, now.envelopeAccessLevel, now.envelopeRunsPerWeek],
+      [w.workspaceId, 'CHECK_ONLY', w.workspaceId, 'CHECK_ONLY', 1],
     );
     assert.deepEqual(now.rule, { kind: 'WEEKLY', time: '10:00', weekdays: ['MON'] });
   }
   // A newer request for the same schedule takes the older one's place.
   const states = await db.scheduleChangeRequest.findMany({ where: { scheduleId: s.id }, orderBy: { createdAt: 'asc' } });
-  assert.deepEqual(states.map((r) => r.state), ['SUPERSEDED', 'SUPERSEDED', 'SUPERSEDED', 'PENDING']);
+  assert.deepEqual(states.map((r) => r.state), ['SUPERSEDED', 'SUPERSEDED', 'PENDING']);
   assert.equal(await db.scheduleRevision.count({ where: { scheduleId: s.id } }), 1);
 });
 
 test('§4 only the owner channel decides: a session and a PAT are refused, Allow applies the change and writes the envelope, Decline changes nothing', { skip }, async () => {
   const w = await world('decide');
   const s = await created(w);
-  const asked = await service.update(w.session, s.id, { runLimitMinutes: 90, prompt: 'longer' });
+  const asked = await service.update(w.session, s.id, { workspaceId: w.otherWorkspaceId, prompt: 'longer' });
   assert.equal(asked.outcome, 'PENDING');
   if (asked.outcome !== 'PENDING') return;
   await refusedWith(service.decide(w.session, asked.request.id, 'ALLOW'), 'SCHEDULE_DECISION_OWNER_CHANNEL_ONLY');
   await refusedWith(service.decide(w.pat, asked.request.id, 'ALLOW'), 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
   const unchanged = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
-  assert.equal(unchanged.envelopeRunLimitMinutes, 30);
+  assert.equal(unchanged.envelopeWorkspaceId, w.workspaceId);
   assert.equal(unchanged.revision, 1);
 
   const allowed = await service.decide(w.owner, asked.request.id, 'ALLOW');
   assert.equal(allowed.request.state, 'ALLOWED');
   const now = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
-  assert.equal(now.runLimitMinutes, 90);
+  assert.equal(now.workspaceId, w.otherWorkspaceId);
   assert.equal(now.prompt, 'longer');
-  assert.equal(now.envelopeRunLimitMinutes, 90);
+  assert.equal(now.envelopeWorkspaceId, w.otherWorkspaceId);
   assert.equal(now.revision, 2);
   assert.equal(allowed.request.resultRevision, 2);
   await refusedWith(service.decide(w.owner, asked.request.id, 'ALLOW'), 'SCHEDULE_REQUEST_DECIDED');
@@ -384,7 +374,7 @@ test('§4 a session\'s create waits for the owner\'s Create, which writes the sc
   const s = await db.schedule.findUniqueOrThrow({ where: { id: allowed.request.scheduleId! } });
   assert.equal(s.workspaceId, w.workspaceId, 'the asking session\'s workspace');
   assert.equal(s.createdFromSessionId, w.session.sessionId);
-  assert.deepEqual([s.envelopeAccessLevel, s.envelopeRunsPerWeek, s.envelopeRunLimitMinutes], ['OPEN_PR', 7, 30]);
+  assert.deepEqual([s.envelopeAccessLevel, s.envelopeRunsPerWeek], ['OPEN_PR', 7]);
 });
 
 test('§4 an ordinary session\'s narrowing shrinks the envelope, and widening back needs a decision', { skip }, async () => {

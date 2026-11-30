@@ -27,7 +27,7 @@ const OPENING: ScheduleChangeOpening = {
   when: 'Every day at 09:00 · Asia/Shanghai',
   runsIn: 'apiserver · Codex agent',
   may: 'Open a PR · edits in its own worktree and opens a PR',
-  costs: 'Up to 7 runs a week, 30 min each',
+  costs: 'Up to 7 runs a week',
 };
 
 const calls: Array<{ path: string; method: string; body: unknown }> = [];

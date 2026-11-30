@@ -207,54 +207,55 @@ extension View {
 }
 
 #if os(iOS)
-/// Where the console's composer band folds to its pill (`FoldedBandBar`), the namespace the composer
-/// card's glass and the pill's share, so one glass shape morphs into the other as Safari's address
-/// bar does (`ConsoleView.composerBand`). Nil anywhere else, and under Reduce Motion.
-struct ComposerGlassMorph {
-    let namespace: Namespace.ID
-    let folded: Bool
-    /// The glass ID the composer card and the folded pill share.
-    static let id = "composer-band"
-}
-
-private struct ComposerGlassMorphKey: EnvironmentKey {
-    static let defaultValue: ComposerGlassMorph? = nil
+/// Whether the composer card's glass is the band's to draw (`ConsoleView.bandGlass`): in the console's
+/// band on iOS 26, where that one glass shrinks into the folded pill and grows back out of it, as
+/// Safari's address bar does. Off anywhere else, and under Reduce Motion.
+private struct ComposerGlassByBandKey: EnvironmentKey {
+    static let defaultValue = false
 }
 
 extension EnvironmentValues {
-    var composerGlassMorph: ComposerGlassMorph? {
-        get { self[ComposerGlassMorphKey.self] }
-        set { self[ComposerGlassMorphKey.self] = newValue }
+    var composerGlassByBand: Bool {
+        get { self[ComposerGlassByBandKey.self] }
+        set { self[ComposerGlassByBandKey.self] = newValue }
     }
 }
 
-/// Where the composer card stands and how round it is, for the band to draw its glass
-/// (`ComposerBandGlassMorph`).
-struct ComposerGlassFrame: Equatable {
+/// Where the composer card stands and how round it is.
+struct ComposerGlassFrame {
     let bounds: Anchor<CGRect>
     let cornerRadius: CGFloat
 }
 
-struct ComposerGlassFrameKey: PreferenceKey {
-    static let defaultValue: ComposerGlassFrame? = nil
-    static func reduce(value: inout ComposerGlassFrame?, nextValue: () -> ComposerGlassFrame?) {
-        value = value ?? nextValue()
+/// The two frames the band's one glass moves between (`ConsoleView.bandGlass`): the composer card's,
+/// and the folded pill's while it stands.
+struct BandGlassFrames {
+    var card: ComposerGlassFrame?
+    var pill: Anchor<CGRect>?
+}
+
+struct BandGlassFramesKey: PreferenceKey {
+    static let defaultValue = BandGlassFrames()
+    static func reduce(value: inout BandGlassFrames, nextValue: () -> BandGlassFrames) {
+        let next = nextValue()
+        value.card = value.card ?? next.card
+        value.pill = value.pill ?? next.pill
     }
 }
 
-/// The composer card's glass. In a band that folds the card draws none of its own: it says where it
-/// stands, and the band draws its glass behind it (`ComposerBandGlassMorph`), out of the fade the folded
-/// band goes under (`ComposerBandFold`), so the glass is seen whole as it morphs into the pill. The
-/// card itself stays in the tree, its field keeping its text and focus state.
+/// The composer card's glass. In a band that draws it (`composerGlassByBand`) the card draws none of
+/// its own: it says where it stands, and the band draws the glass behind it, out of the fade the
+/// folded band goes under (`ComposerBandFold`), so the glass is seen whole as it shrinks into the
+/// pill. The card itself stays in the tree, its field keeping its text and focus state.
 @available(iOS 26.0, *)
 private struct ComposerGlassSurface: ViewModifier {
-    @Environment(\.composerGlassMorph) private var morph
+    @Environment(\.composerGlassByBand) private var byBand
     let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
-        if morph != nil {
-            content.anchorPreference(key: ComposerGlassFrameKey.self, value: .bounds) {
-                ComposerGlassFrame(bounds: $0, cornerRadius: cornerRadius)
+        if byBand {
+            content.anchorPreference(key: BandGlassFramesKey.self, value: .bounds) {
+                BandGlassFrames(card: ComposerGlassFrame(bounds: $0, cornerRadius: cornerRadius))
             }
         } else {
             content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

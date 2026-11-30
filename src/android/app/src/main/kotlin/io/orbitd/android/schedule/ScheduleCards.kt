@@ -63,9 +63,9 @@ private fun bold(lead: String, rest: String): AnnotatedString = buildAnnotatedSt
 /** "Check only · reads and reports, edits nothing", the label in bold. */
 internal fun mayText(level: String): AnnotatedString = ScheduleDisplay.accessCopy(level).let { bold(it.label, "${SC.separator}${it.detail}") }
 
-/** "Up to 7 runs a week, 30 min each", the runs in bold. */
-internal fun costsText(runsPerWeek: Int, runLimitMinutes: Int): AnnotatedString {
-    val parts = ScheduleDisplay.costsParts(runsPerWeek, runLimitMinutes)
+/** "Up to 7 runs a week", the runs in bold. */
+internal fun costsText(runsPerWeek: Int): AnnotatedString {
+    val parts = ScheduleDisplay.costsParts(runsPerWeek)
     return buildAnnotatedString { append(parts.before); withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(parts.emphasis) }; append(parts.after) }
 }
 
@@ -146,7 +146,7 @@ fun ScheduleCreateCard(card: ScheduleCard, panel: Boolean = false, decide: suspe
                     FactRow(SC.CreateCard.runsIn) { Text(ScheduleDisplay.runsInText(r.workspaceName ?: r.workspaceId, r.engine), style = MaterialTheme.typography.bodyMedium) }
                 }
                 card.may?.let { m -> FactRow(SC.CreateCard.may) { Text(mayText(m.accessLevel), style = MaterialTheme.typography.bodyMedium) } }
-                card.costs?.let { c -> FactRow(SC.CreateCard.costs) { Text(costsText(c.runsPerWeek, c.runLimitMinutes), style = MaterialTheme.typography.bodyMedium) } }
+                card.costs?.let { c -> FactRow(SC.CreateCard.costs) { Text(costsText(c.runsPerWeek), style = MaterialTheme.typography.bodyMedium) } }
                 card.today?.let { t -> FactRow(SC.CreateCard.today) { Text(t.summary ?: t.key, style = MaterialTheme.typography.bodyMedium) } }
             }
             Text(card.notice ?: ScheduleDisplay.createNotice(null), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

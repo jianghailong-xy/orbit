@@ -43,11 +43,11 @@ export function sh(day: number, time: string): string {
   return new Date(Date.UTC(2025, 10, day, h! - SH_OFFSET_H, m!)).toISOString();
 }
 
-function lines(ws: { id: string; name: string }, engine: string | null, access: 'CHECK_ONLY' | 'OPEN_PR' | 'LAND', runs: number, minutes: number): ScheduleEnvelopeLines {
+function lines(ws: { id: string; name: string }, engine: string | null, access: 'CHECK_ONLY' | 'OPEN_PR' | 'LAND', runs: number): ScheduleEnvelopeLines {
   return {
     runsIn: { workspaceId: ws.id, workspaceName: ws.name, engine, text: ws.name },
     may: { accessLevel: access, text: access },
-    costs: { runsPerWeek: runs, runLimitMinutes: minutes, text: '' },
+    costs: { runsPerWeek: runs, text: '' },
   };
 }
 
@@ -67,9 +67,8 @@ function schedule(over: Partial<ScheduleView> & { id: string; title: string; rul
     engine: null,
     accessLevel: access,
     may: '',
-    runLimitMinutes: 30,
     runsPerWeek,
-    envelope: { workspaceId: ws.id, accessLevel: access, runsPerWeek, runLimitMinutes: 30 },
+    envelope: { workspaceId: ws.id, accessLevel: access, runsPerWeek },
     state: 'ACTIVE',
     heldReason: null,
     endedReason: null,
@@ -265,7 +264,7 @@ function record(over: Partial<ScheduleChangeRecord> & { scheduleId: string; titl
   };
 }
 
-const ENV_CHECK = { workspaceId: WS.apiserver.id, accessLevel: 'CHECK_ONLY', runsPerWeek: 7, runLimitMinutes: 30 };
+const ENV_CHECK = { workspaceId: WS.apiserver.id, accessLevel: 'CHECK_ONLY', runsPerWeek: 7 };
 const ENV_PR = { ...ENV_CHECK, accessLevel: 'OPEN_PR' };
 
 export const CODEX_TIME_RECORD = record({
@@ -367,7 +366,7 @@ export const DRAFT_CARD: ScheduleCreateCard = {
   // The agent proposed findings 'issues' (schedule_create's `findings`); the server sends the notice built from it.
   notice: scheduleCreateNotice('issues'),
   envelope: null,
-  ...lines(WS.apiserver, 'claude', 'CHECK_ONLY', 5, 30),
+  ...lines(WS.apiserver, 'claude', 'CHECK_ONLY', 5),
 };
 
 /** The create card in the conversation (board 2/2 ①). */
@@ -381,7 +380,7 @@ export const CREATE_CARD: ScheduleCreateCard = {
   today: { key: '0.48.0', summary: null, text: 'Codex 0.48.0, same as pinned. Nothing to report.' },
   notice: scheduleCreateNotice('versions'),
   envelope: null,
-  ...lines(WS.apiserver, 'codex', 'CHECK_ONLY', 7, 30),
+  ...lines(WS.apiserver, 'codex', 'CHECK_ONLY', 7),
 };
 
 function envelopeCard(id: string, widens: ScheduleEnvelopeCard['envelope']['widens'], now: ScheduleEnvelopeLines, asked: ScheduleEnvelopeLines, proposed: Record<string, unknown>, askedBy: 'SESSION' | 'RUN' = 'SESSION', sessionId = SESSION_IDS.codexWatch): ScheduleEnvelopeCard {
@@ -396,25 +395,25 @@ function envelopeCard(id: string, widens: ScheduleEnvelopeCard['envelope']['wide
 /** "Let Codex stable check run more often?" (board 2/2 ②). */
 export const MORE_OFTEN_CARD = envelopeCard(
   'req-codex-daily', ['RUNS_PER_WEEK'],
-  lines(WS.apiserver, 'codex', 'CHECK_ONLY', 1, 30), lines(WS.apiserver, 'codex', 'CHECK_ONLY', 7, 30),
+  lines(WS.apiserver, 'codex', 'CHECK_ONLY', 1), lines(WS.apiserver, 'codex', 'CHECK_ONLY', 7),
   { rule: { kind: 'DAILY', time: '10:00' } },
 );
 
 /** "Let Codex stable check open PRs?" (board 2/2 ③). */
 export const OPEN_PRS_CARD = envelopeCard(
   'req-codex-pr', ['ACCESS_LEVEL'],
-  lines(WS.apiserver, 'codex', 'CHECK_ONLY', 7, 30), lines(WS.apiserver, 'codex', 'OPEN_PR', 7, 30), { accessLevel: 'OPEN_PR' },
+  lines(WS.apiserver, 'codex', 'CHECK_ONLY', 7), lines(WS.apiserver, 'codex', 'OPEN_PR', 7), { accessLevel: 'OPEN_PR' },
 );
 
 export const LAND_CARD = envelopeCard(
   'req-codex-land', ['ACCESS_LEVEL'],
-  lines(WS.apiserver, 'codex', 'OPEN_PR', 7, 30), lines(WS.apiserver, 'codex', 'LAND', 7, 30), { accessLevel: 'LAND' },
+  lines(WS.apiserver, 'codex', 'OPEN_PR', 7), lines(WS.apiserver, 'codex', 'LAND', 7), { accessLevel: 'LAND' },
 );
 
 /** The run's own request, which waits in Waiting on you (board 2/2 ④). */
 export const RUN_WIDEN_CARD = envelopeCard(
   'req-codex-pr-run', ['ACCESS_LEVEL'],
-  lines(WS.apiserver, 'codex', 'CHECK_ONLY', 7, 30), lines(WS.apiserver, 'codex', 'OPEN_PR', 7, 30), { accessLevel: 'OPEN_PR' },
+  lines(WS.apiserver, 'codex', 'CHECK_ONLY', 7), lines(WS.apiserver, 'codex', 'OPEN_PR', 7), { accessLevel: 'OPEN_PR' },
   'RUN', SESSION_IDS.codexRun,
 );
 

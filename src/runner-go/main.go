@@ -66,7 +66,7 @@ Usage:
   orbit register [options]          Register this machine + install the service (approve in the browser)
   orbit run                         Start the runner loop in the foreground
   orbit unregister [--yes]          Remove this runner: delete it server-side, stop the service, drop local config
-  orbit status                      Show this directory's runner and its control-plane status
+  orbit status                      Show this machine's runner and its control-plane status
   orbit doctor                      Check the coding-engine CLIs, sign-in, and service PATH
   orbit engine-update               Update the coding-engine CLIs now (the periodic check, on demand)
   orbit resume [session-id]         Reopen a session in the Orbit terminal client (--engine-cli: its engine's CLI)
@@ -172,10 +172,29 @@ that ran sudo, as that account.
 Options:
   --yes, --force           Skip the confirmation prompt
 `,
-	"status": `orbit status — show this directory's runner and its control-plane status
+	"status": `orbit status — show this machine's runner and its control-plane status
 
 Usage:
-  orbit status
+  orbit status [--json | --short | --agents] [--check]
+
+Reads, without changing anything, what the control plane last heard from this
+machine's runner and whether the runner's background service is running here.
+The report leads with a health verdict — OK, WARN (something needs you but the
+machine can still work) or ERR (it cannot take work now) — lists only what needs
+a person, and ends with the next step.
+
+Options:
+  --agents     List every workspace and what its unattended work starts on
+  --json       Print the report as JSON (schemaVersion 1)
+  --short      Print one line
+  --check      Exit 0 only when the runner is online; 3 when it is known not to
+               be, 4 when that cannot be determined
+
+Exit status:
+  0  the report was produced (online, offline, never checked in, or no runner)
+  1  the report could not answer (unreadable config, credential refused,
+     control plane unreachable or failing)
+  2  invalid usage
 `,
 	"doctor": `orbit doctor — check the coding-engine CLIs this runner needs
 
@@ -401,6 +420,15 @@ func main() {
 	}
 
 	if err := runOrbitCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+		// A command that chose its exit status (`orbit status`) carries it here, its report
+		// already on stdout.
+		var exit *cliExitError
+		if errors.As(err, &exit) {
+			if exit.err != nil {
+				fmt.Fprintln(os.Stderr, exit.err)
+			}
+			os.Exit(exit.code)
+		}
 		// A command failure runCLICommand reported is already on stderr or stdout (recovery_render.go).
 		var reported *reportedCLIError
 		if !errors.As(err, &reported) {
@@ -461,7 +489,7 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 	case "unregister":
 		unregisterCommand(args)
 	case "status":
-		cmdStatus()
+		return cmdStatus(args[1:], out, errW)
 	case "doctor":
 		cmdDoctor()
 	case "resume":
@@ -818,8 +846,8 @@ func startService(cfg *RunnerConfig, proxyVars []envVar) registerOutcome {
 	gaps := 0
 	state := func() (serviceState, bool) { return launchdState(svc.label, &gaps) }
 	if svc.unit != "" {
-		restarts := systemdRestarts(svc.unit)
-		state = func() (serviceState, bool) { return systemdState(svc.unit, restarts) }
+		restarts := systemdRestarts(svc.unit, svc.userUnit)
+		state = func() (serviceState, bool) { return systemdState(svc.unit, svc.userUnit, restarts) }
 	}
 	server := strings.TrimRight(cfg.ServerURL, "/")
 	fmt.Printf("    Waiting for the runner to reach %s (up to %s)…\n", server, onlineWait)
@@ -1033,47 +1061,13 @@ func superviseSelfUpdates(server string, update func(string), loop func() (bool,
 	}
 }
 
-func cmdStatus() {
-	cfg := loadConfig()
-	if cfg == nil {
-		fmt.Printf("no runner registered on this machine\nRun `orbit register` to add one.\n")
-		return
-	}
-	fmt.Printf("orbit %s (%s)\n", version, sourceSHA)
-	fmt.Printf("\nrunner:  %s (%s)\nserver:  %s\nlabels:  %s\nconfig:  %s\n",
-		cfg.Name, cfg.RunnerID, cfg.ServerURL, labelsOrDash(cfg.Labels), configPath())
-
-	me, err := newCallerTransport(cfg.ServerURL, cfg.RunnerToken, runnerCallerCLI).me()
-	if err != nil {
-		msg := firstLine(err.Error())
-		if strings.Contains(msg, "401") {
-			fmt.Println("status:  credential invalid — re-register with `orbit register --force`")
-		} else {
-			fmt.Printf("status:  control plane unreachable (%s)\n", msg)
-		}
-		return
-	}
-	ago := "never"
-	if me.LastHeartbeatAt != nil {
-		if ts, err := time.Parse(time.RFC3339, *me.LastHeartbeatAt); err == nil {
-			ago = fmt.Sprintf("%ds ago", int(time.Since(ts).Seconds()))
-		}
-	}
-	st := "offline"
-	if me.Online {
-		st = "online"
-	}
-	fmt.Printf("status:  %s (last heartbeat %s)\n", st, ago)
-	printStatusAgents(os.Stdout, me.Agents)
-}
-
 // printStatusAgents lists the runner's workspaces and, under each, what its unattended work starts on
 // as the server's dispatch resolves it — the same answer the task page's "Runs with" shows.
 func printStatusAgents(w io.Writer, agents []RunnerAgent) {
 	if len(agents) == 0 {
 		return
 	}
-	fmt.Fprintln(w, "agents:")
+	fmt.Fprintln(w, "workspaces:")
 	for _, a := range agents {
 		dir := a.WorkDir
 		if dir == "" {
@@ -1461,13 +1455,6 @@ func parseLabels(s string) []string {
 		}
 	}
 	return out
-}
-
-func labelsOrDash(labels []string) string {
-	if len(labels) == 0 {
-		return "—"
-	}
-	return strings.Join(labels, ", ")
 }
 
 func hostnameOr() string {

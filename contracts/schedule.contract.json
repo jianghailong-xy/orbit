@@ -80,7 +80,6 @@
       "WORKSPACE",
       "ACCESS_LEVEL",
       "RUNS_PER_WEEK",
-      "RUN_LIMIT",
       "PROBE_COMMAND"
     ],
     "requestKinds": [
@@ -247,8 +246,7 @@
       }
     },
     "costs": {
-      "upTo": "Up to {runs}, {minutes} min each",
-      "upToLower": "up to {runs}, {minutes} min each",
+      "upTo": "Up to {runs}",
       "runsOnly": "up to {runs}",
       "runs": {
         "one": "{count} run a week",
@@ -432,7 +430,6 @@
     "keep": {
       "ACCESS_LEVEL": "Keep check only",
       "RUNS_PER_WEEK": "Keep weekly",
-      "RUN_LIMIT": "Keep {minutes} min",
       "WORKSPACE": "Keep in {workspace}",
       "other": "Keep as it is"
     },
@@ -476,7 +473,6 @@
         "endAt": "Ends",
         "maxRuns": "Runs",
         "accessLevel": "Access",
-        "runLimitMinutes": "Run limit",
         "workspaceId": "Workspace",
         "readBack": "Read-back"
       },
@@ -488,7 +484,6 @@
       "paused": "Paused",
       "resumed": "Resumed",
       "ended": "Ended: {reason}",
-      "minutes": "{minutes} min",
       "noEnd": "no end",
       "renamed": "Renamed from “{title}”"
     },
@@ -500,7 +495,7 @@
       "runsIn": "Runs in",
       "may": "May",
       "costs": "Costs",
-      "tail": "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, longer runs, more access or another workspace need your Allow.",
+      "tail": "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, more access or another workspace need your Allow.",
       "placeholder": "Say what to change…",
       "openSchedule": "Open",
       "openInScheduled": "Open in Scheduled",
@@ -531,7 +526,6 @@
       "titles": {
         "ACCESS_LEVEL": "Let {title} open PRs?",
         "RUNS_PER_WEEK": "Let {title} run more often?",
-        "RUN_LIMIT": "Let {title} run longer?",
         "PROBE_COMMAND": "Let {title} check with a new command?",
         "WORKSPACE": "Let {title} run in {workspace}?"
       },
@@ -712,15 +706,13 @@
     "costs": [
       {
         "runsPerWeek": 7,
-        "runLimitMinutes": 30,
-        "text": "Up to 7 runs a week, 30 min each",
+        "text": "Up to 7 runs a week",
         "emphasis": "7 runs a week",
         "board": "2/2 ① Costs"
       },
       {
         "runsPerWeek": 5,
-        "runLimitMinutes": 30,
-        "text": "Up to 5 runs a week, 30 min each",
+        "text": "Up to 5 runs a week",
         "emphasis": "5 runs a week",
         "board": "1/2 ④ Costs"
       }
@@ -728,8 +720,7 @@
     "allowed": [
       {
         "runsPerWeek": 7,
-        "runLimitMinutes": 30,
-        "text": "Allowed: up to 7 runs a week, 30 min each",
+        "text": "Allowed: up to 7 runs a week",
         "board": "1/2 ② This month"
       }
     ],
@@ -761,14 +752,12 @@
         "now": {
           "workspaceId": "ws-apiserver",
           "accessLevel": "CHECK_ONLY",
-          "runsPerWeek": 1,
-          "runLimitMinutes": 30
+          "runsPerWeek": 1
         },
         "asked": {
           "workspaceId": "ws-apiserver",
           "accessLevel": "CHECK_ONLY",
-          "runsPerWeek": 7,
-          "runLimitMinutes": 30
+          "runsPerWeek": 7
         },
         "ruleNow": {
           "kind": "WEEKLY",
@@ -783,7 +772,7 @@
         },
         "title": "Let Codex stable check run more often?",
         "nowText": "Mondays 10:00 · up to 1 run a week",
-        "askedText": "Daily 10:00 · up to 7 runs a week, 30 min each",
+        "askedText": "Daily 10:00 · up to 7 runs a week",
         "askedLead": "Daily 10:00",
         "keep": "Keep weekly",
         "note": "Applies from the next run."
@@ -796,14 +785,12 @@
         "now": {
           "workspaceId": "ws-apiserver",
           "accessLevel": "CHECK_ONLY",
-          "runsPerWeek": 7,
-          "runLimitMinutes": 30
+          "runsPerWeek": 7
         },
         "asked": {
           "workspaceId": "ws-apiserver",
           "accessLevel": "OPEN_PR",
-          "runsPerWeek": 7,
-          "runLimitMinutes": 30
+          "runsPerWeek": 7
         },
         "ruleNow": {
           "kind": "DAILY",
@@ -848,8 +835,7 @@
           "envelope": {
             "workspaceId": "ws-apiserver",
             "accessLevel": "CHECK_ONLY",
-            "runsPerWeek": 7,
-            "runLimitMinutes": 30
+            "runsPerWeek": 7
           }
         },
         "after": {
@@ -857,8 +843,7 @@
           "envelope": {
             "workspaceId": "ws-apiserver",
             "accessLevel": "OPEN_PR",
-            "runsPerWeek": 7,
-            "runLimitMinutes": 30
+            "runsPerWeek": 7
           }
         },
         "text": "Access → Open a PR",
@@ -920,8 +905,7 @@
           "envelope": {
             "workspaceId": "ws-apiserver",
             "accessLevel": "CHECK_ONLY",
-            "runsPerWeek": 7,
-            "runLimitMinutes": 30
+            "runsPerWeek": 7
           }
         },
         "text": "Created · Check only · up to 7 runs a week",

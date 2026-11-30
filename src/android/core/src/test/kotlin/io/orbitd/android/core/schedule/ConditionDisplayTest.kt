@@ -267,7 +267,7 @@ class ConditionDisplayTest {
         assertEquals("ceph df -f json | jq .stats.total_used_ratio", text.asked.text)
         assertEquals("Keep the approved command", text.keep)
         assertEquals(ScheduleConditionCopy.commandNote, text.note)
-        val before = ScheduleEnvelope("w", "CHECK_ONLY", 3, 30, commandHash = "a")
+        val before = ScheduleEnvelope("w", "CHECK_ONLY", 3, commandHash = "a")
         assertEquals(listOf("PROBE_COMMAND"), ScheduleDisplay.widenedParts(before, before.copy(commandHash = "b")))
     }
 

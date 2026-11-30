@@ -132,19 +132,20 @@ test('§8.2 a change from its own change conversation is the person\'s, in their
 test('§4 it is still judged as a session: a widening waits for Allow, and the revision Allow writes keeps the words', { skip }, async () => {
   const w = await world('widen');
   const s = await w.create('Codex stable check');
-  const chat = await changeConversation(w, s.id, ['每次给它 1 小时']);
+  const chat = await changeConversation(w, s.id, ['改成每小时一次']);
 
-  const asked = await service.update(chat, s.id, { runLimitMinutes: 60 });
+  const hourly = { kind: 'EVERY', minutes: 60, time: '00:00', weekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] };
+  const asked = await service.update(chat, s.id, { rule: hourly });
   assert.equal(asked.outcome, 'PENDING');
   if (asked.outcome !== 'PENDING') return;
   assert.equal(asked.request.askedBy, 'USER');
-  assert.equal(asked.request.askedText, '每次给它 1 小时');
-  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: s.id } })).envelopeRunLimitMinutes, 30);
+  assert.equal(asked.request.askedText, '改成每小时一次');
+  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: s.id } })).envelopeRunsPerWeek, 7);
 
   await service.decide(w.owner, asked.request.id, 'ALLOW');
   const revision = await db.scheduleRevision.findFirstOrThrow({ where: { scheduleId: s.id, revision: 2 } });
   assert.equal(revision.changedBy, 'USER');
-  assert.equal(revision.askedText, '每次给它 1 小时');
+  assert.equal(revision.askedText, '改成每小时一次');
 });
 
 test('§8.2 Change… reuses the open change conversation, never a completed one', { skip }, async () => {
@@ -166,7 +167,7 @@ test('§8.2 the opening and each message\'s note read the schedule as it is', { 
   assert.equal(opening.revision, 1);
   assert.equal(opening.when, 'Every day at 10:00 · Asia/Shanghai');
   assert.equal(opening.runsIn, 'note-ws');
-  assert.equal(opening.costs, 'Up to 7 runs a week, 30 min each');
+  assert.equal(opening.costs, 'Up to 7 runs a week');
 
   const note = await appendScheduleChangeNote(db, { ownerId: w.ownerId, scheduleId: s.id }, 'make it 9');
   assert.ok(note!.startsWith('make it 9\n\n<orbit_schedule_change '), 'after the person\'s words');

@@ -22,7 +22,6 @@ export interface RunBlockInput {
   findings: Array<{ key: string; firstSeenAt: Date | null }>;
   note: string | null;
   accessLevel: AccessLevel;
-  runLimitMinutes: number;
   /** A CONDITION run's firing (docs/condition-triggers-design.md §6.1); null for a run of a time. */
   firing?: RunBlockFiring | null;
 }
@@ -127,14 +126,14 @@ export function scheduledRunTurn(input: RunBlockInput): string {
     }
   }
   lines.push(`Note from the last run: ${input.note ?? 'none.'}`);
-  lines.push(`Access: ${input.accessLevel}. Limit: ${input.runLimitMinutes} minutes.`);
+  lines.push(`Access: ${input.accessLevel}.`);
   if (input.accessLevel === 'LAND') {
     lines.push('Commit your work on your branch. Do not open a PR, merge, push, release or deploy. '
       + 'Orbit lands it on main after your turn ends and you report CHANGED or NO_CHANGE, using the normal merge check.');
   }
   lines.push('When you are done, call mcp__orbit__schedule_run_report exactly once.');
-  // §7.1: the run ends when the session settles idle, so the deadline is the end of a turn, not the run limit.
+  // §7.1: the run ends when the session settles idle, so the deadline is the end of a turn.
   lines.push('Ending your turn without it fails this run (NO_REPORT) unless something is set to wake you: a bg_run '
-    + 'job, a SubAgent, schedule_wakeup, task_await or session_await. Your run limit counts the wait.');
+    + 'job, a SubAgent, schedule_wakeup, task_await or session_await.');
   return ['<scheduled-run>', ...lines.map((l) => `  ${l}`), '</scheduled-run>', input.prompt].join('\n');
 }
