@@ -862,6 +862,12 @@ interface ComposerSendVars {
   clientRequestId?: string;
 }
 
+/** Navigation state for opening a project's page from here: its "← Projects" comes back to this
+ *  page (read off the browser's own URL — useLocation() trails it by a render) instead of the list. */
+function returnHereState(): { returnTo: string } {
+  return { returnTo: window.location.pathname + window.location.search };
+}
+
 /** A send's files, as a pending bubble draws them and as Put back stages them again. */
 function pendingAttachmentsOf(vars: ComposerSendVars): { id: string; mime?: string; name?: string }[] {
   return [
@@ -1801,9 +1807,8 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
       <ProjectStartDialog projectId={projectId} asked={asked !== null} open={open} onClose={() => setOpen(false)}
         onViewTasks={() => {
           setOpen(false);
-          // Like the header's Open Project: the project page's "← Projects" comes back here.
           navigate(`/projects/${encodeId(projectId)}`, {
-            state: { returnTo: window.location.pathname + window.location.search },
+            state: returnHereState(),
           });
         }} />
     </div>
@@ -8028,7 +8033,7 @@ export function WorkspaceView({
           action: {
             label: 'Project page',
             ariaLabel: 'Open the project page to change the daily limit',
-            onClick: () => navigate(`/projects/${encodeId(projectId)}`),
+            onClick: () => navigate(`/projects/${encodeId(projectId)}`, { state: returnHereState() }),
           },
         });
       }
@@ -11543,8 +11548,7 @@ export function WorkspaceView({
         <button type="button" className="session-kebab session-folder-head-more session-project-page-open"
           aria-label={SESSION_PROJECT_COPY.openProject}
           onClick={() => navigate(`/projects/${encodeId(openProjectId)}`, {
-            // The project page's "← Projects" comes back here, panel and all, not to the list.
-            state: { returnTo: window.location.pathname + window.location.search },
+            state: returnHereState(),
           })}>
           <AppstoreOutlined />
         </button>
@@ -11582,8 +11586,7 @@ export function WorkspaceView({
               (docs/mocks/project-landing-card), ahead of the merge card in the same list. */}
           <SessionProjectLanding projectId={projectId}
             onOpen={() => navigate(`/projects/${encodeId(projectId)}`, {
-              // Like the header's Open Project: the project page's "← Projects" comes back here.
-              state: { returnTo: window.location.pathname + window.location.search },
+              state: returnHereState(),
             })} />
         </>
       )}
@@ -11693,7 +11696,7 @@ export function WorkspaceView({
       );
     },
     projectSessions: enterProjectSessions,
-    openProject: (projectId) => navigate(`/projects/${encodeId(projectId)}`),
+    openProject: (projectId) => navigate(`/projects/${encodeId(projectId)}`, { state: returnHereState() }),
     // The menu's Open Session: the session the row's second line is about (§4.3).
     openTarget: (row) => {
       if (row.target.kind === 'project') enterProjectSessions(row.target.id);
