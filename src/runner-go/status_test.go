@@ -374,6 +374,35 @@ func TestReadSystemdServicePicksThisRunnersUnit(t *testing.T) {
 	}
 }
 
+// A runner register installed as the account's user unit is read from the account's own service
+// manager, and what starts it again needs no sudo; a user unit for another home is not this runner's.
+func TestReadUserSystemdServiceReadsTheAccountsUserUnit(t *testing.T) {
+	home := t.TempDir()
+	u := &user.User{Username: "alice", Uid: "1000", HomeDir: home}
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("ORBIT_HOME", filepath.Join(home, ".orbit"))
+	dir := userUnitDir(home)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unit := renderRunnerUnit("alice", "", "default.target", "/x/orbit", home, filepath.Join(home, ".orbit"), "/bin", nil)
+	if err := os.WriteFile(filepath.Join(dir, "orbit-runner-alice.service"), []byte(unit), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failed := statusUnits{"orbit-runner-alice.service": {"LoadState": "loaded", "ActiveState": "failed"}}
+	got, ok := readUserSystemdService(u, failed.show)
+	if !ok || got.State != "not-running" || got.Manager != "systemd-user" || got.start != "systemctl --user start orbit-runner-alice.service" {
+		t.Errorf("service = %+v, ok = %v", got, ok)
+	}
+	if hint := statusLogHint(&statusService{Manager: got.Manager, Name: got.Name}); hint != "journalctl --user-unit orbit-runner-alice.service -e" {
+		t.Errorf("log hint = %q", hint)
+	}
+	t.Setenv("ORBIT_HOME", "/tmp/iso")
+	if _, ok := readUserSystemdService(u, failed.show); ok {
+		t.Error("a user unit for another home was read as this runner's")
+	}
+}
+
 func TestLaunchdServiceFrom(t *testing.T) {
 	const domain, plist = "gui/501", "/Users/alice/Library/LaunchAgents/com.orbit.runner.plist"
 	cases := []struct {

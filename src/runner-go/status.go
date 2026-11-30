@@ -670,7 +670,7 @@ func statusCheckLine(r *statusReport) string {
 // without systemd).
 type localServiceStatus struct {
 	State   string // running | not-running | not-installed | unknown
-	Manager string // systemd | launchd
+	Manager string // systemd | systemd-user | launchd
 	Name    string // unit or label
 	Summary string // why it is not running, or why it is unknown
 	start   string // the command that starts it
@@ -683,7 +683,10 @@ func readLocalService() localServiceStatus {
 	}
 	switch runtime.GOOS {
 	case "linux":
-		return readSystemdService(u, systemdShow)
+		if st, ok := readUserSystemdService(u, func(unit string) (map[string]string, error) { return systemdShow(unit, true) }); ok {
+			return st
+		}
+		return readSystemdService(u, func(unit string) (map[string]string, error) { return systemdShow(unit, false) })
 	case "darwin":
 		return readLaunchdService(u)
 	}
@@ -730,6 +733,25 @@ func readSystemdService(u *user.User, show func(string) (map[string]string, erro
 		return localServiceStatus{State: "unknown", Manager: "systemd", Summary: "systemd cannot be read here"}
 	}
 	return localServiceStatus{State: "not-installed", Manager: "systemd"}
+}
+
+// readUserSystemdService reads the account's user unit, the one register installs when it has no
+// root for a system unit (installUserSystemd), when its file names this runner's home. ok is false
+// when there is none, and the system's units are read instead.
+func readUserSystemdService(u *user.User, show func(string) (map[string]string, error)) (localServiceStatus, bool) {
+	unit := systemdServiceFor(u.Username) + ".service"
+	b, err := os.ReadFile(filepath.Join(userUnitDir(u.HomeDir), unit))
+	if err != nil || !strings.Contains(string(b), "\nEnvironment=ORBIT_HOME="+filepath.Clean(machineHome())+"\n") {
+		return localServiceStatus{}, false
+	}
+	props, err := show(unit)
+	if err != nil {
+		return localServiceStatus{State: "unknown", Manager: "systemd-user", Name: unit, Summary: "this account's service manager cannot be read here"}, true
+	}
+	st := systemdServiceFrom(unit, props)
+	st.Manager = "systemd-user"
+	st.start = strings.ReplaceAll(st.start, "sudo systemctl", "systemctl --user")
+	return st, true
 }
 
 // systemdUnitNamesHome reports whether unit's file names home as its ORBIT_HOME, as
@@ -794,6 +816,8 @@ func statusLogHint(s *statusService) string {
 	switch {
 	case s.Manager == "systemd" && s.Name != "":
 		return "journalctl -u " + s.Name + " -e"
+	case s.Manager == "systemd-user" && s.Name != "":
+		return "journalctl --user-unit " + s.Name + " -e"
 	case s.Manager == "launchd":
 		return "tail -n 100 " + filepath.Join(machineHome(), "runner.log")
 	}
