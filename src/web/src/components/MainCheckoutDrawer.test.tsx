@@ -146,6 +146,13 @@ const byText = (sel: string, text: string) =>
   [...document.querySelectorAll<HTMLElement>(sel)].find((el) => el.textContent?.trim() === text);
 const commitButton = () =>
   [...document.querySelectorAll<HTMLButtonElement>('.mck-drawer-actions button')].find((b) => b.textContent?.startsWith('Commit'))!;
+const moreButton = () => document.querySelector<HTMLButtonElement>('.mck-drawer-actions button[aria-label="More actions"]')!;
+async function openMore() {
+  await act(async () => moreButton().click());
+  await waitFor(() => !!document.querySelector('[role="menu"]:not([data-closed]) [role="menuitem"]'), 'the ⋯ menu');
+}
+const menuTexts = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="menu"]:not([data-closed]):not([data-nested]) [role="menuitem"]')].map((i) => i.textContent);
 const checkbox = (path: string) => document.querySelector<HTMLElement>(`[aria-label="Commit ${path}"]`)!;
 
 describe('the main checkout review drawer (board 02)', () => {
@@ -236,10 +243,12 @@ describe('the main checkout review drawer (board 02)', () => {
     serve(() => viewOf());
     postMock.mockResolvedValue({ requestId: 'x', status: 'pending' });
     await openDrawer();
-    const trigger = byText('.mck-drawer-actions button', 'Move to a worktree ▾')!;
-    await act(async () => trigger.click());
-    await waitFor(() => document.querySelectorAll('[role="menuitem"]').length === 3, 'the targets');
-    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    await openMore();
+    const move = byText('[role="menuitem"]', 'Move 3 files to a worktree')!;
+    expect(move.getAttribute('aria-haspopup')).toBe('menu');
+    await act(async () => move.click());
+    await waitFor(() => document.querySelectorAll('[role="menu"][data-nested] [role="menuitem"]').length === 3, 'the targets');
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menu"][data-nested] [role="menuitem"]')];
     expect(items.map((i) => i.textContent)).toEqual([
       'Fix retry backoff orbit/fix-retry-backoffThe session you opened this from',
       'Bump eslint to 9 orbit/bump-eslint',
@@ -254,6 +263,44 @@ describe('the main checkout review drawer (board 02)', () => {
       targetSessionId: 'sess-2',
       files: FILES.map((f) => f.path),
     });
+  });
+
+  it('puts ⋯ beside Discard, with Move for the chosen files above Save for every file', async () => {
+    serve(() => viewOf({}, { discardSupported: true }));
+    await openDrawer();
+    await act(async () => checkbox('src/api/client.ts').click());
+    const more = moreButton();
+    expect(more.parentElement!.classList.contains('mck-drawer-actions-row')).toBe(true);
+    expect(more.previousElementSibling!.textContent).toBe('Discard 2 files');
+    await openMore();
+    expect(menuTexts()).toEqual([
+      'Move 2 files to a worktree',
+      'Save all 3 files to a rescue branch and clean' + 'Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone.',
+    ]);
+    expect(document.querySelector('[role="menu"]:not([data-closed]) [role="separator"]')).not.toBeNull();
+  });
+
+  it('with nothing chosen keeps ⋯ open to Save, and Move says to choose files first', async () => {
+    serve(() => viewOf());
+    await openDrawer();
+    await act(async () => document.querySelector<HTMLElement>('.mck-choose-toggle')!.click());
+    expect(commitButton().disabled).toBe(true);
+    expect(moreButton().disabled).toBe(false);
+    await openMore();
+    const move = byText('[role="menuitem"]', 'Move to a worktreeChoose files first')!;
+    expect(move.getAttribute('aria-disabled')).toBe('true');
+    expect(move.getAttribute('aria-haspopup')).toBeNull();
+    expect(byText('[role="menuitem"]', 'Save all 3 files to a rescue branch and clean' + 'Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone.')!.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('leaves Move out when there is no other session to move to, and puts ⋯ beside Commit without Discard', async () => {
+    serve(() => viewOf());
+    await openDrawer({ targets: [], sessionBranch: undefined });
+    expect(moreButton().previousElementSibling).toBe(commitButton());
+    await openMore();
+    expect(menuTexts()).toEqual([
+      'Save all 3 files to a rescue branch and clean' + 'Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone.',
+    ]);
   });
 
   it('warns before Commit when the branch is a project’s landing target', async () => {

@@ -10,7 +10,9 @@ import {
   mainCheckoutDiscardButton,
   mainCheckoutDiscardTitle,
   mainCheckoutManagedBranchWarning,
+  mainCheckoutMoveFiles,
   mainCheckoutResultLine,
+  mainCheckoutSaveAllAndClean,
   mainCheckoutUncommitted,
   shortSha,
   type MainCheckoutActionKind,
@@ -413,6 +415,61 @@ export function MainCheckoutDrawer({
     onSelect: () => onMove(chosen, t.id),
   }));
 
+  const commitButton = (
+    <button type="button" className="mck-btn mck-btn-primary" disabled={!canCommit} onClick={() => onCommit(chosen)}>
+      {host.inFlight?.kind === 'commit' ? 'Committing…' : mainCheckoutCommitButton(chosen.length, branch)}
+    </button>
+  );
+  // Board main-checkout-more-menu ②: what acts on the chosen files first, then what acts on the whole checkout. Move is
+  // left out when there is no other session to move to.
+  const moreItems: MenuItem[] = [];
+  if (moveItems.length > 0) {
+    const moveLabel = mainCheckoutMoveFiles(chosen.length);
+    moreItems.push(
+      chosen.length > 0
+        ? { key: 'move', textValue: moveLabel, label: moveLabel, children: moveItems }
+        : {
+            key: 'move',
+            disabled: true,
+            textValue: moveLabel,
+            label: (
+              <span className="mck-menu-row">
+                <span className="mck-menu-label">{moveLabel}</span>
+                <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.chooseFilesFirst}</span>
+              </span>
+            ),
+          },
+      { type: 'separator', key: 'whole-checkout' },
+    );
+  }
+  const saveLabel = mainCheckoutSaveAllAndClean(total, !!snapshot?.truncated);
+  moreItems.push({
+    key: 'rescue',
+    textValue: saveLabel,
+    label: (
+      <span className="mck-menu-row">
+        <span className="mck-menu-label">{saveLabel}</span>
+        <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.saveAndCleanHint}</span>
+      </span>
+    ),
+    onSelect: onRescue,
+  });
+  const moreMenu = (
+    <Menu
+      side="top"
+      align="end"
+      popupClassName="mck-menu"
+      items={moreItems}
+      disabled={busy}
+      tooltip={MAIN_CHECKOUT_COPY.moreActions}
+      trigger={
+        <button type="button" className="mck-btn mck-btn-more" disabled={busy} aria-label={MAIN_CHECKOUT_COPY.moreActions}>
+          ⋯
+        </button>
+      }
+    />
+  );
+
   // Under the file list, in the left column: what is chosen there is what these act on.
   const actionPanel = actions ? (
     <div className="mck-drawer-foot">
@@ -430,59 +487,23 @@ export function MainCheckoutDrawer({
         <div className="mck-managed">{mainCheckoutManagedBranchWarning(view.managedBranch.projectTitle)}</div>
       )}
       <div className="mck-drawer-actions">
-        <button
-          type="button"
-          className="mck-btn mck-btn-primary"
-          disabled={!canCommit}
-          onClick={() => onCommit(chosen)}
-        >
-          {host.inFlight?.kind === 'commit' ? 'Committing…' : mainCheckoutCommitButton(chosen.length, branch)}
-        </button>
-        {view?.discardSupported && (
-          <button type="button" className="mck-btn mck-btn-danger" disabled={!canDiscard} onClick={() => onDiscard(chosen)}>
-            {host.inFlight?.kind === 'discard' ? 'Discarding…' : mainCheckoutDiscardButton(chosen.length)}
-          </button>
-        )}
-        <div className="mck-drawer-actions-more">
-          {moveItems.length > 0 && (
-            <Menu
-              side="top"
-              align="start"
-              popupClassName="mck-menu"
-              items={moveItems}
-              disabled={busy || chosen.length === 0}
-              trigger={
-                <button type="button" className="mck-btn" disabled={busy || chosen.length === 0}>
-                  {MAIN_CHECKOUT_COPY.moveToAWorktree} ▾
-                </button>
-              }
-            />
-          )}
-          <Menu
-            side="top"
-            align="start"
-            popupClassName="mck-menu"
-            items={[
-              {
-                key: 'rescue',
-                disabled: busy,
-                textValue: MAIN_CHECKOUT_COPY.saveAndClean,
-                label: (
-                  <span className="mck-menu-row">
-                    <span className="mck-menu-label">{MAIN_CHECKOUT_COPY.saveAndClean}</span>
-                    <span className="mck-menu-hint">{MAIN_CHECKOUT_COPY.saveAndCleanHint}</span>
-                  </span>
-                ),
-                onSelect: onRescue,
-              },
-            ]}
-            trigger={
-              <button type="button" className="mck-btn mck-btn-more" aria-label="More actions">
-                ⋯
+        {view?.discardSupported ? (
+          <>
+            {commitButton}
+            <div className="mck-drawer-actions-row">
+              <button type="button" className="mck-btn mck-btn-danger" disabled={!canDiscard} onClick={() => onDiscard(chosen)}>
+                {host.inFlight?.kind === 'discard' ? 'Discarding…' : mainCheckoutDiscardButton(chosen.length)}
               </button>
-            }
-          />
-        </div>
+              {moreMenu}
+            </div>
+          </>
+        ) : (
+          // Board main-checkout-more-menu ③3: with no Discard, ⋯ sits beside Commit rather than alone on a row.
+          <div className="mck-drawer-actions-row">
+            {commitButton}
+            {moreMenu}
+          </div>
+        )}
       </div>
     </div>
   ) : undefined;

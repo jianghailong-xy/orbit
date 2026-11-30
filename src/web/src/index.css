@@ -31675,10 +31675,25 @@ td > .routing-report-tier + .model-routing-flag {
 .mck-drawer-actions > .mck-btn {
   padding: 6px 12px;
 }
-.mck-drawer-actions-more {
+.mck-drawer-actions-row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
+}
+.mck-drawer-actions-row > .mck-btn {
+  padding: 6px 12px;
+}
+.mck-drawer-actions-row > .mck-btn:first-child {
+  flex: 1;
+  min-width: 0;
+}
+/* Board main-checkout-more-menu ②1: a bordered square beside Discard (or Commit), not a bare glyph on its own row. */
+.mck-drawer-actions-row > .mck-btn-more {
+  width: 34px;
+  padding: 6px 0;
+  border-color: var(--border);
+  background: var(--bg-raised);
+  color: var(--text-2);
 }
 .wt-iso-body p {
   margin: 0 0 10px;

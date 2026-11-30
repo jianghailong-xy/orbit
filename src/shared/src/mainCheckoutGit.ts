@@ -353,6 +353,8 @@ export const MAIN_CHECKOUT_COPY = {
   targetBusy: 'Working now — available when this turn ends',
   cleanUpCheckout: 'Clean up checkout',
   discard: 'Discard',
+  chooseFilesFirst: 'Choose files first',
+  moreActions: 'More actions',
 } as const;
 
 export function mainCheckoutCardTitle(fileCount: number, truncated: boolean): string {
@@ -403,6 +405,18 @@ export function mainCheckoutDefaultCommitMessage(files: ReadonlyArray<Pick<MainC
 
 export function mainCheckoutDiscardButton(chosen: number): string {
   return `Discard ${filesCount(chosen)}`;
+}
+
+/** The drawer's ⋯ menu: Move acts on the chosen files, so it says how many. */
+export function mainCheckoutMoveFiles(chosen: number): string {
+  return chosen > 0 ? `Move ${filesCount(chosen)} to a worktree` : MAIN_CHECKOUT_COPY.moveToAWorktree;
+}
+
+/** The drawer's ⋯ menu: Save acts on every uncommitted file, chosen or not, so it says "all" and the total. A count the
+ *  runner stopped at is a lower bound, so it is left out. */
+export function mainCheckoutSaveAllAndClean(total: number, truncated: boolean): string {
+  if (truncated || total < 1) return MAIN_CHECKOUT_COPY.saveAndClean;
+  return total === 1 ? 'Save 1 file to a rescue branch and clean' : `Save all ${total} files to a rescue branch and clean`;
 }
 
 export function mainCheckoutDiscardTitle(chosen: number): string {
