@@ -162,3 +162,25 @@ func TestInitGitRepoDoesNotInventMissingIdentity(t *testing.T) {
 		}
 	}
 }
+
+// A rescue is Orbit's own safety copy: a checkout with no identity anywhere still gets one, signed
+// Orbit, rather than failing commit-tree and leaving the Move that needed it with nothing moved.
+func TestRescueWorkingTreeWithoutIdentity(t *testing.T) {
+	isolatedGitIdentityConfig(t, "[user]\n\tuseConfigOnly = true\n")
+	repo := initRepo(t)
+	mustGit(t, repo, "config", "--unset", "user.name")
+	mustGit(t, repo, "config", "--unset", "user.email")
+	if err := os.WriteFile(filepath.Join(repo, "stray.txt"), []byte("left here\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := rescueWorkingTree(repo, inspectRepoRoot(repo))
+	if err != nil || ref == "" {
+		t.Fatalf("rescue = %q, %v", ref, err)
+	}
+	if got := mustGit(t, repo, "show", "-s", "--format=%an <%ae>|%cn <%ce>", ref); got != "Orbit <orbit@localhost>|Orbit <orbit@localhost>" {
+		t.Fatalf("rescue identity = %q", got)
+	}
+	if got, _ := git(repo, "config", "--local", "--get", "user.email"); got != "" {
+		t.Fatalf("Orbit wrote user.email = %q", got)
+	}
+}
