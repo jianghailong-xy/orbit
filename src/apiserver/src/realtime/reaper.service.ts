@@ -948,9 +948,10 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Bounce what waits behind the turn of a conversation whose runner is unreachable (unreachable-conversation.ts): each
-   * turn still queued that was sent QUEUED_TURN_BOUNCE_AFTER_MS ago or more is answered unrun. Messages and `!cmd` turns
-   * are retired in place, outcome FAILED with RUNNER_UNREACHABLE_BOUNCE_ERROR, which the queued-turn listing shows their
-   * sender as not delivered; a CURRENT_WORK steer gets its failed-delivery receipt (current-work-delivery.ts). What rides
+   * turn still queued that was sent QUEUED_TURN_BOUNCE_AFTER_MS ago or more is answered unrun. Messages, `!cmd` turns and
+   * steers sent with no intent are retired in place, outcome FAILED with RUNNER_UNREACHABLE_BOUNCE_ERROR, which the
+   * queued-turn listing shows their sender as not delivered (BOUNCED_TURN_WHERE); a CURRENT_WORK steer gets its
+   * failed-delivery receipt (current-work-delivery.ts). What rides
    * on a bounced turn is settled as a withdrawal settles it: a Watch wake dead-lettered, a job's wakes and a due wakeup
    * settled, an exception item kept for its coordinator, a session's request closed UNDELIVERED (RUNNER_UNREACHABLE).
    *

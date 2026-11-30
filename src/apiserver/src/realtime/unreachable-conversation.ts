@@ -39,11 +39,16 @@ export const RUNNER_UNREACHABLE_BOUNCE_ERROR =
 export const RUNNER_UNREACHABLE_BOUNCE_CODE = 'RUNNER_UNREACHABLE';
 
 /**
- * A bounced turn as a filter: a message or `!cmd` turn answered FAILED with the bounce's error, never handed to an
- * engine. The queued-turn listing shows these, and the sender may discard one (SessionsService.cancelQueuedTurn).
+ * A bounced turn as a filter: a message, `!cmd` or steer turn answered FAILED with the bounce's error, never handed to
+ * an engine. The queued-turn listing shows these, and the sender may discard one (SessionsService.cancelQueuedTurn).
+ *
+ * A steer is one: a message posted with no send intent while a turn runs is filed as a steer with no intent (the legacy
+ * placement in SessionsService.createTurn, what the native clients, `orbit session send` and session_send post), and the
+ * reaper answers it like a queued message. A CURRENT_WORK steer never matches: its bounce is a delivery receipt
+ * (deliveryStatus FAILED, current-work-delivery.ts), with no error on the row, and is listed by that.
  */
 export const BOUNCED_TURN_WHERE = {
-  kind: { in: ['message', 'shell'] },
+  kind: { in: ['message', 'shell', 'steer'] },
   status: 'ANSWERED',
   outcome: 'FAILED',
   deliveredAt: null,
@@ -54,7 +59,7 @@ export const BOUNCED_TURN_WHERE = {
 export function isBouncedTurn(turn: {
   kind: string; status: string; outcome?: string | null; deliveredAt?: Date | null; error?: string | null;
 }): boolean {
-  return (turn.kind === 'message' || turn.kind === 'shell') && turn.status === 'ANSWERED'
+  return (turn.kind === 'message' || turn.kind === 'shell' || turn.kind === 'steer') && turn.status === 'ANSWERED'
     && turn.outcome === 'FAILED' && turn.deliveredAt == null && turn.error === RUNNER_UNREACHABLE_BOUNCE_ERROR;
 }
 

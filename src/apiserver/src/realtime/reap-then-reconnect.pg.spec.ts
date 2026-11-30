@@ -363,6 +363,84 @@ test('a session reaped for its runner\'s silence refuses the reconnected runner\
         'and it reads Runner unreachable');
     });
 
+    /**
+     * A message posted with NO send intent, as the person's door takes it (sessions.controller.ts `turn`): what the
+     * native clients' composers, `orbit session send` and the agents' session_send post. With a turn in flight on a
+     * Claude session it is filed as a steer with no intent (createTurn's legacy placement).
+     */
+    const postWithoutIntent = async (w: World, content: string) => {
+      const sent = await sessions.createTurn(w.ownerId, w.sessionId, { clientTurnId: randomUUID(), content },
+        { translate: true, listed: true });
+      const filed = await db.conversationTurn.findUniqueOrThrow({
+        where: { id: sent.turnId }, select: { kind: true, sendIntent: true, targetTurnId: true, status: true },
+      });
+      return { id: sent.turnId, placement: sent.placement, filed };
+    };
+    /** The sender's active listing of the session (GET …/turns?view=active), as the not-delivered row its client draws. */
+    const listedAs = async (w: World, turnId: string) => {
+      const shown = (await sessions.listQueuedTurns(w.ownerId, w.sessionId, 'active')).find((turn) => turn.turnId === turnId);
+      return shown && { kind: shown.kind, placement: shown.placement, delivery: shown.delivery, code: shown.deliveryCode,
+        reason: shown.deliveryReason };
+    };
+
+    await t.test('conversation: a message posted with no intent while the runner is reachable steers into the turn, as '
+      + 'before; nothing bounces it', async () => {
+      const w = await inFlight('conversation');
+      await lastBeat(w, 0);
+      const steer = await postWithoutIntent(w, 'call it gadget instead');
+      assert.deepEqual({ placement: steer.placement, filed: steer.filed },
+        { placement: 'steer', filed: { kind: 'steer', sendIntent: null, targetTurnId: null, status: 'PENDING' } },
+        'with no intent and a turn in flight, the message is a steer into that turn, with no intent on the row');
+      assert.deepEqual(await listedAs(w, steer.id),
+        { kind: 'steer', placement: 'steer', delivery: undefined, code: undefined, reason: undefined },
+        'its sender sees it on its way into the turn, not as undelivered');
+      // Even sent long ago, a steer to a reachable runner is the runner's to take: the sweep leaves it alone.
+      await db.conversationTurn.update({ where: { id: steer.id }, data: { createdAt: new Date(Date.now() - QUEUED_TURN_BOUNCE_AFTER_MS - 60_000) } });
+      await sweep();
+      assert.deepEqual(await turnRow(steer.id), { status: 'PENDING', outcome: null, error: null, deliveredAt: null },
+        'with its runner beating, nothing bounces the steer');
+      assert.deepEqual(await listedAs(w, steer.id),
+        { kind: 'steer', placement: 'steer', delivery: undefined, code: undefined, reason: undefined },
+        'and it is still listed as on its way');
+      assert.equal(await slots(w), 1, 'the turn in flight holds its one slot; the steer takes none');
+    });
+
+    await t.test('conversation: a message posted with no intent while the runner is unreachable bounces at the deadline and '
+      + 'is listed to its sender as not delivered (RUNNER_UNREACHABLE), and can be discarded', async () => {
+      const w = await inFlight('conversation');
+      // The runner has been silent past the reap line: the conversation is kept, reading Runner unreachable.
+      await lastBeat(w, RUNNER_REAP_AFTER_MS + 1_000);
+      await sweep();
+      assert.equal((await row(w)).turnState, 'IN_FLIGHT', 'the conversation is kept through the silence, its turn in flight');
+      const steer = await postWithoutIntent(w, 'are you still there?');
+      assert.deepEqual({ placement: steer.placement, filed: steer.filed },
+        { placement: 'steer', filed: { kind: 'steer', sendIntent: null, targetTurnId: null, status: 'PENDING' } },
+        'posted with no intent while the turn is in flight, it is filed as a steer with no intent, as on a reachable runner');
+
+      // A second short of the deadline: still waiting.
+      await db.conversationTurn.update({ where: { id: steer.id }, data: { createdAt: new Date(Date.now() - QUEUED_TURN_BOUNCE_AFTER_MS + 5_000) } });
+      await sweep();
+      assert.equal((await turnRow(steer.id)).status, 'PENDING', 'inside its deadline the steer still waits');
+
+      // Past the deadline: bounced, as a queued message is.
+      await db.conversationTurn.update({ where: { id: steer.id }, data: { createdAt: new Date(Date.now() - QUEUED_TURN_BOUNCE_AFTER_MS - 1_000) } });
+      await sweep();
+      assert.deepEqual(await turnRow(steer.id),
+        { status: 'ANSWERED', outcome: 'FAILED', error: RUNNER_UNREACHABLE_BOUNCE_ERROR, deliveredAt: null },
+        'at the deadline the steer bounced: answered unrun, FAILED, with the bounce\'s words');
+      assert.deepEqual(await listedAs(w, steer.id),
+        { kind: 'steer', placement: 'steer', delivery: 'failed', code: 'RUNNER_UNREACHABLE', reason: RUNNER_UNREACHABLE_BOUNCE_ERROR },
+        'its sender\'s active listing shows it as not delivered, RUNNER_UNREACHABLE, with why');
+      assert.deepEqual({ ...(await row(w)), slots: await slots(w) },
+        { released: false, turnState: 'IN_FLIGHT', error: null, retryArmed: false, lastTurnOutcome: null, leaseOwner: w.leaseOwner, slots: 1 },
+        'the bounce leaves the turn in flight and its slot alone');
+
+      // The sender may discard it, as a bounced message.
+      await sessions.cancelQueuedTurn(w.ownerId, w.sessionId, steer.id);
+      assert.equal(await db.conversationTurn.count({ where: { id: steer.id } }), 0, 'a bounced steer can be discarded');
+      assert.equal(await listedAs(w, steer.id), undefined, 'and is no longer listed');
+    });
+
     for (const kind of ['task, not auto-run', 'auto-run task'] as const) {
       const autoRun = kind === 'auto-run task';
       await t.test(autoRun

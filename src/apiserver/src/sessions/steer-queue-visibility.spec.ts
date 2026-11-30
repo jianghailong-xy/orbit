@@ -546,10 +546,11 @@ test('a steer still on that list is withdrawn by its own rule, not by a queued m
 
   const cancel = h.deleteFilters[0] as { kind: { in: string[] } };
   assert.deepEqual([...cancel.kind.in].sort(), ['message', 'shell']);
-  // Before it, the discard of a message that bounced while the runner was unreachable, which matches no steer.
+  // Before it, the discard of a turn that bounced while the runner was unreachable — a steer sent with no intent among
+  // them — which matches only an ANSWERED row, never a steer still PENDING.
   const bounced = h.deleteFilters[2] as { kind: { in: string[] }; status: string; outcome: string };
   assert.deepEqual({ kind: [...bounced.kind.in].sort(), status: bounced.status, outcome: bounced.outcome },
-    { kind: ['message', 'shell'], status: 'ANSWERED', outcome: 'FAILED' });
+    { kind: ['message', 'shell', 'steer'], status: 'ANSWERED', outcome: 'FAILED' });
   const withdraw = h.deleteFilters[3] as { kind: string; status: string };
   assert.equal(withdraw.kind, 'steer');
   assert.equal(withdraw.status, 'PENDING');
