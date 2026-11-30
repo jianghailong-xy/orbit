@@ -100,7 +100,9 @@ final class ComposerBandFoldWiringTests: XCTestCase {
         XCTAssertTrue(band.contains("if #available(iOS 26.0, *), folded {"))
         XCTAssertTrue(band.contains(".padding(.bottom, .foldedBandPillFoot - windowBottomInset)"))
         XCTAssertTrue(band.contains("let morph = reduceMotion ? nil : ComposerGlassMorph("))
-        XCTAssertTrue(band.contains(".opacity(morph == nil ? 1 : 0)"), "under Reduce Motion the pill stands alone")
+        XCTAssertTrue(band.contains("if morph == nil {\n                        foldedPill(console, glass: nil)"),
+                      "under Reduce Motion the pill stands alone")
+        XCTAssertFalse(band.contains(".opacity(morph == nil ? 1 : 0)"), "an invisible pill is still a button")
         let inset = try slice(try console, from: "private var windowBottomInset: CGFloat {", to: "\n    }")
         XCTAssertTrue(inset.contains("safeAreaInsets.bottom"), "the window's own inset, which nothing moves")
         let pill = try bar

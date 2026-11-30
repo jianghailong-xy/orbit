@@ -231,13 +231,19 @@ struct ConsoleView: View {
             #if os(iOS)
             if #available(iOS 26.0, *), folded {
                 // Where the pill stands, so the folded band keeps the room it always had. Under Reduce
-                // Motion this is the pill; otherwise it only holds the room, and the pill is drawn with
-                // the composer card's glass, under the band (`bandGlass`).
-                foldedPill(console, glass: nil)
-                    .opacity(morph == nil ? 1 : 0)
-                    .allowsHitTesting(morph == nil)
-                    .accessibilityHidden(morph != nil)
-                    .transition(.opacity)
+                // Motion this is the pill; otherwise only its room, empty — no second button for a tap
+                // or VoiceOver to find — and the pill is drawn with the composer card's glass, under the
+                // band (`bandGlass`).
+                Group {
+                    if morph == nil {
+                        foldedPill(console, glass: nil)
+                    } else {
+                        Color.clear
+                            .frame(height: .foldedBandPill)
+                            .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
+                    }
+                }
+                .transition(.opacity)
             }
             #endif
         }
