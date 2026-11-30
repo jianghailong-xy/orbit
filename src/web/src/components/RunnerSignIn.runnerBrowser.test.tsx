@@ -102,11 +102,20 @@ async function mount(initial: RunnerLoginState, { engine = 'claude', declares = 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const useButton = (card: Element) =>
   [...card.querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === "In the runner's browser");
+/** The button once the card has drawn it: on a loaded CI runner it can arrive later than mount's flushes. */
+async function waitForButton(card: Element): Promise<HTMLButtonElement | undefined> {
+  for (let i = 0; i < 200; i++) {
+    const button = useButton(card);
+    if (button) return button;
+    await settle();
+  }
+  return undefined;
+}
 
 describe("Use the runner's browser on the sign-in card", () => {
   it('is offered beside the link, saying the login stays on the runner', async () => {
     const card = await mount(claudeLink());
-    expect(useButton(card)).toBeDefined();
+    expect(await waitForButton(card)).toBeDefined();
     // Option A: one question, both ways in one row (this browser the main one), the runner's line under it ending in
     // Copy sign-in link, and a divider before the paste.
     expect(text(card.querySelector('.rsi-q'))).toBe('Where do you want to sign in?');
@@ -132,7 +141,7 @@ describe("Use the runner's browser on the sign-in card", () => {
 
   it('opens the browser tab in control on the press and asks the runner to open the link there', async () => {
     const card = await mount(claudeLink());
-    await act(async () => useButton(card)!.click());
+    await act(async () => (await waitForButton(card))!.click());
     await settle();
     expect(opened).toEqual([[`/runners/${RUNNER}/browser?control=1`, `orbit-browser-${RUNNER}`]]);
     expect(apiMock).toHaveBeenCalledWith(`/runners/${RUNNER}/browser/sign-in`, { method: 'POST' });
@@ -171,7 +180,7 @@ describe("Use the runner's browser on the sign-in card", () => {
     expect(text(card.querySelector('.rsi-runner-browser .rsi-warn'))).toBe(
       "Couldn't open the sign-in page in the runner's browser. Open it in this browser instead.",
     );
-    expect(useButton(card)).toBeDefined();
+    expect(await waitForButton(card)).toBeDefined();
   });
 
   it('for Antigravity, also waits for the code from the runner’s browser', async () => {
@@ -204,7 +213,7 @@ describe("Use the runner's browser on the sign-in card", () => {
     await settle();
     await settle();
     expect(text(card.querySelector('a.rsi-open'))).toBe('In this browser');
-    expect(useButton(card)).toBeDefined();
+    expect(await waitForButton(card)).toBeDefined();
     expect(opened).toEqual([]);
   });
 
@@ -222,7 +231,7 @@ describe("Use the runner's browser on the sign-in card", () => {
       opened.push([url, target]);
       return viewer as unknown as Window;
     });
-    await act(async () => useButton(card)!.click());
+    await act(async () => (await waitForButton(card))!.click());
     await settle();
     await report(claudeLink({ browser: 'opened' }));
     expect(viewer.close).not.toHaveBeenCalled();
@@ -235,7 +244,7 @@ describe("Use the runner's browser on the sign-in card", () => {
     const card = await mount(claudeLink());
     const viewer = { closed: false, close: vi.fn() };
     vi.mocked(window.open).mockImplementation(() => viewer as unknown as Window);
-    await act(async () => useButton(card)!.click());
+    await act(async () => (await waitForButton(card))!.click());
     await settle();
     await report(state({ status: 'failed', engine: 'claude', message: 'sign-in did not complete' }));
     expect(viewer.close).not.toHaveBeenCalled();
