@@ -117,7 +117,8 @@ class MainCheckoutShotsDeviceTest {
         compose.onNodeWithText("src/api/client.ts").performClick()
         compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("main-checkout-diff").assertExists(); true }.getOrDefault(false) }
         capture("02-review-sheet", "main-checkout-diff")
-        compose.onNodeWithText("Move to a worktree ▾").performClick()
+        compose.onNodeWithTag("main-checkout-more").performClick()
+        compose.onNodeWithText("to a worktree", substring = true).performClick()
         capture("02b-move-target-picker", text = "Bump eslint to 9")
 
         // Board 03: a success and a refusal, as lines in the conversation.
