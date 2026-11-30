@@ -2325,8 +2325,7 @@ private struct PlanUsageAccount {
 }
 
 /// Compact plan-usage pill for the composer footer. Limit items mirror Codex TUI,
-/// while percentages retain Orbit's percent-consumed semantics — but for an Antigravity
-/// bucket's, which says what is left, as agy does, and says so ("4% left").
+/// while percentages retain Orbit's percent-consumed semantics.
 /// The footer's plan usage: the runner's snapshot, the model whose quota the gauge reads
 /// (`bindingRow(model:)`), whose account it is, and the console that can spend a Codex reset credit.
 private struct FooterPlanUsage {
@@ -2339,9 +2338,8 @@ private struct FooterPlanUsage {
     var row: PlanUsageRow? { usage.bindingRow(model: model) }
 }
 
-/// A plan usage row's reading. An Antigravity bucket counts what is left, as agy does: said so, or
-/// 100% would read spent (web parity). Cursor's included allowance prefers "$12.34 left" when Cursor
-/// sent cents.
+/// A plan usage row's reading. A row that counts what is left says so, or 100% would read spent (web
+/// parity). Cursor's included allowance prefers "$12.34 left" when Cursor sent cents.
 private func planReading(_ row: PlanUsageRow) -> String {
     row.headline ?? "\(row.percent)%\(row.remaining ? " left" : "")"
 }

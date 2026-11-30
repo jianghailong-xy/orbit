@@ -1228,15 +1228,15 @@ public struct PlanUsageRow: Equatable, Sendable, Identifiable {
     /// Replaces the percent text when set (Cursor included usage as "$12.34 left").
     public var headline: String? = nil
     public var id: String { key }
-    /// Antigravity reports remaining quota; other providers report consumed quota.
+    /// The share consumed — or, for a row that counts what is left (Cursor's included allowance), that.
     public var percent: Int {
         min(100, max(0, Int((remaining ? 100 - window.utilization : window.utilization).rounded())))
     }
     /// At or past 90% used, judged on the reading rather than its rounding: 89.6 shows as 90% and
     /// is not near the limit (web's `PlanUsageDisplayRow.nearLimit`).
     public var nearLimit: Bool { window.utilization >= 90 }
-    /// Nothing left of the window. Its bar is drawn full and red whichever way the row counts: an
-    /// Antigravity bucket at 0% remaining would otherwise be an empty track that reads as no data.
+    /// Nothing left of the window. Its bar is drawn full and red whichever way the row counts: a row
+    /// at 0% remaining would otherwise be an empty track that reads as no data.
     public var spent: Bool { window.utilization >= 100 }
 }
 
@@ -1296,7 +1296,7 @@ public extension PlanUsageSnapshot {
                 let label = bucket.window == "weekly" ? "Weekly" : bucket.window == "5h" ? "5-hour" : bucket.window
                 return PlanUsageRow(key: bucket.id, label: label, groupLabel: bucket.id,
                                     window: PlanUsageWindow(utilization: (1 - bucket.remainingFraction) * 100,
-                                                            resetsAt: bucket.resetTime), remaining: true)
+                                                            resetsAt: bucket.resetTime))
             }
         }
         let codex = provider == "codex" || primary != nil || secondary != nil || rateLimits?.isEmpty == false
