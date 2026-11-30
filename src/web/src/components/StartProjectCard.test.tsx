@@ -761,6 +761,11 @@ describe('when the card is drawn', () => {
     expect(node.querySelector('.start-card')).toBeNull();
     await act(async () => preview.click());
     await until(() => document.querySelector('.review-card-dialog[data-open] .start-card') !== null, 'the whole card');
+    // The review lays the decision and the plan side by side on a wide screen (`.start-review-dialog`).
+    const review = document.querySelector('.review-card-dialog[data-open]')!;
+    expect(review.classList.contains('start-review-dialog')).toBe(true);
+    expect(review.querySelector('.start-card-main .settlement-card-criteria')).not.toBeNull();
+    expect(review.querySelector('.start-card-side .start-card-plan')).not.toBeNull();
   });
 
   it('draws nothing for a plan nobody asked to start, however ready it looks, and the card once asked', async () => {

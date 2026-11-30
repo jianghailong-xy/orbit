@@ -467,6 +467,10 @@ export function StartProjectCard({
         </Tooltip>
       </div>
       <div className="approval-body is-questions settlement-card-body">
+        {/* Two parts, one under the other on the card: the decision (who asks, the criteria, how it
+            runs) and the plan. A wide review dialog sets them side by side, so the task graph is in
+            view the moment it opens (`.start-review-dialog`). */}
+        <div className="start-card-main">
         {/* Who is asking, and in their own words: the card is the coordinator asking to begin. */}
         <div className="start-card-project">{projectTitle}</div>
         <div className="settlement-card-meta">
@@ -725,6 +729,8 @@ export function StartProjectCard({
         <p className="start-card-note">
           {startHowItRunsNote(asked, asked && request.settings.automatic === false)}
         </p>
+        </div>
+        <div className="start-card-side">
 
         {/* The plan: the project page's task graph while the whole of it fits the card legibly —
             what waits on what, task by task — and otherwise by level (what starts now, what runs
@@ -758,6 +764,7 @@ export function StartProjectCard({
               <LazyStartTaskGraph projectId={projectId} data={graph} onClose={() => setGraphOpen(false)} />
             </LazyBoundary>
           ) : null}
+        </div>
         </div>
         {error ? (
           <Alert
@@ -1065,6 +1072,7 @@ export function SessionStartProjectCard({
   return (
     <ReviewCard id="settlement-preview" title={START_PROJECT_TITLE} summary={title}
       open={reviewOpen} onOpenChange={setReviewOpen}
+      dialogClassName="start-review-dialog" dialogWidth="var(--start-review-width, 720px)"
       preview={{ className: stale ? 'approval-card start-card-preview is-stale' : 'approval-card start-card-preview', content: preview }}>
       {card}
     </ReviewCard>

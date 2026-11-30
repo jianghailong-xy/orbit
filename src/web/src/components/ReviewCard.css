@@ -17,6 +17,24 @@
   color: var(--brand); font-size: 13px; font-weight: 600;
 }
 .start-card-preview.is-stale .start-card-preview-open { color: var(--text-2); }
+/* The start card's review on a wide screen: the decision on the left, the plan on the right, each
+   scrolling on its own, so the task graph is in view as the review opens. The right column is as
+   wide as the card the graph's fit was ruled at (docs/mocks/start-card-web-width, board 02: drawn
+   at 0.7x or more, else the plan by level and its full-screen graph). */
+@media (min-width: 1200px) {
+  .orbit-dialog-viewport:has(> .start-review-dialog) { --start-review-width: min(1240px, calc(100vw - 48px)); }
+  .start-review-dialog .start-card > .approval-body {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 600px); grid-template-rows: minmax(0, 1fr) auto;
+    padding: 0; overflow: hidden;
+  }
+  .start-review-dialog .start-card-main,
+  .start-review-dialog .start-card-side {
+    min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 14px 12px;
+  }
+  .start-review-dialog .start-card-side { border-left: 1px solid var(--border-subtle); }
+  .start-review-dialog .start-card-side > .start-card-section:first-child { margin-top: 14px; }
+  .start-review-dialog .start-card > .approval-body > .settlement-card-error { grid-column: 1 / -1; margin: 8px 14px; }
+}
 .orbit-dialog-viewport:has(> .review-card-dialog) { padding: 24px 16px; }
 .review-card-dialog { display: flex; flex-direction: column; height: min(760px, calc(100dvh - 48px)); }
 .review-card-dialog > .orbit-overlay-header { flex: none; }
