@@ -2733,12 +2733,12 @@ model Session {
   // re-send is written only while the claim it was claimed for is still this column's value.
   // Partially indexed in 0366 (`session_retry_claimed_at_idx`), which schema.prisma cannot express.
   retryClaimedAt       DateTime? @map("retry_claimed_at")
-  // When the reaper kept this auto-run task's run HELD for its silent runner instead of releasing it (migration 1853,
+  // When the reaper kept this auto-run task's run HELD for its silent runner instead of releasing it (migration 1880,
   // sessions/lost-runner-run.ts): its turn failed `runner offline`, its retry armed, its inbox lease reserved for a
   // claim. It is the clock the auto-retry waits MAX_OFFLINE_WAIT_MS on, and the mark the task scheduler's replacement
   // looks for once that retry is spent. Read only beside held, parked and a reserved lease, so a runner that takes the
   // session back ends the hold whatever else it leaves; kept on the row the replacement releases, and cleared by a
-  // revive. Partially indexed in 1853 (`session_runner_lost_held_idx`), which schema.prisma cannot express.
+  // revive. Partially indexed in 1880 (`session_runner_lost_held_idx`), which schema.prisma cannot express.
   runnerLostAt         DateTime? @map("runner_lost_at") @db.Timestamptz(3)
   createdAt            DateTime  @default(now()) @map("created_at")
   updatedAt            DateTime  @updatedAt @map("updated_at")

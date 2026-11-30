@@ -3647,10 +3647,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Rows and a default of `workspace` only; no `task`, `session`, ledger table or preserved trigger/function is
       // touched, and no DONE fence changes.
       '1870_workspace_landing_push_as_me_default',
-      // 1853 adds the nullable session.runner_lost_at (catalog only, no default, no row rewritten) and builds the partial
+      // 1880 adds the nullable session.runner_lost_at (catalog only, no default, no row rewritten) and builds the partial
       // index session_runner_lost_held_idx on it CONCURRENTLY. Only `session` is touched; no trigger, function, preserved
-      // relation or DONE fence changes.
-      '1853_session_runner_lost_at'],
+      // relation or DONE fence changes. Written as 1853, renumbered to 1880 after main took 1870.
+      '1880_session_runner_lost_at'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -19,7 +19,7 @@ import { turnStateOf, type TurnStateFacts } from './session-turn-state';
  *    engine process that held it is told its lease is lost when it reconnects, its events are refused as revivable
  *    (runner-api/link-events.ts `sessionRevivable`) and kept in its spool, and the claim that brings the run its next
  *    turn takes the lease over as a revive's claim does;
- *  - `runner_lost_at` is written (migration 1853): the clock the auto-retry waits on and the mark below.
+ *  - `runner_lost_at` is written (migration 1880): the clock the auto-retry waits on and the mark below.
  *
  * Then whichever comes first:
  *
@@ -65,7 +65,7 @@ export function isHeldForLostRunner(session: LostRunnerRunFacts): boolean {
  * `isHeldForLostRunner` as SQL on the session row named `alias` (a constant, never input). The lease reserved for a
  * claim is the version nibble a terminal resume's handoff owner carries (newTerminalResumeHandoffOwner): the fifteenth
  * character of the UUID's text. `runner_lost_at IS NOT NULL AND finished_at IS NULL` is the predicate of
- * `session_runner_lost_held_idx` (migration 1853), stated so the planner can use it.
+ * `session_runner_lost_held_idx` (migration 1880), stated so the planner can use it.
  */
 export function heldForLostRunnerSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);

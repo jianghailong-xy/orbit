@@ -1,4 +1,4 @@
--- 1853: session.runner_lost_at — an auto-run task's run kept held for its silent runner (project "Runner disconnects
+-- 1880: session.runner_lost_at — an auto-run task's run kept held for its silent runner (project "Runner disconnects
 -- keep their work", plan step 4; sessions/lost-runner-run.ts).
 --
 -- The reaper used to release such a run `runner offline` at the silence deadline and reclaim its task, and the task
@@ -16,10 +16,10 @@
 -- make the file one transaction, which CONCURRENTLY cannot run in). The ALTER is a catalog change only (a nullable column
 -- without a default) and the drop takes no lock on a first run; both are asked for 2 s at most. On a re-run the drop
 -- removes the INVALID index an interrupted build left (then: prisma migrate resolve --rolled-back
--- 1853_session_runner_lost_at, and deploy again). The build takes SHARE UPDATE EXCLUSIVE: reads and writes go on. IF NOT
+-- 1880_session_runner_lost_at, and deploy again). The build takes SHARE UPDATE EXCLUSIVE: reads and writes go on. IF NOT
 -- EXISTS is not used on the index: it would take an INVALID index for a built one.
 --
--- Numbering: main and every remote branch held at most 1840 on 2026-11-30. Not a multiple of 10.
+-- Numbering: written as 1853, renumbered to 1880 on 2026-12-01 after main took 1870.
 
 SET lock_timeout = '2s';
 
