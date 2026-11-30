@@ -1801,7 +1801,10 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
       <ProjectStartDialog projectId={projectId} asked={asked !== null} open={open} onClose={() => setOpen(false)}
         onViewTasks={() => {
           setOpen(false);
-          navigate(`/projects/${encodeId(projectId)}`);
+          // Like the header's Open Project: the project page's "← Projects" comes back here.
+          navigate(`/projects/${encodeId(projectId)}`, {
+            state: { returnTo: window.location.pathname + window.location.search },
+          });
         }} />
     </div>
   );
@@ -11578,7 +11581,10 @@ export function WorkspaceView({
           {/* The landing left the progress card on 2026-10-11: it is a card of its own under it
               (docs/mocks/project-landing-card), ahead of the merge card in the same list. */}
           <SessionProjectLanding projectId={projectId}
-            onOpen={() => navigate(`/projects/${encodeId(projectId)}`)} />
+            onOpen={() => navigate(`/projects/${encodeId(projectId)}`, {
+              // Like the header's Open Project: the project page's "← Projects" comes back here.
+              state: { returnTo: window.location.pathname + window.location.search },
+            })} />
         </>
       )}
       <ProjectMergeStrip key={`merge:${projectId}`} projectId={projectId}
