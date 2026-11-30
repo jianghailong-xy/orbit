@@ -60,10 +60,12 @@ describe('the waiting card of a session held by its clone', () => {
     expect(el.querySelector('.msc-clone-pct')?.textContent).toBe('');
   });
 
-  it('draws the bar under both lines, not between them', () => {
+  it('draws the bar under both lines, not between them, with the stage and percentage over it', () => {
     const el = draw({ id: WORKSPACE, repoUrl: REPO_URL, cloneState: 'CLONING' });
     const rows = [...el.children].map((child) => child.className);
     expect(rows).toEqual(['chat-queued-title', 'chat-queued-desc chat-clone-desc', 'chat-clone-meter']);
+    const meter = [...el.querySelector('.chat-clone-meter')!.children].map((child) => child.className);
+    expect(meter).toEqual(['chat-clone-labels', 'msc-clone-bar chat-clone-bar-moving']);
     expect(el.querySelector('.chat-clone-stage')?.textContent).toBe('Preparing on GitHub…');
   });
 

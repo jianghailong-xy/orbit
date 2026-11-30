@@ -28,8 +28,8 @@ export function useCloneWait(sessionId: string | null | undefined, workspace: Cl
 
 /**
  * The waiting card of a session held by its workspace's clone (board docs/mocks/clone-progress-wait-card ②): what is
- * cloning and where, then a bar under both lines. Before git has said a percentage the bar moves without a number;
- * after, it fills. The label beside it names the stage. The full-height card and the one under a transcript both
+ * cloning and where, then the stage and git's percentage over a bar, under both lines. Before git has said a
+ * percentage the bar moves without a number; after, it fills. The full-height card and the one under a transcript both
  * draw it.
  */
 export function CloneWaitNotice({ clone, machine }: { clone: NonNullable<ReturnType<typeof useCloneWait>>; machine: string }) {
@@ -42,7 +42,10 @@ export function CloneWaitNotice({ clone, machine }: { clone: NonNullable<ReturnT
         On <b>{machine}</b>. {CLONE_WAIT_STARTS}
       </div>
       <div className="chat-clone-meter" aria-live="polite">
-        <span className="chat-clone-stage">{cloneStage(clone.state, clone.progress)}</span>
+        <div className="chat-clone-labels">
+          <span className="chat-clone-stage">{cloneStage(clone.state, clone.progress)}</span>
+          <span className="msc-clone-pct">{known ? `${clone.progress}%` : ''}</span>
+        </div>
         <span
           className={known ? 'msc-clone-bar' : 'msc-clone-bar chat-clone-bar-moving'}
           role="progressbar"
@@ -53,7 +56,6 @@ export function CloneWaitNotice({ clone, machine }: { clone: NonNullable<ReturnT
         >
           <i style={known ? { width: `${clone.progress}%` } : undefined} />
         </span>
-        <span className="msc-clone-pct">{known ? `${clone.progress}%` : ''}</span>
       </div>
     </>
   );
