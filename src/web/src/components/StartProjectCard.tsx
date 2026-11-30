@@ -63,6 +63,9 @@ import {
   START_REQUEST_GONE,
   START_TASK_GRAPH,
   START_VIEW_TASKS,
+  START_VIEW_DETAILS,
+  START_VIEW_DETAILS_AND_ACT,
+  startPreviewSummary,
   START_YOU,
   mainBranchRef,
   planLevels,
@@ -889,7 +892,6 @@ export function SessionStartProjectCard({
   onViewTasks?: () => void;
 }): JSX.Element | null {
   const [reviewOpen, setReviewOpen] = useState(false);
-  const narrow = useIsMobile();
   const qc = useQueryClient();
   const project = projectId ?? '';
   const enabled = Boolean(projectId);
@@ -997,7 +999,7 @@ export function SessionStartProjectCard({
   };
   const anchor = useRef<HTMLDivElement>(null);
   const keys = useDecisionCardKeys({
-    confirmEnabled: (!narrow || reviewOpen || bare) && onScreen && !start.isPending && stale === null && draft !== null && startDraftComplete(draft),
+    confirmEnabled: (reviewOpen || bare) && onScreen && !start.isPending && stale === null && draft !== null && startDraftComplete(draft),
     onConfirm: press,
     anchor,
   });
@@ -1045,10 +1047,25 @@ export function SessionStartProjectCard({
     />
   );
   if (bare) return card;
+  // In the conversation the question is a small preview on every width, as iOS draws it
+  // (`ApprovalReviewLayout`): the heading, the project and its tally, and a press opens the whole
+  // card in the review dialog with Start at its foot. Drawn whole, the criteria, settings and plan
+  // took screens of the transcript.
+  const preview = (
+    <>
+      <span className="review-card-title">{START_PROJECT_TITLE}</span>
+      <span className="review-card-summary">{startPreviewSummary(title, criteria?.length ?? 0, document?._count?.tasks ?? 0)}</span>
+      {stale ? <span className="review-card-meta">{stale}</span> : null}
+      <span className="start-card-preview-open">
+        {stale ? START_VIEW_DETAILS : START_VIEW_DETAILS_AND_ACT}
+        <span aria-hidden="true">›</span>
+      </span>
+    </>
+  );
   return (
     <ReviewCard id="settlement-preview" title={START_PROJECT_TITLE} summary={title}
-      meta={stale ?? `${criteria?.length ?? 0} criteria · ${document?._count?.tasks ?? 0} tasks`}
-      open={reviewOpen} onOpenChange={setReviewOpen}>
+      open={reviewOpen} onOpenChange={setReviewOpen}
+      preview={{ className: stale ? 'approval-card start-card-preview is-stale' : 'approval-card start-card-preview', content: preview }}>
       {card}
     </ReviewCard>
   );

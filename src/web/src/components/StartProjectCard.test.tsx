@@ -410,8 +410,12 @@ async function delivered(options: { onViewTasks?: () => void } = {}) {
       && cardIn(node)!.querySelector('.start-card-plan span, .start-card-plan [data-testid="start-plan-graph"]') !== null,
     'the card and its plan',
   );
-  expect(node.querySelector('.review-card-preview')).toBeNull();
-  expect(node.contains(cardIn(node))).toBe(true);
+  // The conversation draws the preview on every width; its press opens the whole card.
+  const preview = node.querySelector<HTMLButtonElement>('.review-card-preview');
+  if (preview && preview.getAttribute('aria-expanded') !== 'true') {
+    await act(async () => preview.click());
+    await until(() => preview.getAttribute('aria-expanded') === 'true', 'the review to open');
+  }
   const card = (): HTMLElement => {
     const found = cardIn(node);
     if (!found) throw new Error('the card is not on the page');
@@ -745,6 +749,20 @@ describe('what a press sends', () => {
 // ── the card, wired ─────────────────────────────────────────────────────────────────────────
 
 describe('when the card is drawn', () => {
+  it('is a preview in the conversation, in iOS’s words, and its press opens the whole card', async () => {
+    const { node } = await mount();
+    await until(() => node.querySelector('.review-card-preview') !== null, 'the preview');
+    const preview = node.querySelector<HTMLButtonElement>('.review-card-preview')!;
+    expect(preview.querySelector('.review-card-title')?.textContent).toBe(START_PROJECT_TITLE);
+    await until(() => preview.querySelector('.review-card-summary')?.textContent === `${TITLE} · ${CRITERIA.length} criteria · 5 tasks`,
+      'the project and its tally');
+    expect(preview.querySelector('.start-card-preview-open')?.textContent).toBe('View details & act›');
+    // Nothing of the form is drawn in the conversation itself.
+    expect(node.querySelector('.start-card')).toBeNull();
+    await act(async () => preview.click());
+    await until(() => document.querySelector('.review-card-dialog[data-open] .start-card') !== null, 'the whole card');
+  });
+
   it('draws nothing for a plan nobody asked to start, however ready it looks, and the card once asked', async () => {
     server.row = null;
     const { node, qc } = await mount();
