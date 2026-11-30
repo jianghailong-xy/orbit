@@ -575,7 +575,52 @@ full-reconcile churn; whether it is worth building once step 5 has shipped is qu
    whatever the fleet. No migration: the primary key is the index. `session-tree-sql.ts` has the same uncorrelated
    list in its own query and was not part of this question. The seed script was also repaired for the dropped
    `session.status` column.
-7. **One-day resync interval** as the bound on undetected drift: acceptable, or should it be tied to something
+7. **Can a runner with 65,000 open sessions drain its claim queue?** On 2026-11-30, the scale VM had
+   65,359 held sessions and 666 queued sessions on one runner. PostgreSQL 16.16, `jit=off` and
+   `work_mem=4MB`. The original beta.114 link run reproduced `503 DATABASE_UNAVAILABLE` with Prisma
+   `P2028` on `GET /runner/sessions/claim`. The table shows `EXPLAIN (ANALYZE, BUFFERS)` execution
+   time and shared buffer hits at the UPDATE, with the writes rolled back. The typical runner had
+   three held sessions in the same database, one of them queued.
+
+   | runner (held / queued sessions) | before | after | candidate access after |
+   |---|---:|---:|---|
+   | typical (3 / 1) | 44.5 ms, 28,184 hits | 5.7 ms, 273 hits | `session_runner_held_idx` |
+   | scale (65,359 / 666) | 16,230 ms, 18,646,956 hits | 8.7 ms, 3,373 hits | `session_runner_turn_state_idx` |
+
+   The old sort's SubPlan 1 counted in-flight sessions in each candidate's tree. It sequentially
+   scanned 65,541 rows per candidate, including for null tree IDs. It ran 666 times at 24.2 ms each.
+   The same node cost 23.7 ms per loop in the original 15.88 s auto_explain sample. Wrapping
+   `turn_state` in a `CASE` hid the indexed predicate and its statistics. PostgreSQL estimated 327
+   rows for the runner's held-and-queued filter alone and one after the claim's other gates, against
+   666 actual. The cost of 3.8 billion came largely from the batch and tree capacity subplans, which
+   each planned a full session scan per examined row. Neither ran for this fixture. The plain
+   `turn_state` predicate still estimated seven queued rows owing to stale statistics, so the fix
+   must work with that underestimate.
+
+   The claim uses `finished_at IS NULL` beside direct state comparisons, exposing the existing
+   runner, batch and root indexes. It takes the distinct non-null tree IDs from the runner's queued
+   rows and materializes one indexed active-turn count per tree across runners. The sort reads the
+   joined count, with zero for standalones, then creation time. No tree-count probes ran on the scale
+   fixture because its queued sessions were standalone. Background slots are checked by the IDs in
+   the runner's presence, and candidate locking is still `FOR UPDATE OF s NOWAIT`. The queue
+   PostgreSQL spec seeds 40,000 parked sessions and checks the access path, the absence of session
+   sequential scans, and one tree probe for two queued siblings. The large all-open read in
+   `pg_stat_statements` came from the reaper sweep.
+
+   With the patched server and the beta.114 runner at 32 slots, the original backlog answered 533
+   turns in 237.7 s. All 544 claim RPCs returned 200 with p50 163 ms and p90 421 ms. Two retried
+   `P2028` responses came from the inbox route. This replay used a multi-turn fake engine because
+   the original fixture answered only one message per process. The cloned sessions had a prompt
+   and no opening turn, so lazy opening-turn seeding otherwise left each second message unanswered
+   with its slot held.
+
+   A fresh batch sent one message each to 320 sessions with an answered opening turn. At startup
+   the VM held 65,327 sessions, 418 queued including the older backlog, with the runner still at
+   32 slots. All 320 fresh turns answered within 66.6 s of restart. From message creation to
+   delivery the p50 was 57.7 s and the p90 was 67.8 s, including queue wait before startup.
+   The 334 claim RPCs all returned 200. Their p50 was 53 ms, p90 286 ms and maximum 3,963 ms.
+   The apiserver logged zero `P2028` or `DATABASE_UNAVAILABLE` events during that replay.
+8. **One-day resync interval** as the bound on undetected drift: acceptable, or should it be tied to something
    observable instead? *Falls with question 2 (2026-11-30): without step 6 there is no resync.*
 
 ## 11. Not verified in the code
