@@ -32,6 +32,13 @@
 #   --no-probe                   build the gateway without the runtime probe (gateway-limit-probe.go): no goroutine count,
 #                                and GC pauses from gctrace alone
 #   --dir <dir>                  where runs are kept ($GATEWAY_LIMIT_DIR or /var/tmp/orbit-gateway-limit)
+#   --restart <SIG>@<duration>   in the last level, that far into its steady window, signal the gateway (TERM: it drains
+#                                and exits; KILL: a crash) and start a new process in its place, as a deployment's
+#                                restart policy would; the shards play on and reconnect. restart.json says when the fleet
+#                                was back by 50, 90, 99 and 100%; restart.jsonl has the connections each second
+#   --restart-env <KEY=VALUE>    a setting for the new process alone; it takes none of --gateway-env's LINK_HANDSHAKE_RATE
+#                                and LINK_HANDSHAKE_BURST, so it admits runners at the product's own limits unless this
+#                                says otherwise; may repeat
 #
 # Results in <dir>/runs/<name>/:
 #   report.md, report.json  each level's figures (gateway-limit-report.mjs)
@@ -71,6 +78,8 @@ name="$(date -u +%Y%m%dT%H%M%SZ)"
 levels="" ramp="60s" settle="60s" steady="5m" gap="20s"
 gateway_cpus=4 gateway_memory=8G gateway_cpuset="" rig_cpuset=""
 gateway_env=()
+restart=""
+restart_env=()
 shards=2 sources="127.0.0.2,127.0.0.3" stubs=4 stub_delay=5ms epc=0.1333 loadgen_memory=6G probe=1
 base_dir="${GATEWAY_LIMIT_DIR:-/var/tmp/orbit-gateway-limit}"
 loadgen_args=()
@@ -95,6 +104,8 @@ while [ $# -gt 0 ]; do
     --loadgen-memory) loadgen_memory="$2"; shift 2 ;;
     --no-probe) probe=0; shift ;;
     --dir) base_dir="$2"; shift 2 ;;
+    --restart) restart="$2"; shift 2 ;;
+    --restart-env) restart_env+=("$2"); shift 2 ;;
     --) shift; loadgen_args=("$@"); break ;;
     -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
@@ -120,6 +131,14 @@ for l in "${level_list[@]}"; do
   prev="$l"
 done
 max_level="$prev"
+restart_signal=""
+restart_after=0
+if [ -n "$restart" ]; then
+  [[ "$restart" =~ ^(TERM|KILL)@(.+)$ ]] || die "--restart is TERM@<duration> or KILL@<duration>, e.g. KILL@2m"
+  restart_signal="${BASH_REMATCH[1]}"
+  to_seconds "${BASH_REMATCH[2]}"
+  restart_after="$secs"
+fi
 # per_level fills the array named $1 with the durations of list $2, given for option $3, one per level, in seconds.
 per_level() {
   local -n into="$1"
@@ -372,6 +391,13 @@ gateway_vars=(
 gateway_vars+=("${gateway_env[@]}")
 start_scope "$unit-gateway" "$out/logs/gateway.log" "${gateway_props[@]}" -- \
   env -i PATH=/usr/bin:/bin "${gateway_vars[@]}" "$out/bin/link-gateway" serve
+# The process --restart starts in the first one's place: the same settings, but the product's own handshake limits
+# unless --restart-env sets them.
+restart_vars=()
+for v in "${gateway_vars[@]}"; do
+  case "$v" in LINK_HANDSHAKE_RATE=* | LINK_HANDSHAKE_BURST=*) ;; *) restart_vars+=("$v") ;; esac
+done
+restart_vars+=("${restart_env[@]}")
 wait_for "the gateway" 30 curl -fsS "http://127.0.0.1:$metrics_port/healthz"
 wait_for "the gateway's NATS connection" 30 sh -c "curl -fsS http://127.0.0.1:$metrics_port/metrics | grep -qx 'link_nats_connected 1'"
 [ "$probe" = 0 ] || wait_for "the runtime probe" 10 curl -fsS "http://127.0.0.1:$probe_port/"
@@ -449,7 +475,7 @@ sample_fast() {
     pid="$(head -1 "$gateway_cgroup/cgroup.procs" 2> /dev/null || true)"
     if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
       line+=",\"gateway\":$(awk '/^VmRSS/{r = $2} /^VmHWM/{h = $2} /^Threads/{n = $2} END{printf "{\"rssKb\":%.0f,\"hwmKb\":%.0f,\"threads\":%.0f}", r, h, n}' "/proc/$pid/status")"
-    elif [ "$gw_ok" = 1 ]; then
+    elif [ "$gw_ok" = 1 ] && [ ! -e "$out/restarting" ]; then
       gw_ok=0
       # The gateway ended under load (an OOM kill at its allowance, a crash): the limit, when it is the gateway's. The
       # shards are stopped, as they would only redial a gateway that is gone.
@@ -504,6 +530,48 @@ sleep "$gap_s"
 jq --argjson from "$idle_from" --argjson to "$(date +%s%3N)" '. + {idleFromMs: $from, idleToMs: $to}' "$out/run.json" > "$out/run.json.new" &&
   mv "$out/run.json.new" "$out/run.json"
 
+# restart_gateway <level> <seconds>: --restart's restart, that many seconds after the level's shards started. It signals
+# the gateway, waits for its process to end, starts a new one in the same scope's place, and samples the connections
+# each second until all <level> are back or the level's shards are done.
+restart_gateway() {
+  local want="$1" at="$2" t0 tdown tup n p50="" p90="" p99="" p100="" last=0
+  sleep "$at"
+  touch "$out/restarting"
+  t0="$(date +%s%3N)"
+  log "restart: $restart_signal to the gateway holding $(connections_now) connections"
+  systemctl kill --signal="SIG$restart_signal" "$unit-gateway.scope" 2> /dev/null || true
+  while systemctl is-active -q "$unit-gateway.scope" 2> /dev/null; do sleep 0.2; done
+  tdown="$(date +%s%3N)"
+  systemctl reset-failed "$unit-gateway.scope" 2> /dev/null || true
+  start_scope "$unit-gateway" "$out/logs/gateway-2.log" "${gateway_props[@]}" -- \
+    env -i PATH=/usr/bin:/bin "${restart_vars[@]}" "$out/bin/link-gateway" serve
+  wait_for "the new gateway" 30 curl -fsS "http://127.0.0.1:$metrics_port/healthz"
+  tup="$(date +%s%3N)"
+  rm -f "$out/restarting"
+  log "restart: the old process ended $(( (tdown - t0) / 1000 ))s after the signal; the new one is up"
+  while [ -z "$p100" ]; do
+    n="$(connections_now)"; n="${n:-0}"
+    printf '{"t":%s,"connections":%s}\n' "$(date +%s%3N)" "$n" >> "$out/restart.jsonl"
+    [ -n "$p50" ] || [ "$n" -lt $((want / 2)) ] || p50="$(date +%s%3N)"
+    [ -n "$p90" ] || [ "$n" -lt $((want * 9 / 10)) ] || p90="$(date +%s%3N)"
+    [ -n "$p99" ] || [ "$n" -lt $((want * 99 / 100)) ] || p99="$(date +%s%3N)"
+    [ "$n" -lt "$want" ] || p100="$(date +%s%3N)"
+    if ! systemctl list-units --no-legend "$unit-loadgen-*.scope" 2> /dev/null | grep -q .; then break; fi
+    last="$n"
+    sleep 1
+  done
+  jq -n --arg signal "$restart_signal" --argjson want "$want" --argjson signalMs "$t0" --argjson exitedMs "$tdown" \
+    --argjson upMs "$tup" --argjson last "$last" \
+    --argjson p50 "${p50:-null}" --argjson p90 "${p90:-null}" --argjson p99 "${p99:-null}" --argjson p100 "${p100:-null}" \
+    '{signal: $signal, connections: $want, signalMs: $signalMs, exitedMs: $exitedMs, newUpMs: $upMs,
+      back50Ms: $p50, back90Ms: $p90, back99Ms: $p99, back100Ms: $p100, lastSeen: $last,
+      secondsToAllBack: (if $p100 == null then null else (($p100 - $signalMs) / 1000) end)}' > "$out/restart.json"
+  log "restart: $(jq -c '{secondsToAllBack, back50: (((.back50Ms // 0) - .signalMs) / 1000), back90: (((.back90Ms // 0) - .signalMs) / 1000), back99: (((.back99Ms // 0) - .signalMs) / 1000)}' "$out/restart.json")"
+}
+# connections_now prints the gateway's link_connections, or nothing while it is down. awk reads to the end, so curl is not
+# cut off mid-write, and a scrape that fails is not an error: this runs under set -e and pipefail.
+connections_now() { { curl -fsS --max-time 2 "http://127.0.0.1:$metrics_port/metrics" 2> /dev/null || true; } | awk '/^link_connections /{n = int($2)} END{if (n != "") print n}'; }
+
 # --- The levels. ------------------------------------------------------------------------------------------------------
 failed=0
 for i in "${!level_list[@]}"; do
@@ -531,6 +599,11 @@ for i in "${!level_list[@]}"; do
       -duration "${steady_list[$i]}s" -event-rate "$events" "${loadgen_args[@]}"
     pids+=($!)
   done
+  restart_pid=""
+  if [ -n "$restart_signal" ] && [ "$i" -eq $((${#level_list[@]} - 1)) ]; then
+    restart_gateway "$level" $((${ramp_list[$i]} + ${settle_list[$i]} + restart_after)) &
+    restart_pid=$!
+  fi
   codes=()
   for p in "${pids[@]}"; do
     c=0
@@ -538,6 +611,7 @@ for i in "${!level_list[@]}"; do
     codes+=("$c")
     [ "$c" = 0 ] || failed=1
   done
+  [ -z "$restart_pid" ] || wait "$restart_pid" || failed=1
   ended="$(date +%s%3N)"
   jq -n --argjson level "$level" --argjson startedMs "$started" --argjson endedMs "$ended" --argjson rampRate "$rate" \
     --argjson eventRate "$events" --argjson ramp "${ramp_list[$i]}" --argjson settle "${settle_list[$i]}" \
