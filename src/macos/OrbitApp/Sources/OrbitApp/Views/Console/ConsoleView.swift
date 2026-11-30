@@ -230,21 +230,24 @@ struct ConsoleView: View {
                 #endif
             #if os(iOS)
             if #available(iOS 26.0, *), folded {
-                FoldedBandBar(console: console, glass: reduceMotion ? nil : bandGlassNS,
-                              open: { bandOpened = true })
-                    // The pill hugs what it says; this only caps it, and a long draft is what gives way.
-                    .padding(.horizontal, 72)
-                    // Its foot is off the screen's edge, not the safe area's: the band stands on the
-                    // safe area, so the pill reaches down into it by the difference.
-                    .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
+                // Where the pill stands, so the folded band keeps the room it always had. Under Reduce
+                // Motion this is the pill; otherwise it only holds the room, and the pill is drawn with
+                // the composer card's glass, under the band (`bandGlass`).
+                foldedPill(console, glass: nil)
+                    .opacity(morph == nil ? 1 : 0)
+                    .allowsHitTesting(morph == nil)
+                    .accessibilityHidden(morph != nil)
                     .transition(.opacity)
             }
             #endif
         }
         #if os(iOS)
-        .modifier(ComposerBandGlassMorph(morph: morph))
+        .backgroundPreferenceValue(ComposerGlassFrameKey.self) { card in
+            if #available(iOS 26.0, *), let morph {
+                bandGlass(console, morph: morph, card: card)
+            }
+        }
         #endif
-        .modifier(ComposerBandGlassContainer())
         .animation(.smooth(duration: 0.35), value: folded)
         // Putting the keyboard away leaves the band open where the reader is, as a tap on its bar
         // does, until their next drag. A drag is how the keyboard goes, and a fold in the same breath
@@ -256,6 +259,45 @@ struct ConsoleView: View {
     }
 
     #if os(iOS)
+    /// The folded band's pill where it stands: centred, its foot over the home indicator.
+    @available(iOS 26.0, *)
+    private func foldedPill(_ console: ConsoleModel, glass: Namespace.ID?) -> some View {
+        FoldedBandBar(console: console, glass: glass, open: { bandOpened = true })
+            // The pill hugs what it says; this only caps it, and a long draft is what gives way.
+            .padding(.horizontal, 72)
+            // Its foot is off the screen's edge, not the safe area's: the band stands on the
+            // safe area, so the pill reaches down into it by the difference.
+            .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
+    }
+
+    /// The two shapes of glass that are one (`ComposerGlassMorph`): the composer card's, where the card
+    /// says it stands (`ComposerGlassFrameKey`) while the band is open, and the pill's while it is
+    /// folded. Only these two share the container, and it stands under the band: the band's other
+    /// cards keep glass of their own, which the folded band's fade hides (`ComposerBandFold`), and the
+    /// composer's field and buttons are drawn over its glass, not under it.
+    @available(iOS 26.0, *)
+    private func bandGlass(_ console: ConsoleModel, morph: ComposerGlassMorph,
+                           card: ComposerGlassFrame?) -> some View {
+        GlassEffectContainer(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                GeometryReader { proxy in
+                    if let card, !morph.folded {
+                        let rect = proxy[card.bounds]
+                        Color.clear
+                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: card.cornerRadius,
+                                                                        style: .continuous))
+                            .glassEffectID(ComposerGlassMorph.id, in: morph.namespace)
+                            .frame(width: rect.width, height: rect.height)
+                            .offset(x: rect.minX, y: rect.minY)
+                    }
+                }
+                if morph.folded {
+                    foldedPill(console, glass: morph.namespace)
+                }
+            }
+        }
+    }
+
     /// The screen's own bottom inset — the window's, which no bar or keyboard moves.
     private var windowBottomInset: CGFloat {
         UIApplication.shared.connectedScenes

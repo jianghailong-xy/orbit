@@ -26,51 +26,7 @@ struct ComposerBandFold: ViewModifier {
     }
 }
 
-/// The composer band's glass drawn as one (`GlassEffectContainer`), so the composer card's glass can
-/// morph into the folded pill's (`ComposerGlassMorph`). Spacing 0: the band's cards stand 8pt apart
-/// and must not blend into each other. Elsewhere the band is as it was.
-struct ComposerBandGlassContainer: ViewModifier {
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 0) { content }
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-}
-
 #if os(iOS)
-/// The composer card's glass, drawn behind the band where the card says it stands
-/// (`ComposerGlassFrameKey`) while the band is open, carrying the ID the folded pill carries
-/// (`ComposerGlassMorph.id`): taken away as the band folds, it morphs into the pill, and back.
-struct ComposerBandGlassMorph: ViewModifier {
-    let morph: ComposerGlassMorph?
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), let morph {
-            content.backgroundPreferenceValue(ComposerGlassFrameKey.self) { card in
-                if let card, !morph.folded {
-                    GeometryReader { proxy in
-                        let rect = proxy[card.bounds]
-                        Color.clear
-                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: card.cornerRadius,
-                                                                        style: .continuous))
-                            .glassEffectID(ComposerGlassMorph.id, in: morph.namespace)
-                            .frame(width: rect.width, height: rect.height)
-                            .offset(x: rect.minX, y: rect.minY)
-                    }
-                }
-            }
-        } else {
-            content
-        }
-    }
-}
-
 /// A phone's composer band folded to one small pill while the reader goes back through the history
 /// (the owner, 2026-10-16: the parking strip and the composer shrink to a thin row, and a tap brings
 /// them back; 2026-11-11: like Safari's address bar, one centred pill that says one thing). It leads

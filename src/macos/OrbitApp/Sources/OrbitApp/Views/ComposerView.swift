@@ -229,7 +229,7 @@ extension EnvironmentValues {
 }
 
 /// Where the composer card stands and how round it is, for the band to draw its glass
-/// (`ComposerBandGlassMorph`).
+/// (`ConsoleView.bandGlass`).
 struct ComposerGlassFrame: Equatable {
     let bounds: Anchor<CGRect>
     let cornerRadius: CGFloat
@@ -243,7 +243,7 @@ struct ComposerGlassFrameKey: PreferenceKey {
 }
 
 /// The composer card's glass. In a band that folds the card draws none of its own: it says where it
-/// stands, and the band draws its glass behind it (`ComposerBandGlassMorph`), out of the fade the folded
+/// stands, and the band draws its glass behind it (`ConsoleView.bandGlass`), out of the fade the folded
 /// band goes under (`ComposerBandFold`), so the glass is seen whole as it morphs into the pill. The
 /// card itself stays in the tree, its field keeping its text and focus state.
 @available(iOS 26.0, *)
