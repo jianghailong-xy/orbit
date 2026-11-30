@@ -1,4 +1,4 @@
-import { LANDING_CHECK_COPY } from '../lib/landingCheck';
+import { LANDING_CHECK_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
 import {
   lazy,
   useEffect,
@@ -72,7 +72,9 @@ import {
   runAutomaticSays,
   runAutomaticSaysAgentPush,
   runDeliveryAgentPushHint,
+  runDeliveryNeedsMainLine,
   runDeliveryPlatformHint,
+  runLastChoiceFor,
   runLineMain,
   runLineMainHint,
   runMergeCheckHint,
@@ -382,7 +384,6 @@ export function StartProjectCard({
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
   const [mergeCheckOpen, setMergeCheckOpen] = useState(false);
-  const [landingCheckOpen, setLandingCheckOpen] = useState(false);
   const [graphDrawn, setGraphDrawn] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const items = [...(criteria ?? [])].sort((a, b) => a.ordinal - b.ordinal);
@@ -581,10 +582,9 @@ export function StartProjectCard({
           </div>
           </>}
           {/* How the work reaches main (§10.5 O-L1, A-Q21): Orbit lands it, or the agent pushes it
-              there itself — a choice only a project landing directly into main has, so only a main
-              line draws the row. One row, as the approved card has each setting
-              (docs/mocks/start-card-redesign): what each choice means is in its menu. */}
-          {draft.line === 'MAIN' && draft.deliveryMode !== null ? (
+              there itself — a choice only a project landing directly into main has. On a project
+              branch the menu stays on Orbit's and the line under it says why. */}
+          {draft.line !== null && draft.deliveryMode !== null ? (
             <div className="start-card-row">
               <div className="start-card-row-head">
                 <span>{RUN_DELIVERY}</span>
@@ -592,7 +592,7 @@ export function StartProjectCard({
                   className="start-card-line start-card-delivery"
                   aria-label={RUN_DELIVERY}
                   value={agentPushes ? 'AGENT_PUSH' : 'PLATFORM'}
-                  disabled={!editable}
+                  disabled={!editable || draft.line !== 'MAIN'}
                   matchTriggerWidth={false}
                   onValueChange={(deliveryMode) => {
                     if (deliveryMode) set({ deliveryMode });
@@ -607,6 +607,11 @@ export function StartProjectCard({
                     </div>
                   )}
                 />
+              </div>
+              <div className="start-card-hint">
+                {draft.line !== 'MAIN'
+                  ? runDeliveryNeedsMainLine(main)
+                  : agentPushes ? runDeliveryAgentPushHint(main) : runDeliveryPlatformHint(main)}
               </div>
             </div>
           ) : null}
@@ -626,41 +631,26 @@ export function StartProjectCard({
                   onChange={(upstream) => set({ upstream })}
                 />
               </div>
+              {lastMainBranch && draft.upstream === lastMainBranch.branch ? (
+                <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+              ) : null}
             </div>
           ) : null}
-          {/* The landing check folds like the merge check (docs/mocks/landing-measured): one row
-              saying what runs, the command and its budget a press away. A main line has no landing
-              step, so no row. */}
-          {draft.line === 'PROJECT_BRANCH' ? <div className="start-card-row" data-landing-check="true">
-            <button
-              type="button"
-              className="start-card-row-head start-card-row-button"
-              aria-expanded={landingCheckOpen}
-              onClick={() => setLandingCheckOpen((open) => !open)}
-            >
-              <span>{LANDING_CHECK_COPY.LABEL}</span>
-              <span className="start-card-row-value">
-                {draft.landingCheckCommand?.trim() ? RUN_MERGE_CHECK_SET : LANDING_CHECK_COPY.INHERITS} ›
-              </span>
-            </button>
-            {landingCheckOpen ? <>
-              <Textarea className="start-card-mono" value={draft.landingCheckCommand ?? ''} disabled={!editable}
+          {draft.line !== null ? <div className="start-card-row" data-landing-check="true">
+            <div className="start-card-row-head"><span>{LANDING_CHECK_COPY.LABEL}</span></div>
+            {draft.line === 'MAIN' ? <div className="start-card-hint">{LANDING_CHECK_COPY.MAIN}</div> : <>
+              <Textarea value={draft.landingCheckCommand ?? ''} disabled={!editable}
                 aria-label={LANDING_CHECK_COPY.LABEL} placeholder={LANDING_CHECK_COPY.COMMAND_PLACEHOLDER}
-                autoSize={{ minRows: 1, maxRows: 6 }}
                 onChange={(event) => set({ landingCheckCommand: event.target.value })} />
               <div className="start-card-hint">{LANDING_CHECK_COPY.HINT}</div>
-              <div className="start-card-row-head start-card-budget">
-                <span>{RUN_MERGE_CHECK_TIMEOUT}</span>
-                <span className="start-card-inline">
-                  <NumberInput className="project-check-timeout" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
-                    aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
-                    placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
-                    onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
-                  <span>{RUN_MERGE_CHECK_TIMEOUT_UNIT}</span>
-                </span>
-              </div>
+              {!draft.landingCheckCommand && <div className="start-card-hint">{inheritedLandingCommand(draft.mergeCheckCommand || null)}</div>}
+              <NumberInput className="project-check-timeout" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
+                aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
+                placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
+                onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
               <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
-            </> : null}
+              {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
+            </>}
           </div> : null}
           <div className="start-card-row">
             <button
