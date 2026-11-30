@@ -1265,19 +1265,17 @@ describe('the main branch on the card', () => {
     expect(menuOptions()[1]!.textContent).toContain('Every merge into master asks you.');
   });
 
-  it('opens on the owner’s last choice for the repository before the suggestion, says so, and tags it in the menu', async () => {
+  it('opens on the owner’s last choice for the repository before the suggestion, and tags it in the menu', async () => {
     server.integration = integrationOf({ lastMainBranch: { ...LAST_CHOSEN, branch: 'develop' } });
     server.row = rowOf('item-1', suggestingMaster());
     const { card } = await delivered();
     expect(mainBranchShown(card())).toBe('develop');
-    expect(settingRow(card(), 'Main branch').querySelector('.start-card-hint')?.textContent)
-      .toBe('Your last choice for acme/payments-api');
+    // One row: the menu's tag says where it came from, not a line under it.
+    expect(settingRow(card(), 'Main branch').querySelector('.start-card-hint')).toBeNull();
     const options = await openMainBranch(card());
     expect(options.map((option) => option.textContent)).toEqual(['developlast chosen', 'master', 'release/2.4']);
-    // Another branch is the owner's choice too; the line saying where it came from goes with it.
     await pointerPress(options.find((option) => option.textContent === 'master'), 'master');
     expect(mainBranchShown(card())).toBe('master');
-    expect(settingRow(card(), 'Main branch').querySelector('.start-card-hint')).toBeNull();
   });
 
   it('opens on this project’s own choice before the last choice and the suggestion', async () => {
@@ -1343,13 +1341,32 @@ describe('the main branch on the card', () => {
       settings: { line: 'MAIN', automatic: true, maxConcurrentTasks: 1, mergeCheckCommand: null },
     }));
     const { card } = await delivered();
-    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Landing check', 'Merge check', 'At most']);
+    // A main line has no landing step, so no Landing check row.
+    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Merge check', 'At most']);
     expect(settingRow(card(), 'Automatic').textContent).toContain(RUN_AUTOMATIC_ON_MAIN);
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });
     await until(() => bodies.length === 1, 'the press');
     expect(bodies[0]).not.toHaveProperty('upstreamRef');
+  });
+
+  it('folds the landing check into one row, its command a press away', async () => {
+    server.integration = integrationOf();
+    const { card } = await delivered();
+    const row = (): HTMLElement => card().querySelector<HTMLElement>('[data-landing-check="true"]')!;
+    expect(row().querySelector('.start-card-row-value')?.textContent).toBe('Uses merge check ›');
+    expect(row().querySelector('textarea')).toBeNull();
+    await act(async () => {
+      row().querySelector<HTMLButtonElement>('.start-card-row-button')!.click();
+    });
+    await type(row().querySelector<HTMLTextAreaElement>('textarea')!, 'npm test');
+    expect(row().querySelector('.start-card-row-value')?.textContent).toBe('Set ›');
+    await act(async () => {
+      action(card(), START_PROJECT_ACTION).click();
+    });
+    await until(() => bodies.length === 1, 'the press');
+    expect(bodies[0]).toMatchObject({ landingCheckCommand: 'npm test' });
   });
 
   it('draws one sentence for a request with no line, and the press sends no line key', async () => {
@@ -1504,14 +1521,14 @@ describe('the delivery mode on the card', () => {
     server.row = rowOf('item-1', suggestingMain());
     const { card } = await delivered();
     // Delivery straight under the line it belongs to, before Main branch (owner decision 2026-11-10).
-    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Delivery', 'Main branch', 'Landing check', 'Merge check', 'At most']);
+    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Delivery', 'Main branch', 'Merge check', 'At most']);
     expect(deliveryField(card()).textContent).toBe('Orbit lands it');
     await mergeCheckBox(card());
     expect(settingRow(card(), 'Merge check').textContent).toContain(
       'Runs before merging into main.');
     expect(deliveryLocked(card())).toBe(false);
-    expect(settingRow(card(), 'Delivery').querySelector(':scope > .start-card-hint')?.textContent)
-      .toBe('The agent doesn’t push to main: Orbit lands its branch once the work is accepted.');
+    // One row, as the approved card has each setting: what each choice means is in the menu.
+    expect(settingRow(card(), 'Delivery').querySelector(':scope > .start-card-hint')).toBeNull();
     expect(comesToYou(card())).toContain('Each merge into main');
 
     await pointerPress(deliveryField(card()), 'the delivery menu');
@@ -1523,8 +1540,6 @@ describe('the delivery mode on the card', () => {
     await pointerPress(menuOptions()[1], 'The agent pushes it');
 
     expect(deliveryField(card()).textContent).toBe('The agent pushes it');
-    expect(settingRow(card(), 'Delivery').querySelector(':scope > .start-card-hint')?.textContent)
-      .toBe('No merge card. The agent pushes to main itself, and Orbit records each commit once it sees it there.');
     // The merge check is the agent's to run now.
     expect(settingRow(card(), 'Merge check').textContent).toContain(
       'Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.');
@@ -1553,16 +1568,10 @@ describe('the delivery mode on the card', () => {
     expect(bodies[0]).toMatchObject({ line: 'MAIN', deliveryMode: 'PLATFORM' });
   });
 
-  it('keeps Orbit’s on a project branch, says why the agent cannot push there, and sends no mode', async () => {
+  it('draws no Delivery row on a project branch, where only Orbit lands work, and sends no mode', async () => {
     server.integration = integrationOf({ deliveryMode: 'PLATFORM', deliveryModeChosenAt: null });
     const { card } = await delivered();
-    expect(deliveryField(card()).textContent).toBe('Orbit lands it');
-    expect(deliveryLocked(card())).toBe(true);
-    expect(settingRow(card(), 'Delivery').querySelector(':scope > .start-card-hint')?.textContent)
-      .toBe('The agent can push only on a project that lands directly into main. On a project branch, Orbit lands the work.');
-    // A press opens nothing: the agent pushing is not on offer here.
-    await pointerPress(deliveryField(card()), 'the dead delivery menu');
-    expect(menuOptions()).toEqual([]);
+    expect(rowNames(card())).not.toContain('Delivery');
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });
@@ -1579,8 +1588,7 @@ describe('the delivery mode on the card', () => {
     expect(deliveryField(card()).textContent).toBe('The agent pushes it');
 
     await choose(card(), 'Tasks land on', 'A project branch');
-    expect(deliveryField(card()).textContent).toBe('Orbit lands it');
-    expect(deliveryLocked(card())).toBe(true);
+    expect(rowNames(card())).not.toContain('Delivery');
     // The draft itself went back, not only what the menu shows: the press sends no mode at all.
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
