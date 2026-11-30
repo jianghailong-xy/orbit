@@ -1183,8 +1183,10 @@ test('(14) the landing setting: GitHub workspaces only, Push as me needs a live 
   };
   assert.equal(await code(workspaces.update(ownerId, machine.workspaceId, { landingMode: 'PULL_REQUEST' })), 'WORKSPACE_NOT_FROM_GITHUB');
   assert.equal(await code(workspaces.update(ownerId, ws.workspaceId, { landingMode: 'PUSH_AS_ME' })), 'GITHUB_NOT_CONNECTED');
+  // A new workspace defaults to Push as me (migration 1870), so the read reports that mode and
+  // says why it cannot be carried; nothing fell back, because the setting is what was stored.
   let read = await workspaces.getWithUsage(ownerId, ws.workspaceId);
-  assert.deepEqual(read.landing, { mode: 'PULL_REQUEST', pushAsMe: { available: false, reason: 'GITHUB_NOT_CONNECTED' }, lastRefusal: null });
+  assert.deepEqual(read.landing, { mode: 'PUSH_AS_ME', pushAsMe: { available: false, reason: 'GITHUB_NOT_CONNECTED' }, lastRefusal: null });
   assert.deepEqual((await workspaces.getWithUsage(ownerId, machine.workspaceId)).landing,
     { mode: null, pushAsMe: { available: false, reason: 'WORKSPACE_NOT_FROM_GITHUB' }, lastRefusal: null });
   await connectGithub(h, ownerId);
@@ -1786,6 +1788,9 @@ test('(16) every state the web board draws is read, with the pull request block 
 
   // a: opened, 2 of 6 checks; d: main moved (the pull request's condition says BEHIND while the attempt is held).
   const a = await waitingOnPullRequest(h, owner, 'Opened with checks running');
+  // The pull request board: this workspace lands through pull requests on purpose, since a new
+  // workspace defaults to Push as me (migration 1870).
+  await h.prisma.workspace.update({ where: { id: a.cloud.workspaceId }, data: { landingMode: 'PULL_REQUEST' } });
   a.scenario.checks = requiredChecks(2);
   await h.door.reread(a.prId);
   const d = await waitingOnPullRequest(h, owner, 'Main moved meanwhile');
