@@ -123,7 +123,6 @@ public enum WorkspaceLandingCopy {
     public static let pushAsMe = "Push as me"
     public static let pushAsMeBody = "Orbit pushes to main with your GitHub account, so a landing doesn't wait for a pull request where you may push past main's rules. Needs the right to push to main. If GitHub refuses, Orbit opens a pull request instead."
     public static let defaultBadge = "Default"
-    public static let fasterBadge = "Faster"
     public static let notConnected = "Connect GitHub to push as yourself."
     public static let connect = "Connect GitHub ›"
     public static let notGithub = "Landings push with this machine's Git credential."

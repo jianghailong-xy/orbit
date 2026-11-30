@@ -74,7 +74,7 @@ export function WorkspaceLandingSetting({
               disabled={saving} onChange={() => onChoose('PULL_REQUEST')} />
             <span>
               <span className="landing-setting-name">
-                {LANDING_WORDS.PULL_REQUEST} <Badge tone="blue">Default</Badge>
+                {LANDING_WORDS.PULL_REQUEST}
               </span>
               <span className="landing-setting-body">{LANDING_WORDS.PULL_REQUEST_BODY}</span>
             </span>
@@ -85,7 +85,7 @@ export function WorkspaceLandingSetting({
               disabled={saving || pushDisabled} onChange={() => onChoose('PUSH_AS_ME')} />
             <span>
               <span className="landing-setting-name">
-                {LANDING_WORDS.PUSH_AS_ME} <Badge>Faster</Badge>
+                {LANDING_WORDS.PUSH_AS_ME} <Badge tone="blue">Default</Badge>
               </span>
               <span className="landing-setting-body">{LANDING_WORDS.PUSH_AS_ME_BODY}</span>
               {landing.pushAsMe.reason === 'GITHUB_NOT_CONNECTED' ? (
