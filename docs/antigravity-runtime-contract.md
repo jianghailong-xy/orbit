@@ -349,6 +349,11 @@ agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`�
 runner 必须比较 `init.conversation_id` 和请求的 id：不一致就发一条 `evSystem` 说明"之前的上下文没有了，已开新会话"，
 并保存新 id。
 
+**agy 1.5.20 起**：同样的 id 不再悄悄开新会话。agy 在 stderr 打 `error: conversation "<id>" not found`，stdout 直接给一条
+`result`（`status: ERROR`，`error` 为 `conversation "<id>" not found`，`conversation_id` 仍是请求的 id），没有 `init`，进程退出码 0。
+runner 在 `result` 上识别：进程是为续会话启动的、还没有 `init`、`error` 正是这句，就发同一条 `antigravity-conversation-lost` 说明，
+清掉旧 id，起一个新的 agy，并把这一轮的用户消息重发给它。旧版本的路径（比较 `init.conversation_id`）照旧。
+
 ### 4.4 实测（agy 1.2.15）
 
 - 流式中途 SIGINT：6.199 秒发信号，6.211 秒出 `result`，7.462 秒退出码 1（样本 `interrupt-sigint-streaming`，实验 `t06a`）。
