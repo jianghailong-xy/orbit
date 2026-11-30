@@ -447,8 +447,11 @@ func statusServerFailure(r *statusReport, err error) {
 	e.Code, e.Message = c.Kind, c.Short
 	r.Error = e
 	r.add(c, next...)
-	if s := r.Service.State; s == "not-running" || s == "not-installed" {
-		r.add(statusCheck{Kind: "runner.service-down", Level: "warn", Short: "the runner's service is not running on this machine"})
+	switch r.Service.State {
+	case "not-running":
+		r.add(statusCheck{Kind: "runner.service-down", Level: "warn", Short: "its service " + r.Service.Name + " is not running (" + r.Service.Summary + ")"})
+	case "not-installed":
+		r.add(statusCheck{Kind: "runner.no-service", Level: "warn", Short: "no service runs it on this machine"})
 	}
 }
 
@@ -576,7 +579,7 @@ func renderStatusHuman(w io.Writer, r *statusReport, opts statusOptions) {
 	if r.Runner != nil {
 		fmt.Fprintf(w, "status:  %s\n", statusPresence(r))
 		fmt.Fprintf(w, "service: %s\n", statusServiceLine(r.Service))
-		fmt.Fprintf(w, "work:    %s\n", statusWorkLine(r))
+		fmt.Fprintf(w, "work:    %s\n", statusWorkLine(r, !opts.agents))
 	}
 	for i, line := range r.Next {
 		label := "         "
@@ -608,7 +611,7 @@ func statusServiceLine(s *statusService) string {
 	return "unknown"
 }
 
-func statusWorkLine(r *statusReport) string {
+func statusWorkLine(r *statusReport, hint bool) string {
 	ws := r.Workspaces
 	if ws == nil {
 		return "unknown — the control plane did not answer"
@@ -618,7 +621,7 @@ func statusWorkLine(r *statusReport) string {
 		parts = append(parts, pluralCount(*r.Runner.MaxConcurrent, "slot", "slots"))
 	}
 	line := strings.Join(parts, " · ")
-	if ws.Count > 0 {
+	if hint && ws.Count > 0 {
 		line += " (orbit status --agents lists them)"
 	}
 	return line

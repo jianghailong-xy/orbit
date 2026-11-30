@@ -103,6 +103,9 @@ func TestStatusOnlineIsOK(t *testing.T) {
 	if strings.Contains(text, "config") || strings.Contains(text, "next:") {
 		t.Errorf("an OK report shows the config path or a next step:\n%s", text)
 	}
+	if text := statusHuman(r, statusOptions{agents: true}); strings.Contains(text, "--agents lists them") || !strings.Contains(text, "\nworkspaces:\n") {
+		t.Errorf("--agents points at itself or lists nothing:\n%s", text)
+	}
 }
 
 func TestStatusOffline(t *testing.T) {
