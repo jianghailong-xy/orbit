@@ -84,6 +84,11 @@ export interface ChatHostOptions {
   fixedWidth?: number | null;
   /** A class of the host's frame, so a page can lay its own content out beside the panel. */
   frameClass?: string;
+  /**
+   * The page draws its own entry (Drive's Agents button) instead of the round button: nothing floats, and `toggle` is what
+   * the page's button presses.
+   */
+  ownEntry?: boolean;
 }
 
 /**
@@ -105,12 +110,12 @@ export interface ChatHostOptions {
  * with no scrim and is not opened by default; under 640 it is a sheet.
  */
 export function useChatHost(options: ChatHostOptions) {
-  const { scope, store, list, shown, toOpen, fixedWidth = null, frameClass, range = null } = options;
+  const { scope, store, list, shown, toOpen, fixedWidth = null, frameClass, range = null, ownEntry = false } = options;
   const fab = options.fab ?? { state: 'idle' as WikiChatFabState, label: '', count: 0 };
   const onPress = options.opens === 'on-press';
   const location = useLocation();
   const navigate = useNavigate();
-  const fabShown = !onPress && shown && list.data !== null;
+  const fabShown = !onPress && shown && list.data !== null && !ownEntry;
 
   const asked = new URLSearchParams(location.search).get(WIKI_CHAT_PARAM);
   const kept = scope ? readWikiChatOpen(scope, store.open) : null;
@@ -223,15 +228,21 @@ export function useChatHost(options: ChatHostOptions) {
     else setClosed(true);
     go(null, edit);
   }, [onPress, setShown, setClosed, go]);
-  /** The page's own button (`opens: 'on-press'`): closes an open panel, else opens the chat `toOpen` names. */
-  const toggle = useCallback(() => {
-    if (open) {
-      close();
-      return;
-    }
-    setShown(true);
-    openChat(toOpen(chats));
-  }, [open, close, setShown, openChat, toOpen, chats]);
+  /** The button undoes ✕: pages open with the panel shown again (board 45, Q1 A). Straight to the card that needs the owner. */
+  const openFromEntry = () => {
+    const next = toOpen(chats);
+    if (onPress) setShown(true);
+    else setClosed(false);
+    openChat(next, fab.state === 'needs_you' ? WIKI_CHAT_FOCUS_NEEDS_YOU : null);
+  };
+  /**
+   * A page's own entry (Drive's Agents button with `ownEntry`, Scheduled's Chat button with `opens: 'on-press'`): opens
+   * the panel, or closes it as ✕ does.
+   */
+  const toggle = () => {
+    if (open) close();
+    else openFromEntry();
+  };
 
   const render = (
     children: ReactNode,
@@ -240,6 +251,8 @@ export function useChatHost(options: ChatHostOptions) {
       attachments: WikiChatAttachments;
       dispatch: Dispatch<WikiChatAttachAction>;
       cards?: readonly WikiChatDraftView[] | null;
+      headerActions?: ReactNode;
+      view?: { title: string; body: ReactNode } | null;
     },
   ) => {
     const className = [
@@ -273,6 +286,8 @@ export function useChatHost(options: ChatHostOptions) {
               dispatch={panel.dispatch}
               cards={shownChat ? (panel.cards ?? null) : null}
               focus={focus}
+              headerActions={panel.headerActions}
+              view={panel.view}
               onChat={go}
               onClose={() => close()}
               onResize={(next, done) => {
@@ -287,13 +302,7 @@ export function useChatHost(options: ChatHostOptions) {
             state={fab.state}
             label={fab.label}
             count={fab.count}
-            onOpen={() => {
-              // The button undoes ✕: pages open with the panel shown again (board 45, Q1 A). Straight to the card that
-              // needs the owner, when one does (design §3).
-              const next = toOpen(chats);
-              setClosed(false);
-              openChat(next, fab.state === 'needs_you' ? WIKI_CHAT_FOCUS_NEEDS_YOU : null);
-            }}
+            onOpen={openFromEntry}
           />
         )}
       </>

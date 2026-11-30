@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -188,4 +189,14 @@ func TestRunLoopHoldsWorkBelowTheReserve(t *testing.T) {
 	if !strings.Contains(body, "if !pool.canClaim() {") {
 		t.Fatal("the claim loop no longer checks whether the pool can claim")
 	}
+}
+
+func runLoopSource(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("runloop.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data)
+	return body[strings.Index(body, "func runLoop("):]
 }

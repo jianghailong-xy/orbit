@@ -741,6 +741,9 @@ type agyDriver struct {
 	gateBroken string
 	// signedOut is set once agy refused the runner's Google sign-in (signOut): the session ends.
 	signedOut bool
+	// lastFrame is the user frame the turn in flight sent, so a process that ended before reading it
+	// (conversationNotFound) can be replaced without losing the message.
+	lastFrame []byte
 }
 
 // spawn starts the next agy, continuing the session's conversation if it has one. In the modes that
@@ -889,6 +892,10 @@ func (d *agyDriver) handleEvent(event map[string]interface{}) {
 			d.retire()
 			return
 		}
+		if d.conversationNotFound(d.proc, result) {
+			d.restartWithoutConversation(d.proc.requested)
+			return
+		}
 		d.finishTurn(result, "")
 	default:
 		logUnhandledStreamKind("antigravity", firstString(event, "event"))
@@ -952,7 +959,8 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 		d.failTurn("encode the message for Antigravity: " + err.Error())
 		return
 	}
-	d.proc.send(append(frame, '\n'))
+	d.lastFrame = append(frame, '\n')
+	d.proc.send(d.lastFrame)
 }
 
 // prepareTextOnlyPrompt is a turn's text for an engine whose input takes text only — agy's stream-json
@@ -1119,6 +1127,43 @@ func (d *agyDriver) processExited() {
 		logln("antigravity: agy for", d.job.SessionID, "stopped between turns ("+p.exitDetail()+"); the next turn resumes the conversation")
 	}
 	d.proc = nil
+}
+
+// conversationNotFound: agy 1.5.20 and later answer --conversation with an id its Gemini directory
+// lacks by a result that carries `conversation "<id>" not found` before any init (§4.3); older agy
+// started a new conversation instead (handleInit).
+func (d *agyDriver) conversationNotFound(p *agyProcess, result map[string]interface{}) bool {
+	if p.requested == "" || p.initialized || p.retiring {
+		return false
+	}
+	return firstString(result, "error") == `conversation "`+p.requested+`" not found`
+}
+
+// restartWithoutConversation answers conversationNotFound the way handleInit answers a replaced id:
+// the session is told its earlier context is gone, and a new conversation starts, with the turn's
+// message sent again when one was in flight.
+func (d *agyDriver) restartWithoutConversation(requested string) {
+	d.emit(evSystem, map[string]interface{}{
+		"notice": "Antigravity could not find this session's earlier conversation (" + requested +
+			") and started a new one: what was said before is not in its context.",
+		"noticeKind": "antigravity-conversation-lost",
+	})
+	d.job.RuntimeSessionID = ""
+	writeSessionMeta(d.scratchDir, d.job, d.execDir)
+	if d.proc != nil {
+		d.proc.retiring = true
+		d.proc.stop(agyStopGrace)
+		d.proc = nil
+	}
+	if err := d.spawn(); err != nil {
+		if d.turn != nil {
+			d.failTurn("failed to start Antigravity: " + err.Error())
+		}
+		return
+	}
+	if d.turn != nil && d.lastFrame != nil {
+		d.proc.send(d.lastFrame)
+	}
 }
 
 // withAntigravityContextWindow is withContextWindow with agy's own table as the fallback: a session

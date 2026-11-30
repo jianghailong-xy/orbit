@@ -1,8 +1,14 @@
-import { ClockCircleOutlined, LoadingOutlined } from '@ant-design/icons';
-import type { ReactNode } from 'react';
+import { ClockCircleOutlined, LoadingOutlined, MessageOutlined } from '@ant-design/icons';
+import { useId, type CSSProperties, type ReactNode } from 'react';
 import {
   SESSION_MARKS,
   SESSION_ROW_ICON_TIPS,
+  sessionCreatedTasksCount,
+  sessionCreatedTasksProgress,
+  sessionCreatedTasksProgressTip,
+  sessionCreatedTasksTip,
+  type SessionCreatedTasksProgress,
+  type SessionCreatedTasksActive,
   type SessionDisplayState,
   type SessionMark,
   type SessionRowIcon,
@@ -32,7 +38,7 @@ const svg = (body: ReactNode, size: number) => (
   </svg>
 );
 
-/** The state icon: a grey clock for Queued, the blue spinner for Running, an empty grey circle for Idle. */
+/** The state icon: a grey clock for Queued, the blue spinner for Running, a grey speech bubble for Idle. */
 export function SessionStateGlyph({ state, size = 16 }: { state: SessionDisplayState; size?: number }) {
   const label = state.word;
   if (state.icon === 'spinner')
@@ -53,8 +59,8 @@ export function SessionStateGlyph({ state, size = 16 }: { state: SessionDisplayS
     );
   return (
     <Tooltip content={label} delay={TEXT_TOOLTIP_DELAY_MS}>
-      <span aria-label={label} className="session-state-glyph" data-state={state.phase} style={{ color: 'var(--text-3)' }}>
-        {svg(<circle cx="8" cy="8" r="6.25" />, size)}
+      <span aria-label={label} className="session-state-glyph" data-state={state.phase}>
+        <MessageOutlined style={{ color: 'var(--text-3)', fontSize: size }} />
       </span>
     </Tooltip>
   );
@@ -104,6 +110,105 @@ export function SessionRowIcons({ icons }: { icons: readonly SessionRowIcon[] })
         </Tooltip>
       ))}
     </>
+  );
+}
+
+/** A list row's badge for the tasks its session created, while any is running, queued or still open: a progress ring
+ *  and `done/total` (sessionCreatedTasksProgress; docs/mocks/session-row-task-progress), in the running blue while a
+ *  task is in flight and grey while none is (docs/mocks/session-row-task-idle), its tip saying how many are done,
+ *  run, wait, are open and failed. From a control plane that sends no tallies, the Tasks strip's checkbox and the
+ *  in-flight count (docs/mocks/session-row-running-tasks). Nothing once every task has finished. */
+export function SessionCreatedTasksIcon({ active }: { active: SessionCreatedTasksActive | null | undefined }) {
+  const count = sessionCreatedTasksCount(active);
+  const progress = sessionCreatedTasksProgress(active);
+  if (!active || (progress === null && count === null)) return null;
+  const tip = progress ? sessionCreatedTasksProgressTip(active, progress) : sessionCreatedTasksTip(active);
+  // Grey while nothing runs or waits in the queue: blue keeps meaning work in flight (docs/mocks/session-row-task-idle, D2).
+  const idle = progress !== null && progress.inFlight === 0;
+  return (
+    <Tooltip content={tip} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span className={`session-row-icon session-created-tasks${idle ? ' is-idle' : ''}`} data-icon="CREATED_TASKS" aria-label={tip}>
+        {progress ? (
+          <>
+            <CreatedTasksRing progress={progress} running={active.running > 0} />
+            <span className="session-created-tasks-count" aria-hidden="true">
+              {progress.done}
+              <span className="session-created-tasks-total">/{progress.total}</span>
+            </span>
+          </>
+        ) : (
+          <>
+            {svg(<><rect x="2" y="2" width="12" height="12" rx="2.4" /><path d="M5 8.2l2.1 2.1L11 6" /></>, 12)}
+            <span className="session-created-tasks-count" aria-hidden="true">{count}</span>
+          </>
+        )}
+      </span>
+    </Tooltip>
+  );
+}
+
+/** The ring's radius in its 16-unit box, and its length. */
+const RING_R = 5;
+const RING_LENGTH = 2 * Math.PI * RING_R;
+/** The light segment that runs along the in-flight arc while a task runs, in the same units. */
+const FLOW_LENGTH = 3.4;
+
+/** A 12px ring on a grey track: an arc each for done (green), failed (red) and in flight (blue), clockwise from the
+ *  top in that order; what is left of the track is the tasks not started. While a task is running, a light segment
+ *  runs along the blue arc, masked to it, so only the work in progress moves (docs/mocks/session-row-task-motion,
+ *  option A); a batch whose only in-flight tasks are queued stays still. */
+function CreatedTasksRing({ progress, running }: { progress: SessionCreatedTasksProgress; running: boolean }) {
+  const maskId = `session-created-tasks-flow${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+  let at = 0;
+  let flight: { at: number; drawn: number } | null = null;
+  const arcs = (['done', 'failed', 'inFlight'] as const).flatMap((part) => {
+    const n = progress[part];
+    if (n === 0) return [];
+    const length = (n / progress.total) * RING_LENGTH;
+    // A hairline gap between arcs, so 1/2 reads as two halves; none on a ring that is one arc.
+    const drawn = n === progress.total ? length : Math.max(length - 0.9, 0.01);
+    const arc = (
+      <circle
+        key={part}
+        className={`session-created-tasks-arc is-${part}`}
+        cx="8" cy="8" r={RING_R}
+        strokeDasharray={`${drawn} ${RING_LENGTH}`}
+        strokeDashoffset={-at}
+        transform="rotate(-90 8 8)"
+      />
+    );
+    if (part === 'inFlight') flight = { at, drawn };
+    at += length;
+    return [arc];
+  });
+  const flow = running ? (flight as { at: number; drawn: number } | null) : null;
+  return (
+    <svg className="session-created-tasks-ring" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+      <circle className="session-created-tasks-track" cx="8" cy="8" r={RING_R} />
+      {arcs}
+      {flow && (
+        <>
+          <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16">
+            <circle
+              cx="8" cy="8" r={RING_R} stroke="#fff"
+              strokeDasharray={`${flow.drawn} ${RING_LENGTH}`}
+              strokeDashoffset={-flow.at}
+              transform="rotate(-90 8 8)"
+            />
+          </mask>
+          <g mask={`url(#${maskId})`}>
+            <circle
+              className="session-created-tasks-flow"
+              cx="8" cy="8" r={RING_R}
+              strokeDasharray={`${FLOW_LENGTH} ${RING_LENGTH}`}
+              transform="rotate(-90 8 8)"
+              // From just before the blue arc's start to its end, each cycle (index.css session-created-tasks-flow).
+              style={{ '--flow-from': -(flow.at - FLOW_LENGTH), '--flow-to': -(flow.at + flow.drawn) } as CSSProperties}
+            />
+          </g>
+        </>
+      )}
+    </svg>
   );
 }
 

@@ -134,3 +134,20 @@ test('the attention sections read a row as sessionGrouping.ts does', () => {
   assert.deepEqual(row({ status: 'FAILED' }), { needs: true, working: false });
   assert.deepEqual(row({ status: 'AWAITING_INPUT', pendingApprovals: 2 }), { needs: true, working: false });
 });
+
+test('a folder lights for a session in it running a task it created, though the session itself is idle', () => {
+  const at = new Date('2026-11-30T00:00:00Z');
+  const session = (id: string, folderId: string | null): ListingSession => ({
+    id, folderId, pinnedAt: null, listedAt: at, createdAt: at, lastTurnAt: at, projectId: null, completedAt: null,
+    row: FIXTURE.rows.none,
+  });
+  const build = (tasks?: ReadonlySet<string>) => buildSessionListing({
+    view: 'open', workspaceId: 'here', folderId: null,
+    sessions: [session('idle-with-task', 'runner'), session('plain', 'quiet'), session('loose-with-task', null)],
+    coordinators: new Map(), folders: [{ id: 'runner', name: 'Orbit Runner' }, { id: 'quiet', name: 'Quiet' }],
+    activity: { needsYou: new Set(), running: new Set(), jobs: new Set(), ...(tasks ? { tasks } : {}) },
+  }).folders.map((f) => [f.folderId, f.running]);
+  assert.deepEqual(build(new Set(['idle-with-task', 'loose-with-task'])), [['runner', true], ['quiet', false]]);
+  // Without the set (an older caller), only the sessions' own activity counts.
+  assert.deepEqual(build(), [['runner', false], ['quiet', false]]);
+});

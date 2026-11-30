@@ -21,16 +21,22 @@ adds to revision 3:
 | | Addition | Section | Decision |
 | --- | --- | --- | --- |
 | 1 | The schedule keeps the person's own words (`intent`) next to the prompt the agent wrote | §3, §8.1 | |
-| 2 | An **envelope**: workspace, access, runs per week, run limit. One rule decides every card | §4 | D1 |
+| 2 | An **envelope**: workspace, access, runs per week. One rule decides every card | §4 | D1 |
 | 3 | The creating agent does the check once and hands over a **baseline**, shown on the card | §8.1 | D2 |
 | 4 | A one-off rule (`ONCE`) | §5.1 | D3 |
 | 5 | A run leaves a **note** for the next run, and may tune or end its own schedule inside the envelope | §7.1, §8.3 | D4 |
 | 6 | Approvals answered with "don't ask again" hold for later runs (existing workspace rules) | §6.4 | |
 | 7 | Which of Orbit's four timers an agent should reach for | §1 | |
 
+**No run limit** (owner, 2026-11-29): a run is never stopped for time. It ends when it reports, settles idle
+(`NO_REPORT`), crashes, or times out on a card (`APPROVAL_TIMEOUT`). The envelope is the workspace, the access level
+and runs per week (§4), and the *Costs* line says only runs ("Up to 7 runs a week"). Runs that failed `RUN_LIMIT`
+before keep that reason. Migration 1850 strips the limit from stored revisions and requests; the two columns are
+dropped once no apiserver of the release before still reads them. Where a section below still speaks of a run limit
+as history (§12, §13), this paragraph supersedes it.
+
 **Sub-daily and planned end** (owner, 2026-11-18; project *Sub-daily schedules and planned end*) add to revision 4:
-the `EVERY` rule (§3, §5.1) inside the same runs-per-week envelope (§4), a run limit shorter than the interval and a
-one-interval catch-up (§5.2, §7.2), `maxRuns` beside `endAt` with a suggested 7-day end for sub-daily rules (§8.5),
+the `EVERY` rule (§3, §5.1) inside the same runs-per-week envelope (§4), a one-interval catch-up (§5.2, §7.2), `maxRuns` beside `endAt` with a suggested 7-day end for sub-daily rules (§8.5),
 what clients already shipped need (§9.3), and missed slots collapsed in the run list (§9.2).
 
 **Rename** (owner, 2026-11-26; board `docs/mocks/schedule-rename/`): a person may rename a schedule directly, the
@@ -114,8 +120,7 @@ Schedule
   startAt, endAt?                                      endAt: the planned end by time, §8.5
   maxRuns?                                             the planned end by count of started runs, §8.5
   accessLevel   CHECK_ONLY | OPEN_PR
-  runLimitMinutes                                      default 30; EVERY: min(30, minutes / 2), always < minutes
-  envelope      { workspaceId, accessLevel, runsPerWeek, runLimitMinutes }     §4, written only by a press
+  envelope      { workspaceId, accessLevel, runsPerWeek }     §4, written only by a press
   state         ACTIVE | PAUSED | HELD | ENDED
   heldReason?, endedReason?                            DELETED | END_REACHED | GOAL_REACHED
   note?                                                the last run's note to the next, at most 2000 characters
@@ -194,14 +199,13 @@ Constraints:
 
 ## 4. The envelope
 
-The envelope is what a person agreed to on a card. It has four parts and nothing else is in it:
+The envelope is what a person agreed to on a card. It has three parts and nothing else is in it:
 
 | Part | Wider means | On the card |
 | --- | --- | --- |
 | workspace | a different workspace | *Runs in* |
 | access level | `CHECK_ONLY` → `OPEN_PR` | *May* |
 | runs per week | more of them (weekly → daily is 1 → 7; every 30 minutes, 09:00–18:00, Mon–Fri is 95) | *Costs* |
-| run limit | a longer run (default 30 minutes, at most 2 hours; under an `EVERY` interval, §7.2) | *Costs* |
 
 The rule, checked by the server on every `schedule_create` and `schedule_update`:
 
@@ -239,7 +243,7 @@ runsPerWeek  = slotsPerDay × |weekdays|
 
 Worked example: every 30 minutes from 09:00 until 18:00, Monday to Friday. The slots are 09:00, 09:30, … 17:30,
 18:00 (`until` is inclusive): floor(540 / 30) + 1 = 19 a day, and 19 × 5 = **95** runs a week, which is what the card's
-*Costs* line says ("Up to 95 runs a week, 15 min each"). Every hour round the clock is 24 × 7 = 168; every 12 hours from
+*Costs* line says ("Up to 95 runs a week"). Every hour round the clock is 24 × 7 = 168; every 12 hours from
 09:00 is 2 × 7 = 14. The count is of the rule's slots on an ordinary day; a daylight-saving day that loses or gains an
 hour (§5.1) does not change it.
 
@@ -280,7 +284,7 @@ next slot may be over budget at once; this is intended: the narrower number is w
 from now on. A `ONCE` schedule's only slot over budget is MISSED (`OVER_BUDGET`) and follows §5.2's missed-ONCE rule:
 one push saying nothing else will run, and the schedule is ENDED (`END_REACHED`) as its only slot has passed.
 
-A run that reaches its limit is interrupted and fails with `RUN_LIMIT`. The schedule goes on.
+A run has no time limit: it works until it reports, settles idle or times out on a card (§7.2).
 
 ## 5. Firing
 
@@ -595,15 +599,16 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
   change". A session is not idle while one of its `bg_run` jobs (job or watch, not a service) is still running or a
   turn, such as that job's wake, is still to be answered, nor while something is set to wake it (`sessionWillWake`: a
   `schedule_wakeup` still pending, the RESUME_SESSION watch a `task_await` or `session_await` leaves, an armed retry): a
-  run may end its turn to wait for any of these, and its run limit still counts that wait.
+  run may end its turn to wait for any of these, for as long as it takes.
 - NO_REPORT and ENGINE_CRASHED are the server's reading of the session, not the agent's word, and the session can
   come back after either, so they are the failures a report can still replace. Once a person has written to the run's
   session after the run was failed so, a report from that
   session is taken as if it had come in time: the run takes its outcome, the failure it counted is undone, its Waiting
   on you item is withdrawn (a late FAILED files its own), and a push replaces the failure's banner
   (`REPORTED_LATE`, or the late FAILED's own). It is refused (`SCHEDULE_RUN_ENDED`) before anyone has written, once a
-  newer run of the schedule has started, and on a deleted schedule. Every other failure stays final: RUN_LIMIT and
-  APPROVAL_TIMEOUT interrupt the run on purpose, so its session is stopped rather than read.
+  newer run of the schedule has started, and on a deleted schedule. Every other failure stays final: APPROVAL_TIMEOUT
+  (and RUN_LIMIT, on runs from before the run limit was removed) interrupted the run on purpose, so its session is
+  stopped rather than read.
 
 ### 7.2 Failure reasons and retries
 
@@ -611,7 +616,7 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
 | --- | --- | --- |
 | `RUNNER_UNAVAILABLE`, `QUOTA`, `ENGINE_CRASHED_BEFORE_START` | yes, then MISSED (§5.2) | the run never reached the engine (no `delivered_at` on its first turn) |
 | `RUNNER_FULL` | no: MISSED | the run's session waited for a full runner, run or batch until the catch-up window closed |
-| `LANDING_FAILED`, `REPORTED_FAILED`, `NO_REPORT`, `ENGINE_CRASHED`, `APPROVAL_TIMEOUT`, `RUN_LIMIT` | no | the work started and may have had effects |
+| `LANDING_FAILED`, `REPORTED_FAILED`, `NO_REPORT`, `ENGINE_CRASHED`, `APPROVAL_TIMEOUT`, `RUN_LIMIT` | no | the work started and may have had effects (`RUN_LIMIT`: only runs from before the run limit was removed) |
 | `CANCELLED_BY_OWNER` | no | the owner stopped this run |
 
 - Retry: after 1, 5 and 15 minutes, then once an hour, for as long as the catch-up window lasts; a retry that would
@@ -645,16 +650,9 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
   delivered rather than interrupting it, so it cannot start once a slot frees. This followed production on
   2026-11-19: a Run now on a full 20-slot runner was retired and reopened five times over two hours, each session
   never getting a turn, and then MISSED as `RUNNER_UNAVAILABLE` ("found no runner online") with the runner online.
-- The run limit counts the engine's working time from `delivered_at`: time a card kept the run waiting is left out,
-  so the 2-hour approval timeout can be reached under a run limit of at most 2 hours.
-- **On an `EVERY` rule the run limit is shorter than the interval.** `runLimitMinutes >= minutes` is refused on
-  `schedule_create` and `schedule_update` (`SCHEDULE_RUN_LIMIT_NOT_SHORTER_THAN_INTERVAL`, naming both numbers), before
-  any card: a change of interval that would leave the limit too long has to shorten the limit in the same call. When
-  the input names no limit, an `EVERY` rule gets **min(30, minutes / 2)**: 15 minutes every 30 minutes, 30 every hour
-  or longer. A rule changed to `EVERY` from another kind without a limit in the patch gets the same default if its old
-  limit is not shorter than the new interval, and keeps its limit otherwise. So a run normally ends before its next
-  slot fires, and the overlap rule of §5 (one QUEUED, the older SKIPPED) is for runs held up by a card, not for every
-  run. A shorter limit is always inside the envelope (§4), so this default never needs a card.
+- **No run limit.** A run is never interrupted for time, a LAND run waiting to land after its report included. A run
+  still working when its next slot fires is covered by the overlap rule of §5: one run QUEUED behind it, an older
+  queued one SKIPPED.
 - SKIPPED, MISSED and HELD runs are not failures.
 
 ### 7.3 Who hears
@@ -698,7 +696,7 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
 1. The person says it, in any session.
 2. When the session can, the agent **does the check once, right there**, and answers with today's result. This is
    the baseline.
-3. The agent calls `schedule_create({intent, title, prompt, rule, timezone?, accessLevel, runLimitMinutes?,
+3. The agent calls `schedule_create({intent, title, prompt, rule, timezone?, accessLevel,
    endAt?, maxRuns?, baseline?: {key, summary, links?}})`. Workspace and agent are the calling session's. It asks
    back only when something a person owns is missing ("how often?"), never for a field.
 4. The session shows one card. It has no fields and one press:
@@ -712,7 +710,7 @@ run (`LANDING_FAILED`) with its reason, through the same push and **Waiting on y
    When      Daily 10:00 · Asia/Shanghai · first run tomorrow
    Runs in   apiserver · Codex agent
    May       Check only · reads and reports, edits nothing
-   Costs     Up to 7 runs a week, 30 min each
+   Costs     Up to 7 runs a week
    Today     Codex 0.48.0, same as pinned. Nothing to report.
 
    You'll hear about new versions and failures only.            [Not now]  [Create]
@@ -750,7 +748,7 @@ in progress keeps the revision it started with.
     the person says something the client draws it and nothing is written; the session keeps it as it was then
     (`Session.scheduleChangeOpening`). It says what the schedule does,
     *When*, *May*, *Costs*, then what can change at once and undo (time, days, what it checks, how it reports) and
-    what needs the owner's **Allow** (more runs, longer runs, more access, another workspace).
+    what needs the owner's **Allow** (more runs, more access, another workspace).
   - The engine starts with the person's first reply. Each message reaches it with a note after the person's words
     (`<orbit_schedule_change>`, the control plane's) naming the schedule as it is at delivery (id, revision, rule,
     envelope, read-back) and asking it to change that schedule with `schedule_update`, asking back only for what only
@@ -838,7 +836,7 @@ with the one press that removes it:
 ```text
 When      Every 30 min · 09:00–18:00 · Mon–Fri · Asia/Shanghai
 Ends      In 7 days, Nov 27 (suggested)                                   [No end]
-Costs     Up to 95 runs a week, 15 min each
+Costs     Up to 95 runs a week
 ```
 
 **No end** strikes the line on the card; **Create** then writes no end. The press travels with Create
@@ -944,6 +942,11 @@ So every `EVERY` rule the server writes or returns carries `time` and `weekdays`
 carries the true sentence for a client that shows it. `maxRuns` and `runsLeft` are extra fields old clients ignore.
 A spec on the server asserts that every `EVERY` rule it writes has both fields; each client keeps a decoding test of
 an `EVERY` fixture through its old path.
+
+The run limit's removal reaches them the same way: shipped macOS, iOS and Android clients read `runLimitMinutes` as
+required on a card's *Costs* and on an envelope, and drop the card without it. So every schedule view, card and
+envelope the server returns still carries `runLimitMinutes: 30` (`SHIPPED_CLIENT_RUN_LIMIT_MINUTES`,
+schedule-views.ts), which an old client shows as "30 min each" and current clients ignore.
 
 ## 10. Out of scope for v1
 

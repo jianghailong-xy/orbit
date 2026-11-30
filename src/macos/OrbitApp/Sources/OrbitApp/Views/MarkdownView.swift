@@ -81,6 +81,8 @@ struct MarkdownView: View, Equatable {
                         .modifier(BubbleProseInset(active: inset))
                 case .card(let ref):
                     OrbitLinkCardView(ref: ref, inBubble: inBubble)
+                case .taskList(let refs):
+                    OrbitLinkTaskListView(refs: refs, inBubble: inBubble)
                 case .settings(let place):
                     SettingsLinkCardView(place: place)
                 case .file(let ref):
@@ -106,6 +108,8 @@ struct MarkdownView: View, Equatable {
                         .modifier(BubbleProseInset(active: inset))
                 case .card(let ref):
                     OrbitLinkCardView(ref: ref, inBubble: inBubble)
+                case .taskList(let refs):
+                    OrbitLinkTaskListView(refs: refs, inBubble: inBubble)
                 case .settings(let place):
                     SettingsLinkCardView(place: place)
                 case .file(let ref):
@@ -137,6 +141,8 @@ struct MarkdownView: View, Equatable {
 enum MarkdownRenderBlock: Equatable {
     case markdown(MarkdownBlock)
     case card(OrbitLinkRef)
+    /// Two or more task cards in a row, drawn as one task list (`OrbitLinkPlacement.taskRuns`).
+    case taskList([OrbitLinkRef])
     case file(MarkdownFileRef)
     case settings(SettingPlace)
     /// A drive file a reply links (`orbit-document:<id>`), drawn as that file (docs/mocks/drive, 01-ios ⑮).
@@ -155,11 +161,21 @@ enum MarkdownRenderBlock: Equatable {
     } else {
         placed = blocks.map { .markdown($0) }
     }
-    return placed.flatMap { rendered -> [MarkdownRenderBlock] in
+    let split = placed.flatMap { rendered -> [MarkdownRenderBlock] in
         switch rendered {
         case .card(let ref): return [.card(ref)]
         case .settings(let place): return [.settings(place)]
         case .markdown(let block): return splitDocumentLinks(in: block)
+        }
+    }
+    // Two or more task cards in a row are one list (docs/mocks/task-link-card/board.png, B).
+    return OrbitLinkPlacement.taskRuns(split) { block -> OrbitLinkRef? in
+        if case .card(let ref) = block, ref.kind == .task { return ref }
+        return nil
+    }.map { run -> MarkdownRenderBlock in
+        switch run {
+        case .item(let block): return block
+        case .tasks(let refs): return .taskList(refs)
         }
     }
 }
@@ -169,6 +185,7 @@ extension Array where Element == MarkdownRenderBlock {
     var hasOrbitCard: Bool {
         contains { block in
             if case .card = block { return true }
+            if case .taskList = block { return true }
             if case .file = block { return true }
             if case .settings = block { return true }
             if case .document = block { return true }
@@ -177,9 +194,10 @@ extension Array where Element == MarkdownRenderBlock {
     }
 
     var orbitCards: [OrbitLinkRef] {
-        compactMap { block in
-            if case .card(let ref) = block { return ref }
-            return nil
+        flatMap { block -> [OrbitLinkRef] in
+            if case .card(let ref) = block { return [ref] }
+            if case .taskList(let refs) = block { return refs }
+            return []
         }
     }
 
@@ -259,6 +277,7 @@ private enum ProseGroup {
     case prose([ProseSegment])
     case block(MarkdownBlock)
     case card(OrbitLinkRef)
+    case taskList([OrbitLinkRef])
     case file(MarkdownFileRef)
     case settings(SettingPlace)
     case document(entryID: String, label: String)
@@ -281,6 +300,11 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
         if case .card(let ref) = rendered {
             flush()
             groups.append(.card(ref))
+            continue
+        }
+        if case .taskList(let refs) = rendered {
+            flush()
+            groups.append(.taskList(refs))
             continue
         }
         if case .file(let ref) = rendered {

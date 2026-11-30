@@ -107,6 +107,7 @@ private struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var hSize
     var body: some View {
+        @Bindable var model = model
         if model.signedIn {
             Group {
                 // Either shell drives the same navigation state: one section's `NavigationStack`
@@ -120,6 +121,7 @@ private struct RootView: View {
             // Settings is a sheet over whichever shell is showing — raised by the drawer's gear, which
             // the iPad's sidebar carries too.
             .settingsSheet(model)
+            .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
         } else {
             LoginView()
         }

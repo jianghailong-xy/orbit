@@ -101,7 +101,8 @@ public extension Session {
             // Owned by the summary: they are the Background mark's inputs, so a job that starts or ends has
             // to show on the row without waiting for the next snapshot. An older server sends neither.
             activity: summary.activity,
-            runningBgCount: summary.runningBgCount
+            runningBgCount: summary.runningBgCount,
+            createdTasksActive: summary.createdTasksActive
         )
         row.phase = summary.phase
         row.released = summary.released
@@ -217,7 +218,8 @@ public extension Session {
                          enginePhase: String?? = nil,
                          // Doubly optional: `.some(nil)` is "doing nothing beyond its status".
                          activity: String?? = nil,
-                         runningBgCount: Int? = nil) -> Session {
+                         runningBgCount: Int? = nil,
+                         createdTasksActive: SessionCreatedTasksActive?? = nil) -> Session {
         let mergedProjectId = projectId ?? self.projectId
         let mergedProjectTitle = mergedProjectId == nil ? nil : (projectTitle ?? self.projectTitle)
         var merged = Session(id: id,
@@ -262,6 +264,7 @@ public extension Session {
                 recapText: recapText ?? self.recapText,
                 recapAt: recapAt ?? self.recapAt,
                 runningBgCount: runningBgCount ?? self.runningBgCount,
+                createdTasksActive: createdTasksActive ?? self.createdTasksActive,
                 // Read off this row like the fields above: the summary never carries it, so an
                 // event must not be able to stop the background glyph breathing mid-job.
                 runningBgJobCount: runningBgJobCount,

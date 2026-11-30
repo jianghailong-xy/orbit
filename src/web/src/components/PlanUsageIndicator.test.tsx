@@ -413,7 +413,7 @@ describe("the pill's one number", () => {
     expect(pill().classList.contains('spent')).toBe(true);
   });
 
-  it("draws a spent Antigravity bucket's bar full and red, not as an empty track", async () => {
+  it("draws a spent Antigravity bucket's bar full and red, in the share used like every other window", async () => {
     // agy 1.4.12 on 2026-11-01: four buckets with all left, and Gemini 4 Argon's own weekly one spent.
     const later = new Date(Date.now() + 6 * 24 * 3600_000).toISOString();
     const bucket = (id: string, remainingFraction: number) => ({
@@ -441,24 +441,24 @@ describe("the pill's one number", () => {
       } as CodexResetRunner,
       false,
     );
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 0% left');
+    expect(pill().getAttribute('aria-label')).toBe('Plan usage 100%');
     expect(pill().classList.contains('spent')).toBe(true);
     expect(pill().querySelector<HTMLElement>('.composer-usage-fill')!.style.width).toBe('100%');
     await openUsage();
     const bars = [...usagePanel()!.querySelectorAll<HTMLElement>('.runner-util')];
     expect(bars.map((bar) => bar.classList.contains('spent'))).toEqual([false, false, false, false, true]);
     expect(bars.map((bar) => bar.querySelector<HTMLElement>('.runner-util-fill')!.style.width)).toEqual([
-      '100%',
-      '100%',
-      '100%',
-      '100%',
+      '0%',
+      '0%',
+      '0%',
+      '0%',
       '100%',
     ]);
-    expect(usagePanel()!.querySelectorAll('.cu-row')[4].textContent).toMatch(/^gemini-argon-wtu-weeklyWeekly0% remaining/);
+    expect(usagePanel()!.querySelectorAll('.cu-row')[4].textContent).toMatch(/^gemini-argon-wtu-weeklyWeekly100%/);
   });
 
   it("is the Antigravity bucket the session's model spends, while the popover keeps every bucket", async () => {
-    // The owner's composer on 2026-11-01: Gemini 3.8 Flash read "0% left" off Gemini 4 Argon's spent week.
+    // The owner's composer on 2026-11-01: Gemini 3.8 Flash read Gemini 4 Argon's spent week.
     const later = new Date(Date.now() + 6 * 24 * 3600_000).toISOString();
     const bucket = (id: string, remainingFraction: number) => ({
       id,
@@ -482,17 +482,17 @@ describe("the pill's one number", () => {
       },
     } as CodexResetRunner;
     await mount(runner, false, undefined, 'gemini-3.8-flash');
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 93% left');
+    expect(pill().getAttribute('aria-label')).toBe('Plan usage 7%');
     expect(pill().classList.contains('spent')).toBe(false);
     await openUsage();
     expect(usagePanel()!.querySelectorAll('.cu-row')).toHaveLength(5);
-    expect(usagePanel()!.querySelectorAll('.cu-row')[4].textContent).toMatch(/^gemini-argon-wtu-weeklyWeekly0% remaining/);
+    expect(usagePanel()!.querySelectorAll('.cu-row')[4].textContent).toMatch(/^gemini-argon-wtu-weeklyWeekly100%/);
     await unmount();
     await mount(runner, false, undefined, 'claude-opus-5-5');
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 100% left');
+    expect(pill().getAttribute('aria-label')).toBe('Plan usage 0%');
     await unmount();
     await mount(runner, false, undefined, 'gemini-4-argon');
-    expect(pill().getAttribute('aria-label')).toBe('Plan usage 0% left');
+    expect(pill().getAttribute('aria-label')).toBe('Plan usage 100%');
     expect(pill().classList.contains('spent')).toBe(true);
   });
 

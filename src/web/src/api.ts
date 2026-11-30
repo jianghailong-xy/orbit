@@ -1,6 +1,7 @@
 import type {
   ApprovalTranslation,
   BranchCommit,
+  LandingPullRequestView,
   GuestSessionSummary,
   MainCheckoutActionAnswer,
   MainCheckoutActionPost,
@@ -12,6 +13,9 @@ import type {
   ReplyTranslationRetryResponse,
   SessionGuestPerson,
   SessionGuestSuggestion,
+  SessionPermissionModeChange,
+  SessionPermissionModeCorrectionRefusal,
+  SessionPermissionModeChangePage,
   TranslationActionResponse,
   TurnTranslation,
   SubagentRoutingReport,
@@ -473,6 +477,18 @@ export const getSessionEventPageAfter = (
   return api<TranscriptWindowPage>(`/sessions/${id}/events/page?${qs.toString()}`, { signal: opts.signal });
 };
 
+/** The session's permission-mode changes recorded just before the one numbered `before` (its `seq`), oldest first:
+ *  the page older than the newest ones its detail carries, read as the transcript pages back. */
+export const getSessionPermissionModeChanges = (
+  id: string,
+  opts: { before?: number; limit?: number; signal?: AbortSignal } = {},
+): Promise<SessionPermissionModeChangePage> => {
+  const qs = new URLSearchParams();
+  if (opts.before != null) qs.set('before', String(opts.before));
+  if (opts.limit != null) qs.set('limit', String(opts.limit));
+  return api<SessionPermissionModeChangePage>(`/sessions/${id}/permission-mode-changes?${qs.toString()}`, { signal: opts.signal });
+};
+
 /** The untrimmed payload of one event, fetched when the user expands a card that arrived
  *  `truncated` — so a big Read/Write body costs a request only if someone actually opens it. */
 export const getSessionEventFull = (id: string, seq: number): Promise<EventPageEvent> =>
@@ -848,6 +864,10 @@ export const cancelQueuedTurn = (sessionId: string, turnId: string) =>
 export const runQueuedSessionNow = (sessionId: string) =>
   api<{ ok: true; turnId: string; alreadyPassed: boolean }>(`/sessions/${sessionId}/run-now`, { method: 'POST' });
 
+/** Start a session Keep Free holds (queuedReason disk_below_floor) although its runner's disk is below the floor. */
+export const startSessionAnyway = (sessionId: string) =>
+  api<{ ok: true; alreadyWaived: boolean }>(`/sessions/${sessionId}/start-anyway`, { method: 'POST' });
+
 /** Send a message queued for the next turn into the one running now (the tray's Steer). It becomes
  *  the steer it would have been had it been sent that way; with no turn to join, or an engine or
  *  runner that cannot take one, it stays queued and the refusal is CURRENT_WORK_UNAVAILABLE. */
@@ -1198,9 +1218,14 @@ export const dismissMergeFailure = (sessionId: string) =>
 // Lifecycle actions for sessions. Complete moves a session into Completed; delete
 // moves it to Trash. Both keep all data; restore brings either back to Open. Purge is
 // the only hard delete: it permanently removes a trashed session and all its data.
-export const completeSession = async (sessionId: string) => {
+/** `withdrawPendingQuestions`: the owner confirmed that the questions the session still asks them end unanswered, so it
+ *  stays in Completed; without it, a waiting question brings the session straight back to Open. */
+export const completeSession = async (sessionId: string, opts: { withdrawPendingQuestions?: boolean } = {}) => {
   try {
-    return await api(`/sessions/${sessionId}/complete`, { method: 'POST' });
+    return await api(`/sessions/${sessionId}/complete`, {
+      method: 'POST',
+      ...(opts.withdrawPendingQuestions ? { body: { withdrawPendingQuestions: true } } : {}),
+    });
   } catch (error) {
     // A new browser bundle may briefly overlap an older API replica. Fall back only when
     // the canonical route is absent; authorization/conflict/server errors must not replay.
@@ -2133,6 +2158,19 @@ export interface SessionDetail {
    *  which can move to another one the engine runs (docs/provider-engine-contract.md §6.1). */
   engine?: string | null;
   provider?: string | null;
+  /** The owner's intent: the stored mode, which normalization never rewrites (SessionPermissionModeFacts). */
+  permissionMode?: string | null;
+  /** The mode the session's engine is actually running in, and when it was recorded: null until a claim records
+   *  one; optional, because an older server does not send it. */
+  actualPermissionMode?: string | null;
+  actualPermissionModeAt?: string | null;
+  /** How the mode running came to be: the newest changes, oldest first, each with what made it. */
+  permissionModeChanges?: SessionPermissionModeChange[];
+  /** Whether older changes than those are recorded (getSessionPermissionModeChanges); absent from an older server. */
+  permissionModeChangesHasMore?: boolean;
+  /** The newest correction to Auto Claude refused, while it still answers the newest change; null once a later change
+   *  supersedes it. Its event may have paged out of the conversation loaded. Absent from an older server. */
+  permissionModeCorrectionRefusal?: SessionPermissionModeCorrectionRefusal | null;
   /** The session's Agent Tools report (lib/agentTools): what its engine was given from Orbit and took, in the
    *  engine's own words. Null until the runner sends one; optional, because an older server does not send it. */
   agentTools?: AgentToolsReport | null;
@@ -2232,9 +2270,13 @@ export interface SessionDetail {
   isolationStatus?: string | null;
   // "Merge to main" outcome (see mergeSessionToMain): 'pending' while the runner works,
   // then 'merged' (mergedAt set) | 'conflict' | 'error' (mergeError carries why). Null
-  // until the user clicks merge.
-  mergeStatus?: 'pending' | 'merged' | 'conflict' | 'error' | null;
+  // until the user clicks merge. 'pull_request': GitHub refused the push to the target
+  // because of its rules, so the runner pushed a landing branch and the merge waits on the
+  // pull request `mergePullRequest` describes (docs/design/protected-branch-landing.md §4.6).
+  mergeStatus?: 'pending' | 'merged' | 'conflict' | 'error' | 'pull_request' | null;
   mergeError?: string | null;
+  /** The pull request this session's Merge waits on or landed through; null for a direct push. */
+  mergePullRequest?: LandingPullRequestView | null;
   mergeRecovery?: MergeRecovery | null;
   mergeRepairSession?: MergeRepairSession | null;
   mergeRecoveryAction?: MergeRecoveryAction | null;
@@ -2412,10 +2454,17 @@ export const cleanUpWorkspaceRepo = (workspaceId: string) =>
     { method: 'POST' },
   );
 
-/** The main checkout as the workspace's runner sees it now, with the patches of `diffPaths`
- *  (docs/main-checkout-git-contract.md §10.4). */
-export const getMainCheckout = (workspaceId: string, diffPaths: readonly string[] = [], signal?: AbortSignal) => {
-  const q = diffPaths.map((p) => `diff=${encodeURIComponent(p)}`).join('&');
+/** The main checkout as the workspace's runner sees it now, with the patches of `diffPaths` — taken from `commit`
+ *  (the full sha of one the snapshot lists) when given (docs/main-checkout-git-contract.md §10.4). */
+export const getMainCheckout = (
+  workspaceId: string,
+  diffPaths: readonly string[] = [],
+  signal?: AbortSignal,
+  commit?: string,
+) => {
+  const params = diffPaths.map((p) => `diff=${encodeURIComponent(p)}`);
+  if (commit) params.push(`commit=${encodeURIComponent(commit)}`);
+  const q = params.join('&');
   return api<MainCheckoutView>(`/workspaces/${workspaceId}/main-checkout${q ? `?${q}` : ''}`, { signal });
 };
 

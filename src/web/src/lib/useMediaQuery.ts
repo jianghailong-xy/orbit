@@ -13,6 +13,9 @@ export const PHONE_QUERY = '(max-width: 600px)';
 // nav 280 + session list 320 + a 560px conversation + the 420px column and the gaps between them.
 // Narrower, the task lies over the page as before. TaskOverPagePanel reads it and sets .is-docked.
 export const TASK_COLUMN_QUERY = '(min-width: 1640px)';
+// Wide enough for the start card's review to set the plan's graph beside the text
+// (docs/mocks/start-review-graph-left, board 02). Keep it identical to the @media rule in ReviewCard.css.
+export const START_REVIEW_WIDE_QUERY = '(min-width: 1200px)';
 
 export function useMediaQuery(query: string): boolean {
   // Guarded rather than read straight: this also runs under `renderToStaticMarkup`, where there

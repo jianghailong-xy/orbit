@@ -1,6 +1,8 @@
 package io.orbitd.android.directory
 
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.cards.OwnerRequestStore
+import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.toast.OrbitToasts
@@ -25,15 +27,32 @@ import kotlinx.serialization.json.contentOrNull
  * in [trashing] until [reread] — the directory read again behind the move — has landed.
  */
 internal class SessionActions(private val api: DirectoryApi, private val scope: CoroutineScope, private val trashing: TrashingSessions,
-    private val reread: suspend () -> Unit, private val changed: () -> Unit) {
+    private val reread: suspend () -> Unit, private val changed: () -> Unit,
+    /** How many questions a Complete of this session would withdraw ([OwnerRequests.questionsCompleteEnds]). */
+    private val waitingQuestions: (String) -> Int = { 0 }) {
     constructor(api: DirectoryApi, app: OrbitApplication, changed: () -> Unit) :
-        this(api, app.processScope, app.trashing, app.realtime::rereadDirectory, changed)
+        this(api, app.processScope, app.trashing, app.realtime::rereadDirectory, changed, { id ->
+            val handle = (app.session.state.value as? AuthState.SignedIn)?.handle
+            if (handle == null) 0 else OwnerRequestStore.of(app.session, handle, app.processScope).questionsCompleteEnds(id).size
+        })
 
-    /** [done] once it is: the session page asking takes itself away (iOS `dropIfOpen`). */
-    fun complete(id: String, title: String?, done: () -> Unit = {}) = act(id, title, "Couldn't complete the session") {
-        api.complete(id)
-        done()
-        OrbitToasts.show("Session completed", toastTitle(title), id, canUndo = true)
+    /** [done] once it is: the session page asking takes itself away (iOS `dropIfOpen`). A session with a question waiting on the owner
+     * asks first: Complete would withdraw it, and only [CompleteAsk]'s Complete and withdraw goes on; Keep it open sends nothing. */
+    fun complete(id: String, title: String?, done: () -> Unit = {}): Job {
+        val waiting = waitingQuestions(id)
+        if (waiting == 0) return completeNow(id, title, false, done)
+        CompleteAsk.show(CompleteAsk.Ask(id, waiting) { completeNow(id, title, true, done) })
+        return Job().also { it.complete() }
+    }
+
+    private fun completeNow(id: String, title: String?, withdraw: Boolean, done: () -> Unit) = scope.launch {
+        try {
+            api.complete(id, withdraw)
+            done()
+            OrbitToasts.show("Session completed", toastTitle(title), id, canUndo = true)
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (failure: Exception) { OrbitToasts.show("Couldn't complete the session", toastTitle(title), id, toastDetail(failure), ToastTone.ERROR) }
+        changed()
     }
 
     /** Complete on a finished project's row (design §4.3, §3.6; iOS `AppModel.completeProjectSessions`): one press on the

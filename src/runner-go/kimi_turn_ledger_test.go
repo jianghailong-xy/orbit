@@ -142,7 +142,7 @@ func TestKimiQueuedPromptIsFollowedToItsOwnEnd(t *testing.T) {
 		time.Sleep(kimiTurnOutcomeWait + 500*time.Millisecond)
 		// Kimi opens the queued prompt's turn the moment its own one ends (within 1 ms on 2.6.0):
 		// one write, so a loaded machine cannot stretch the gap past what the reading allows.
-		appendWire(t, wire, fmt.Sprintf(kimiTextPart, 1, "the task was lost")+fmt.Sprintf(kimiTurnEndedRec, 1)+
+		appendWire(t, wire, "%s", fmt.Sprintf(kimiTextPart, 1, "the task was lost")+fmt.Sprintf(kimiTurnEndedRec, 1)+
 			fmt.Sprintf(kimiUserPrompt, 2)+fmt.Sprintf(kimiThinkPart, 2)+fmt.Sprintf(kimiTextPart, 2, "P2RAN")+
 			fmt.Sprintf(kimiTurnEndedRec, 2))
 	}()

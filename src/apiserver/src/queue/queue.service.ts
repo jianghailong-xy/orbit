@@ -22,7 +22,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { runtimeCatalogModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
-import { sessionTurnStateSql, turnStateFilter, turnStateOf } from '../sessions/session-turn-state';
+import { turnStateFilter, turnStateOf } from '../sessions/session-turn-state';
 import { anthropicGatewayEnabled, engineTableOptions, withKeyGatewayToken } from '../providers/key-gateway';
 import {
   claudeCodexLoginEnabled,
@@ -81,13 +81,11 @@ import {
   poolSwitchNotice,
   selectPoolMember,
 } from '../providers/pool-select';
-import {
-  normalizeBuiltinPermissionMode,
-  normalizeEffortForRuntimeModel,
-} from '../common/runtime-provider';
+import { normalizeEffortForRuntimeModel } from '../common/runtime-provider';
 import { worktreeOperationFenceSql } from '../common/session-inbox-fence';
 import { sessionDiskHoldSql } from '../common/runner-disk-gate';
 import { workspaceCloneHoldSql } from '../common/workspace-clone-gate';
+import { claimRecordsMode, recordActualPermissionMode } from '../sessions/actual-permission-mode';
 import {
   batchActiveTurns,
   overCapacityPassPendingSql,
@@ -129,11 +127,11 @@ import { chatFiledItsOpening } from '../sessions/chat-opening';
 import {
   runAccessLevel,
   scheduleRunAgentFields,
-  scheduleRunPermissionMode,
   scheduleRunAllowedTools,
   scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import { claimModelLogLine } from './claim-model-log';
+import { claimPermissionMode, claimPermissionModeLogLine } from './claim-permission-mode';
 
 /** What a claim attempt answers when another transaction holds the row it picked (FOR UPDATE NOWAIT, 55P03). */
 const LOST_LOCK = Symbol('the claim lost the row lock');
@@ -174,6 +172,12 @@ export interface ClaimingRunner {
    * answer says `capacityClaims`.
    */
   fullScope?: readonly string[];
+  /**
+   * The sessions whose engine runs on this runner now (runner-go sessionPool.residentEngineSessionIDs): a claim of one
+   * hands its turn to that engine rather than spawning one, so the claim's mode is not recorded over what a Claude
+   * engine reported (claimRecordsMode). Absent from an older runner, which the claim reads as none running.
+   */
+  residentEngines?: readonly string[];
 }
 
 /**
@@ -486,7 +490,7 @@ export class QueueService {
             WHERE "assigned_runner_id" = ${runner.id}::uuid
               AND "claim_request_id" = ${runner.claimRequestId}
               AND ${sessionHeldSql('"session"')}
-              AND ${sessionTurnStateSql('"session"')} = 'IN_FLIGHT'
+              AND "turn_state" = 'IN_FLIGHT'
           `;
           if (replayed.length > 0) return replayed;
         }
@@ -501,6 +505,25 @@ export class QueueService {
         const claimOne = (overflow: boolean) => tx.$queryRaw<Array<{
           id: string; engine: string | null; provider: string; providerBuiltin: boolean; ownerId: string;
         }>>(Prisma.sql`
+        -- Fairness counts all active turns in each queued tree, including on other runners.
+        -- Materialize one indexed count per distinct tree before joining it to claim candidates.
+        WITH tree_load AS MATERIALIZED (
+          SELECT queued_tree."root_session_id", load.active_turns
+          FROM (
+            SELECT DISTINCT queued."root_session_id"
+            FROM "session" queued
+            WHERE queued."assigned_runner_id" = ${runnerId}
+              AND ${sessionHeldSql('queued')}
+              AND queued."turn_state" = 'QUEUED'
+              AND queued."root_session_id" IS NOT NULL
+          ) queued_tree
+          CROSS JOIN LATERAL (
+            SELECT count(*) AS active_turns FROM "session" busy
+            WHERE busy."root_session_id" = queued_tree."root_session_id"
+              AND ${sessionHeldSql('busy')}
+              AND busy."turn_state" = 'IN_FLIGHT'
+          ) load
+        )
         UPDATE "session" SET
           -- QUEUED to IN_FLIGHT (docs/session-status-retirement-plan.md §1.4). The engine claim guards (migration 1641)
           -- test exactly this transition.
@@ -543,8 +566,9 @@ export class QueueService {
           "updated_at" = now()
         WHERE id = (
           SELECT s.id FROM "session" s
+          LEFT JOIN tree_load ON tree_load."root_session_id" = s."root_session_id"
           WHERE ${sessionHeldSql('s')}
-            AND ${sessionTurnStateSql('s')} = 'QUEUED'
+            AND s."turn_state" = 'QUEUED'
             AND s."kind" = 'CONVERSATION'
             -- The runner dispatch pause (dispatch-pause.ts): while an administrator holds it, nothing is
             -- claimed. Read after the claim lock above, which the switch takes too, so a pause that has
@@ -781,20 +805,16 @@ export class QueueService {
           -- This only decides who takes the NEXT free slot; it cannot reclaim one already held,
           -- and turns are long, so convergence is slow by construction. Preemption is the thing
           -- that would fix that, and is deliberately not attempted here.
-          ORDER BY (
-              SELECT count(*) FROM "session" busy
-              WHERE busy."root_session_id" = s."root_session_id"
-                AND ${sessionTurnStateSql('busy')} = 'IN_FLIGHT'
-            ) ASC,
+          ORDER BY COALESCE(tree_load.active_turns, 0) ASC,
             s."created_at" ASC
-          FOR UPDATE NOWAIT
+          FOR UPDATE OF s NOWAIT
           LIMIT 1
         )
         RETURNING id, engine, provider, provider_builtin AS "providerBuiltin", owner_id::text AS "ownerId"
       `);
         // The ordinary claim first, so a message already waiting takes a slot that came free before a passed one is
-        // put over the limit (F). The overflow claim runs only when it took nothing and a pass waits on this runner,
-        // which the runner's held rows answer (session_runner_held_idx, migration 1628): a handful of rows.
+        // put over the limit (F). The overflow claim runs only when it took nothing and a pass waits in this runner's
+        // queued rows (session_runner_turn_state_idx).
         let claimed = await claimOne(false);
         if (claimed.length === 0 && !scopedClaim) {
           const [waiting] = await tx.$queryRaw<Array<{ waiting: boolean }>>`
@@ -802,7 +822,7 @@ export class QueueService {
               SELECT 1 FROM "session" s
                WHERE s."assigned_runner_id" = ${runner.id}::uuid
                  AND s."over_capacity_turn_id" IS NOT NULL
-                 AND ${sessionHeldSql('s')} AND ${sessionTurnStateSql('s')} = 'QUEUED'
+                 AND ${sessionHeldSql('s')} AND s."turn_state" = 'QUEUED'
             ) AS waiting`;
           if (waiting?.waiting === true) claimed = await claimOne(true);
         }
@@ -828,7 +848,7 @@ export class QueueService {
       // is still a durable state change every connected client must reconcile.
       this.realtime.publishSessionUpdated(rows[0].id);
       try {
-        return await this.buildSession(rows[0].id);
+        return await this.buildSession(rows[0].id, runner.residentEngines?.includes(rows[0].id) ?? false);
       } catch (error: any) {
         const refusal = error?.getResponse?.();
         if (refusal?.code !== 'POOL_ACCOUNT_PAUSED' && refusal?.code !== 'PROVIDER_ENGINE_INCOMPATIBLE') throw error;
@@ -945,7 +965,7 @@ export class QueueService {
     return { ...accounts, [column]: move.to };
   }
 
-  private async buildSession(sessionId: string): Promise<ClaimedSession> {
+  private async buildSession(sessionId: string, engineResident = false): Promise<ClaimedSession> {
     const session = await this.prisma.session.findUniqueOrThrow({
       where: { id: sessionId },
       include: {
@@ -1256,6 +1276,27 @@ export class QueueService {
         ? ((await forkAuthorityBindings(this.prisma, [session])).get(session.id) ?? null)
         : await this.sourceBinding(session.sourceCodebaseId),
     );
+    // The mode as asked, but for the substitutions that are not predictions: a scheduled run on Claude Code runs in
+    // Auto, and Bypass reaching a root runner (a session that would exit during startup) runs as Auto. A Claude model
+    // whose catalogue row lists no Auto is handed Auto all the same: its engine says what it settles on, and the runner
+    // corrects it when it settles lower (claim-permission-mode.ts). Each substitution is logged and recorded.
+    const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(session.scheduleRun), session.assignedRunner?.runsAsRoot);
+    const handedPermissionMode = claimedMode.mode;
+    if (claimedMode.substitution) {
+      this.logger.log(claimPermissionModeLogLine({
+        sessionId: session.id,
+        provider,
+        model: runnerModel,
+        mode: handedPermissionMode,
+        substitution: claimedMode.substitution,
+      }));
+    }
+    // The mode this claim hands the runner is the session's actual mode until its engine says otherwise
+    // (actual-permission-mode.ts): for an engine that reports none, it is the whole answer. A Claude engine the runner
+    // still runs takes the turn as it is, and what it reported stands.
+    if (claimRecordsMode(provider, engineResident)) {
+      await recordActualPermissionMode(this.prisma, session.id, handedPermissionMode, 'CLAIM', null, claimedMode.substitution);
+    }
     return {
       sessionId: session.id,
       provider,
@@ -1361,20 +1402,8 @@ export class QueueService {
         ),
         // A CHECK_ONLY run's Plan runs Codex in its read-only sandbox (design §6.2); absent for every other session.
         ...scheduleRunAgentFields(runAccessLevel(session.scheduleRun)),
-        // Configured providers still borrow one of these runtimes, so the same runtime-level
-        // guard applies to API/MCP/old-client input as it does to built-in identities; their
-        // vendor-defined model space is exempt from the Claude allow-list though.
-        // The root check rides along here for the same reason: a Bypass default reaching a root
-        // runner is a session that exits during startup, and this is the last place before it does.
-        permissionMode: normalizeBuiltinPermissionMode(
-          provider,
-          runnerModel,
-          // A scheduled run on Claude Code runs in Auto, whatever its level (schedule-access.ts).
-          scheduleRunPermissionMode(permissionMode, runAccessLevel(session.scheduleRun), provider),
-          customRow?.enabled === true,
-          session.assignedRunner?.runsAsRoot,
-          session.assignedRunner?.modelCatalog,
-        ),
+        // Normalized above, where it is recorded as the session's actual mode.
+        permissionMode: handedPermissionMode,
         // Whether the fast lane is actually on. Policed HERE rather than where it was picked,
         // for the same reason an OpenCode variant is: the constraint is about the model this
         // session dispatches with, which a create request that named none does not know. A

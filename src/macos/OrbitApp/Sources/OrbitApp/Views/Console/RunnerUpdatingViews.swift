@@ -131,7 +131,7 @@ struct RunnerUpdatingQueuedView: View {
 /// updating`, the reason underlined because a press opens why. A session a full runner, run or batch
 /// holds is drawn the same way with `QueuedCapacity`'s words (`Queued · runner full`, web
 /// `CapacityHeldTag`, docs/mocks/queued-card-runner-full), and its popover offers nothing to press.
-/// A new session Keep Free holds reads `Queued · low disk space` (`QueuedDiskLow`), likewise.
+/// Keep Free's hold has no tag: its card above the composer says it (`DiskLowCardView`).
 struct RunnerUpdatingTagView: View {
     let foot: RunnerUpdatingFoot
     /// ` · Cancel` after the tag, under a message no runner has taken yet (`HeldCancel`): in the
@@ -140,14 +140,13 @@ struct RunnerUpdatingTagView: View {
     @State private var open = false
 
     private var full: Bool { QueuedCapacity.holds(foot.session) }
-    private var disk: Bool { QueuedDiskLow.holds(foot.session) }
 
     var body: some View {
         HStack(spacing: 4) {
             Text(RunnerUpdating.queuedWord)
             Text("·")
             Button { open = true } label: {
-                Text(disk ? QueuedDiskLow.tag : full ? QueuedCapacity.tag(foot.session) : RunnerUpdating.tag(foot.session))
+                Text(full ? QueuedCapacity.tag(foot.session) : RunnerUpdating.tag(foot.session))
                     .underline(pattern: .dot)
             }
             .buttonStyle(.plain)
@@ -170,17 +169,16 @@ struct RunnerUpdatingTagView: View {
     private var pop: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 6) {
-                Text(disk ? QueuedDiskLow.title : full ? QueuedCapacity.title(foot.session) : RunnerUpdating.title(foot.session))
+                Text(full ? QueuedCapacity.title(foot.session) : RunnerUpdating.title(foot.session))
                     .font(.headline)
-                Text(disk ? QueuedDiskLow.wait : full ? QueuedCapacity.messageText(foot.session, machine: foot.machine)
+                Text(full ? QueuedCapacity.messageText(foot.session, machine: foot.machine)
                      : RunnerUpdating.messageText(foot.session, machine: foot.machine))
                     .font(.callout)
-                // Keep Free's wait counts from when the session went PENDING, as a full runner's does.
-                if let waited = full || disk ? QueuedCapacity.waited(foot.session, now: context.date)
+                if let waited = full ? QueuedCapacity.waited(foot.session, now: context.date)
                     : RunnerUpdating.waited(foot.session, now: context.date) {
                     Text("\(waited).").font(.callout).foregroundStyle(.secondary)
                 }
-                if let runnerID = foot.runnerID, !full, !disk, !RunnerUpdating.stopping(foot.session) {
+                if let runnerID = foot.runnerID, !full, !RunnerUpdating.stopping(foot.session) {
                     RunnerUpdateLaterControl(runnerID: runnerID,
                                              version: foot.session.queuedRunnerUpdate?.targetVersion,
                                              machine: foot.machine)
@@ -193,6 +191,55 @@ struct RunnerUpdatingTagView: View {
             .padding(14)
         }
         .presentationCompactAdaptation(.popover)
+    }
+}
+
+/// A session Keep Free holds (`QueuedDiskLow`), as web draws it under a transcript (`.chat-disk-low`): a
+/// warning row — the icon, the reason left-aligned, and Start anyway at its end, which starts the session
+/// below the floor regardless. A refused press says why in an alert; the row goes once the lists say the
+/// hold has lifted.
+struct DiskLowCardView: View {
+    @Environment(AppModel.self) private var app
+    let sessionID: String
+    @State private var busy = false
+    @State private var failure: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(QueuedDiskLow.title).font(.subheadline.weight(.semibold))
+                Text(QueuedDiskLow.wait).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                busy = true
+                Task {
+                    failure = await app.startAnyway(sessionID)
+                    busy = false
+                }
+            } label: {
+                if busy { ProgressView().controlSize(.small) } else { Text(QueuedDiskLow.startAnyway) }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(busy)
+            .accessibilityIdentifier("start-anyway")
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.35)))
+        .accessibilityIdentifier("disk-low-card")
+        .alert(QueuedDiskLow.startAnywayFailed, isPresented: Binding(
+            get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button("OK", role: .cancel) { failure = nil }
+        } message: {
+            Text(failure ?? "")
+        }
     }
 }
 

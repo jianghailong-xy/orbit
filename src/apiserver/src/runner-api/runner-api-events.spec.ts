@@ -1509,7 +1509,9 @@ function makeReclaimController(runEventTable: RunEventRow[], sessionId: string) 
       ],
     },
     user: { findUnique: async () => null },
+    // The reclaim page's one grouped read: a row per session, keyed by its id.
     $queryRaw: async () => [{
+      session_id: sessionId,
       max: runEventTable.reduce<number | null>((max, r) => (max === null || r.seq > max ? r.seq : max), null) ?? 0,
     }],
     $executeRaw: async () => 1,

@@ -130,13 +130,7 @@ func systemdState(unit string, restartsBefore int) (serviceState, bool) {
 		return serviceState{}, false
 	}
 	restarts := atoiOr(props["NRestarts"], 0) - restartsBefore
-	var how string
-	switch props["ExecMainCode"] {
-	case "1": // CLD_EXITED
-		how = "exited with status " + props["ExecMainStatus"]
-	case "2", "3": // CLD_KILLED, CLD_DUMPED
-		how = "was killed by signal " + props["ExecMainStatus"]
-	}
+	how := systemdExitText(props)
 	switch {
 	case props["LoadState"] == "not-found":
 		return serviceState{down: true, summary: unit + " is no longer installed"}, true
@@ -155,16 +149,31 @@ func systemdState(unit string, restartsBefore int) (serviceState, bool) {
 	return serviceState{}, true
 }
 
+// systemdExitText is how a unit's main process ended, from the properties systemctl
+// reports: "" when it did not exit by itself.
+func systemdExitText(props map[string]string) string {
+	switch props["ExecMainCode"] {
+	case "1": // CLD_EXITED
+		return "exited with status " + props["ExecMainStatus"]
+	case "2", "3": // CLD_KILLED, CLD_DUMPED
+		return "was killed by signal " + props["ExecMainStatus"]
+	}
+	return ""
+}
+
 // systemdRestarts is unit's restart count now, for systemdState to count from.
 func systemdRestarts(unit string) int {
 	props, _ := systemdProps(unit)
 	return atoiOr(props["NRestarts"], 0)
 }
 
-func systemdProps(unit string) (map[string]string, bool) {
-	out, err := serviceQuery("systemctl", "show", unit, "--property=LoadState,ActiveState,SubState,NRestarts,ExecMainCode,ExecMainStatus")
+// systemdShow asks systemd about unit and returns what it said, even for a unit it does
+// not know (LoadState=not-found). The error is systemctl's own, so a host without
+// systemd is told apart from a host that has no such unit.
+func systemdShow(unit string) (map[string]string, error) {
+	out, err := serviceQuery("systemctl", "show", unit, "--property=LoadState,ActiveState,SubState,NRestarts,ExecMainCode,ExecMainStatus,UnitFileState,InvocationID")
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	props := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
@@ -172,7 +181,12 @@ func systemdProps(unit string) (map[string]string, bool) {
 			props[k] = v
 		}
 	}
-	return props, props["ActiveState"] != ""
+	return props, nil
+}
+
+func systemdProps(unit string) (map[string]string, bool) {
+	props, err := systemdShow(unit)
+	return props, err == nil && props["ActiveState"] != ""
 }
 
 // launchdExitGaps is how many polls may find the agent not running after a failed exit before that is a

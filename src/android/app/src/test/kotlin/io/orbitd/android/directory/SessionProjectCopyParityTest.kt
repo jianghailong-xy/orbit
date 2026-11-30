@@ -65,13 +65,19 @@ class SessionProjectCopyParityTest {
         assertTrue("sessionProjects.ts no longer says '${SessionProjectCopy.sessions}'", web.contains("  sessions: '${SessionProjectCopy.sessions}',"))
         // A finished project's row menu leads with it (§4.3, owner 2026-11-07): the same word on all three clients.
         assertTrue("sessionProjects.ts no longer says '${SessionProjectCopy.complete}'", web.contains("  complete: '${SessionProjectCopy.complete}',"))
-        assertEquals("Part of Launch · open its sessions", SessionProjectCopy.markHint("Launch"))
+        assertEquals("Launch · open its sessions", SessionProjectCopy.markHint("Launch"))
+        assertSentence(copy, SessionProjectCopy.markProgressHint("§", count, count + 1), "§" to "\\(title)", "$count/" to "\\(done)/",
+            "${count + 1} done" to "\\(total) done")
+        val progressTemplate = SessionProjectCopy.markProgressHint("\${title}", count, count + 1)
+            .replace("$count/", "\${done}/").replace("${count + 1} done", "\${total} done")
+        assertTrue("sessionProjects.ts no longer says `$progressTemplate`",
+            web.contains("  markProgressHint: (title: string, done: number, total: number) => `$progressTemplate`,"))
     }
 
     /** The words of the web's `SESSION_PROJECT_COPY` the tests in this file hold, to the Swift that OrbitKit holds to the web's
      * (`startSuggestion` through MainBranchCopyTest). */
     private val held = setOf("noCoordinator", "openSession", "complete", "sessions", "openProject", "pin", "unpin", "move", "coordinatorSection",
-        "pageSubtitleLoading", "startReview", "startNotAsked", "startHint", "progress", "markHint", "waitingSession", "pageSubtitle",
+        "pageSubtitleLoading", "startReview", "startNotAsked", "startHint", "progress", "markHint", "markProgressHint", "waitingSession", "pageSubtitle",
         "pageProgress", "startAsked", "pageNotStarted", "startSuggestion")
     /** The web's words this table does not carry: the progress hover, which a phone has no pointer for; Open Coordinator, which no
      * session list draws; and the project page's status line before any count, its empty and its failed states, which the page here
@@ -150,9 +156,9 @@ class SessionProjectCopyParityTest {
 
     /** A project row read aloud, and the status a row says without the sidebar (`ProjectStatus.label`). */
     @Test fun theRowsSpokenWordsAreTheSwifts() {
-        val row = SessionProjectRow("p1", "Launch", "DONE", emptyList(), 0, null, null, null, null, null, false, false, false, null,
+        val row = SessionProjectRow("p1", "Launch", "DONE", emptyList(), 0, null, null, null, null, null, false, false, null,
             SessionLine("x", SessionLine.Tone.PREVIEW), SessionProjectRow.Target.Project("p1"), null, 0)
-        listOf(SessionProjectRow.Indicator.NEEDS_YOU, SessionProjectRow.Indicator.RUNNING, SessionProjectRow.Indicator.JOBS).forEach {
+        listOf(SessionProjectRow.Indicator.NEEDS_YOU, SessionProjectRow.Indicator.RUNNING).forEach {
             val words = SessionProjectCopy.statusWords(row.copy(indicator = it))
             assertTrue("SessionProjectPage.swift no longer says \"$words\"", page.contains("return \"$words\""))
         }
@@ -165,7 +171,7 @@ class SessionProjectCopyParityTest {
     /** Design §4.3 (owner 2026-11-07), as iOS's `offersComplete(in:)`: a DONE or CANCELLED project's row leads its menu with Complete,
      * in Open only; an OPEN project's row has no completion. */
     @Test fun onlyAFinishedProjectInOpenOffersComplete() {
-        val row = SessionProjectRow("p1", "Launch", "OPEN", emptyList(), 0, null, null, null, null, null, false, false, false, null,
+        val row = SessionProjectRow("p1", "Launch", "OPEN", emptyList(), 0, null, null, null, null, null, false, false, null,
             SessionLine("x", SessionLine.Tone.PREVIEW), SessionProjectRow.Target.Project("p1"), null, 0)
         for (status in listOf("OPEN", "DONE", "CANCELLED", "SOMETHING_NEW")) for (view in SessionView.entries) {
             assertEquals("$status in $view", view == SessionView.OPEN && status in setOf("DONE", "CANCELLED"),

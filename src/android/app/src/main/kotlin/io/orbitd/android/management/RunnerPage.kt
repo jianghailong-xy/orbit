@@ -432,7 +432,7 @@ internal object EngineAccounts {
     }
 
     /** One Antigravity bucket as the window it names, for weighing quota against quota: what agy says is left, as the
-     * share used every other window speaks in. What a page shows stays agy's remaining fraction (usageRows). */
+     * share used every other window speaks in — the share a page shows too (usageRows). */
     fun bucketWindow(bucket: JsonObject): JsonObject = buildJsonObject {
         put("utilization", (1 - (bucket.dbl("remainingFraction") ?: 0.0)) * 100)
         bucket.str("resetTime")?.let { put("resetsAt", it) }
@@ -594,7 +594,7 @@ internal data class AgentFixView(val fixing: AgentFixing?, val enabled: Boolean,
 
 internal data class RunnerDisk(val freeBytes: Long, val totalBytes: Long, val usedPercent: Int)
 
-/** One quota window. [remaining]: an Antigravity bucket, whose percent says what is left, as agy says it; `utilization`
+/** One quota window. [remaining]: a row whose percent says what is left (Cursor's included allowance); `utilization`
  * stays the share used every other window speaks in. [headline] replaces the percent text when set (Cursor "$12.34 left"). */
 internal data class UsageRow(
     val key: String,
@@ -608,8 +608,8 @@ internal data class UsageRow(
     val percent get() = Math.round(if (remaining) 100 - utilization else utilization).toInt().coerceIn(0, 100)
     /** At or past 90% used, judged on the reading rather than its rounding. */
     val nearLimit get() = utilization >= 90
-    /** Nothing left of the window. Its gauge is drawn full and red whichever way the row counts: an Antigravity bucket at 0%
-     * remaining would otherwise be an empty track that reads as no data (iOS `PlanUsageRow.spent`). */
+    /** Nothing left of the window. Its gauge is drawn full and red whichever way the row counts: a row at 0% remaining
+     * would otherwise be an empty track that reads as no data (iOS `PlanUsageRow.spent`). */
     val spent get() = utilization >= 100
     /** How much of the gauge is filled: all of it once spent. */
     val gaugeFraction get() = if (spent) 1f else percent / 100f
@@ -931,12 +931,18 @@ internal object RunnerPage {
     private fun runsOnKeyOrPool(workspace: JsonObject) =
         workspace.str("lastProvider")?.trim()?.takeIf { it.isNotEmpty() }?.let { it !in loginEngines } == true
 
+    /** Whether the runner's last report says this engine's login answers yes: Default's own answer, or one of its accounts'. A CLI
+     * that keeps accounts runs a session on one of them while Default is signed out, so Default's "no" alone is not the engine being
+     * signed out (web `engineSignedIn`, OrbitKit `RunnerAttention.engineSignedIn`). */
+    private fun engineSignedIn(health: JsonObject?): Boolean =
+        health != null && (health.str("auth") != "no" || health.list("accounts").any { it.str("auth") == "yes" })
+
     /**
-     * The login CLIs installed on this machine, in [loginEngines]' order, when not one of them is signed in and no workspace here runs
-     * on a key or a pool instead — then nothing can run on it, with a workspace or without one (OrbitKit RunnerAttention.noCliSignedIn,
-     * the web's noCliSignedIn). Null when one is signed in or its sign-in is unknown, when none is installed, and when a workspace runs
-     * on a key: that machine runs without any sign-in, so a signed-out login is news only to the workspaces on it. Settings counts the
-     * machine by the same answer (MachinesAndModels.attention).
+     * The login CLIs installed on this machine, in [loginEngines]' order, when not one of them — nor any account of one — is signed in
+     * and no workspace here runs on a key or a pool instead — then nothing can run on it, with a workspace or without one (OrbitKit
+     * RunnerAttention.noCliSignedIn, the web's noCliSignedIn). Null when one is signed in or its sign-in is unknown, when none is
+     * installed, and when a workspace runs on a key: that machine runs without any sign-in, so a signed-out login is news only to the
+     * workspaces on it. Settings counts the machine by the same answer (MachinesAndModels.attention).
      */
     fun noCliSignedIn(runner: JsonObject, workspaces: List<JsonObject>): List<String>? {
         // A signed-out Claude Code on a machine blocked for the Claude region is no CLI to sign in: Orbit won't start a Claude sign-in
@@ -945,7 +951,7 @@ internal object RunnerPage {
             engineHealth(runner, it)?.bool("installed") == true &&
                 !(engineHealth(runner, it)?.str("auth") == "no" && claudeRegionBlocked(runner, it))
         }
-        if (installed.isEmpty() || installed.any { engineHealth(runner, it)?.str("auth") != "no" }) return null
+        if (installed.isEmpty() || installed.any { engineSignedIn(engineHealth(runner, it)) }) return null
         if (workspaces.any(::runsOnKeyOrPool)) return null
         return installed
     }
@@ -962,7 +968,7 @@ internal object RunnerPage {
         RunnerCopy.NO_CLI_SIGNED_IN, noCliSignedInDetail(engines), AttentionAction("signIn", engine = engines.first()))
 
     private fun signedOutItems(runner: JsonObject, workspaces: List<JsonObject>) = loginEngines.mapNotNull { engine ->
-        val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true && it.str("auth") == "no" } ?: return@mapNotNull null
+        val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true && !engineSignedIn(it) } ?: return@mapNotNull null
         if (claudeRegionBlocked(runner, engine)) return@mapNotNull null
         val users = workspacesOn(workspaces, engine).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         val name = loginNames.getValue(engine)
@@ -1016,10 +1022,10 @@ internal object RunnerPage {
 
     private fun quotaWindow(row: UsageRow) = claudeWindows[row.key]
         // An Antigravity bucket, by the window agy names for it.
-        ?: (if (row.remaining) antigravityWindows[row.label] ?: "usage limit" else null)
+        ?: antigravityWindows[row.label]
         ?: codexWindows.firstOrNull { row.label.endsWith(it.first) }?.second ?: "usage limit"
 
-    /** How much of a window is used, whichever way its row counts it: an Antigravity bucket's says what is left. */
+    /** How much of a window is used, whichever way its row counts it: Cursor's allowance says what is left. */
     private fun usedPercent(row: UsageRow) = if (row.remaining) 100 - row.percent else row.percent
 
     /** Warn only when every candidate account is near its limit; name the fullest window of the roomiest. An Antigravity
@@ -1660,6 +1666,10 @@ internal object RunnerPage {
      * the runner reports another account of it, so this is null whenever Default is in use. */
     fun removedDefault(health: JsonObject): JsonObject? = health.obj("removedDefault")
 
+    /** Whether the engine page draws the removed Default's line: not once its login is off the machine (`auth` no). Shown for yes,
+     * unknown, and an apiserver too old to say. */
+    fun removedDefaultShown(removed: JsonObject) = removed.str("auth") != "no"
+
     /** What a removed Default goes by: the name it was given in Orbit, else Default. */
     fun removedDefaultName(removed: JsonObject) = removed.str("name")?.takeIf { it.isNotEmpty() } ?: "Default"
 
@@ -2036,7 +2046,7 @@ private fun codexWindowLabel(window: JsonObject, secondary: Boolean): String {
 }
 
 /** PlanUsageSnapshot.rows: present windows in provider order, every Codex rate-limit bucket kept, each Antigravity bucket
- * by what it has left ("Weekly" / "5-hour", grouped by the bucket's id), and Kimi Code's in the words of its own /usage
+ * by the share used ("Weekly" / "5-hour", grouped by the bucket's id), and Kimi Code's in the words of its own /usage
  * panel — the month as one row, its total: the coding share of it (`monthCode`) is not a row of its own. */
 internal fun usageRows(snapshot: JsonObject): List<UsageRow> {
     if (snapshot.str("provider") == ProviderEngines.CURSOR) return cursorUsageRows(snapshot)
@@ -2045,7 +2055,7 @@ internal fun usageRows(snapshot: JsonObject): List<UsageRow> {
         val label = when (window) { "weekly" -> "Weekly"; "5h" -> "5-hour"; else -> window }
         UsageRow(bucket.text("id"), label, bucket.text("id"), buildJsonObject {
             put("utilization", (1 - (bucket.dbl("remainingFraction") ?: 0.0)) * 100); bucket.str("resetTime")?.let { put("resetsAt", it) }
-        }, remaining = true)
+        })
     }
     val limits = snapshot.list("rateLimits")
     val codex = snapshot.str("provider") == "codex" || snapshot.obj("primary") != null || snapshot.obj("secondary") != null || limits.isNotEmpty()

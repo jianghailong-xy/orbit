@@ -81,6 +81,8 @@ Try asking: *"Remember to rotate the staging key."* · *"What is still open in t
 task_create records work and runs nothing in the call; starting it is a decision of its own.
 
 - task_start runs work that is already recorded, on its assignee, once its prerequisites are DONE.
+- New task runs and coordinator judgments start in Auto on engines that support it, regardless of the account's default permission mode.
+- So a task runs only on a model that has Auto. On Claude Code the assignee's runner says which models do: a pin to one without is refused when the task is created or pinned, with the models to pick instead, and a task pinned to one earlier is not started.
 - task_create with startNow: true records the work and starts it on one card.
 - runAt starts it once, at a set time; it is not a deadline (that is dueDate).
 - startWhen starts it once, when something outside Orbit becomes true ("when a third OSD is in"); a schedule with a WHEN rule runs each time it does. The agent writes a read-only check command, runs it once, and the card shows you that command verbatim before anything is created; your runner then runs it unattended, with no secret in it. When you answer a question with "wait until X", the agent proposes that card instead of keeping a note to itself, and condition_get reads either one back.
@@ -467,7 +469,7 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Providers (4) | `provider_create`, `provider_delete`, `provider_list`, `provider_update` |
 | Merge receipts (3) | `merge_receipt`, `merge_receipts`, `project_merge_evidence` |
 | Guide (1) | `guide` |
-| Sessions, agents and runners (23) | `agent_create`, `agent_delete`, `agent_list`, `agent_update`, `project_ensure_coordinator`, `project_send`, `runner_delete`, `runner_engine_install`, `runner_engine_install_status`, `runner_list`, `session_await`, `session_complete`, `session_create`, `session_delete`, `session_end`, `session_get`, `session_interrupt`, `session_list`, `session_merge`, `session_move`, `session_reply`, `session_search`, `session_send` |
+| Sessions, agents and runners (24) | `agent_create`, `agent_delete`, `agent_list`, `agent_update`, `project_ensure_coordinator`, `project_send`, `runner_delete`, `runner_engine_install`, `runner_engine_install_status`, `runner_list`, `session_await`, `session_complete`, `session_create`, `session_delete`, `session_end`, `session_get`, `session_interrupt`, `session_list`, `session_merge`, `session_move`, `session_reply`, `session_search`, `session_send`, `session_turns` |
 
 ## The playbooks skill
 

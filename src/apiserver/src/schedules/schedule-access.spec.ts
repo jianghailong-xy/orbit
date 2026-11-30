@@ -57,6 +57,7 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
     'mcp__orbit__task_list',
     'mcp__orbit__session_get',
     'mcp__orbit__session_search',
+    'mcp__orbit__session_turns',
     'mcp__orbit__project_get',
     'mcp__orbit__wiki_search',
     'mcp__orbit__wiki_get',
@@ -89,7 +90,7 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
   }
   // Only Orbit tools that read, report the run, or touch the run's own schedule.
   for (const tool of allowed.filter((t) => t.startsWith('mcp__orbit__'))) {
-    assert.match(tool, /^mcp__orbit__(schedule_(run_report|get|list|update|end)|notify|guide|browser_status|[a-z]+_(get|list|search|fetch)|wiki_read)$/, tool);
+    assert.match(tool, /^mcp__orbit__(schedule_(run_report|get|list|update|end)|notify|guide|browser_status|[a-z]+_(get|list|search|fetch)|wiki_read|session_turns)$/, tool);
   }
   // A rule for a file edit is not carried: Edit is denied anyway, and no rule but a shell command's is the run's.
   assert.ok(!allowed.includes('Edit'));
@@ -236,8 +237,10 @@ test('both claim paths hand the runner the run\'s allow and deny lists, by the s
     ['runner-api/runner-api.controller.ts', 's', 'runner.capabilities'],
   ] as const) {
     const source = readFileSync(join(root, file), 'utf8');
+    // The mode is claimPermissionMode's, which applies scheduleRunPermissionMode to the level handed here
+    // (queue/claim-permission-mode.spec.ts holds it to the rule).
     assert.ok(
-      source.includes(`scheduleRunPermissionMode(permissionMode, runAccessLevel(${session}.scheduleRun), provider),`),
+      source.includes(`claimPermissionMode(provider, permissionMode, runAccessLevel(${session}.scheduleRun), `),
       `${file}: the mode by the run's level`,
     );
     const level = `runAccessLevel(${session}.scheduleRun),`;
@@ -298,7 +301,8 @@ test('a scheduled run\'s SubAgents, local and remote, get the run\'s mode and de
   ] as const) {
     const source = readFileSync(join(root, file), 'utf8');
     assert.ok(source.includes(`const level = runAccessLevel(${parent}.scheduleRun);`), `${file}: reads the run's level`);
-    assert.ok(source.includes('scheduleRunPermissionMode(childMode, level, provider)'), `${file}: the run's mode`);
+    // As a claim takes it (claimPermissionMode applies scheduleRunPermissionMode, and records the substitution).
+    assert.ok(source.includes('claimPermissionMode(provider, childMode, level, '), `${file}: the run's mode`);
     assert.ok(source.includes('disallowedTools: scheduleRunDisallowedTools((workspace'), `${file}: the run's denials`);
   }
 });

@@ -216,16 +216,13 @@ public struct ScheduleEnvelope: Codable, Equatable, Hashable, Sendable {
     public let workspaceId: String
     public let accessLevel: String
     public let runsPerWeek: Int
-    public let runLimitMinutes: Int
     /// A WHEN rule's approved probe command, as its sha256; nil for a timed schedule.
     public var commandHash: String? = nil
 
-    public init(workspaceId: String, accessLevel: String, runsPerWeek: Int, runLimitMinutes: Int,
-                commandHash: String? = nil) {
+    public init(workspaceId: String, accessLevel: String, runsPerWeek: Int, commandHash: String? = nil) {
         self.workspaceId = workspaceId
         self.accessLevel = accessLevel
         self.runsPerWeek = runsPerWeek
-        self.runLimitMinutes = runLimitMinutes
         self.commandHash = commandHash
     }
 
@@ -333,7 +330,6 @@ public struct ScheduleView: Codable, Equatable, Hashable, Sendable, Identifiable
     /// S5: the engine its runs start on ("codex"), when the conversation it came from still names one.
     public var engine: String? = nil
     public let accessLevel: String
-    public let runLimitMinutes: Int
     public let runsPerWeek: Int
     public let envelope: ScheduleEnvelope
     public let state: String
@@ -361,7 +357,7 @@ public struct ScheduleView: Codable, Equatable, Hashable, Sendable, Identifiable
 
     public init(id: String, title: String, intent: String = "", prompt: String = "", rule: ScheduleRule,
                 timezone: String, workspaceId: String, workspaceName: String? = nil, agentId: String? = nil,
-                accessLevel: String = "CHECK_ONLY", runLimitMinutes: Int = 30, runsPerWeek: Int = 7,
+                accessLevel: String = "CHECK_ONLY", runsPerWeek: Int = 7,
                 envelope: ScheduleEnvelope? = nil, state: String = "ACTIVE", heldReason: String? = nil,
                 endedReason: String? = nil, note: String? = nil, revision: Int = 1, startAt: String? = nil,
                 endAt: String? = nil, maxRuns: Int? = nil, runsLeft: Int? = nil, nextDueAt: String? = nil,
@@ -378,10 +374,9 @@ public struct ScheduleView: Codable, Equatable, Hashable, Sendable, Identifiable
         self.workspaceName = workspaceName
         self.agentId = agentId
         self.accessLevel = accessLevel
-        self.runLimitMinutes = runLimitMinutes
         self.runsPerWeek = runsPerWeek
         self.envelope = envelope ?? ScheduleEnvelope(workspaceId: workspaceId, accessLevel: accessLevel,
-                                                     runsPerWeek: runsPerWeek, runLimitMinutes: runLimitMinutes)
+                                                     runsPerWeek: runsPerWeek)
         self.state = state
         self.heldReason = heldReason
         self.endedReason = endedReason
@@ -401,7 +396,7 @@ public struct ScheduleView: Codable, Equatable, Hashable, Sendable, Identifiable
 
     private enum CodingKeys: String, CodingKey {
         case id, title, intent, prompt, rule, timezone, workspaceId, workspaceName, agentId, agentName, engine, accessLevel
-        case runLimitMinutes, runsPerWeek, envelope, state, heldReason, endedReason, note, revision, startAt, endAt
+        case runsPerWeek, envelope, state, heldReason, endedReason, note, revision, startAt, endAt
         case maxRuns, runsLeft, nextDueAt, consecutiveFailures, createdFromSessionId, createdAt, endedAt, lastRun, pausedAt, condition
     }
 
@@ -419,11 +414,9 @@ public struct ScheduleView: Codable, Equatable, Hashable, Sendable, Identifiable
         agentName = try? c.decodeIfPresent(String.self, forKey: .agentName)
         engine = try? c.decodeIfPresent(String.self, forKey: .engine)
         accessLevel = (try? c.decode(String.self, forKey: .accessLevel)) ?? "CHECK_ONLY"
-        runLimitMinutes = (try? c.decode(Int.self, forKey: .runLimitMinutes)) ?? 30
         runsPerWeek = (try? c.decode(Int.self, forKey: .runsPerWeek)) ?? 7
         envelope = (try? c.decode(ScheduleEnvelope.self, forKey: .envelope))
-            ?? ScheduleEnvelope(workspaceId: workspaceId, accessLevel: accessLevel, runsPerWeek: runsPerWeek,
-                                runLimitMinutes: runLimitMinutes)
+            ?? ScheduleEnvelope(workspaceId: workspaceId, accessLevel: accessLevel, runsPerWeek: runsPerWeek)
         state = (try? c.decode(String.self, forKey: .state)) ?? "ACTIVE"
         heldReason = try? c.decodeIfPresent(String.self, forKey: .heldReason)
         endedReason = try? c.decodeIfPresent(String.self, forKey: .endedReason)
@@ -690,10 +683,8 @@ public struct ScheduleEnvelopeLines: Codable, Equatable, Hashable, Sendable {
     }
     public struct Costs: Codable, Equatable, Hashable, Sendable {
         public let runsPerWeek: Int
-        public let runLimitMinutes: Int
-        public init(runsPerWeek: Int, runLimitMinutes: Int) {
+        public init(runsPerWeek: Int) {
             self.runsPerWeek = runsPerWeek
-            self.runLimitMinutes = runLimitMinutes
         }
     }
     public let runsIn: RunsIn
@@ -709,7 +700,7 @@ public struct ScheduleEnvelopeLines: Codable, Equatable, Hashable, Sendable {
     /// The envelope these lines describe, for the display rules.
     public var envelope: ScheduleEnvelope {
         ScheduleEnvelope(workspaceId: runsIn.workspaceId, accessLevel: may.accessLevel,
-                         runsPerWeek: costs.runsPerWeek, runLimitMinutes: costs.runLimitMinutes)
+                         runsPerWeek: costs.runsPerWeek)
     }
 }
 

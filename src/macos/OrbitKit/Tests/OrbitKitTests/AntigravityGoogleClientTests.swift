@@ -27,12 +27,12 @@ final class AntigravityGoogleClientTests: XCTestCase {
                        "a Google sign-in is signed in, in the words Claude Code's and Codex's rows use")
         XCTAssertTrue(RunnerPageFormat.antigravityCanSignIn(runner))
         // The row carries the bucket closest to its limit; the engine page every bucket.
-        XCTAssertEqual(RunnerPageFormat.engineWindows(runner, engine: "antigravity").map(\.groupLabel), ["3p-5h"])
+        XCTAssertEqual(RunnerPageFormat.engineWindows(runner, engine: "antigravity", now: ISO8601DateFormatter().date(from: "2026-10-04T03:00:00Z")!).map(\.groupLabel), ["3p-5h"])
         let rows = RunnerPageFormat.accountWindows(runner, engine: "antigravity", account: "default")
         XCTAssertEqual(rows.map(\.label), ["Weekly", "5-hour"])
         XCTAssertEqual(rows.map(\.groupLabel), ["gemini-weekly", "3p-5h"])
-        XCTAssertEqual(rows.map(\.percent), [72, 18])
-        XCTAssertTrue(rows.allSatisfy(\.remaining))
+        XCTAssertEqual(rows.map(\.percent), [28, 82])
+        XCTAssertFalse(rows.contains(where: \.remaining))
         XCTAssertEqual(rows.map { $0.window.resetsAt }, ["2026-10-09T03:00:00Z", "2026-10-04T08:00:00Z"])
     }
 
@@ -123,10 +123,10 @@ final class AntigravityGoogleClientTests: XCTestCase {
     func testZeroRemainingIsSpentAndSignedOutHasNoQuota() throws {
         let snapshot = PlanUsageSnapshot(provider: "antigravity", buckets: [PlanUsageBucket(id: "3p-5h", window: "5h", remainingFraction: 0, resetTime: "2026-10-04T08:00:00Z")])
         let row = try XCTUnwrap(snapshot.rows.first)
-        XCTAssertEqual(row.percent, 0)
+        XCTAssertEqual(row.percent, 100)
         XCTAssertEqual(row.window.utilization, 100)
         XCTAssertTrue(row.nearLimit)
-        XCTAssertTrue(row.remaining)
+        XCTAssertFalse(row.remaining)
         let runner = try XCTUnwrap(fixtures()["expired"])
         XCTAssertTrue(RunnerPageFormat.engineWindows(runner, engine: "antigravity").isEmpty)
     }

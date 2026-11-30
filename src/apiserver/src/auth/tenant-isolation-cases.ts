@@ -341,6 +341,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   ...driveUnderEveryPrefix({
     'GET /drive/entries/:id': { request: (of) => ({ params: { id: of.driveFileId } }) },
     'GET /drive/syncs/:id': { request: (of) => ({ params: { id: of.driveSyncId } }) },
+    'POST /drive/syncs/:id/handled': { request: (of) => ({ params: { id: of.driveSyncId } }) },
+    'POST /drive/syncs/:id/fix': { request: (of) => ({ params: { id: of.driveSyncId } }) },
     'PATCH /drive/entries/:id': { request: (of) => ({ params: { id: of.driveFileId }, body: { name: 'renamed by the census.txt' } }) },
     'POST /drive/entries/:id/share-check': { request: (of) => ({ params: { id: of.driveFileId } }) },
     'GET /drive/entries/:id/versions': { request: (of) => ({ params: { id: of.driveFileId } }) },
@@ -793,6 +795,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /sessions/:id/restore': { request: (of) => ({ params: { id: of.sessionId } }) },
   // Run now (sessions/run-now.ts): another account's queued message is not B's to put over A's runner's limit.
   'POST /sessions/:id/run-now': { request: (of) => ({ params: { id: of.sessionId } }) },
+  // Start anyway (sessions/start-anyway.ts): another account's held session is not B's to start on A's full disk.
+  'POST /sessions/:id/start-anyway': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/pin': { request: (of) => ({ params: { id: of.sessionId } }) },
   'DELETE /sessions/:id/pin': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/move-targets': { request: (of) => ({ params: { id: of.sessionId } }) },
@@ -812,6 +816,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   },
   'GET /sessions/:id/events': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/page': { request: (of) => ({ params: { id: of.sessionId } }) },
+  'GET /sessions/:id/permission-mode-changes': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/events/search': { request: (of) => ({ params: { id: of.sessionId }, query: { q: 'census' } }) },
   'GET /sessions/:id/events/:seq/full': { request: (of) => ({ params: { id: of.sessionId, seq: of.eventSeq } }) },
   'POST /sessions/:id/events/:seq/translation/retry': { request: (of) => ({ params: { id: of.sessionId, seq: of.replyEventSeq } }) },

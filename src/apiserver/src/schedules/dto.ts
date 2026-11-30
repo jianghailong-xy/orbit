@@ -14,7 +14,6 @@ export class ScheduleCreateDto {
   @IsObject() rule!: Record<string, unknown>;
   @IsOptional() @IsString() @MaxLength(100) timezone?: string;
   @IsIn(['CHECK_ONLY', 'OPEN_PR', 'LAND']) accessLevel!: 'CHECK_ONLY' | 'OPEN_PR' | 'LAND';
-  @IsOptional() @IsInt() @Min(1) runLimitMinutes?: number;
   @IsOptional() @IsDateString() endAt?: string;
   /** The planned end by count of started runs (§8.5). */
   @IsOptional() @IsInt() @Min(1) maxRuns?: number;
@@ -34,7 +33,6 @@ export class ScheduleUpdateDto {
   /** null clears it; at or below the runs already started is refused (SCHEDULE_MAX_RUNS_ALREADY_REACHED). */
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) maxRuns?: number | null;
   @IsOptional() @IsIn(['CHECK_ONLY', 'OPEN_PR', 'LAND']) accessLevel?: 'CHECK_ONLY' | 'OPEN_PR' | 'LAND';
-  @IsOptional() @IsInt() @Min(1) runLimitMinutes?: number;
   /** The schedule read back as it is after this change; a rule change without one leaves the read to derive it. */
   @IsOptional() @IsString() @MaxLength(500) readBack?: string;
   /** Another workspace of the owner's: always outside the envelope, so it waits on a card. */

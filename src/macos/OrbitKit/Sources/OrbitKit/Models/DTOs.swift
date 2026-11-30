@@ -688,6 +688,17 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// choice); before the session exists the pills reflect local picks instead.
     public let model: String?
     public let permissionMode: String?
+    public let actualPermissionMode: String?
+    public let actualPermissionModeAt: String?
+    /// The detail carries history (its newest changes); the list omits it.
+    public let permissionModeChanges: [SessionPermissionModeChange]?
+    /// The detail's word that older changes than those are recorded (`APIClient.permissionModeChanges`); nil from an
+    /// older server and on a list row.
+    public let permissionModeChangesHasMore: Bool?
+    /// The detail's newest correction to Auto that Claude refused, while it still answers the newest change; nil once a
+    /// later change supersedes it, on a list row, and from an older server. Its event may have paged out of the loaded
+    /// transcript.
+    public let permissionModeCorrectionRefusal: SessionPermissionModeCorrectionRefusal?
     public let effort: String?
     /// Whether the session runs in the runtime's fast lane — Claude Code's `/fast`, Codex's
     /// "priority" service tier. Offered only where `AgentDefaults.fastModeAvailable` says the lane
@@ -742,6 +753,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public let recapText: String?
     public let recapAt: String?
     public let runningBgCount: Int?
+    public let createdTasksActive: SessionCreatedTasksActive?
     /// Of `runningBgCount`, the ones that are jobs with an end (a `bg_run` of kind `job`/`watch`,
     /// never a `service`): the background work a session can be doing with nobody generating in it.
     /// Drives the breathing terminal glyph — see `SessionStatusGlyph.pulse`. Absent from older
@@ -960,6 +972,12 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         pinnedAt = try values.decodeIfPresent(String.self, forKey: .pinnedAt)
         model = try values.decodeIfPresent(String.self, forKey: .model)
         permissionMode = try values.decodeIfPresent(String.self, forKey: .permissionMode)
+        actualPermissionMode = try values.decodeIfPresent(String.self, forKey: .actualPermissionMode)
+        actualPermissionModeAt = try values.decodeIfPresent(String.self, forKey: .actualPermissionModeAt)
+        permissionModeChanges = try values.decodeIfPresent([SessionPermissionModeChange].self, forKey: .permissionModeChanges)
+        permissionModeChangesHasMore = try? values.decodeIfPresent(Bool.self, forKey: .permissionModeChangesHasMore)
+        permissionModeCorrectionRefusal = try? values.decodeIfPresent(SessionPermissionModeCorrectionRefusal.self,
+                                                                      forKey: .permissionModeCorrectionRefusal)
         effort = try values.decodeIfPresent(String.self, forKey: .effort)
         fastMode = try values.decodeIfPresent(Bool.self, forKey: .fastMode)
         source = try values.decodeIfPresent(String.self, forKey: .source)
@@ -981,6 +999,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         recapText = try values.decodeIfPresent(String.self, forKey: .recapText)
         recapAt = try values.decodeIfPresent(String.self, forKey: .recapAt)
         runningBgCount = try values.decodeIfPresent(Int.self, forKey: .runningBgCount)
+        createdTasksActive = try values.decodeIfPresent(SessionCreatedTasksActive.self, forKey: .createdTasksActive)
         runningBgJobCount = try values.decodeIfPresent(Int.self, forKey: .runningBgJobCount)
         runningSubagentCount = try values.decodeIfPresent(Int.self, forKey: .runningSubagentCount)
         runningSubagentTitle = try values.decodeIfPresent(String.self, forKey: .runningSubagentTitle)
@@ -1017,6 +1036,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 taskId: String? = nil,
                 branch: String?,
                 updatedAt: String?, model: String? = nil, permissionMode: String? = nil,
+                actualPermissionMode: String? = nil, actualPermissionModeAt: String? = nil,
+                permissionModeChanges: [SessionPermissionModeChange]? = nil,
+                permissionModeChangesHasMore: Bool? = nil,
+                permissionModeCorrectionRefusal: SessionPermissionModeCorrectionRefusal? = nil,
                 effort: String? = nil, fastMode: Bool? = nil, source: String? = nil, runSource: String? = nil,
                 projectId: String? = nil, projectTitle: String? = nil,
                 lastAssistantText: String? = nil,
@@ -1026,6 +1049,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 lastUserFromExternal: ExternalMessageFrom? = nil,
                 recapText: String? = nil, recapAt: String? = nil,
                 runningBgCount: Int? = nil,
+                createdTasksActive: SessionCreatedTasksActive? = nil,
                 runningBgJobCount: Int? = nil,
                 runningSubagentCount: Int? = nil,
                 runningSubagentTitle: String? = nil,
@@ -1094,6 +1118,11 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         self.updatedAt = updatedAt
         self.model = model
         self.permissionMode = permissionMode
+        self.actualPermissionMode = actualPermissionMode
+        self.actualPermissionModeAt = actualPermissionModeAt
+        self.permissionModeChanges = permissionModeChanges
+        self.permissionModeChangesHasMore = permissionModeChangesHasMore
+        self.permissionModeCorrectionRefusal = permissionModeCorrectionRefusal
         self.effort = effort
         self.fastMode = fastMode
         self.source = source
@@ -1111,6 +1140,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         self.recapText = recapText
         self.recapAt = recapAt
         self.runningBgCount = runningBgCount
+        self.createdTasksActive = createdTasksActive
         self.runningBgJobCount = runningBgJobCount
         self.runningSubagentCount = runningSubagentCount
         self.runningSubagentTitle = runningSubagentTitle
@@ -2089,9 +2119,13 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
     public let baseSha: String?
     /// True while the worktree has uncommitted changes (drives Commit vs Merge). Nil = not reported.
     public let worktreeDirty: Bool?
-    /// "Merge to main" outcome: pending | merged | conflict | error. Nil until the user merges.
+    /// "Merge to main" outcome: pending | merged | conflict | error | pull_request. Nil until the user
+    /// merges. `pull_request`: GitHub refused the push to the target because of its rules, so the runner
+    /// opened a pull request and the merge waits on it (docs/design/protected-branch-landing.md §4.6).
     public let mergeStatus: String?
     public let mergeError: String?
+    /// The pull request this session's Merge waits on or landed through; nil for a direct push.
+    public let mergePullRequest: LandingPullRequestView?
     public let mergeRecovery: MergeRecovery?
     public let mergeRepairSession: MergeRepairSession?
     public let mergeRecoverySupported: Bool?
@@ -2196,6 +2230,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
         worktreeDirty = try values.decodeIfPresent(Bool.self, forKey: .worktreeDirty)
         mergeStatus = try values.decodeIfPresent(String.self, forKey: .mergeStatus)
         mergeError = try values.decodeIfPresent(String.self, forKey: .mergeError)
+        mergePullRequest = try? values.decodeIfPresent(LandingPullRequestView.self, forKey: .mergePullRequest)
         mergeRecovery = try values.decodeIfPresent(MergeRecovery.self, forKey: .mergeRecovery)
         mergeRepairSession = try values.decodeIfPresent(MergeRepairSession.self, forKey: .mergeRepairSession)
         mergeRecoverySupported = try values.decodeIfPresent(Bool.self, forKey: .mergeRecoverySupported)
@@ -2233,6 +2268,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
                 changedFiles: [SessionChangedFile]? = nil, branchCommits: [BranchCommit]? = nil,
                 baseSha: String? = nil, worktreeDirty: Bool? = nil,
                 mergeStatus: String? = nil, mergeError: String? = nil, mergeTarget: String? = nil,
+                mergePullRequest: LandingPullRequestView? = nil,
                 mergeRecovery: MergeRecovery? = nil, mergeRecoverySupported: Bool? = nil,
                 mergeRepairSession: MergeRepairSession? = nil,
                 mergeRecoveryAction: String? = nil, mergeRepairTurnEndedAt: String? = nil,
@@ -2265,6 +2301,7 @@ public struct SessionDetail: Codable, Equatable, Sendable, Identifiable {
         self.worktreeDirty = worktreeDirty
         self.mergeStatus = mergeStatus
         self.mergeError = mergeError
+        self.mergePullRequest = mergePullRequest
         self.mergeRecovery = mergeRecovery
         self.mergeRepairSession = mergeRepairSession
         self.mergeRecoverySupported = mergeRecoverySupported

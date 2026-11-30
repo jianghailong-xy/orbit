@@ -152,8 +152,6 @@ struct SessionProjectRowView: View {
             Circle().fill(.orange).frame(width: 7, height: 7)
         case .running:
             SpinnerGlyph(color: .secondary)
-        case .jobs:
-            BreathingGlyph(systemImage: "terminal")
         case nil:
             EmptyView()
         }
@@ -171,24 +169,33 @@ struct SessionProjectRowView: View {
         switch row.indicator {
         case .needsYou: return "Waiting for you"
         case .running: return "Session running"
-        case .jobs: return "Background job running"
         case nil: return row.status.label
         }
     }
 }
 
-/// The project's progress leading the second line of a member's own row, where its project has no row
-/// (owner 2026-11-07, docs/mocks/project-rows-by-workspace, option A): the project row's own chip. A
-/// phone does not press it on its own (the long press has Sessions), so it reads as the web's hover.
+/// The project leading the second line of a member's own row, where its project has no row (owner
+/// 2026-11-07, docs/mocks/project-rows-by-workspace, option A): the project row's chip, naming the project
+/// by its abbreviation rather than drawing its progress (owner 2026-11-29, docs/mocks/session-row-project-abbr).
+/// It is not pressed on its own (a phone's long press and the Mac's context menu have Sessions): it reads
+/// as the web's hover, and shows it as a tooltip where there is a pointer.
 struct SessionProjectMarkChip: View {
     let mark: SessionProjectMark
 
     var body: some View {
-        SessionProjectProgressChip(counts: mark.taskCounts, running: mark.runningCount, status: mark.status)
+        let name = mark.abbreviation
+        Text(name.isEmpty ? mark.status.label : name)
+            .lineLimit(1)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(mark.status == .done ? Color.green : .secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(mark.status == .done ? Color.green.opacity(0.14) : Color.secondary.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: 5))
+            .fixedSize(horizontal: true, vertical: false)
+            .help(mark.hint)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(SessionProjectCopy.markHint(title: mark.title))
-            .accessibilityValue(mark.taskCounts.map { SessionProjectCopy.progress(done: $0.done, total: $0.total) }
-                                ?? mark.status.label)
+            .accessibilityLabel(mark.hint)
     }
 }
 

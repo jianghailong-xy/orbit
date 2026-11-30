@@ -114,15 +114,33 @@ struct TranslationFootView: View {
 /// smaller and grey, no divider inside a pair and the usual block gap between pairs. An item's
 /// original sits under its own words, indented with them; a heading's under the heading, in the
 /// regular weight. Code, tables and images are drawn once, from the translation. Never collapsed.
+///
+/// A block that is nothing but a reference to a task is drawn as its card, as anywhere a block on its
+/// own is: an item that is only a card wears no bullet beside it, and two or more such blocks in a row
+/// are one task list (docs/mocks/task-link-card/board.png, B), drawn once from the translation like
+/// code and tables — the rows say the tasks as they are now, in no language of their own.
 struct InterleavedReplyView: View {
     let pairs: [BilingualPairs.Pair]
 
+    /// Cards are drawn only where the app's card store is; elsewhere a reference stays its link.
+    @Environment(AppModel.self) private var app: AppModel?
+
     var body: some View {
+        let runs = OrbitLinkPlacement.taskRuns(pairs) { pair -> OrbitLinkRef? in
+            guard app?.linkCards != nil, pair.kind == .item || pair.kind == .paragraph else { return nil }
+            return OrbitLinkPlacement.loneTaskReference(pair.text)
+        }
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
-                pairView(pair)
-                    .padding(.leading, CGFloat(pair.depth) * 16)
-                    .padding(.top, pair.kind == .heading ? 4 : 0)
+            ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
+                switch run {
+                case .tasks(let refs):
+                    OrbitLinkTaskListView(refs: refs)
+                        .task(id: refs.map(\.target.key)) { app?.linkCards?.note(refs) }
+                case .item(let pair):
+                    pairView(pair)
+                        .padding(.leading, CGFloat(pair.depth) * 16)
+                        .padding(.top, pair.kind == .heading ? 4 : 0)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,6 +149,9 @@ struct InterleavedReplyView: View {
 
     @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair) -> some View {
         switch pair.kind {
+        case .item where app?.linkCards != nil && OrbitLinkPlacement.loneTaskReference(pair.text) != nil:
+            // An item that is only a task card: the card, with no bullet floating beside it.
+            words(pair)
         case .item:
             // The marker drawn here, as MarkdownView draws a list's, so the original can sit under
             // the item's words rather than under its bullet.

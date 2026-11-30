@@ -39,7 +39,6 @@ function envelopeOf(lines: ScheduleEnvelopeLines): ScheduleEnvelope {
     workspaceId: lines.runsIn.workspaceId,
     accessLevel: lines.may.accessLevel,
     runsPerWeek: lines.costs.runsPerWeek,
-    runLimitMinutes: lines.costs.runLimitMinutes,
   };
 }
 

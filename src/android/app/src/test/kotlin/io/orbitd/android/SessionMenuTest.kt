@@ -42,7 +42,7 @@ class SessionMenuTest {
     @get:Rule(order = 1)
     val compose = createAndroidComposeRule<MainActivity>()
 
-    @Before fun start() = NavShell.reset()
+    @Before fun start() { NavShell.reset(); io.orbitd.android.directory.CompleteAsk.dismiss() }
 
     @Test fun aTasksOpenSessionOffersIosItemsInIosOrder() {
         NavShell.ended = setOf(NavShell.SESSION)
@@ -154,6 +154,79 @@ class SessionMenuTest {
         await { compose.onAllNodes(hasText("Session completed") and hasAnyAncestor(hasTestTag("toast"))).fetchSemanticsNodes().isNotEmpty() }
         await { compose.onAllNodesWithTag("transcript-list").fetchSemanticsNodes().isEmpty() }
         compose.onNode(hasText("Undo") and hasAnyAncestor(hasTestTag("toast"))).assertExists()
+    }
+
+    /** Complete asks first when the session has a question waiting on the owner (web `COMPLETE_WITH_QUESTIONS_COPY`). */
+    private fun ask(kind: String = "DECISION", state: String = "PENDING") {
+        val request = """{"id":"34Question0000000001","kind":"$kind","state":"$state","title":"Which?","askedBySessionId":"${NavShell.PLAIN}",
+            "createdAt":"2026-11-28T00:00:00Z","expiresAt":null}"""
+        NavShell.routes = { api ->
+            if (api.path == listOf("owner-requests")) io.orbitd.android.core.net.ApiResponse(200, """{"requests":[$request]}""".encodeToByteArray()) else null
+        }
+    }
+    /** The Open owner-request list the app keeps read, as Complete counts from it. */
+    private fun askLoaded() {
+        // Complete counts from the store of the handle signed in when it is pressed, and a sign-in can hand over a new handle
+        // after the first: read the current one on every poll, and load its list if nothing has yet. The store reads on the
+        // app's Main scope, so drain the paused main looper while waiting, or the read can sit queued past the wait.
+        var asked: io.orbitd.android.cards.OwnerRequestStore? = null
+        await {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            val handle = (app().session.state.value as? AuthState.SignedIn)?.handle ?: return@await false
+            val store = io.orbitd.android.cards.OwnerRequestStore.of(app().session, handle, app().processScope)
+            if (asked !== store) { asked = store; store.load(io.orbitd.android.cards.OwnerRequestStore.OPEN) }
+            store.questionsCompleteEnds(NavShell.PLAIN).isNotEmpty() ||
+                store.state.value.lists.containsKey(io.orbitd.android.cards.OwnerRequestStore.OPEN)
+        }
+    }
+    private fun completeBodies() = NavShell.bodies.filter { it.first == "POST sessions/${NavShell.PLAIN}/complete" }.map { it.second }
+
+    /** [await] for the Complete-asks-first cases, saying on a timeout which wait it was and where Complete stood. */
+    private fun awaitAsk(what: String, condition: () -> Boolean) {
+        try { await(condition) } catch (timeout: androidx.compose.ui.test.ComposeTimeoutException) {
+            val handle = (app().session.state.value as? AuthState.SignedIn)?.handle
+            val waiting = handle?.let { io.orbitd.android.cards.OwnerRequestStore.of(app().session, it, app().processScope).questionsCompleteEnds(NavShell.PLAIN).size }
+            throw AssertionError("timed out waiting for $what: dialog=${io.orbitd.android.directory.CompleteAsk.ask.value != null} " +
+                "waiting=$waiting completeBodies=${completeBodies()} lifecycle=${NavShell.lifecycle[NavShell.PLAIN]}", timeout)
+        }
+    }
+
+    @Test fun aWaitingQuestionOpensTheConfirmationInsteadOfCompleting() {
+        ask(); signIn(); open("orbit-session:${NavShell.PLAIN}"); askLoaded()
+        menu(); item("Complete Session").performClick()
+        awaitAsk("the confirmation") { compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("This session has a question waiting on you").assertExists()
+        compose.onNodeWithText("Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered.").assertExists()
+        assertTrue(completeBodies().isEmpty())
+    }
+
+    @Test fun completeAndWithdrawSendsTheFlagAndTheSessionLeavesOpen() {
+        ask(); signIn(); open("orbit-session:${NavShell.PLAIN}"); askLoaded()
+        menu(); item("Complete Session").performClick()
+        awaitAsk("the confirmation") { compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Complete and withdraw").performClick()
+        awaitAsk("the Complete request") { completeBodies().isNotEmpty() }
+        assertEquals(listOf("""{"withdrawPendingQuestions":true}"""), completeBodies())
+        awaitAsk("the session page to close") { compose.onAllNodesWithTag("transcript-list").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun keepItOpenSendsNothing() {
+        ask(); signIn(); open("orbit-session:${NavShell.PLAIN}"); askLoaded()
+        menu(); item("Complete Session").performClick()
+        awaitAsk("the confirmation") { compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Keep it open").performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isEmpty())
+        assertTrue(completeBodies().isEmpty())
+        assertEquals("OPEN", NavShell.lifecycle[NavShell.PLAIN])
+    }
+
+    @Test fun aScheduleCardIsNotAQuestionAndCompleteSendsTheUnchangedRequest() {
+        ask(kind = "SCHEDULE_FAILED"); signIn(); open("orbit-session:${NavShell.PLAIN}"); askLoaded()
+        menu(); item("Complete Session").performClick()
+        awaitAsk("the Complete request") { completeBodies().isNotEmpty() }
+        assertEquals(listOf(""), completeBodies())
+        assertTrue(compose.onAllNodesWithTag("complete-ask").fetchSemanticsNodes().isEmpty())
     }
 
     /** A05-9 (iOS 62b7009ca `deleteSession` → `dropIfOpen` on the tap): Move to Trash takes the page away on the press, before the

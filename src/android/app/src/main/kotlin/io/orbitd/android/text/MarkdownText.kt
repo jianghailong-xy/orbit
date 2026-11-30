@@ -37,7 +37,9 @@ import org.commonmark.ext.task.list.items.*
 import kotlinx.coroutines.*
 
 internal val markdownParser: Parser = Parser.builder().extensions(listOf(TablesExtension.create(),
-    StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create())).build()
+    StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create()))
+    // Block spans: a paragraph's own source is what the task-card rule reads (TaskLinkPlacement.blocks).
+    .includeSourceSpans(org.commonmark.parser.IncludeSourceSpans.BLOCKS).build()
 internal fun Node.children(): List<Node> = generateSequence(firstChild) { it.next }.toList()
 // Keep clipboard parcels comfortably below Android's transaction limit (UTF-16 plus metadata).
 internal const val COPY_TEXT_LIMIT = 200_000
@@ -45,9 +47,21 @@ internal const val COPY_TEXT_LIMIT = 200_000
 /** Native text/links shared by the transcript and Wiki/details. Raw HTML remains literal text. */
 @Composable
 fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -> Unit = {}) {
-    val nodes = remember(source) { markdownParser.parse(mendCjkMarkdown(source)).children() }
+    val mended = remember(source) { mendCjkMarkdown(source) }
+    val nodes = remember(mended) { markdownParser.parse(mended).children() }
+    // In a conversation view a paragraph that is nothing but a task reference is its card, and two or more in a row one list.
+    val taskCards = LocalTaskLinkCards.current != null
+    val blocks = remember(nodes, taskCards) {
+        if (taskCards) TaskLinkPlacement.blocks(nodes, mended) else nodes.map { TaskLinkPlacement.Run.Item(it) }
+    }
     SelectionContainer(modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { nodes.forEach { MarkdownNode(it, open) } }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { blocks.forEach { block ->
+            when (block) {
+                is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open)
+                is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)
+                is TaskLinkPlacement.Run.Group -> TaskLinkList(block.refs, open)
+            }
+        } }
     }
 }
 

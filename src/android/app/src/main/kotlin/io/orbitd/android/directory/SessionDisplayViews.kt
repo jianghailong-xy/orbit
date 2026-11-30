@@ -11,13 +11,34 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import io.orbitd.android.reader.BackgroundTrayLogic
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.ui.LocalOrbitColors
@@ -33,7 +54,7 @@ internal val DirectorySession.displayFacts: SessionDisplay.Facts get() = Session
 internal val SearchHit.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
     endReason, workFinished, activity, runningBgCount = runningBgCount ?: 0)
 
-/** The state icon, in the quiet tone of the slot it sits in: a clock for Queued, the row's spinner for Running, an empty circle for Idle. */
+/** The state icon, in the quiet tone of the slot it sits in: a clock for Queued, the row's spinner for Running, a speech bubble for Idle. */
 @Composable
 internal fun SessionStateGlyph(state: SessionDisplayState, modifier: Modifier = Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -41,7 +62,7 @@ internal fun SessionStateGlyph(state: SessionDisplayState, modifier: Modifier = 
     when (state.icon) {
         SessionDisplayState.Icon.SPINNER -> RowSpinner(tagged)
         SessionDisplayState.Icon.CLOCK -> Icon(painterResource(R.drawable.ic_clock), null, tagged.size(14.dp), tint = muted)
-        SessionDisplayState.Icon.CIRCLE -> Icon(painterResource(R.drawable.ic_state_idle), null, tagged.size(14.dp), tint = muted)
+        SessionDisplayState.Icon.MESSAGE -> Icon(painterResource(R.drawable.ic_state_idle), null, tagged.size(14.dp), tint = muted)
     }
 }
 
@@ -75,6 +96,78 @@ internal fun SessionRowIcons(icons: List<SessionRowIcon>) {
         }
         Icon(painterResource(drawable), icon.tip, Modifier.size(14.dp).testTag("session-row-icon:${icon.name}"),
             tint = if (icon.red) MaterialTheme.colorScheme.error else muted)
+    }
+}
+
+/** The Tasks mark after the title-line icons (docs/mocks/session-row-task-progress, B): a progress ring and `done/total`, in the running
+ *  blue while a task is in flight and grey while none is (docs/mocks/session-row-task-idle); from an older server the checkbox and the
+ *  in-flight count. Saying [badgeTip]. Nothing once every task has finished. */
+@Composable
+internal fun SessionCreatedTasksMark(active: SessionCreatedTasksActive) {
+    if (!active.showsMark()) return
+    val progress = active.progress()
+    val idle = progress != null && progress.inFlight == 0
+    val color = if (idle) MaterialTheme.colorScheme.onSurfaceVariant else LocalOrbitColors.current.running
+    Row(Modifier.testTag("session-created-tasks").clearAndSetSemantics { contentDescription = active.badgeTip() },
+        horizontalArrangement = Arrangement.spacedBy(if (progress != null) 3.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (progress != null) {
+            CreatedTasksRing(progress, flow = active.animates() && !BackgroundTrayLogic.animationsRemoved(LocalContext.current))
+            Text(buildAnnotatedString {
+                append("${progress.done}")
+                withStyle(SpanStyle(color = color.copy(alpha = 0.55f), fontWeight = FontWeight.Medium)) { append("/${progress.total}") }
+            }, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                style = TextStyle(fontFeatureSettings = "tnum"))
+        } else {
+            Icon(painterResource(R.drawable.ic_created_tasks), null, Modifier.size(12.dp), tint = color)
+            Text("${active.markCount()}", color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+private const val RING_R = 5f
+private const val RING_LENGTH = (2 * Math.PI * RING_R).toFloat()
+private const val FLOW_LENGTH = 3.4f
+private const val ARC_GAP = 0.9f
+private val FlowEasing = CubicBezierEasing(0.45f, 0f, 0.55f, 1f)
+
+/** The ring's arcs as (start, length) in ring units, clockwise from 12 o'clock: done, failed, in flight. */
+internal fun ringArcs(progress: SessionCreatedTasksProgress): List<Triple<String, Float, Float>> {
+    var at = 0f
+    return listOf("done" to progress.done, "failed" to progress.failed, "inFlight" to progress.inFlight).filter { it.second > 0 }.map { (part, n) ->
+        val length = n.toFloat() / progress.total * RING_LENGTH
+        val drawn = if (n == progress.total) length else maxOf(length - ARC_GAP, 0.01f)
+        Triple(part, at, drawn).also { at += length }
+    }
+}
+
+/** A 12dp ring on a grey track: an arc each for done (green), failed (red) and in flight (blue). While [flow], a light segment runs
+ *  along the blue arc only (docs/mocks/session-row-task-motion, A), once every 2.4 s. */
+@Composable
+private fun CreatedTasksRing(progress: SessionCreatedTasksProgress, flow: Boolean) {
+    val orbit = LocalOrbitColors.current
+    val track = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+    val error = MaterialTheme.colorScheme.error
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val sheen = if (dark) Color(0xFF0B1530).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.9f)
+    val t = if (flow) rememberInfiniteTransition(label = "tasks-flow").animateFloat(0f, 1f,
+        infiniteRepeatable(tween(2400, easing = FlowEasing), RepeatMode.Restart), label = "tasks-flow-t").value else 0f
+    val arcs = remember(progress) { ringArcs(progress) }
+    Canvas(Modifier.size(12.dp).testTag("session-created-tasks-ring")) {
+        val unit = size.width / 16f
+        val stroke = 2.2f * unit
+        val topLeft = Offset(8f * unit - RING_R * unit, 8f * unit - RING_R * unit)
+        val box = Size(2 * RING_R * unit, 2 * RING_R * unit)
+        fun arc(color: Color, start: Float, length: Float) = drawArc(color, -90f + start / RING_LENGTH * 360f, length / RING_LENGTH * 360f,
+            false, topLeft, box, style = Stroke(stroke))
+        drawCircle(track, RING_R * unit, style = Stroke(stroke))
+        arcs.forEach { (part, start, length) -> arc(when (part) { "done" -> orbit.success; "failed" -> error; else -> orbit.running }, start, length) }
+        if (flow) arcs.firstOrNull { it.first == "inFlight" }?.let { (_, start, length) ->
+            // From just before the blue arc's start to its end, clipped to the arc.
+            val from = start - FLOW_LENGTH + t * (length + FLOW_LENGTH)
+            val s = maxOf(from, start)
+            val e = minOf(from + FLOW_LENGTH, start + length)
+            if (e > s) arc(sheen, s, e - s)
+        }
     }
 }
 

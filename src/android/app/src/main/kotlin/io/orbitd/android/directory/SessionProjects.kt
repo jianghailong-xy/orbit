@@ -59,7 +59,7 @@ data class ProjectPause(
 data class SessionProjectRow(
     val projectId: String, val title: String, val status: String, val members: List<DirectorySession>, val sessionCount: Int,
     val coordinator: DirectorySession?, val folderId: String?, val pinnedAt: String?, val lastTurnAt: String?, val createdAt: String?,
-    val needsYou: Boolean, val running: Boolean, val jobs: Boolean, val indicator: Indicator?, val line: SessionLine, val target: Target,
+    val needsYou: Boolean, val running: Boolean, val indicator: Indicator?, val line: SessionLine, val target: Target,
     val taskCounts: ProjectTaskCounts?, val runningCount: Int, val pause: ProjectPause = ProjectPause.NONE,
     val started: Boolean = true, val pauseLine: PauseLine? = null,
     /** The newest listing among the members: the order key and the row's time, as [DirectorySession.listedAt] is a session's. */
@@ -67,7 +67,7 @@ data class SessionProjectRow(
 ) {
     /** Which pause the second line says (design §4.2 2a, 2b), or null when it says something else. */
     enum class PauseLine { DAILY_LIMIT, OWNER }
-    enum class Indicator { NEEDS_YOU, RUNNING, JOBS }
+    enum class Indicator { NEEDS_YOU, RUNNING }
     /** Whether the row's menu leads with Complete (design §4.3, owner 2026-11-07; iOS `offersComplete(in:)`): only a DONE or
      * CANCELLED project, and only in Open, where there is something left to move to Completed. */
     fun offersComplete(view: SessionView) = view == SessionView.OPEN && (status == "DONE" || status == "CANCELLED")
@@ -86,7 +86,38 @@ data class SessionProjectRow(
  * (owner 2026-11-07, docs/mocks/project-rows-by-workspace, option A). OrbitKit `SessionProjectMark`, the web's `SessionProjectMark`. */
 data class SessionProjectMark(val projectId: String, val title: String, val status: String,
     /** Null for a project the sidebar does not list (a DONE one, an older server): the mark is its status. */
-    val taskCounts: ProjectTaskCounts?, val runningCount: Int)
+    val taskCounts: ProjectTaskCounts?, val runningCount: Int) {
+    /** What the mark says: the project's abbreviation, its progress being in [hint] (owner 2026-11-29,
+     * docs/mocks/session-row-project-abbr). Empty for a title with no letter or digit: the mark is its status. */
+    val abbreviation: String get() = projectAbbreviation(title)
+    /** The web's hover, here what the mark says to a screen reader: the title, the progress where it is known. */
+    val hint: String get() = taskCounts?.let { SessionProjectCopy.markProgressHint(title, it.done, it.total) }
+        ?: SessionProjectCopy.markHint(title)
+}
+
+private val CJK_RANGES = listOf(0x3040..0x30FF, 0x3400..0x4DBF, 0x4E00..0x9FFF, 0xAC00..0xD7AF, 0xF900..0xFAFF, 0x20000..0x2FFFF)
+private val ABBREVIATION_SKIPS = setOf("a", "an", "the", "of", "for", "and")
+/** The web's `\p{L}\p{N}`: a letter or a number of any kind; everything else separates words. */
+private val WORD_TYPES = setOf(Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER,
+    Character.OTHER_LETTER, Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER).map { it.toInt() }.toSet()
+
+/** The web's `projectAbbreviation` (src/web/src/lib/sessionProjects.ts) and OrbitKit's `SessionProjectAbbreviation`: a title that
+ * starts with a CJK character gives its first two letters, any other the initials of its first four words, upper-cased, without
+ * a/an/the/of/for/and unless nothing else is left. */
+fun projectAbbreviation(title: String): String {
+    val words = mutableListOf<IntArray>()
+    var word = mutableListOf<Int>()
+    title.codePoints().forEach { cp ->
+        if (Character.getType(cp) in WORD_TYPES) word.add(cp)
+        else if (word.isNotEmpty()) { words.add(word.toIntArray()); word = mutableListOf() }
+    }
+    if (word.isNotEmpty()) words.add(word.toIntArray())
+    val first = words.firstOrNull() ?: return ""
+    val text = { cps: IntArray -> String(cps, 0, cps.size) }
+    if (CJK_RANGES.any { first[0] in it }) return text(first.take(2).toIntArray())
+    val kept = words.filter { text(it).lowercase() !in ABBREVIATION_SKIPS }
+    return kept.ifEmpty { words }.take(4).joinToString("") { text(intArrayOf(it[0])).uppercase() }
+}
 
 /** A row of the list: an ordinary session, or a project in place of its members. */
 sealed interface SessionProjectEntry {
@@ -233,13 +264,13 @@ object SessionProjectGrouping {
             val spoke = members.maxBy { instant(it.lastTurnAt ?: it.createdAt) }
             // Unlike the counted badges, the row shows a start request as amber too.
             val needsYou = members.any { lines[it.id]?.tone == SessionLine.Tone.APPROVAL }
-            val runningCount = if (runnerOffline) 0 else members.count { it.isRunning() }
-            val jobs = !runnerOffline && members.any { it.isRunningJob(watch(it)) }
+            // A member with a background job in flight runs too: no separate, quieter mark.
+            val runningCount = if (runnerOffline) 0 else members.count { it.isRunning() || it.isRunningJob(watch(it)) }
             val counts = taskCounts(summary)
             rows += SessionProjectRow(membership.projectId, summary?.text("title") ?: membership.projectTitle, summary?.text("status") ?: membership.projectStatus,
                 members, content.size, coordinator, rowFolder, coordinator?.pinnedAt, spoke.lastTurnAt ?: spoke.createdAt, coordinator?.createdAt ?: latest.createdAt,
-                needsYou, runningCount > 0, jobs, when { needsYou -> SessionProjectRow.Indicator.NEEDS_YOU; runningCount > 0 -> SessionProjectRow.Indicator.RUNNING
-                    jobs -> SessionProjectRow.Indicator.JOBS; else -> null }, selected, target, counts,
+                needsYou, runningCount > 0, when { needsYou -> SessionProjectRow.Indicator.NEEDS_YOU; runningCount > 0 -> SessionProjectRow.Indicator.RUNNING
+                    else -> null }, selected, target, counts,
                 if (summary != null) summary.obj("buckets")?.number("running") ?: 0 else runningCount, pause, ProjectPause.started(summary),
                 if (selected === pauseSaid) pauseLineKind else null,
                 latest.listedAt ?: latest.createdAt)
@@ -277,7 +308,9 @@ object SessionProjectCopy {
     fun progress(done: Int, total: Int) = "$done/$total"
     /** The progress mark on a member's own row, where its project has no row (owner 2026-11-07): the web's hover, here what the mark
      * says to a screen reader. The way in is the long press's Sessions. */
-    fun markHint(title: String) = "Part of $title · open its sessions"
+    fun markHint(title: String) = "$title · open its sessions"
+    /** The same, for a project the sidebar lists: its progress, which the mark itself no longer draws. */
+    fun markProgressHint(title: String, done: Int, total: Int) = "$title · $done/$total done · open its sessions"
     fun waitingSession(text: String, title: String) = "$text · $title"
     const val noCoordinator = "No coordinator"
     const val openSession = "Open Session"
@@ -364,11 +397,10 @@ object SessionProjectCopy {
         else -> null
     }
 
-    /** What a project row's state says to a reader who cannot see its dot, spinner or breathing mark. */
+    /** What a project row's state says to a reader who cannot see its dot or spinner. */
     fun statusWords(row: SessionProjectRow) = when (row.indicator) {
         SessionProjectRow.Indicator.NEEDS_YOU -> "Waiting for you"
         SessionProjectRow.Indicator.RUNNING -> "Session running"
-        SessionProjectRow.Indicator.JOBS -> "Background job running"
         null -> statusLabel(row.status)
     }
     /** `ProjectStatus.label`: a status this build does not know reads Unknown. */

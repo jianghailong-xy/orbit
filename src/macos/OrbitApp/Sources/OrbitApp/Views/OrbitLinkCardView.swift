@@ -26,22 +26,78 @@ struct OrbitLinkCardView: View {
     @Environment(\.opensTasksOverPage) private var overPage
 
     private var cards: OrbitLinkCards? { app?.linkCards }
+    /// Why the last Run press did not start the task, until the next press.
+    @State private var runFailure: String?
     private var content: OrbitLinkCardContent {
         cards?.content(for: ref) ?? .loading(ref, host: "")
     }
 
     var body: some View {
-        Button { open() } label: { card }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contextMenu { menu }
+        if content.taskRow?.startable == true, cards?.canRun == true {
+            // A card with a Run press inside it opens on a tap of its own rather than being a button:
+            // a button inside another button's label does not reliably get its own tap.
+            card
+                .contentShape(Rectangle())
+                .onTapGesture { open() }
+                .accessibilityAddTraits(.isButton)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contextMenu { menu }
+        } else {
+            Button { open() } label: { card }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contextMenu { menu }
+        }
     }
 
     // MARK: the card
 
-    private var card: some View {
+    @ViewBuilder private var card: some View {
         let content = self.content
-        return VStack(alignment: .leading, spacing: 5) {
+        if content.state == .ready, let row = content.taskRow {
+            compactTask(row)
+        } else {
+            fullCard(content)
+        }
+    }
+
+    /// A task that has been read, in two lines (docs/mocks/task-link-card/board.png, A): its state's
+    /// glyph where the type's name was, the title on one line, its state's word on the right, and the
+    /// project and the facts under it.
+    private func compactTask(_ row: OrbitLinkTaskRow) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                TaskStateGlyph(pill: row.pill).frame(width: 18)
+                Text(row.title)
+                    .font(.orbitProse.weight(.medium))
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 6)
+                if row.startable { OrbitLinkRunPress(ref: ref, row: row, failure: $runFailure) }
+                Text(row.pill.label)
+                    .font(.orbitLabel.weight(.medium))
+                    .foregroundStyle(TaskStateGlyph.color(row.pill.kind))
+                    .lineLimit(1).fixedSize()
+            }
+            Text(row.cardLine)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.tail)
+                .padding(.leading, 26)
+            if let runFailure {
+                Text(runFailure).font(.orbitLabel).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 26)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.leading, 10)
+        .padding(.trailing, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(OrbitLinkCardFrame(inBubble: inBubble))
+    }
+
+    private func fullCard(_ content: OrbitLinkCardContent) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
             head(content)
             if content.state == .ready {
                 Text(content.title ?? "")
@@ -68,18 +124,7 @@ struct OrbitLinkCardView: View {
         .padding(.bottom, 10)
         .padding(.horizontal, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.editorSurface, in: RoundedRectangle(cornerRadius: radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: radius).strokeBorder(border, lineWidth: 1)
-        }
-        // In a reply the card is lifted off the transcript by its shadow; in the bubble it is a
-        // panel of the bubble itself and has nothing to be lifted off.
-        .shadow(color: inBubble ? .clear : .black.opacity(0.04), radius: 1, y: 1)
-    }
-
-    private var radius: CGFloat { inBubble ? 8 : 10 }
-    private var border: Color {
-        inBubble ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.16)
+        .modifier(OrbitLinkCardFrame(inBubble: inBubble))
     }
 
     /// What the link is: its type's tile and name — and a wiki entry's kind beside it — and, for a
@@ -227,6 +272,102 @@ struct OrbitLinkCardView: View {
         switch glyph {
         case .project: return "square.stack.3d.up"
         case .warning: return "exclamationmark.triangle.fill"
+        }
+    }
+}
+
+/// A card's surface: a white panel, a hairline border and a 10pt radius in an agent's reply, lifted
+/// by a faint shadow; embedded in the person's bubble, an 8pt radius and the bubble's tint as the
+/// border, with nothing to be lifted off. The task list wears it too.
+struct OrbitLinkCardFrame: ViewModifier {
+    let inBubble: Bool
+    var radius: CGFloat? = nil
+
+    func body(content: Content) -> some View {
+        let corner = radius ?? (inBubble ? 8 : 10)
+        content
+            .background(Color.editorSurface, in: RoundedRectangle(cornerRadius: corner))
+            .overlay {
+                RoundedRectangle(cornerRadius: corner)
+                    .strokeBorder(inBubble ? Color.accentColor.opacity(0.20) : Color.primary.opacity(0.16), lineWidth: 1)
+            }
+            .shadow(color: inBubble ? .clear : .black.opacity(0.04), radius: 1, y: 1)
+    }
+}
+
+/// A task card's start press: the Tasks list's Run, or Retry for a task that failed, drawn only where
+/// the server says the task would start now (`OrbitLinkTaskRow.startable`) and the app can start one.
+/// Busy while the run is being asked for; a refusal is handed back to the card to say under itself.
+struct OrbitLinkRunPress: View {
+    let ref: OrbitLinkRef
+    let row: OrbitLinkTaskRow
+    @Binding var failure: String?
+
+    @Environment(AppModel.self) private var app: AppModel?
+
+    var body: some View {
+        if let cards = app?.linkCards, cards.canRun {
+            let busy = cards.starting.contains(ref.target.key)
+            Button {
+                failure = nil
+                Task { failure = await cards.run(ref) }
+            } label: {
+                HStack(spacing: 4) {
+                    if busy {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: row.retry ? "arrow.clockwise" : "play.circle")
+                    }
+                    Text(row.runLabel)
+                }
+                .font(.orbitLabel.weight(.medium))
+                .foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .disabled(busy)
+            .fixedSize()
+            .accessibilityIdentifier("orbit-link-run")
+        }
+    }
+}
+
+/// A task's state as a glyph in its tone — the checked square of a task done, the crossed one of a
+/// failure, the spinner of a run — in the colours `TaskStatusPill` gives the same states.
+struct TaskStateGlyph: View {
+    let pill: TaskPill
+
+    var body: some View {
+        Group {
+            if pill.kind == .running {
+                SpinnerGlyph(color: Self.color(pill.kind)).frame(width: 13, height: 13)
+            } else {
+                Image(systemName: Self.symbol(pill.kind)).font(.orbitLabel)
+            }
+        }
+        .foregroundStyle(Self.color(pill.kind))
+    }
+
+    static func symbol(_ kind: TaskPillKind) -> String {
+        switch kind {
+        case .done:       return "checkmark.square"
+        case .failed:     return "xmark.square"
+        case .cancelled:  return "minus.square"
+        case .queued:     return "clock"
+        case .running, .inProgress, .open: return "square"
+        }
+    }
+
+    /// `TaskStatusPill`'s colours, so a task reads the same in a card and in the Tasks list.
+    static func color(_ kind: TaskPillKind) -> Color {
+        switch kind {
+        case .running, .inProgress: return .blue
+        case .queued:               return .orange
+        case .done:                 return .green
+        case .open:                 return .secondary
+        case .failed:               return .red
+        case .cancelled:            return .gray
         }
     }
 }

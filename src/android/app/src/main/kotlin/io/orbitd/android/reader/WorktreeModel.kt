@@ -36,8 +36,11 @@ internal data class BranchCommit(
 ) {
     companion object {
         /** An empty array means no commits yet; null means the runner did not report them. */
-        fun of(detail: JsonObject): List<BranchCommit>? =
-            (detail["branchCommits"] as? JsonArray)?.filterIsInstance<JsonObject>()?.mapNotNull { commit ->
+        fun of(detail: JsonObject): List<BranchCommit>? = parse(detail["branchCommits"])
+
+        /** The same shape on a main checkout snapshot's `commits`. */
+        fun parse(value: JsonElement?): List<BranchCommit>? =
+            (value as? JsonArray)?.filterIsInstance<JsonObject>()?.mapNotNull { commit ->
                 val sha = commit.string("sha") ?: return@mapNotNull null
                 BranchCommit(sha, commit.string("subject").orEmpty(), commit.string("body"),
                     commit.string("committedAt").orEmpty(), commit.string("savedBy"),
@@ -290,6 +293,9 @@ internal class WorktreeModel(private val api: DirectoryApi, private val id: Stri
                 val target = detail.string("mergeTarget") ?: "main"
                 return when (detail.string("mergeStatus")) {
                     "merged" -> WorktreeNotice("Merged into $target", key = "merge")
+                    // GitHub refused the push to the target, so the runner opened a pull request (design §4.6).
+                    "pull_request" -> WorktreeBarLogic.mergePullRequestNotice(detail["mergePullRequest"] as? JsonObject, target)
+                        .let { (headline, why) -> WorktreeNotice(headline, why, ToastTone.NEUTRAL, key = "merge") }
                     "conflict" -> {
                         // The same branch and target the bar's Resolve in session hands the session.
                         val onto = WorktreeBarLogic.conflictTarget(detail.string("mergeTarget"),

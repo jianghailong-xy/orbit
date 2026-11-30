@@ -224,6 +224,45 @@ describe('a session no runner has claimed yet', { timeout: 60_000 }, () => {
     expect(el.querySelectorAll('[data-seq]').length, 'the bubble is the echo, not the placeholder').toBeGreaterThan(0);
   });
 
+  it('offers Start anyway on a Low disk space hold, and posts it', async () => {
+    sessionRow = { ...SESSION, queuedReason: 'disk_below_floor' };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === `/api/sessions/${SESSION_PUBLIC}`) return new Response(JSON.stringify(sessionDetail));
+      if (url !== `/api/sessions/${SESSION_PUBLIC}/start-anyway`) return new Response('[]');
+      return new Response(JSON.stringify({ ok: true, alreadyWaived: false }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const el = await openConsole();
+    await drawn(() => expect(el.textContent).toContain('Low disk space'));
+    const button = el.querySelector<HTMLButtonElement>('.queued-start-anyway button')!;
+    expect(button.textContent).toBe('Start anyway');
+    await act(async () => button.click());
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/sessions/${SESSION_PUBLIC}/start-anyway`, expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('under a transcript, draws the Low disk space hold as a warning row ending in Start anyway', async () => {
+    sessionRow = { ...SESSION, queuedReason: 'disk_below_floor' };
+    const el = await openConsole();
+    await publish([
+      { seq: 1, type: 'system', turnId: OPENING_TURN, ts: TS, payload: { subtype: 'init' } },
+      { seq: 2, type: 'user', turnId: OPENING_TURN, ts: TS, payload: { text: OPENING } },
+    ]);
+    await drawn(() => expect(el.querySelector('.chat-disk-low')).not.toBeNull());
+    const row = el.querySelector('.chat-disk-low')!;
+    expect(row.firstElementChild?.classList.contains('chat-disk-low-icon')).toBe(true);
+    expect(row.querySelector('.chat-disk-low-text')?.textContent).toContain('Low disk space');
+    expect(row.lastElementChild?.textContent).toBe('Start anyway');
+  });
+
+  it('offers no Start anyway on a session waiting for anything else', async () => {
+    sessionRow = { ...SESSION, queuedReason: null };
+    const el = await openConsole();
+    await drawn(() => expect(bubbles(el)).toEqual([OPENING]));
+    expect(el.querySelector('.queued-start-anyway')).toBeNull();
+  });
+
   it('posts Run now immediately and marks only the running overflow turn with its tooltip', async () => {
     sessionRow = {
       ...SESSION, queuedReason: 'runner_at_capacity', queuedActive: 16, queuedLimit: 16, runNowAvailable: true,

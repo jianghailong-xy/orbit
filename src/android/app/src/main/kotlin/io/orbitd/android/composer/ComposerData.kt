@@ -45,7 +45,9 @@ data class SentMessage(val turnId: String, val words: String, val attachments: L
 @Serializable
 data class ComposerDraft(val text: String = "", val selectionStart: Int = 0, val selectionEnd: Int = 0,
     val attachments: List<StagedAttachment> = emptyList(), val pending: PendingSend? = null,
-    val resumeConfig: JsonObject = JsonObject(emptyMap()), val createdSessionId: String? = null)
+    val resumeConfig: JsonObject = JsonObject(emptyMap()), val createdSessionId: String? = null,
+    /** The `@`/`#` chips in [text], by the title the box shows: which session, project or task each was picked for ([ComposerRefs]). */
+    val refs: Map<String, PickedReference> = emptyMap())
 
 data class DraftTarget(val workspaceId: String, val folderId: String? = null, val runnerId: String? = null,
     /** A page's chat whose first message opens it through the page's own door ([ChatDoor]): "drive". Its draft is its own. */
@@ -613,17 +615,17 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             }
             val own = if (account.text("auth") == "yes") accountSnapshot(usage, id) else null
             val rows = own?.let(::usageRows).orEmpty()
-            // The window closest to its limit; a bucket's row counts what is left, so its tightest is the binding one.
+            // The window closest to its limit; a row that counts what is left has its tightest in the binding one.
             val row = if (rows.any { it.remaining }) own?.let { bindingRow(it, System.currentTimeMillis()) } else rows.maxByOrNull { it.percent }
-            AccountChoice(id, label, row?.let(::quotaText), (row?.utilization ?: 0.0) >= 90)
+            AccountChoice(id, label, row?.let { quotaText(it, provider) }, (row?.utilization ?: 0.0) >= 90)
         }
     }
 
     /**
-     * The permission modes a session on [engine] can pick for [model] (web `permissionModeSupported` / `supportsAuto`): DeepSeek
-     * Harness enforces Default, Auto and Don't Ask alone and the server refuses the rest at admission, so those are not offered;
-     * elsewhere Bypass is gone on a root runner, and Auto on a Claude Code sign-in's model the runner says lacks it. A key or pool on
-     * Claude Code owns its model space, which Claude's list cannot speak for.
+     * The permission modes a session on [engine] can pick for [model] (web `permissionModeSupported`): DeepSeek Harness enforces
+     * Default, Auto and Don't Ask alone and the server refuses the rest at admission, so those are not offered; elsewhere Bypass is
+     * gone on a root runner. Auto stays a pick on a model that has none ([autoMissing]): it starts in Default there, and the pick
+     * applies again on a model that has it (board permission-mode-actual C1).
      */
     fun permissions(engine: String, provider: String, model: String): List<String> {
         val modes = listOf("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
@@ -632,14 +634,20 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         // the runner's own review of each request, on any model; Bypass goes on a root runner, as everywhere.
         if (engine == ProviderEngines.CURSOR) return modes.filter { it in CursorRuntime.PERMISSION_MODES &&
             !(runner.flag("runsAsRoot") == true && it == "bypassPermissions") }
+        return modes.filterNot { mode -> runner.flag("runsAsRoot") == true && mode == "bypassPermissions" }
+    }
+
+    /**
+     * Whether [model] has no Auto (web `supportsAuto`): a Claude Code sign-in's model the runner says lacks it, or, where the runner
+     * has said nothing of it, one that is not among the models known to have it (shared AUTO_CAPABLE_CLAUDE_MODELS). A key or pool on
+     * Claude Code owns its model space, which Claude's list cannot speak for; a model named by nobody is not one to say this of.
+     */
+    fun autoMissing(engine: String, provider: String, model: String): Boolean {
+        if (engine != ProviderEngines.CLAUDE || row(provider) != null || model.isBlank()) return false
         val reported = models(engine, provider).firstOrNull { it.text("value") == model }
-        return modes.filterNot { mode ->
-            (runner.flag("runsAsRoot") == true && mode == "bypassPermissions") ||
-                (mode == "auto" && engine == ProviderEngines.CLAUDE && row(provider) == null &&
-                    if (reported?.get("permissionModes") is JsonArray) "auto" !in reported.strings("permissionModes")
-                    else model !in setOf("claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
-                        "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"))
-        }
+        return if (reported?.get("permissionModes") is JsonArray) "auto" !in reported.strings("permissionModes")
+            else model !in setOf("claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5",
+                "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5")
     }
 
     /** The efforts [model] takes on [engine] with [provider]: its row's levels. A key's declared levels are Claude Code's to honour;
@@ -664,10 +672,13 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
 /** Cursor CLI's one model while a runner has reported no catalogue: naming none, which runs Auto. */
 private val CURSOR_AUTO_FALLBACK = buildJsonObject { put("value", ""); put("label", CursorRuntime.AUTO) }
 
-/** One account's tightest window, compactly: "5h 100%" — or, for an Antigravity bucket, which counts what is left, its bucket
- * and that: "gemini-5h 4% left". */
-internal fun quotaText(row: UsageRow) =
-    if (row.remaining) "${row.groupLabel ?: row.label} ${row.percent}% left" else ProviderPools.quotaReading(row)
+/** One account's tightest window, compactly: "5h 100%"; an Antigravity bucket by agy's name for it, "gemini-5h 96%" — or, for
+ * a row that counts what is left, its bucket and that: "Included 4% left". */
+internal fun quotaText(row: UsageRow, provider: String? = null) = when {
+    row.remaining -> "${row.groupLabel ?: row.label} ${row.percent}% left"
+    provider == "antigravity" -> "${row.groupLabel ?: row.label} ${row.percent}%"
+    else -> ProviderPools.quotaReading(row)
+}
 
 /** What the re-send behind Retry runs on while this composer holds a pick for the session (RetryIdentityDto): the provider, its
  * engine and the account, and nothing else of what is held, which only a message sent carries. Empty without a provider: the

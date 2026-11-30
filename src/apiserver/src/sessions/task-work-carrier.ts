@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { RunStatus, SessionBackgroundFields, TaskRunReason } from '@orbit/shared';
+import type { RunStatus, SessionBackgroundFields, SessionCreatedTasksActive, TaskRunReason } from '@orbit/shared';
 
 import {
   ARMED_RETRY,
@@ -10,6 +10,7 @@ import {
   RUNNING_BG_JOB,
   RUNNING_SUBAGENT,
 } from '../common/session-working';
+import { readCreatedTaskTallies } from './created-task-tallies';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import type { PrismaService } from '../prisma/prisma.service';
 import { runnerUnavailableSql, sessionIsHeld } from './session-phase';
@@ -168,6 +169,67 @@ export async function readOneSessionBackgroundFields(
   id: string,
 ): Promise<SessionBackgroundFields | null> {
   return (await readSessionBackgroundFields(prisma, [id])).get(id) ?? null;
+}
+
+/**
+ * Per session, the tasks it created (`task.creator_session_id`) that some work session carries now
+ * (`sessionCarriesTaskSql`, the definition every Running/Queued surface reads): the count beside a list row's title
+ * (docs/mocks/session-row-running-tasks). A task counts once: running when any of its carriers has a turn in flight
+ * or is parked with a wake source, queued when every carrier's turn is queued. A session none of whose tasks is
+ * carried is absent, unless one of its tasks is still open (OPEN or IN_PROGRESS) with nothing carrying it: that
+ * session is present with `running` and `queued` 0, so its row keeps a still ring (docs/mocks/session-row-task-idle,
+ * the owner's choice A, 2026-11-29). A session whose tasks have all finished (done, failed or cancelled) is absent.
+ * `creators` narrows the read to those sessions; null reads the whole account's carried tasks only (a handful of
+ * rows) and no idle sessions. Each session found also carries its Tasks strip tallies, `done`, `failed` and `total`
+ * (`readCreatedTaskTallies`), which the row draws as progress (docs/mocks/session-row-task-progress): those read
+ * every task of those sessions alone.
+ */
+export async function readCreatedTasksActive(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  ownerId: string,
+  creators: readonly string[] | null,
+): Promise<Map<string, SessionCreatedTasksActive>> {
+  if (creators !== null && creators.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<Array<{ creatorId: string; queued: boolean }>>(Prisma.sql`
+    SELECT t."creator_session_id" AS "creatorId",
+           bool_and(${Prisma.raw(turnSql('carrier'))} IS NOT DISTINCT FROM 'QUEUED') AS "queued"
+      FROM "session" carrier
+      JOIN "task" t ON t."id" = carrier."task_id"
+     WHERE carrier."owner_id" = ${ownerId}::uuid
+       AND carrier."task_id" IS NOT NULL
+       AND ${Prisma.raw(sessionCarriesTaskSql('carrier'))}
+       AND t."creator_session_id" IS NOT NULL
+       ${creators === null ? Prisma.empty : Prisma.sql`AND t."creator_session_id" = ANY(${[...creators]}::uuid[])`}
+     GROUP BY t."creator_session_id", t."id"`);
+  const out = new Map<string, SessionCreatedTasksActive>();
+  for (const row of rows) {
+    const counts = out.get(row.creatorId) ?? { running: 0, queued: 0 };
+    if (row.queued) counts.queued += 1;
+    else counts.running += 1;
+    out.set(row.creatorId, counts);
+  }
+  // The sessions of `creators` with a task of their own still open and nothing carrying any: a still ring. Asked
+  // per session on the (owner, creator, status) index, so only the rows asked about are read.
+  if (creators !== null) {
+    const open = await prisma.$queryRaw<Array<{ creatorId: string }>>(Prisma.sql`
+      SELECT DISTINCT t."creator_session_id" AS "creatorId"
+        FROM "task" t
+       WHERE t."owner_id" = ${ownerId}::uuid
+         AND t."creator_session_id" = ANY(${[...creators]}::uuid[])
+         AND t."status" IN ('OPEN'::task_status, 'IN_PROGRESS'::task_status)`);
+    for (const { creatorId } of open) if (!out.has(creatorId)) out.set(creatorId, { running: 0, queued: 0 });
+  }
+  const tallies = await readCreatedTaskTallies(prisma, ownerId, [...out.keys()]);
+  for (const [creatorId, counts] of out) {
+    const tally = tallies.get(creatorId);
+    Object.assign(counts, tally);
+    // Nothing in flight and, counted as the Tasks strip counts (a task taken over counts as the one that took it
+    // over), nothing left unfinished: the badge goes, failures included (D3).
+    if (counts.running + counts.queued === 0 && (!tally || tally.total - tally.done - tally.failed <= 0)) {
+      out.delete(creatorId);
+    }
+  }
+  return out;
 }
 
 /** The session columns `runStalled` reads, as a reader selects them beside the run reason. */

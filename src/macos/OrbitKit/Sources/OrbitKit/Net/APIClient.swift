@@ -310,6 +310,12 @@ public final class APIClient: @unchecked Sendable {
         try await post("sessions/\(id)/restart", body: Optional<Empty>.none)
     }
 
+    /// `POST /sessions/:id/start-anyway`: let a session Keep Free holds start below its runner's floor
+    /// (web `startAnyway`). People only: refused with a reason when nothing holds it there any more.
+    public func startAnyway(_ id: String) async throws {
+        _ = try await postRaw("sessions/\(id)/start-anyway", body: Optional<Empty>.none)
+    }
+
     /// One session request as it stands now — the state a request card shows (`SessionRequestView`).
     public func sessionRequest(_ id: String) async throws -> SessionRequestView {
         try await get("session-requests/\(id)")
@@ -349,6 +355,16 @@ public final class APIClient: @unchecked Sendable {
         if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
         q.append(URLQueryItem(name: "maxPayload", value: String(APIClient.maxEventPayload)))
         return try await get("sessions/\(sessionID)/events/page", query: q, timeout: timeout)
+    }
+
+    /// The session's permission-mode changes recorded just before the one numbered `before` (its `seq`), oldest first:
+    /// the page older than the newest ones its detail carries, read as the transcript pages back (web parity:
+    /// `getSessionPermissionModeChanges`).
+    public func permissionModeChanges(sessionID: String, before: Int,
+                                      limit: Int? = nil) async throws -> SessionPermissionModeChangePage {
+        var q = [URLQueryItem(name: "before", value: String(before))]
+        if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
+        return try await get("sessions/\(sessionID)/permission-mode-changes", query: q)
     }
 
     /// The page of a session's history around one record — a turn, an event or a tool call, by its
@@ -477,7 +493,11 @@ public final class APIClient: @unchecked Sendable {
     // Open/Completed/Trash, and permanently purge. Canonical transport names are attempted first;
     // the pre-Completed aliases remain a narrow compatibility fallback.
     public func endSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/end", body: Optional<Empty>.none) }
-    public func completeSession(_ id: String) async throws {
+    public func completeSession(_ id: String, withdrawPendingQuestions: Bool = false) async throws {
+        if withdrawPendingQuestions {
+            _ = try await postRaw("sessions/\(id)/complete", body: ["withdrawPendingQuestions": true])
+            return
+        }
         do {
             _ = try await postRaw("sessions/\(id)/complete", body: Optional<Empty>.none)
         } catch APIError.http(let status, _) where status == 404 || status == 405 {
@@ -2403,10 +2423,12 @@ public final class APIClient: @unchecked Sendable {
     // MARK: main checkout Git (docs/main-checkout-git-contract.md §10.4)
 
     /// The main checkout as its runner sees it now, with the patches of `diff` (repeated `diff=` per file,
-    /// at most 20).
-    public func mainCheckout(workspaceId: String, diff: [String] = []) async throws -> MainCheckoutRead {
-        try await get("workspaces/\(workspaceId)/main-checkout",
-                      query: diff.prefix(20).map { URLQueryItem(name: "diff", value: $0) })
+    /// at most 20). `commit` answers those patches from that commit against its first parent instead of the
+    /// working tree (the snapshot's "Not pushed" rows); the runner refuses a sha outside `upstream..HEAD`.
+    public func mainCheckout(workspaceId: String, diff: [String] = [], commit: String? = nil) async throws -> MainCheckoutRead {
+        var query = diff.prefix(20).map { URLQueryItem(name: "diff", value: $0) }
+        if let commit, !commit.isEmpty { query.append(URLQueryItem(name: "commit", value: commit)) }
+        return try await get("workspaces/\(workspaceId)/main-checkout", query: query)
     }
 
     /// Move, commit, push or rescue. Pending until the runner answers; the outcome is a line in the

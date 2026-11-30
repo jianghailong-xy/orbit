@@ -342,10 +342,10 @@ class ManagementDeviceTest {
                 click(hasText("Machines & models") and hasClickAction()); await("Controlled remote")
                 click(hasText("Controlled remote") and hasClickAction()); await("Max Concurrent")
                 // One window per Engines row; Antigravity's names the account a new session starts on above its own.
-                await("Next: Default"); await("2 accounts signed in"); await("98% remaining")
-                compose.onAllNodesWithText("98% remaining", substring = true).onFirst().performScrollTo()
+                await("Next: Default"); await("2 accounts signed in"); await("2%")
+                compose.onAllNodesWithText("2%").onFirst().performScrollTo()
                 capture("agy-runner-engines")
-                click(hasText("Antigravity CLI") and hasClickAction()); await("Accounts"); await("4% remaining")
+                click(hasText("Antigravity CLI") and hasClickAction()); await("Accounts"); await("96%")
                 capture("agy-engine")
                 compose.onAllNodesWithText("Google terms", substring = true).onLast().performScrollTo()
                 compose.onNode(hasText("Add Account") and hasClickAction()).assertExists()

@@ -119,8 +119,7 @@ public enum ScheduleCopy {
         "OPEN_PR": ScheduleAccessCopy(label: "Open a PR", detail: "edits in its own worktree and opens a PR. It can't merge or deploy.", brief: "edits in its own worktree and opens a PR. It can't merge or deploy."),
     ]
     public enum Costs {
-        public static let upTo = "Up to {runs}, {minutes} min each"
-        public static let upToLower = "up to {runs}, {minutes} min each"
+        public static let upTo = "Up to {runs}"
         public static let runsOnly = "up to {runs}"
         public static let runsOne = "{count} run a week"
         public static let runsOther = "{count} runs a week"
@@ -267,7 +266,6 @@ public enum ScheduleCopy {
     public static let keep: [String: String] = [
         "ACCESS_LEVEL": "Keep check only",
         "RUNS_PER_WEEK": "Keep weekly",
-        "RUN_LIMIT": "Keep {minutes} min",
         "WORKSPACE": "Keep in {workspace}",
         "other": "Keep as it is",
     ]
@@ -280,7 +278,6 @@ public enum ScheduleCopy {
         public static let paused = "Paused"
         public static let resumed = "Resumed"
         public static let ended = "Ended: {reason}"
-        public static let minutes = "{minutes} min"
         public static let noEnd = "no end"
         public static let renamed = "Renamed from “{title}”"
         public static let who: [String: String] = [
@@ -299,7 +296,6 @@ public enum ScheduleCopy {
             "endAt": "Ends",
             "maxRuns": "Runs",
             "accessLevel": "Access",
-            "runLimitMinutes": "Run limit",
             "workspaceId": "Workspace",
         ]
     }
@@ -312,7 +308,7 @@ public enum ScheduleCopy {
         public static let runsIn = "Runs in"
         public static let may = "May"
         public static let costs = "Costs"
-        public static let tail = "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, longer runs, more access or another workspace need your Allow."
+        public static let tail = "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, more access or another workspace need your Allow."
         public static let placeholder = "Say what to change…"
         public static let openSchedule = "Open"
         public static let openInScheduled = "Open in Scheduled"
@@ -349,7 +345,6 @@ public enum ScheduleCopy {
         public static let titles: [String: String] = [
             "ACCESS_LEVEL": "Let {title} open PRs?",
             "RUNS_PER_WEEK": "Let {title} run more often?",
-            "RUN_LIMIT": "Let {title} run longer?",
             "WORKSPACE": "Let {title} run in {workspace}?",
             "PROBE_COMMAND": "Let {title} check with a new command?",
         ]
@@ -475,7 +470,6 @@ public enum ScheduleCopy {
         "access.OPEN_PR.detail": ScheduleCopy.access["OPEN_PR"]!.detail,
         "access.OPEN_PR.brief": ScheduleCopy.access["OPEN_PR"]!.brief,
         "costs.upTo": ScheduleCopy.Costs.upTo,
-        "costs.upToLower": ScheduleCopy.Costs.upToLower,
         "costs.runsOnly": ScheduleCopy.Costs.runsOnly,
         "costs.runs.one": ScheduleCopy.Costs.runsOne,
         "costs.runs.other": ScheduleCopy.Costs.runsOther,
@@ -598,7 +592,6 @@ public enum ScheduleCopy {
         "stopConfirm.cancel": ScheduleCopy.StopConfirm.cancel,
         "keep.ACCESS_LEVEL": ScheduleCopy.keep["ACCESS_LEVEL"]!,
         "keep.RUNS_PER_WEEK": ScheduleCopy.keep["RUNS_PER_WEEK"]!,
-        "keep.RUN_LIMIT": ScheduleCopy.keep["RUN_LIMIT"]!,
         "keep.WORKSPACE": ScheduleCopy.keep["WORKSPACE"]!,
         "keep.other": ScheduleCopy.keep["other"]!,
         "history.change": ScheduleCopy.History.change,
@@ -629,7 +622,6 @@ public enum ScheduleCopy {
         "history.paused": ScheduleCopy.History.paused,
         "history.resumed": ScheduleCopy.History.resumed,
         "history.ended": ScheduleCopy.History.ended,
-        "history.minutes": ScheduleCopy.History.minutes,
         "history.noEnd": ScheduleCopy.History.noEnd,
         "history.renamed": ScheduleCopy.History.renamed,
         "history.who.USER": ScheduleCopy.History.who["USER"]!,
@@ -644,7 +636,6 @@ public enum ScheduleCopy {
         "history.fields.endAt": ScheduleCopy.History.fields["endAt"]!,
         "history.fields.maxRuns": ScheduleCopy.History.fields["maxRuns"]!,
         "history.fields.accessLevel": ScheduleCopy.History.fields["accessLevel"]!,
-        "history.fields.runLimitMinutes": ScheduleCopy.History.fields["runLimitMinutes"]!,
         "history.fields.workspaceId": ScheduleCopy.History.fields["workspaceId"]!,
         "changeConversation.title": ScheduleCopy.ChangeConversation.title,
         "changeConversation.lead": ScheduleCopy.ChangeConversation.lead,
@@ -683,7 +674,6 @@ public enum ScheduleCopy {
         "envelopeCard.checkedEachRun": ScheduleCopy.EnvelopeCard.checkedEachRun,
         "envelopeCard.titles.ACCESS_LEVEL": ScheduleCopy.EnvelopeCard.titles["ACCESS_LEVEL"]!,
         "envelopeCard.titles.RUNS_PER_WEEK": ScheduleCopy.EnvelopeCard.titles["RUNS_PER_WEEK"]!,
-        "envelopeCard.titles.RUN_LIMIT": ScheduleCopy.EnvelopeCard.titles["RUN_LIMIT"]!,
         "envelopeCard.titles.WORKSPACE": ScheduleCopy.EnvelopeCard.titles["WORKSPACE"]!,
         "envelopeCard.titles.PROBE_COMMAND": ScheduleCopy.EnvelopeCard.titles["PROBE_COMMAND"]!,
         "sessionPreview.create": ScheduleCopy.SessionPreview.create,
