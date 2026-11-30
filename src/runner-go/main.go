@@ -846,8 +846,8 @@ func startService(cfg *RunnerConfig, proxyVars []envVar) registerOutcome {
 	gaps := 0
 	state := func() (serviceState, bool) { return launchdState(svc.label, &gaps) }
 	if svc.unit != "" {
-		restarts := systemdRestarts(svc.unit)
-		state = func() (serviceState, bool) { return systemdState(svc.unit, restarts) }
+		restarts := systemdRestarts(svc.unit, svc.userUnit)
+		state = func() (serviceState, bool) { return systemdState(svc.unit, svc.userUnit, restarts) }
 	}
 	server := strings.TrimRight(cfg.ServerURL, "/")
 	fmt.Printf("    Waiting for the runner to reach %s (up to %s)…\n", server, onlineWait)

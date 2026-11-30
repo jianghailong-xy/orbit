@@ -683,7 +683,7 @@ func readLocalService() localServiceStatus {
 	}
 	switch runtime.GOOS {
 	case "linux":
-		return readSystemdService(u, systemdShow)
+		return readSystemdService(u, func(unit string) (map[string]string, error) { return systemdShow(unit, false) })
 	case "darwin":
 		return readLaunchdService(u)
 	}
