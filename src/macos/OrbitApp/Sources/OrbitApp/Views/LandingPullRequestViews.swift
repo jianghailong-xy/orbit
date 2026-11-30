@@ -108,7 +108,7 @@ struct LandingPullRequestBlock: View {
 }
 
 /// The workspace's Landing section (docs/mocks/protected-branch-landing, option A, owner 2026-11-23): two full-width
-/// rows, Pull request and Push as me (Default), with the permissions notice and the refusal notice under
+/// rows, Push as me (Default) and Pull request, with the permissions notice and the refusal notice under
 /// them. The port of web's `WorkspaceLandingSetting`; it reads the `landing` block of the workspace's own read.
 struct WorkspaceLandingSection: View {
     @Environment(AppModel.self) private var app
@@ -142,14 +142,14 @@ struct WorkspaceLandingSection: View {
                 Text(WorkspaceLandingCopy.notGithub).font(.orbitLabel).foregroundStyle(.secondary)
             } else {
                 Text(WorkspaceLandingCopy.lead).font(.orbitLabel).foregroundStyle(.secondary)
-                choice(WorkspaceLandingCopy.pullRequest, badge: nil,
-                       body: WorkspaceLandingCopy.pullRequestBody, mode: "PULL_REQUEST", landing: landing)
                 choice(WorkspaceLandingCopy.pushAsMe, badge: WorkspaceLandingCopy.defaultBadge,
                        body: WorkspaceLandingCopy.pushAsMeBody, mode: "PUSH_AS_ME", landing: landing)
                 if landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" {
                     Text(WorkspaceLandingCopy.notConnected).font(.orbitLabel).foregroundStyle(.secondary)
                     Button(WorkspaceLandingCopy.connect) { connect() }
                 }
+                choice(WorkspaceLandingCopy.pullRequest, badge: nil,
+                       body: WorkspaceLandingCopy.pullRequestBody, mode: "PULL_REQUEST", landing: landing)
                 if let pending = landing.permissionsPending {
                     notice(WorkspaceLandingCopy.permissionsText(account: pending.account), linkTitle: WorkspaceLandingCopy.review,
                            url: pending.reviewUrl, identifier: "landing-permissions-pending")

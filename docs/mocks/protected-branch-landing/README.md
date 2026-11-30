@@ -32,6 +32,6 @@ The owner confirmed the board on 2026-11-23 with the recommended option on all t
 
 `04-push-as-me-default-web.png` is rendered from the real `WorkspaceLandingSetting` and the app's CSS after the change.
 New workspaces store PUSH_AS_ME and show it selected. Migration 1870 pins every earlier workspace to PULL_REQUEST, so
-none of them changes. The Default badge moves to Push as me, and the Faster badge goes because the Mac and Android rows
+none of them changes. Push as me is listed first with the Default badge, and the Faster badge goes because the Mac and Android rows
 hold one badge. Edge case: a new workspace whose GitHub connection lapses keeps Push as me selected but disabled, and
 its landings open a pull request until GitHub is connected again.
