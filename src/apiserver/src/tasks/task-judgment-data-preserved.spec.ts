@@ -3643,6 +3643,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // items. None of the preserved relations, and no trigger, function or DONE fence changes. Written as 1840,
       // renumbered to 1850 after main took 1840.
       '1850_schedule_run_limit_removed',
+      // 1870 sets `workspace.landing_mode` to PULL_REQUEST where it is NULL and makes PUSH_AS_ME the column default.
+      // Rows and a default of `workspace` only; no `task`, `session`, ledger table or preserved trigger/function is
+      // touched, and no DONE fence changes.
+      '1870_workspace_landing_push_as_me_default',
       // 1853 adds the nullable session.runner_lost_at (catalog only, no default, no row rewritten) and builds the partial
       // index session_runner_lost_held_idx on it CONCURRENTLY. Only `session` is touched; no trigger, function, preserved
       // relation or DONE fence changes.
