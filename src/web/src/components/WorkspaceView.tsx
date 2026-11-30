@@ -11539,7 +11539,10 @@ export function WorkspaceView({
       <Tooltip side="bottom" align="end" content={SESSION_PROJECT_COPY.openProject}>
         <button type="button" className="session-kebab session-folder-head-more session-project-page-open"
           aria-label={SESSION_PROJECT_COPY.openProject}
-          onClick={() => navigate(`/projects/${encodeId(openProjectId)}`)}>
+          onClick={() => navigate(`/projects/${encodeId(openProjectId)}`, {
+            // The project page's "← Projects" comes back here, panel and all, not to the list.
+            state: { returnTo: window.location.pathname + window.location.search },
+          })}>
           <AppstoreOutlined />
         </button>
       </Tooltip>
