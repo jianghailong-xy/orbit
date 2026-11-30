@@ -8613,6 +8613,12 @@ button.toast--pill:focus-visible {
   min-width: 300px;
   max-width: calc(100vw - 16px);
 }
+@media (max-width: 600px) {
+  /* Its natural width would run past the screen's edge from the capsule: 300px (the board's minimum) fits, and the notes wrap. */
+  .orbit-select-popup.composer-mode-popup {
+    width: min(300px, calc(100vw - 16px));
+  }
+}
 .composer-mode-popup .orbit-select-option {
   white-space: normal;
   text-overflow: clip;
