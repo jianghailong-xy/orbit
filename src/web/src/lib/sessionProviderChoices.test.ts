@@ -430,10 +430,31 @@ describe('the runner’s Codex accounts, on Codex’s own sign-in', () => {
     expect(accountsOf(codex([{ id: 'default', auth: 'yes' }]))).toBeUndefined();
     expect(loginOf(engineProviders(CODEX, sources({ engineHealth: codex([{ id: 'default', name: 'Personal', auth: 'yes' }]) })))?.label).toBe('Personal');
     expect(loginOf(engineProviders(CODEX, sources()))?.label).toBe('Default');
-    const signedOut = codex([{ id: 'default', auth: 'no' }, { id: '3fa91c2e', auth: 'yes' }]);
+    const signedOut = codex([{ id: 'default', auth: 'no' }, { id: '3fa91c2e', auth: 'no' }]);
     signedOut[1].auth = 'no' as never;
     expect(loginOf(engineProviders(CODEX, sources({ engineHealth: signedOut, planUsage: usage })))?.unavailable).toBe('Not signed in');
     expect(accountsOf(signedOut)).toBeUndefined();
+  });
+
+  it('keeps the sign-in runnable while another of its accounts is signed in — Default signed out is not the engine', () => {
+    const engines = (defaultAuth: 'yes' | 'no', other: 'yes' | 'no') => [
+      {
+        engine: 'codex' as const,
+        installed: true,
+        auth: 'no' as const,
+        accounts: [
+          { id: 'default', home: home('default'), codexHome: home('default'), auth: defaultAuth },
+          { id: '3fa91c2e', name: 'Work', home: home('3fa91c2e'), codexHome: home('3fa91c2e'), auth: other },
+        ],
+      },
+    ];
+    const runnable = loginOf(engineProviders(CODEX, sources({ engineHealth: engines('no', 'yes'), planUsage: usage })));
+    expect(runnable?.unavailable).toBeUndefined();
+    // The signed-out Default gets no row; the account that can run is the sign-in's own choice.
+    expect(runnable?.accounts).toEqual([{ id: '3fa91c2e', label: 'Work', quota: 'Weekly 0%' }]);
+    const noneCanRun = loginOf(engineProviders(CODEX, sources({ engineHealth: engines('no', 'no'), planUsage: usage })));
+    expect(noneCanRun?.unavailable).toBe('Not signed in');
+    expect(noneCanRun?.accounts).toBeUndefined();
   });
 
   it("lists a Claude login's accounts on Claude Code's sign-in, each by the window that stops it", () => {

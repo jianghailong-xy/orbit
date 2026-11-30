@@ -40,8 +40,7 @@ test('the tree cap does not count a session waiting on its own child', async () 
   assert.match(treeCount, /tree\."root_session_id" = s\."root_session_id"/);
   assert.match(treeCount, /NOT EXISTS/);
   assert.match(treeCount, /child\."parent_session_id" = tree\.id/);
-  // Queued or in flight (PENDING or RUNNING), read through sessions/session-turn-state.ts.
-  assert.match(treeCount, /\(CASE WHEN child\."finished_at" IS NULL THEN child\."turn_state" END\) IN \('QUEUED', 'IN_FLIGHT'\)/);
+  assert.match(treeCount, /child\."finished_at" IS NULL\s+AND child\."turn_state" IN \('QUEUED', 'IN_FLIGHT'\)/);
 });
 
 // The exemption is scoped to the tree cap. The runner cap is the safety net that makes
@@ -53,7 +52,7 @@ test('the runner cap still counts every session in flight (RUNNING)', async () =
     text.indexOf('FROM "session" active'),
     text.indexOf('-- Batch-run cap'),
   );
-  assert.match(runnerCount, /\(CASE WHEN active\."finished_at" IS NULL THEN active\."turn_state" END\) = 'IN_FLIGHT'/);
+  assert.match(runnerCount, /active\."finished_at" IS NULL AND active\."turn_state" = 'IN_FLIGHT'/);
   assert.doesNotMatch(runnerCount, /phase/);
   assert.doesNotMatch(runnerCount, /NOT EXISTS/);
 });

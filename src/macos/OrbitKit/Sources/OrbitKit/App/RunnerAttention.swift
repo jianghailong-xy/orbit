@@ -510,12 +510,21 @@ public enum RunnerAttention {
         return LoginEngine(rawValue: provider) == nil
     }
 
-    /// The login CLIs installed on this machine, in `LoginEngine` order, when not one of them is signed in
-    /// and no workspace here runs on a key or a pool instead — then nothing can run on it, whether or not
-    /// it has a workspace yet (web's `noCliSignedIn`). Nil when one is signed in or its sign-in is unknown,
-    /// when none is installed, and when a workspace runs on a key: that machine runs without any sign-in,
-    /// so a signed-out login is news only to the workspaces on it (`signedOutItems`). Settings counts the
-    /// machine by the same answer (`MachinesAndModels.attention`).
+    /// Whether the runner's last report says this engine's login answers yes: Default's own answer, or
+    /// one of the engine's other accounts'. A CLI that keeps accounts runs a session on one of them
+    /// while Default is signed out, so Default's "no" alone is not the engine being signed out (web's
+    /// `engineSignedIn`).
+    private static func engineSignedIn(_ health: RunnerEngineHealth?) -> Bool {
+        guard let health else { return false }
+        return health.auth != "no" || (health.accounts ?? []).contains { $0.auth == "yes" }
+    }
+
+    /// The login CLIs installed on this machine, in `LoginEngine` order, when not one of them — nor any
+    /// account of one — is signed in and no workspace here runs on a key or a pool instead — then nothing
+    /// can run on it, whether or not it has a workspace yet (web's `noCliSignedIn`). Nil when one is
+    /// signed in or its sign-in is unknown, when none is installed, and when a workspace runs on a key:
+    /// that machine runs without any sign-in, so a signed-out login is news only to the workspaces on it
+    /// (`signedOutItems`). Settings counts the machine by the same answer (`MachinesAndModels.attention`).
     ///
     /// A signed-out Claude Code on a machine blocked for the Claude region (`region`) is no CLI to sign
     /// in: Orbit won't start a Claude sign-in there, and the region's own item says why.
@@ -526,7 +535,7 @@ public enum RunnerAttention {
         let installed = LoginEngine.allCases.filter {
             health($0)?.installed == true && !($0 == .claude && health($0)?.auth == "no" && region?.blocked == true)
         }
-        guard !installed.isEmpty, installed.allSatisfy({ health($0)?.auth == "no" }),
+        guard !installed.isEmpty, !installed.contains(where: { engineSignedIn(health($0)) }),
               !workspaces.contains(where: runsOnKeyOrPool) else { return nil }
         return installed
     }
@@ -563,7 +572,7 @@ public enum RunnerAttention {
                                        _ workspaces: [RunnerAttentionWorkspace]) -> [RunnerAttentionItem] {
         LoginEngine.allCases.compactMap { engine in
             guard let health = runner.engines?.first(where: { $0.engine == engine.rawValue }),
-                  health.installed == true, health.auth == "no" else { return nil }
+                  health.installed == true, !engineSignedIn(health) else { return nil }
             if engine == .claude && runner.region?.blocked == true { return nil }
             let users = workspacesOn(workspaces, engine)
             guard !users.isEmpty else { return nil }

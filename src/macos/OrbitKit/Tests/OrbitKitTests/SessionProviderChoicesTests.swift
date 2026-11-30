@@ -305,6 +305,28 @@ final class SessionProviderChoicesTests: XCTestCase {
         XCTAssertNil(providers("kimi", sources(engines: report)).first?.unavailable)
     }
 
+    func testKeepsTheSignInRunnableWhileAnotherOfItsAccountsIsSignedIn() {
+        let accounts = [
+            RunnerEngineAccount(id: "default", auth: "no", home: "/root/.claude"),
+            RunnerEngineAccount(id: "fad98727", name: "Work", auth: "yes", home: "/root/.orbit/claude-accounts/fad98727"),
+        ]
+        let runnable = providers("claude", sources(engines: [
+            RunnerEngineHealth(engine: "claude", installed: true, auth: "no", accounts: accounts),
+        ])).first
+        XCTAssertNil(runnable?.unavailable)
+        // The signed-out Default gets no row; the account that can run is the sign-in's own choice.
+        XCTAssertEqual(runnable?.accounts?.map(\.id), ["fad98727"])
+        XCTAssertEqual(runnable?.accounts?.first?.label, "Work")
+        let noneCanRun = providers("claude", sources(engines: [
+            RunnerEngineHealth(engine: "claude", installed: true, auth: "no", accounts: [
+                RunnerEngineAccount(id: "default", auth: "no", home: "/root/.claude"),
+                RunnerEngineAccount(id: "fad98727", auth: "no", home: "/root/.orbit/claude-accounts/fad98727"),
+            ]),
+        ])).first
+        XCTAssertEqual(noneCanRun?.unavailable, "Not signed in")
+        XCTAssertNil(noneCanRun?.accounts)
+    }
+
     func testBlocksAKeyWhoseEnginesCLIIsNotInstalledAndKeepsItOnASignedOutOne() {
         let missing = providers("kimi", sources([moonshot], engines: [health("kimi", installed: false, auth: "unknown")]))
         XCTAssertEqual(missing.first { $0.slug == "moonshot" }?.unavailable, "Not installed")

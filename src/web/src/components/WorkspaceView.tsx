@@ -7144,8 +7144,15 @@ export function WorkspaceView({
   }, [waitingReveal]);
   // Content that lands while a card is held — the rest of the first page, a receipt, a page of older
   // events — is put back before the browser paints, so the card does not visibly jump and return.
+  // A reader at the tail is put back too: a receipt whose moment is older than every loaded row is
+  // drawn at the head of the window (decisionReceiptAnchor's `head`), and the scroller does not
+  // anchor (overflow-anchor: none), so that insert would carry the reader back up into old history
+  // with the newest message below the fold and the jump button as the only way down. On a reload
+  // the cached transcript is pinned before the decisions read lands, so nothing else re-follows it.
   useLayoutEffect(() => {
-    keepLanding();
+    if (keepLanding()) return;
+    const el = scrollRef.current;
+    if (el && atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
   }, [transcriptEvents, transcriptInserts, approvals, keepLanding]);
   // The start card's "View tasks": the tasks this conversation filed are the strip above the
   // composer, so it is opened there rather than navigating away from the card being read. The same
