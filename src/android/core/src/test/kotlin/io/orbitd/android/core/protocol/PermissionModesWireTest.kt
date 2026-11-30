@@ -96,7 +96,6 @@ class PermissionModesWireTest {
         val lines = PermissionModeDisplay.lines(PermissionModes.changes(every), PermissionModes.intent(every), PermissionModes.actual(every),
             noAutoModel = "Haiku 4.5", runsAsRoot = false, scheduledOnClaude = false)
         assertEquals(listOf(
-            "Started in Auto",
             "Mode set back to Auto by the runner — Claude had started in Default",
             "Mode set to Plan by you, on the web",
             "Mode set to Accept Edits by you, on iOS",
@@ -106,7 +105,7 @@ class PermissionModesWireTest {
             "Mode set to Auto by you, on Android",
             "Mode now Default — you picked Haiku 4.5, which has no Auto",
         ), lines.map { it.text })
-        assertEquals(listOf(false, false, false, false, false, false, false, false, true), lines.map { it.gap })
+        assertEquals(listOf(false, false, false, false, false, false, false, true), lines.map { it.gap })
         val root = session("root-runner")
         val claim = PermissionModeDisplay.lines(PermissionModes.changes(root), PermissionModes.intent(root), PermissionModes.actual(root),
             noAutoModel = null, runsAsRoot = true, scheduledOnClaude = false).single()

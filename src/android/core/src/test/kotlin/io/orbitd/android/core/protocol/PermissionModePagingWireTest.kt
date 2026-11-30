@@ -87,13 +87,13 @@ class PermissionModePagingWireTest {
         for (body in pages) held = held.withOlder(held.changes.first().seq!!, PermissionModes.page(body))
         val lines = PermissionModeDisplay.lines(held.changes, PermissionModes.intent(detail), PermissionModes.actual(detail), null,
             runsAsRoot = false, scheduledOnClaude = false)
-        // A report the runner then corrected is said once, by the correction: the claim one line, each pick one, each correction one.
-        assertEquals(1 + 6 + 52, lines.size)
+        // A report the runner then corrected is said once, by the correction: each pick one line, each correction one. The
+        // first claim, in the mode asked for, says nothing.
+        assertEquals(6 + 52, lines.size)
         assertEquals(lines.size, lines.map { it.key }.toSet().size)
-        assertEquals("Started in Auto", lines.first().text)
         assertEquals(listOf(", on the web", ", on iOS", ", on Android", ", on the web", ", on iOS", ", on Android").map { " by you$it" },
-            lines.subList(1, 7).map { it.after })
-        assertTrue(lines.drop(7).all { it.text == "Mode set back to Auto by the runner — Claude had started in Default" })
+            lines.subList(0, 6).map { it.after })
+        assertTrue(lines.drop(6).all { it.text == "Mode set back to Auto by the runner — Claude had started in Default" })
         // Placed among rows by their moment: every line goes somewhere, once.
         val placed = PermissionModeDisplay.place(listOf(held.changes.first().at), lines)
         assertEquals(lines.size, placed.values.sumOf { it.size })

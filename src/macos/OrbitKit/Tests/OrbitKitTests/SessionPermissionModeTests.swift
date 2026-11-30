@@ -154,6 +154,20 @@ final class SessionPermissionModeTests: XCTestCase {
         XCTAssertEqual(change(from: nil, to: "auto", cause: "CLAIM").line, "Started in Auto — assigned at claim")
     }
 
+    /// As on the web: a first claim in the mode asked for is how every session starts and draws no row; one the server
+    /// gave a reason for, a resume, or the newest change running short of the intent still does.
+    func testAPlainFirstClaimDrawsNoRow() {
+        let plain = change(from: nil, to: "auto", cause: "CLAIM")
+        XCTAssertFalse(plain.drawn(isLatest: true, intent: .auto, actual: "auto"))
+        XCTAssertFalse(plain.drawn(isLatest: false, intent: .bypass, actual: "default"))
+        XCTAssertTrue(plain.drawn(isLatest: true, intent: .bypass, actual: "auto"))
+        XCTAssertTrue(change(from: "default", to: "auto", cause: "CLAIM").drawn(isLatest: true, intent: .auto, actual: "auto"))
+        var root = plain
+        root.reason = "ROOT_RUNNER"
+        XCTAssertTrue(root.drawn(isLatest: true, intent: .auto, actual: "auto"))
+        XCTAssertTrue(change(from: "auto", to: "default", cause: "OWNER_PICK").drawn(isLatest: false, intent: .auto, actual: "auto"))
+    }
+
     /// Since migration 1810: each change's seq, the detail's word that older ones exist, and a page of them. Repeated
     /// transitions in one millisecond are rows apart and each drawn once, in the order they were recorded.
     func testRepeatedTransitionsAtOneMomentAreEachDrawnOnceInOrder() throws {

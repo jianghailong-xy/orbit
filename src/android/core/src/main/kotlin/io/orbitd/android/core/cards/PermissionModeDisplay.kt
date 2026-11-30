@@ -153,6 +153,9 @@ object PermissionModeDisplay {
             val next = changes.getOrNull(i + 1)
             if (change.cause in ENGINE_CAUSES && next?.cause == "RUNNER_CORRECTION" && next.fromMode == change.toMode) return@mapIndexedNotNull null
             val gap = standing == null && next == null && gapOpen && change.toMode == actual && !(scheduledOnClaude && actual == AUTO)
+            // As on the web: a first claim in the mode asked for is how every session starts and says nothing.
+            if (change.cause == "CLAIM" && change.fromMode == null && change.reason == null && !gap &&
+                !(scheduledOnClaude && change.toMode == AUTO)) return@mapIndexedNotNull null
             val shown = line(change, changes.getOrNull(i - 1), intent?.takeIf { gap }, noAutoModel, runsAsRoot, scheduledOnClaude)
             answeredAt[i]?.let { shown.copy(at = it) } ?: shown
         }

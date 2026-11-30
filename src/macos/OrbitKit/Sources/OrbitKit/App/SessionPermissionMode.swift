@@ -20,6 +20,14 @@ public struct SessionPermissionModeChange: Codable, Equatable, Sendable {
         return "permission-mode-\(at)-\(fromMode ?? "")-\(toMode)-\(cause)-\(client ?? "")"
     }
 
+    /// Whether the transcript draws this change (web `modeChangeLines`): a first claim in the mode asked for is how every
+    /// session starts and says nothing. It speaks when the server gave a reason, or when, as the newest change, it is
+    /// the mode running short of `intent`.
+    public func drawn(isLatest: Bool, intent: PermissionMode, actual: String?) -> Bool {
+        guard cause == "CLAIM", fromMode == nil, reason == nil else { return true }
+        return isLatest && actual != nil && actual != intent.rawValue && toMode == actual
+    }
+
     public var line: String {
         let mode = Self.label(toMode)
         switch cause {
