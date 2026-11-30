@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 41 |
-| `user` | 590 |
+| `user` | 598 |
 | `admin` | 31 |
-| `runner` | 259 |
+| `runner` | 260 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **925** |
+| **Total** | **934** |
 
 ## Public routes
 
@@ -163,7 +163,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/agents/:id` | path `id` | `WorkspacesController.remove` |
 | `GET` | `/api/agents/:id` | path `id` | `WorkspacesController.get` |
 | `PATCH` | `/api/agents/:id` | body `UpdateWorkspaceDto`; path `id` | `WorkspacesController.update` |
-| `GET` | `/api/agents/:id/main-checkout` | path `id`; query `diff` | `WorkspacesController.mainCheckoutRead` |
+| `GET` | `/api/agents/:id/main-checkout` | path `id`; query `commit`, `diff` | `WorkspacesController.mainCheckoutRead` |
 | `POST` | `/api/agents/:id/main-checkout/actions` | body `Object`; path `id` | `WorkspacesController.mainCheckoutAct` |
 | `POST` | `/api/agents/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId` | `WorkspacesController.mainCheckoutCancel` |
 | `GET` | `/api/agents/:id/permission-rules` | path `id` | `WorkspacesController.permissionRules` |
@@ -186,6 +186,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/auth/google/link` | body `GoogleLinkDto` | `GoogleAuthController.link` |
 | `POST` | `/api/auth/google/link/confirm` | body `GoogleExchangeDto` | `GoogleAuthController.confirmLink` |
 | `GET` | `/api/conditions/:id` | path `id` | `ConditionsController.get` |
+| `GET` | `/api/documents/activity` | query `before`, `tz` | `DriveController.activityPage` |
 | `GET` | `/api/documents/changes` | query `since` | `DriveController.changes` |
 | `GET` | `/api/documents/chats` | query `offset`, `q`, `status` | `DriveChatController.list` |
 | `POST` | `/api/documents/chats` | body `Object` | `DriveChatController.create` |
@@ -208,6 +209,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/documents/search` | query `cursor`, `limit`, `q` | `DriveController.search` |
 | `GET` | `/api/documents/syncs` | — | `DriveController.listSyncs` |
 | `GET` | `/api/documents/syncs/:id` | path `id` | `DriveController.getSync` |
+| `POST` | `/api/documents/syncs/:id/fix` | body `Object`; path `id` | `DriveChatController.fixSync` |
+| `POST` | `/api/documents/syncs/:id/handled` | path `id` | `DriveController.markSyncHandled` |
 | `DELETE` | `/api/documents/trash` | — | `DriveController.emptyTrash` |
 | `GET` | `/api/documents/trash` | query `cursor`, `limit` | `DriveController.trash` |
 | `DELETE` | `/api/documents/trash/groups/:id` | path `id` | `DriveController.deleteGroup` |
@@ -223,6 +226,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/documents/versions/:id` | path `id` | `DriveController.deleteVersion` |
 | `GET` | `/api/documents/versions/:id/content` | path `id` | `DriveController.downloadVersion` |
 | `POST` | `/api/documents/versions/:id/restore` | body `RestoreDriveVersionDto`; path `id` | `DriveController.restoreVersion` |
+| `GET` | `/api/drive/activity` | query `before`, `tz` | `DriveController.activityPage` |
 | `GET` | `/api/drive/changes` | query `since` | `DriveController.changes` |
 | `GET` | `/api/drive/chats` | query `offset`, `q`, `status` | `DriveChatController.list` |
 | `POST` | `/api/drive/chats` | body `Object` | `DriveChatController.create` |
@@ -245,6 +249,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/drive/search` | query `cursor`, `limit`, `q` | `DriveController.search` |
 | `GET` | `/api/drive/syncs` | — | `DriveController.listSyncs` |
 | `GET` | `/api/drive/syncs/:id` | path `id` | `DriveController.getSync` |
+| `POST` | `/api/drive/syncs/:id/fix` | body `Object`; path `id` | `DriveChatController.fixSync` |
+| `POST` | `/api/drive/syncs/:id/handled` | path `id` | `DriveController.markSyncHandled` |
 | `DELETE` | `/api/drive/trash` | — | `DriveController.emptyTrash` |
 | `GET` | `/api/drive/trash` | query `cursor`, `limit` | `DriveController.trash` |
 | `DELETE` | `/api/drive/trash/groups/:id` | path `id` | `DriveController.deleteGroup` |
@@ -524,7 +530,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sessions/:id/checkout/discard` | path `id` | `SessionsController.discardCheckout` |
 | `POST` | `/api/sessions/:id/commit` | path `id` | `SessionsController.commitWorktree` |
 | `GET` | `/api/sessions/:id/compact` | path `id` | `SessionsController.getCompact` |
-| `POST` | `/api/sessions/:id/complete` | path `id` | `SessionsController.complete` |
+| `POST` | `/api/sessions/:id/complete` | body `Object`; path `id` | `SessionsController.complete` |
 | `PATCH` | `/api/sessions/:id/config` | body `Object`; path `id` | `SessionsController.updateConfig` |
 | `GET` | `/api/sessions/:id/created-tasks` | path `id`; query `limit` | `SessionCreatedTasksController.read` |
 | `GET` | `/api/sessions/:id/diff` | path `id` | `SessionsController.diff` |
@@ -548,6 +554,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sessions/:id/merge-repair` | body `Object`; path `id` | `SessionsController.mergeRepair` |
 | `POST` | `/api/sessions/:id/move` | body `MoveSessionDto`; path `id` | `SessionsController.move` |
 | `GET` | `/api/sessions/:id/move-targets` | path `id` | `SessionsController.moveTargets` |
+| `GET` | `/api/sessions/:id/permission-mode-changes` | path `id`; query `before`, `limit` | `SessionsController.permissionModeChangePage` |
 | `DELETE` | `/api/sessions/:id/pin` | path `id` | `SessionsController.unpin` |
 | `POST` | `/api/sessions/:id/pin` | path `id` | `SessionsController.pin` |
 | `DELETE` | `/api/sessions/:id/purge` | path `id` | `SessionsController.purge` |
@@ -564,6 +571,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sessions/:id/share` | path `id` | `ShareLinksController.sessionLink` |
 | `POST` | `/api/sessions/:id/share` | path `id` | `ShareLinksController.enableSessionLink` |
 | `PUT` | `/api/sessions/:id/share` | body `PutShareLinkDto`; path `id` | `ShareLinksController.putSessionLink` |
+| `POST` | `/api/sessions/:id/start-anyway` | path `id` | `SessionsController.startAnyway` |
 | `GET` | `/api/sessions/:id/subagents` | path `id` | `SessionsController.subagentRuns` |
 | `PUT` | `/api/sessions/:id/tags` | body `SetSessionTagsDto`; path `id` | `SessionsController.setTags` |
 | `GET` | `/api/sessions/:id/task-moves` | path `id` | `SessionTaskMovesController.list` |
@@ -727,7 +735,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/workspaces/:id` | path `id` | `WorkspacesController.get` |
 | `PATCH` | `/api/workspaces/:id` | body `UpdateWorkspaceDto`; path `id` | `WorkspacesController.update` |
 | `POST` | `/api/workspaces/:id/clone/retry` | path `id` | `GithubWorkspaceController.retry` |
-| `GET` | `/api/workspaces/:id/main-checkout` | path `id`; query `diff` | `WorkspacesController.mainCheckoutRead` |
+| `GET` | `/api/workspaces/:id/main-checkout` | path `id`; query `commit`, `diff` | `WorkspacesController.mainCheckoutRead` |
 | `POST` | `/api/workspaces/:id/main-checkout/actions` | body `Object`; path `id` | `WorkspacesController.mainCheckoutAct` |
 | `POST` | `/api/workspaces/:id/main-checkout/actions/:requestId/cancel` | path `id`, `requestId` | `WorkspacesController.mainCheckoutCancel` |
 | `GET` | `/api/workspaces/:id/permission-rules` | path `id` | `WorkspacesController.permissionRules` |
@@ -920,7 +928,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/archive` | path `id` | `RunnerSessionsController.archiveSessionCompatibility` |
 | `POST` | `/api/runner/sessions/:id/artifacts/result` | body `Object`; path `id` | `RunnerApiController.artifactResult` |
 | `POST` | `/api/runner/sessions/:id/attachments` | path `id` | `RunnerApiController.uploadAttachment` |
-| `GET` | `/api/runner/sessions/:id/attachments/:attId` | path `attId`, `id` | `RunnerApiController.attachment` |
+| `GET` | `/api/runner/sessions/:id/attachments/:attId` | path `attId`, `id`; query `subagentRunId` | `RunnerApiController.attachment` |
 | `POST` | `/api/runner/sessions/:id/background-wake` | body `BackgroundWakeDto`; path `id` | `RunnerApiController.backgroundWake` |
 | `POST` | `/api/runner/sessions/:id/commit-result` | body `Object`; path `id` | `RunnerApiController.commitResult` |
 | `POST` | `/api/runner/sessions/:id/complete-session` | path `id` | `RunnerSessionsController.completeSession` |
@@ -931,7 +939,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/events` | body `Object`; path `id` | `RunnerApiController.events` |
 | `POST` | `/api/runner/sessions/:id/file-bundles` | body `CreateFileBundleDto`; path `id`; query `subagentRunId` | `RunnerFilesController.createBundle` |
 | `POST` | `/api/runner/sessions/:id/files` | body `UploadFileDto`; path `id`; query `subagentRunId` | `RunnerApiController.uploadFile` |
-| `GET` | `/api/runner/sessions/:id/files/:fileId` | path `fileId`, `id` | `RunnerFilesController.describe` |
+| `GET` | `/api/runner/sessions/:id/files/:fileId` | path `fileId`, `id`; query `subagentRunId` | `RunnerFilesController.describe` |
 | `DELETE` | `/api/runner/sessions/:id/files/:fileId/pin` | path `fileId`, `id`; query `subagentRunId` | `RunnerFilesController.unpin` |
 | `PUT` | `/api/runner/sessions/:id/files/:fileId/pin` | path `fileId`, `id`; query `subagentRunId` | `RunnerFilesController.pin` |
 | `POST` | `/api/runner/sessions/:id/finalize` | body `Object`; path `id` | `RunnerApiController.finalize` |
@@ -960,13 +968,14 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/subagents/:runId/stop` | path `id`, `runId` | `RunnerSubagentsController.stopRemoteSubagentRun` |
 | `POST` | `/api/runner/sessions/:id/takeover-leases` | body `Object`; path `id` | `RunnerApiController.takeoverLeases` |
 | `POST` | `/api/runner/sessions/:id/turn-complete` | body `Object`; path `id` | `RunnerApiController.turnComplete` |
+| `GET` | `/api/runner/sessions/:id/turns` | path `id`; query `around`, `limit` | `RunnerSessionsController.sessionTurns` |
 | `POST` | `/api/runner/sessions/:id/turns` | body `Object`; path `id` | `RunnerSessionsController.sendMessage` |
 | `POST` | `/api/runner/sessions/:id/turns/:turnId/suggestion` | path `id`, `turnId` | `RunnerApiController.turnSuggestion` |
 | `POST` | `/api/runner/sessions/:id/workflows` | body `WorkflowRunCreateDto`; path `id` | `RunnerSubagentsController.openWorkflowRun` |
 | `PATCH` | `/api/runner/sessions/:id/workflows/:workflowRunId` | body `WorkflowRunUpdateDto`; path `id`, `workflowRunId` | `RunnerSubagentsController.updateWorkflowRun` |
-| `GET` | `/api/runner/sessions/claim` | query `drainScope`, `fullScope` | `RunnerApiController.claim` |
+| `GET` | `/api/runner/sessions/claim` | query `drainScope`, `fullScope`, `residentEngines` | `RunnerApiController.claim` |
 | `POST` | `/api/runner/sessions/import` | body `Object` | `RunnerSessionsController.importSession` |
-| `GET` | `/api/runner/sessions/reclaim` | — | `RunnerApiController.reclaim` |
+| `GET` | `/api/runner/sessions/reclaim` | query `after`, `ids`, `limit`, `residentEngines`, `scope`, `status` | `RunnerApiController.reclaim` |
 | `GET` | `/api/runner/sessions/search` | query `limit`, `q` | `RunnerSessionsController.searchSessions` |
 | `POST` | `/api/runner/sessions/takeover-leases` | body `Object` | `RunnerApiController.takeoverLeasesBatch` |
 | `POST` | `/api/runner/sessions/worktrees-removable` | body `Object` | `RunnerApiController.worktreesRemovable` |

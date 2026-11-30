@@ -123,7 +123,11 @@ class WaitingCardHoldShellTest {
         openMember()
         await { shows(headLine) }
         // The read lands off the main thread, in real time: the card is measured once the open has brought it in, held it and laid it out.
-        await { CardFocus.pending(ProjectShell.WAITING) == null && CardFocus.held(ProjectShell.WAITING)?.key == "approval:a-quota" }
+        val brought = runCatching {
+            await { CardFocus.pending(ProjectShell.WAITING) == null && CardFocus.held(ProjectShell.WAITING)?.key == "approval:a-quota" }
+        }
+        assertTrue("the open brought the card in and held it: pending=${CardFocus.pending(ProjectShell.WAITING)} " +
+            "held=${CardFocus.held(ProjectShell.WAITING)} reported=${CardFocus.position(ProjectShell.WAITING, "approval:a-quota")}", brought.isSuccess)
         settle()
         await { waitingCard()?.boundsInRoot?.isEmpty == false }
         val top = topNow()
@@ -148,6 +152,16 @@ class WaitingCardHoldShellTest {
         serve(ahead(1), quota)
         arrive { shows("AHEAD-DECISION-1") }
         assertEquals("the card is held where it was brought to while one landed ahead of it", placed, topNow(), 1f)
+    }
+
+    /** A card short enough that bringing it in scrolls the list to its end. Compose sends that scroll through nested scrolling as user
+     * input; taken for the reader's drag, it ended at the end and followed the tail, which let the card go as soon as it was held. */
+    @Test fun aCardBroughtInAtTheListsEndIsStillHeld() {
+        serve(approval("a-quota", 9, "Retry the quota read"))
+        openMember()
+        await { shows("Retry the quota read") && CardFocus.pending(ProjectShell.WAITING) == null }
+        settle()
+        assertEquals("the card the open brought in is held", "approval:a-quota", CardFocus.held(ProjectShell.WAITING)?.key)
     }
 
     /** Held first (content that lands ahead is put back), then the reader touches the list: the next one is not put back. */

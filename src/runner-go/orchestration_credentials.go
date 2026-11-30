@@ -164,7 +164,7 @@ func storeOrchestrationCredential(sessionID, token string) error {
 		return err
 	}
 
-	tmp, err := os.CreateTemp(orchestrationCredentialsDir(), ".credential-*")
+	tmp, err := os.CreateTemp(orchestrationCredentialsDir(), orchestrationCredentialTempPrefix+"*")
 	if err != nil {
 		return err
 	}
@@ -236,10 +236,29 @@ func stageOrchestrationCredential(job *ClaimedSession) error {
 	return storeOrchestrationCredential(job.SessionID, job.OrchestrationToken)
 }
 
+// orchestrationCredentialTempPrefix names the temporary file a store writes before it renames it over the
+// session's credential (storeOrchestrationCredential).
+const orchestrationCredentialTempPrefix = ".credential-"
+
 // pruneOrchestrationCredentials removes credentials left by a crashed runner,
 // retaining only the exact session ids returned by reclaim. Unsafe or non-file
-// entries are never followed or removed.
+// entries are never followed or removed. A store's temporary file is left alone:
+// it may be a live refresh's (pruneOrchestrationTemporaries removes a crashed one).
 func pruneOrchestrationCredentials(liveSet map[string]bool) error {
+	return pruneOrchestrationEntries(func(name string) bool {
+		return liveSet[name] || strings.HasPrefix(name, orchestrationCredentialTempPrefix)
+	})
+}
+
+// pruneOrchestrationTemporaries removes the temporary files a crashed store left. Only a process that has
+// stored nothing yet may call it: a live store's would go too.
+func pruneOrchestrationTemporaries() error {
+	return pruneOrchestrationEntries(func(name string) bool {
+		return !strings.HasPrefix(name, orchestrationCredentialTempPrefix)
+	})
+}
+
+func pruneOrchestrationEntries(keep func(name string) bool) error {
 	dir := orchestrationCredentialsDir()
 	if err := validatePrivateDirectory(dir); err != nil {
 		if os.IsNotExist(err) {
@@ -254,7 +273,7 @@ func pruneOrchestrationCredentials(liveSet map[string]bool) error {
 	var errs []error
 	for _, entry := range entries {
 		name := entry.Name()
-		if liveSet[name] {
+		if keep(name) {
 			continue
 		}
 		if err := validatePathSegmentID(name); err != nil {

@@ -1445,12 +1445,18 @@ function AccountRow({
   const machineNameOf = useMachineName();
   const message = useToast();
   const qc = useQueryClient();
-  const kind = envKey ? 'in' : accountKindOf(account);
+  const panel = accountPanel(engine, account.id);
+  // Signed in from the card under this row: the runner list can lag that by a heartbeat or more, so
+  // while the card says "Signed in" the row says it too rather than "Signed out" right above it.
+  const [signedInHere, setSignedInHere] = useState(false);
+  const kind = envKey || (signedInHere && signIn === panel) ? 'in' : accountKindOf(account);
+  useEffect(() => {
+    if (signIn !== panel) setSignedInHere(false);
+  }, [signIn, panel]);
   const [editing, setEditing] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [confirmingDefault, setConfirmingDefault] = useState(false);
   const isDefault = account.id === 'default';
-  const panel = accountPanel(engine, account.id);
   // What became of the last removal asked for here, if it was this account's of this engine's: the
   // button says it is under way, and a machine that refused says why.
   const removal = runner.accountRemove;
@@ -1748,7 +1754,13 @@ function AccountRow({
       )}
       {signIn === panel && (
         <div className="re-panel">
-          <RunnerSignIn runnerId={runner.id} engine={engine} account={account.id} autoStart={engine !== 'kimi'} />
+          <RunnerSignIn
+            runnerId={runner.id}
+            engine={engine}
+            account={account.id}
+            autoStart={engine !== 'kimi'}
+            onSignedIn={() => setSignedInHere(true)}
+          />
         </div>
       )}
     </div>
@@ -2005,6 +2017,8 @@ export function MachineEngines({
         const open = openAccounts.includes(accountsGroup(runner.id, engine));
         // A Default removed from Orbit ends its engine's group (RemovedDefault).
         const removed = accounts.length > 0 ? health?.removedDefault : undefined;
+        // Its line goes once the login is off the machine (auth `no`); an absent auth shows it.
+        const removedLine = removed?.auth === 'no' ? undefined : removed;
         // What a removal leaves: an account on its way out is as good as gone.
         const staying = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
         return (
@@ -2033,14 +2047,14 @@ export function MachineEngines({
                 others={staying.filter((entry) => entry.id !== account.id).length}
                 next={account.id === next}
                 duplicateOf={repeats.get(account.id)}
-                lastOfGroup={index === accounts.length - 1 && !removed}
+                lastOfGroup={index === accounts.length - 1 && !removedLine}
                 envKey={runsOnEnvKey(health, account)}
                 regionBlocked={blockedForRegion}
                 signIn={signIn}
                 onSignIn={onSignIn}
               />
             ))}
-            {accountEngine !== null && open && removed && <RemovedDefault runner={runner} engine={accountEngine} removed={removed} />}
+            {accountEngine !== null && open && removedLine && <RemovedDefault runner={runner} engine={accountEngine} removed={removedLine} />}
           </Fragment>
         );
   };

@@ -595,8 +595,8 @@ final class WikiChatModel {
         await act { try await self.api.renameSession(sessionID, title: title) }
     }
 
-    func completeChat(_ sessionID: String) async -> Error? {
-        await act { try await self.api.completeSession(sessionID) }
+    func completeChat(_ sessionID: String, withdrawPendingQuestions: Bool) async -> Error? {
+        await act { try await self.api.completeSession(sessionID, withdrawPendingQuestions: withdrawPendingQuestions) }
     }
 
     func trashChat(_ sessionID: String) async -> Error? {

@@ -77,6 +77,8 @@ data class DirectorySession(
     val runStatus: String? = null, val endReason: String? = null, val error: String? = null, val retryAt: String? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,
+    /** Tasks this session created that are still running or queued; null when none and from an older server. */
+    val createdTasksActive: SessionCreatedTasksActive? = null,
     /** What the newest running sub-agent is doing, as its launch call described it; null when none is or it said nothing. */
     val runningSubagentTitle: String? = null,
     /** What a parked session is still doing (`TURN`, `BACKGROUND_JOB`, `WAITING`), as the server decides it; null when none and
@@ -196,7 +198,7 @@ internal fun listShowsFolders(isFolder: Boolean, view: SessionView, tag: String?
 
 internal fun List<DirectorySession>.withoutScheduledRuns() = filterNot { it.isScheduledRun || it.isScheduleChange }
 
-internal data class FolderRowSummary(val count: Int, val needsYou: Int, val running: Boolean, val jobs: Boolean = false)
+internal data class FolderRowSummary(val count: Int, val needsYou: Int, val running: Boolean)
 
 internal fun List<DirectorySession>.folderNeedsYouCount() = count { it.pendingApprovals > 0 && it.waitingKind != "START_REQUEST" }
 

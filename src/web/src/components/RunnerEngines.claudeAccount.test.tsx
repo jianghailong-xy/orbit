@@ -208,6 +208,26 @@ describe('a runner with two Claude accounts', () => {
     await vi.waitFor(() => expect(loginPosts()).toEqual([{ engine: 'claude', account: WORK.id }]));
   });
 
+  it('calls the account signed in once its card says so, before the runner list catches up', async () => {
+    const page = mount([runner({ accounts: [DEFAULT, WORK] })]);
+    // The runner list keeps saying Work is signed out; only the sign-in itself has finished.
+    let finished = false;
+    apiMock.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (path === '/runners') return [runner({ accounts: [DEFAULT, WORK] })];
+      const state = { engine: 'claude', account: WORK.id, url: 'https://claude.ai/oauth/authorize', userCode: null, message: null };
+      return { ...state, status: finished ? 'done' : 'awaiting_code' };
+    });
+    const workRow = () => rows(page, '.re-acct')[1];
+    await click(button(workRow(), 'Sign in'));
+    await vi.waitFor(() => expect(page.textContent).toContain('Copy sign-in link'), { timeout: 10_000 });
+    expect(tags(workRow())).toEqual(['Signed out']);
+    finished = true;
+    await act(async () => {
+      await vi.waitFor(() => expect(page.textContent).toContain('this runner is ready'), { timeout: 10_000 });
+    });
+    expect(tags(workRow())).toEqual(['Available']);
+  });
+
   it('removes an added account on its own route once asked', async () => {
     const page = mount([runner({ accounts: [DEFAULT, WORK] })]);
     const [defaultRow, workRow] = rows(page, '.re-acct');

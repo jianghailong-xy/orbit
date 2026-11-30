@@ -19,6 +19,15 @@ class QueuedDiskLowTest {
     @Test fun theListAndHeaderSayLowDiskSpace() {
         assertEquals("Low disk space", SessionLine.make(row("disk_below_floor"), live = true).text)
         assertEquals("Low disk space", SessionHeader.statusWord(row("disk_below_floor")))
+        // Amber, as a draining runner's line is: only the owner can free the space (board workspace-disk-low-mark, S2).
+        assertEquals(SessionLine.Tone.WARNING, SessionLine.make(row("disk_below_floor"), live = true).tone)
+    }
+
+    /** The drawer's amber folder badge reads this (board workspace-disk-low-mark, B): held while queued, and by no other gate. */
+    @Test fun aHeldSessionMarksItsWorkspace() {
+        assertTrue(QueuedDiskLow.holds(row("disk_below_floor")))
+        assertFalse(QueuedDiskLow.holds(row("runner_at_capacity")))
+        assertFalse(QueuedDiskLow.holds(DirectorySession(id = "S1", status = "RUNNING", runState = "RUNNING", queuedReason = "disk_below_floor")))
     }
 
     /** The words are web `runnerSlots.ts`'s. */
@@ -28,5 +37,7 @@ class QueuedDiskLowTest {
         assertTrue(copy.contains("export const DISK_LOW_TITLE = '${QueuedDiskLow.TITLE}';"))
         assertTrue(copy.contains("export const DISK_LOW_WAIT = '${QueuedDiskLow.WAIT}';"))
         assertTrue(copy.contains("case '${QueuedDiskLow.REASON}':"))
+        assertTrue(copy.contains("export const DISK_LOW_START_ANYWAY = '${QueuedDiskLow.START_ANYWAY}';"))
+        assertTrue(copy.contains("export const DISK_LOW_START_ANYWAY_FAILED = \"${QueuedDiskLow.START_ANYWAY_FAILED}\";"))
     }
 }

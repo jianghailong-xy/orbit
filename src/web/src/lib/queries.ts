@@ -611,9 +611,14 @@ export interface WorkspaceSessionCounts {
    *  The rail's quieter activity mark — work a workspace can be doing with nobody generating in it.
    *  Optional for the same rolling-compatibility reason as `running`. */
   jobs?: number;
+  /** Sessions whose background jobs have all gone quiet: still executing, so still a row that spins. */
+  stalledJobs?: number;
   /** Sessions blocked on an approval — the nav sidebar's per-workspace attention badge. A session
    *  counted here is in neither `running` nor `jobs`. */
   needsYou: number;
+  /** Queued sessions Keep Free holds for low disk (queuedReason disk_below_floor): the folder's amber
+   *  badge. Optional for a control plane from before this field. */
+  diskHeld?: number;
 }
 
 /**

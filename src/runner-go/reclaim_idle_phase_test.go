@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -41,6 +42,28 @@ type idleFakeServer struct {
 	claims    int
 	atClaim   []string
 	claimSeen chan struct{}
+
+	// honorStatus answers a reclaim that names a status with those rows alone, as a control plane with the
+	// filter does; unset, it answers every row, as one from before it does. statuses records the status each
+	// reclaim named ("" for none), in order.
+	honorStatus bool
+	statuses    []string
+	// restGate, if set, holds a reclaim that names no status until it is closed; restEntered is closed when
+	// the first one arrives.
+	restGate    chan struct{}
+	restEntered chan struct{}
+
+	// needed, if set, is a control plane that reads by need (session_attach.go): scope=needed answers these sessions'
+	// rows alone with the scope echo, and ids= the named rows alone. Unset, both words are ignored and every row is
+	// answered without an echo, as by one from before the filters. queries records what each reclaim asked for, in
+	// order: "scope=needed", "ids=<n>", "status=<statuses>", or "" for the whole snapshot.
+	needed  map[string]bool
+	queries []string
+	// pageSize, if set, answers every reclaim in pages of at most that many rows, by id (limit, after); unset, in one
+	// answer. echoPages, if set, is how many scope=needed pages are answered by a replica that reads by need: every one
+	// after them comes from one that does not, without the echo, as during a rolling upgrade.
+	pageSize, echoPages int
+	echoed              int
 }
 
 func newIdleFakeServer(snapshot []ReclaimSession, delay time.Duration) *idleFakeServer {
@@ -57,15 +80,72 @@ func newIdleFakeServer(snapshot []ReclaimSession, delay time.Duration) *idleFake
 func (s *idleFakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/runner/sessions/reclaim":
+		q := r.URL.Query()
+		status, scope, ids := q.Get("status"), q.Get("scope"), q.Get("ids")
+		whole := status == "" && scope == "" && ids == ""
+		s.mu.Lock()
+		gate, entered := s.restGate, s.restEntered
+		if whole && entered != nil {
+			s.restEntered = nil
+		}
+		s.mu.Unlock()
+		if whole && entered != nil {
+			close(entered)
+		}
+		if whole && gate != nil {
+			<-gate
+		}
 		s.mu.Lock()
 		s.reclaims++
+		s.statuses = append(s.statuses, status)
+		switch {
+		case scope != "":
+			s.queries = append(s.queries, "scope="+scope)
+		case ids != "":
+			s.queries = append(s.queries, fmt.Sprintf("ids=%d", len(strings.Split(ids, ","))))
+		case status != "":
+			s.queries = append(s.queries, "status="+status)
+		default:
+			s.queries = append(s.queries, "")
+		}
+		byNeed := s.needed != nil && scope == "needed"
+		if byNeed && s.echoPages > 0 {
+			byNeed = s.echoed < s.echoPages
+			s.echoed++
+		}
+		named := map[string]bool{}
+		for _, id := range strings.Split(ids, ",") {
+			if id != "" {
+				named[decodeSessionID(id)] = true
+			}
+		}
+		byID := s.needed != nil && ids != ""
+		after := q.Get("after")
 		rows := make([]ReclaimSession, 0, len(s.snapshot))
 		for _, row := range s.snapshot {
+			if s.honorStatus && status != "" && !slices.Contains(strings.Split(status, ","), s.status[row.SessionID]) {
+				continue
+			}
+			if byNeed && !s.needed[row.SessionID] || byID && !named[decodeSessionID(row.SessionID)] {
+				continue
+			}
+			if s.pageSize > 0 && after != "" && row.SessionID <= after {
+				continue
+			}
 			row.LeaseOwner = s.owner[row.SessionID]
+			row.Status = s.status[row.SessionID]
 			rows = append(rows, row)
 		}
 		s.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(ReclaimResponse{Sessions: rows})
+		answer := ReclaimResponse{Sessions: rows}
+		if s.pageSize > 0 && len(rows) > s.pageSize {
+			answer.Sessions = rows[:s.pageSize]
+			answer.NextAfter = rows[s.pageSize-1].SessionID
+		}
+		if byNeed {
+			answer.Scope = "needed"
+		}
+		_ = json.NewEncoder(w).Encode(answer)
 	case r.Method == http.MethodPost && r.URL.Path == "/api/runner/sessions/takeover-leases":
 		s.serveBatch(w, r)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/takeover-leases"):
@@ -195,6 +275,10 @@ type startupReclaimRig struct {
 	deferred reclaimDeferredOps
 	beats    chan struct{}
 	idleErr  chan error
+	// restReclaimed is what onRestRead was told: every session the reclaim holds once the rest was read.
+	restReclaimed map[string]bool
+	// byNeed says the startup reclaim read by need (startStartupReclaimByNeed), not the whole snapshot.
+	byNeed bool
 }
 
 func (rig *startupReclaimRig) prepare(job *ClaimedSession) (func(), error) {
@@ -213,16 +297,31 @@ func (rig *startupReclaimRig) startSession(job *ClaimedSession, initiallyActive 
 
 func startStartupReclaim(t *testing.T, srv *httptest.Server, maxConcurrent int) *startupReclaimRig {
 	t.Helper()
+	rig := newStartupReclaimRig(t, srv, maxConcurrent)
+	pending, idle, skipped, err := reclaimWaitedOnSessions(rig.ctx, rig.tr, rig.pool.reclaimStates, rig.prepare)
+	if err != nil || len(skipped) > 0 {
+		t.Fatalf("priority phase: set aside %v, err %v", skipped, err)
+	}
+	rig.startStarter(pending, idle, true, func(ctx context.Context) ([]ReclaimSession, error) {
+		return reclaimSnapshot(ctx, rig.tr)
+	})
+	return rig
+}
+
+func newStartupReclaimRig(t *testing.T, srv *httptest.Server, maxConcurrent int) *startupReclaimRig {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	rig := &startupReclaimRig{t: t, ctx: ctx, pool: newSessionPool(maxConcurrent), tr: NewTransport(srv.URL, "token"),
+	return &startupReclaimRig{t: t, ctx: ctx, pool: newSessionPool(maxConcurrent), tr: NewTransport(srv.URL, "token"),
 		ledger: &supervisorLedger{registered: map[string]int{}, inFlight: map[string]int{},
 			reclaimStarts: map[string]int{}, reclaimEnded: map[string]bool{}},
 		beats: make(chan struct{}, 1024), idleErr: make(chan error, 1)}
-	pending, idle, skipped, err := reclaimWaitedOnSessions(ctx, rig.tr, rig.pool.reclaimStates, rig.prepare)
-	if err != nil || skipped {
-		t.Fatalf("priority phase: skipped %v, err %v", skipped, err)
-	}
+}
+
+// startStarter is the rest of the startup reclaim as runLoop wires it once its first read has answered: the starter,
+// the idle phase in the background with refresh, and with expectRest the rest of the snapshot read there.
+func (rig *startupReclaimRig) startStarter(pending []reclaimedStart, idle []*ClaimedSession, expectRest bool, refresh func(context.Context) ([]ReclaimSession, error)) {
+	ctx := rig.ctx
 	rig.pending, rig.idle = pending, idle
 	rig.starter = newReclaimStarter(rig.pool, pending, idle, func(p reclaimedStart) {
 		rig.ledger.mu.Lock()
@@ -233,6 +332,14 @@ func startStartupReclaim(t *testing.T, srv *httptest.Server, maxConcurrent int) 
 		rig.ledger.reclaimEnded[p.job.SessionID] = true
 		rig.ledger.mu.Unlock()
 	})
+	if expectRest {
+		rig.starter.expectRest()
+		rig.starter.onRestRead = func(reclaimed map[string]bool) {
+			rig.ledger.mu.Lock()
+			rig.restReclaimed = reclaimed
+			rig.ledger.mu.Unlock()
+		}
+	}
 	rig.starter.onStarted = func(id string) { rig.deferred.started(id, func() { rig.beats <- struct{}{} }) }
 	rig.starter.takeover = func(job *ClaimedSession) (func(), string, error) {
 		endTakeover, err := rig.prepare(job)
@@ -250,11 +357,8 @@ func startStartupReclaim(t *testing.T, srv *httptest.Server, maxConcurrent int) 
 	rig.starter.takeoverMany = batchIdleTakeover(ctx, rig.tr, rig.prepare)
 	rig.starter.run(reclaimStartWorkers, nil)
 	go func() {
-		rig.idleErr <- rig.starter.takeOverIdle(ctx, func(ctx context.Context) ([]ReclaimSession, error) {
-			return reclaimSnapshot(ctx, rig.tr)
-		})
+		rig.idleErr <- rig.starter.takeOverIdle(ctx, refresh)
 	}()
-	return rig
 }
 
 // claim is the claim loop's part for one claimed session (runloop.go): settle, the lease owner a reclaim
@@ -397,10 +501,10 @@ func TestTheFirstClaimGoesOutOnceTheWaitedOnTakeoversHaveAnswered(t *testing.T) 
 			t.Fatalf("session %s got %d supervisors, want 1", r.SessionID, rig.ledger.registered[r.SessionID])
 		}
 	}
-	if handed, took := rig.starter.idlePhase(); handed != 300 || took <= 0 {
+	if handed, took, _ := rig.starter.idlePhase(); handed != 300 || took <= 0 {
 		t.Fatalf("idle phase reports %d sessions in %s, want 300 in some time", handed, took)
 	}
-	if rig.starter.setAside() || len(rig.pool.reclaiming) != 0 {
+	if len(rig.starter.setAside()) > 0 || len(rig.pool.reclaiming) != 0 {
 		t.Fatalf("set aside %v, still reclaiming %v", rig.starter.setAside(), rig.pool.reclaiming)
 	}
 }
@@ -561,11 +665,12 @@ func TestAnIdleTakeoverConflictIsSetAsideAfterBoundedRefreshes(t *testing.T) {
 	defer srv.Close()
 	rig := startStartupReclaim(t, srv, 4)
 	rig.finish()
-	if !rig.starter.setAside() {
-		t.Fatal("a session set aside over takeover conflicts does not schedule the deferred retry")
+	if got := rig.starter.setAside(); !slices.Equal(got, []string{conflicted}) {
+		t.Fatalf("the idle phase set aside %v, want the conflicted session alone, for the deferred retry", got)
 	}
 	fake.mu.Lock()
-	refreshes := fake.reclaims - 1
+	// Less the priority phase's read and the idle phase's read of the rest of the snapshot.
+	refreshes := fake.reclaims - 2
 	fake.mu.Unlock()
 	if refreshes != takeoverConflictLimit-1 {
 		t.Fatalf("%d snapshot refreshes, want %d", refreshes, takeoverConflictLimit-1)
@@ -584,15 +689,21 @@ func TestAnIdleTakeoverConflictIsSetAsideAfterBoundedRefreshes(t *testing.T) {
 			t.Fatalf("session %s got %d supervisors, want %d", r.SessionID, rig.ledger.registered[r.SessionID], want)
 		}
 	}
-	if handed, _ := rig.starter.idlePhase(); handed != 3 {
+	if handed, _, _ := rig.starter.idlePhase(); handed != 3 {
 		t.Fatalf("idle phase handed %d sessions over, want 3", handed)
 	}
 }
 
 // Criterion 4: the line the startup reclaim ends with reports each phase on its own.
 func TestStartupReclaimFinishedLineReportsEachPhase(t *testing.T) {
-	got := startupReclaimFinishedLine(3*time.Minute+50628*time.Millisecond, 5, 2750*time.Millisecond, 334, 3*time.Minute+3351*time.Millisecond)
+	got := startupReclaimFinishedLine(3*time.Minute+50628*time.Millisecond, 5, 2750*time.Millisecond, 334, 3*time.Minute+3351*time.Millisecond, 0)
 	want := "startup reclaim finished: 339 session(s) in 3m50.628s (priority: 5 session(s), snapshot and takeovers 2.75s; idle: 334 session(s), takeovers 3m3.351s)"
+	if got != want {
+		t.Fatalf("line = %q\nwant   %q", got, want)
+	}
+	// The idle phase that read the rest of the snapshot says how long that took, of its own time.
+	got = startupReclaimFinishedLine(11*time.Minute, 12, 900*time.Millisecond, 65523, 10*time.Minute, 3*time.Minute+57*time.Second)
+	want = "startup reclaim finished: 65535 session(s) in 11m0s (priority: 12 session(s), snapshot and takeovers 900ms; idle: 65523 session(s), takeovers 10m0s, of which reading the rest of the snapshot 3m57s)"
 	if got != want {
 		t.Fatalf("line = %q\nwant   %q", got, want)
 	}

@@ -22,7 +22,7 @@ final class PlanUsageSheetTests: XCTestCase {
     func testOnlyTheSpentBucketIsSpent() throws {
         let rows = try antigravity().rows
         XCTAssertEqual(rows.map(\.spent), [false, false, false, false, true])
-        XCTAssertEqual(rows.last?.percent, 0, "it still reads 0% remaining")
+        XCTAssertEqual(rows.last?.percent, 100, "it reads 100% used")
         // A window that counts what is used is spent at 100% used, and not a hair before.
         XCTAssertTrue(PlanUsageRow(key: "five_hour", label: "5h limit", groupLabel: nil,
                                    window: PlanUsageWindow(utilization: 100)).spent)
@@ -53,7 +53,7 @@ final class PlanUsageSheetTests: XCTestCase {
                       userInfo: [NSLocalizedDescriptionKey: "\(relative) not found"])
     }
 
-    /// The owner's composer on 2026-11-01: Gemini 3.8 Flash read "0% left" off Gemini 4 Argon's spent
+    /// The owner's composer on 2026-11-01: Gemini 3.8 Flash read Gemini 4 Argon's spent
     /// week. The pill's number is the bucket the session's model spends (web `modelPlanUsage`).
     func testThePillReadsTheBucketTheSessionsModelSpends() throws {
         let json = """
@@ -66,15 +66,17 @@ final class PlanUsageSheetTests: XCTestCase {
            "resetTime": "2026-11-07T17:41:35Z"}]}
         """
         let usage = try JSONDecoder().decode(PlanUsageSnapshot.self, from: Data(json.utf8))
-        let flash = try XCTUnwrap(usage.bindingRow(model: "gemini-3.8-flash"))
+        // When it was read: every reset above still to come.
+        let taken = ISO8601DateFormatter().date(from: "2026-11-01T13:00:00Z")!
+        let flash = try XCTUnwrap(usage.bindingRow(at: taken, model: "gemini-3.8-flash"))
         XCTAssertEqual(flash.key, "gemini-5h")
-        XCTAssertEqual(flash.percent, 93)
+        XCTAssertEqual(flash.percent, 7)
         XCTAssertFalse(flash.spent)
-        XCTAssertEqual(usage.bindingRow(model: "claude-opus-5-5")?.key, "3p-weekly")
-        XCTAssertEqual(usage.bindingRow(model: "gemini-4-argon")?.key, "gemini-argon-wtu-weekly")
+        XCTAssertEqual(usage.bindingRow(at: taken, model: "claude-opus-5-5")?.key, "3p-weekly")
+        XCTAssertEqual(usage.bindingRow(at: taken, model: "gemini-4-argon")?.key, "gemini-argon-wtu-weekly")
         // agy's own default model, which the session does not name: every bucket, as before.
-        XCTAssertEqual(usage.bindingRow(model: "")?.key, "gemini-argon-wtu-weekly")
-        XCTAssertEqual(usage.bindingRow()?.key, "gemini-argon-wtu-weekly")
+        XCTAssertEqual(usage.bindingRow(at: taken, model: "")?.key, "gemini-argon-wtu-weekly")
+        XCTAssertEqual(usage.bindingRow(at: taken)?.key, "gemini-argon-wtu-weekly")
         // An Ultra plan's Argon has no group of its own, and spends the Gemini group's.
         XCTAssertEqual(PlanUsageBucket.spent(by: "gemini-4-argon", of: Array(try XCTUnwrap(usage.buckets).prefix(4))).map(\.id),
                        ["gemini-weekly", "gemini-5h"])

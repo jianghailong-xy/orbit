@@ -74,6 +74,11 @@ final class SessionProjectCopyParityTests: XCTestCase {
             ("markHint: (title: string)",
              SessionProjectCopy.markHint(title: "PROJECT_TITLE")
                 .replacingOccurrences(of: "PROJECT_TITLE", with: "${title}")),
+            ("markProgressHint: (title: string, done: number, total: number)",
+             SessionProjectCopy.markProgressHint(title: "PROJECT_TITLE", done: 23, total: 47)
+                .replacingOccurrences(of: "PROJECT_TITLE", with: "${title}")
+                .replacingOccurrences(of: "23", with: "${done}")
+                .replacingOccurrences(of: "47", with: "${total}")),
             ("waitingSession: (text: string, title: string)",
              SessionProjectCopy.waitingSession("WAIT_TEXT", title: "SESSION_TITLE")
                 .replacingOccurrences(of: "WAIT_TEXT", with: "${text}")
@@ -99,7 +104,7 @@ final class SessionProjectCopyParityTests: XCTestCase {
     private static let held: Set<String> = [
         "noCoordinator", "openSession", "complete", "openCoordinator", "sessions", "openProject", "pin", "unpin", "move",
         "coordinatorSection", "pageSubtitleLoading", "startReview", "startNotAsked", "startHint",
-        "progress", "progressHint", "markHint", "waitingSession", "pageSubtitle", "pageProgress", "startAsked",
+        "progress", "progressHint", "markHint", "markProgressHint", "waitingSession", "pageSubtitle", "pageProgress", "startAsked",
         "pageNotStarted", "startSuggestion",
         "pause", "resume", "pausedAtLimit", "pausedRuns", "pausedAgo", "pausedTitle", "pausedStill", "undo",
         "resumedTitle", "resumedLimitNote", "refusedTitle", "refusedReason",

@@ -152,7 +152,7 @@ jobs:
           ./src/macos/scripts/build-dmg.sh
 
       - name: Upload DMG
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Orbit-dmg
           path: src/macos/build/Orbitd-v*
@@ -184,7 +184,7 @@ jobs:
 
       - name: Upload the Sparkle appcast
         if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sparkle-appcast
           path: ${{ runner.temp }}/updates/out/appcast.xml
@@ -312,7 +312,7 @@ jobs:
       # App Store Connect keeps a build's symbols but offers no download, and a rebuild is not
       # byte-identical: a TestFlight crash report is only symbolicated against this archive's dSYM.
       - name: Keep the iOS dSYM
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-dsym-${{ github.run_id }}-${{ github.run_attempt }}   # a dispatched branch name may hold a slash
           path: ${{ runner.temp }}/Orbit.xcarchive/dSYMs
@@ -373,7 +373,7 @@ jobs:
           python3 src/android/scripts/github-release.py validate --tag "$GITHUB_REF_NAME" \
             --version-code "$(git rev-list --count HEAD)" --source-sha "$(git rev-parse HEAD)" \
             --application-id "$ORBIT_ANDROID_APPLICATION_ID" --repository "$GITHUB_REPOSITORY" --output "$GITHUB_OUTPUT"
-      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.version.outputs.skip == 'false'
         with:
           distribution: temurin
@@ -420,7 +420,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/android-internal-signing.jks"
       - name: Keep signed APK and identity
         if: steps.version.outputs.skip == 'false'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-${{ github.run_id }}
           path: ${{ runner.temp }}/android-internal-apk
@@ -451,24 +451,24 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: src/runner-go/go.sum
 
       - name: Download the macOS build
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Orbit-dmg
           path: ${{ runner.temp }}/artifacts/dmg
       - name: Download the Sparkle appcast
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sparkle-appcast
           path: ${{ runner.temp }}/artifacts/appcast
       - name: Download the Android build
         if: needs.android-build.outputs.skip == 'false'
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-release-${{ github.run_id }}
           path: ${{ runner.temp }}/artifacts/android
@@ -538,11 +538,11 @@ jobs:
             --tag "$GITHUB_REF_NAME" --source-sha "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" \
             --tree . --require-ci
       - name: Attest the bundle
-        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/supply-chain/bundle/*
       - name: Keep the verified bundle
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: supply-chain-${{ github.run_id }}
           path: ${{ runner.temp }}/supply-chain/bundle
@@ -565,7 +565,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: supply-chain-${{ github.run_id }}
           path: ${{ runner.temp }}/supply-chain
@@ -629,7 +629,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-release-${{ github.run_id }}
           path: ${{ runner.temp }}/android-release

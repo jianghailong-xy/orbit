@@ -208,7 +208,7 @@ class ScheduledDeviceTest : IncrementDeviceTest() {
         verify("Run now, Pause and Change…", listOf(ScheduleCopy.Actions.runNow, ScheduleCopy.Actions.pause, ScheduleCopy.Actions.change)
             .all { exists(hasText(it), unmerged = true) })
         verify("the history's change has its Undo", exists(hasText("Time 10:00 → 09:00"), unmerged = true) && exists(hasText(ScheduleCopy.Actions.undo), unmerged = true))
-        verify("Allowed under This month", exists(hasText("Allowed: up to 7 runs a week, 30 min each"), unmerged = true))
+        verify("Allowed under This month", exists(hasText("Allowed: up to 7 runs a week"), unmerged = true))
         capture("2-detail")
     }
 
@@ -220,7 +220,7 @@ class ScheduledDeviceTest : IncrementDeviceTest() {
         // The card is the conversation's last thing: at the tail it stands whole above the composer, buttons included.
         atTail()
         verify("When says the rule and the zone", exists(hasText("Daily 10:00 · Asia/Shanghai"), unmerged = true))
-        verify("Costs is the envelope's", exists(hasText("Up to 7 runs a week, 30 min each"), unmerged = true))
+        verify("Costs is the envelope's", exists(hasText("Up to 7 runs a week"), unmerged = true))
         verify("the notice is the server's", exists(hasText("You'll hear about new versions and failures only."), unmerged = true))
         capture("3-create-card")
         compose.onNodeWithText(ScheduleCopy.Actions.create, useUnmergedTree = true).performClick()

@@ -31,7 +31,10 @@ class DirectoryApi(private val api: OrbitApi, private val handle: SessionHandle)
     suspend fun rename(id: String, name: String) { mutate(listOf("sessions", id), HttpMethod.PATCH, buildJsonObject { put("title", name.trim()) }) }
     suspend fun renameWorkspace(id: String, name: String) { mutate(listOf("workspaces", id), HttpMethod.PATCH, buildJsonObject { put("name", name.trim()) }) }
     suspend fun pin(id: String, pinned: Boolean) { mutate(listOf("sessions", id, "pin"), if (pinned) HttpMethod.POST else HttpMethod.DELETE) }
-    suspend fun complete(id: String) { mutate(listOf("sessions", id, "complete")) }
+    /** [withdrawPendingQuestions] ends the session's waiting questions unanswered, so it stays in Completed; sent only when true. */
+    suspend fun complete(id: String, withdrawPendingQuestions: Boolean = false) {
+        mutate(listOf("sessions", id, "complete"), body = if (withdrawPendingQuestions) buildJsonObject { put("withdrawPendingQuestions", true) } else null)
+    }
     /** Complete on a DONE or CANCELLED project's row (docs/session-list-projects-design.md §3.6): its coordinator and its members
      * still in Open, in every workspace, move to Completed together. An OPEN project is refused 409 PROJECT_STILL_OPEN. */
     suspend fun completeProject(projectId: String) { mutate(listOf("projects", projectId, "sessions", "complete")) }

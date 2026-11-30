@@ -828,6 +828,155 @@ func TestLinkLongPollsWaitForHints(t *testing.T) {
 	}
 }
 
+// A refused heartbeat does not stop claims (2026-11-29: a runner supervising 65,535 sessions had every beat refused,
+// 400 too many supervised session IDs, and claimed 1 of 50 queued turns in five minutes). Its ack carries no HintState,
+// so a ClaimHint that was lost, or that one gate already stood for, is never made good by the next beat: while the
+// beats go unheard, a claim that waits its whole window asks anyway. Once a beat is answered with a HintState again,
+// an unhinted claim asks nothing, as before. And a claim that was handed a session asks again at once: one gate stands
+// for every ClaimHint that came while it was due, so only a claim answered with none says the queue is empty.
+func TestARefusedHeartbeatDoesNotStopClaims(t *testing.T) {
+	shortenLinkWaits(t, 300*time.Millisecond, linkApprovalRecheck, linkAfterSeqWait)
+	r := newLinkWorkRig(t)
+	var queued atomic.Int32
+	r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+		if rpc.GetTunnel().GetPath() == "/runner/sessions/claim" && queued.Add(-1) >= 0 {
+			return fakeWorkAnswer(rpc, 200, `{"sessionId":"session-c","title":"t"}`)
+		}
+		return fakeWorkAnswer(rpc, 200, ``)
+	}
+	refuse := func(refused bool) {
+		r.g.mu.Lock()
+		defer r.g.mu.Unlock()
+		if refused {
+			// What the gateway acks a beat the heartbeat route refused with: no reconcile_json and no HintState.
+			r.g.reconcile = func(*fakeWorkConn, map[string]json.RawMessage) []byte { return nil }
+			r.g.ackHints = nil
+		} else {
+			r.g.reconcile = nil
+			r.g.ackHints = &linkpb.HintState{}
+		}
+	}
+	r.useLink(t)
+	ctx := context.Background()
+	claims := func() int { return len(r.g.rpcsTo("/runner/sessions/claim")) }
+
+	// The new connection's claim, asked at once and answered with nothing.
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil {
+		t.Fatalf("first claim: %+v %v", job, err)
+	}
+	// Beats answered with a HintState: an unhinted claim waits its window and asks nothing.
+	refuse(false)
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); err != nil {
+		t.Fatalf("an answered beat: %v", err)
+	}
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil || claims() != 1 {
+		t.Fatalf("an unhinted claim while beats are heard: %+v %v, %d claims asked", job, err, claims())
+	}
+
+	// The beats are refused. Two sessions wait, and no hint says so.
+	refuse(true)
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); !errors.Is(err, errLinkBeatUnreconciled) {
+		t.Fatalf("a refused beat: %v", err)
+	}
+	queued.Store(2)
+	began := time.Now()
+	job, err := r.t.claimSession(ctx, nil)
+	if err != nil || job == nil || job.SessionID != "session-c" {
+		t.Fatalf("a claim while beats are refused: %+v %v", job, err)
+	}
+	if took := time.Since(began); took < 250*time.Millisecond {
+		t.Errorf("the unheard claim asked after %s, before its window ran out", took)
+	}
+	// Handed a session, the claim asks again at once, and again until it is answered with none.
+	began = time.Now()
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job == nil {
+		t.Fatalf("the claim after one that was handed a session: %+v %v", job, err)
+	}
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil {
+		t.Fatalf("the claim that empties the queue: %+v %v", job, err)
+	}
+	if took := time.Since(began); took > 250*time.Millisecond {
+		t.Errorf("two claims after a handed session took %s: they waited for a hint", took)
+	}
+	if n := claims(); n != 4 {
+		t.Errorf("%d claims asked, want 4", n)
+	}
+	// Still unheard: the next claim asks at the end of its window, so claims go on while every beat is refused.
+	if _, err := r.t.claimSession(ctx, nil); err != nil || claims() != 5 {
+		t.Fatalf("a further unheard claim: %v, %d claims asked", err, claims())
+	}
+
+	// Beats are answered again: an unhinted claim asks nothing.
+	refuse(false)
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); err != nil {
+		t.Fatalf("an answered beat: %v", err)
+	}
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil || claims() != 5 {
+		t.Fatalf("an unhinted claim once beats are heard again: %+v %v, %d claims asked", job, err, claims())
+	}
+}
+
+// A burst drains without a hint while beats are answered too (docs/design/runner-sync-at-scale.md §2.5, §5.1 rule 1):
+// one ClaimHint for many queued sessions makes the gate due once, and each claim that is handed a session marks it
+// again, so the queue is asked until it answers none. The hint window outlasts the test, and every beat is answered
+// with a HintState, so neither a timeout nor an unheard beat can be what asked.
+func TestABurstOfClaimsDrainsOnOneHintWhileBeatsAreAnswered(t *testing.T) {
+	shortenLinkWaits(t, time.Hour, linkApprovalRecheck, linkAfterSeqWait)
+	r := newLinkWorkRig(t)
+	var queued atomic.Int32
+	r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+		if rpc.GetTunnel().GetPath() == "/runner/sessions/claim" && queued.Add(-1) >= 0 {
+			return fakeWorkAnswer(rpc, 200, `{"sessionId":"session-c","title":"t"}`)
+		}
+		return fakeWorkAnswer(rpc, 200, ``)
+	}
+	r.g.mu.Lock()
+	r.g.ackHints = &linkpb.HintState{}
+	r.g.mu.Unlock()
+	conn := r.useLink(t)
+	ctx := context.Background()
+	claims := func() int { return len(r.g.rpcsTo("/runner/sessions/claim")) }
+
+	// The new connection's claim, answered with nothing; then a beat answered with a HintState that names no claim.
+	if job, err := r.t.claimSession(ctx, nil); err != nil || job != nil {
+		t.Fatalf("first claim: %+v %v", job, err)
+	}
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); err != nil {
+		t.Fatalf("an answered beat: %v", err)
+	}
+	// Fifty sessions are queued, and one ClaimHint says so.
+	const burst = 50
+	queued.Store(burst)
+	conn.send(&linkpb.Frame{Body: &linkpb.Frame_Hint{Hint: &linkpb.Hint{Kind: &linkpb.Hint_Claim{Claim: &linkpb.ClaimHint{}}}}})
+	done := make(chan error, 1)
+	go func() {
+		for i := 0; i < burst; i++ {
+			job, err := r.t.claimSession(ctx, nil)
+			if err != nil || job == nil {
+				done <- fmt.Errorf("claim %d of the burst: %+v %v", i+1, job, err)
+				return
+			}
+		}
+		job, err := r.t.claimSession(ctx, nil)
+		if err != nil || job != nil {
+			done <- fmt.Errorf("the claim that empties the queue: %+v %v", job, err)
+			return
+		}
+		done <- nil
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatalf("the burst stalled after %d claims: a claim waited for a hint", claims()-1)
+	}
+	if n := claims(); n != 1+burst+1 {
+		t.Errorf("%d claims asked, want %d", n, 1+burst+1)
+	}
+}
+
 // Hints and HintState mark only the gates a long poll made: an approval nobody reads, or one already read and decided
 // that HintState keeps naming until its tool call returns (task B4b), leaves no gate behind, and neither does a hint
 // for a session nobody fetches the inbox of.
@@ -1095,5 +1244,155 @@ func TestLinkClientKeepsWhatTheWelcomeSaysOfTheBrowser(t *testing.T) {
 	silent.useLink(t)
 	if silent.m.work.browserOffered() {
 		t.Fatal("a Welcome saying nothing of the browser left the client with it")
+	}
+}
+
+// A full runner whose scoped claim came back empty asks again as soon as a slot frees (a turn completes) or
+// maxConcurrent rises, with no ClaimHint and no HintState in between: the hint window outlasts the test and the
+// beat is never answered with a HintState that names the claim.
+func TestAFullRunnersEmptyClaimAsksAgainWhenASlotFrees(t *testing.T) {
+	shortenLinkWaits(t, time.Hour, linkApprovalRecheck, linkAfterSeqWait)
+	r := newLinkWorkRig(t)
+	r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+		return fakeWorkAnswer(rpc, 200, ``)
+	}
+	r.g.mu.Lock()
+	r.g.ackHints = &linkpb.HintState{}
+	r.g.mu.Unlock()
+	pool := newSessionPool(1)
+	pool.setCapacityClaims(true)
+	r.t.fullClaimScope = pool.claimScope
+	r.t.fullClaimRefused = pool.claimRefusedForCapacity
+	pool.capacityFreed = r.m.gates.markClaim
+	r.useLink(t)
+	ctx := context.Background()
+	claims := func() int { return len(r.g.rpcsTo("/runner/sessions/claim")) }
+	scoped := func() int {
+		n := 0
+		for _, rpc := range r.g.rpcsTo("/runner/sessions/claim") {
+			if strings.Contains(rpc.path, "fullScope=") {
+				n++
+			}
+		}
+		return n
+	}
+	// asks runs one claim, in the background, and says how long it took to ask.
+	asks := func(before int) time.Duration {
+		began := time.Now()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = r.t.claimSession(ctx, nil)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the claim did not ask")
+		}
+		if claims() != before+1 {
+			t.Fatalf("%d claims asked, want %d", claims(), before+1)
+		}
+		return time.Since(began)
+	}
+
+	job := &ClaimedSession{SessionID: "session-a"}
+	pool.register(job, func() {}, true)
+	s, ok := pool.activate(job)
+	if !ok {
+		t.Fatal("the first turn was not admitted")
+	}
+	// The new connection's claim goes out with a full runner's scope and comes back empty.
+	asks(0)
+	if scoped() != 1 {
+		t.Fatalf("the first claim carried no full scope")
+	}
+	// Nothing frees: the gate stays clear.
+	waited := make(chan struct{})
+	go func() { _, _ = r.t.claimSession(ctx, nil); close(waited) }()
+	select {
+	case <-waited:
+		t.Fatalf("a claim asked while the runner was full and nothing had freed")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if claims() != 1 {
+		t.Fatalf("%d claims asked while full", claims())
+	}
+	// The turn completes: the waiting claim asks within a second.
+	began := time.Now()
+	pool.park(s, pool.permitGeneration(s))
+	select {
+	case <-waited:
+	case <-time.After(time.Second):
+		t.Fatal("no claim within a second of a slot freeing")
+	}
+	if claims() != 2 || time.Since(began) > time.Second {
+		t.Fatalf("%d claims asked after a turn completed", claims())
+	}
+
+	// Full again, refused again; a raised maxConcurrent asks the next claim.
+	pool.register(&ClaimedSession{SessionID: "session-b"}, func() {}, true)
+	if _, ok := pool.activate(&ClaimedSession{SessionID: "session-b"}); !ok {
+		t.Fatal("the second turn was not admitted")
+	}
+	// The park above left session-a warm; its slot is not a permit, so the pool is full only by session-b.
+	r.m.gates.markClaim() // setup: something makes the claim due once, as a ClaimHint would; the slot below frees with none
+	asks(2)
+	waited = make(chan struct{})
+	go func() { _, _ = r.t.claimSession(ctx, nil); close(waited) }()
+	select {
+	case <-waited:
+		t.Fatalf("a claim asked while full")
+	case <-time.After(300 * time.Millisecond):
+	}
+	pool.applyConcurrency(2, nil)
+	select {
+	case <-waited:
+	case <-time.After(time.Second):
+		t.Fatal("no claim within a second of maxConcurrent rising")
+	}
+	if claims() != 4 {
+		t.Fatalf("%d claims asked, want 4", claims())
+	}
+}
+
+// A runner that is not full asks no more often than before: with no hint and a HintState answering every beat, a
+// claim waits its window, and a slot freeing marks nothing because no claim was refused for capacity.
+func TestARunnerThatIsNotFullAsksNoMoreOften(t *testing.T) {
+	shortenLinkWaits(t, 300*time.Millisecond, linkApprovalRecheck, linkAfterSeqWait)
+	r := newLinkWorkRig(t)
+	r.g.backend = func(c *fakeWorkConn, rpc *linkpb.Rpc) *linkpb.RpcResult {
+		return fakeWorkAnswer(rpc, 200, ``)
+	}
+	r.g.mu.Lock()
+	r.g.ackHints = &linkpb.HintState{}
+	r.g.mu.Unlock()
+	pool := newSessionPool(2)
+	pool.setCapacityClaims(true)
+	r.t.fullClaimScope = pool.claimScope
+	r.t.fullClaimRefused = pool.claimRefusedForCapacity
+	pool.capacityFreed = r.m.gates.markClaim
+	r.useLink(t)
+	ctx := context.Background()
+	claims := func() int { return len(r.g.rpcsTo("/runner/sessions/claim")) }
+	if _, err := r.t.claimSession(ctx, nil); err != nil || claims() != 1 {
+		t.Fatalf("first claim: %v, %d asked", err, claims())
+	}
+	if _, err := r.t.heartbeat(linkTestHeartbeat(r.t.leaseOwner)); err != nil {
+		t.Fatal(err)
+	}
+	pool.register(&ClaimedSession{SessionID: "session-a"}, func() {}, true)
+	s, ok := pool.activate(&ClaimedSession{SessionID: "session-a"})
+	if !ok {
+		t.Fatal("not admitted")
+	}
+	pool.park(s, pool.permitGeneration(s)) // a slot frees on a runner that was never refused
+	pool.applyConcurrency(3, nil)
+	for i := 0; i < 3; i++ {
+		if _, err := r.t.claimSession(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := claims(); n != 1 {
+		t.Fatalf("%d claims asked with no hint and no refusal for capacity, want 1", n)
 	}
 }

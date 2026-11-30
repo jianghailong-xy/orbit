@@ -464,6 +464,7 @@ struct WikiChatHistoryList: View {
     @State private var completedOpen = false
     @State private var renaming: WikiChatRow?
     @State private var newTitle = ""
+    @State private var completionConfirmation: SessionCompletionConfirmation?
 
     var body: some View {
         let read = chat.history ?? WikiChatHistory()
@@ -546,6 +547,7 @@ struct WikiChatHistoryList: View {
                 renaming = nil
             }
         }
+        .sessionCompletionConfirmation($completionConfirmation)
     }
 
     private func groupHeader(_ name: String, count: Int) -> some View {
@@ -634,10 +636,16 @@ struct WikiChatHistoryList: View {
     }
 
     private func complete(_ row: WikiChatRow) {
-        Task { @MainActor in
-            if let error = await chat.completeChat(row.sessionId) { failed(error); return }
-            model.showToast("Session completed", sessionID: row.sessionId, sessionTitle: row.title,
-                            undo: { restore(row) })
+        completionConfirmation = model.prepareSessionCompletion(row.sessionId) { withdraw in
+            Task { @MainActor in
+                if let error = await chat.completeChat(row.sessionId, withdrawPendingQuestions: withdraw) {
+                    failed(error)
+                    return
+                }
+                model.showToast("Session completed", sessionID: row.sessionId, sessionTitle: row.title,
+                                undo: { restore(row) })
+                if withdraw { await model.ownerRequests?.load() }
+            }
         }
     }
 

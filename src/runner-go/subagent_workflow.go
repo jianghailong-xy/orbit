@@ -233,7 +233,7 @@ func (s *bgJobService) handleWorkflow(op string, args map[string]interface{}) bg
 
 // startWorkflow reads the script's meta, opens the workflow on the server and starts running it.
 func (s *bgJobService) startWorkflow(args map[string]interface{}) (workflowReport, error) {
-	if s.job == nil || s.t == nil || s.bg == nil {
+	if s.currentJob() == nil || s.t == nil || s.bg == nil {
 		return workflowReport{}, errors.New("this session's runner cannot host a workflow")
 	}
 	script := getString(args, "script")

@@ -423,8 +423,8 @@ describe('project entries in the session list', { timeout: 60_000 }, () => {
     await until(() => expect(titles()).toEqual(['Build the package']));
     expect(projectRows()).toHaveLength(0);
     const mark = sessionRow('Build the package').querySelector('.session-sub > .session-project-progress');
-    expect(mark?.textContent).toBe('2/5');
-    expect(await hoverTooltip(mark!)).toBe('Part of Project Alpha · open its sessions');
+    expect(mark?.textContent).toBe('PA');
+    expect(await hoverTooltip(mark!)).toBe('Project Alpha · 2/5 done · open its sessions');
     expect(listCalls.some((p) => p.startsWith('/sessions/project-placement?') && p.includes('view=completed') &&
       new URLSearchParams(p.split('?')[1]).get('projectIds') === PROJECT_ID)).toBe(true);
     expect(listCalls.some((p) => p.startsWith('/sessions?') && p.includes('view=completed') &&
@@ -464,8 +464,8 @@ describe('project entries in the session list', { timeout: 60_000 }, () => {
     expect(mounted().querySelector('.session-search')).not.toBeNull();
     expect(projectRows()).toHaveLength(0);
     const folder = [...mounted().querySelectorAll<HTMLElement>('.session-folder-row')].find((el) => el.textContent?.includes(FOLDER.name))!;
-    // The folder's count is the rows its page lists: the project is one row, not one per member.
-    expect(folder.querySelector('.session-folder-count')?.textContent).toBe('1');
+    // The folder row draws no count of what it holds; its page lists the project once.
+    expect(folder.querySelector('.session-folder-count')).toBeNull();
     await click(folder, 'the coordinator folder');
     await until(() => expect(titles()).toEqual(['Project Alpha']));
     expect(projectRows()).toHaveLength(1);
@@ -659,10 +659,12 @@ describe('project entry status and second line', { timeout: 60_000 }, () => {
     expect(preview()?.classList.contains('tone-approval')).toBe(false);
   });
 
-  it('breathes only for active background jobs after all member turns have parked', async () => {
+  // A member with a job in flight spins on its own row (`phase` RUNNING), so the project row spins too rather than breathing.
+  it('spins for a background job in flight after all member turns have parked', async () => {
     rows = [LOOSE, COORDINATOR, { ...TASK, status: 'AWAITING_INPUT', runState: 'AWAITING_INPUT', runningBgCount: 1, runningBgJobCount: 1 }];
     await mount();
-    expect(projectRow().querySelector('.session-project-status')?.getAttribute('data-state')).toBe('jobs');
+    expect(projectRow().querySelector('.session-project-icon .anticon-loading')).not.toBeNull();
+    expect(projectRow().querySelector('.session-project-status')).toBeNull();
   });
 });
 
@@ -708,26 +710,28 @@ describe('project members outside the coordinator’s workspace, the arrow keys 
     const member = sessionRow('Build the package');
     const mark = member.querySelector('.session-project-progress');
     expect(member.querySelector('.session-sub')?.firstElementChild).toBe(mark);
-    expect(mark?.textContent).toBe('2/5');
-    expect(mark?.querySelector('.session-project-progress-bar')).not.toBeNull();
+    // The project's abbreviation, not its progress (owner 2026-11-29): the count is in the hover.
+    expect(mark?.querySelector('.session-project-abbr')?.textContent).toBe('PA');
+    expect(mark?.textContent).toBe('PA');
+    expect(mark?.querySelector('.session-project-progress-bar')).toBeNull();
     expect(mark?.classList.contains('done')).toBe(false);
-    expect(await hoverTooltip(mark!)).toBe('Part of Project Alpha · open its sessions');
+    expect(await hoverTooltip(mark!)).toBe('Project Alpha · 2/5 done · open its sessions');
     // The rest of the row is the session's own: its line and its status, not the project's grid.
     expect(member.querySelector('.session-preview')?.textContent).toBe('Running Bash…');
     expect(member.querySelector('.session-project-icon')).toBeNull();
     expect(sessionRow('Loose conversation').querySelector('.session-project-progress')).toBeNull();
   });
 
-  it('says the status of a project the sidebar does not list, with no bar', async () => {
+  it('names a project the sidebar does not list too, green once done, with no count to hover', async () => {
     projects = [];
     const done = (role: string) => ({ ...membership(role), projectStatus: 'DONE' });
     rows = [LOOSE, { ...TASK, projectMembership: done('TASK') }];
     remoteRows = [{ ...COORDINATOR, ...elsewhere, projectMembership: done('COORDINATOR') }];
-    await mount(() => expect(sessionRow('Build the package').querySelector('.session-project-progress')?.textContent).toBe('DONE'));
+    await mount(() => expect(sessionRow('Build the package').querySelector('.session-project-progress')?.textContent).toBe('PA'));
     const mark = sessionRow('Build the package').querySelector('.session-project-progress');
     expect(mark?.querySelector('.session-project-progress-bar')).toBeNull();
     expect(mark?.classList.contains('done')).toBe(true);
-    expect(await hoverTooltip(mark!)).toBe('Part of Project Alpha · open its sessions');
+    expect(await hoverTooltip(mark!)).toBe('Project Alpha · open its sessions');
   });
 
   it('opens the project’s sessions column from the mark, and the member from the rest of its row', async () => {

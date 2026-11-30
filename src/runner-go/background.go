@@ -174,6 +174,8 @@ type bgTailer struct {
 	workflows         map[string]*workflowTranscript
 	claudeSessionUUID string
 	claudeConfigDir   string
+	// stopTranscriptWatch ends the transcript watcher running, which a watcher started for another directory replaces.
+	stopTranscriptWatch context.CancelFunc
 	// backgroundCalls are the engine's tool calls that asked for a background shell and have no result yet: the only
 	// results read as a launch (onToolResult). engineSessions are the ids the engine has said it runs under.
 	backgroundCalls map[string]bool
@@ -631,19 +633,29 @@ func (b *bgTailer) noteEngineBackgroundShell(toolUseID, shellID string) {
 
 // startTranscriptWatcher tails the transcript of one session, in the config directory that session
 // runs in: a session dispatched onto one of the machine's Claude accounts keeps its transcript in
-// that account's directory, so the default one would simply never match.
+// that account's directory, so the default one would simply never match. Started again for another
+// directory — the claim a cold session adopts names the account its reclaim row did not — it stops
+// the watcher it replaces; for the same one it leaves it running.
 func (b *bgTailer) startTranscriptWatcher(sessionUUID, configDir string) {
 	b.mu.Lock()
 	if b.stopping {
 		b.mu.Unlock()
 		return
 	}
-	b.claudeSessionUUID, b.claudeConfigDir = sessionUUID, configDir
+	if b.stopTranscriptWatch != nil {
+		if b.claudeSessionUUID == sessionUUID && b.claudeConfigDir == configDir {
+			b.mu.Unlock()
+			return
+		}
+		b.stopTranscriptWatch()
+	}
+	ctx, stop := context.WithCancel(b.ctx)
+	b.claudeSessionUUID, b.claudeConfigDir, b.stopTranscriptWatch = sessionUUID, configDir, stop
 	b.wg.Add(1)
 	b.mu.Unlock()
 	go func() {
 		defer b.wg.Done()
-		b.watchJSONL(sessionUUID, configDir)
+		b.watchJSONL(ctx, sessionUUID, configDir)
 	}()
 }
 
@@ -1213,8 +1225,8 @@ func asString(v interface{}) string {
 // the shared seen set, so a notification delivered both ways produces one event.
 //
 // The first pass reads the whole file (self-healing any shell already stale from a prior runner);
-// later passes read only what was appended. Bound to the session context — it stops with the run.
-func (b *bgTailer) watchJSONL(sessionUUID, configDir string) {
+// later passes read only what was appended. Bound to ctx, the session context or a shorter one — it stops with the run.
+func (b *bgTailer) watchJSONL(ctx context.Context, sessionUUID, configDir string) {
 	if sessionUUID == "" {
 		return
 	}
@@ -1230,7 +1242,7 @@ func (b *bgTailer) watchJSONL(sessionUUID, configDir string) {
 			offset = b.scanTranscript(path, offset)
 		}
 		select {
-		case <-b.ctx.Done():
+		case <-ctx.Done():
 			return
 		case <-tk.C:
 		}

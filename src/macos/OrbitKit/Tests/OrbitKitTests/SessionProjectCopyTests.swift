@@ -10,7 +10,9 @@ final class SessionProjectCopyTests: XCTestCase {
     func testProgressAndPageCountsUseTheDesignsWords() {
         XCTAssertEqual(SessionProjectCopy.progress(done: 0, total: 0), "0/0")
         XCTAssertEqual(SessionProjectCopy.progressHint(sessions: 5, running: 2), "5 sessions · 2 running")
-        XCTAssertEqual(SessionProjectCopy.markHint(title: "Project one"), "Part of Project one · open its sessions")
+        XCTAssertEqual(SessionProjectCopy.markHint(title: "Project one"), "Project one · open its sessions")
+        XCTAssertEqual(SessionProjectCopy.markProgressHint(title: "Project one", done: 57, total: 85),
+                       "Project one · 57/85 done · open its sessions")
         XCTAssertEqual(SessionProjectCopy.pageSubtitle(sessions: 5), "Project · 5 sessions")
         XCTAssertEqual(SessionProjectCopy.pageProgress(done: 3, total: 5, running: 2), "3/5 done · 2 running")
     }
@@ -48,5 +50,38 @@ final class SessionProjectCopyTests: XCTestCase {
                                                                                automatic: true, maxConcurrentTasks: 3),
                                                           main: "master"),
                        "Project branch · Automatic on · 3 at a time")
+    }
+
+    /// The same cases as the web's `projectAbbreviation` tests and Android's ProjectAbbreviationTest.
+    func testTheMarksAbbreviationIsTheWebsRule() {
+        let cases: [(String, String)] = [
+            ("Whiteboard fleet gate", "WFG"),
+            ("Runner link v1", "RLV"),
+            ("The list freshness project", "LFP"),
+            ("Orbit files: drive, sync and share for the web", "OFDS"),
+            ("launch", "L"),
+            ("The", "T"),
+            ("機隊作業目錄", "機隊"),
+            ("白板選門：純測試腳本", "白板"),
+            ("「白板」機組", "白板"),
+            ("機", "機"),
+            ("CDD14 NRSA 起步", "CN起"),
+            ("  --- ", ""),
+            ("", ""),
+        ]
+        for (title, abbreviation) in cases {
+            XCTAssertEqual(SessionProjectAbbreviation.of(title), abbreviation, title)
+        }
+    }
+
+    func testTheMarksHintCarriesTheProgressWhereItIsKnown() {
+        let counts = ProjectSidebarTaskCounts(done: 57, failed: 0, total: 85)
+        let listed = SessionProjectMark(projectId: "p", title: "Whiteboard fleet gate", status: .open,
+                                        taskCounts: counts, runningCount: 3)
+        XCTAssertEqual(listed.abbreviation, "WFG")
+        XCTAssertEqual(listed.hint, "Whiteboard fleet gate · 57/85 done · open its sessions")
+        let unlisted = SessionProjectMark(projectId: "p", title: "Whiteboard fleet gate", status: .done,
+                                          taskCounts: nil, runningCount: 0)
+        XCTAssertEqual(unlisted.hint, "Whiteboard fleet gate · open its sessions")
     }
 }

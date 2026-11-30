@@ -36,6 +36,9 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // Run now (docs/mocks/queued-run-now decision E): starting a queued message over the runner's limit is a person's
   // act, so agents cannot skip the queue for themselves. It also refuses an acting session, RUN_NOW_OWNER_CHANNEL_ONLY.
   'POST /sessions/:id/run-now',
+  // Start anyway (sessions/start-anyway.ts): starting a session below its runner's Keep Free floor is the owner's call,
+  // so an agent cannot fill a disk the owner set a floor on. It also refuses an acting session.
+  'POST /sessions/:id/start-anyway',
   // Session guests (docs/session-guests-design.md §3): who may drive the agent on the owner's machine, with the
   // owner's accounts, is the owner's to decide and to see.
   'GET /sessions/:id/guests',
@@ -122,6 +125,9 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // Making a Drive chat (drive/drive-chat.ts), under /drive and its /documents alias: the owner's interactive
   // credential's, as making a wiki chat is; it also refuses an acting session, DRIVE_CHAT_OWNER_CHANNEL_ONLY.
   ...underEveryDrivePrefix('POST /drive/chats'),
+  // Handing a failed sync to an agent (drive/drive-sync-fix.ts): it sends a turn or starts a chat, so it is the owner's
+  // act as making a chat is.
+  ...underEveryDrivePrefix('POST /drive/syncs/:id/fix'),
   // A Drive chat's Undo, Apply and an answer to its overwrite question (drive/drive-chat-changes.ts): presses of the
   // owner's, as a wiki chat card's are; they also refuse an acting session, DRIVE_CHAT_OWNER_CHANNEL_ONLY.
   ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/undo'),

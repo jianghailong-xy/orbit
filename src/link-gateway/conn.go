@@ -171,7 +171,32 @@ func (c *conn) handshake() bool {
 		c.closeWith(linkpb.CloseCode_CLOSE_CODE_PROTOCOL_ERROR, "no Hello within "+c.g.cfg.HelloTimeout.String(), 0,
 			websocket.StatusPolicyViolation, "hello_timeout")
 	})
-	f, err := c.readFrame()
+	// The first frame is Hello, but it may arrive in Chunks: a runner supervising many sessions carries one
+	// SessionResume per session, and a frame over the sender's piece size travels as Chunks (§5.1). Join them
+	// here, as the read loop does for every frame after the handshake.
+	var f *linkpb.Frame
+	var err error
+	for {
+		f, err = c.readFrame()
+		if err != nil {
+			break
+		}
+		piece := f.GetChunk()
+		if piece == nil {
+			break
+		}
+		c.logFrame("in", f)
+		m.framesReceived.inc(bodyName(f))
+		var joined *linkpb.Frame
+		joined, err = c.chunks.add(piece)
+		if err != nil {
+			break
+		}
+		if joined != nil {
+			f = joined
+			break
+		}
+	}
 	timedOut := !helloTimer.Stop()
 	fail := func(result string) bool {
 		c.g.reg.release(c.claims.RunnerID)
@@ -182,8 +207,12 @@ func (c *conn) handshake() bool {
 		return fail("hello_timeout")
 	}
 	if err != nil {
-		if errors.Is(err, errUndecodable) {
+		switch {
+		case errors.Is(err, errUndecodable):
 			c.closeWith(linkpb.CloseCode_CLOSE_CODE_PROTOCOL_ERROR, "the first frame does not decode", 0,
+				websocket.StatusProtocolError, "protocol_error")
+		case errors.Is(err, errChunk):
+			c.closeWith(linkpb.CloseCode_CLOSE_CODE_PROTOCOL_ERROR, err.Error(), 0,
 				websocket.StatusProtocolError, "protocol_error")
 		}
 		return fail("protocol_error")
@@ -367,6 +396,7 @@ func (c *conn) dispatch(f *linkpb.Frame) bool {
 // (§5.7, heartbeat.go). A gateway without backends, as some tests build it, answers it at once with nothing to apply.
 func (c *conn) onHeartbeat(hb *linkpb.Heartbeat) {
 	c.g.metrics.heartbeats.inc()
+	c.g.metrics.countHeartbeatBytes(hb)
 	if c.link != nil {
 		c.link.onHeartbeat(hb)
 		return

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 const (
@@ -68,6 +70,18 @@ type RunnerConfig struct {
 	// itself, the first time a session needs one. `orbit register` turns it on unless
 	// --no-auto-install-engines is passed; absent in an older config reads as "no".
 	AutoInstallEngines bool `json:"autoInstallEngines,omitempty"`
+	// SupervisorRetireAfter is how long a session's supervisor stays cold, needed for nothing this runner can see,
+	// before it retires (session_retire.go), as a Go duration such as "30m". Absent, or not a positive duration, reads
+	// as supervisorRetireAfterDefault.
+	SupervisorRetireAfter string `json:"supervisorRetireAfter,omitempty"`
+}
+
+// supervisorRetireAfter is SupervisorRetireAfter as a duration.
+func (c *RunnerConfig) supervisorRetireAfter() time.Duration {
+	if d, err := time.ParseDuration(strings.TrimSpace(c.SupervisorRetireAfter)); err == nil && d > 0 {
+		return d
+	}
+	return supervisorRetireAfterDefault
 }
 
 // machineHome is where the runner stores its config + run scratch. One runner per
@@ -148,19 +162,33 @@ func privateProbeDir(name string) (string, error) {
 }
 
 func loadConfig() *RunnerConfig {
-	// This is intentionally read-only. ORBIT_HOME is inherited by agent shells,
-	// so an agent-safe command must not chmod an arbitrary environment-selected
-	// path merely by trying to load config. Trusted runner startup/save paths call
-	// hardenConfigStorage to create or migrate the private modes.
-	b, err := os.ReadFile(configPath())
+	cfg, err := readRunnerConfig()
 	if err != nil {
 		return nil
 	}
-	var c RunnerConfig
-	if json.Unmarshal(b, &c) != nil {
-		return nil
+	return cfg
+}
+
+var (
+	errRunnerConfigInvalid    = errors.New("the runner config is not valid JSON")
+	errRunnerConfigIncomplete = errors.New("the runner config has no server or runner id")
+)
+
+// readRunnerConfig is loadConfig with the reason it found nothing, for `orbit status`,
+// which tells a missing config from one it cannot read or cannot parse. It reads only:
+// ORBIT_HOME is inherited by agent shells, so a status run must not chmod an arbitrary
+// environment-selected path; trusted startup/save paths call hardenConfigStorage to
+// create or migrate the private modes.
+func readRunnerConfig() (*RunnerConfig, error) {
+	b, err := os.ReadFile(configPath())
+	if err != nil {
+		return nil, err
 	}
-	return &c
+	var c RunnerConfig
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, fmt.Errorf("%w: %v", errRunnerConfigInvalid, err)
+	}
+	return &c, nil
 }
 
 // configStoragePrivate verifies that using the owner-wide runner token from an

@@ -210,25 +210,44 @@ struct ConsoleView: View {
     /// history (`foldsBand`) — the one pill they stand behind (`ComposerBandFold`), centred and sunk
     /// below the band's foot to stand over the home indicator, as Safari's folded address bar does. A
     /// tap on the pill opens the band where the reader is.
+    ///
+    /// The fold is Safari's address bar folding (the owner, 2026-11-30, the plan board fold-plan.html):
+    /// the composer card's glass is one shape that shrinks, never fading, from the card to the pill and
+    /// grows back (`bandGlass`); the card's contents and the cards above sink and fade first, and the
+    /// pill's marks come in over the second half (`BandFoldMotion`). Under Reduce Motion the band fades
+    /// and the pill, with glass of its own, fades in.
     private func composerBand(_ console: ConsoleModel) -> some View {
         let folded = foldsBand(console)
+        #if os(iOS)
+        let glassByBand: Bool
+        if #available(iOS 26.0, *) { glassByBand = !reduceMotion } else { glassByBand = false }
+        #endif
         return ZStack(alignment: .bottom) {
+            #if os(iOS)
+            bandMembers(console)
+                .modifier(ComposerBandFold(folded: folded, sinks: glassByBand))
+                .environment(\.composerGlassByBand, glassByBand)
+            if #available(iOS 26.0, *), folded {
+                foldedPill(console, drawsGlass: !glassByBand)
+                    .transition(glassByBand
+                                ? .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.7))
+                                                .animation(BandFoldMotion.pillIn),
+                                              removal: .opacity.animation(BandFoldMotion.pillOut))
+                                : .opacity)
+            }
+            #else
             bandMembers(console)
                 .modifier(ComposerBandFold(folded: folded))
-            #if os(iOS)
-            if #available(iOS 26.0, *), folded {
-                FoldedBandBar(console: console, open: { bandOpened = true })
-                    // The pill hugs what it says; this only caps it, and a long draft is what gives way.
-                    .padding(.horizontal, 72)
-                    // Its foot is off the screen's edge, not the safe area's: the band stands on the
-                    // safe area, so the pill reaches down into it by the difference.
-                    .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
-                    .transition(reduceMotion ? .opacity
-                                : .opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
-            }
             #endif
         }
-        .animation(.smooth(duration: 0.3), value: folded)
+        #if os(iOS)
+        .backgroundPreferenceValue(BandGlassFramesKey.self) { frames in
+            if #available(iOS 26.0, *), glassByBand {
+                bandGlass(frames, folded: folded)
+            }
+        }
+        #endif
+        .animation(BandFoldMotion.shape, value: folded)
         // Putting the keyboard away leaves the band open where the reader is, as a tap on its bar
         // does, until their next drag. A drag is how the keyboard goes, and a fold in the same breath
         // landed in the middle of the keyboard's own layout: the list read as at its tail for a frame,
@@ -239,6 +258,39 @@ struct ConsoleView: View {
     }
 
     #if os(iOS)
+    /// The folded band's pill where it stands: centred, its foot over the home indicator. It says where
+    /// its capsule is (`BandGlassFramesKey`), for the band's glass to shrink to.
+    @available(iOS 26.0, *)
+    private func foldedPill(_ console: ConsoleModel, drawsGlass: Bool) -> some View {
+        FoldedBandBar(console: console, drawsGlass: drawsGlass, open: { bandOpened = true })
+            .anchorPreference(key: BandGlassFramesKey.self, value: .bounds) { BandGlassFrames(pill: $0) }
+            // The pill hugs what it says; this only caps it, and a long draft is what gives way.
+            .padding(.horizontal, 72)
+            // Its foot is off the screen's edge, not the safe area's: the band stands on the
+            // safe area, so the pill reaches down into it by the difference.
+            .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
+    }
+
+    /// The band's one glass: the composer card's while the band is open, the pill's while it is folded.
+    /// One view whose frame and corner move between the two (`BandFoldMotion.shape`), so the card's
+    /// glass shrinks into the pill in place and grows back out of it, whole and never faded. It stands
+    /// under the band, so the composer's field and buttons and the pill's marks are drawn over it; the
+    /// band's other cards keep glass of their own, which the folded band's fade hides.
+    @available(iOS 26.0, *)
+    private func bandGlass(_ frames: BandGlassFrames, folded: Bool) -> some View {
+        GeometryReader { proxy in
+            let target: (rect: CGRect, radius: CGFloat)? = folded
+                ? frames.pill.map { let r = proxy[$0]; return (r, r.height / 2) }
+                : frames.card.map { (proxy[$0.bounds], $0.cornerRadius) }
+            if let target {
+                Color.clear
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: target.radius, style: .continuous))
+                    .frame(width: target.rect.width, height: target.rect.height)
+                    .offset(x: target.rect.minX, y: target.rect.minY)
+            }
+        }
+    }
+
     /// The screen's own bottom inset — the window's, which no bar or keyboard moves.
     private var windowBottomInset: CGFloat {
         UIApplication.shared.connectedScenes
@@ -251,7 +303,7 @@ struct ConsoleView: View {
     /// tray's waiting rows say which (`PendingTrayView.held`).
     private func trayHeld(_ console: ConsoleModel) -> Session? {
         guard let session = appModel.session(id: console.sessionID),
-              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) || QueuedDiskLow.holds(session) else { return nil }
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
         return session
     }
 
@@ -272,6 +324,11 @@ struct ConsoleView: View {
             // Under a transcript that has content, the clone's wait stands as a note beneath it (web's compact card).
             if let card = cloneWaitCard(console), !console.state.items.isEmpty {
                 CloneWaitCardView(card: card, machine: console.runnerName, compact: true)
+                    .padding(.bottom, .composerBandGap)
+            }
+            // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`), under the conversation.
+            if let session = appModel.session(id: console.sessionID), QueuedDiskLow.holds(session) {
+                DiskLowCardView(sessionID: session.id)
                     .padding(.bottom, .composerBandGap)
             }
             // The reader's messages nothing has read yet: the conversation's next lines, so the
@@ -891,7 +948,9 @@ struct ConsoleView: View {
                         }
                         .disabled(session.capabilities?.canRestore == false)
                     } else if session.effectiveLifecycleState == .open {
-                        Button { appModel.completeSession(session.id) } label: {
+                        Button {
+                            appModel.sessionCompletionConfirmation = appModel.completeSession(session.id)
+                        } label: {
                             Label("Complete Session", systemImage: "checkmark.circle")
                             if session.effectiveRunState.isLive { Text("Stops the current run") }
                         }
@@ -1203,7 +1262,7 @@ struct TranscriptView: View {
     /// run or batch, which is said in the same places by the same rules (docs/mocks/queued-card-runner-full).
     private var runnerUpdatingSession: Session? {
         guard let session = app.session(id: console.sessionID),
-              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) || QueuedDiskLow.holds(session) else { return nil }
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
         return session
     }
 
@@ -1661,7 +1720,7 @@ struct TranscriptView: View {
                              canPageOlder: canPageOlder,
                              showWorkingIndicator: console.showWorkingIndicator,
                              running: console.state.status == .running,
-                             decisionCards: console.decisionCards,
+                             decisionCards: console.decisionCards + console.permissionModeCards,
                              clocks: console.receiptClocks,
                              conversationCreatedAt: app.session(id: console.sessionID)?.createdAt,
                              recap: recapCard,

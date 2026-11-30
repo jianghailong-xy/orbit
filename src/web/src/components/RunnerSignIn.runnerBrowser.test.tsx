@@ -128,6 +128,9 @@ describe("Use the runner's browser on the sign-in card", () => {
 
   it('opens the browser tab in control on the press and asks the runner to open the link there', async () => {
     const card = await mount(claudeLink());
+    // The button waits on two reads in a row (the runners, then the runner's browser): under a loaded suite two ticks
+    // are not always enough for both, so wait for it rather than count ticks.
+    await vi.waitFor(() => expect(useButton(card)).toBeDefined());
     await act(async () => useButton(card)!.click());
     await settle();
     expect(opened).toEqual([[`/runners/${RUNNER}/browser?control=1`, `orbit-browser-${RUNNER}`]]);

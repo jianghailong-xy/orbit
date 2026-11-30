@@ -378,12 +378,13 @@ test('the tasks a session created: its row, its counts, its order, and the task 
     assert.deepEqual(full.json.items.map((item: Json) => item.id), ROWS.map(pub));
   });
 
-  await t.test('the counts count rows: taken-over tasks are counted as what took them over', () => {
+  await t.test('the counts count rows: taken-over tasks are counted as what took them over, cancelled ones not at all', () => {
     const { total, running: live, failed, done } = full.json;
-    // 19 tasks filed here make 17 rows: E stands for C and D, and L for K.
-    assert.deepEqual({ total, running: live, failed, done }, { total: ROWS.length, running: 2, failed: 5, done: 5 });
+    // 19 tasks filed here make 17 rows: E stands for C and D, and L for K. The cancelled row is drawn, not counted.
+    assert.deepEqual({ total, running: live, failed, done }, { total: ROWS.length - 1, running: 2, failed: 5, done: 5 });
     const items: Json[] = full.json.items;
-    assert.equal(total, items.length, 'the default limit holds every row of this session');
+    assert.equal(items.length, ROWS.length, 'the default limit holds every row of this session');
+    assert.equal(total, items.filter((item) => item.status !== 'CANCELLED').length);
     assert.equal(live, items.filter((item) => item.running).length);
     assert.equal(failed, items.filter((item) => item.status === 'FAILED').length);
     assert.equal(done, items.filter((item) => item.status === 'DONE').length);
@@ -715,12 +716,12 @@ test('the row writes no temp file, however many tasks the session created', {
 
   await t.test('and still answers every count, and the first rows of all two thousand', async () => {
     const counts = {
-      total: rows.length,
+      total: rows.filter((row) => row.status !== TaskStatus.CANCELLED).length,
       running: 2,
       failed: rows.filter((row) => row.status === TaskStatus.FAILED).length,
       done: rows.filter((row) => row.status === TaskStatus.DONE).length,
     };
-    assert.deepEqual(counts, { total: 2_000, running: 2, failed: 24, done: 400 });
+    assert.deepEqual(counts, { total: 1_995, running: 2, failed: 24, done: 400 });
     for (const limit of [3, 20, 26, SESSION_CREATED_TASKS_MAX_LIMIT]) {
       const answer = await createdTasks.read(ownerId, here, String(limit));
       const { total, running, failed, done } = answer;

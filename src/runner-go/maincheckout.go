@@ -138,6 +138,27 @@ func scanMainCheckout(ctx context.Context, dir string) (*mainCheckoutScan, error
 	return &mainCheckoutScan{Snapshot: snap, All: all}, nil
 }
 
+// listMainCheckoutUnpushedCommits fills snap's Commits and CommitsTruncated: upstream..HEAD as a session's commit list
+// reads it (branchCommitsBetween), newest first and at most mainCheckoutCommitsMax, left nil when nothing is ahead or
+// git cannot say. A rename is listed as a delete and an add, so that every listed path is one a commit read can be
+// asked for. Only the on-demand read calls it: the scan behind the heartbeat, the turn-end watch and the actions runs
+// every minute or more and would throw the list away.
+func listMainCheckoutUnpushedCommits(ctx context.Context, snap *MainCheckoutSnapshot) {
+	if snap.Ahead == nil || *snap.Ahead == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, mainCheckoutScanTimeout)
+	defer cancel()
+	upstream, err := mcGit(ctx, snap.Root, nil, "rev-parse", "--verify", "--quiet", "@{upstream}^{commit}")
+	if err != nil {
+		return
+	}
+	out, err := mcGit(ctx, snap.Root, nil, branchCommitsLogArgs(strings.TrimSpace(string(upstream)), snap.Head,
+		mainCheckoutCommitsMax, "--no-renames")...)
+	snap.Commits = readBranchCommits(snap.Root, string(out), err)
+	snap.CommitsTruncated = snap.Commits != nil && *snap.Ahead > mainCheckoutCommitsMax
+}
+
 // mainCheckoutReviewLimit bounds how many served fingerprints the runner remembers the files of.
 const mainCheckoutReviewLimit = 32
 
@@ -541,6 +562,32 @@ func mainCheckoutFileDiff(ctx context.Context, dir, file string) (MainCheckoutFi
 		}
 		args = []string{"diff", "--no-index", "--no-ext-diff", "--no-color", "--", "/dev/null", file}
 	}
+	return mainCheckoutPatch(ctx, root, d, args)
+}
+
+// mainCheckoutCommitDiff is one file's patch in commit sha against its first parent (against the empty tree for a root
+// commit), shaped and capped like mainCheckoutFileDiff. The caller has already checked that sha is one it may serve.
+func mainCheckoutCommitDiff(ctx context.Context, root, sha, file string) (MainCheckoutFileDiff, error) {
+	ctx, cancel := context.WithTimeout(ctx, mainCheckoutScanTimeout)
+	defer cancel()
+	if !validMainCheckoutPath(file) {
+		return MainCheckoutFileDiff{}, fmt.Errorf("not a path inside the checkout: %q", file)
+	}
+	parent, err := mcGit(ctx, root, nil, "rev-parse", "--verify", "--quiet", sha+"^1")
+	if isExitCode(err, 1) {
+		// A root commit. Without -w this only names the empty tree; nothing is written.
+		parent, err = mcGit(ctx, root, []byte{}, "hash-object", "-t", "tree", "--stdin")
+	}
+	if err != nil {
+		return MainCheckoutFileDiff{}, fmt.Errorf("git rev-parse: %w", err)
+	}
+	return mainCheckoutPatch(ctx, root, MainCheckoutFileDiff{Path: file}, []string{
+		"diff-tree", "-r", "-p", "--no-renames", "--no-ext-diff", strings.TrimSpace(string(parent)), sha, "--", file})
+}
+
+// mainCheckoutPatch fills d from what the git diff args name: binary with no patch, else the patch cut at
+// mainCheckoutPatchMaxBytes.
+func mainCheckoutPatch(ctx context.Context, root string, d MainCheckoutFileDiff, args []string) (MainCheckoutFileDiff, error) {
 	statArgs := []string{args[0], "--numstat"}
 	for _, a := range args[1:] {
 		if a != "-p" {

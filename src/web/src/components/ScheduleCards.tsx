@@ -158,9 +158,9 @@ function WhenConditionText({ lines, condition }: { lines: ScheduleWhenLines; con
   );
 }
 
-/** "Up to 7 runs a week, 30 min each", the runs in bold. */
-function CostsText({ runsPerWeek, runLimitMinutes }: { runsPerWeek: number; runLimitMinutes: number }): JSX.Element {
-  const parts = scheduleCostsParts(runsPerWeek, runLimitMinutes);
+/** "Up to 7 runs a week", the runs in bold. */
+function CostsText({ runsPerWeek }: { runsPerWeek: number }): JSX.Element {
+  const parts = scheduleCostsParts(runsPerWeek);
   return <>{parts.before}<b>{parts.emphasis}</b>{parts.after}</>;
 }
 
@@ -201,7 +201,7 @@ export function ScheduleCreateCardView({ card, layout = 'chat', onOpenConversati
         <dt>{C.createCard.may}</dt>
         <dd data-fact="may"><MayText level={card.may.accessLevel} /></dd>
         <dt>{C.createCard.costs}</dt>
-        <dd data-fact="costs"><CostsText runsPerWeek={card.costs.runsPerWeek} runLimitMinutes={card.costs.runLimitMinutes} /></dd>
+        <dd data-fact="costs"><CostsText runsPerWeek={card.costs.runsPerWeek} /></dd>
         {card.today ? (
           <>
             <dt>{C.createCard.today}</dt>
@@ -235,11 +235,10 @@ function envelopeOf(lines: ScheduleEnvelopeLines): ScheduleEnvelope {
     workspaceId: lines.runsIn.workspaceId,
     accessLevel: lines.may.accessLevel,
     runsPerWeek: lines.costs.runsPerWeek,
-    runLimitMinutes: lines.costs.runLimitMinutes,
   };
 }
 
-/** Now / Asked, the asked lead in bold: "Daily 10:00 · up to 7 runs a week, 30 min each". */
+/** Now / Asked, the asked lead in bold: "Daily 10:00 · up to 7 runs a week". */
 function SideText({ lead, detail, text, bold }: { lead: string; detail: string; text: string; bold: boolean }): JSX.Element {
   if (!bold || !lead || !text.startsWith(lead)) return <>{text}</>;
   return <><b>{lead}</b>{text.slice(lead.length, text.length - detail.length)}{detail}</>;

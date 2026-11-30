@@ -95,14 +95,14 @@ final class AntigravityAccountsTests: XCTestCase {
                        RunnerPageFormat.Status(text: "Signed in", tone: .ok))
         XCTAssertFalse(RunnerPageFormat.needsSignIn(health))
         XCTAssertNil(RunnerPageFormat.signInHint(hpc, engine: "antigravity"))
-        // The row carries the one closest to its limit — 3p-weekly, at 98% left — and the engine page
+        // The row carries the one closest to its limit — 3p-weekly, at 2% used — and the engine page
         // all four (accountWindows).
-        XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "antigravity").map(\.groupLabel), ["3p-weekly"])
+        XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "antigravity", now: now).map(\.groupLabel), ["3p-weekly"])
         let rows = RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default")
         XCTAssertEqual(rows.map(\.groupLabel), ["gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"])
         XCTAssertEqual(rows.map(\.label), ["Weekly", "5-hour", "Weekly", "5-hour"])
-        XCTAssertEqual(rows.map(\.percent), [100, 100, 98, 100])
-        XCTAssertTrue(rows.allSatisfy(\.remaining), "still what is left, as agy says it")
+        XCTAssertEqual(rows.map(\.percent), [0, 0, 2, 0])
+        XCTAssertFalse(rows.contains(where: \.remaining), "the share used, as every other engine's")
     }
 
     /// ③ Several read like Claude Code: "2 accounts signed in", and on the row the window closest to its
@@ -118,9 +118,9 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineWindows(hpc, engine: "antigravity", now: now).map(\.groupLabel),
                        ["3p-weekly"])
         XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "default").map(\.percent),
-                       [100, 100, 98, 100])
+                       [0, 0, 2, 0])
         XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: work).map(\.percent),
-                       [61, 4, 100, 100])
+                       [39, 96, 0, 0])
         XCTAssertEqual(RunnerPageFormat.accountWindows(hpc, engine: "antigravity", account: "gone"), [])
     }
 
@@ -144,9 +144,9 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.engineStatus(try agy(defaultOut), runner: defaultOut)?.text, "Signed out")
         XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: "default"), [])
         XCTAssertEqual(RunnerPageFormat.accountWindows(defaultOut, engine: "antigravity", account: work).map(\.percent),
-                       [61, 4, 100, 100])
+                       [39, 96, 0, 0])
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(defaultOut, engine: "antigravity", now: now), "Work")
-        XCTAssertEqual(RunnerPageFormat.engineWindows(defaultOut, engine: "antigravity", now: now).map(\.percent), [4])
+        XCTAssertEqual(RunnerPageFormat.engineWindows(defaultOut, engine: "antigravity", now: now).map(\.percent), [96])
     }
 
     /// A runner that runs agy on its own GEMINI_API_KEY keeps saying "env key": its Default — the
@@ -312,16 +312,16 @@ final class AntigravityAccountsTests: XCTestCase {
     }
 
     /// The New Session picker lists the Google accounts under Antigravity, each by the bucket with the
-    /// least left, in agy's own words for it — and a Default that runs on the runner's key by its key.
-    func testThePickerListsGoogleAccountsByTheBucketWithTheLeastLeft() throws {
+    /// limit, in agy's own words for it — and a Default that runs on the runner's key by its key.
+    func testThePickerListsGoogleAccountsByTheBucketClosestToItsLimit() throws {
         let hpc = try runner(engine(accounts: [("default", nil, "yes"), (work, "Work", "yes")],
                                     defaultBuckets: defaultBuckets, others: [work: workBuckets]))
         let google = RunnerAntigravityState(supported: true, installed: true, envKeyAvailable: true,
                                             authSource: "google", googleLogin: .available)
         XCTAssertEqual(SessionProviderChoices.providers(for: "antigravity", sources: ChoiceSources(configured: [], engines: hpc.engines, antigravity: google))
                         .first { $0.slug == "antigravity" }?.accounts, [
-            AccountChoice(id: "default", label: "Default", quota: "3p-weekly 98% left"),
-            AccountChoice(id: work, label: "Work", quota: "gemini-5h 4% left", nearLimit: true),
+            AccountChoice(id: "default", label: "Default", quota: "3p-weekly 2%"),
+            AccountChoice(id: work, label: "Work", quota: "gemini-5h 96%", nearLimit: true),
         ])
         let keyed = try runner(engine(authSource: "env_key", accounts: [("default", nil, "no"), (work, "Work", "yes")],
                                       others: [work: workBuckets]))
@@ -330,7 +330,7 @@ final class AntigravityAccountsTests: XCTestCase {
         XCTAssertEqual(SessionProviderChoices.providers(for: "antigravity", sources: ChoiceSources(configured: [], engines: keyed.engines, antigravity: key))
                         .first { $0.slug == "antigravity" }?.accounts, [
             AccountChoice(id: "default", label: "Default", quota: "env key"),
-            AccountChoice(id: work, label: "Work", quota: "gemini-5h 4% left", nearLimit: true),
+            AccountChoice(id: work, label: "Work", quota: "gemini-5h 96%", nearLimit: true),
         ], "it runs, on the key: not an account that is signed out")
     }
 

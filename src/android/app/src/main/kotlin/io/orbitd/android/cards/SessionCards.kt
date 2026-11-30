@@ -241,13 +241,19 @@ fun SessionCards(cards: SessionCardsModel, open: (String) -> Unit, discuss: ((St
             val viewport = LocalCardViewport.current
             val waiting = asked == CardFocus.WAITING
             if (focus != null && CardFocus.matches(focus, card.key) && (!waiting || viewport > 0)) LaunchedEffect(focus, card.key) {
-                // The waiting card a project row opened onto shows its top, not its foot: a span from its top nearly the list's height.
-                if (waiting) requester.bringIntoView(Rect(0f, 0f, 1f, viewport * 0.9f))
-                else requester.bringIntoView()
-                // Spent, and then held where it was brought to: the reader re-applies it as the conversation moves around it.
-                withFrameNanos { }
-                CardFocus.hold(session.id, card.key, waiting)
-                CardFocus.spend(session.id)
+                // Until it is held, the list's scroll is the card's, not the reader's.
+                CardFocus.bringIn(session.id) {
+                    // The waiting card a project row opened onto shows its top, not its foot: a span from its top nearly the list's height.
+                    if (waiting) requester.bringIntoView(Rect(0f, 0f, 1f, viewport * 0.9f))
+                    else requester.bringIntoView()
+                    // Spent, and then held where it was brought to: the reader re-applies it as the conversation moves around it. Held
+                    // once the card has reported where it stands, which on a slow device can be a few frames after it was brought in:
+                    // holding before that would hold nothing, and the spent request would leave the card free to drift.
+                    withFrameNanos { }
+                    repeat(30) { if (CardFocus.position(session.id, card.key) == null) withFrameNanos { } }
+                    CardFocus.hold(session.id, card.key, waiting)
+                    CardFocus.spend(session.id)
+                }
             }
             Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { CardFocus.report(session.id, card.key, it.positionInRoot().y) }.then(if (CoordinatorQueue.isSent(card)) Modifier else Modifier.conversationCard())) {
                 val preview = CardPreviews.preview(card)

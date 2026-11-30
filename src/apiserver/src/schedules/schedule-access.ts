@@ -84,7 +84,7 @@ function claudeCheckOnly(level: AccessLevel | null | undefined, provider: string
  *     schedule the run serves and to its envelope (§8.3), and read the condition a WHEN rule's run was started by
  *     (`condition_get`, docs/condition-triggers-design.md §8);
  *   * `notify`, a line in front of the owner;
- *   * reads: tasks, sessions, projects, the wiki and Documents;
+ *   * reads: tasks, sessions (their turns included), projects, the wiki and Documents;
  *   * the guide, which reads the operation catalogue and asks the server nothing.
  *
  * Absent on purpose: `bg_run` (a shell outside Claude's check), `session_merge`, `task_start`, `task_update`,
@@ -103,6 +103,7 @@ export const CHECK_ONLY_CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   'mcp__orbit__task_list',
   'mcp__orbit__session_get',
   'mcp__orbit__session_search',
+  'mcp__orbit__session_turns',
   'mcp__orbit__project_get',
   'mcp__orbit__wiki_search',
   'mcp__orbit__wiki_get',
@@ -207,8 +208,9 @@ export const CHECK_ONLY_CLAUDE_DISALLOWED_TOOLS: readonly string[] = [
  * on them and timed out; on 2026-11-18 an OPEN_PR run's SubAgent, which then took the session's stored mode, waited
  * 2 hours on one. The level's denials still hold: Claude's --disallowedTools (scheduleRunDisallowedTools) and the
  * server doors (scheduleRunDeniesApproval, checkOnlyRefusesApproval) refuse them in every mode. Claude only: no other
- * engine's Auto has a classifier (permissionSemantics.ts), so every other engine keeps the session's mode. A model
- * with no Auto runs as Default (normalizeBuiltinPermissionMode).
+ * engine's Auto has a classifier (permissionSemantics.ts), so every other engine keeps the session's mode. On a model
+ * with no Auto the run's engine starts in Default and says so (the claim, a config change and a SubAgent's spawn hand
+ * it Auto all the same, queue/claim-permission-mode.ts).
  */
 export function scheduleRunPermissionMode(
   mode: PermissionMode,

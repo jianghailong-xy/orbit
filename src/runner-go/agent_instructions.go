@@ -419,7 +419,7 @@ var orbitCLIAllowlistExclusions = map[string]orbitCLIAllowlistExclusion{
 	"mcp":           {allowlistHeadlessOnly, "the MCP server the engine starts from its own configuration, never through the shell"},
 	"hook":          {allowlistHeadlessOnly, "the engine's hook entry point, run by the engine on its own events"},
 	"engine-update": {allowlistRunnerLocal, "updates this machine's coding-engine CLIs"},
-	"status":        {allowlistRunnerLocal, "shows this directory's runner status; not an Orbit operation"},
+	"status":        {allowlistRunnerLocal, "shows this machine's runner status; not an Orbit operation"},
 	"doctor":        {allowlistRunnerLocal, "checks this machine's engine install and sign-in; not an Orbit operation"},
 	"version":       {allowlistRunnerLocal, "prints the binary's version, which `capabilities --json` already carries as cliVersion"},
 	"secret":        {allowlistArbitraryCommand, "`secret exec NAME -- COMMAND` runs COMMAND, so each run stays with the engine's own permission check"},

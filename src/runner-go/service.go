@@ -79,6 +79,9 @@ func setupServiceLinux(socketPath string, proxyVars []envVar, installLegacy func
 	case err != nil:
 		return nil, err
 	case unit != "":
+		if u, err := registeringUser(); err == nil {
+			removeUserUnit(systemdServiceFor(u.Username))
+		}
 		return &runnerService{unit: unit, how: "runs at boot"}, nil
 	}
 	return installLegacy()
@@ -89,6 +92,9 @@ func setupServiceLinux(socketPath string, proxyVars []envVar, installLegacy func
 func uninstallService() {
 	switch runtime.GOOS {
 	case "linux":
+		if u, err := registeringUser(); err == nil {
+			removeUserUnit(systemdServiceFor(u.Username))
+		}
 		uninstallServiceLinux(serviceBrokerSocket, uninstallSystemd)
 	case "darwin":
 		home := os.Getenv("HOME")
@@ -237,10 +243,12 @@ func installSystemd(exe, orbitHome, svc string, proxyVars []envVar) (*runnerServ
 	if !root {
 		s, err := exec.LookPath("sudo")
 		if err != nil {
-			return nil, fmt.Errorf("installing the systemd service needs root: write %s then run `systemctl enable %s && systemctl restart %s`", unitPath, svc, svc)
+			return userServiceInstead(exe, orbitHome, svc, u, pathEnv, proxyVars,
+				fmt.Errorf("installing the systemd service needs root: write %s then run `systemctl enable %s && systemctl restart %s`", unitPath, svc, svc))
 		}
 		if !sudoUsable(s) {
-			return nil, fmt.Errorf("installing the systemd service needs root, and %s has no sudo that works without a terminal: run this at a terminal, give %s sudo that needs no password, or write %s then run `systemctl enable %s && systemctl restart %s`", u.Username, u.Username, unitPath, svc, svc)
+			return userServiceInstead(exe, orbitHome, svc, u, pathEnv, proxyVars,
+				fmt.Errorf("installing the systemd service needs root, and %s has no sudo that works without a terminal: run this at a terminal, give %s sudo that needs no password, or write %s then run `systemctl enable %s && systemctl restart %s`", u.Username, u.Username, unitPath, svc, svc))
 		}
 		sudo = s
 		if interactive() {
@@ -278,7 +286,8 @@ func installSystemd(exe, orbitHome, svc string, proxyVars []envVar) (*runnerServ
 		}
 		tmp.Close()
 		if err := run(sudo, "install", "-m", "0644", tmpPath, unitPath); err != nil {
-			return nil, fmt.Errorf("failed to install %s", unitPath)
+			// sudo refused: an account not in sudoers, or a password not given.
+			return userServiceInstead(exe, orbitHome, svc, u, pathEnv, proxyVars, fmt.Errorf("failed to install %s", unitPath))
 		}
 	}
 
@@ -301,12 +310,19 @@ func installSystemd(exe, orbitHome, svc string, proxyVars []envVar) (*runnerServ
 	if err := sctl("restart", svc); err != nil {
 		return nil, errors.New("systemctl restart failed — is this a systemd host?")
 	}
+	removeUserUnit(svc)
 	return &runnerService{unit: svc + ".service", how: "runs at boot"}, nil
 }
 
 // renderSystemdUnit is the per-user runner unit installSystemd writes: exe run as username,
 // with the account's home, the runner's state dir and its login PATH baked in.
 func renderSystemdUnit(username, group, exe, home, orbitHome, pathEnv string, proxyVars []envVar) string {
+	return renderRunnerUnit(username, fmt.Sprintf("User=%s\nGroup=%s\n", username, group), "multi-user.target", exe, home, orbitHome, pathEnv, proxyVars)
+}
+
+// renderRunnerUnit is the runner unit with the lines that name its account (none in a user
+// unit, which runs as the account whose manager loads it) and the target that starts it.
+func renderRunnerUnit(username, account, wantedBy, exe, home, orbitHome, pathEnv string, proxyVars []envVar) string {
 	return fmt.Sprintf(`[Unit]
 Description=Orbit runner (%s)
 After=network-online.target
@@ -314,9 +330,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=%s
-Group=%s
-ExecStart=%s run
+%sExecStart=%s run
 Restart=always
 RestartSec=5
 # Send SIGTERM to the runner only (not the claude children), so on stop/restart the
@@ -334,8 +348,8 @@ Environment=ORBIT_HOME=%s
 Environment=PATH=%s
 %s
 [Install]
-WantedBy=multi-user.target
-`, username, username, group, exe, home, orbitHome, pathEnv, systemdProxyEnv(proxyVars))
+WantedBy=%s
+`, username, account, exe, home, orbitHome, pathEnv, systemdProxyEnv(proxyVars), wantedBy)
 }
 
 // systemdServiceFor returns the per-OS-user runner unit name (e.g. "orbit-runner-alice"),

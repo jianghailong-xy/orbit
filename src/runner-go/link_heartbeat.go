@@ -89,8 +89,17 @@ func linkHeartbeatOf(body []byte, providers string) (*linkpb.Heartbeat, error) {
 	return hb, nil
 }
 
-// heartbeat sends one heartbeat over the link and reads the route's answer into out.
+// heartbeat sends one heartbeat over the link and reads the route's answer into out. One that fails leaves the claim
+// gate unheard (linkGates.takeClaim) until a HintState comes again.
 func (m *linkMode) heartbeat(ctx context.Context, body, out interface{}) error {
+	err := m.beatOnce(ctx, body, out)
+	if err != nil {
+		m.gates.beatUnheard()
+	}
+	return err
+}
+
+func (m *linkMode) beatOnce(ctx context.Context, body, out interface{}) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err

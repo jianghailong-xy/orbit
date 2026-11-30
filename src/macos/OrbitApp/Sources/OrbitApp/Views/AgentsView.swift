@@ -22,9 +22,12 @@ import UIKit
 /// calm native folder and stays decorative; an explicitly-offline Runner adds a small muted
 /// `wifi.slash` corner badge and exposes that state to VoiceOver. A workspace on Orbit Cloud wears its cloud in the
 /// folder's place: hosted, apart from your own machines' tools and keys (board docs/mocks/workspace-machine-icon, B).
+/// While Keep Free holds one of its sessions for low disk, an amber corner badge says only you can free the space
+/// (board docs/mocks/workspace-disk-low-mark, B); offline and the managed runner's state win the corner.
 struct WorkspaceFolderIcon: View {
     let selected: Bool
     let offline: Bool
+    var diskHeld: Bool = false
     var cloud: Bool = false
     /// The account's managed runner, when this workspace runs on it (D4): Asleep is a moon, never the
     /// heartbeat's "Runner offline" slash.
@@ -57,11 +60,18 @@ struct WorkspaceFolderIcon: View {
                         .padding(1)
                         .background(.background, in: Circle())
                         .offset(x: 4, y: 4)
+                } else if diskHeld {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.orange)
+                        .padding(1)
+                        .background(.background, in: Circle())
+                        .offset(x: 4, y: 4)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? "Runner offline")
-            .accessibilityHidden(managed == nil && !offline)
+            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : QueuedDiskLow.title))
+            .accessibilityHidden(managed == nil && !offline && !diskHeld)
     }
 }
 
@@ -78,9 +88,8 @@ struct WorkspaceNavigationRow: View {
     let selected: Bool
     let offline: Bool
     let running: Bool
-    /// Background work in flight in this Workspace (`AppModel.jobWorkspaceIDs`). Drawn below
-    /// `running` and never as the spinner: nobody is generating, something is happening anyway.
-    var jobs: Bool = false
+    /// Keep Free holds one of its sessions for low disk: the folder's amber badge.
+    var diskHeld: Bool = false
     let waiting: Int
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
@@ -98,9 +107,9 @@ struct WorkspaceNavigationRow: View {
         // The heartbeat's offline reading is not said of a managed runner: its shared state is.
         let offlineNow = offline && managedRow == nil
         let status = WorkspaceNavigationStatusLogic.resolve(
-            waiting: waiting, running: running, jobs: jobs, runnerOffline: offlineNow)
+            waiting: waiting, running: running, runnerOffline: offlineNow)
         HStack(spacing: 12) {
-            WorkspaceFolderIcon(selected: selected, offline: offlineNow,
+            WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
                                 cloud: RunnerPageFormat.isManaged(agent.runnerId, managedRunnerID: app.managedRunner?.status?.runnerId),
                                 managed: managedRow)
             HStack(spacing: 0) {
@@ -121,12 +130,6 @@ struct WorkspaceNavigationRow: View {
                 // amber count above is the only thing in this column asking for you.
                 SpinnerGlyph(color: .secondary)
                     .accessibilityLabel("Session running")
-            } else if status == .jobs {
-                // The session row's own mark for the same fact, in the same slot: a background job
-                // in flight, with nobody generating. Breathing rather than turning, so it can never
-                // be read as the spinner above it.
-                BreathingGlyph(systemImage: "terminal")
-                    .accessibilityLabel("Background job running")
             } else if let managedRow, managedRow.kind != .available {
                 Text(managedRow.label)
                     .font(.orbitMeta)
@@ -1835,7 +1838,7 @@ struct AgentSessionRow: View {
     /// Trash is directly resumable. The status glyph remains the run's actual outcome.
     var deleted: Bool = false
     /// The project this row belongs to where the list has no row for that project (owner 2026-11-07,
-    /// option A): its progress leads the second line, as it leads a project row's.
+    /// option A): its abbreviation leads the second line, on the Mac as on iOS (owner 2026-11-29).
     var projectMark: SessionProjectMark? = nil
     @Environment(AppModel.self) private var app
     /// The live watches that will resume this session: what a parked row says it's doing instead.
@@ -1884,12 +1887,15 @@ struct AgentSessionRow: View {
                     HStack(spacing: 6) {
                         Text(session.title ?? "Untitled session").lineLimit(1)
                         SessionOriginTagView(session: session)
-                        if !rowIcons.isEmpty {
-                            Spacer(minLength: 4)
-                            SessionRowIconsView(icons: rowIcons)
-                        }
+                        Spacer(minLength: 4)
+                        SessionRowIconsView(icons: rowIcons)
+                        createdTasksBadge
+                        rowTime
                     }
                     HStack(spacing: 7) {
+                        // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
+                        // hover says the title and progress, and the context menu's Sessions opens it.
+                        if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                         SessionCoordinatorBadge(session: session)
                         Text(line.text).font(.orbitListSubtitle)
                             .foregroundStyle(lineColor(line.tone)).lineLimit(1)
@@ -1901,7 +1907,6 @@ struct AgentSessionRow: View {
                         }
                     }
                 }
-                Spacer()
                 if let n = session.pendingApprovals, n > 0 {
                     Text("\(n)").font(.orbitMeta.bold())
                         .padding(.horizontal, 5).padding(.vertical, 1)
@@ -1934,12 +1939,8 @@ struct AgentSessionRow: View {
                 Spacer(minLength: 8)
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
-                if let rel = relTime {
-                    Text(rel)
-                        .font(.orbitMeta)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
+                createdTasksBadge
+                rowTime
             }
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
@@ -1969,9 +1970,8 @@ struct AgentSessionRow: View {
                 Spacer(minLength: 8)
                 SessionRowIconsView(icons: rowIcons)
                 liveIndicator
-                if let rel = relTime {
-                    Text(rel).font(.orbitMeta).foregroundStyle(.secondary)
-                }
+                createdTasksBadge
+                rowTime
             }
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
@@ -2004,14 +2004,24 @@ struct AgentSessionRow: View {
     private var liveIndicator: some View {
         SessionLiveIndicator(session: session, watching: watching)
     }
-
-    /// Relative last-activity time ("just now", "3m ago", "2d ago", "7/8"). A working row omits
-    /// it while its spinner is visible: the live cue already carries the useful information and a
-    /// column of continuously refreshed "just now" labels only competes with session titles.
-    private var relTime: String? {
-        SessionListTime.format(for: session)
-    }
     #endif
+
+    /// Settled rows date their last activity. Working rows show elapsed time when the server
+    /// supplies a turn start.
+    @ViewBuilder private var rowTime: some View {
+        if let time = SessionListTime.format(for: session) {
+            Text(time)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    @ViewBuilder private var createdTasksBadge: some View {
+        if let active = session.createdTasksActive {
+            SessionCreatedTasksBadge(active: active)
+        }
+    }
 
     private func lineColor(_ tone: SessionLine.Tone) -> Color {
         switch tone {

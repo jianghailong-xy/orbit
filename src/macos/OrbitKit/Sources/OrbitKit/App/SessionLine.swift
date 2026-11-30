@@ -91,8 +91,9 @@ public struct SessionLine: Equatable, Sendable {
             // A full runner, run or batch reads in plain words, in the queue's own colour (board
             // session-row-runner-full, web `sessionLine`); the Mac row's tooltip says which is full.
             if QueuedCapacity.holds(s) { return SessionLine(text: QueuedCapacity.CAPACITY_HELD_LINE, tone: .queued) }
-            // Keep Free holds a new session on a runner short of disk (web `queuedLabel`).
-            if QueuedDiskLow.holds(s) { return SessionLine(text: QueuedDiskLow.title, tone: .queued) }
+            // Keep Free holds a new session on a runner short of disk (web `queuedLabel`), in the
+            // warning colour: only the owner can free the space (board workspace-disk-low-mark, S2).
+            if QueuedDiskLow.holds(s) { return SessionLine(text: QueuedDiskLow.title, tone: .warning) }
             // Held by its GitHub workspace's clone: git's percentage once the stream has relayed one (board
             // clone-progress-wait-card ④, web `sessionLine`).
             if let cloned = QueuedClone.rowLine(s, heard: cloneHeard) { return SessionLine(text: cloned, tone: .queued) }

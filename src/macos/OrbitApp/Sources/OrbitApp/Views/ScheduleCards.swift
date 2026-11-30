@@ -42,9 +42,9 @@ func scheduleMayText(_ level: String) -> Text {
     return Text(access.label).bold() + Text("\(SC.separator)\(access.detail)")
 }
 
-/// "Up to 7 runs a week, 30 min each", the runs in bold.
-func scheduleCostsText(runsPerWeek: Int, runLimitMinutes: Int) -> Text {
-    let parts = ScheduleDisplay.costsParts(runsPerWeek: runsPerWeek, runLimitMinutes: runLimitMinutes)
+/// "Up to 7 runs a week", the runs in bold.
+func scheduleCostsText(runsPerWeek: Int) -> Text {
+    let parts = ScheduleDisplay.costsParts(runsPerWeek: runsPerWeek)
     return Text(parts.before) + Text(parts.emphasis).bold() + Text(parts.after)
 }
 
@@ -157,7 +157,7 @@ struct ScheduleCreateCardView: View {
                     }
                     if let costs = card.costs {
                         ScheduleFactRow(label: SC.CreateCard.costs) {
-                            scheduleCostsText(runsPerWeek: costs.runsPerWeek, runLimitMinutes: costs.runLimitMinutes)
+                            scheduleCostsText(runsPerWeek: costs.runsPerWeek)
                         }
                     }
                     if let today = card.today {
@@ -255,7 +255,7 @@ struct ScheduleEnvelopeCardView: View {
         }
     }
 
-    /// Asked, its lead in bold: "**Daily 10:00** · up to 7 runs a week, 30 min each".
+    /// Asked, its lead in bold: "**Daily 10:00** · up to 7 runs a week".
     private func askedText(_ side: ScheduleDisplay.EnvelopeSide) -> Text {
         guard !side.lead.isEmpty, side.text.hasPrefix(side.lead) else { return Text(side.text) }
         return Text(side.lead).bold() + Text(String(side.text.dropFirst(side.lead.count)))

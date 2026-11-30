@@ -494,14 +494,24 @@ Deploying is the owner's decision. Delegate only when the owner asked for this d
 2. **Deploy through orbit-ws04**, in the background, because the build takes about 12 minutes and the deploy 1 to 2
    more: `delegate({ description: "Deploy <short commit> to production", workspace: "orbit-ws04", background: true,
    size: "M", prompt: <the orbit-ws04 brief> })`. End the turn: Orbit wakes this session with the result.
-3. A result without `✓ Release <commit> runs on root@10.66.0.4` is not a deploy. Report what it stopped at, and stop
+3. **Same release already in flight.** Another session of the owner may have been asked to deploy the same commit (on
+   2026-11-29 two were, 11 s apart, and their SubAgents raced for one worktree and one unit name). Step 1 of the brief
+   claims the commit first, before any worktree or unit, so the second brief stops with `error: session <S> (run <R>)
+   is already deploying <commit>: phase <P>`. That is not a failure to retry or work around. Do not delegate a second
+   build, and do not remove the other deploy's worktree or units. Report to the owner that session <S> is deploying
+   <commit> and in which phase, then wait for it: end the turn and check back with `release-claim.sh show <commit>`
+   (through an orbit-ws04 SubAgent) and the target's `.upgrade/history`. Skip to step 4 once the history names
+   `<commit>`. A claim whose deploy has gone (no `orbit-build-<c9>`/`orbit-deploy-<c9>` unit, and no phase change for an
+   hour) is taken over by the next claim. A deploy of a *different* commit is not caught by the claim: the upgrade lock
+   (`/tmp/orbit-upgrade.lock`) still refuses it, as before.
+   A result without `✓ Release <commit> runs on root@10.66.0.4` is not a deploy. Report what it stopped at, and stop
    there: do not delegate again before you have read why.
 4. **Check through orbit-prod**: `delegate({ description: "Check production runs <short commit>", workspace:
    "orbit-prod", size: "S", prompt: <the orbit-prod brief> })`, in the foreground, since it takes about a minute.
 5. **Report** both results: the commit, the plan table, how the apiserver and web were replaced, the target's
    `docker compose ps`, the history line, where orbit-prod's checkout now is, and the log path.
 
-The orbit-ws04 brief: fill in `<commit>`, and `<c9>`, its first 9 characters. Add `--stop-then-start` or `--pull-base` to
+The orbit-ws04 brief: fill in `<commit>`, `<c9>`, its first 9 characters, and `<session>`, your own session id. Add `--stop-then-start` or `--pull-base` to
 the `--deploy` command in step 6 only when the owner asked for it.
 
 ```text
@@ -514,7 +524,11 @@ Hard rules: other sessions share /root/orbit. Never build in it, never run a com
 out, merge, reset or stash anything there; read it and add a worktree to it only. Deploy only to root@10.66.0.4,
 never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
 
-1. Nothing else is releasing. `cat /tmp/orbit-upgrade.lock/pid` here and `ssh root@10.66.0.4 cat
+1. Nothing else is releasing. First claim the commit, before anything else is created:
+   `git -C /root/orbit show <commit>:.claude/skills/upgrade/release-claim.sh | bash -s -- claim <commit> <session>`.
+   If it exits 3, another session is already deploying this commit: stop, create nothing, and hand back its message
+   word for word. On any later stop, run the script with `release <commit>` first, unless a unit you started is
+   still running. Then `cat /tmp/orbit-upgrade.lock/pid` here and `ssh root@10.66.0.4 cat
    /tmp/orbit-upgrade.lock/pid` there must name no live process, and `systemctl list-units 'orbit-build-*'
    'orbit-deploy-*' --no-legend` must list none running. `df -h / /dev/shm`: at least 1.5G free on /dev/shm.
    Note / as it is, but do not stop for it: the build in step 4 makes its own room on / (earlier release images,
@@ -528,7 +542,7 @@ never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
 3. W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>`. Copy the build-only
    .env from the newest other /dev/shm/wkdir-release-*/.env (141 bytes, names PUBLIC_ORIGIN, JWT_SECRET,
    PROVIDER_SECRET_KEY, RUNNER_LINK_SIGNING_KEY): `install -m 600 <that file> "$W/.env"`. If there is none, stop.
-4. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:
+4. Run the same script with `phase <commit> build`. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:
    systemd-run --unit orbit-build-<c9> -p WorkingDirectory="$W" env ORBIT_REGISTRY=10.66.0.1:5000 \
      ORBIT_DEPLOY_HOST=root@10.66.0.4 "$W/.claude/skills/upgrade/upgrade.sh" --no-pull --build-only
    It takes 10 to 15 minutes. Wait in steps shorter than 10 minutes
@@ -539,11 +553,12 @@ never on wikova. Never edit 10.66.0.4's .env. Never print a value from any .env.
    recreate postgres, db-proxy, pgbackup, nats or link-gateway, or if it renders docker-channel or
    managed-runner-firewall. Recreating apiserver, web and wiki-worker is expected, and so is a new hosted runners'
    image under "The hosted runners' image". Note the "Replacing the apiserver and web" line, and that image line.
-6. Deploy, the same way as step 4, as unit orbit-deploy-<c9> running
+6. Run the script with `phase <commit> deploy`. Deploy, the same way as step 4, as unit orbit-deploy-<c9> running
    `"$W/.claude/skills/upgrade/upgrade.sh" --deploy <commit>` with the same env. It takes 1 to 2 minutes. Its
    output must end with `✓ Release <commit> runs on root@10.66.0.4`.
 7. `curl -fsS https://orbitd.io/api/health`.
-8. Remove your worktree, and only yours: `git -C /root/orbit worktree remove --force "$W"`.
+8. Remove your worktree, and only yours: `git -C /root/orbit worktree remove --force "$W"`. Run the script with
+   `release <commit>`.
 9. Hand back: the commit, R (the rollback target), the plan table and its "Replacing the apiserver and web" line,
    the health answer, and the deploy unit's last 15 lines. On a failure, also hand back the step it failed at, the
    failing unit's last 40 lines, and whether $W is still there.

@@ -1,5 +1,34 @@
 import SwiftUI
 
+struct SessionCompletionConfirmation {
+    let count: Int
+    let confirm: () -> Void
+
+    var title: String {
+        count == 1 ? "This session has a question waiting on you"
+            : "This session has \(count) questions waiting on you"
+    }
+
+    var message: String {
+        count == 1
+            ? "Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered."
+            : "Completing it withdraws them unanswered, and the session goes ahead as if nobody answered."
+    }
+}
+
+extension View {
+    func sessionCompletionConfirmation(_ confirmation: Binding<SessionCompletionConfirmation?>) -> some View {
+        let presented = Binding(get: { confirmation.wrappedValue != nil },
+                                set: { if !$0 { confirmation.wrappedValue = nil } })
+        return orbitConfirmation({ $0.title }, isPresented: presented, presenting: confirmation.wrappedValue) { prompt in
+            Button("Complete and withdraw", role: .destructive) { prompt.confirm() }
+            Button("Keep it open", role: .cancel) {}
+        } message: { prompt in
+            Text(prompt.message)
+        }
+    }
+}
+
 /// How a confirmation is asked, by the width it is asked on.
 ///
 /// **A phone gets an alert**: centred, the screen dimmed behind it, Cancel beside the destructive
