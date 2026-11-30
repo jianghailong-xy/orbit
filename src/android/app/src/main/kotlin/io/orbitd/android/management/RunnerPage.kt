@@ -931,12 +931,18 @@ internal object RunnerPage {
     private fun runsOnKeyOrPool(workspace: JsonObject) =
         workspace.str("lastProvider")?.trim()?.takeIf { it.isNotEmpty() }?.let { it !in loginEngines } == true
 
+    /** Whether the runner's last report says this engine's login answers yes: Default's own answer, or one of its accounts'. A CLI
+     * that keeps accounts runs a session on one of them while Default is signed out, so Default's "no" alone is not the engine being
+     * signed out (web `engineSignedIn`, OrbitKit `RunnerAttention.engineSignedIn`). */
+    private fun engineSignedIn(health: JsonObject?): Boolean =
+        health != null && (health.str("auth") != "no" || health.list("accounts").any { it.str("auth") == "yes" })
+
     /**
-     * The login CLIs installed on this machine, in [loginEngines]' order, when not one of them is signed in and no workspace here runs
-     * on a key or a pool instead — then nothing can run on it, with a workspace or without one (OrbitKit RunnerAttention.noCliSignedIn,
-     * the web's noCliSignedIn). Null when one is signed in or its sign-in is unknown, when none is installed, and when a workspace runs
-     * on a key: that machine runs without any sign-in, so a signed-out login is news only to the workspaces on it. Settings counts the
-     * machine by the same answer (MachinesAndModels.attention).
+     * The login CLIs installed on this machine, in [loginEngines]' order, when not one of them — nor any account of one — is signed in
+     * and no workspace here runs on a key or a pool instead — then nothing can run on it, with a workspace or without one (OrbitKit
+     * RunnerAttention.noCliSignedIn, the web's noCliSignedIn). Null when one is signed in or its sign-in is unknown, when none is
+     * installed, and when a workspace runs on a key: that machine runs without any sign-in, so a signed-out login is news only to the
+     * workspaces on it. Settings counts the machine by the same answer (MachinesAndModels.attention).
      */
     fun noCliSignedIn(runner: JsonObject, workspaces: List<JsonObject>): List<String>? {
         // A signed-out Claude Code on a machine blocked for the Claude region is no CLI to sign in: Orbit won't start a Claude sign-in
@@ -945,7 +951,7 @@ internal object RunnerPage {
             engineHealth(runner, it)?.bool("installed") == true &&
                 !(engineHealth(runner, it)?.str("auth") == "no" && claudeRegionBlocked(runner, it))
         }
-        if (installed.isEmpty() || installed.any { engineHealth(runner, it)?.str("auth") != "no" }) return null
+        if (installed.isEmpty() || installed.any { engineSignedIn(engineHealth(runner, it)) }) return null
         if (workspaces.any(::runsOnKeyOrPool)) return null
         return installed
     }
@@ -962,7 +968,7 @@ internal object RunnerPage {
         RunnerCopy.NO_CLI_SIGNED_IN, noCliSignedInDetail(engines), AttentionAction("signIn", engine = engines.first()))
 
     private fun signedOutItems(runner: JsonObject, workspaces: List<JsonObject>) = loginEngines.mapNotNull { engine ->
-        val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true && it.str("auth") == "no" } ?: return@mapNotNull null
+        val health = engineHealth(runner, engine)?.takeIf { it.bool("installed") == true && !engineSignedIn(it) } ?: return@mapNotNull null
         if (claudeRegionBlocked(runner, engine)) return@mapNotNull null
         val users = workspacesOn(workspaces, engine).takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         val name = loginNames.getValue(engine)
