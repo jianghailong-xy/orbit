@@ -450,7 +450,10 @@ func superviseClaudeSessionOverLinkVia(t *testing.T, r *linkWorkRig, pool *sessi
 	r.cp.mu.Lock()
 	r.cp.delegate = s.serve
 	r.cp.mu.Unlock()
-	r.useLink(t)
+	// A later supervisor on the same rig (a session revived after its first supervisor ended) finds the link in use.
+	if r.m.work.current() == nil {
+		r.useLink(t)
+	}
 	if before != nil {
 		before(s)
 	}

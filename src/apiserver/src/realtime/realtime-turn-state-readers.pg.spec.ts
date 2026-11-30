@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { taskBoundSession } from '../test-support/task-bound-session';
 import { RunEventType, RunStatus, SessionEndReason, uuidToBase62 } from '@orbit/shared';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -64,7 +65,12 @@ async function world(db: PrismaClient, label: string, lastHeartbeatAt = new Date
 async function everyShape(
   db: PrismaClient,
   ids: World,
-  options: { doneTask?: boolean; data?: (word: RunStatus) => Partial<Prisma.SessionUncheckedCreateInput> } = {},
+  options: {
+    doneTask?: boolean;
+    /** Each on a task that does not auto-run: a plain conversation is kept through its runner's silence. */
+    taskBound?: boolean;
+    data?: (word: RunStatus) => Partial<Prisma.SessionUncheckedCreateInput>;
+  } = {},
 ): Promise<Row[]> {
   const shapes = [
     ...HELD_WORDS.map((word) => ({ word })),
@@ -85,7 +91,7 @@ async function everyShape(
           completionCriterion: 'OWNER_CONFIRMED', status: 'DONE',
         },
       })).id
-      : null;
+      : options.taskBound ? (await taskBoundSession(db, ids.ownerId, title)).taskId : null;
     const { id } = await db.session.create({
       data: {
         ownerId: ids.ownerId, creatorId: ids.ownerId, title, prompt: title, turnState: turnStateOfWord(word), taskId,
@@ -140,7 +146,8 @@ test('the reaper and realtime read the facts, and select what the stored word se
 
   await t.test('a lost runner fails the turns in flight and nothing else', async () => {
     const ids = await world(db, 'lost', new Date(Date.now() - 10 * 60_000));
-    const rows = await everyShape(db, ids);
+    // On tasks: a plain conversation is kept through its runner's silence, and the reap is what this reads.
+    const rows = await everyShape(db, ids, { taskBound: true });
     assert.equal(await db.session.count({ where: { ownerId: ids.ownerId, finishedAt: null, turnState: null } }), 1,
       'the control: only the parked row holds no turn state');
     const before = await stored(db, rows);

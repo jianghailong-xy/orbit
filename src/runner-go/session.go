@@ -797,6 +797,15 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if pool.installDetach(live, localDetach) {
 		localDetach()
 	}
+	// A session the control plane released for a replacement run (detachExpectedForRelease) keeps its work: deferred
+	// here, first, so it runs last, once the engine and everything this supervisor started have stopped, and before the
+	// caller's pool.finish lowers the worktree fence. A takeover's detach commits nothing.
+	defer func() {
+		if !pool.releasedOnDetach(live) {
+			return
+		}
+		saveReleasedWorkLogged(sessionID, job.WT)
+	}()
 	eventCtx, cancelEventCtx := contextWithStopGrace(
 		ownershipCtx,
 		shutdownCtx,

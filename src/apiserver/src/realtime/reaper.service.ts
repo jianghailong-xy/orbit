@@ -23,7 +23,13 @@ import { wasOutOfMemoryStop } from '../managed-runners/managed-runner-fencing';
 import { fileSubagentWake, fileWorkflowWake } from '../runner-api/subagent-wake';
 import { SessionsService } from '../sessions/sessions.service';
 import { fileLostJobWake, RUNNER_LIVENESS, settleLostRunnerWork, type RunnerLiveness } from './lost-runner-work';
-import { retireSessionInboxGeneration } from '../common/session-inbox-fence';
+import {
+  QUEUED_TURN_BOUNCE_AFTER_MS,
+  RUNNER_UNREACHABLE_BOUNCE_CODE,
+  RUNNER_UNREACHABLE_BOUNCE_ERROR,
+  keptThroughRunnerSilence,
+} from './unreachable-conversation';
+import { newTerminalResumeHandoffOwner, retireSessionInboxGeneration } from '../common/session-inbox-fence';
 import { PrismaService } from '../prisma/prisma.service';
 import { returnWaitingSessionsToOpen } from '../sessions/return-to-open';
 import { postRunFailureComment, reclaimStalledTask } from '../tasks/reclaim-stalled-task';
@@ -275,6 +281,26 @@ function offlineFromSilence(runner: RunnerLiveness | null | undefined): boolean 
 /** OFFLINE, said by the runner itself: a managed runner's OFFLINE is its manager's record of a stop (see above). */
 function signedOff(runner: RunnerLiveness): boolean {
   return runner.status === 'OFFLINE' && !runner.managedRunner;
+}
+
+/**
+ * Whether the run of an auto-run task whose runner has gone silent is HELD for that runner rather than released
+ * (sessions/lost-runner-run.ts): a task that auto-runs, and a runner that is there, has not signed off and is not
+ * Orbit-managed — the runner facts `keptThroughRunnerSilence` keeps a plain conversation for. A managed runner's silence
+ * is its manager's record of a stop, and the next instance reclaims on the same volume (§15.6); a runner that signed off
+ * went away on purpose. Both are released as before.
+ */
+function heldForItsRunner(s: {
+  taskId: string | null;
+  task: { autoRunWhenReady: boolean } | null;
+  assignedRunner: RunnerLiveness | null | undefined;
+}): boolean {
+  return s.taskId != null && s.task?.autoRunWhenReady === true && runnerOnlySilent(s.assignedRunner);
+}
+
+/** The runner half of `heldForItsRunner`: there, not managed, not signed off. Re-asked of the row the hold writes. */
+function runnerOnlySilent(runner: RunnerLiveness | null | undefined): boolean {
+  return !!runner && !runner.managedRunner && runner.status !== 'OFFLINE';
 }
 
 /** `runnerLooksOffline`'s claim clause as the finalizing write's WHERE: not claimed inside the window. */
@@ -703,47 +729,62 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
                 continue;
               }
             }
+            // A plain conversation whose runner has only gone quiet is not finalized (unreachable-conversation.ts): its
+            // turn goes on on the machine and keeps its slot there, and it reads "Runner unreachable" from presence.
+            // What waits behind that turn bounces at its deadline instead, so nothing waits for the runner forever.
+            if (keptThroughRunnerSilence(s)) {
+              await this.bounceQueuedTurns(s.id, s.assignedRunnerId);
+              continue;
+            }
+            const holdForRunner = heldForItsRunner(s);
             await this.forceFinalize(s.id, s.assignedRunnerId, s.taskId, 'runner offline', {
               expectedTurnStates: ['IN_FLIGHT'],
               onlyIfNotCancelling: true,
               // The verdict above came from ONE snapshot taken at the top of this sweep, and this
               // write happens a transaction-per-session later. Re-ask inside the transaction.
               requireRunnerStillOffline: true,
-              // Losing the runner says nothing about the work — the same message succeeds on
-              // a plain re-send — so this is the one finalize here that auto-retry can undo
-              // by itself. A task-bound session stands aside for the task scheduler instead:
-              // reclaimStalledTask just put its task back in the actionable pool, and the
-              // scheduler picking it up again IS its retry. Arming both would be two of them.
+              // Losing the runner says nothing about the work — the same message succeeds on a plain
+              // re-send — so this is the one finalize here that auto-retry can undo by itself, and it
+              // arms one on THIS session. Arming is also the outcome that keeps the work: auto-retry
+              // resumes this session, and the runner keys a checkout by session id
+              // (runner-go/worktree.go), so it re-attaches the same worktree on the same branch; a
+              // fresh dispatch is a new session id, and therefore a new worktree and a new branch,
+              // with the uncommitted work left behind in the old one.
               //
-              // That substitute is CONDITIONAL, and this is where the condition is checked. All
-              // three auto-run candidate scans require `t.auto_run_when_ready = true`
-              // (tasks.service.ts AUTO_RUN_READY_SQL, PROJECT_INDEPENDENT_READY_SQL,
-              // AUTO_RUN_RETRY_CANDIDATE_SQL), as does the instant edge that dispatches a
-              // dependent when its prerequisite completes — so a reclaimed task that does not
-              // opt in is retried by NOBODY. It used to be excluded here for having a task at
-              // all, which handed it to a scheduler that would never select it: two of the four
-              // sessions reaped on 2026-09-15 were left that way, one of them holding 88
-              // uncommitted lines that only a hand-exported patch saved. The stand-down now
-              // names the retry it is standing aside for, and happens only when there is one.
+              // Two retries of one task are the hazard, and which retries is decided here, by whether
+              // anything else would. All three auto-run candidate scans require
+              // `t.auto_run_when_ready = true` (tasks.service.ts AUTO_RUN_READY_SQL,
+              // PROJECT_INDEPENDENT_READY_SQL, AUTO_RUN_RETRY_CANDIDATE_SQL), as does the instant edge
+              // that dispatches a dependent when its prerequisite completes, so:
               //
-              // Arming the other case does NOT put two retries on one task if the opt-in flips
-              // to true in between. `session_task_execution_claim_idx_finished_at` (migration
-              // 1426) is a partial UNIQUE index on `session(task_id)` over the sessions not
-              // released (`finished_at IS NULL`), which are exactly the TASK_OCCUPYING rows of 0130's
-              // index it replaced, so a task can hold ONE live
-              // session and no more: whichever starts
-              // first is seen by the scans' own `NOT EXISTS (occupying session)` clause, and a
-              // resume that races past that read loses at the index — a 23505 the transaction
-              // classifier calls permanent, so auto-retry takes its ordinary backoff rather than
-              // spinning. Neither §13.6 SU6 nor §13.1 AG6 answers this one; they are about
-              // supersession and aggregate parents, and neither looks at who else is running.
+              //  - A task that auto-runs has its scheduler too. Its run on a runner that has only gone
+              //    quiet is HELD rather than released (heldForItsRunner, sessions/lost-runner-run.ts):
+              //    it keeps the task's one execution claim — `session_task_execution_claim_idx_finished_at`
+              //    (migration 1426), a partial UNIQUE index on `session(task_id)` over the sessions not
+              //    released — and every scheduler scan stands aside, since each asks that no held
+              //    session hold the task. The scheduler moves only once this retry is spent or turned
+              //    off (TasksService.replaceLostRuns, which reads `retry_at` and `retry_claimed_at` as
+              //    RUN_RETRY_ARMED), and its replacement releases this run in the transaction that
+              //    inserts its own session (releaseLostRun). A resume of this run after that is a revive,
+              //    and it loses at the index: a 23505 the transaction classifier calls permanent, refused
+              //    as the task already running, so auto-retry takes its ordinary backoff rather than
+              //    spinning (realtime/lost-runner-replacement.pg.spec.ts). On a managed runner, or one
+              //    that signed off, the run is released and its task reclaimed as before, with nothing
+              //    armed: the scheduler's re-dispatch is its one retry.
+              //  - A task that does not auto-run is retried by nobody else, so its run is released with
+              //    the retry armed on it. It used to be left to a scheduler that would never select it:
+              //    two of the four sessions reaped on 2026-09-15 were, one of them holding 88 uncommitted
+              //    lines that only a hand-exported patch saved. Should its opt-in flip to true meanwhile,
+              //    the scheduler finds a released run with its retry armed or claimed and stands aside
+              //    (RUN_RETRY_ARMED, autoRunRetryDecisions); a dispatch that raced past that read meets
+              //    the revive at the same index, where whichever writes second loses.
+              //  - A plain conversation here is on a managed runner or one that signed off (the others
+              //    are kept through the silence above), and nothing else retries it either.
               //
-              // Arming is also the outcome that keeps the work. Auto-retry resumes THIS session,
-              // and the runner keys a checkout by session id (runner-go/worktree.go), so it
-              // re-attaches the same worktree on the same branch; a fresh dispatch is a new
-              // session id, and therefore a new worktree and a new branch, with the uncommitted
-              // work left behind in the old one.
-              armRetry: !s.taskId || !s.task?.autoRunWhenReady,
+              // Neither §13.6 SU6 nor §13.1 AG6 answers any of this; they are about supersession and
+              // aggregate parents, and neither looks at who else is running.
+              armRetry: !s.taskId || !s.task?.autoRunWhenReady || holdForRunner,
+              holdForRunner,
               taskFailure: 'ATTEMPT_LOST_RUNNER_OFFLINE',
               carryingTurn: { outcome: 'FAILED', orLatest: false },
             });
@@ -766,6 +807,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
                 continue;
               }
             }
+            // Nor are a plain conversation's SubAgents and jobs ended while its runner is only unreachable: they run on
+            // that machine, and the runner reports them again when it is back.
+            if (keptThroughRunnerSilence(s)) continue;
             await this.settleLostWork(s.id, s.assignedRunnerId);
           }
           continue;
@@ -900,6 +944,74 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       await fileWorkflowWake(this.prisma, sessions, runId).catch((error: unknown) =>
         this.log.warn(`the wake for interrupted workflow run ${runId} was not filed yet: ${(error as Error).message}`));
     }
+  }
+
+  /**
+   * Bounce what waits behind the turn of a conversation whose runner is unreachable (unreachable-conversation.ts): each
+   * turn still queued that was sent QUEUED_TURN_BOUNCE_AFTER_MS ago or more is answered unrun. Messages, `!cmd` turns and
+   * steers sent with no intent are retired in place, outcome FAILED with RUNNER_UNREACHABLE_BOUNCE_ERROR, which the
+   * queued-turn listing shows their sender as not delivered (BOUNCED_TURN_WHERE); a CURRENT_WORK steer gets its
+   * failed-delivery receipt (current-work-delivery.ts). What rides
+   * on a bounced turn is settled as a withdrawal settles it: a Watch wake dead-lettered, a job's wakes and a due wakeup
+   * settled, an exception item kept for its coordinator, a session's request closed UNDELIVERED (RUNNER_UNREACHABLE).
+   *
+   * The turn the runner was handed is never one of them, and nor is the head of the queue when nothing is leased yet:
+   * the claim has already reserved the runner's slot for it, so it is the runner's, as the turn in flight is
+   * (SessionsService.interrupt refuses to drop it for the same reason). Re-read under the session lock: still held, a
+   * turn in flight, no end asked, the runner still offline.
+   */
+  private async bounceQueuedTurns(sessionId: string, runnerId: string | null): Promise<void> {
+    if (!runnerId) return;
+    const bounced = await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${sessionId}::uuid FOR UPDATE`;
+      const session = await tx.session.findUnique({
+        where: { id: sessionId },
+        select: { assignedRunnerId: true, cancelRequestedAt: true, ...TURN_STATE_SELECT },
+      });
+      if (!session || session.assignedRunnerId !== runnerId || session.cancelRequestedAt
+        || turnStateOf(session) !== 'IN_FLIGHT') return [];
+      const runner = await tx.runner.findUnique({ where: { id: runnerId }, select: RUNNER_LIVENESS });
+      if (!runnerLooksOffline(runner, Date.now()) || !keptThroughRunnerSilence({ taskId: null, assignedRunner: runner })) {
+        return [];
+      }
+      const waiting = await tx.conversationTurn.findMany({
+        where: { sessionId, kind: { in: ['message', 'shell', 'steer'] }, status: { in: ['PENDING', 'IN_FLIGHT'] } },
+        orderBy: { seq: 'asc' },
+        select: { id: true, kind: true, status: true, sendIntent: true, createdAt: true },
+      });
+      const executable = (t: { kind: string }) => t.kind === 'message' || t.kind === 'shell';
+      const handed = waiting.some((t) => executable(t) && t.status === 'IN_FLIGHT')
+        ? null
+        : waiting.find((t) => executable(t) && t.status === 'PENDING')?.id ?? null;
+      const due = new Date(Date.now() - QUEUED_TURN_BOUNCE_AFTER_MS);
+      const turns = waiting.filter((t) => t.status === 'PENDING' && t.id !== handed && t.createdAt <= due);
+      if (turns.length === 0) return [];
+      const ids = turns.map((t) => t.id);
+      for (const turnId of ids) {
+        await deadLetterQueuedWatchWakes(tx, sessionId, { code: 'OBSERVER_RUNNER_UNREACHABLE', turnId });
+        await settleUnrunWakeTurns(tx, sessionId, { turnId });
+        await returnQueuedTurns(tx, sessionId, { code: 'TURN_WITHDRAWN', turnId });
+      }
+      await settleUnrunSessionRequests(tx, sessionId, { code: 'RUNNER_UNREACHABLE', turnIds: ids });
+      const steers = turns.filter((t) => t.kind === 'steer' && t.sendIntent === 'CURRENT_WORK').map((t) => t.id);
+      if (steers.length > 0) {
+        await terminalizePendingCurrentWorkSteers(tx, sessionId, {
+          turnIds: steers,
+          code: RUNNER_UNREACHABLE_BOUNCE_CODE,
+          reason: RUNNER_UNREACHABLE_BOUNCE_ERROR,
+        });
+      }
+      const now = new Date();
+      await tx.conversationTurn.updateMany({
+        where: { sessionId, id: { in: ids.filter((id) => !steers.includes(id)) }, status: 'PENDING' },
+        data: { status: 'ANSWERED', answeredAt: now, outcome: 'FAILED', error: RUNNER_UNREACHABLE_BOUNCE_ERROR },
+      });
+      return ids;
+    }, loggedRetry(this.log, 'reaper.bounceQueuedTurns'));
+    if (bounced.length === 0) return;
+    this.realtime.publishQueuedTurnsChanged(sessionId);
+    this.realtime.publishSessionUpdated(sessionId);
+    this.log.warn(`bounced ${bounced.length} turn(s) queued to ${sessionId}: its runner ${runnerId} is unreachable`);
   }
 
   /** SessionsService, resolved when a wake is to be filed: by then every module is loaded. */
@@ -1061,6 +1173,15 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
        *  re-send by hand. Only for a finalize that says nothing about the work itself. */
       armRetry?: boolean;
       /**
+       * Keep the session HELD for its runner instead of releasing it (sessions/lost-runner-run.ts): an auto-run task's
+       * run whose runner has only gone quiet. The same write otherwise — its turn failed, its retry armed (with
+       * `armRetry`), the queue drained — but no `finished_at` and no `cancel_requested_at`, so it keeps its task's
+       * execution claim and parks for the retry; its inbox lease reserved for a claim, and `runner_lost_at` written.
+       * Its task is left as it is. Re-asked of the runner read under the lock (`runnerOnlySilent`); a session the hold
+       * cannot be written on (filed away) is released as before.
+       */
+      holdForRunner?: boolean;
+      /**
        * How this attempt ended, for the project's exception item (contract §4.3 D). Present on every
        * branch that ends a run badly — including the two that put the task back in the pool rather
        * than writing FAILED, because an attempt that was lost is still an attempt that failed and
@@ -1126,8 +1247,41 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           )) {
           return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
         }
+        // The hold is for a runner that has only gone quiet, asked again of the row read here: one that signed off
+        // since (or a row that says managed) is left for the next sweep, which releases it as before.
+        if (opts.holdForRunner && !runnerOnlySilent(runner)) {
+          return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
+        }
       }
       const carrying = opts.carryingTurn;
+      // The hold (sessions/lost-runner-run.ts): the release's write below, less the release. Held, so the run keeps its
+      // task's execution claim (migration 1426) and nothing else can start the task's work; parked with no end asked,
+      // so the auto-retry sweep may fire the retry armed beside it (auto-retry-eligibility.ts); its inbox lease
+      // reserved for a claim, as a revive reserves it, so the engine process that held it is told its lease is lost and
+      // the claim that brings the run its next turn takes the lease over; `runner_lost_at` the auto-retry's clock. The
+      // engine's own turn and what ran outside the turn went with that process, as at a takeover. Only on a session
+      // nobody completed or trashed, as the arm below: one that is is released as before.
+      const holdSession = (arm: Date) => tx.session.updateMany({
+        where: {
+          id: sessionId,
+          completedAt: null,
+          archivedAt: null,
+          deletedAt: null,
+          cancelRequestedAt: null,
+          AND: [turnStateFilter(opts.expectedTurnStates ?? LIVE)],
+          ...claimedLongAgo(Date.now()),
+        },
+        data: {
+          turnState: null,
+          error: reason,
+          retryAt: arm,
+          runnerLostAt: arm,
+          ...(carrying ? { lastTurnOutcome: carrying.outcome } : {}),
+          inboxLeaseOwner: newTerminalResumeHandoffOwner(),
+          engineTurnActive: false,
+          ...CLEARED_RUNNING_WORK,
+        },
+      });
       // One write that ends the session, in at most two attempts: with the retry armed only on a session
       // nobody completed or trashed (that is out of the auto-retry sweep, so an arm written on it could never
       // fire and would only hold its runner awake: sessions/auto-retry-eligibility.ts), and, when that matches
@@ -1166,10 +1320,18 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         },
       });
       const arm = new Date();
-      let res = opts.armRetry ? await endSession(arm) : { count: 0 };
+      // The reserved lease is written on a held row, which the engine acquisition guard (migration 0414,
+      // common/session-scheduling.ts) exempts only on a revive: this replica reads session engines, and says so first.
+      if (opts.holdForRunner === true && opts.armRetry === true) {
+        await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
+      }
+      const held = opts.holdForRunner === true && opts.armRetry === true && (await holdSession(arm)).count > 0;
+      let res = held ? { count: 1 } : opts.armRetry ? await endSession(arm) : { count: 0 };
       retryAt = res.count > 0 ? arm : null;
       if (res.count === 0) res = await endSession(null);
       if (res.count === 0) return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
+      // What the drain below says the run came to: released, in the word its status is; or held for its runner.
+      const came = held ? 'held for its runner' : `reaped as ${status}`;
       // The word the released row answers with (sessions/session-legacy-words.ts), for the STATUS event below. The
       // sentences this writes keep the word computed above (plan §3.4).
       const released = await tx.session.findUnique({ where: { id: sessionId }, select: LEGACY_STATUS_SELECT });
@@ -1180,31 +1342,34 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       if (carrying && carryingTurnId) {
         await recordCarryingTurnOutcome(tx, carryingTurnId, carrying.outcome, opts.failureDetail ?? reason);
       }
-      // This finish may be the one a DONE task's identity was waiting for (§10.5 O-L4 3).
-      const delivered = taskId
+      // This finish may be the one a DONE task's identity was waiting for (§10.5 O-L4 3). A hold is no finish.
+      const delivered = taskId && !held
         ? await settleDeliveredIdentityAfterFinish(tx, await tx.session.findUnique({
           where: { id: sessionId },
           select: { id: true, ownerId: true, taskId: true, startsTaskWork: true },
         }))
         : null;
-      await retireSessionInboxGeneration(tx, sessionId);
+      // The engine generation the lost process held is tombstoned, released or held alike: whatever takes the run up
+      // next proves it retired before installing its own (a hold's lease is already reserved for that claim).
+      await retireSessionInboxGeneration(tx, sessionId, { held });
       const currentWork = await terminalizePendingCurrentWorkSteers(tx, sessionId, {
         includeInFlight: true,
         inFlightOutcome: 'UNCONFIRMED',
         code: CURRENT_WORK_SESSION_REAPED,
         reason:
           `Delivery could not be confirmed because the runner disappeared before acknowledgement; `
-          + `the session was reaped as ${status}.`,
+          + `the session was ${came}.`,
       });
       const currentWorkTerminalized = currentWork.terminalizedTurnIds.length;
       // A Watch wake still queued goes with the drain below, unrun: its delivery stops reading
       // DELIVERED first (watches/watch-wake-drain.ts).
       await deadLetterQueuedWatchWakes(tx, sessionId, {
         code: 'OBSERVER_SESSION_ENDED',
-        ending: `reaped as ${status}: ${reason}`,
+        ending: `${came}: ${reason}`,
       });
-      // And an exception item queued for this conversation (projects/project-open-item.ts).
-      await returnQueuedTurns(tx, sessionId, { code: 'SESSION_ENDED', ending: true });
+      // And an exception item queued for this conversation (projects/project-open-item.ts). A held run lives on, as an
+      // interrupted one does: its coordinator's item stays its coordinator's, for when its next turn ends.
+      await returnQueuedTurns(tx, sessionId, held ? { code: 'TURN_INTERRUPTED' } : { code: 'SESSION_ENDED', ending: true });
       // And what rides on session requests: the status write above has already closed what the end
       // closes, so what is left is a run with a retry armed (sessions/session-request.ts) — the turn
       // still in flight included, since the drain below answers it without its engine finishing it.
@@ -1228,8 +1393,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         { sessionId, taskId },
         `its run was reaped as ${status} (${reason})`,
       );
-      // Reclaim a now-stalled IN_PROGRESS task so it stops showing as running.
-      const taskReclaimed = taskId && status !== RunStatus.SUCCEEDED && !opts.keepTask
+      // Reclaim a now-stalled IN_PROGRESS task so it stops showing as running. A held run still holds it.
+      const taskReclaimed = taskId && status !== RunStatus.SUCCEEDED && !opts.keepTask && !held
         ? await reclaimStalledTask(
             tx,
             taskId,
@@ -1241,12 +1406,13 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         : false;
       // For a genuine failure, record it on the task timeline (independent of whether
       // the task was IN_PROGRESS, so a run that never reached IN_PROGRESS is covered).
-      if (taskId && failed && resetTaskTo === TaskStatus.FAILED) {
+      if (taskId && failed && resetTaskTo === TaskStatus.FAILED && !held) {
         await postRunFailureComment(tx, taskId, opts.failureDetail ?? reason);
       }
       return {
         ok: true,
         word,
+        held,
         taskReclaimed,
         currentWorkTerminalized,
         // Or the WORK_ELSEWHERE item an identity frozen here opened (§12.15 P-M1). The dependents of a
@@ -1290,14 +1456,20 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     if (outcome.currentWorkTerminalized > 0) {
       this.realtime.publishQueuedTurnsChanged(sessionId);
     }
-    if (runnerId) this.realtime.requestCancel(runnerId, sessionId);
+    // A held run is not ending: nothing is cancelled. Its lease, reserved for a claim, is what tells the engine process
+    // that held it to let go, at its next heartbeat (leaseLostSessionIds).
+    if (runnerId && !outcome.held) this.realtime.requestCancel(runnerId, sessionId);
     this.realtime.publish(sessionId, {
       seq: Number.MAX_SAFE_INTEGER,
       type: RunEventType.STATUS,
       ts: new Date().toISOString(),
+      // `final`: the turn is over, held or released; `retryAt` beside it says the run is not (RunnerApiController's
+      // failed turn says the same).
       payload: { status: outcome.word, final: true, reason, ...(retryAt ? { retryAt: retryAt.toISOString() } : {}) },
     });
-    const msg = `reaped session ${sessionId} -> ${status} (${reason})`;
+    const msg = outcome.held
+      ? `held session ${sessionId} for its runner ${runnerId} (${reason}), its retry armed`
+      : `reaped session ${sessionId} -> ${status} (${reason})`;
     if (failed) this.log.warn(msg);
     else this.log.log(msg);
   }

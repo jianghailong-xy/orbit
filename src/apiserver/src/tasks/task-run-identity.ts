@@ -140,6 +140,14 @@ export const TASK_RUN_TRIGGER = {
    */
   replacement: (taskId: string, refusedSessionId: string, trial: boolean): string =>
     `${trial ? REPLACEMENT_TRIAL_TOKEN : REPLACEMENT_TOKEN}${taskId}:${refusedSessionId}`,
+  /**
+   * The run that replaces an auto-run task's run held for its lost runner once that run's own retry is spent
+   * (sessions/lost-runner-run.ts, TasksService.replaceLostRuns). The held run is the durable fact, as the refused one is
+   * above: every pass that finds it names one request, so it is replaced once, and the request's receipt answers the
+   * passes after the first. Its own kind, outside REPLACEMENT_TOKEN, so it is not counted against the account refusals'
+   * per-hour bound.
+   */
+  lostRunner: (taskId: string, lostSessionId: string): string => `lost-runner:${taskId}:${lostSessionId}`,
 } as const;
 
 /** Every turn a run request delivers is keyed under this, which is how a reader recognises one. */

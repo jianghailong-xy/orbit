@@ -1233,7 +1233,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'realtime/reaper.service.ts#forceFinalize',
     shape: 'TX_RETRIED',
-    locks: 'session (rank 30) and its conversation_turn rows (rank 60), both by conditional UPDATE. A finish that ends the last unfinished work session of a DONE task freezes that task\'s delivered identity in the same transaction (projects/project-integration-job.ts#settleDeliveredIdentity, §10.5 O-L4 3): one UPDATE of the rank-50 task row, its only write in this transaction, and — for an unknown identity in an AGENT_PUSH project — one project_open_item (rank 60). Before the drain answers the queued turns, the wakeups filed onto its queued bg-wake turns are settled by the status just written (runner-api/wake-turn-withdraw.ts#settleUnrunWakeTurns, `drained`): background_job_wake DELETE, session_wakeup_loop UPDATE (the counts, loop rows sorted by id) and then session_scheduled_wakeup UPDATE / one INSERT (rank 60), the session row already held by the status UPDATE. No new lock on a parent: the loop rows are the session\'s children, and the INSERT\'s foreign key takes the session FOR KEY SHARE, which the session\'s own FOR NO KEY UPDATE covers.',
+    locks: 'session (rank 30) and its conversation_turn rows (rank 60), both by conditional UPDATE. The hold of an auto-run task\'s run for its lost runner (sessions/lost-runner-run.ts) is the same conditional UPDATE of the session, leaving it held, and retires its inbox generation (inbox_lease_generation, a child of the session) as a release does; it reclaims no task and freezes no identity. A finish that ends the last unfinished work session of a DONE task freezes that task\'s delivered identity in the same transaction (projects/project-integration-job.ts#settleDeliveredIdentity, §10.5 O-L4 3): one UPDATE of the rank-50 task row, its only write in this transaction, and — for an unknown identity in an AGENT_PUSH project — one project_open_item (rank 60). Before the drain answers the queued turns, the wakeups filed onto its queued bg-wake turns are settled by the status just written (runner-api/wake-turn-withdraw.ts#settleUnrunWakeTurns, `drained`): background_job_wake DELETE, session_wakeup_loop UPDATE (the counts, loop rows sorted by id) and then session_scheduled_wakeup UPDATE / one INSERT (rank 60), the session row already held by the status UPDATE. No new lock on a parent: the loop rows are the session\'s children, and the INSERT\'s foreign key takes the session FOR KEY SHARE, which the session\'s own FOR NO KEY UPDATE covers.',
     identity: 'The session id and the status it is being moved out of — the UPDATE is conditional on it.',
     isolation: '',
     attempts: 4,
@@ -1251,6 +1251,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     replay: 'Every condition is re-read inside the attempt under the row lock (the runner still offline, the session still this runner\'s, open, holding no slot, not cancelling, not claimed since, still executing), so a re-run either settles the same work or finds nothing left to settle.',
     effects: 'None inside. After commit: the session update is published, and the wakes are filed through SessionsService.createTurn — each lost job\'s, and the SubAgent and workflow runs\' (fileSubagentWake, fileWorkflowWake), whose failures the wake sweep files later.',
     answer: 'Typed 503, logged by the sweep; the next sweep re-reads the session and settles it if it is still executing.',
+  },
+  {
+    at: 'realtime/reaper.service.ts#bounceQueuedTurns',
+    shape: 'TX_RETRIED',
+    locks: 'The session FOR UPDATE (rank 30) first; plain reads of the session, its runner and its queued and in-flight turns. Then, for each turn that bounces, what a withdrawal of it writes (deadLetterQueuedWatchWakes, settleUnrunWakeTurns, returnQueuedTurns: watch_delivery, background_job_wake and scheduled wakeup rows, project_open_item_delivery and project_open_item rows, rank 60), settleUnrunSessionRequests (session_request, rank 60), terminalizePendingCurrentWorkSteers for its CURRENT_WORK steers, and one UPDATE of the other bounced turns, message, shell and steers sent with no intent (conversation_turn, rank 60) to ANSWERED with outcome FAILED. No task, project or runner lock.',
+    identity: 'The session id and the runner id, read before the closure; which turns bounce is decided under the row lock from their status (PENDING) and when they were sent, so a turn a runner took meanwhile is not one of them.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Every write is conditioned on the turn still being PENDING, and the conditions (held, a turn in flight, no end asked, the runner still offline) are re-read under the lock, so a re-run bounces what is still queued and nothing twice.',
+    effects: 'None inside. After commit: the queued turns and the session are published.',
+    answer: 'Typed 503, logged by the sweep; the next sweep bounces what is still due.',
   },
   {
     at: 'realtime/reaper.service.ts#endParked',
@@ -2536,7 +2547,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'sessions/sessions.service.ts#writeFenced',
     shape: 'TX_RETRIED',
-    locks: "The run request's row (`task_run_request`) FOR UPDATE, then whatever the write it wraps takes — for the only caller that passes a fence, a Session insert and its triggers. The receipt is not in the canonical Task/Session order because it is not in that graph: nothing else locks it, and it is taken first and released only at commit, so it adds no edge between the relations that are.",
+    locks: "The run request's row (`task_run_request`) FOR UPDATE, then whatever the write it wraps takes — for the only caller that passes a fence, a Session insert and its triggers. The receipt is not in the canonical Task/Session order because it is not in that graph: nothing else locks it, and it is taken first and released only at commit, so it adds no edge between the relations that are. A replacement of a run held for its lost runner (`releasesLostRun`, also without a fence) first releases that run by one conditional UPDATE of its session row (rank 30) and retires its inbox generation, before the insert, whose triggers then take the project (40) and the task (50): the canonical direction (sessions/lost-runner-run.ts#releaseLostRun).",
     identity: "The claim: owner, door, token, lease holder and attempt. The transaction writes nothing unless that exact row is still BOUND to this delivery.",
     isolation: '',
     attempts: 4,
@@ -3651,6 +3662,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'projects/convergence-ledger.service.ts#lockAndRead', under: 'convergenceLedger.reviseScope, verificationFinding.submit, and `record` — it takes the rank-50 task lock those units are ordered by, and reads the state they decide from' },
   { at: 'projects/convergence-ledger.service.ts#record', under: 'sessionAttempt.open, projectReconcile.applyDecisionAction, and every caller that judges a task' },
   { at: 'sessions/sessions.service.ts#assertFenceHeld', under: 'sessions.writeFenced and sessions.resume' },
+  { at: 'sessions/lost-runner-run.ts#releaseLostRun', under: "sessions.writeFenced, the insert of the session that replaces the run: one conditional UPDATE of the replaced run's session row (rank 30) and its inbox generation, before the insert" },
   { at: 'projects/project-acceptance.service.ts#lockProject', under: 'projectAcceptance.recordMergeEvidence — the rank-40 project lock that write is ordered by, taken before it reads or writes any rank-60 child' },
   { at: 'projects/project-start-request.ts#answerStartRequests', under: "projectAcceptance.start — the start's own transaction, after its rank-40 project lock and its confirmation row: one UPDATE of the project's OPEN START_REQUEST item (rank 60) — at most one row, by the dedupe key every request shares — resolved APPROVED by the owner at the start's instant. A start that is refused never reaches it, so a refused start answers no request" },
   { at: 'projects/project-done-request.ts#answerDoneRequests', under: "projectAcceptance.recordProjectDone — the record's own transaction, after its rank-40 project lock and the rank-60 lock on the request it names: one UPDATE of the project's OPEN DONE_REQUEST item (rank 60) — the one named, or, for a press nobody asked for, whichever is open, at most one by the dedupe key every request shares — resolved APPROVED by the owner at the record's instant, with the gaps accepted as its answer. A refused press never reaches it" },
@@ -4569,6 +4581,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "tasks/tasks.service.ts#bindRunRequest", class: "ONE_ROW_CAS", statements: 1, note: "Writes the frozen plan onto the run receipt (0137), fenced on `lease_holder` + `attempt` and on `status = 'OPEN'`. A holder that lost its lease matches nothing and reads back the plan the takeover bound instead of its own." },
   { at: "tasks/tasks.service.ts#completeRunReceipt", class: "ONE_ROW_CAS", statements: 1, note: "Freezes the request's answer, fenced the same way. The value returned is read back from the row, never the local one, so a stale holder cannot answer with a result the database does not have." },
   { at: "tasks/tasks.service.ts#leaseRunRequest", class: "RAW_FENCE", statements: 2, note: "One `INSERT … ON CONFLICT DO NOTHING` to open the receipt, then one `UPDATE … RETURNING` that takes the right to evaluate it — expiry and predicate both on `statement_timestamp()`, so two apiservers with different wall clocks cannot take each other's requests over." },
+  { at: "tasks/tasks.service.ts#replaceLostRuns", class: "ONE_ROW_CAS", statements: 1, note: "A run held for its lost runner whose retry was spent, its runner present again before the replacement (sessions/lost-runner-run.ts): one UPDATE of that session by id, fenced on it still being held for its lost runner with neither a retry armed nor a claim, writing retry_at so the auto-retry resumes the same session. The session's request triggers fire only on a retry ended, not armed; a turn queued or a retry armed meanwhile matches nothing. The replacement itself is TasksService.execute's units." },
   { at: "tasks/tasks.service.ts#rearmAutoRunMoment", class: "ONE_ROW_CAS", statements: 1, note: "The retry policy moving one Task's dispatch moment on after its run ended: `task_dispatch_epoch` (rank 70), the row 0137's triggers advance. Fenced on the epoch the sweep read, so two passes re-arming the same ended run advance it once and the loser matches nothing; no trigger fires on the table, and the occupancy re-check only reads." },
   { at: "tasks/tasks.service.ts#recordListEvent", class: "ONE_ROW_BY_KEY", statements: 1 },
   { at: "tasks/tasks.service.ts#recordNoAutoStart", class: "INSERT", statements: 1, note: "An automatic start refused because the task's model has no Auto (task-run-auto.ts) leaves its reason as one task_comment INSERT, after the stand-down and outside any lease effect: FOR KEY SHARE on the task, nothing else. Skipped when the newest such comment already says the same, so a sweep offering the task again each minute writes nothing more. Two sweeps racing past that read would leave the same sentence twice, which is harmless; the leader runs the sweeps one at a time." },
@@ -4983,6 +4996,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   {
     path: 'sessions/session-payloads.fixture.ts',
     why: 'A PostgreSQL-spec fixture helper. It seeds one owner\'s conversations, one per stored status and per shape plan step 5.1 names, so the session-payload specs read them through every payload kind. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
+    path: 'test-support/task-bound-session.ts',
+    why: 'A PostgreSQL-spec fixture helper. It creates the task a spec about the reaper binds its run to, so a runner\'s silence still reaps that run (a plain conversation is kept through it, realtime/unreachable-conversation.ts). Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
     path: 'test-support/past-create-allowance.ts',

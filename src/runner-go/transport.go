@@ -74,6 +74,19 @@ const (
 	sessionAttachV1                = "session-attach/v1"
 	orchestrationCredentialMissing = "ORCHESTRATION_CREDENTIAL_MISSING"
 	orchestrationCredentialInvalid = "ORCHESTRATION_CREDENTIAL_INVALID"
+
+	// This runner reads a link refusal of SESSION_CLOSED_REVIVABLE: the session is closed and will be open again (a
+	// retry armed, or revived and waiting for its claim), so it keeps the session's events in its spool for the revived
+	// session's supervisor rather than drop them (link_events.go failLocked). The control plane answers it only to a
+	// runner that declares this: an older one would send such a batch again until it gave the stream up.
+	linkEventsRevivableV1 = "link-events-revivable-v1"
+
+	// This runner reads the heartbeat's releasedSessionIds: of the sessions whose lease it lost, those released by the
+	// control plane because a replacement run took their place (an auto-run task's run held for its lost runner,
+	// apiserver sessions/lost-runner-run.ts). It WIP-commits such a session's checkout onto its branch before its
+	// supervisor detaches, where a takeover by a newer process still commits nothing (session_pool.go
+	// detachExpectedForRelease). The control plane names the field only to a runner that declares this.
+	sessionReleasedV1 = "session-released-v1"
 )
 
 // runnerCapabilitiesV1 is what this binary declares on every call it makes: the fixed set of
@@ -155,6 +168,8 @@ func init() {
 		overCapacityCapabilityV1,
 		reclaimColdConfigOnClaimV1,
 		sessionAttachV1,
+		linkEventsRevivableV1,
+		sessionReleasedV1,
 	}, append(cursorAccountCapabilities(), defaultSignOutCapabilities()...)...), declaredSteerCapabilities()...), ",")
 	// Where 0600 means something (secret_file_unix.go); a Windows runner is never handed a secret.
 	if secretFilesSupported {
