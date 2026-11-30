@@ -544,6 +544,37 @@ full-reconcile churn; whether it is worth building once step 5 has shipped is qu
    41 to 56 ms (38 ms mean through Prisma on full reconciles; 34 ms plus 41 ms of planning with today's 65,403
    supervised ids excluded). A partial index on P's session columns is not used, because P ORs them with EXISTS over
    other tables; using indexes would need P rewritten as a UNION of per-reason branches. See `readAttachSessionIds`.
+   *Checked at fleet scale (2026-11-30): no table scan, one correlated lookup fixed.* Throwaway PostgreSQL 16 on NVMe
+   (`/var/tmp`), migrated to main, `jit=off`, seeded by `scripts/runner-link/loadgen-seed.sh seed` and `arm` with the
+   defaults (10,000 owners, 15,000 runners, 40,000 open sessions, 5,000 of them running), plus one runner of 2,002 open
+   sessions (about 700 needing a supervisor, 2 queued-only), one of 2,002 parked sessions, and a `runner_presence` row
+   for each of the 15,000 runners (42,000 + 2,000 session rows when measured). Both queries were taken as the server
+   issues them (`readAttachSessionIds`; the page query of `RunnerApiController.reclaim`, limit 200), EXPLAIN (ANALYZE,
+   BUFFERS), second run, all buffers cached. Every plan starts from `session_open_list_runner_idx (owner_id,
+   assigned_runner_id)`, never a scan of `session`: the table's size does not enter. The shape of the cost follows the
+   runner's own rows:
+
+   | runner (open sessions) | query | before: time, buffers | after: time, buffers |
+   |---|---|---|---|
+   | typical, 3, some needed | attach / scope=needed | 0.10 ms, 59 / 0.10 ms, 59 | 0.11 ms, 58 / 0.13 ms, 58 |
+   | typical, 2, parked | attach / scope=needed | 2.7 ms, 232 / 2.4 ms, 225 | 0.11 ms, 15 / 0.11 ms, 16 |
+   | 2,002, about 700 needed | attach / scope=needed | 5.9 ms, 344 / 5.3 ms, 345 | 2.2 ms, 4,164 / 1.9 ms, 3,589 |
+   | 2,002, parked | attach / scope=needed | 7.1 ms, 344 / 7.0 ms, 345 | 2.3 ms, 6,135 / 2.2 ms, 6,136 |
+
+   (Planning 0.2 to 0.3 ms throughout; the first run of a plan, 4 ms with 1,300 catalog buffers, is not counted.)
+   The "before" column showed one defect. The last clause of P, the runner's presence list
+   `(assigned_runner_id, id) IN (SELECT runner_id, unnest(background_job_session_ids) FROM runner_presence)`, is an
+   uncorrelated list over every runner; the planner estimates 150,000 rows for it, more than a hash may hold in the
+   4 MB `work_mem`, and plans a Materialize over a sequential scan of the whole `runner_presence` (215 buffers,
+   about 1.5 to 2.5 ms at 15,000 rows) that every query pays whenever a session gets as far as that clause, which every
+   parked session does. That cost followed the fleet, not the runner: 15,000 runners each doing it every 300 s is
+   50 queries a second at 2 ms, a tenth of a core. It is now `EXISTS (SELECT 1 FROM runner_presence p WHERE
+   p.runner_id = s.assigned_runner_id AND s.id = ANY(p.background_job_session_ids))`: one lookup on the primary key per
+   session examined (`runner_presence_pkey`), the same rows by the same meaning. The cost is then the runner's own
+   sessions (about 1 µs of time and 3 buffers each): 0.11 ms for a parked runner of two, 2.3 ms for one of 2,002,
+   whatever the fleet. No migration: the primary key is the index. `session-tree-sql.ts` has the same uncorrelated
+   list in its own query and was not part of this question. The seed script was also repaired for the dropped
+   `session.status` column.
 7. **One-day resync interval** as the bound on undetected drift: acceptable, or should it be tied to something
    observable instead? *Falls with question 2 (2026-11-30): without step 6 there is no resync.*
 
