@@ -298,12 +298,20 @@ public enum SessionProviderChoices {
         CursorRuntime.engine: CursorRuntime.keyPreset,
     ]
 
-    /// Missing outranks signed out. Only the CLI's own "no" counts for auth: `unknown` is an engine
-    /// that wouldn't answer, which is not evidence enough to take the choice away.
+    /// Whether the runner reports another of the engine's accounts signed in. The engine's own `auth`
+    /// is Default's sign-in; an engine that keeps accounts can run a session on one of the others while
+    /// Default is signed out, so that alone is not the engine being signed out.
+    static func anAccountSignedIn(_ health: RunnerEngineHealth?) -> Bool {
+        health?.accounts?.contains { $0.auth == "yes" } ?? false
+    }
+
+    /// Missing outranks signed out. Only the CLI's own "no" counts for auth, and only while none of
+    /// its other accounts is signed in: `unknown` is an engine that wouldn't answer, which is not
+    /// evidence enough to take the choice away.
     static func engineBlocker(_ health: RunnerEngineHealth?) -> String? {
         guard let health else { return nil }
         if health.installed == false { return "Not installed" }
-        if health.auth == "no" { return "Not signed in" }
+        if health.auth == "no", !anAccountSignedIn(health) { return "Not signed in" }
         return nil
     }
 
@@ -326,7 +334,7 @@ public enum SessionProviderChoices {
     static func cursorBlocker(_ state: CursorRuntime.RunnerState?, health: RunnerEngineHealth? = nil,
                               login: Bool = false) -> String? {
         if let state, state != .ready { return state.label }
-        return login && health?.auth == "no" ? "Not signed in" : nil
+        return login ? engineBlocker(health) : nil
     }
 
     /// Why an Anthropic-bound credential can't run Claude Code on this runner, or nothing: the runner's

@@ -218,14 +218,21 @@ export function defaultModelLabel(
   return model || 'Managed by the provider';
 }
 
+/** Whether the runner reports another of the engine's accounts signed in. The engine's own `auth`
+ *  is Default's sign-in; an engine that keeps accounts can run a session on one of the others while
+ *  Default is signed out, so that alone is not the engine being signed out. */
+function anAccountSignedIn(health?: RunnerEngineHealth): boolean {
+  return !!health?.accounts?.some((account) => account.auth === 'yes');
+}
+
 /** Why an engine can't run a session on that machine, or undefined when it can. Missing outranks
  *  signed out — a CLI that isn't installed has nothing to sign into. Only the CLI's own "no"
- *  counts for auth: `unknown` is an engine that wouldn't answer, which is not evidence enough to
- *  take the choice away. */
+ *  counts for auth, and only while none of its other accounts is signed in: `unknown` is an engine
+ *  that wouldn't answer, which is not evidence enough to take the choice away. */
 function engineBlocker(health?: RunnerEngineHealth): string | undefined {
   if (!health) return undefined;
   if (!health.installed) return 'Not installed';
-  if (health.auth === 'no') return 'Not signed in';
+  if (health.auth === 'no' && !anAccountSignedIn(health)) return 'Not signed in';
   return undefined;
 }
 
@@ -250,7 +257,7 @@ function dshBlocker(runner: DshRunnerFacts | null | undefined): string | undefin
 function cursorBlocker(runner: CursorRunnerFacts | null | undefined, health?: RunnerEngineHealth, login = false): string | undefined {
   const state = cursorRunnerState(runner);
   if (state !== 'ready') return CURSOR_STATE_LABEL[state];
-  return login && health?.auth === 'no' ? 'Not signed in' : undefined;
+  return login ? engineBlocker(health) : undefined;
 }
 
 /** Antigravity admission uses the runner capability the server reads when dispatching. */
