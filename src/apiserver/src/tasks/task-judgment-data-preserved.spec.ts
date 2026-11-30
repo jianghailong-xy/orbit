@@ -3643,6 +3643,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // items. None of the preserved relations, and no trigger, function or DONE fence changes. Written as 1840,
       // renumbered to 1850 after main took 1840.
       '1850_schedule_run_limit_removed',
+      // 1870 adds the `workspace` landing push-as-me default (a column default, no row of a preserved relation read or
+      // written). No trigger, function or DONE fence changes.
+      '1870_workspace_landing_push_as_me_default',
       // 1860 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
       // change of it; 1861 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
       // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
