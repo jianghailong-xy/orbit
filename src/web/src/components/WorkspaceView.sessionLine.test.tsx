@@ -10,6 +10,27 @@ import { SENT_BY_ORBIT, SENT_BY_YOU, sessionLine, statusLabel } from './Workspac
  * cases are asserted on both sides.
  */
 describe('sessionLine', () => {
+  // The runner went quiet before the engine said anything: the turn runs on its machine, so the row reads as a
+  // running one. With the runner there, the same row is still a start.
+  it('says what a running session says, not Starting, while the runner is unreachable', () => {
+    const sent = {
+      phase: 'RUNNING',
+      released: false,
+      runState: 'RUNNING',
+      engineStartedAt: null,
+      lastUserText: 'Run the migration',
+    };
+    expect(sessionLine({ ...sent, runnerUnreachable: true }, true)).toEqual({
+      text: 'You: Run the migration',
+      tone: 'preview',
+    });
+    expect(sessionLine({ ...sent, lastUserText: null, runnerUnreachable: true }, true)).toEqual({
+      text: 'Running…',
+      tone: 'running',
+    });
+    expect(sessionLine({ ...sent, runnerUnreachable: false }, true)).toEqual({ text: 'Starting…', tone: 'running' });
+  });
+
   /**
    * A parked conversation with something waiting on the account owner.
    *
