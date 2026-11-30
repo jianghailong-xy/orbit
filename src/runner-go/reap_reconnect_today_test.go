@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,14 +25,18 @@ import (
 //
 //   - the heartbeat answer names it in leaseLostSessionIds (runloop.go, the loop over resp.LeaseLostSessionIDs), and
 //     the supervisor is detached (session_pool.go detachExpectedForTakeover);
-//   - its next event batch is refused CONFLICT "session is no longer open" (link_events.go failLocked).
+//   - its next event batch is refused (link_events.go failLocked): CONFLICT "session is no longer open" for a session
+//     ended for good, or SESSION_CLOSED_REVIVABLE for one reaped with a retry armed.
 //
 // Every assertion of today's behaviour is marked `TODAY:` with the plan step that is to change it, so a later task
 // finds and flips exactly the ones it changes:
 //
 //   - engine cancelled            → step 3 (conversations) and step 4 (auto-run tasks) keep it running;
-//   - spool deleted on a refusal  → step 2 keeps it for the revived session;
 //   - uncommitted files, no commit → step 5 WIP-commits on a "released" signal (a takeover still commits nothing).
+//
+// Step 2 is done: a refusal that says the session will be revived keeps the spool, and the revived session's supervisor
+// sends it first and numbers after it, so every event of the outage is stored once; a session ended for good still has
+// its spool dropped.
 //
 //     go test -run TestReapThenReconnectToday -count=1 .
 
@@ -141,68 +146,189 @@ func TestReapThenReconnectToday(t *testing.T) {
 		assertWorkLeftUncommitted(t, s, base)
 	})
 
-	// The link was down long enough that what the engine emitted spilled from memory to the spool. On the reconnect
-	// the batches are refused as the reaped session's are (CONFLICT "session is no longer open"): the stream ends, the
-	// spool is deleted, and the engine's next event ends the session as a lost lease.
-	t.Run("a batch refused as no longer open", func(t *testing.T) {
-		r, in := newLinkEventsRig(t)
-		pool := newSessionPool(2)
-		s, base := superviseTurnInFlightInWorktree(t, r, in, pool)
-		id := s.job.SessionID
-		spool := r.m.events.spool.dir
+	// The link was down long enough that what the engine emitted spilled from memory to the spool, and the session was
+	// reaped for good: no retry is armed, nothing will open it again. On the reconnect its batches are refused CONFLICT
+	// "session is no longer open": the stream ends, the spool is deleted, and the engine's next event ends the session as
+	// a lost lease.
+	t.Run("a batch refused as no longer open, the session ended for good", func(t *testing.T) {
+		o := reconnectRefused(t, "CONFLICT")
 
-		// The outage: nothing is stored, and the session's events go past what memory holds into the spool.
-		in.setDown(true)
-		stream := r.m.events.stream(id)
-		if stream == nil {
-			t.Fatal("the session has no event stream")
+		// The final refusal deletes the session's spool, and what it held is never sent: nothing will store it.
+		linkWaitFor(t, 30*time.Second, "the final refusal to delete the session's spool", func() bool { return len(spoolFiles(o.spool)) == 0 })
+		if line := strings.Join(o.r.logs.all(), "\n"); !strings.Contains(line, "the control plane will store no more events of session "+o.id) ||
+			!strings.Contains(line, "they are not sent") {
+			t.Errorf("the stream should end as one the control plane stores no more of, its events not sent; the runner logged:\n%s", line)
 		}
-		_, tail := stream.holding()
-		const payload = 32 << 10
-		outage := (linkSessionMemoryBytes / payload) + 64
-		for i := 0; i < outage; i += 50 {
-			if err := stream.submit(linkTestRunEvents(int(tail)+1+i, 50, payload)); err != nil {
-				t.Fatal(err)
-			}
+		o.engineEndsTheSession(t)
+		if n := len(spoolFiles(o.spool)); n != 0 {
+			t.Errorf("nothing of the session should be kept in the spool once it ended for good; %d segment(s) are", n)
 		}
-		linkWaitFor(t, 30*time.Second, "the outage's events to spill into the spool", func() bool { return len(spoolFiles(spool)) > 0 })
-
-		// The reconnect: a new connection, on which every batch of the session is refused as the apiserver refuses a
-		// reaped session's (runner-api.controller.ts ingestSteps).
-		conns := r.g.open()
-		welcomed := len(r.g.welcomed())
-		in.mu.Lock()
-		in.down = false
-		in.refuseBatch = func(eb *linkpb.EventBatch) *linkpb.Failure {
-			if decodeSessionID(eb.GetSessionId()) != decodeSessionID(id) {
-				return nil
-			}
-			return &linkpb.Failure{Code: "CONFLICT", Message: "session is no longer open"}
-		}
-		in.mu.Unlock()
-		for _, c := range conns {
-			c.drop()
-		}
-		r.g.waitWelcomed(t, welcomed+1)
-
-		// TODAY: the refusal deletes the session's spool, and what it held is never sent (step 2 keeps the spool for the
-		// revived session to send).
-		linkWaitFor(t, 30*time.Second, "TODAY: the refusal to delete the session's spool", func() bool { return len(spoolFiles(spool)) == 0 })
-		if line := strings.Join(r.logs.all(), "\n"); !strings.Contains(line, "the control plane will store no more events of session "+id) {
-			t.Errorf("TODAY: the stream should end as one the control plane stores no more of; the runner logged:\n%s", line)
-		}
-		if err := stream.submit(linkTestRunEvents(int(tail)+outage+1, 1, 10)); !isLeaseOwnershipError(err) {
-			t.Errorf("TODAY: the ended stream should refuse what it is handed as a lost lease, got %v", err)
-		}
-
-		// The engine, which kept working through the outage, emits again: TODAY that ends the session as a lost lease,
-		// and the engine is killed mid-turn (steps 3 and 4 keep it running).
-		s.fake.Release("after-outage")
-		linkWaitFor(t, 30*time.Second, "TODAY: the engine to be killed after the refusal", func() bool { return engineGone(t, s) })
-		linkWaitFor(t, 30*time.Second, "TODAY: the supervisor to return after the refusal", func() bool { return supervisorGone(pool, id) })
-		if n := len(spoolFiles(spool)); n != 0 {
-			t.Errorf("TODAY: nothing of the session should be kept in the spool once it ended; %d segment(s) are", n)
-		}
-		assertWorkLeftUncommitted(t, s, base)
+		assertWorkLeftUncommitted(t, o.s, o.base)
 	})
+
+	// The same outage, of a session reaped with a retry armed: the reconnected runner's batches are refused
+	// SESSION_CLOSED_REVIVABLE (the control plane's answer to a runner that declares linkEventsRevivableV1). The stream
+	// ends as it does for good, but what it held stays in the spool, and once the session is revived its next supervisor
+	// sends the outage first and numbers its own events after it: every seq of the outage is stored once, with the event
+	// the engine emitted at it.
+	t.Run("a batch refused as closed but revivable, a retry armed", func(t *testing.T) {
+		o := reconnectRefused(t, linkSessionRevivableCode)
+
+		linkWaitFor(t, 30*time.Second, "the revivable refusal to end the stream", func() bool {
+			return strings.Contains(strings.Join(o.r.logs.all(), "\n"), "the control plane will store no more events of session "+o.id)
+		})
+		// The spool keeps every event of the outage: seqs tail+1 through tail+outage, none of them stored.
+		first, last := o.tail+1, o.tail+uint64(o.outage)
+		assertSpoolHolds(t, o.spool, o.id, first, last)
+		if line := strings.Join(o.r.logs.all(), "\n"); !strings.Contains(line, "kept in the spool for its next supervisor") {
+			t.Errorf("the stream should say it kept the session's events for its next supervisor; the runner logged:\n%s", line)
+		}
+		if stored, _, _ := o.in.storedSeqs(o.id); len(stored) == 0 || stored[len(stored)-1] != o.tail {
+			t.Fatalf("before the revive the control plane should hold seqs through %d, the turn before the outage; it holds %v", o.tail, stored)
+		}
+
+		// TODAY: the engine is still killed by the refusal (steps 3 and 4 keep it running); the spool outlives it.
+		o.engineEndsTheSession(t)
+		assertSpoolHolds(t, o.spool, o.id, first, last)
+		assertWorkLeftUncommitted(t, o.s, o.base)
+
+		// The revive: the retry re-sends, the session is open again, and this runner claims it with the control plane's
+		// last seq, the one before the outage. Its new supervisor sends the spool first.
+		o.in.mu.Lock()
+		o.in.refuseBatch = nil
+		o.in.mu.Unlock()
+		superviseClaudeSessionOverLinkVia(t, o.r, o.pool, context.Background(), func(s *supervisedSession) {
+			s.job.SessionID = o.id
+			s.job.MaxSeq = int(o.tail)
+		},
+			fakeStep{Await: "user"},
+			fakeStep{Emit: "replay_user"},
+			fakeStep{Emit: "system_init"},
+			fakeStep{Emit: "assistant", Text: "picked the widget up again"},
+			fakeStep{Emit: "result", Text: "picked the widget up again"},
+		)
+		linkWaitFor(t, 30*time.Second, "the revived turn's end to be stored", func() bool {
+			seqs, _, _ := o.in.storedSeqs(o.id)
+			for _, seq := range seqs {
+				if e := o.in.event(o.id, seq); e != nil && e.GetType() == evTurnEnd && e.GetTurnId() == "turn-1" && seq > last {
+					return true
+				}
+			}
+			return false
+		})
+		seqs, _, _ := o.in.storedSeqs(o.id)
+		end := seqs[len(seqs)-1]
+		// No hole and no tombstone: everything before, during and after the outage, each seq once.
+		o.in.assertContiguous(t, o.id, 1, end)
+		for seq := first; seq <= last; seq++ {
+			want := fmt.Sprintf("event %d ", seq)
+			if e := o.in.event(o.id, seq); e == nil || e.GetType() != evAssistant || !strings.Contains(string(e.GetPayloadJson()), want) {
+				t.Fatalf("seq %d of the outage should hold the event the engine emitted at it (%q…); it holds %v", seq, want, e)
+			}
+		}
+		// The revived supervisor numbered its own events after the outage, never over it.
+		for seq := last + 1; seq <= end; seq++ {
+			if e := o.in.event(o.id, seq); e != nil && strings.Contains(string(e.GetPayloadJson()), strings.Repeat("x", 64)) {
+				t.Errorf("seq %d after the outage holds an event of the outage, not the revived supervisor's own", seq)
+			}
+		}
+		for _, b := range o.in.batchesOf(o.id) {
+			if b.result == "stored" && b.first <= last && b.last > last {
+				t.Errorf("a batch stored the spool's events with the revived supervisor's own: %+v", b)
+			}
+		}
+		if files := spoolFiles(o.spool); len(files) != 0 {
+			t.Errorf("the spool still holds %v once the revived session stored it", files)
+		}
+	})
+}
+
+// refusedReconnect is a session whose turn is in flight, whose link was down long enough for its events to spill into
+// the spool, and whose reconnected runner's batches the control plane refuses.
+type refusedReconnect struct {
+	r      *linkWorkRig
+	in     *fakeIngest
+	pool   *sessionPool
+	s      *supervisedSession
+	base   string
+	id     string
+	spool  string
+	stream *linkEventStream
+	// tail is the last seq stored before the outage, and outage how many events the engine emitted during it.
+	tail   uint64
+	outage int
+}
+
+// reconnectRefused supervises a turn in flight, takes the link down while outage's worth of events spill into the
+// spool, and brings it back on a new connection on which every batch of the session is refused with code, not
+// retryable, as the apiserver refuses a reaped session's (runner-api.controller.ts linkEvents).
+func reconnectRefused(t *testing.T, code string) *refusedReconnect {
+	t.Helper()
+	r, in := newLinkEventsRig(t)
+	pool := newSessionPool(2)
+	s, base := superviseTurnInFlightInWorktree(t, r, in, pool)
+	o := &refusedReconnect{r: r, in: in, pool: pool, s: s, base: base, id: s.job.SessionID, spool: r.m.events.spool.dir}
+
+	o.stream = r.m.events.stream(o.id)
+	if o.stream == nil {
+		t.Fatal("the session has no event stream")
+	}
+	// Everything of the turn so far is stored, so the outage is exactly what follows.
+	linkWaitFor(t, 20*time.Second, "the turn's events so far to be stored", func() bool { held, _ := o.stream.holding(); return held == 0 })
+
+	// The outage: nothing is stored, and the session's events go past what memory holds into the spool.
+	in.setDown(true)
+	_, o.tail = o.stream.holding()
+	const payload = 32 << 10
+	o.outage = (linkSessionMemoryBytes / payload) + 64
+	for i := 0; i < o.outage; i += 50 {
+		if err := o.stream.submit(linkTestRunEvents(int(o.tail)+1+i, min(50, o.outage-i), payload)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkWaitFor(t, 30*time.Second, "the outage's events to spill into the spool", func() bool { return len(spoolFiles(o.spool)) > 0 })
+
+	// The reconnect: a new connection, on which every batch of the session is refused.
+	conns := r.g.open()
+	welcomed := len(r.g.welcomed())
+	in.mu.Lock()
+	in.down = false
+	in.refuseBatch = func(eb *linkpb.EventBatch) *linkpb.Failure {
+		if decodeSessionID(eb.GetSessionId()) != decodeSessionID(o.id) {
+			return nil
+		}
+		return &linkpb.Failure{Code: code, Message: "the ingest route answered 409"}
+	}
+	in.mu.Unlock()
+	for _, c := range conns {
+		c.drop()
+	}
+	r.g.waitWelcomed(t, welcomed+1)
+	return o
+}
+
+// engineEndsTheSession has the engine, which kept working through the outage, emit again: TODAY the ended stream refuses
+// it as a lost lease, which ends the session, and the engine is killed mid-turn (steps 3 and 4 keep it running).
+func (o *refusedReconnect) engineEndsTheSession(t *testing.T) {
+	t.Helper()
+	if err := o.stream.submit(linkTestRunEvents(int(o.tail)+o.outage+1, 1, 10)); !isLeaseOwnershipError(err) {
+		t.Errorf("the ended stream should refuse what it is handed as a lost lease, got %v", err)
+	}
+	o.s.fake.Release("after-outage")
+	linkWaitFor(t, 30*time.Second, "TODAY: the engine to be killed after the refusal", func() bool { return engineGone(t, o.s) })
+	linkWaitFor(t, 30*time.Second, "TODAY: the supervisor to return after the refusal", func() bool { return supervisorGone(o.pool, o.id) })
+}
+
+// assertSpoolHolds checks that the session's spool holds exactly its events first through last.
+func assertSpoolHolds(t *testing.T, dir, sessionID string, first, last uint64) {
+	t.Helper()
+	sessionDir := filepath.Join(dir, spoolNamePart(decodeSessionID(sessionID)))
+	files, err := os.ReadDir(sessionDir)
+	if err != nil {
+		t.Fatalf("the session's spool is gone: %v", err)
+	}
+	n, gotFirst, gotLast := linkSpoolDirEvents(sessionDir, files)
+	if want := int(last - first + 1); n != want || gotFirst != first || gotLast != last {
+		t.Fatalf("the session's spool holds %d events, seqs %d to %d; want the outage's %d, seqs %d to %d", n, gotFirst, gotLast, want, first, last)
+	}
 }
