@@ -15,7 +15,7 @@ const TASK_ID = '33333333-3333-4333-8333-333333333333';
  * session with no task, the task scheduler for a task that opted into auto-run, and — because
  * that scheduler will not select a task that did not — auto-retry for one that did not.
  */
-function sweepWithOfflineRunner(task: { autoRunWhenReady: boolean } | null) {
+function sweepWithOfflineRunner(task: { autoRunWhenReady: boolean } | null, opts: { managed?: boolean } = {}) {
   let claimData: Record<string, unknown> | undefined;
   const taskChanges: string[] = [];
   let taskColumns: Record<string, unknown> = {};
@@ -45,6 +45,8 @@ function sweepWithOfflineRunner(task: { autoRunWhenReady: boolean } | null) {
     // project, so no exception item is opened and nothing further is read (contract §4.3).
     task: { updateMany: async () => ({ count: 1 }), findUnique: async () => null },
     $executeRaw: async () => 1,
+    // The session lock a bounce of a kept conversation's queue takes (bounceQueuedTurns); it then finds no row here.
+    $queryRaw: async () => [],
     conversationTurn: { updateMany: async () => ({ count: 1 }),
       findFirst: async () => null,
       findMany: async () => [],
@@ -90,7 +92,10 @@ function sweepWithOfflineRunner(task: { autoRunWhenReady: boolean } | null) {
             task: taskRow,
             workspace: { provider: 'claude', providerBuiltin: true },
             // Well past the reap line: what the reaper reads as gone.
-            assignedRunner: { status: 'ONLINE', lastHeartbeatAt: new Date(Date.now() - RUNNER_REAP_AFTER_MS - 60_000) },
+            assignedRunner: {
+              status: 'ONLINE', lastHeartbeatAt: new Date(Date.now() - RUNNER_REAP_AFTER_MS - 60_000),
+              managedRunner: opts.managed ? { id: 'managed-1' } : null,
+            },
           },
         ];
       },
@@ -115,10 +120,18 @@ function sweepWithOfflineRunner(task: { autoRunWhenReady: boolean } | null) {
     }));
 }
 
-// Losing the runner says nothing about the work, so this is the one finalize the reaper does
-// that AutoRetryService can undo by itself once the machine is back.
-test('hands a runner-offline session to auto-retry', async () => {
+// A plain conversation is no longer finalized for its runner's silence (unreachable-conversation.ts): its turn goes on on
+// the machine, and the session is still there when the runner comes back.
+test('keeps a plain conversation through its runner\'s silence', async () => {
   const { data } = await sweepWithOfflineRunner(null);
+  assert.equal(data, undefined, 'nothing finalized it');
+});
+
+// On an Orbit-managed runner it is reaped as before (docs/runner-link-design.md §15.6). Losing the runner says nothing
+// about the work, so this is the one finalize the reaper does that AutoRetryService can undo by itself once the machine
+// is back.
+test('hands a managed runner\'s runner-offline conversation to auto-retry', async () => {
+  const { data } = await sweepWithOfflineRunner(null, { managed: true });
   assert.equal(writtenWord(data), RunStatus.FAILED);
   assert.ok(data?.retryAt instanceof Date, 'armed, so a returning runner resumes it with no one asked');
 });
@@ -130,7 +143,7 @@ test('hands a runner-offline session to auto-retry', async () => {
 // the drain's terminal `background_task` is refused once this status has closed event admission,
 // and /finalize's backstop is gated on a LIVE row, which this write is what ends.
 test('takes the reaped run\'s running work with it', async () => {
-  const { data } = await sweepWithOfflineRunner(null);
+  const { data } = await sweepWithOfflineRunner({ autoRunWhenReady: false });
   assert.deepEqual(
     {
       runningBgShells: data?.runningBgShells,

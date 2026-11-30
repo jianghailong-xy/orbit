@@ -1253,6 +1253,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503, logged by the sweep; the next sweep re-reads the session and settles it if it is still executing.',
   },
   {
+    at: 'realtime/reaper.service.ts#bounceQueuedTurns',
+    shape: 'TX_RETRIED',
+    locks: 'The session FOR UPDATE (rank 30) first; plain reads of the session, its runner and its queued and in-flight turns. Then, for each turn that bounces, what a withdrawal of it writes (deadLetterQueuedWatchWakes, settleUnrunWakeTurns, returnQueuedTurns: watch_delivery, background_job_wake and scheduled wakeup rows, project_open_item_delivery and project_open_item rows, rank 60), settleUnrunSessionRequests (session_request, rank 60), terminalizePendingCurrentWorkSteers for its CURRENT_WORK steers, and one UPDATE of the bounced message and shell turns (conversation_turn, rank 60) to ANSWERED with outcome FAILED. No task, project or runner lock.',
+    identity: 'The session id and the runner id, read before the closure; which turns bounce is decided under the row lock from their status (PENDING) and when they were sent, so a turn a runner took meanwhile is not one of them.',
+    isolation: '',
+    attempts: 4,
+    replay: 'Every write is conditioned on the turn still being PENDING, and the conditions (held, a turn in flight, no end asked, the runner still offline) are re-read under the lock, so a re-run bounces what is still queued and nothing twice.',
+    effects: 'None inside. After commit: the queued turns and the session are published.',
+    answer: 'Typed 503, logged by the sweep; the next sweep bounces what is still due.',
+  },
+  {
     at: 'realtime/reaper.service.ts#endParked',
     shape: 'TX_RETRIED',
     locks: 'Same as forceFinalize. Before the claim, for a DONE task\'s session on a runner that is heard from (revision 42, §12.5 W6 R2, parked-session-end.ts#fixingLandingWithWakeSource): plain reads of the session row, the project\'s OPEN item in its hands and hasPendingWakeSource; a session holding its task\'s failed landing that something will still wake is not claimed, and nothing is written.',

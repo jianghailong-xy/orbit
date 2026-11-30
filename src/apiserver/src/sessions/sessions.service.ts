@@ -201,6 +201,11 @@ import { PREPARED_STATEMENT } from '../prisma/prisma-client';
 import { diskBelowFloor, RUNNER_DISK_BELOW_FLOOR } from '../common/runner-disk-gate';
 import { queuedReasonSql } from './queued-reason-sql';
 import {
+  BOUNCED_TURN_WHERE,
+  RUNNER_UNREACHABLE_BOUNCE_CODE,
+  isBouncedTurn,
+} from '../realtime/unreachable-conversation';
+import {
   reprojectAfterSettledChecks,
   settleChecksOfEndedRun,
   type SettledCriterionCheck,
@@ -5859,7 +5864,14 @@ export class SessionsService {
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
     return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) =>
-      ({ ...s, ...overlays.get(s.id)!, ...phases.get(s.id), createdTasksActive: createdTasks.get(s.id) ?? null }));
+      ({
+        ...s, ...overlays.get(s.id)!, ...phases.get(s.id), createdTasksActive: createdTasks.get(s.id) ?? null,
+        // "Runner unreachable": something executes for the session and its runner is offline by presence
+        // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
+        // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back.
+        runnerUnreachable: phases.get(s.id)?.phase === 'RUNNING' && s.assignedRunner != null
+          && !runnerIsOnline(s.assignedRunner),
+      }));
   }
 
   /**
@@ -9419,7 +9431,12 @@ export class SessionsService {
           // HELD: the owner's message being translated, or whose translation failed (turn-translation.ts).
           { status: { in: ['PENDING', 'IN_FLIGHT', HELD_TURN_STATUS] } },
           ...(view === 'active'
-            ? [{ sendIntent: 'CURRENT_WORK', deliveryStatus: { in: ['FAILED', 'UNCONFIRMED'] } }]
+            ? [
+                { sendIntent: 'CURRENT_WORK', deliveryStatus: { in: ['FAILED', 'UNCONFIRMED'] } },
+                // A turn that bounced while the runner was unreachable (realtime/unreachable-conversation.ts): shown to
+                // its sender as not delivered until they discard it, as a failed CURRENT_WORK steer is.
+                BOUNCED_TURN_WHERE,
+              ]
             : []),
         ],
       },
@@ -9436,6 +9453,9 @@ export class SessionsService {
         deliveryFailureCode: true,
         deliveryFailureReason: true,
         status: true,
+        outcome: true,
+        error: true,
+        deliveredAt: true,
         content: true,
         createdAt: true,
         senderSessionId: true,
@@ -9454,7 +9474,9 @@ export class SessionsService {
       ? [...(await this.unseededOpening(session, listedTurns)), ...listedTurns]
       : listedTurns;
     // A held message is not executable until it is released, so it is never the head.
-    const headExecutableId = turns.find((t) => (t.kind === 'message' || t.kind === 'shell') && t.status !== HELD_TURN_STATUS)?.id;
+    // Nor is a bounced one, which no runner will ever take.
+    const headExecutableId = turns.find((t) => (t.kind === 'message' || t.kind === 'shell') && t.status !== HELD_TURN_STATUS
+      && !isBouncedTurn(t))?.id;
     const wakeContent = await this.queuedWakeContent(id, turns);
     const classified = turns
       // A background job's wake turn carries nobody's words (runner-api/background-job-wake.ts) and
@@ -9556,6 +9578,7 @@ export class SessionsService {
       // Conversely, a runner-authored USER_DELIVERY(failed) already renders the terminal result;
       // returning the row as well would paint the same Not delivered bubble twice after reload.
       .filter(({ turn }) => {
+        if (isBouncedTurn(turn)) return true;
         if (turn.deliveryStatus === 'FAILED') return !failedDeliveryTurnIds.has(turn.id);
         if (turn.deliveryStatus === 'UNCONFIRMED') return true;
         return !announcedTurnIds.has(turn.id);
@@ -9578,6 +9601,9 @@ export class SessionsService {
                   ? { deliveryReason: turn.deliveryFailureReason }
                   : {}),
               }
+            : {}),
+          ...(isBouncedTurn(turn)
+            ? { delivery: 'failed' as const, deliveryCode: RUNNER_UNREACHABLE_BOUNCE_CODE, deliveryReason: turn.error! }
             : {}),
           ...cards.get(turn.id),
           ...(isOrbitAuthoredTurnOf(session, turn.clientTurnId) ? { authoredByOrbit: true as const } : {}),
@@ -9643,6 +9669,9 @@ export class SessionsService {
       deliveryFailureCode: null,
       deliveryFailureReason: null,
       status: 'PENDING' as const,
+      outcome: null,
+      error: null,
+      deliveredAt: null,
       content: session.prompt,
       createdAt: session.createdAt,
       senderSessionId: null,
@@ -9783,6 +9812,10 @@ export class SessionsService {
           deliveryStatus: { in: ['FAILED', 'UNCONFIRMED'] },
         });
         if (discarded > 0) return null;
+        // So is a message that bounced while the runner was unreachable (realtime/unreachable-conversation.ts): no
+        // runner will take it, and the row is there only to say it was not delivered.
+        const bounced = await deleteTurnsKeepingAttachments(tx, { id: turnId, sessionId: id, ...BOUNCED_TURN_WHERE });
+        if (bounced > 0) return null;
         const steer = await tx.conversationTurn.findFirst({
           where: { id: turnId, sessionId: id, kind: 'steer' },
           select: { status: true, deliveryStatus: true, clientTurnId: true, senderSessionId: true },

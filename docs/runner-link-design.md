@@ -1001,3 +1001,14 @@ runner 本地的两种暂存，回滚和降级时这样处理：
   - **测试。**
     - 网关（`compression_test.go`）：不提议的 runner 拿到不压缩的连接，7,201 字节的部分在线上 7,400 字节；提议的拿到 `server_no_context_takeover`，同一部分 280 字节；保留上下文的提议也按不保留回答；三种都照常转发、对账。
     - runner（`link_facts_test.go`）：对不接受压缩的网关，4,911 字节的部分线上 5,153 字节；对接受的网关 410 字节；两种都照常转发。
+
+### 15.18 普通对话不因 runner 静默被回收：显示"Runner unreachable"，排队的消息到点退回，槽位留在它自己的 runner 上
+
+出处：项目 356PVW9RuVhZopj4IrpNs（runner 断网保住工作，ssh + tmux 语义）第 3 步。涉及 §6.5、§15.6。
+
+- **规则。** 没有任务的会话（普通对话）有 turn 在跑、runner 静默超过 `RUNNER_REAP_AFTER_MS`（5 分钟）时，reaper 不再判 `runner offline` 把它结束（`realtime/unreachable-conversation.ts` 的 `keptThroughRunnerSilence`）。turn 留在 IN_FLIGHT，收件租约不动；runner 回来时它的事件照常入库，心跳不会把它列进 `leaseLostSessionIds`，引擎接着跑。它没在跑 turn、只有 SubAgent 或后台任务在跑时也一样：这些不再被当成丢失的工作结束（`lost-runner-work.ts` 不调用），它们在那台机器上还在跑，runner 回来会再报。
+- **不变的。** 绑定任务的会话、托管 runner 上的会话（§15.6 那条托管规则）、runner 自己签退（OFFLINE）的会话，照旧回收。启动宽限、数据库拒绝、大面积断线这些保留对普通对话同样先起作用：保留期间连退回也不做。
+- **显示。** 会话列表的行带 `runnerUnreachable`：会话在执行（`phase` 为 RUNNING）而它的 runner 按在场判离线（`runners/runner-presence.ts` 的 `runnerIsOnline`）。web 把它画成灰色标记"Runner unreachable"（`lib/sessionDisplay.ts`）。
+- **排队的消息到点退回。** 每次清扫，排在这个 turn 后面、发出已满 `QUEUED_TURN_BOUNCE_AFTER_MS`（5 分钟）的 turn 被退回（`ReaperService.bounceQueuedTurns`）：消息和 `!cmd` 原地答掉，`outcome` FAILED，`error` 是"Not delivered: this session's runner was unreachable for 5 minutes after you sent it. Send it again once the runner is back."；排队列表把它作为未送达列给发送人（`deliveryCode` RUNNER_UNREACHABLE），发送人可以丢弃。CURRENT_WORK 的插话按它原来的未送达回执处理。挂在被退回的 turn 上的东西按撤回处理：Watch 唤醒进死信（`OBSERVER_RUNNER_UNREACHABLE`），后台任务的唤醒和到期的定时唤醒照撤回结算，异常条目留给协调者，别的会话的请求关成 UNDELIVERED（`RUNNER_UNREACHABLE`，告诉请求方原因）。runner 已经领走的 turn 不退；还没领走时，队头那条也不退：领取已经为它在 runner 上占了槽位，和 `SessionsService.interrupt` 不肯丢它是同一个原因。所以没有消息会无限期地等。
+- **槽位。** 在跑的 turn 继续占它自己那台 runner 上的一个活动 turn 槽位（`session-tree-sql.ts` 的 `runnerActiveTurns`），也照旧计入批次和派生树的上限：引擎确实还在那台机器上跑。释放它的是：runner 回来、turn 结束（turn-complete）；主人结束会话（取消宽限 `CANCEL_GRACE_MS` 到期后 reaper 不等 runner 直接结束）；runner 签退（照旧回收）。一台再也不回来的机器，它的槽位不影响别的机器派活。
+- **测试。** `realtime/reap-then-reconnect.pg.spec.ts`：普通对话过了回收线不被结束、槽位仍是 1、列表行 `runnerUnreachable` 为真；排队消息各自到点退回、列为未送达、可丢弃；runner 回来后事件入库、租约不丢、槽位仍是 1，turn 结束后槽位为 0、会话停在 Open；只有后台任务的空闲对话，任务不被结束。自动运行的任务照旧在回收线被回收（第 4 步再改）。
