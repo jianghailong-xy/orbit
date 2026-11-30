@@ -189,9 +189,15 @@ struct ConsoleView: View {
                                         bandOpened: $bandOpened)
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            transcript.safeAreaBar(edge: .bottom, spacing: 0) {
-                AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
-            }
+            transcript
+                // The soft fade, always. Left to the system, the edge under the bar follows what the
+                // bar holds: with the composer's glass drawn under the band (`bandGlass`) the folded
+                // pill is no glass of its own, and the system laid a hard-edged white band the
+                // screen's width behind it (the owner, 2026-11-30, on beta.116).
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    AnyView(composerBand(console).environment(\.floatsOverTranscript, true))
+                }
         } else {
             VStack(spacing: 0) {
                 transcript
