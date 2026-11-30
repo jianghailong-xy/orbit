@@ -11,10 +11,12 @@ from that same tag, so one command ships all three clients together:
 | Job (in `release.yml`) | Output |
 |------------------------|--------|
 | `identity` | Refuses the tag unless it is `v` + the root `package.json` version and carries a filled-in `release-notes/<version>.md`; every build job waits for it |
-| `dmg` | macOS: signed + notarized DMG, a GitHub Release whose body is those release notes, and the Sparkle auto-update appcast |
+| `dmg` | macOS: signed + notarized DMG and its Sparkle auto-update appcast entry; publishes nothing itself |
 | `testflight` | iOS: signed `.ipa` archived and uploaded to TestFlight |
 | `android-build` | Android: signed release APK (signing key from the `android-internal` environment) |
-| `android-publish` | Android: attaches `orbit-android-<version>.apk`, its `.sha256` and `android-update.json` to the **same GitHub Release** `dmg` created; installed Android apps update themselves from it |
+| `supply-chain` | Waits for `dmg` and `android-build`; builds the runner binaries and service images from the tag, writes `SHA256SUMS`, a CycloneDX SBOM, provenance and the release manifest, verifies them and attests the bundle. A disagreement stops the release before anything is published |
+| `publish` | Creates the GitHub Release (body = those release notes) with the DMG, the runner binaries, checksums, SBOM, provenance and manifest, and merges the appcast entry into the Sparkle feed on gh-pages. The only job that creates a Release |
+| `android-publish` | Android: attaches `orbit-android-<version>.apk`, its `.sha256` and `android-update.json` to the **same GitHub Release** `publish` created; installed Android apps update themselves from it |
 
 **The root `package.json` version is the version of record**, and the tag is that version with `v`. Every
 surface derives from it: the GitHub Release, the DMG/`.zip` names and `CFBundleShortVersionString`, the
@@ -206,23 +208,25 @@ no k3s setting. Stop and report at the first step that fails.
    ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh v0.2.0-beta.3
    ```
 
-5. **Watch the build and report the result.** All five jobs run in the one `release.yml` run:
+5. **Watch the build and report the result.** All seven jobs run in the one `release.yml` run:
 
    ```bash
    gh run watch "$(gh run list --workflow release.yml -L 1 --json databaseId -q '.[0].databaseId')"
    ```
 
-   - **`dmg` (macOS):** when green, the signed + notarized DMG is in the run's Artifacts and a GitHub Release.
+   - **`dmg` (macOS):** when green, the signed + notarized DMG is in the run's Artifacts. It reaches the
+     GitHub Release once `supply-chain` and `publish` are green.
    - **`testflight` (iOS):** when green, the build is uploaded, then needs a few minutes of App Store
      Connect processing (and a one-time export-compliance answer) before it shows up in TestFlight.
-   - **`android-build` / `android-publish` (Android):** `android-publish` waits for `dmg` and
+   - **`android-build` / `android-publish` (Android):** `android-publish` waits for `publish` and
      `android-build`; when green, the release lists `orbit-android-<version>.apk`, its `.sha256` and
      `android-update.json` (`gh release view vX.Y.Z --json assets -q '.assets[].name'`), and the job's
      summary shows their SHA-256. If the commit already went out for Android under another tag,
      `android-build` says so and both Android jobs end without publishing; that is not a failure.
-   - **Re-publishing Android:** if `dmg` failed, Android is not attached. Fix the cause, then use
-     **Re-run failed jobs** on that run (`gh run rerun <run-id> --failed`): the DMG is built again and
-     the APK `android-build` already made is attached after it. An `android-build` that refused the
+   - **Re-publishing:** if `dmg`, `android-build` or `supply-chain` failed, nothing is published: no
+     GitHub Release, and Android is not attached. Fix the cause, then use **Re-run failed jobs** on that
+     run (`gh run rerun <run-id> --failed`): the failed job runs again, then `supply-chain`, `publish` and
+     `android-publish` after it, reusing what the green jobs already built. An `android-build` that refused the
      version (the commit count must grow) needs a new commit and a new tag.
 
 ## Notes

@@ -18,11 +18,14 @@ const draw = (landing: WorkspaceLandingView, onChoose = vi.fn()) => {
 };
 
 describe('WorkspaceLandingSetting, on the server\'s own landing blocks', () => {
-  it('shows both choices with Default and Faster, and the right-to-push copy', () => {
+  it('shows both choices with Push as me as Default, and the right-to-push copy', () => {
     const text = draw(server('pullRequest')).textContent!;
     expect(text).toContain('Pull request');
     expect(text).toContain('Default');
-    expect(text).toContain('Faster');
+    expect(text).not.toContain('Faster');
+    expect([...draw(server('pullRequest')).querySelectorAll<HTMLInputElement>('input[name="landing-mode"]')].map((input) => input.value))
+      .toEqual(['PUSH_AS_ME', 'PULL_REQUEST']);
+    expect(draw(server('pullRequest')).querySelector('input[value="PUSH_AS_ME"]')!.closest('label')!.querySelector('.landing-setting-name')!.textContent).toContain('Default');
     expect(text).toContain('Needs the right to push to main.');
     expect(text).toContain("a landing doesn't wait for a pull request");
   });

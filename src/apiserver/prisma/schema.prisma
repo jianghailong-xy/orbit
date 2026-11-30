@@ -1667,8 +1667,9 @@ model Workspace {
   // `workspace_clone_credential_chk` (migration 0880). NULL until a report names one.
   cloneCredential      String?   @map("clone_credential")
   // How finished work reaches a protected GitHub branch (docs/design/protected-branch-landing.md §3, migration
-  // 1527): NULL is PULL_REQUEST, the default; PUSH_AS_ME is the owner's opt-in (`workspace_landing_mode_chk`).
-  landingMode          String?   @map("landing_mode")
+  // 1527): PULL_REQUEST or PUSH_AS_ME (`workspace_landing_mode_chk`); NULL reads PULL_REQUEST. New workspaces store
+  // PUSH_AS_ME, the default since migration 1870, which pinned every earlier workspace to PULL_REQUEST.
+  landingMode          String?   @default("PUSH_AS_ME") @map("landing_mode")
   // The last refusal GitHub gave a Push as me landing here, in GitHub's words: `{ at, branch, message }`.
   // Cleared by the next accepted Push as me (§5.5, §11.1).
   pushAsMeRefusal      Json?     @map("push_as_me_refusal")
