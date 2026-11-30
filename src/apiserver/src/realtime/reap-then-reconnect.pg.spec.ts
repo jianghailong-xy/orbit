@@ -1,27 +1,32 @@
 /**
- * TODAY'S REAP-THEN-RECONNECT, PINNED (project "Runner disconnects keep their work", plan step 1).
+ * REAP-THEN-RECONNECT, PINNED (project "Runner disconnects keep their work", plan step 1, flipped by steps 2 to 4).
  *
  * A runner goes silent with a turn in flight, is reaped, and reconnects. This is the control plane's half, against a
  * real PostgreSQL, through the reaper's own sweep and the runner door's own handlers; the runner's half is
  * src/runner-go/reap_reconnect_today_test.go. For the session of a task that does not auto-run (reaped with a retry armed)
- * and for an auto-run task's session, each on a runner of its own:
+ * and for an auto-run task's session (held for its runner with a retry armed), each on a runner of its own:
  *
- *   (1) reap at the deadline: one sweep with the runner's last beat inside RUNNER_REAP_AFTER_MS leaves the turn in
- *       flight; one with it just past the line force-finalizes the session `runner offline`;
+ *   (1) the deadline: one sweep with the runner's last beat inside RUNNER_REAP_AFTER_MS leaves the turn in flight; one
+ *       with it just past the line fails the turn `runner offline` and arms a retry on the same session. The session of
+ *       a task that does not auto-run is released (finalized) and its task reclaimed; an auto-run task's is HELD
+ *       (step 4, sessions/lost-runner-run.ts): not released, so it keeps its task's one live session (migration 1426),
+ *       its task not reclaimed, its inbox lease reserved for a claim;
  *   (2) the reconnect: an event batch over the link from the same runner and the same lease owner, what the engine
- *       emitted while the runner was unreachable, is refused 409 'session is no longer open' (runner-api.controller.ts
- *       ingestSteps), and nothing of it is stored. A session reaped with a retry armed is refused as one that will be
- *       open again (SESSION_CLOSED_REVIVABLE, link-events.ts) to a runner that declares link-events-revivable-v1, which
- *       keeps the batch in its spool; to an older runner, and for a session nothing will revive, it is the final 409;
- *   (3) the next heartbeat from that process names the session in leaseLostSessionIds;
- *   (4) for the session with a retry armed: the auto-retry sweep revives it, a batch before the runner's claim is still
- *       refused as revivable, and after the claim (takeover-leases) the runner's spool is replayed, sent twice as after a
- *       lost answer, and followed by the revived run's own events: every seq of the outage is stored exactly once, with
- *       the event the runner emitted at it, and no seq is in conflict (run-event-seq-conflicts.ts).
+ *       emitted while the runner was unreachable, is refused — 'session is no longer open' for the released session,
+ *       'runner process no longer owns this session' for the held one (runner-api.controller.ts) — and nothing of it is
+ *       stored. Either is refused as one that will be open again (SESSION_CLOSED_REVIVABLE, link-events.ts) to a runner
+ *       that declares link-events-revivable-v1, which keeps the batch in its spool; to an older runner it is the 409;
+ *   (3) the next heartbeat from that process names the session in leaseLostSessionIds: the engine it held lets go;
+ *   (4) the runner comes back first: the auto-retry sweep revives the released session, or re-sends on the held one,
+ *       the SAME session either way (the runner keys a worktree by session id, so the same worktree and branch), and
+ *       nothing else starts the task; a batch before the runner's claim is still refused as revivable, and after the
+ *       claim (takeover-leases) the runner's spool is replayed, sent twice as after a lost answer, and followed by the
+ *       resumed run's own events: every seq of the outage is stored exactly once, with the event the runner emitted at
+ *       it, and no seq is in conflict (run-event-seq-conflicts.ts).
  *
- * Every assertion of today's behaviour is marked `TODAY:` with the plan step that is to change it, so a later task
- * finds and flips exactly the ones it changes: step 4 has an auto-run task's silence arm a retry on the same session.
- * Step 2, storing the revived session's outage events, is (4).
+ * What is left of today's behaviour is marked `TODAY:` with the plan step that is to change it. The other half of step 4,
+ * the replacement that releases a held run when its runner does not come back in time, is
+ * realtime/lost-runner-replacement.pg.spec.ts.
  *
  * Step 3 is done (realtime/unreachable-conversation.ts): a plain conversation is no longer reaped for silence, so the
  * reaped-with-a-retry case runs on a task that does not auto-run, which the reaper arms a retry for as it did for a
@@ -46,6 +51,7 @@ import { Client } from 'pg';
 import { sha256 } from '../common/crypto.util';
 import { runnerActiveTurns } from '../common/session-tree-sql';
 import { isTerminalResumeHandoffOwner } from '../common/session-inbox-fence';
+import { isHeldForLostRunner, LOST_RUNNER_RUN_SELECT } from '../sessions/lost-runner-run';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -157,7 +163,8 @@ test('a session reaped for its runner\'s silence refuses the reconnected runner\
       await db.session.create({
         data: {
           id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title: kind, prompt: 'rename the widget',
-          provider: 'claude', providerBuiltin: true, turnState: 'IN_FLIGHT', dispatchOrigin: SessionDispatchOrigin.USER,
+          // Its engine recorded, as every session created today has it: what the lease writes are guarded by (0414).
+          provider: 'claude', providerBuiltin: true, engine: 'claude', turnState: 'IN_FLIGHT', dispatchOrigin: SessionDispatchOrigin.USER,
           numTurns: 1, startedAt: anHourAgo, runClaimedAt: anHourAgo, lastTurnAt: anHourAgo,
           runtimeSessionId: randomUUID(), inboxLeaseOwner: leaseOwner, inboxLeaseGeneration: generation,
           ...(taskId ? { taskId, startsTaskWork: true } : {}),
@@ -192,6 +199,15 @@ test('a session reaped for its runner\'s silence refuses the reconnected runner\
     const taskStatus = async (w: World) => w.taskId
       ? (await sql.query(`SELECT status FROM "task" WHERE id = $1::uuid`, [w.taskId])).rows[0].status as string
       : null;
+    /** Every session of the task, live or not, oldest first: which runs it has had. */
+    const taskRuns = async (w: World) => (await sql.query(
+      `SELECT id, finished_at IS NULL AS live FROM "session" WHERE task_id = $1::uuid ORDER BY created_at`, [w.taskId])).rows as
+      Array<{ id: string; live: boolean }>;
+    /** Whether the session is a run held for its lost runner (sessions/lost-runner-run.ts), and since when. */
+    const heldForRunner = async (w: World) => {
+      const facts = await db.session.findUniqueOrThrow({ where: { id: w.sessionId }, select: LOST_RUNNER_RUN_SELECT });
+      return { held: isHeldForLostRunner(facts), lostAt: facts.runnerLostAt };
+    };
     const storedEvents = async (w: World) =>
       (await sql.query(`SELECT count(*)::int AS n FROM "run_event" WHERE session_id = $1::uuid`, [w.sessionId])).rows[0].n as number;
     /** Every stored row of the session: its seq, how many rows hold it, and the text of the first. */
@@ -348,11 +364,16 @@ test('a session reaped for its runner\'s silence refuses the reconnected runner\
     });
 
     for (const kind of ['task, not auto-run', 'auto-run task'] as const) {
-      await t.test(`${kind}: reaped at the deadline, then the reconnected runner is refused and told its lease is lost`, async () => {
+      const autoRun = kind === 'auto-run task';
+      await t.test(autoRun
+        ? `${kind}: held for its runner at the deadline, its retry armed; the runner comes back first and the same session `
+          + 'resumes, its spool stored once'
+        : `${kind}: reaped at the deadline, then the reconnected runner is refused and told its lease is lost`, async () => {
         const w = await inFlight(kind);
         // The turn so far, stored while the runner was there.
         const before = eventsOf(1, 3, 'renaming the widget');
         assert.equal(await sendBatch(w, before, { revivable: true }), 'stored', 'the turn\'s events before the outage are stored');
+        const placed = await db.session.findUniqueOrThrow({ where: { id: w.sessionId }, select: { assignedRunnerId: true, branch: true } });
 
         // (1) Inside the line: a minute short of RUNNER_REAP_AFTER_MS of silence, the turn stays in flight.
         await lastBeat(w, RUNNER_REAP_AFTER_MS - 60_000);
@@ -367,76 +388,90 @@ test('a session reaped for its runner\'s silence refuses the reconnected runner\
         await lastBeat(w, RUNNER_REAP_AFTER_MS + 1_000);
         await sweep();
         const reaped = await row(w);
-        // TODAY: the session is force-finalized `runner offline` at the deadline (step 4: an auto-run task's silence arms a
-        // retry on the same session instead).
         assert.deepEqual(
-          { released: reaped.released, turnState: reaped.turnState, error: reaped.error, lastTurnOutcome: reaped.lastTurnOutcome },
-          { released: true, turnState: null, error: 'runner offline', lastTurnOutcome: 'FAILED' },
-          'TODAY: reaped at the deadline as runner offline',
+          { turnState: reaped.turnState, error: reaped.error, lastTurnOutcome: reaped.lastTurnOutcome, retryArmed: reaped.retryArmed },
+          { turnState: null, error: 'runner offline', lastTurnOutcome: 'FAILED', retryArmed: true },
+          'at the deadline the turn fails runner offline and a retry is armed on the same session',
         );
-        if (kind === 'task, not auto-run') {
-          // Nothing else retries a task that does not auto-run, so the reap arms one on the session it released
-          // (reaper.service.ts armRetry), as it did for a plain conversation before step 3.
-          assert.equal(reaped.retryArmed, true, 'the reaped session of a task that does not auto-run has a retry armed');
+        if (!autoRun) {
+          // Nothing else retries a task that does not auto-run, so the reap releases the session with the retry armed
+          // on it (reaper.service.ts armRetry), as it did for a plain conversation before step 3, and reclaims its task.
+          assert.equal(reaped.released, true, 'the session of a task that does not auto-run is released');
+          assert.equal(await taskStatus(w), 'OPEN', 'and its task reclaimed');
+          assert.equal(reaped.leaseOwner, w.leaseOwner, 'the reap leaves the inbox lease owner: the refusal below is for the release, not the lease');
         } else {
-          // TODAY: an auto-run task's session arms no retry; the task goes back to the pool for a new session (step 4).
-          assert.deepEqual({ retryArmed: reaped.retryArmed, task: await taskStatus(w) }, { retryArmed: false, task: 'OPEN' },
-            'TODAY: the auto-run task is reclaimed, with no retry on its session');
+          // Step 4: an auto-run task's run is HELD for its runner (sessions/lost-runner-run.ts). Not released, so it keeps
+          // its task's one live session (migration 1426) and the scheduler stands aside; its task is not reclaimed.
+          assert.equal(reaped.released, false, 'the auto-run task\'s session is held, not released');
+          assert.deepEqual(await taskRuns(w), [{ id: w.sessionId, live: true }], 'the task has one live session: the held run');
+          assert.equal(await taskStatus(w), 'IN_PROGRESS', 'its task is not reclaimed: the held run still holds it');
+          assert.ok(isTerminalResumeHandoffOwner(reaped.leaseOwner) && reaped.leaseOwner !== w.leaseOwner,
+            'its inbox lease is reserved for a claim, no longer the lost process\'s');
+          const lost = await heldForRunner(w);
+          assert.equal(lost.held, true, 'it reads as a run held for its lost runner');
+          assert.ok(lost.lostAt instanceof Date, 'runner_lost_at records when, the clock its retry waits on');
         }
-        assert.equal(reaped.leaseOwner, w.leaseOwner, 'the reap leaves the inbox lease owner: the refusal below is for the release, not the lease');
 
         // (2) The runner reconnects and sends what it emitted while unreachable, as the same process.
         const outage = eventsOf(4, 12, 'renamed the widget while the link was down');
-        const final: Refusal = { status: 409, message: 'session is no longer open', code: null };
+        const refusal: Refusal = autoRun
+          ? { status: 409, message: 'runner process no longer owns this session', code: null }
+          : { status: 409, message: 'session is no longer open', code: null };
         // An older runner, which reads no other refusal, is refused as it always was.
-        assert.deepEqual(await sendBatch(w, outage, { revivable: false }), final,
-          'a runner that does not declare the revivable refusal is refused as no longer open');
-        if (kind === 'task, not auto-run') {
-          // A retry is armed: refused as a session that will be open again, so the runner keeps the batch in its spool.
-          assert.deepEqual(await sendBatch(w, outage, { revivable: true }), { ...final, code: SESSION_CLOSED_REVIVABLE },
-            'the reaped session, a retry armed, is refused as revivable');
-        } else {
-          // TODAY: nothing will revive the auto-run task's session (step 4 arms a retry on it): the final refusal, and the
-          // runner drops what it held.
-          assert.deepEqual(await sendBatch(w, outage, { revivable: true }), final,
-            'TODAY: the reaped auto-run task\'s session, no retry armed, is refused for good');
-        }
+        assert.deepEqual(await sendBatch(w, outage, { revivable: false }), refusal,
+          'a runner that does not declare the revivable refusal is refused');
+        // A retry is armed on the session: refused as one that will be open again, so the runner keeps the batch.
+        assert.deepEqual(await sendBatch(w, outage, { revivable: true }), { ...refusal, code: SESSION_CLOSED_REVIVABLE },
+          'the session, a retry armed, is refused as revivable');
         assert.equal(await storedEvents(w), before.length, 'nothing of the refused batch is stored');
 
-        // (3) Its next heartbeat names the session it still supervises.
+        // (3) Its next heartbeat names the session it still supervises: a lost lease, which detaches the runner's
+        // supervisor and stops its engine (runloop.go). For the held run that is the whole of it — the claim below takes
+        // the run up again in the same worktree. TODAY: for the released one too (step 5 adds a released signal, on
+        // which the runner commits the worktree before it lets go).
         const answer = await beat(w);
-        // TODAY: the session is a lost lease, which detaches the runner's supervisor and kills its engine
-        // (runloop.go; step 4 keeps it running).
-        assert.deepEqual(answer.leaseLostSessionIds, [w.sessionId], 'TODAY: the next heartbeat names the session a lost lease');
-        if (kind !== 'task, not auto-run') return;
+        assert.deepEqual(answer.leaseLostSessionIds, [w.sessionId], 'the next heartbeat names the session a lost lease');
 
-        // (4) The revive. The runner is back, so the auto-retry sweep re-sends the message, which reopens the session with
-        // its inbox lease held for the runner's claim (a terminal resume's handoff owner).
+        // (4) The runner comes back first. The auto-retry sweep re-sends the message on the SAME session: a revive for the
+        // released one, a turn queued on the held one; either way its inbox lease is held for the runner's claim (a
+        // terminal resume's handoff owner).
         await sql.query(`UPDATE "runner" SET status = 'ONLINE', last_heartbeat_at = now() WHERE id = $1::uuid`, [w.runnerId]);
         const { retryAt } = (await sql.query(`SELECT retry_at AS "retryAt" FROM "session" WHERE id = $1::uuid`, [w.sessionId])).rows[0];
         await autoRetry.sweep(new Date(Math.max(Date.now(), (retryAt as Date).getTime()) + 1_000));
         const revived = await row(w);
-        assert.equal(revived.released, false, 'the auto-retry sweep revives the reaped session');
-        assert.ok(isTerminalResumeHandoffOwner(revived.leaseOwner), 'the revived session waits for its runner\'s claim');
+        assert.deepEqual({ released: revived.released, turnState: revived.turnState, retryArmed: revived.retryArmed },
+          { released: false, turnState: 'QUEUED', retryArmed: false },
+          'the auto-retry sweep resumes the session: its next turn queued for the runner\'s claim');
+        assert.ok(isTerminalResumeHandoffOwner(revived.leaseOwner), 'the resumed session waits for its runner\'s claim');
+        if (autoRun) {
+          // The same session, on the same runner and branch, so the same worktree: and no other run of the task.
+          assert.deepEqual(await taskRuns(w), [{ id: w.sessionId, live: true }],
+            'the task\'s only run is the held session, resumed: nothing started a second one');
+          assert.deepEqual(
+            await db.session.findUniqueOrThrow({ where: { id: w.sessionId }, select: { assignedRunnerId: true, branch: true } }),
+            placed, 'on the same runner and branch it ran on: the runner re-attaches the worktree it keys by session id');
+          assert.equal(await taskStatus(w), 'IN_PROGRESS', 'its task still in progress');
+        }
 
         // Before the claim the batch is still refused, and still as revivable: the runner keeps it.
         assert.deepEqual(await sendBatch(w, outage, { revivable: true }),
           { status: 409, message: 'runner process no longer owns this session', code: SESSION_CLOSED_REVIVABLE },
-          'before its claim the revived session is refused as revivable');
+          'before its claim the resumed session is refused as revivable');
         assert.equal(await storedEvents(w), before.length, 'nothing is stored before the claim');
 
         // The claim: this process takes the lease over from the handoff owner.
         await door.takeoverLeases(w.runner, w.sessionId, { leaseOwner: w.leaseOwner, expectedLeaseOwner: revived.leaseOwner }, 'claude');
-        assert.equal((await row(w)).leaseOwner, w.leaseOwner, 'the claim gives the revived session\'s lease to the runner\'s process');
+        assert.equal((await row(w)).leaseOwner, w.leaseOwner, 'the claim gives the resumed session\'s lease to the runner\'s process');
+        if (autoRun) assert.equal((await heldForRunner(w)).held, false, 'taken back by its runner, it is no longer held for a lost one');
 
-        // The revived supervisor sends the spool first, as the runner numbered it; its answer is lost, and it is sent
-        // again, with an overlapping batch; then the revived run's own events, numbered after the spool.
+        // The resumed supervisor sends the spool first, as the runner numbered it; its answer is lost, and it is sent
+        // again, with an overlapping batch; then the resumed run's own events, numbered after the spool.
         const conflicts = runEventSeqConflictsSnapshot().link;
-        assert.equal(await sendBatch(w, outage, { revivable: true }), 'stored', 'the revived session stores the spool');
+        assert.equal(await sendBatch(w, outage, { revivable: true }), 'stored', 'the resumed session stores the spool');
         assert.equal(await sendBatch(w, outage, { revivable: true }), 'stored', 'the spool sent again is answered as stored');
         assert.equal(await sendBatch(w, outage.slice(5), { revivable: true }), 'stored', 'part of it sent again is answered as stored');
         const after = eventsOf(13, 15, 'picked the widget up again');
-        assert.equal(await sendBatch(w, after, { revivable: true }), 'stored', 'the revived run\'s own events are stored');
+        assert.equal(await sendBatch(w, after, { revivable: true }), 'stored', 'the resumed run\'s own events are stored');
 
         // Every seq exactly once: no hole, no duplicate, and each outage seq holds the event the runner emitted at it.
         const rows = await storedRows(w);

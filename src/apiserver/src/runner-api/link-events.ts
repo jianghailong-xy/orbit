@@ -101,6 +101,12 @@ export const LINK_EVENTS_REVIVABLE_CAPABILITY = 'link-events-revivable-v1';
  * Whether a session whose batch the ingest refused will be open again: closed with a retry armed or being claimed, or
  * revived and waiting for its runner's claim. Read after the refusal, as the session stands now: a retry armed or
  * disarmed since is what the runner's spool should follow.
+ *
+ * An auto-run task's run held for its lost runner (sessions/lost-runner-run.ts) is the second kind: held, its lease
+ * reserved for a claim, as a revived session's is. It reads as revivable whether its retry is still armed or spent, for
+ * as long as it is held — the runner's spool is kept for the claim that takes the run up again on that same runner.
+ * Once a replacement has released it, nothing will revive it: the refusal is final and the runner drops the spool, the
+ * replaced run's outage events with it (the work stays in its worktree).
  */
 export async function sessionRevivable(
   prisma: { session: Pick<Prisma.TransactionClient['session'], 'findUnique'> },
