@@ -667,6 +667,12 @@ runner 本地的两种暂存，回滚和降级时这样处理：
 - 现在：`RUNNER_REAP_AFTER_MS = 5 分钟`（`src/apiserver/src/realtime/reaper.service.ts`），reaper 用它判 RUNNING 会话的 `runner offline`；runner 列表、派发前的在线检查等仍用 `RUNNER_OFFLINE_AFTER_MS = 90 秒`。`silenceHold` 的各项窗口也按 5 分钟读，因为它们要覆盖被判静默的整段时间。
 - 取舍：单台真死机的会话晚 3.5 分钟回收和重派；换来 1–3 分钟的网络抖动不再丢掉正在跑的 turn。大面积断线的保护（10 分 45 秒）不变。
 
+**托管 runner 保留现在的回收（2026-11-30，项目 356PVW9RuVhZopj4IrpNs）**
+
+- 规则：runner 断网时，普通会话和自动运行的任务按本项目的新行为处理（断线的工作保留，不因静默回收）；托管 runner 保留现在的回收：静默满 `RUNNER_REAP_AFTER_MS`（5 分钟）后会话照旧被 reaper 判 `runner offline`，大面积断线的保护窗口也不改变这一点。
+- 原因：对托管 runner，OFFLINE 是它的管理器（`managed-runners/managed-runner-manager.ts`）对一次停止的记录——管理器记下已证实的停止时，在同一事务里把 runner 行标成 OFFLINE，然后在同一块卷上启动下一代，下一代回收这台 runner 的 RUNNING 会话（`realtime/reaper.service.ts` 约 232 行的说明）。如果为了"保住断线的工作"而让旧的、被分区的 pod 继续活着，它就和下一代同时占着同一块卷，是同一卷上的两个实例。所以对托管 runner，宁可回收、由下一代接手，也不保留旧实例。
+- 不改产品代码。现有的托管 runner 回收规格（如 `managed-runners/managed-runner-oom-recovery.pg.spec.ts`）继续作为这条规则的回归检查。
+
 ### 15.7 同一 seq 上来了不同的事件：照常确认，但记错误日志并计数
 
 出处：暂存修复（34mumXbJjOvZUwNmDNzmY）。涉及 §5.8。
