@@ -46,6 +46,8 @@ import {
   updateSessionConfig,
 } from '../api';
 import { Menu } from './ui/Menu';
+import { useConfirm } from './ui/ConfirmDialog';
+import { COMPLETE_WITH_QUESTIONS_COPY, questionsCompleteEnds } from '../lib/ownerRequests';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { ApprovalPanel } from './ApprovalPanel';
 import { useModeCapsule } from './ModeCapsule';
@@ -81,7 +83,7 @@ import { poolsAsProviders, providerPoolsQuery } from '../lib/providerPools';
 import { driveChatHistoryQuery } from '../lib/driveChat';
 import { driveSelectionLabel } from '../lib/driveChanges';
 import { useDriveChatCards } from './drive/DriveChangeCards';
-import { meQuery, providersQuery, runnersQuery, sessionQuery, wikiChatHistoryQuery, workspacesQuery, type Me } from '../lib/queries';
+import { meQuery, ownerRequestsQuery, providersQuery, runnersQuery, sessionQuery, wikiChatHistoryQuery, workspacesQuery, type Me } from '../lib/queries';
 import { returnsToComposer } from '../lib/queuedTurnRestore';
 import { engineTitleFor } from '../lib/sessionProviderChoices';
 import { outlivingSessionWork } from '../lib/sessionActivity';
@@ -425,6 +427,9 @@ function WikiChatHistory({
   const pages = origin.space ? wikiPages : drivePages;
   const qc = useQueryClient();
   const toast = useToast();
+  const [confirm, confirmation] = useConfirm();
+  // Kept warm so Complete can tell whether a question is waiting; the session list reads the same cache.
+  useQuery(ownerRequestsQuery('open'));
   const navigate = useNavigate();
   const now = Date.now();
 
@@ -452,12 +457,28 @@ function WikiChatHistory({
   const failed = (error: unknown) => toast.error(WIKI_CHAT_ACTION_FAILED, error instanceof Error ? error.message : undefined);
   const restore = useMutation({ mutationFn: (id: string) => restoreSession(id), onSettled: (_d, _e, id) => refresh(id), onError: failed });
   const complete = useMutation({
-    mutationFn: (row: WikiChatRow) => completeSession(row.sessionId),
-    onSuccess: (_d, row) =>
+    mutationFn: ({ row, withdraw }: { row: WikiChatRow; withdraw?: boolean }) =>
+      withdraw ? completeSession(row.sessionId, { withdrawPendingQuestions: true }) : completeSession(row.sessionId),
+    onSuccess: (_d, { row }) =>
       toast.sessionAction({ sessionId: row.sessionId, sessionTitle: row.title, action: 'complete', onUndo: () => restore.mutate(row.sessionId) }),
-    onSettled: (_d, _e, row) => refresh(row.sessionId),
+    onSettled: (_d, _e, { row }) => refresh(row.sessionId),
     onError: failed,
   });
+  // A question still waiting on the owner would bring the chat straight back to Open: ask first, then end it.
+  const requestComplete = (row: WikiChatRow) => {
+    const waiting = questionsCompleteEnds(qc.getQueryData(ownerRequestsQuery('open').queryKey)?.requests ?? [], row.sessionId, Date.now()).length;
+    if (waiting === 0) {
+      complete.mutate({ row });
+      return;
+    }
+    void confirm({
+      title: COMPLETE_WITH_QUESTIONS_COPY.title(waiting),
+      description: COMPLETE_WITH_QUESTIONS_COPY.description(waiting),
+      confirmText: COMPLETE_WITH_QUESTIONS_COPY.confirm,
+      cancelText: COMPLETE_WITH_QUESTIONS_COPY.cancel,
+      onConfirm: () => complete.mutate({ row, withdraw: true }),
+    });
+  };
   const trash = useMutation({
     mutationFn: (row: WikiChatRow) => deleteSession(row.sessionId),
     onSuccess: (_d, row) => {
@@ -525,7 +546,7 @@ function WikiChatHistory({
           items={[
             { key: 'rename', label: WIKI_CHAT_RENAME, onSelect: () => window.setTimeout(() => setRenaming({ id: row.sessionId, draft: row.title }), 0) },
             { key: 'open', label: WIKI_CHAT_OPEN_SESSION, onSelect: () => navigate(`/sessions/${encodeId(row.sessionId)}`) },
-            ...(row.completed ? [] : [{ key: 'complete', label: WIKI_CHAT_COMPLETE, onSelect: () => complete.mutate(row) }]),
+            ...(row.completed ? [] : [{ key: 'complete', label: WIKI_CHAT_COMPLETE, onSelect: () => requestComplete(row) }]),
             { type: 'separator' as const, key: 'divider' },
             { key: 'trash', label: WIKI_CHAT_MOVE_TO_TRASH, danger: true, onSelect: () => trash.mutate(row) },
           ]}
@@ -541,6 +562,7 @@ function WikiChatHistory({
 
   return (
     <div className="wk-chat-history" aria-label={origin.copy.history}>
+      {confirmation}
       <label className="wk-chat-history-search">
         <SearchOutlined />
         <input type="search" placeholder={WIKI_CHAT_SEARCH} aria-label={WIKI_CHAT_SEARCH} value={q} onChange={(event) => setQ(event.target.value)} />

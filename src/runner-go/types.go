@@ -475,6 +475,11 @@ type HeartbeatResponse struct {
 	// The runner detaches the exact supervisor epoch advertised by this heartbeat;
 	// a delayed response cannot cancel a replacement with the same session id.
 	LeaseLostSessionIDs []string `json:"leaseLostSessionIds,omitempty"`
+	// AttachSessionIDs are open sessions of this runner a supervisor is needed for (a Merge, a Commit or an end to run,
+	// a turn in flight, …) that the beat did not name supervised, at most 200, sent to a runner that declares
+	// session-attach/v1 on a full reconcile (docs/design/runner-sync-at-scale.md §5.3). The claim loop attaches each
+	// by id (sessionAttachments). Level-triggered: every full answer names a session until a beat names it supervised.
+	AttachSessionIDs []string `json:"attachSessionIds,omitempty"`
 	// Server-authoritative max-concurrent (the editable DB value). 0 from an older
 	// control plane that doesn't send it — the runner keeps its current value then.
 	MaxConcurrent int `json:"maxConcurrent"`
@@ -1620,6 +1625,11 @@ type ClaimedSession struct {
 	// liveMode is the session's permission mode as the goroutines serving its socket read it
 	// (background_gate.go); nil until that service starts.
 	liveMode *sessionLiveMode
+	// configOnClaim marks a reclaim row this runner keeps cold (not RUNNING or blank): no engine starts from it, and
+	// a server answering a runner that declares reclaimColdConfigOnClaimV1 sends it without its tools, prompts or env.
+	// What the session runs with arrives in its claim (sessionPool.activatePrepared), so a read before then of an
+	// account the env names is answered from the session's record instead (writeSessionMetaRecord, the account swap).
+	configOnClaim bool
 	// readonlySubagent marks a read-only SubAgent's child claim (subagentChildJob). A Claude child keeps the parent's
 	// mode without edit tools; every other engine keeps its own read-only setup, and Codex reads this to run in its
 	// read-only sandbox, since its plan mode refuses every command (codexPermissionMode).
@@ -1972,6 +1982,11 @@ type ReclaimSession struct {
 
 type ReclaimResponse struct {
 	Sessions []ReclaimSession `json:"sessions"`
+	// NextAfter is the after of the next page of a snapshot asked for in pages (Transport.reclaim); "" on the last.
+	NextAfter string `json:"nextAfter,omitempty"`
+	// Scope is "needed" on a page asked for with scope=needed (Transport.reclaimNeeded) by a control plane that reads
+	// by need; one older than the filter ignores the word and answers every open row without it.
+	Scope string `json:"scope,omitempty"`
 }
 
 type TurnCompleteRequest struct {

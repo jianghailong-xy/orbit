@@ -34,7 +34,7 @@ const SCANS: readonly KindFilteredScan[] = [
     file: 'src/queue/queue.service.ts',
     name: 'the claim statement (the PENDING pick the runner is handed)',
     // The claim's candidate: held and queued (the turn state QUEUED, what PENDING said; task T7).
-    anchor: "WHERE ${sessionHeldSql('s')}\n            AND ${sessionTurnStateSql('s')} = 'QUEUED'",
+    anchor: "WHERE ${sessionHeldSql('s')}\n            AND s.\"turn_state\" = 'QUEUED'",
     filter: `AND s."kind" = 'CONVERSATION'`,
     within: 700,
   },
@@ -73,7 +73,7 @@ const SCANS: readonly KindFilteredScan[] = [
   {
     file: 'src/runner-api/runner-api.controller.ts',
     name: 'reclaim (live work a runner lost contact with)',
-    anchor: 'const sessions = await this.prisma.session.findMany({\n      where: {\n        assignedRunnerId: runner.id,',
+    anchor: 'const read = await this.prisma.session.findMany({\n      where: {\n        assignedRunnerId: runner.id,',
     filter: "sessionKind: 'CONVERSATION',",
   },
   {

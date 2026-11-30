@@ -869,7 +869,8 @@ let agentToolsGuideJSON = #"""
         "session_move",
         "session_reply",
         "session_search",
-        "session_send"
+        "session_send",
+        "session_turns"
       ]
     }
   ],

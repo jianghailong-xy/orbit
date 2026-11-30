@@ -30,6 +30,7 @@ import {
   projectsEmptyKind,
   projectsPath,
   projectsQueryKey,
+  projectDetailBackPath,
   projectsReturnPath,
   projectsRoutePath,
   waitingToBeSeenOn,
@@ -985,6 +986,13 @@ describe('ProjectsPage — toolbar', () => {
     // Location state is not trusted as an arbitrary internal redirect.
     expect(projectsReturnPath({ projectsReturnTo: '/settings' })).toBe('/projects');
     expect(projectsReturnPath(null)).toBe('/projects');
+
+    // Opened from a workspace's project panel: back to that page, panel and all.
+    expect(projectDetailBackPath({ returnTo: '/workspaces/w1?project=p1' })).toBe('/workspaces/w1?project=p1');
+    expect(projectDetailBackPath({ projectsReturnTo: '/projects?status=DONE' })).toBe('/projects?status=DONE');
+    expect(projectDetailBackPath({ returnTo: '//evil.example' })).toBe('/projects');
+    expect(projectDetailBackPath({ returnTo: 'https://evil.example' })).toBe('/projects');
+    expect(projectDetailBackPath(null)).toBe('/projects');
   });
 
   it('stays on screen while the list is loading and after it fails', () => {

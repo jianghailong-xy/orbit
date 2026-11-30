@@ -251,7 +251,7 @@ struct ConsoleView: View {
     /// tray's waiting rows say which (`PendingTrayView.held`).
     private func trayHeld(_ console: ConsoleModel) -> Session? {
         guard let session = appModel.session(id: console.sessionID),
-              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) || QueuedDiskLow.holds(session) else { return nil }
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
         return session
     }
 
@@ -272,6 +272,11 @@ struct ConsoleView: View {
             // Under a transcript that has content, the clone's wait stands as a note beneath it (web's compact card).
             if let card = cloneWaitCard(console), !console.state.items.isEmpty {
                 CloneWaitCardView(card: card, machine: console.runnerName, compact: true)
+                    .padding(.bottom, .composerBandGap)
+            }
+            // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`), under the conversation.
+            if let session = appModel.session(id: console.sessionID), QueuedDiskLow.holds(session) {
+                DiskLowCardView(sessionID: session.id)
                     .padding(.bottom, .composerBandGap)
             }
             // The reader's messages nothing has read yet: the conversation's next lines, so the
@@ -891,7 +896,9 @@ struct ConsoleView: View {
                         }
                         .disabled(session.capabilities?.canRestore == false)
                     } else if session.effectiveLifecycleState == .open {
-                        Button { appModel.completeSession(session.id) } label: {
+                        Button {
+                            appModel.sessionCompletionConfirmation = appModel.completeSession(session.id)
+                        } label: {
                             Label("Complete Session", systemImage: "checkmark.circle")
                             if session.effectiveRunState.isLive { Text("Stops the current run") }
                         }
@@ -1203,7 +1210,7 @@ struct TranscriptView: View {
     /// run or batch, which is said in the same places by the same rules (docs/mocks/queued-card-runner-full).
     private var runnerUpdatingSession: Session? {
         guard let session = app.session(id: console.sessionID),
-              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) || QueuedDiskLow.holds(session) else { return nil }
+              RunnerUpdating.holds(session) || QueuedCapacity.holds(session) else { return nil }
         return session
     }
 

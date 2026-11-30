@@ -56,7 +56,7 @@ func TestStartupReclaimKeepsAnUnknownStatusOnlyWhenTheLeaseIsHeld(t *testing.T) 
 			t.Errorf("session %s (%s) got %d supervisors, want none", id, fake.status[id], got)
 		}
 	}
-	if !rig.starter.setAside() {
+	if len(rig.starter.setAside()) == 0 {
 		t.Error("the unknown row whose takeover was refused was not set aside for a later reclaim")
 	}
 }
@@ -90,7 +90,7 @@ func TestReclaimMissingSessionsKeepsAnUnknownStatusOnlyWhenTheLeaseIsHeld(t *tes
 			t.Errorf("session %s (%q): started %v, want %v", r.SessionID, r.Status, got[r.SessionID], want[r.SessionID])
 		}
 	}
-	if !skipped {
+	if len(skipped) == 0 {
 		t.Error("the unknown row whose takeover was refused was not set aside for a later reclaim")
 	}
 }

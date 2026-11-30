@@ -12,7 +12,7 @@ import type {
   StartProjectRequestBody,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
-import { MOBILE_QUERY } from '../lib/useMediaQuery';
+import { MOBILE_QUERY, START_REVIEW_WIDE_QUERY } from '../lib/useMediaQuery';
 import { meQuery } from '../lib/queries';
 import { TRANSLATION_COPY } from '../lib/translation';
 import { OWNER_LANG, ownerMe } from '../test/ownerCardTranslation';
@@ -274,6 +274,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let client: QueryClient | null = null;
 let narrow = false;
+let wide = false;
 
 function answer<T>(value: Answer<T>): Promise<T> {
   return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
@@ -281,6 +282,7 @@ function answer<T>(value: Answer<T>): Promise<T> {
 
 beforeEach(() => {
   narrow = false;
+  wide = false;
   startedCalls = 0;
   planGraph.fits = false;
   planGraph.loads = true;
@@ -306,7 +308,7 @@ beforeEach(() => {
     disconnect(): void {}
   });
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: narrow && query === MOBILE_QUERY, media: query, onchange: null,
+    matches: (narrow && query === MOBILE_QUERY) || (wide && query === START_REVIEW_WIDE_QUERY), media: query, onchange: null,
     addListener: () => {}, removeListener: () => {},
     addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
   }));
@@ -410,8 +412,12 @@ async function delivered(options: { onViewTasks?: () => void } = {}) {
       && cardIn(node)!.querySelector('.start-card-plan span, .start-card-plan [data-testid="start-plan-graph"]') !== null,
     'the card and its plan',
   );
-  expect(node.querySelector('.review-card-preview')).toBeNull();
-  expect(node.contains(cardIn(node))).toBe(true);
+  // The conversation draws the preview on every width; its press opens the whole card.
+  const preview = node.querySelector<HTMLButtonElement>('.review-card-preview');
+  if (preview && preview.getAttribute('aria-expanded') !== 'true') {
+    await act(async () => preview.click());
+    await until(() => preview.getAttribute('aria-expanded') === 'true', 'the review to open');
+  }
   const card = (): HTMLElement => {
     const found = cardIn(node);
     if (!found) throw new Error('the card is not on the page');
@@ -745,6 +751,36 @@ describe('what a press sends', () => {
 // ── the card, wired ─────────────────────────────────────────────────────────────────────────
 
 describe('when the card is drawn', () => {
+  it('is a preview in the conversation, in iOS’s words, and its press opens the whole card', async () => {
+    const { node } = await mount();
+    await until(() => node.querySelector('.review-card-preview') !== null, 'the preview');
+    const preview = node.querySelector<HTMLButtonElement>('.review-card-preview')!;
+    expect(preview.querySelector('.review-card-title')?.textContent).toBe(START_PROJECT_TITLE);
+    await until(() => preview.querySelector('.review-card-summary')?.textContent === `${TITLE} · ${CRITERIA.length} criteria · 5 tasks`,
+      'the project and its tally');
+    expect(preview.querySelector('.start-card-preview-open')?.textContent).toBe('View details & act›');
+    // Nothing of the form is drawn in the conversation itself.
+    expect(node.querySelector('.start-card')).toBeNull();
+    await act(async () => preview.click());
+    await until(() => document.querySelector('.review-card-dialog[data-open] .start-card') !== null, 'the whole card');
+    // The review lays the decision and the plan side by side on a wide screen (`.start-review-dialog`).
+    const review = document.querySelector('.review-card-dialog[data-open]')!;
+    expect(review.classList.contains('start-review-dialog')).toBe(true);
+    expect(review.querySelector('.start-card-main .settlement-card-criteria')).not.toBeNull();
+    expect(review.querySelector('.start-card-side .start-card-plan')).not.toBeNull();
+    // The project's name and who asks are a row of their own, which the wide review lays across the top.
+    expect(review.querySelector('.start-card-head .start-card-project')?.textContent).toBe(TITLE);
+    // Not wide: Start first, as on every other card.
+    expect(actionsOf(review as HTMLElement).map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
+  });
+
+  it('puts Chat about this before Start in a wide review, where the presses sit at the right', async () => {
+    wide = true;
+    const { card } = await delivered();
+    expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
+    expect(action(card(), START_PROJECT_ACTION).querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
+  });
+
   it('draws nothing for a plan nobody asked to start, however ready it looks, and the card once asked', async () => {
     server.row = null;
     const { node, qc } = await mount();

@@ -170,7 +170,7 @@ Built for the ~70% investigating case. It carries facts and ids, never transcrip
   Code         branch orbit/session-ab12 · 3 commits ahead of main · uncommitted 0 · merged to main: no
   Last error   none | <class>: <first line>
   Pending      1 approval card · 0 questions
-  Read more    session_get(id) for status and the latest output; session_search for its turns
+  Read more    session_get(id) for status and the latest output; session_turns(id, around?) for its turns
 </referenced-session>
 ```
 
@@ -189,10 +189,12 @@ A URL that points at a turn adds that turn's prompt, outcome and error, truncate
 
 ### 4.3 What the agent cannot yet do
 
-`session_get` returns status and the latest output. There is no tool that reads a range of
-another session's turns, which an investigation needs once the block runs out. Adding a read-only
-`session_turns(id, around?, limit)` tool is part of this design (phase 2). I haven't checked that
-no existing tool already does this; check before building.
+`session_get` returns status and the latest output; `session_search` finds sessions, not turns.
+Neither reads a range of another session's turns, which an investigation needs once the block runs
+out, so phase 2 added the read-only `session_turns(sessionId, around?, limit?)` tool
+(`GET /runner/sessions/:id/turns`, src/apiserver/src/sessions/session-turns.ts): the owner's
+sessions only, newest first or centred on a turn or transcript event id, at most 30 turns, each
+text cut at 2,000 characters.
 
 ### 4.4 Projects
 

@@ -38,6 +38,9 @@ import io.orbitd.android.directory.QueuedClone
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import io.orbitd.android.directory.QueuedDiskLow
+import io.orbitd.android.R
+import io.orbitd.android.ui.LocalOrbitColors
+import androidx.compose.ui.res.painterResource
 import io.orbitd.android.directory.QueuedGate
 import io.orbitd.android.directory.RunningOverLimit
 import androidx.compose.foundation.background
@@ -95,8 +98,8 @@ internal fun RunnerUpdatingQueued(gate: QueuedGate, machine: String?, openSessio
  * The foot row under the message the update holds (board 2 ⑤; web `RunnerUpdatingTag`): `Queued · runner updating`, in the meta
  * voice, the reason dotted-underlined because a press opens why — the update's account and, on its own line, how long it has waited.
  * A full runner, run or batch is drawn the same way in [QueuedCapacity]'s words, `Queued · runner full` (web `CapacityHeldTag`,
- * docs/mocks/queued-card-runner-full), its popover ending in [runNow] where the session can be started over the limit. A new session
- * Keep Free holds reads `Queued · low disk space` ([QueuedDiskLow]), with nothing to press. With [cancel] — under an accepted message no runner has taken yet
+ * docs/mocks/queued-card-runner-full), its popover ending in [runNow] where the session can be started over the limit. Keep Free's
+ * hold has no tag: [DiskLowCard] says it. With [cancel] — under an accepted message no runner has taken yet
  * ([cancellableHeldTurn]) — the row ends ` · Cancel`, which takes the message back (web `HeldFoot`).
  */
 @Composable
@@ -106,11 +109,10 @@ internal fun RunnerUpdatingFoot(gate: QueuedGate, machine: String?, modifier: Mo
     val style = MaterialTheme.typography.labelSmall
     var open by remember { mutableStateOf(false) }
     val full = QueuedCapacity.isCapacityHeld(gate)
-    val disk = QueuedDiskLow.isDiskHeld(gate)
     Row(modifier.testTag("runner-updating-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(RunnerUpdating.QUEUED, style = style, color = secondary)
         Text("·", style = style, color = secondary)
-        Text(if (disk) QueuedDiskLow.TAG else if (full) QueuedCapacity.tag(gate) else RunnerUpdating.runnerUpdatingTag(gate), Modifier.clickable(role = Role.Button) { open = true }
+        Text(if (full) QueuedCapacity.tag(gate) else RunnerUpdating.runnerUpdatingTag(gate), Modifier.clickable(role = Role.Button) { open = true }
             .drawBehind {
                 val y = size.height - 1.dp.toPx()
                 drawLine(secondary, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
@@ -125,16 +127,39 @@ internal fun RunnerUpdatingFoot(gate: QueuedGate, machine: String?, modifier: Mo
     if (open) Dialog({ open = false }) {
         Surface(shape = RoundedCornerShape(14.dp), tonalElevation = 6.dp, modifier = Modifier.widthIn(max = 320.dp).testTag("runner-updating-pop")) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (disk) QueuedDiskLow.TITLE else if (full) QueuedCapacity.title(gate) else RunnerUpdating.runnerUpdatingTitle(gate),
+                Text(if (full) QueuedCapacity.title(gate) else RunnerUpdating.runnerUpdatingTitle(gate),
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                // Keep Free's wait counts from when the session went PENDING, as a full runner's does.
-                val waited = if (full || disk) QueuedCapacity.waited(gate, now) else RunnerUpdating.runnerUpdatingWaited(gate, now)
-                val said = if (disk) QueuedDiskLow.WAIT
-                    else if (full) QueuedCapacity.messageText(gate, machine) else RunnerUpdating.runnerUpdatingMessageText(gate, machine)
+                val waited = if (full) QueuedCapacity.waited(gate, now) else RunnerUpdating.runnerUpdatingWaited(gate, now)
+                val said = if (full) QueuedCapacity.messageText(gate, machine) else RunnerUpdating.runnerUpdatingMessageText(gate, machine)
                 Text(said + (waited?.let { "\n$it." } ?: ""),
                     Modifier.testTag("runner-updating-pop:text"), style = MaterialTheme.typography.bodyMedium)
-                if (full) runNow?.invoke() else if (!disk) later?.invoke()
+                if (full) runNow?.invoke() else later?.invoke()
             }
+        }
+    }
+}
+
+/**
+ * A session Keep Free holds ([QueuedDiskLow]), as web draws it under a transcript (`.chat-disk-low`, iOS `DiskLowCardView`): a warning
+ * row — the icon, the reason left-aligned, and [QueuedDiskLow.START_ANYWAY] at its end, which starts the session below the floor
+ * regardless.
+ */
+@Composable
+internal fun DiskLowCard(pending: Boolean, press: () -> Unit, modifier: Modifier = Modifier) {
+    val warning = LocalOrbitColors.current.needsYou
+    val shape = RoundedCornerShape(12.dp)
+    Row(modifier.fillMaxWidth().background(warning.copy(alpha = 0.1f), shape).border(1.dp, warning.copy(alpha = 0.4f), shape)
+        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp).testTag("disk-low-card"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_badge_exclamation), null, Modifier.size(18.dp), tint = warning)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(QueuedDiskLow.TITLE, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(QueuedDiskLow.WAIT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedButton(press, Modifier.testTag("start-anyway"), enabled = !pending,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+            if (pending) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(14.dp), strokeWidth = 2.dp)
+            Text(QueuedDiskLow.START_ANYWAY)
         }
     }
 }

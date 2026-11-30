@@ -31,8 +31,14 @@ import (
 // is open.
 
 // linkGates are the gates of one link.
+//
+// The claim gate does not wait on hints alone while the heartbeat is not answered with a HintState (unheard): a beat
+// the control plane refused, or one that got no answer, brings none, so a lost ClaimHint would never be made good, and
+// a claim waiting its whole window asks anyway. On 2026-11-29 a runner whose every beat was refused (400, too many
+// supervised sessions) claimed 1 of 50 queued turns in five minutes.
 type linkGates struct {
 	mu       sync.Mutex
+	unheard  bool // the last heartbeat brought no HintState
 	claim    *linkGate
 	wake     *linkGate
 	inbox    map[string]*linkGate // the open inbox pollers', by session, as decodeSessionID spells it
@@ -95,8 +101,29 @@ func keyed(gates map[string]*linkGate, key string) *linkGate {
 	return g
 }
 
+// takeClaim is take for the claim gate, except that a wait that runs out while the heartbeat is unheard is due.
 func (gs *linkGates) takeClaim(ctx context.Context, wait time.Duration) (bool, error) {
-	return gs.take(ctx, func() *linkGate { return gs.claim }, wait)
+	due, err := gs.take(ctx, func() *linkGate { return gs.claim }, wait)
+	if due || err != nil {
+		return due, err
+	}
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	return gs.unheard, nil
+}
+
+// beatHeard takes a HeartbeatAck: whether it carried a HintState. A refused beat's carries none.
+func (gs *linkGates) beatHeard(withState bool) {
+	gs.mu.Lock()
+	gs.unheard = !withState
+	gs.mu.Unlock()
+}
+
+// beatUnheard takes a heartbeat that failed, with an ack or without one: no HintState came with an answer to it.
+func (gs *linkGates) beatUnheard() {
+	gs.mu.Lock()
+	gs.unheard = true
+	gs.mu.Unlock()
 }
 
 func (gs *linkGates) takeWake(ctx context.Context, wait time.Duration) (bool, error) {

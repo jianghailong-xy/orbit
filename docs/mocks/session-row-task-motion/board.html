@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Session list: show that a session's tasks are running, with motion</title>
+<!-- The list frames use the shipped stylesheet and the row's own classes; the ring is drawn with the shipped geometry
+     (SessionStateDisplay.tsx CreatedTasksRing: r=5 in a 16 box, 12px, stroke 2.2, -90deg start, 0.9 gap). Only the
+     motion (b-* classes) is new. Open this file in a browser to see the motion live; motion.gif records it. -->
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e9ebef; }
+  .b-part { width: 1880px; padding: 26px 30px 34px; font: 13px/1.6 Inter, "Noto Sans SC", sans-serif; color: #1f2329; }
+  .b-part h1 { font-size: 21px; font-weight: 650; margin: 0 0 6px; }
+  .b-sub { color: #4a4f57; margin: 0 0 18px; font-size: 13px; line-height: 1.65; max-width: 1800px; }
+  .b-part code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; background: #dfe2e7; border-radius: 4px; padding: 1px 4px; color: #30343b; }
+  .b-cols { display: flex; gap: 22px; align-items: flex-start; }
+  .b-col { width: 440px; }
+  .b-cap { font-size: 13.5px; font-weight: 650; margin: 0 0 8px; }
+  .b-cap.b-now { color: #b3380a; } .b-cap.b-rec { color: #1a7f37; } .b-cap.b-alt { color: #4a4f57; } .b-cap.b-no { color: #8a8f98; }
+  .b-cap span { font-weight: 400; color: #646a73; margin-left: 6px; font-size: 12.5px; }
+  .b-frame { background: var(--bg-base); border: 1px solid #d5d8dd; border-radius: 10px; padding: 4px 10px 6px; font-family: Inter, "Noto Sans SC", sans-serif; }
+  .b-frame .session-row { cursor: default; }
+  .b-ann { font-size: 12px; color: #4a4f57; margin: 10px 2px 0; line-height: 1.6; }
+  .b-ann b { color: #1f2329; }
+  .b-box { background: #fff; border: 1px solid #d5d8dd; border-radius: 10px; padding: 14px 18px; margin-top: 24px; }
+  .b-box h3 { margin: 0 0 10px; font-size: 14.5px; }
+  .b-strip { display: grid; grid-template-columns: 150px repeat(6, 1fr); gap: 6px 10px; align-items: center; }
+  .b-strip .b-lab { font-size: 12.5px; font-weight: 600; }
+  .b-strip .b-lab span { display: block; font-weight: 400; color: #646a73; font-size: 11.5px; }
+  .b-strip .b-t { font-size: 11px; color: #8a8f98; text-align: center; }
+  .b-cell { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 30px; padding: 22px 0; background: var(--bg-base); border-radius: 8px; }
+  .b-cell .session-created-tasks { transform: scale(3.2); transform-origin: center; }
+  .b-rec-tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 5px; background: #dff3e4; color: #1d7a3a; font-size: 12px; font-weight: 600; }
+  table.b-tab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.b-tab th, table.b-tab td { padding: 7px 10px; border-top: 1px solid #e6e6ea; text-align: left; vertical-align: top; line-height: 1.55; }
+  table.b-tab th { color: #6b6b70; font-weight: 600; font-size: 12px; }
+  .b-num { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%;
+    background: #e8590c; color: #fff; font-size: 10.5px; font-weight: 700; margin-right: 4px; vertical-align: 1px; }
+
+  /* ---- The proposal's motion. One cycle is 2.4 s in every option, the house breathe's period (status-glyph-breathe). ---- */
+  /* A · flow: a light segment travels along the blue (in-flight) arc only, masked to it. Done and failed stay still. */
+  .b-flow { stroke: #fff; stroke-opacity: 0.9; fill: none; stroke-width: 2.2;
+    animation: b-flow 2.4s cubic-bezier(.45,0,.55,1) infinite; }
+  @keyframes b-flow { from { stroke-dashoffset: var(--b-from); } to { stroke-dashoffset: var(--b-to); } }
+  :root[data-theme='dark'] .b-flow { stroke: #0b1530; stroke-opacity: 0.55; }
+  /* B · breathe: the blue arc fades to 42% and back, as a row's terminal glyph breathes for a job in flight. */
+  .b-breathe { animation: b-breathe 2.4s ease-in-out infinite; }
+  @keyframes b-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.42; } }
+  /* C · spin: the whole ring turns, like a spinner. */
+  .b-spin { animation: b-spin 2.4s linear infinite; transform-origin: 50% 50%; }
+  @keyframes b-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .b-flow, .b-breathe, .b-spin { animation: none; } .b-flow { display: none; } }
+</style>
+</head>
+<body>
+<div class="b-part">
+  <h1>Session list: let the task badge move while a task is running</h1>
+  <p class="b-sub">
+    Today the badge (design B of <code>session-row-task-progress</code>) is a still ring: green done, red failed, blue in flight, then <b>done/total</b>.
+    Nothing moves, so a batch that is working and a batch that is stuck look the same until the number changes.
+    Proposal: animate <b>only while at least one task is running</b>. A batch whose only in-flight tasks are queued stays still: nothing is happening yet.
+    Same rows in every column: <span class="b-num">1</span>0/3, 2 running + 1 queued · <span class="b-num">2</span>1/2, 1 running (the session itself is running too) ·
+    <span class="b-num">3</span>2/4, 1 running + 1 failed · <span class="b-num">4</span>4/5, last one queued (still in every option) · <span class="b-num">5</span>no tasks.
+    The list frames are the shipped stylesheet and classes; only the motion is new. The still frames below are one moment of each; the strips and <code>motion.gif</code> show the motion.
+  </p>
+
+  <div class="b-cols" id="cols"></div>
+
+  <div class="b-box">
+    <h3>The motion, frame by frame (3.2× zoom, one 2.4 s cycle in six steps): rows <span class="b-num">2</span> 1/2 and <span class="b-num">3</span> 2/4</h3>
+    <div class="b-strip" id="strip"></div>
+  </div>
+
+  <div class="b-box">
+    <h3>Decisions for you</h3>
+    <table class="b-tab">
+      <tr><th style="width:44px">#</th><th style="width:300px">Question</th><th style="width:520px">Options</th><th>Suggestion</th></tr>
+      <tr><td>D1</td><td>Which motion</td><td>A flow along the blue arc · B blue arc breathes · C whole ring spins</td>
+        <td><b>A</b><span class="b-rec-tag">suggested</span><br/>Motion only where the work is: done and failed stay put, so the ring still reads as progress. B is the quietest and matches the breathing terminal glyph, but at 12px a fading arc can read as "loading slowly". C competes with the running session's spinner on the left (row <span class="b-num">2</span> would have two spinners) and makes done/failed swing around.</td></tr>
+      <tr><td>D2</td><td>A batch with only queued tasks (row <span class="b-num">4</span>)</td><td>Still · moves too</td>
+        <td><b>Still</b><span class="b-rec-tag">suggested</span><br/>Movement then means "something is being worked on right now"; queued means waiting, which the tip already says.</td></tr>
+      <tr><td>D3</td><td>Reduce-motion setting</td><td>Stop the motion · keep it</td>
+        <td><b>Stop</b><span class="b-rec-tag">suggested</span><br/>As every other animation in the console does (<code>prefers-reduced-motion</code>). The ring stays exactly as today.</td></tr>
+      <tr><td>D4</td><td>Speed</td><td>2.4 s per cycle · faster</td>
+        <td><b>2.4 s</b><span class="b-rec-tag">suggested</span><br/>The house period for background activity (the breathing terminal). Faster reads as urgent; a list can hold many such rows.</td></tr>
+      <tr><td>D5</td><td>Native clients</td><td>Web first, iOS/macOS and Android follow</td>
+        <td>Same rule everywhere; each platform's own animation (SwiftUI <code>repeatForever</code>, Compose <code>rememberInfiniteTransition</code>), off under each platform's reduce-motion setting.</td></tr>
+    </table>
+    <div class="b-ann"><b>What it needs</b>: nothing from the server. The row already carries <code>running</code> and <code>queued</code>; the badge animates when <code>running &gt; 0</code>. Cost: one CSS animation per moving badge, on an SVG the size of an icon.</div>
+  </div>
+</div>
+
+<script>
+const R = 5, LEN = 2 * Math.PI * R;
+let maskId = 0;
+// The shipped ring (CreatedTasksRing), with the option's motion added to its in-flight arc.
+function ring(p, motion) {
+  let at = 0, flight = null;
+  const arcs = ['done', 'failed', 'inFlight'].flatMap((part) => {
+    const n = p[part];
+    if (!n) return [];
+    const len = n / p.total * LEN;
+    const drawn = n === p.total ? len : Math.max(len - 0.9, 0.01);
+    const moving = part === 'inFlight' && p.running > 0;
+    const cls = `session-created-tasks-arc is-${part}${moving && motion === 'breathe' ? ' b-breathe' : ''}`;
+    const el = `<circle class="${cls}" cx="8" cy="8" r="${R}" stroke-dasharray="${drawn} ${LEN}" stroke-dashoffset="${-at}" transform="rotate(-90 8 8)"/>`;
+    if (moving) flight = { at, drawn };
+    at += len;
+    return [el];
+  });
+  let extra = '';
+  if (motion === 'flow' && flight) {
+    const id = `b-m${maskId++}`, h = 3.4;
+    extra = `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><circle cx="8" cy="8" r="${R}" fill="none" stroke="#fff" stroke-width="2.2" stroke-dasharray="${flight.drawn} ${LEN}" stroke-dashoffset="${-flight.at}" transform="rotate(-90 8 8)"/></mask>
+      <g mask="url(#${id})"><circle class="b-flow" cx="8" cy="8" r="${R}" stroke-dasharray="${h} ${LEN}" transform="rotate(-90 8 8)"
+        style="--b-from:${-(flight.at - h)};--b-to:${-(flight.at + flight.drawn)}"/></g>`;
+  }
+  return `<svg class="session-created-tasks-ring${motion === 'spin' && p.running > 0 ? ' b-spin' : ''}" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
+    <circle class="session-created-tasks-track" cx="8" cy="8" r="${R}"/>${arcs.join('')}${extra}</svg>`;
+}
+const badge = (p, motion) => `<span class="session-row-icon session-created-tasks">${ring(p, motion)}<span class="session-created-tasks-count">${p.done}<span class="session-created-tasks-total">/${p.total}</span></span></span>`;
+
+const BUBBLE = '<path d="M2.7 3.7h10.6a.7.7 0 0 1 .7.7v6a.7.7 0 0 1-.7.7H6.7l-3 2.3V11.1h-1a.7.7 0 0 1-.7-.7v-6a.7.7 0 0 1 .7-.7z" />';
+const idle = `<span class="session-state-glyph" style="color:var(--text-3)"><svg class="session-mark-svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${BUBBLE}</svg></span>`;
+const spinner = `<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5a6.5 6.5 0 1 1-6.5 6.5" fill="none" stroke="var(--brand)" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+
+const ROWS = [
+  { title: 'Session card reappears after complete', time: '1m ago', line: 'Recorded three follow-up tasks (iOS/macOS, Android, web wiki chat)…', p: { done: 0, failed: 0, inFlight: 3, running: 2, total: 3 } },
+  { title: 'Duplicate notification won’t open', time: '6m ago', running: true, line: 'Running npm test -- WorkspaceView', tone: 'running', p: { done: 1, failed: 0, inFlight: 1, running: 1, total: 2 } },
+  { title: 'Deploy after landing', time: '22m ago', line: 'Waiting for the branch to reach main, then deploy…', p: { done: 2, failed: 1, inFlight: 1, running: 1, total: 4 } },
+  { title: 'Wiki chat agent-first', time: '40m ago', line: 'Holding T8 until the migration lands…', p: { done: 4, failed: 0, inFlight: 1, running: 0, total: 5 } },
+  { title: 'Wiki search ranking', time: '11/27, 18:02', line: 'Ranking now weights title hits 3× over body hits…' },
+];
+const row = (r, motion) => `<div class="session-row"><div class="session-swipe"><span class="session-icon">${r.running ? spinner : idle}</span>
+  <div class="session-main"><div class="session-title-row"><div class="session-title">${r.title}</div>${r.p ? badge(r.p, motion) : ''}<span class="session-time">${r.time}</span></div>
+  <div class="session-sub"><div class="session-preview${r.tone ? ' tone-' + r.tone : ''}">${r.line}</div></div></div></div></div>`;
+
+const COLS = [
+  { m: 'none', cls: 'b-now', cap: 'Now', sub: 'still ring', ann: 'Nothing moves. Row <span class="b-num">3</span> could be working or stuck; you learn which only when the number changes.' },
+  { m: 'flow', cls: 'b-rec', cap: 'A · flow along the blue arc', sub: 'suggested', ann: 'A light segment runs along the in-flight (blue) arc, start to end, every 2.4 s. Green and red stay still, so the ring still reads as progress. Row <span class="b-num">4</span> (only queued) stays still.' },
+  { m: 'breathe', cls: 'b-alt', cap: 'B · the blue arc breathes', sub: 'quietest', ann: 'The blue arc fades to 42% and back, the same breathe as the terminal glyph for a background job. Calm, but at 12px a fading arc can look like it is loading slowly.' },
+  { m: 'spin', cls: 'b-no', cap: 'C · the whole ring spins', sub: 'not suggested', ann: 'Reads instantly as "working", but it is the running session’s spinner again: row <span class="b-num">2</span> gets two. Green and red swing round, so progress no longer reads.' },
+];
+document.getElementById('cols').innerHTML = COLS.map((c) => `<div class="b-col" data-col="${c.m}"><div class="b-cap ${c.cls}">${c.cap}<span>${c.sub}</span></div>
+  <div class="b-frame"><div class="session-section-head">Today</div>${ROWS.map((r) => row(r, c.m)).join('')}</div><div class="b-ann">${c.ann}</div></div>`).join('');
+document.querySelectorAll('[data-col="none"] .session-title').forEach((t, i) => { t.innerHTML = `<span class="b-num">${i + 1}</span>` + t.innerHTML; });
+
+// Frame strips: six copies of the two badges per option, each frozen at its own moment of the cycle.
+const STEPS = [0, 0.4, 0.8, 1.2, 1.6, 2.0];
+let strip = `<div></div>${STEPS.map((t) => `<div class="b-t">t = ${t.toFixed(1)} s</div>`).join('')}`;
+for (const c of COLS.slice(1)) {
+  strip += `<div class="b-lab">${c.cap}<span>${c.sub}</span></div>` + STEPS.map((t) =>
+    `<div class="b-cell" data-t="${t}">${badge(ROWS[1].p, c.m)}${badge(ROWS[2].p, c.m)}</div>`).join('');
+}
+document.getElementById('strip').innerHTML = strip;
+// Freeze each strip cell at its moment; the columns above keep running live.
+requestAnimationFrame(() => document.querySelectorAll('.b-cell').forEach((cell) => {
+  for (const a of cell.getAnimations({ subtree: true })) { a.pause(); a.currentTime = Number(cell.dataset.t) * 1000; }
+}));
+</script>
+</body>
+</html>

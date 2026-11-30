@@ -84,7 +84,7 @@ function claudeCheckOnly(level: AccessLevel | null | undefined, provider: string
  *     schedule the run serves and to its envelope (§8.3), and read the condition a WHEN rule's run was started by
  *     (`condition_get`, docs/condition-triggers-design.md §8);
  *   * `notify`, a line in front of the owner;
- *   * reads: tasks, sessions, projects, the wiki and Documents;
+ *   * reads: tasks, sessions (their turns included), projects, the wiki and Documents;
  *   * the guide, which reads the operation catalogue and asks the server nothing.
  *
  * Absent on purpose: `bg_run` (a shell outside Claude's check), `session_merge`, `task_start`, `task_update`,
@@ -103,6 +103,7 @@ export const CHECK_ONLY_CLAUDE_ALLOWED_TOOLS: readonly string[] = [
   'mcp__orbit__task_list',
   'mcp__orbit__session_get',
   'mcp__orbit__session_search',
+  'mcp__orbit__session_turns',
   'mcp__orbit__project_get',
   'mcp__orbit__wiki_search',
   'mcp__orbit__wiki_get',

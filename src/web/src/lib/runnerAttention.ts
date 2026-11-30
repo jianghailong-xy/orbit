@@ -1,4 +1,4 @@
-import type { LoginEngine, ReportedEngine, RunnerRepoHealth } from '@orbit/shared';
+import type { LoginEngine, ReportedEngine, RunnerEngineHealth, RunnerRepoHealth } from '@orbit/shared';
 import { codexAccountSnapshot, withEnginePlanUsage } from '@orbit/shared';
 import type { Runner } from '../components/TasksSidePanel';
 import { CLAUDE_REGION_ATTENTION, claudeRegionAttentionDetail } from './claudeRegionCopy';
@@ -435,25 +435,34 @@ function runsOnKeyOrPool(workspace: AttentionWorkspace): boolean {
 /** Whether this runner's effective Claude region verdict is blocked: null for one that doesn't check. */
 const regionBlocked = (runner: Pick<AttentionRunner, 'region'>): boolean => runner.region?.verdict === 'blocked';
 
+/** Whether the runner's last report says this engine's login answers yes: Default's own answer, or one
+ *  of the engine's other accounts'. A CLI that keeps accounts runs a session on one of them while
+ *  Default is signed out, so Default's "no" alone is not the engine being signed out. */
+function engineSignedIn(health: RunnerEngineHealth | undefined): boolean {
+  return !!health && (health.auth !== 'no' || (health.accounts ?? []).some((account) => account.auth === 'yes'));
+}
+
 /**
- * The login CLIs installed on this machine, in LOGIN_ENGINES order, when not one of them is signed in
- * and no workspace here runs on a key or a pool instead — then nothing can run on it, whether or not
- * it has a workspace yet. Null when one is signed in or its sign-in is unknown, when none is installed,
- * and when a workspace runs on a key: that machine runs without any sign-in, so a signed-out login is
- * news only to the workspaces on it (signedOutItems). Settings counts the machine by the same answer.
+ * The login CLIs installed on this machine, in LOGIN_ENGINES order, when not one of them — nor any
+ * account of one — is signed in and no workspace here runs on a key or a pool instead — then nothing
+ * can run on it, whether or not it has a workspace yet. Null when one is signed in or its sign-in is
+ * unknown, when none is installed, and when a workspace runs on a key: that machine runs without any
+ * sign-in, so a signed-out login is news only to the workspaces on it (signedOutItems). Settings
+ * counts the machine by the same answer.
  */
 export function noCliSignedIn(
   runner: Pick<AttentionRunner, 'engines' | 'region'>,
   workspaces: ReadonlyArray<AttentionWorkspace>,
 ): LoginEngine[] | null {
+  const healthOf = (engine: LoginEngine) => runner.engines?.find((e) => e.engine === engine);
   // A signed-out Claude Code on a machine blocked for the region is no CLI to sign in: Orbit won't
   // start a Claude sign-in there, and the region's own item says why.
   const installed = LOGIN_ENGINES.filter((engine) => {
-    const health = runner.engines?.find((e) => e.engine === engine);
+    const health = healthOf(engine);
     return health?.installed && !(engine === 'claude' && health.auth === 'no' && regionBlocked(runner));
   });
   if (installed.length === 0) return null;
-  if (installed.some((engine) => runner.engines?.find((e) => e.engine === engine)?.auth !== 'no')) return null;
+  if (installed.some((engine) => engineSignedIn(healthOf(engine)))) return null;
   if (workspaces.some(runsOnKeyOrPool)) return null;
   return installed;
 }
@@ -482,7 +491,7 @@ function signedOutItems(
 ): AttentionItem[] {
   return LOGIN_ENGINES.flatMap((engine): AttentionItem[] => {
     const health = runner.engines?.find((e) => e.engine === engine);
-    if (!health?.installed || health.auth !== 'no') return [];
+    if (!health?.installed || engineSignedIn(health)) return [];
     if (engine === 'claude' && regionBlocked(runner)) return [];
     const users = workspacesOn(workspaces, engine);
     if (users.length === 0) return [];

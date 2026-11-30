@@ -38,7 +38,7 @@ export class DriveChatController {
   fixSync(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
-    @Body() body: unknown,
+    @Body() body: { mode?: string } | undefined,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ): Promise<DriveSyncFixAnswer> {
     return this.syncFix.fix(user.userId, id, body, actingSession(request.headers), user.credential);

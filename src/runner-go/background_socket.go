@@ -97,7 +97,9 @@ type bgJobService struct {
 	endSessionOnce sync.Once
 	// The session's claim, which a SubAgent's child engine is launched from (subagent.go), and the SubAgents it
 	// hosts. A nil job hosts none.
-	job       *ClaimedSession
+	job *ClaimedSession
+	// claimMu guards env and job, which the session's next claim replaces while this service serves (adoptClaim).
+	claimMu   sync.RWMutex
 	subagents subagentRegistry
 	// The workflows it hosts (subagent_workflow.go), whose calls are among subagents.
 	workflows workflowRegistry
@@ -234,19 +236,20 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 		if err != nil {
 			return bgSocketResponse{Error: err.Error()}
 		}
+		env, job := s.claim()
 		spec := bgJobSpec{
 			Command:      getString(args, "command"),
 			Kind:         getString(args, "kind"),
 			Dir:          dir,
 			ScratchDir:   s.scratchDir,
 			Description:  getString(args, "description"),
-			Env:          mergedBgEnv(s.env, args["env"]),
+			Env:          mergedBgEnv(env, args["env"]),
 			SessionID:    s.sessionID,
 			WakeOnExit:   wakeOnExit,
 			WakeOnOutput: wakeOnOutput,
 			WakeOnStall:  wakeOnStall,
 			// A tool the job runs opens its pages as one the engine's shell runs does (browser_opener.go).
-			BrowserOpener: s.job != nil && s.job.BrowserEnabled,
+			BrowserOpener: job != nil && job.BrowserEnabled,
 		}
 		if err := validateBgJobSpec(spec); err != nil {
 			return bgSocketResponse{Error: err.Error()}
@@ -503,6 +506,39 @@ func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, j
 		bgSessionServices.CompareAndDelete(key, svc)
 		stop()
 	}, nil
+}
+
+// claim is the env a job starts with and the claim the service serves, as the session's latest claim left them.
+func (s *bgJobService) claim() (map[string]string, *ClaimedSession) {
+	s.claimMu.RLock()
+	defer s.claimMu.RUnlock()
+	return s.env, s.job
+}
+
+func (s *bgJobService) currentEnv() map[string]string {
+	env, _ := s.claim()
+	return env
+}
+
+func (s *bgJobService) currentJob() *ClaimedSession {
+	_, job := s.claim()
+	return job
+}
+
+// adoptClaim serves job from now on: the claim a cold supervisor adopts before its engine starts. A cold reclaim row's
+// env, from which the service started, may be withheld (ClaimedSession.configOnClaim); every job and SubAgent started
+// after the claim runs with the claim's.
+func (s *bgJobService) adoptClaim(job *ClaimedSession) {
+	s.claimMu.Lock()
+	defer s.claimMu.Unlock()
+	s.env, s.job = job.Agent.Env, job
+}
+
+// adoptSessionClaim hands a session's job service the claim its supervisor adopted; nothing where none is serving.
+func adoptSessionClaim(job *ClaimedSession) {
+	if svc, ok := bgSessionServices.Load(decodeSessionID(job.SessionID)); ok {
+		svc.(*bgJobService).adoptClaim(job)
+	}
 }
 
 // bgSessionServices is each live session's job service, by session id, for endSessionLeases.

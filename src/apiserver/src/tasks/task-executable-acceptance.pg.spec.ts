@@ -345,6 +345,11 @@ suite('a matching exit code derives DONE, and records nothing', async (t) => {
   // the platform's own bookkeeping, on the same write. It is pinned to exactly the one row it
   // should be rather than dropped from the census, so a judgment that wrote a second row here —
   // or anything else about the counter moving — still fails this case.
+  //
+  // The second is `task_acceptance_round` (migration 1672, bef707e934): since 2026-11-26 the first
+  // ACK of a reserved acceptance turn records the round — the turn, its exit code — beside the
+  // comparison, on purpose, so the task detail can list one round per run. It is pinned to exactly
+  // one row for the same reason: a second row, or any other table, still fails this case.
   const census = async (): Promise<Map<string, number>> => {
     const tables = (await sql.query<{ name: string }>(`
       SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -366,8 +371,10 @@ suite('a matching exit code derives DONE, and records nothing', async (t) => {
   // stop seeing a judgment that wrote a SECOND row into it, or into any other table that appeared
   // later, which is the whole failure this case exists to catch.
   const grewTables = grew.map((entry) => entry.split(':')[0]);
-  assert.deepEqual(grewTables, ['project_task_status_count'],
-    'the judgment recorded a row somewhere; the exit code is a comparison input, not data');
+  assert.deepEqual(grewTables, ['project_task_status_count', 'task_acceptance_round'],
+    'the judgment recorded a row somewhere beyond the counter and its one acceptance round');
+  assert.equal((rowsAfter.get('task_acceptance_round') ?? 0) - (rowsBefore.get('task_acceptance_round') ?? 0), 1,
+    'one acceptance round, recorded once, for the one turn that ran the command');
   const counterDelta = (rowsAfter.get('project_task_status_count') ?? 0)
     - (rowsBefore.get('project_task_status_count') ?? 0);
   assert.equal(counterDelta, 1,

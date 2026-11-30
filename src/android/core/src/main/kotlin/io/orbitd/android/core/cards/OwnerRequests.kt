@@ -193,6 +193,21 @@ object OwnerRequests {
     /** A pending request whose deadline has passed. The door refuses it; the sweep writes EXPIRED within a minute. */
     fun pastDeadline(request: OwnerRequest, now: Instant): Boolean = parse(request.expiresAt)?.let { !it.isAfter(now) } == true
 
+    /** The questions a Complete would end (web `questionsCompleteEnds`): every PENDING one [sessionId] asked and not past its deadline,
+     * but a schedule's or a condition's card, which the server leaves to its own flow. */
+    fun questionsCompleteEnds(requests: List<OwnerRequest>, sessionId: String, now: Instant): List<OwnerRequest> =
+        requests.filter { it.askedBySessionId.isNotEmpty() && key(it.askedBySessionId) == key(sessionId) && it.state == PENDING &&
+            !pastDeadline(it, now) && !it.kind.startsWith("SCHEDULE_") && !it.kind.startsWith("CONDITION_") }
+
+    /** The confirmation Complete asks for when the session still has questions waiting on the owner (web `COMPLETE_WITH_QUESTIONS_COPY`). */
+    fun completeWithQuestionsTitle(count: Int) =
+        if (count == 1) "This session has a question waiting on you" else "This session has $count questions waiting on you"
+    fun completeWithQuestionsDescription(count: Int) =
+        if (count == 1) "Completing it withdraws the question unanswered, and the session goes ahead as if nobody answered."
+        else "Completing it withdraws them unanswered, and the session goes ahead as if nobody answered."
+    const val completeAndWithdraw = "Complete and withdraw"
+    const val keepItOpen = "Keep it open"
+
     /** "2m ago", as the web's `ago` writes it. */
     fun ago(iso: String?, now: Instant): String {
         val at = parse(iso) ?: return "unknown"

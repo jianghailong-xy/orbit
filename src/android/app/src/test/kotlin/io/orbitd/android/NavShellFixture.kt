@@ -59,8 +59,11 @@ internal object NavShell {
     /** Answers a test adds before the fixture's own (the drive's routes): null passes the request on. */
     @Volatile var routes: ((ApiRequest) -> ApiResponse?)? = null
 
+    /** Every request's method, path and body, in the order they were sent. */
+    val bodies = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
+
     fun reset() {
-        calls.clear(); muted = false; refuse = null; mergeAnswer = "merged"; mergeStatus = null
+        bodies.clear(); calls.clear(); muted = false; refuse = null; mergeAnswer = "merged"; mergeStatus = null
         lifecycle = mapOf(SESSION to "OPEN", PLAIN to "OPEN"); running = emptySet(); ended = emptySet()
         // An earlier test's held request is dropped, never answered: answered now, it would write into this test's server state
         // and post its toast here.
@@ -122,6 +125,7 @@ internal object NavShell {
         if (path == "auth/login") return@HttpTransport ok("""{"accessToken":"a05c-access","refreshToken":"a05c-refresh","user":{"id":"u1","email":"owner@a05c.test","name":"Owner"}}""")
         val query = api.query.joinToString("&") { (k, v) -> "$k=$v" }
         calls += "$method $path" + if (query.isEmpty()) "" else "?$query"
+        bodies += ("$method $path" to (api.body?.decodeToString() ?: ""))
         routes?.invoke(api)?.let { return@HttpTransport it }
         val id = api.path.getOrNull(1)?.let { part -> listOf(SESSION, PLAIN, RUN).firstOrNull { ObjectId.same(it, part) } }
         if (method == "DELETE") (id?.let { holdDeletes[it] } ?: holdDelete)?.await()

@@ -112,6 +112,10 @@ export const SESSION_ROW_ICON_TIPS: Record<SessionRowIcon, string> = {
 export interface SessionCreatedTasksActive {
   running: number;
   queued: number;
+  /** The session's Tasks strip tallies over every task it created; an older control plane omits them. */
+  done?: number;
+  failed?: number;
+  total?: number;
 }
 
 /**
@@ -130,6 +134,43 @@ export function sessionCreatedTasksTip(active: SessionCreatedTasksActive): strin
   const running = active.running > 0 ? `${active.running} ${active.running === 1 ? 'task' : 'tasks'} running` : '';
   if (!active.queued) return running;
   return running ? `${running} · ${active.queued} queued` : `${active.queued} ${active.queued === 1 ? 'task' : 'tasks'} queued`;
+}
+
+/** What the badge draws as progress (docs/mocks/session-row-task-progress, the owner's choices 2026-11-29):
+ *  `done` of `total`, the Tasks strip's tallies, with `failed` and the tasks in flight (running and queued) as the
+ *  ring's other arcs. Null when nothing is in flight and nothing is left open (the badge is not drawn), or from a
+ *  control plane that sends no tallies, which draws the in-flight count instead. */
+export interface SessionCreatedTasksProgress {
+  done: number;
+  failed: number;
+  inFlight: number;
+  total: number;
+}
+
+export function sessionCreatedTasksProgress(
+  active: SessionCreatedTasksActive | null | undefined,
+): SessionCreatedTasksProgress | null {
+  if (!active || active.total === undefined) return null;
+  const inFlight = sessionCreatedTasksCount(active) ?? 0;
+  const done = active.done ?? 0;
+  const failed = active.failed ?? 0;
+  // With nothing in flight the ring still shows while a task is open (docs/mocks/session-row-task-idle, choice A),
+  // and goes once every task has finished, failures included (D3). The server sends no such row; this is the rule.
+  if (inFlight === 0 && active.total - done - failed <= 0) return null;
+  // The tallies and the in-flight count are two reads; never draw more arcs than the ring holds.
+  return { done, failed, inFlight, total: Math.max(active.total, done + failed + inFlight) };
+}
+
+/** The progress tip: `1 of 2 tasks done · 1 running`, then `N queued`, `N open` (not started, or started and not
+ *  running now) and `N failed`, leaving out what is none. */
+export function sessionCreatedTasksProgressTip(active: SessionCreatedTasksActive, progress: SessionCreatedTasksProgress): string {
+  const parts = [`${progress.done} of ${progress.total} ${progress.total === 1 ? 'task' : 'tasks'} done`];
+  if (active.running > 0) parts.push(`${active.running} running`);
+  if (active.queued > 0) parts.push(`${active.queued} queued`);
+  const open = progress.total - progress.done - progress.failed - progress.inFlight;
+  if (open > 0) parts.push(`${open} open`);
+  if (progress.failed > 0) parts.push(`${progress.failed} failed`);
+  return parts.join(' · ');
 }
 
 /** The marks a list row draws as icons rather than chips. */

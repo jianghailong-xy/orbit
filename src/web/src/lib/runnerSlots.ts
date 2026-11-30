@@ -255,6 +255,14 @@ export function cloneRowLabel(progress: number): string {
 /** A new session held by Keep Free (queuedReason disk_below_floor): its workspace's disk is below its runner's floor. */
 export const DISK_LOW_TITLE = 'Low disk space';
 export const DISK_LOW_WAIT = 'This runner has less free disk space than its Keep Free setting. This session starts once space is freed.';
+/** The press on that hold that starts the session on the full disk regardless (POST /sessions/:id/start-anyway). */
+export const DISK_LOW_START_ANYWAY = 'Start anyway';
+export const DISK_LOW_START_ANYWAY_FAILED = "Couldn't start it";
+
+/** Whether this queued session is held by Keep Free alone, so Start anyway applies to it. */
+export function isDiskLowHeld(gate?: QueuedGate | null): boolean {
+  return gate?.queuedReason === 'disk_below_floor';
+}
 /** The foot-row tag under a message the drain holds: `Queued · ` then this, underlined, to open why. */
 export const RUNNER_UPDATING_TAG = 'runner updating';
 

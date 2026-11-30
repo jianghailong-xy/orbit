@@ -113,6 +113,12 @@ public actor OrbitLinkPreviewStore {
         return now.timeIntervalSince(answer.at) >= maxAge
     }
 
+    /// Forget one object's answer, so the next read asks the server again: what a card does once a
+    /// press on it has changed the object (a Run accepted), rather than drawing the reading from before.
+    public func forget(_ target: OrbitLinkTarget) {
+        answers[target.key] = nil
+    }
+
     /// Forget everything, for a sign-out or a server change: a card read from one account is not one
     /// to draw against another.
     public func removeAll() {

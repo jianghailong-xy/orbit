@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lastValueFrom, of } from 'rxjs';
 import { NEVER_PUBLIC_ID_FIELDS, toUuid, uuidToBase62 } from '@orbit/shared';
-import { MACHINE_PROTOCOL, MachineProtocol } from './machine-protocol';
+import { KeepsPublicIdTwin, MACHINE_PROTOCOL, MachineProtocol } from './machine-protocol';
 import { PublicIdInterceptor } from './public-id.interceptor';
 
 const UUID = '019fe1dd-3f39-7610-8e5d-507e36a4ea9b';
@@ -14,6 +14,13 @@ const B62 = uuidToBase62(UUID);
 @MachineProtocol()
 class MachineController {}
 class AgentFacingController {}
+/** A marked controller with one route an agent reads, as `RunnerApiController.uploadFile` is. */
+@MachineProtocol()
+class MixedController {
+  @KeepsPublicIdTwin()
+  agentRead() {}
+  keyed() {}
+}
 
 /** Run a response body through the interceptor the way Nest does. `machine: true` dispatches from
  *  the machine protocol, the one surface that keeps UUIDs. */
@@ -154,11 +161,23 @@ test('the machine protocol keeps UUIDs, ids and all', async () => {
   assert.equal(out.leaseOwner, UUID);
 });
 
-// It still gets the twin, so a runner that wants the short form has it without a second request —
-// what it must never get is a DIFFERENT value under the name it already keys by.
-test('the machine protocol still receives the twin alongside', async () => {
+// No twin either: every id there is a key the runner already holds, nothing in the runner protocol
+// reads a `*PublicId` field (src/runner-go has none), and on a reclaim snapshot of every open
+// session the twins were bytes on a frame the link could not carry (2026-11-29).
+test('the machine protocol carries no twin', async () => {
   const out = await through({ id: UUID }, { machine: true });
-  assert.equal((out as Record<string, unknown>).publicId, B62);
+  assert.ok(!('publicId' in (out as object)), 'the machine protocol serves the UUID alone');
+});
+
+// file_upload shows an agent the short id the answer names beside the UUID: a route marked so keeps the twin
+// and still keeps the UUID in `id`.
+test('a machine route marked KeepsPublicIdTwin carries the twin beside the UUID', async () => {
+  const run = (handler: () => void) => lastValueFrom(new PublicIdInterceptor().intercept(
+    { getClass: () => MixedController, getHandler: () => handler } as never,
+    { handle: () => of({ id: UUID }) } as never,
+  )) as Promise<Record<string, unknown>>;
+  assert.deepEqual(await run(MixedController.prototype.agentRead), { id: UUID, publicId: B62 });
+  assert.deepEqual(await run(MixedController.prototype.keyed), { id: UUID });
 });
 
 // The boundary is the marker, not the URL. These two share the `/api/runner` prefix and the runner

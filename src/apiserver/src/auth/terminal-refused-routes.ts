@@ -438,6 +438,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'POST /sessions/:id/retry-message',
   'POST /sessions/:id/run-now',
   'POST /sessions/:id/share',
+  'POST /sessions/:id/start-anyway',
   'POST /sessions/:id/task-moves/decision',
   'POST /sessions/:id/turns/:turnId/steer',
   'POST /sessions/:id/turns/:turnId/translation/retry',
@@ -572,6 +573,8 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
     'GET /drive/syncs',
     'GET /drive/syncs/:id',
     'POST /drive/syncs/:id/handled',
+    // Handing a failed sync to an agent (drive/drive-chat.controller.ts): starts a Drive chat or sends it a turn, as a Drive chat's creation does.
+    'POST /drive/syncs/:id/fix',
     'POST /drive/uploads',
     'GET /drive/uploads/:id',
     'PUT /drive/uploads/:id/chunks/:idx',

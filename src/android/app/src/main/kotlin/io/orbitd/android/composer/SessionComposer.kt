@@ -78,6 +78,7 @@ import io.orbitd.android.reader.queuedTail
 import io.orbitd.android.tasks.TaskDetailCopy
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 @Composable
@@ -217,6 +218,41 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         else if (imeWasUp) { imeWasUp = false; if (inputFocused) focusManager.clearFocus() }
     }
     val focusField: () -> Unit = { focus.requestFocus(); keyboard?.show() }
+    // `@` a session, `#` a project or task (docs/composer-references-design.md rev. 3; web SessionComposer): the menu the query before the
+    // caret opens, the chips a pick or a pasted page link leaves, and one delete that takes a chip whole ([ComposerRefs]).
+    val refs = draft.refs
+    var refDismissed by remember(model) { mutableStateOf<String?>(null) }
+    val beforeCaret = field.text.takeIf { usable && field.selection.collapsed }?.substring(0, field.selection.start.coerceIn(0, field.text.length))
+    val refMenu = rememberRefMenu(model.api, beforeCaret, refs, sessionId, CoordinatorHandoff.projectId(detail), refDismissed)
+    val refScope = rememberCoroutineScope()
+    val server = handle.account.server
+    val pickRef: (ComposerRefs.Row) -> Unit = { row ->
+        val picked = ComposerRefs.pick(field.text, field.selection.start, row.title, row.ref, refs)
+        field = TextFieldValue(picked.text, TextRange(picked.caret))
+        model.edit(picked.text, picked.caret, picked.caret, picked.refs)
+        refDismissed = null
+    }
+    val changeText: (TextFieldValue) -> Unit = { next ->
+        val old = field
+        val whole = if (old.selection.collapsed) ComposerRefs.chipDeletion(old.text, old.selection.start, next.text, next.selection.start, refs) else null
+        if (whole != null) {
+            field = TextFieldValue(whole.text, TextRange(whole.caret))
+            model.edit(whole.text, whole.caret, whole.caret)
+        } else {
+            field = next
+            model.edit(next.text, next.selection.start, next.selection.end)
+            // A pasted page link becomes its chip once its title is read; if it cannot be, the URL stays.
+            ComposerRefs.pastedLink(old.text, next.text, server)?.let { link ->
+                refScope.launch {
+                    val title = try { ComposerRefs.previewTitle(model.api.linkPreview(link.kind, link.canonicalId)) }
+                        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null } ?: return@launch
+                    val chip = ComposerRefs.chipPasted(field.text, field.selection.start, link, title, model.state.value.draft.refs) ?: return@launch
+                    field = TextFieldValue(chip.text, TextRange(chip.caret))
+                    model.edit(chip.text, chip.caret, chip.caret, chip.refs)
+                }
+            }
+        }
+    }
     // Prompt optimizer (board docs/mocks/prompt-optimizer, frames 2–6; iOS ComposerView): ✦ Optimize beside Send while the account has
     // it on and the box holds a draft it can improve — and, while a press is out, as the busy button that cancels it.
     val optimizer = state.optimizer
@@ -312,6 +348,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 // Frame 6: the press failed; the draft below is untouched.
                 if (optimizer.failed) PromptOptimizationFailureLine(retry = model::retryOptimize, dismiss = model::dismissOptimization)
             }
+            refMenu?.let { ComposerRefMenuAbove(it, pickRef) }
             // The card: staged attachments, the text across its whole width, and the toolbar pinned to its foot. The text grows
             // upward and the toolbar never moves, so `+` and Send stay where the thumb left them however long the message gets.
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
@@ -331,18 +368,21 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         Box(Modifier.weight(1f)) {
                             SuggestionTaps(suggestion != null, inputFocused, focusField, useSuggestion) { taps ->
                                 val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
-                                BasicTextField(field, onValueChange = { field = it; model.edit(it.text, it.selection.start, it.selection.end) },
+                                BasicTextField(field, onValueChange = changeText,
                                     modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { inputFocused = it.isFocused; inputFocusChanged(it.isFocused) }
                                         .testTag("composer-input")
                                         .then(taps)
                                         // TalkBack's own double-tap is "activate": it takes the guess with this action.
                                         .semantics { if (suggestion != null) customActions = listOf(CustomAccessibilityAction("Use suggestion") { useSuggestion(); true }) }
                                         .onPreviewKeyEvent {
-                                            if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable) {
+                                            if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && refMenu != null) {
+                                                refDismissed = refMenu.query; true
+                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable) {
                                                 send(false); true
                                             } else false
                                         }, enabled = state.loaded && !handingOver,
                                     textStyle = textStyle, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    visualTransformation = ChipTransformation(refs, MaterialTheme.colorScheme.primary),
                                     minLines = 1, maxLines = 6,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                                     decorationBox = { inner ->

@@ -5,7 +5,7 @@ import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
 import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeless-checkout';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY } from '@orbit/shared';
+import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -38,7 +38,7 @@ import {
 import type { Request, Response } from 'express';
 import { plainToInstance } from 'class-transformer';
 import { PublicIdPipe } from '../common/public-id';
-import { MachineProtocol } from '../common/machine-protocol';
+import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
@@ -353,7 +353,8 @@ import {
 } from '../tasks/task-dispatch-refusal';
 import { CurrentManagedRunnerInstance, CurrentRunner } from './current-runner.decorator';
 import { NotifyDto } from './runner-notify.controller';
-import { reclaimRuntimeIds } from './reclaim-runtime';
+import { reclaimExecConfig, reclaimIds, reclaimPage, reclaimRuntimeIds, reclaimScope, reclaimStatusFilter } from './reclaim-runtime';
+import { readAttachSessionIds, sessionNeededSql } from './session-needed';
 import {
   RUNTIME_STARTED_EVENT_TYPES,
   RUNTIME_STARTED_SYSTEM_SUBTYPE,
@@ -523,6 +524,7 @@ import {
   heartbeatAnswerHandsOut,
   LinkReportUnwritable,
   linkBeatDigests,
+  MAX_SUPERVISED_SESSIONS,
   linkBeatVerdict,
   quietHeartbeatAnswer,
   readFactsHash,
@@ -592,7 +594,7 @@ import {
   forkAuthorityBindings, sessionSourceSnapshot,
 } from '../projects/session-source';
 import { providerDispatchWhereOn } from '../providers/custom-provider';
-import { dispatchKeyRow } from '../providers/engine-provider';
+import { dispatchKeyRow, workspaceHoldsDshKey } from '../providers/engine-provider';
 import { sessionProviderExec } from './session-provider-exec';
 import { gatewayBooksSpend, withKeyGatewayToken } from '../providers/key-gateway';
 import { cursorKeyCheckRelay } from '../providers/cursor-key-check-relay';
@@ -603,6 +605,7 @@ import {
   recordedEngine,
   SESSION_ENGINE_UNKNOWN_MESSAGE,
   sessionEngine,
+  sessionEnginesOf,
   type SessionEngineFacts,
 } from '../providers/session-engine';
 import { storedBrowserState } from '../managed-runners/browser-state';
@@ -2195,7 +2198,7 @@ export class RunnerApiController {
     admission: NonNullable<RunnerLinkContext['admission']>,
   ): Promise<RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints }> {
     const leaseOwner = parseLeaseGeneration(dto?.leaseOwner);
-    if ((dto?.supervisedSessionIds?.length ?? 0) > 10_000) {
+    if ((dto?.supervisedSessionIds?.length ?? 0) > MAX_SUPERVISED_SESSIONS) {
       throw new BadRequestException('too many supervised session IDs');
     }
     const supervised = leaseOwner
@@ -2379,7 +2382,7 @@ export class RunnerApiController {
     const managedWorkload = managedSleepOn ? sanitizeManagedWorkload(dto?.managedWorkload) : null;
     const beatAt = new Date();
     const reportedCapabilities = parseRunnerCapabilities(capabilities);
-    if ((dto?.supervisedSessionIds?.length ?? 0) > 10_000) {
+    if ((dto?.supervisedSessionIds?.length ?? 0) > MAX_SUPERVISED_SESSIONS) {
       throw new BadRequestException('too many supervised session IDs');
     }
     const supervisedSessionIds = heartbeatLeaseOwner
@@ -3075,6 +3078,14 @@ export class RunnerApiController {
       .then(() => this.realtime.keepingWork(cancelSessionIds))
       .then((ids) => (Array.isArray(ids) ? ids : []))
       .catch(() => []);
+    // The sessions a supervisor is needed for that this process does not supervise (session-needed.ts,
+    // readAttachSessionIds), to a runner that supervises by need, and which says what it supervises with a lease owner:
+    // an attach takes over a lease. Read apart, as the kept work is: a read that fails leaves the list out, which the
+    // runner reads as nothing to attach, and the next full reconcile lists them again.
+    const attachSessionIds = heartbeatLeaseOwner && runnerSupportsCapability(capabilities, SESSION_ATTACH_V1)
+      ? await readAttachSessionIds(this.prisma, { id: runner.id, ownerId: updated.ownerId }, supervisedSessionIds)
+        .catch(() => [])
+      : [];
     // The secrets this runner may hold (design §6.3). A read that fails leaves both fields out, which the runner reads
     // as "nothing stated" — never as "remove everything".
     let secretReconcile: Awaited<ReturnType<OwnerSecretsService['reconcileFor']>> | undefined;
@@ -3122,6 +3133,9 @@ export class RunnerApiController {
       cancelSessionIds,
       ...(keepWorkSessionIds.length > 0 ? { keepWorkSessionIds } : {}),
       leaseLostSessionIds: ownershipLostSessionIds,
+      // Only to a runner that declares session-attach/v1, and only when it names one: every other runner's answer keeps
+      // its shape.
+      ...(attachSessionIds.length > 0 ? { attachSessionIds } : {}),
       maxConcurrent,
       burstConcurrent: managedCeiling === undefined
         ? updated.burstConcurrent
@@ -4656,9 +4670,61 @@ export class RunnerApiController {
      * reclaim does not record its mode over what that engine reported (claimRecordsMode).
      */
     @Query('residentEngines') residentEnginesParam?: string,
+    /**
+     * A page of the snapshot (reclaimPage): at most `limit` sessions, in ascending id order, after the session `after`
+     * names. A runner over the link asks for pages because the whole snapshot of a runner holding a few thousand open
+     * sessions is more than one link frame may carry (8 MiB), and the gateway refuses to relay it. Without `limit` the
+     * answer is the whole snapshot, as an older runner reads it.
+     */
+    @Query('after', PublicIdPipe) after?: string,
+    @Query('limit') limitParam?: string,
+    /**
+     * What the process asking declares, read off this request rather than the runner's last heartbeat: a runner that
+     * restarted into another binary reclaims before it beats. RECLAIM_COLD_CONFIG_ON_CLAIM_V1 has its cold rows sent
+     * without tools, prompts or env (reclaimExecConfig).
+     */
+    @Headers(RUNNER_CAPABILITIES_HEADER) capabilitiesHeader?: string | string[],
+    /**
+     * Only the open rows whose status is one of these held words, comma-separated (reclaimStatusFilter): a restarting
+     * runner reads the rows somebody may be waiting on before the rest, and checks for a late claim with the RUNNING
+     * rows alone. Without it, every open row. Pages the same way, by id.
+     */
+    @Query('status') statusParam?: string,
+    /**
+     * `needed`: only the open rows a supervisor is needed for (sessionNeededSql), answered with `scope: "needed"`
+     * (reclaimScope). Pages the same way, by id.
+     */
+    @Query('scope') scopeParam?: string,
+    /** Exactly these sessions, comma-separated, at most 200, if open and this runner's (reclaimIds). Pages the same way. */
+    @Query('ids') idsParam?: string,
   ): Promise<ReclaimResponse> {
+    const runnerDeclares = parseRunnerCapabilities(capabilitiesHeader);
     const residentEngines = new Set(residentEnginesParam === undefined ? [] : parseDrainScope(residentEnginesParam));
-    const sessions = await this.prisma.session.findMany({
+    const page = reclaimPage(after, limitParam);
+    const statusFilter = reclaimStatusFilter(statusParam);
+    const scope = reclaimScope(scopeParam);
+    const named = reclaimIds(idsParam);
+    if (scope && (statusFilter || named)) throw new BadRequestException('scope is read alone, without status or ids');
+    // The needed rows of the page, in one statement that reads P (sessionNeededSql) over the runner's open rows and
+    // answers their ids alone; the rows themselves are read below by id, as any page's are. It decides the page, so
+    // a row released between the two reads does not end the paging early.
+    const needed = scope ? await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s."id"::text AS "id"
+      FROM "session" s
+      WHERE s."assigned_runner_id" = ${runner.id}::uuid AND s."owner_id" = ${runner.ownerId}::uuid
+        AND s."kind" = 'CONVERSATION'
+        ${page?.after ? Prisma.sql`AND s."id" > ${page.after}::uuid` : Prisma.empty}
+        AND ${sessionNeededSql('s')}
+      ORDER BY s."id"
+      ${page ? Prisma.sql`LIMIT ${page.limit + 1}` : Prisma.empty}
+    ` : undefined;
+    const neededPage = needed && page && needed.length > page.limit ? needed.slice(0, page.limit) : needed;
+    const idFilter = neededPage
+      ? { in: neededPage.map((row) => row.id) }
+      : page?.after || named
+        ? { ...(page?.after ? { gt: page.after } : {}), ...(named ? { in: named } : {}) }
+        : undefined;
+    const read = await this.prisma.session.findMany({
       where: {
         assignedRunnerId: runner.id,
         ownerId: runner.ownerId,
@@ -4666,7 +4732,10 @@ export class RunnerApiController {
         // A reclaim re-hands live work to a runner that lost contact; a LANDING is never work a
         // runner holds (§2.9 LS6).
         sessionKind: 'CONVERSATION',
+        ...(idFilter ? { id: idFilter } : {}),
+        ...(statusFilter ? { AND: [statusFilter] } : {}),
       },
+      ...(page ? { orderBy: { id: 'asc' as const }, ...(neededPage ? {} : { take: page.limit + 1 }) } : {}),
       include: {
         // Same standing "always allow" grants the claim path sends: a reclaimed session must
         // not start re-asking about calls this workspace already approved permanently.
@@ -4700,14 +4769,18 @@ export class RunnerApiController {
         owner: { select: { preferences: true } },
       },
     });
+    // One row past the page says another page follows; it is not part of this one, so a snapshot whose size is a whole
+    // number of pages ends without asking for an empty one.
+    const sessions = !neededPage && page && read.length > page.limit ? read.slice(0, page.limit) : read;
+    const hasMore = neededPage ? neededPage !== needed : sessions !== read;
     const supportsDsh = runnerAdvertisesProvider(providerHeader, AgentProvider.DSH)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.DSH);
     const supportsCursor = runnerAdvertisesProvider(providerHeader, AgentProvider.CURSOR)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.CURSOR);
     // The engine each session runs on: its own, else — for a row an older replica wrote — the old
     // rules'. Everything below that asks which CLI rebuilds a session asks this, never its slug.
-    const engines = new Map<string, AgentProvider | null>();
-    for (const session of sessions) engines.set(session.id, await sessionEngine(this.prisma, session));
+    // Asked once per credential for a page, not once per row (sessionEnginesOf).
+    const engines = await sessionEnginesOf(this.prisma, sessions);
     const undrivable = new Set<string>();
     for (const { provider, upgradeError } of ADVERTISED_RUNTIMES) {
       if (
@@ -4767,6 +4840,22 @@ export class RunnerApiController {
     const watchRollout = currentWatchRollout();
     const wikiRollout = currentWikiRollout();
     const out: ReclaimSession[] = [];
+    // The newest event seq of every session on the page, in one query. Raw SQL, never `runEvent.aggregate`: Prisma
+    // compiles an aggregate to a MAX over an OFFSET subquery the planner cannot flatten, so it scans every event a
+    // session has; the grouped max reads one index tuple per session (cf. QueueService.buildSession).
+    const maxSeqs = new Map<string, number>();
+    if (reclaimable.length > 0) {
+      const ids = reclaimable.map((s) => s.id);
+      for (const row of await this.prisma.$queryRaw<Array<{ session_id: string; max: number | bigint }>>`
+        SELECT ids."id"::text AS "session_id",
+          (SELECT coalesce(max(e."seq"), 0) FROM "run_event" e WHERE e."session_id" = ids."id") AS "max"
+        FROM unnest(${ids}::uuid[]) AS ids("id")
+      `) {
+        maxSeqs.set(row.session_id, Number(row.max));
+      }
+    }
+    // The credential row of each (owner, slug, built-in, workspace holds a DeepSeek key) a page's sessions share.
+    const baseKeyRows = new Map<string, ReturnType<typeof dispatchKeyRow>>();
     for (const s of reclaimable) {
       const workspace = s.workspace;
       const taskIntegrationRef = s.task && !s.task.codeless
@@ -4784,9 +4873,17 @@ export class RunnerApiController {
       // As on the claim (QueueService.buildSession): the key the slug names or a retired name of one,
       // and a legacy built-in dsh session's default DeepSeek key when its workspace holds no key itself.
       // Claude Code on an OpenAI key is rebuilt on a token minted for this reclaim, as the claim mints one.
-      const keyRow = await withKeyGatewayToken(this.prisma, s, engines.get(s.id), await dispatchKeyRow(
-        this.prisma, { ownerId: s.ownerId, provider: declared, providerBuiltin: s.providerBuiltin }, workspace?.env,
-      ));
+      const keyRow = await withKeyGatewayToken(this.prisma, s, engines.get(s.id), await (() => {
+        const cacheKey = `${s.ownerId}\u0000${declared ?? ''}\u0000${s.providerBuiltin ? 1 : 0}\u0000${workspaceHoldsDshKey(workspace?.env) ? 1 : 0}`;
+        let pending = baseKeyRows.get(cacheKey);
+        if (!pending) {
+          pending = dispatchKeyRow(
+            this.prisma, { ownerId: s.ownerId, provider: declared, providerBuiltin: s.providerBuiltin }, workspace?.env,
+          );
+          baseKeyRows.set(cacheKey, pending);
+        }
+        return pending;
+      })());
       const customRow = declaredIsBuiltin
         ? keyRow
         : (keyRow ??
@@ -4874,14 +4971,6 @@ export class RunnerApiController {
         runtimeSessionId: s.runtimeSessionId,
       });
       if (!runtime) continue;
-      // Raw SQL, never `runEvent.aggregate`: Prisma compiles an aggregate to a MAX over an
-      // OFFSET subquery the planner cannot flatten, so it scans every event this session has
-      // instead of reading the one index tuple `max(seq)` does (cf. QueueService.buildSession).
-      // This runs once per open session on every reclaim, so the difference is the whole
-      // reclaim storm's disk traffic.
-      const [maxSeqRow] = await this.prisma.$queryRaw<Array<{ max: number }>>`
-        SELECT coalesce(max("seq"), 0) AS "max" FROM "run_event" WHERE "session_id" = ${s.id}::uuid
-      `;
       // As the claim hands it (QueueService.buildSession, claim-permission-mode.ts): the mode asked for but for the
       // substitutions that are not predictions, each logged and recorded. The root check is this runner's own report.
       const claimedMode = claimPermissionMode(provider, permissionMode, runAccessLevel(s.scheduleRun), runner.runsAsRoot);
@@ -4897,7 +4986,8 @@ export class RunnerApiController {
       }
       // The reclaim re-spawns the engine in this mode: until it says otherwise, the session's actual mode, as a
       // claim's is (actual-permission-mode.ts). Not over what a Claude engine the runner still runs reported.
-      if (claimRecordsMode(provider, residentEngines.has(s.id))) {
+      // Only when it differs from the one recorded: a pass over sessions whose mode has not moved writes nothing.
+      if (claimRecordsMode(provider, residentEngines.has(s.id)) && s.actualPermissionMode !== handedPermissionMode) {
         await recordActualPermissionMode(this.prisma, s.id, handedPermissionMode, 'CLAIM', null, claimedMode.substitution);
       }
       // The stored session model wins over Runtime/ModelProvider defaults, so a resumed process
@@ -4967,23 +5057,25 @@ export class RunnerApiController {
         isHeld(s) &&
         workspace?.deletedAt === null &&
         orchestrationEnabled(s.owner);
+      // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
+      const status = legacySessionStatus(s);
       out.push({
         sessionId: s.id,
-        // The projector's word (sessions/session-legacy-words.ts): a held row's, exactly the stored word's.
-        status: legacySessionStatus(s),
+        status,
         provider,
         runtimeSessionId: runtime.runtimeSessionId,
         leaseOwner: s.inboxLeaseOwner ?? undefined,
         title: s.title,
         sessionUuid: runtime.sessionUuid,
-        maxSeq: Number(maxSeqRow?.max ?? 0),
+        maxSeq: maxSeqs.get(s.id) ?? 0,
         // cf. the claim path: non-null = import PENDING, and the runner performs the import step
         // inside this claim before the spawn (a runner restarted mid-import resumes it here).
         importSourceCwd: s.importSourceCwd ?? undefined,
         // …and, cf. the claim path, an import this control plane settles without an engine: a
         // runner that comes back to an unfinished import finishes it and goes cold the same way.
         importOnly: s.importSourceCwd != null,
-        agent: workspaceCfg,
+        // A row the runner keeps cold, sent to a runner that takes its config from the claim, holds no secrets.
+        agent: reclaimExecConfig(workspaceCfg, status, runnerDeclares),
         workDir: workspace?.workDir ?? undefined,
         branch: s.branch ?? undefined,
         // cf. the claim path: the folder below workDir a no-worktree session runs in.
@@ -5028,7 +5120,10 @@ export class RunnerApiController {
         ),
       });
     }
-    return { sessions: out };
+    // The cursor is the last row read, not the last row answered: a row left out above (an engine this runner cannot
+    // drive, a provider no longer usable) must not end the paging early, nor be read again.
+    const nextAfter = !hasMore ? undefined : neededPage ? neededPage[neededPage.length - 1].id : sessions[sessions.length - 1].id;
+    return { sessions: out, ...(nextAfter ? { nextAfter } : {}), ...(scope ? { scope } : {}) };
   }
 
   /**
@@ -5989,6 +6084,7 @@ export class RunnerApiController {
   @UseGuards(RunnerAuthGuard)
   @StaysOnHttps()
   @Post('sessions/:id/files')
+  @KeepsPublicIdTwin()
   @UseInterceptors(
     FileUploadCleanupInterceptor,
     FileInterceptor('file', { storage: FILE_UPLOAD_STORAGE, limits: { fileSize: MAX_UPLOAD_BYTES } }),

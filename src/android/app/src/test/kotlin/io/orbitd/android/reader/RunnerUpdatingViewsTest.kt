@@ -8,6 +8,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.orbitd.android.cards.LocalQueuedHeld
 import io.orbitd.android.cards.QueuedFoot
 import io.orbitd.android.directory.QueuedGate
@@ -42,6 +45,20 @@ class RunnerUpdatingViewsTest {
 
     private fun text(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
         .config[SemanticsProperties.Text].joinToString("") { it.text }
+
+    /** Keep Free's hold (web `.chat-disk-low`): the reason, then Start anyway, which presses once and waits while pending. */
+    @Test fun theLowDiskCardSaysWhyAndEndsInStartAnyway() {
+        var pressed = 0
+        var pending by mutableStateOf(false)
+        compose.setContent { OrbitTheme { DiskLowCard(pending, { pressed++ }) } }
+        compose.onNodeWithTag("disk-low-card").assertExists()
+        compose.onNodeWithText("Low disk space").assertExists()
+        compose.onNodeWithText("This runner has less free disk space than its Keep Free setting. This session starts once space is freed.").assertExists()
+        compose.onNodeWithTag("start-anyway").assertTextEquals("Start anyway").assertIsEnabled().performClick()
+        assertEquals(1, pressed)
+        pending = true
+        compose.onNodeWithTag("start-anyway").assertIsNotEnabled()
+    }
 
     @Test fun theBlockSaysWhyAndHowLongWithNoButtonsUntilLaterIsHanded() {
         compose.setContent { OrbitTheme { RunnerUpdatingQueued(gate, "studio-mac", {}, now = now) } }

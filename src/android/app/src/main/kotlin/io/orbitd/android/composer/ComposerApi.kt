@@ -97,6 +97,20 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
                 catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         return ComposerCatalog(runner, rows, own, runners)
     }
+    /** The `@` menu's sessions: `GET /sessions/search`, a blank [q] answering the most recent ones. */
+    suspend fun searchSessions(q: String): List<JsonObject> =
+        (read(listOf("sessions", "search"), listOf("q" to q, "limit" to "20")).jsonObject["hits"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    /** The `#` menu's open projects, as the sidebar reads them. */
+    suspend fun sidebarProjects(): List<JsonObject> = (read(listOf("projects", "sidebar")) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    /** The `#` menu's tasks for a typed query. */
+    suspend fun searchTasks(q: String): List<JsonObject> =
+        (read(listOf("tasks", "page"), listOf("limit" to "8", "counts" to "none", "q" to q)).jsonObject["items"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    /** `POST /link-previews` for one pasted object: its preview, or null. */
+    suspend fun linkPreview(kind: ReferenceKind, id: String): JsonObject? {
+        val body = buildJsonObject { putJsonArray("refs") { add(buildJsonObject { put("kind", kind.wire); put("id", id) }) } }
+        val response = auth.request(handle, ApiRequest(listOf("link-previews"), HttpMethod.POST, body = body.toString().encodeToByteArray()))
+        return (Wire.json.parseToJsonElement(response.body.decodeToString()).jsonObject["previews"] as? JsonArray)?.firstOrNull() as? JsonObject
+    }
     /** A sent file's bytes, to stage it again. */
     suspend fun attachment(id: String): ByteArray = auth.request(handle, ApiRequest(listOf("attachments", id), maxResponseBytes = 25L * 1024 * 1024)).body
     suspend fun upload(attachment: StagedAttachment, bytes: ByteArray, progress: (Float) -> Unit): String = withContext(Dispatchers.IO) {

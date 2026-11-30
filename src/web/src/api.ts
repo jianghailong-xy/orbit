@@ -864,6 +864,10 @@ export const cancelQueuedTurn = (sessionId: string, turnId: string) =>
 export const runQueuedSessionNow = (sessionId: string) =>
   api<{ ok: true; turnId: string; alreadyPassed: boolean }>(`/sessions/${sessionId}/run-now`, { method: 'POST' });
 
+/** Start a session Keep Free holds (queuedReason disk_below_floor) although its runner's disk is below the floor. */
+export const startSessionAnyway = (sessionId: string) =>
+  api<{ ok: true; alreadyWaived: boolean }>(`/sessions/${sessionId}/start-anyway`, { method: 'POST' });
+
 /** Send a message queued for the next turn into the one running now (the tray's Steer). It becomes
  *  the steer it would have been had it been sent that way; with no turn to join, or an engine or
  *  runner that cannot take one, it stays queued and the refusal is CURRENT_WORK_UNAVAILABLE. */

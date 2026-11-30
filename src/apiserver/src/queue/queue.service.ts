@@ -22,7 +22,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { runtimeCatalogModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
-import { sessionTurnStateSql, turnStateFilter, turnStateOf } from '../sessions/session-turn-state';
+import { turnStateFilter, turnStateOf } from '../sessions/session-turn-state';
 import { anthropicGatewayEnabled, engineTableOptions, withKeyGatewayToken } from '../providers/key-gateway';
 import {
   claudeCodexLoginEnabled,
@@ -490,7 +490,7 @@ export class QueueService {
             WHERE "assigned_runner_id" = ${runner.id}::uuid
               AND "claim_request_id" = ${runner.claimRequestId}
               AND ${sessionHeldSql('"session"')}
-              AND ${sessionTurnStateSql('"session"')} = 'IN_FLIGHT'
+              AND "turn_state" = 'IN_FLIGHT'
           `;
           if (replayed.length > 0) return replayed;
         }
@@ -505,6 +505,25 @@ export class QueueService {
         const claimOne = (overflow: boolean) => tx.$queryRaw<Array<{
           id: string; engine: string | null; provider: string; providerBuiltin: boolean; ownerId: string;
         }>>(Prisma.sql`
+        -- Fairness counts all active turns in each queued tree, including on other runners.
+        -- Materialize one indexed count per distinct tree before joining it to claim candidates.
+        WITH tree_load AS MATERIALIZED (
+          SELECT queued_tree."root_session_id", load.active_turns
+          FROM (
+            SELECT DISTINCT queued."root_session_id"
+            FROM "session" queued
+            WHERE queued."assigned_runner_id" = ${runnerId}
+              AND ${sessionHeldSql('queued')}
+              AND queued."turn_state" = 'QUEUED'
+              AND queued."root_session_id" IS NOT NULL
+          ) queued_tree
+          CROSS JOIN LATERAL (
+            SELECT count(*) AS active_turns FROM "session" busy
+            WHERE busy."root_session_id" = queued_tree."root_session_id"
+              AND ${sessionHeldSql('busy')}
+              AND busy."turn_state" = 'IN_FLIGHT'
+          ) load
+        )
         UPDATE "session" SET
           -- QUEUED to IN_FLIGHT (docs/session-status-retirement-plan.md §1.4). The engine claim guards (migration 1641)
           -- test exactly this transition.
@@ -547,8 +566,9 @@ export class QueueService {
           "updated_at" = now()
         WHERE id = (
           SELECT s.id FROM "session" s
+          LEFT JOIN tree_load ON tree_load."root_session_id" = s."root_session_id"
           WHERE ${sessionHeldSql('s')}
-            AND ${sessionTurnStateSql('s')} = 'QUEUED'
+            AND s."turn_state" = 'QUEUED'
             AND s."kind" = 'CONVERSATION'
             -- The runner dispatch pause (dispatch-pause.ts): while an administrator holds it, nothing is
             -- claimed. Read after the claim lock above, which the switch takes too, so a pause that has
@@ -785,20 +805,16 @@ export class QueueService {
           -- This only decides who takes the NEXT free slot; it cannot reclaim one already held,
           -- and turns are long, so convergence is slow by construction. Preemption is the thing
           -- that would fix that, and is deliberately not attempted here.
-          ORDER BY (
-              SELECT count(*) FROM "session" busy
-              WHERE busy."root_session_id" = s."root_session_id"
-                AND ${sessionTurnStateSql('busy')} = 'IN_FLIGHT'
-            ) ASC,
+          ORDER BY COALESCE(tree_load.active_turns, 0) ASC,
             s."created_at" ASC
-          FOR UPDATE NOWAIT
+          FOR UPDATE OF s NOWAIT
           LIMIT 1
         )
         RETURNING id, engine, provider, provider_builtin AS "providerBuiltin", owner_id::text AS "ownerId"
       `);
         // The ordinary claim first, so a message already waiting takes a slot that came free before a passed one is
-        // put over the limit (F). The overflow claim runs only when it took nothing and a pass waits on this runner,
-        // which the runner's held rows answer (session_runner_held_idx, migration 1628): a handful of rows.
+        // put over the limit (F). The overflow claim runs only when it took nothing and a pass waits in this runner's
+        // queued rows (session_runner_turn_state_idx).
         let claimed = await claimOne(false);
         if (claimed.length === 0 && !scopedClaim) {
           const [waiting] = await tx.$queryRaw<Array<{ waiting: boolean }>>`
@@ -806,7 +822,7 @@ export class QueueService {
               SELECT 1 FROM "session" s
                WHERE s."assigned_runner_id" = ${runner.id}::uuid
                  AND s."over_capacity_turn_id" IS NOT NULL
-                 AND ${sessionHeldSql('s')} AND ${sessionTurnStateSql('s')} = 'QUEUED'
+                 AND ${sessionHeldSql('s')} AND s."turn_state" = 'QUEUED'
             ) AS waiting`;
           if (waiting?.waiting === true) claimed = await claimOne(true);
         }

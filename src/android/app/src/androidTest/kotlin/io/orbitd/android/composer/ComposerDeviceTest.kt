@@ -396,6 +396,97 @@ class ComposerDeviceTest {
             assertEquals(2,stats()["attachments"]!!.jsonObject.size)
         } finally { resolver.delete(uri,null,null) }
     }
+    /** `@` a recent session, `#` a project, a pasted session link, and one backspace that takes a chip whole (docs/composer-references-design.md
+     * rev. 3; boards docs/mocks/session-at-references 02, 04, 06, 09). Typed through the keyboard's own InputConnection, as a soft keyboard
+     * types: what the server is sent is the fixture's record of the turn. */
+    @Test fun atAndHashReferencesBecomeLinksOnSend() = journey("composer-references") {
+        val project = "01a0cca7-8609-70ed-a0e2-d4b55b832b69"
+        val deploy = "01a0cca7-8609-70ed-a0e2-d4b55b832c01"
+        val upgrade = "01a0cca7-8609-70ed-a0e2-d4b55b832c05"
+        login()
+        // The conversation belongs to a project, which `#` lists first. Given after the list is read, which files a member session under its
+        // project, so the home list still shows the conversation to open.
+        control("""{"extraDetail":{"projectMembership":{"projectId":"$project","projectTitle":"Runner link hardening","isCoordinator":false}}}""")
+        compose.runOnIdle { app.realtime.refreshSession() }
+        compose.waitUntil(10000) { (app.realtime.state.value.session?.snapshot?.detail?.get("projectMembership") as? JsonObject) != null }
+        // A loaded emulator can show the system process's "isn't responding" over the app, which takes the keyboard's focus and the
+        // screenshot: it is not this app's, and it is closed (as CoordinatorHandoffDeviceTest does).
+        fun calm() {
+            instrument.uiAutomation.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS").close()
+            systemNode("Wait")?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            compose.waitForIdle()
+        }
+        fun shot(name: String) { calm(); SystemClock.sleep(500); capture(name) }
+        calm()
+        compose.onNodeWithTag("composer-input").performClick()
+        fun editor(view: View): View? {
+            if (view.onCheckIsTextEditor()) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) editor(view.getChildAt(i))?.let { return it }
+            return null
+        }
+        fun ime(type: (android.view.inputmethod.InputConnection) -> Unit) {
+            compose.runOnIdle { type(editor(compose.activity.window.decorView)!!.onCreateInputConnection(EditorInfo())!!) }
+            compose.waitForIdle()
+        }
+        fun row(title: String) = hasTestTag("composer-ref-row") and hasText(title, substring = true)
+        fun awaitRow(title: String) = compose.waitUntil(15000) { compose.onAllNodes(row(title)).fetchSemanticsNodes().isNotEmpty() }
+        fun pick(title: String) = compose.onNode(row(title)).performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        fun draft() = model.state.value.draft.text
+
+        // `@`: the most recent sessions, without this conversation and without the task run the server also answered.
+        ime { it.commitText("@", 1) }
+        awaitRow("Deploy main to staging")
+        awaitRow("Help center article sweep")
+        assertTrue(compose.onAllNodes(row("Composer conversation")).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(row("Task: write the release notes")).fetchSemanticsNodes().isEmpty())
+        awaitText("Recent sessions"); awaitText("Running"); awaitText("Failed"); awaitText("Waiting on you")
+        shot("at-menu")
+
+        // Picked, the title is a chip; one backspace (the keyboard's delete before the caret) takes it and its space.
+        pick("Deploy main to staging")
+        compose.waitUntil(5000) { draft() == "@Deploy main to staging " }
+        // The pick closes the menu: the chip is not a new query.
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("composer-ref-menu").fetchSemanticsNodes().isEmpty() }
+        shot("chip-before-backspace")
+        ime { it.deleteSurroundingText(1, 0) }
+        compose.waitUntil(5000) { draft() == "" }
+        shot("chip-after-backspace")
+        // A hardware keyboard's Delete at the chip's end does the same.
+        ime { it.commitText("@Upg", 1) }
+        awaitRow("Upgrade compose stack"); pick("Upgrade compose stack")
+        compose.waitUntil(5000) { draft() == "@Upgrade compose stack " }
+        calm()
+        instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
+        compose.waitUntil(5000) { draft() == "" }
+
+        // The message: a typed `@depl` query, a `#` project, and a pasted session page link.
+        ime { it.commitText("Why does @depl", 1) }
+        awaitText("matching “depl”"); awaitRow("Deploy main to staging")
+        assertTrue(compose.onAllNodes(row("Upgrade compose stack")).fetchSemanticsNodes().isEmpty())
+        pick("Deploy main to staging")
+        ime { it.commitText("still show Running? See #", 1) }
+        awaitRow("Runner link hardening"); awaitRow("Help center")
+        awaitText("This conversation's project · 3 of 8 tasks done")
+        shot("hash-menu")
+        pick("Runner link hardening")
+        ime { it.commitText("and ", 1) }
+        val pasted = "$server/sessions/${io.orbitd.android.navigation.ObjectId.toPublic(upgrade)}"
+        ime { it.commitText(pasted, 1) }
+        compose.waitUntil(15000) { draft().endsWith("and @Upgrade compose stack") }
+        shot("pasted-link-chip")
+        assertEquals("Why does @Deploy main to staging still show Running? See #Runner link hardening and @Upgrade compose stack", draft())
+
+        ready()
+        clickSendWhenEnabled()
+        compose.waitUntil(10000) { stats()["uniqueTurns"]!!.jsonPrimitive.int == 1 }
+        val sent = stats()["turns"]!!.jsonObject.values.single().jsonObject["request"]!!.jsonObject["content"]!!.jsonPrimitive.content
+        File(evidence, "composer-references-sent.txt").writeText(sent + "\n")
+        assertEquals("Why does [Deploy main to staging](orbit-session:$deploy) still show Running? See " +
+            "[Runner link hardening](orbit-project:$project) and [Upgrade compose stack](orbit-session:${io.orbitd.android.navigation.ObjectId.toPublic(upgrade)})", sent)
+        compose.waitUntil(10000) { model.state.value.draft.pending == null }
+        SystemClock.sleep(1500)
+        shot("sent")
+    }
     private fun login(setup: String? = null) {
         compose.waitUntil(10000) { app.session.state.value !is AuthState.Restoring }
         runBlocking { app.session.logout() }; control("""{"reset":true}""")

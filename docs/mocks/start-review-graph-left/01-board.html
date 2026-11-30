@@ -1,0 +1,89 @@
+<!doctype html>
+<!-- Design mock: the review that the conversation's "Start this project?" preview opens, on a wide window, with the
+     task graph on the left and the text on the right (the owner, 2026-11-30). Every frame is a screenshot of the real
+     components (ReviewCard + StartProjectCard + index.css on vite, Chromium, deviceScaleFactor 2), fed with the title
+     and 7 criteria of project 356PVW9RuVhZopj4IrpNs; the 7 tasks' titles and dependencies are illustrative.
+     "现在" is branch orbit/web-ui-0112ad at 559153b2c9 (not on main); A and B inject only CSS (and, for A, move the
+     name and the asked line into a row across the top). -->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Web · Start 审阅弹窗：任务图在左，文字在右</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../project-progress/mock.css">
+<style>
+  .m-sheet { width: 1840px; }
+  .m-sub { line-height: 1.75; max-width: 1640px; }
+  .m-sub code, .m-cap code, .rules code { font-size: 11.5px; }
+  .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; align-items: start; }
+  .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 26px; align-items: start; }
+  .shot { display: block; width: 100%; border-radius: 10px; box-shadow: 0 0 0 1px rgba(15, 23, 42, .08), 0 1px 3px rgba(15, 23, 42, .06); }
+  .m-cap { font-size: 12.5px; line-height: 1.75; color: var(--text-2); margin: 10px 2px 0; }
+  .m-cap b { color: var(--text-1); }
+  .fl { font-size: 12.5px; font-weight: 700; color: var(--text-1); margin: 0 0 8px 2px; display: flex; gap: 8px; align-items: center; }
+  .m-k.rec { background: #e8f7ee; color: #16833a; }
+  .m-k.alt { background: #fff1e8; color: #c2410c; }
+  .rules { border-collapse: collapse; font-size: 12.5px; line-height: 1.65; width: 100%; }
+  .rules th, .rules td { border: 1px solid #dde0e6; padding: 8px 11px; text-align: left; vertical-align: top; }
+  .rules th { background: #f5f6f8; font-weight: 600; }
+  .ask { margin-top: 18px; padding: 14px 18px; border-radius: 10px; background: #fff8e6; border: 1px solid #f3dca4; font-size: 13px; line-height: 1.8; }
+</style>
+</head>
+<body class="m">
+<section class="m-sheet">
+  <h1 class="m-h1 zh">Web · Start 审阅弹窗：任务图在左，文字在右</h1>
+  <p class="m-sub zh">你要的改法：宽窗口下审阅弹窗打开的第一眼就看到任务图，而且图放左边、文字放右边。下面每张图都是真实组件的截图（<code>ReviewCard</code> + <code>StartProjectCard</code> + <code>index.css</code>，vite + Chromium 2 倍），项目名和 7 条标准照抄项目 <code>356PVW9RuVhZopj4IrpNs</code>，7 个任务的标题和依赖是示意。「现在」是分支上的 <code>559153b2c9</code>（文字在左、图在右，还没进 main）；A、B 只是在它上面换排法。</p>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">桌面 Web</span>1440 × 900 窗口，点会话里的预览卡打开</div>
+    <div class="row3">
+      <div>
+        <div class="fl zh"><span class="m-k">现在</span>文字在左，图在右</div>
+        <img class="shot" src="01a-now.png" alt="">
+        <p class="m-cap zh">图一打开就看得到，但在右边：眼睛先读完标题、原话和标准，才走到图。</p>
+      </div>
+      <div>
+        <div class="fl zh"><span class="m-k new">A</span>名字一行横跨，图在左、文字在右 <span class="m-k rec">推荐</span></div>
+        <img class="shot" src="01b-graph-left.png" alt="">
+        <p class="m-cap zh">项目名和「The coordinator asked 26m ago」单独一行横跨两栏，下面一条分隔线。左栏是 <b>Plan · 7 tasks</b>、任务图和 View tasks；右栏从协调者原话开始，再是 Done when、How it runs。名字不归哪一栏，两栏从同一高度开始，图和原话并排。</p>
+      </div>
+      <div>
+        <div class="fl zh"><span class="m-k new">B</span>两栏直接对调 <span class="m-k alt">备选</span></div>
+        <img class="shot" src="01c-plain-swap.png" alt="">
+        <p class="m-cap zh">只把两栏左右对调，名字留在右栏顶上。改得最少，但项目名跑到了右半边，左上角是「Plan · 7 tasks」，读起来像在看一张任务图，而不是在决定开不开这个项目。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k new">A</span>别的宽度</div>
+    <div class="row2">
+      <div>
+        <div class="fl zh">1280 × 800 窗口（笔记本）</div>
+        <img class="shot" src="01d-graph-left-1280.png" alt="">
+        <p class="m-cap zh">弹窗 1232 px，左栏仍是 600 px，图照样画得下；右栏窄一些，7 条标准都还在第一屏。</p>
+      </div>
+      <div>
+        <div class="fl zh">1100 × 900 窗口：窄于 1200，单栏不变</div>
+        <img class="shot" src="01e-under-1200.png" alt="">
+        <p class="m-cap zh">窄于 1200 px 不分栏，720 px 单栏，顺序还是 v2 定的 Done when → How it runs → Plan（<code>start-card-redesign</code>），和现在一样。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">规则</span>按 A 做时</div>
+    <table class="rules zh">
+      <tr><th style="width:220px">情况</th><th>怎么画</th></tr>
+      <tr><td>窗口 ≥ 1200 px</td><td>弹窗最宽 1240 px。顶上一行：项目名 + 谁请求的、多久前。下面两栏各自滚动：左栏 600 px 是 Plan（图、View tasks、放不下时的 Task graph ⤢），右栏是协调者原话、Done when、How it runs。底栏 Start / Chat about this 和说明横跨，不动。</td></tr>
+      <tr><td>左栏为什么是 600 px</td><td>图照 <code>start-card-web-width</code> 板 02 的规矩：整张图缩放到 0.7 倍以上才画，否则列分层清单 + Task graph ⤢。600 px 下这个项目的 7 个任务画得下（截图里都是图，不是清单）；栏再窄，多数项目会退回清单。</td></tr>
+      <tr><td>任务多、图画不下</td><td>左栏换成分层清单（编号、Now、You、N in parallel）和 Task graph ⤢，和卡片上现在一样。</td></tr>
+      <tr><td>窗口 &lt; 1200 px、手机</td><td>不变：单栏，标准在前，图在最后。</td></tr>
+      <tr><td>键盘 Tab 顺序</td><td>宽窗口里图在左，但 Tab 仍先走右栏的文字和设置，再到图（单栏时的顺序）。图里能按的只有全屏按钮和 View tasks，影响小；也可以宽窗口时把 Plan 在 DOM 里排前面，代价是多一个按宽度切换的分支。</td></tr>
+      <tr><td>右侧面板的「Review and start」</td><td>它开的是另一个弹窗（<code>ProjectStartDialog</code>，640 px 单栏），这次不动，除非你要一起改。</td></tr>
+    </table>
+    <div class="ask zh"><b>要你定的：</b>① A 还是 B；② Tab 顺序按「先文字后图」就行，还是宽窗口时也要先走图；③ 右侧面板的「Review and start」弹窗要不要一起改成这样。</div>
+  </div>
+</section>
+</body>
+</html>

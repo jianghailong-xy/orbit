@@ -19,6 +19,13 @@ public enum WorkspaceActivityLogic {
         return ids
     }
 
+    /// Workspace ids with a session Keep Free holds (`QueuedDiskLow.holds`): the workspace row's
+    /// amber badge, shown while low disk is costing a session its start (board
+    /// docs/mocks/workspace-disk-low-mark, B).
+    public static func diskHeldWorkspaceIDs(_ sessions: [Session]) -> Set<String> {
+        Set(sessions.compactMap { QueuedDiskLow.holds($0) ? ($0.agent?.id ?? $0.agentId) : nil })
+    }
+
     /// One session's half of `runningWorkspaceIDs`: its row draws the spinner. A folder row reads
     /// the same answer for the sessions filed in it (`SessionFolderGrouping`).
     static func isRunning(_ session: Session) -> Bool {

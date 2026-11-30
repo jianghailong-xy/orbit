@@ -6,6 +6,7 @@ import {
   DeleteOutlined,
   DesktopOutlined,
   DisconnectOutlined,
+  ExclamationCircleFilled,
   FolderAddOutlined,
   FolderOutlined,
   HolderOutlined,
@@ -63,6 +64,7 @@ import type {
 } from '@orbit/shared';
 import { SCHEDULE_COPY } from '@orbit/shared';
 import { api, clearToken, logoutSession } from '../api';
+import { DISK_LOW_TITLE } from '../lib/runnerSlots';
 import { unregisterWebPushOnSignOut } from '../lib/webPush';
 import { WebPushOffer } from './WebPushOffer';
 import { useDriveEnabled } from '../lib/driveSwitch';
@@ -789,6 +791,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     () => new Map((sessionCounts.data ?? []).map((c) => [c.workspaceId, (c.running ?? 0) + (c.jobs ?? 0) + (c.stalledJobs ?? 0)])),
     [sessionCounts.data],
   );
+  // Workspaces with a session Keep Free holds for low disk: the folder's amber badge (board
+  // docs/mocks/workspace-disk-low-mark, B). Absent from a server before the field, so no badge there.
+  const workspaceDiskHeld = useMemo(
+    () => new Set((sessionCounts.data ?? []).filter((c) => (c.diskHeld ?? 0) > 0).map((c) => c.workspaceId)),
+    [sessionCounts.data],
+  );
 
   // Open a workspace's console — the same destination the runner detail page uses — on the folder
   // page its list was left on (lib/workspaceListFolder).
@@ -999,6 +1007,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     workspaceRunnerIsOffline(runnerId, runnerId ? runnerOnlineById.get(runnerId) : undefined)
                   }
                   running={(workspaceRunning.get(a.id) ?? 0) > 0}
+                  diskHeld={workspaceDiskHeld.has(a.id)}
                   needsYou={workspaceNeedsYou.get(a.id) ?? 0}
                   runnerLabel={runnerLabel}
                 />
@@ -1106,6 +1115,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                           workspaceRunnerIsOffline(runnerId, runnerId ? runnerOnlineById.get(runnerId) : undefined)
                         }
                         running={(workspaceRunning.get(a.id) ?? 0) > 0}
+                        diskHeld={workspaceDiskHeld.has(a.id)}
                         needsYou={workspaceNeedsYou.get(a.id) ?? 0}
                         shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}
                         onOpen={openWorkspace}
@@ -1568,6 +1578,7 @@ export function WorkspaceStateMark({
   offline,
   managed = null,
   running,
+  diskHeld = false,
   needsYou,
   runnerLabel,
   compact = false,
@@ -1576,6 +1587,8 @@ export function WorkspaceStateMark({
   /** The account's managed runner, when it is this workspace's: its shared state instead of Offline. */
   managed?: ManagedRunnerRow | null;
   running: boolean;
+  /** Keep Free holds one of its sessions for low disk: the amber mark, in the corner activity would take. */
+  diskHeld?: boolean;
   needsYou: number;
   runnerLabel?: string;
   compact?: boolean;
@@ -1612,6 +1625,14 @@ export function WorkspaceStateMark({
       </Tooltip>
     );
   }
+  if (diskHeld) {
+    return (
+      <>
+        <LowDiskMark className="tp-rail-disk" />
+        {badge}
+      </>
+    );
+  }
   if (running) {
     return (
       <>
@@ -1628,6 +1649,16 @@ export function WorkspaceStateMark({
     );
   }
   return badge;
+}
+
+/** The amber mark on a workspace while Keep Free holds one of its sessions for low disk (board
+ *  docs/mocks/workspace-disk-low-mark, B): only the owner can free the space. */
+function LowDiskMark({ className }: { className: string }) {
+  return (
+    <Tooltip content={DISK_LOW_TITLE}>
+      <ExclamationCircleFilled className={className} role="img" aria-label={DISK_LOW_TITLE} />
+    </Tooltip>
+  );
 }
 
 /** A managed runner not simply ready: the sidebar marks it, quietly, where Offline would have been. */
@@ -1661,6 +1692,7 @@ export function WorkspaceRow({
   offline,
   managed = null,
   running,
+  diskHeld = false,
   needsYou,
   shortcutLabel,
   onOpen,
@@ -1676,6 +1708,8 @@ export function WorkspaceRow({
   /** The account's managed runner, when it is this workspace's: Asleep or Waking up…, never Offline. */
   managed?: ManagedRunnerRow | null;
   running: boolean;
+  /** Keep Free holds one of its sessions for low disk: the folder's amber badge. */
+  diskHeld?: boolean;
   needsYou: number;
   shortcutLabel?: string | null;
   onOpen: (a: Workspace) => void;
@@ -1723,7 +1757,10 @@ export function WorkspaceRow({
   // hide it: the count sits at the row's other end, and the server leaves the sessions waiting on
   // you out of `running`, so a dot beside it is other work still moving. The desktop
   // sidebar and the drawer draw this same quiet mark.
-  const showRunningDot = running && !offline;
+  // The low-disk badge asks the owner for something, so it takes the corner from the running dot; an
+  // offline or resting runner's own mark still wins (board docs/mocks/workspace-disk-low-mark, B).
+  const showDiskBadge = diskHeld && !offline && !managedRest(managed);
+  const showRunningDot = running && !offline && !showDiskBadge;
   return (
     <div
       className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}`}
@@ -1739,6 +1776,7 @@ export function WorkspaceRow({
         aria-label={offline ? offlineTitle : undefined}
       >
         {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <FolderOutlined aria-hidden="true" />}
+        {showDiskBadge && <LowDiskMark className="tp-workspace-icon-disk" />}
         {managedRest(managed) && !showRunningDot && (
           <ManagedRunnerMark row={managed!} className="tp-workspace-icon-managed" />
         )}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { uuidToBase62 } from '@orbit/shared';
-import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import {
@@ -19,7 +19,8 @@ import { readCreatedTasksActive } from './task-work-carrier';
 
 /**
  * A list row's count of the tasks its session created that are running or queued now (`createdTasksActive`,
- * docs/mocks/session-row-running-tasks). The count is other sessions' state: the runs that carry those tasks, here in
+ * docs/mocks/session-row-running-tasks), with the Tasks strip's tallies it draws as progress
+ * (docs/mocks/session-row-task-progress). The count is other sessions' state: the runs that carry those tasks, here in
  * another workspace. So beside the count itself this holds the two paths that keep it fresh when only a run moved:
  * a `since=` read of the creator's column rebuilds the creator's row (its probe token reads the count), and the
  * list_changed poller names the creator's workspace (rule 5), also on the tick after the run stopped carrying.
@@ -51,7 +52,8 @@ function inert<T>(): T {
   return new Proxy({}, { get: () => () => undefined }) as T;
 }
 
-type Row = { id: string; title: string; createdTasksActive?: { running: number; queued: number } | null };
+type Active = { running: number; queued: number; done?: number; failed?: number; total?: number };
+type Row = { id: string; title: string; createdTasksActive?: Active | null };
 type Delta =
   | { full: true; sessions: Row[]; cursor: string }
   | { full: false; upserts: Row[]; removedIds: string[]; order?: string[]; cursor: string };
@@ -101,16 +103,17 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     })).id;
   const creator = await session(b, 'creator', RunStatus.AWAITING_INPUT);
   const plain = await session(b, 'plain', RunStatus.AWAITING_INPUT);
-  const task = async (title: string) => (await db.task.create({
+  // `status` is set at creation: an UPDATE to DONE needs a canonical fact this file does not record.
+  const task = async (title: string, status?: TaskStatus) => (await db.task.create({
     data: {
       ownerId, title, creatorType: 'USER', creatorId: ownerId, creatorSessionId: creator,
-      completionCriterion: 'OWNER_CONFIRMED',
+      completionCriterion: 'OWNER_CONFIRMED', status,
     },
   })).id;
   const running = await task('srct running');
   const queued = await task('srct queued');
   // Created here and never started: no run carries it, so it is not counted.
-  await task('srct idle');
+  const idle = await task('srct idle');
   const runA = await session(a, 'run of running', RunStatus.RUNNING, running);
   const runQ = await session(a, 'run of queued', RunStatus.PENDING, queued);
 
@@ -127,7 +130,7 @@ async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
     built = [];
     return out;
   };
-  return { db, ownerId, a, b, creator, plain, running, queued, runA, runQ, readB, take };
+  return { db, ownerId, a, b, creator, plain, running, queued, idle, task, runA, runQ, readB, take };
 }
 
 function delta(answer: Delta): Extract<Delta, { full: false }> {
@@ -138,11 +141,12 @@ function delta(answer: Delta): Extract<Delta, { full: false }> {
 test('a row counts the tasks its session created that a run carries, running and queued apart', { skip }, async (t) => {
   const f = await fixture(t);
   const counts = await readCreatedTasksActive(f.db as never, f.ownerId, null);
-  assert.deepEqual([...counts], [[f.creator, { running: 1, queued: 1 }]]);
+  // The Tasks strip's tallies ride along: three tasks, none finished (the idle one counts in the total).
+  assert.deepEqual([...counts], [[f.creator, { running: 1, queued: 1, done: 0, failed: 0, total: 3 }]]);
   const first = await f.readB('');
   assert.equal(first.full, true);
   const rows = new Map((first as Extract<Delta, { full: true }>).sessions.map((row) => [row.id, row.createdTasksActive]));
-  assert.deepEqual(rows.get(f.creator), { running: 1, queued: 1 });
+  assert.deepEqual(rows.get(f.creator), { running: 1, queued: 1, done: 0, failed: 0, total: 3 });
   // None is null, not zeros: the client draws nothing.
   assert.equal(rows.get(f.plain), null);
 });
@@ -156,21 +160,92 @@ test("a run in another workspace moving rebuilds the creator's row, and that row
   // The running task's run parks with nothing to wake it: it no longer carries its task.
   await f.db.session.update({ where: { id: f.runA }, data: { turnState: null } });
   let answer = delta(await f.readB(cursor));
-  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 0, queued: 1 }]]);
+  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 0, queued: 1, done: 0, failed: 0, total: 3 }]]);
   assert.deepEqual(f.take(), [1], 'more than the creator row was built');
   cursor = answer.cursor;
 
   // The queued one starts: it counts as running now.
   await f.db.session.update({ where: { id: f.runQ }, data: { turnState: turnStateOfWord(RunStatus.RUNNING) } });
   answer = delta(await f.readB(cursor));
-  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 1, queued: 0 }]]);
+  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 1, queued: 0, done: 0, failed: 0, total: 3 }]]);
   cursor = answer.cursor;
 
-  // Its run ends: nothing runs, and the row says none.
+  // Its run ends: nothing runs, but all three tasks are still open, so the row keeps a still ring
+  // (docs/mocks/session-row-task-idle, choice A): nothing in flight, the tallies as they stand.
   await f.db.session.update({ where: { id: f.runQ }, data: { turnState: null, finishedAt: new Date() } });
   answer = delta(await f.readB(cursor));
-  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, null]]);
+  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 0, queued: 0, done: 0, failed: 0, total: 3 }]]);
   assert.deepEqual(answer.removedIds, []);
+});
+
+test('with nothing running, a row keeps its ring while a task is open, and loses it once every task has finished, failures included', { skip }, async (t) => {
+  const f = await fixture(t);
+  // No run carries anything.
+  await f.db.session.updateMany({ where: { id: { in: [f.runA, f.runQ] } }, data: { turnState: null, finishedAt: new Date() } });
+  let counts = await readCreatedTasksActive(f.db as never, f.ownerId, [f.creator, f.plain]);
+  assert.deepEqual([...counts], [[f.creator, { running: 0, queued: 0, done: 0, failed: 0, total: 3 }]], 'open tasks keep a still ring; plain has none');
+  // The account-wide read (no sessions named) is carried tasks only: no idle rings.
+  assert.deepEqual([...(await readCreatedTasksActive(f.db as never, f.ownerId, null))], []);
+
+  const first = await f.readB('');
+  f.take();
+  // Two of the three fail: one is still open, so the ring stays, with its red share.
+  await f.db.task.updateMany({ where: { id: { in: [f.running, f.queued] } }, data: { status: 'FAILED' } });
+  let answer = delta(await f.readB(first.cursor));
+  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, { running: 0, queued: 0, done: 0, failed: 2, total: 3 }]]);
+  assert.deepEqual(f.take(), [1], 'a task status change rebuilt more than its creator row');
+
+  // The last one fails too: nothing is left unfinished, so the badge goes (D3: a failure alone does not keep it).
+  await f.db.task.update({ where: { id: f.idle }, data: { status: 'FAILED' } });
+  answer = delta(await f.readB(answer.cursor));
+  assert.deepEqual(answer.upserts.map((row) => [row.id, row.createdTasksActive]), [[f.creator, null]]);
+  counts = await readCreatedTasksActive(f.db as never, f.ownerId, [f.creator]);
+  assert.deepEqual([...counts], []);
+});
+
+test('a session whose tasks are all done or cancelled has no badge', { skip }, async (t) => {
+  const f = await fixture(t);
+  // The plain session files two tasks that are already settled.
+  for (const status of [TaskStatus.DONE, TaskStatus.CANCELLED]) {
+    await f.db.task.create({
+      data: {
+        ownerId: f.ownerId, title: `srct plain ${status}`, creatorType: 'USER', creatorId: f.ownerId, creatorSessionId: f.plain,
+        completionCriterion: 'OWNER_CONFIRMED', status,
+      },
+    });
+  }
+  assert.deepEqual([...(await readCreatedTasksActive(f.db as never, f.ownerId, [f.plain]))], []);
+});
+
+test('the progress tallies count done and failed, a task taken over once and a cancelled one not at all, as the Tasks strip does', { skip }, async (t) => {
+  const f = await fixture(t);
+  await f.task('srct done', TaskStatus.DONE);
+  // A failed task and the retry that took it over are one task: the retry's status counts.
+  const failed = await f.task('srct failed');
+  const retry = await f.task('srct retry');
+  await f.db.task.update({ where: { id: failed }, data: { status: 'FAILED' } });
+  await f.db.task.update({
+    where: { id: failed },
+    data: { supersededByTaskId: retry, terminalReason: 'SUPERSEDED', supersededAt: new Date() },
+  });
+  // Cancelled: listed in the strip, counted nowhere.
+  await f.task('srct cancelled', TaskStatus.CANCELLED);
+  const another = await f.task('srct failed for good');
+  await f.db.task.update({ where: { id: another }, data: { status: 'FAILED' } });
+  const counts = await readCreatedTasksActive(f.db as never, f.ownerId, [f.creator]);
+  assert.deepEqual(counts.get(f.creator), { running: 1, queued: 1, done: 1, failed: 1, total: 6 });
+});
+
+test("a created task failing rebuilds the creator's row with the new tally, though no run moved", { skip }, async (t) => {
+  const f = await fixture(t);
+  const first = await f.readB('');
+  f.take();
+  await f.db.task.update({ where: { id: f.idle }, data: { status: 'FAILED' } });
+  const answer = delta(await f.readB(first.cursor));
+  assert.deepEqual(
+    answer.upserts.map((row) => [row.id, row.createdTasksActive]),
+    [[f.creator, { running: 1, queued: 1, done: 0, failed: 1, total: 3 }]],
+  );
 });
 
 test("the list_changed poller names the creator's workspace when a run moves, also on the tick after it stopped", { skip }, async (t) => {

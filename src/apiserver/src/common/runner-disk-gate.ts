@@ -8,7 +8,8 @@ import { Prisma } from '@prisma/client';
  * (diskBelowFloor, below); this is the same comparison for every session that gets past it.
  *
  * Only a session's first run: one that has started (started_at) takes its next message whatever the disk, so an agent
- * on a full machine can still be asked to free space. Fail-open as diskBelowFloor is: no floor, or no reading of the
+ * on a full machine can still be asked to free space. And not a session its owner pressed Start anyway on
+ * (disk_floor_waived_at, sessions/start-anyway.ts): that person chose to run it on a full disk. Fail-open as diskBelowFloor is: no floor, or no reading of the
  * workspace's free space, holds nothing.
  *
  * Two callers agree on it exactly: the session claim, which hands a held session no slot, and the session list, which
@@ -16,10 +17,10 @@ import { Prisma } from '@prisma/client';
  */
 export const RUNNER_DISK_BELOW_FLOOR = 'disk_below_floor';
 
-/** True while the session `alias` names has never run and its workspace is below its runner's floor. */
+/** True while the session `alias` names has never run, was not waived, and its workspace is below its runner's floor. */
 export function sessionDiskHoldSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);
-  return Prisma.sql`(${s}."started_at" IS NULL AND EXISTS (
+  return Prisma.sql`(${s}."started_at" IS NULL AND ${s}."disk_floor_waived_at" IS NULL AND EXISTS (
     SELECT 1 FROM "workspace" disk_gate_w
       JOIN "runner" disk_gate_r ON disk_gate_r."id" = ${s}."assigned_runner_id"
      WHERE disk_gate_w."id" = ${s}."workspace_id"

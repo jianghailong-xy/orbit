@@ -31,6 +31,7 @@ import {
   EditOutlined,
   EllipsisOutlined,
   EyeOutlined,
+  ExclamationCircleFilled,
   ExclamationCircleOutlined,
   ExportOutlined,
   FieldTimeOutlined,
@@ -215,6 +216,7 @@ import {
   SESSION_LANDINGS_COPY,
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
+  projectAbbreviation,
   projectStateAction,
   landingsRowSummary,
   listShowsProjects,
@@ -358,6 +360,7 @@ import {
   cancelAutoRetry,
   cancelQueuedTurn,
   runQueuedSessionNow,
+  startSessionAnyway,
   steerQueuedTurn,
   adoptSessionBranch,
   dismissMergeFailure,
@@ -560,6 +563,7 @@ import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
 import { ShareModal } from './ShareModal';
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
+import { HtmlFilePanel } from './HtmlFileView';
 import type { Runner } from './TasksSidePanel';
 import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
@@ -740,6 +744,9 @@ import {
   queuedLabel,
   queuedNoticeVisible,
   queuedTitle,
+  DISK_LOW_START_ANYWAY,
+  DISK_LOW_START_ANYWAY_FAILED,
+  isDiskLowHeld,
   runnerSlotUsage,
   startingDescription,
   startingLabel,
@@ -771,6 +778,7 @@ import { useWikiChatSessionCards } from './WikiDraftCard';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
 import { useCloseTaskOverPage, useOpenTaskOverPage, useShowTaskOverPage, useTaskOverPage } from '../lib/taskInPlace';
 import { setTaskColumnProject } from '../lib/taskColumnProject';
+import { closeHtmlFile, registerHtmlFilePanel, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import {
   OPTIMIZE_SHORTCUT,
   optimizedSendOf,
@@ -852,6 +860,12 @@ interface ComposerSendVars {
   /** A new session's first message waiting as a bubble: the create request's own key, so its Retry
    *  answers with the session a lost answer may already have made (migration 1730). */
   clientRequestId?: string;
+}
+
+/** Navigation state for opening a project's page from here: its "← Back" comes back to this
+ *  page (read off the browser's own URL — useLocation() trails it by a render) instead of the list. */
+function returnHereState(): { returnTo: string } {
+  return { returnTo: window.location.pathname + window.location.search };
 }
 
 /** A send's files, as a pending bubble draws them and as Put back stages them again. */
@@ -1185,6 +1199,14 @@ const SETTINGS_COL_DEFAULT = 340;
 // The conversation may narrow further beside its settings than beside the project column before the column has to
 // lie over it: the settings are a passing look, and floating them is what the column replaced.
 const SETTINGS_MIN_CONVERSATION = 360;
+// An HTML file a reply linked, in the same slot (docs/mocks/html-preview-panel): its own width, wider than a
+// list's, since a mock board is drawn for a desktop. The conversation may narrow to 360px beside it, as beside its
+// settings: the reply that explains the board is short, and looked at in passing. With less room it lies over the
+// conversation, as the project column does.
+const HTML_COL_KEY = 'orbit.htmlColWidth';
+const HTML_MIN_CONVERSATION = 360;
+const HTML_COL_MIN = 360;
+const HTML_COL_DEFAULT = 700;
 const SESSION_COL_MIN = 200;
 const SESSION_COL_MAX = 560;
 const SESSION_COL_DEFAULT = 320;
@@ -1584,7 +1606,10 @@ export const sessionLine = (
     // Held by its clone, the row says git's percentage once this tab has heard one (board clone-progress-wait-card ④).
     const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
     if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
-    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: !held && isRunnerUpdating(s) ? 'warning' : 'queued' };
+    // Keep Free's hold takes the warning colour too: only the owner can free the space (board
+    // workspace-disk-low-mark, S2).
+    const owners = !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor');
+    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the
@@ -1782,7 +1807,9 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
       <ProjectStartDialog projectId={projectId} asked={asked !== null} open={open} onClose={() => setOpen(false)}
         onViewTasks={() => {
           setOpen(false);
-          navigate(`/projects/${encodeId(projectId)}`);
+          navigate(`/projects/${encodeId(projectId)}`, {
+            state: returnHereState(),
+          });
         }} />
     </div>
   );
@@ -2036,6 +2063,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // A member whose project has no row here is a row of its own, filed by its own folder
   // (owner 2026-11-07).
   const mark = s.projectMark;
+  const markName = mark ? projectAbbreviation(mark.title) : '';
   const movable = sessionMovable(s) || !!mark;
   const swipeActions = sessionSwipeActions(memberView, movable);
   const canCompleteRow = sessionCapabilityOf(actionSession, 'canComplete', true);
@@ -2158,9 +2186,15 @@ const SessionEntryRow = memo(function SessionEntryRow({
                 filtered by, not drawn on the row (the owner, 2026-10-22). */}
             <div className="session-sub">
               {/* A member whose project has no row in this workspace: the project's
-                  progress, which opens its sessions page (owner 2026-11-07). */}
+                  abbreviation, which opens its sessions page (owner 2026-11-07); its
+                  progress is in the hover (owner 2026-11-29, docs/mocks/session-row-project-abbr). */}
               {mark && (
-                <Tooltip content={SESSION_PROJECT_COPY.markHint(mark.title)} align="start">
+                <Tooltip
+                  content={mark.taskCounts
+                    ? SESSION_PROJECT_COPY.markProgressHint(mark.title, mark.taskCounts.done, mark.taskCounts.total)
+                    : SESSION_PROJECT_COPY.markHint(mark.title)}
+                  align="start"
+                >
                   <button
                     type="button"
                     className={`session-project-progress${mark.status === 'DONE' ? ' done' : ''}`}
@@ -2169,12 +2203,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
                       if (rows.takeClick()) actions.current.projectSessions(mark.projectId, s.id);
                     }}
                   >
-                    {mark.taskCounts ? (
-                      <>
-                        <SessionProjectProgressBar counts={mark.taskCounts} runningCount={mark.runningCount} />
-                        {SESSION_PROJECT_COPY.progress(mark.taskCounts.done, mark.taskCounts.total)}
-                      </>
-                    ) : mark.status}
+                    {markName ? <span className="session-project-abbr">{markName}</span> : mark.status}
                   </button>
                 </Tooltip>
               )}
@@ -3713,7 +3742,11 @@ export function WorkspaceView({
     const saved = Number(localStorage.getItem(SETTINGS_COL_KEY));
     return saved >= SETTINGS_COL_MIN && saved <= SESSION_COL_MAX ? saved : SETTINGS_COL_DEFAULT;
   });
-  const [resizing, setResizing] = useState<'list' | 'project' | 'settings' | null>(null);
+  const [htmlColWidth, setHtmlColWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem(HTML_COL_KEY));
+    return saved >= HTML_COL_MIN ? saved : HTML_COL_DEFAULT;
+  });
+  const [resizing, setResizing] = useState<'list' | 'project' | 'settings' | 'html' | null>(null);
   const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
   // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
   // (no layout yet), the window counts as wide enough.
@@ -3734,6 +3767,13 @@ export function WorkspaceView({
   // The settings column, without room beside the conversation, lies over its right edge instead.
   const settingsColumnCrowds = splitWidth !== null &&
     splitWidth - colWidth - settingsColWidth - 2 < SETTINGS_MIN_CONVERSATION;
+  // The widest an HTML file's column may be dragged while the conversation keeps its 360px beside it.
+  const htmlColMax = splitWidth === null ? Infinity : splitWidth - colWidth - HTML_MIN_CONVERSATION - 2;
+  const htmlColumnCrowds = splitWidth !== null && htmlColMax < HTML_COL_MIN;
+  // The width drawn: the one dragged to, held to the room beside the conversation; lying over it, to the room there is.
+  const htmlWidthShown = htmlColumnCrowds
+    ? Math.min(htmlColWidth, Math.max(HTML_COL_MIN, (splitWidth ?? 0) - colWidth))
+    : Math.max(HTML_COL_MIN, Math.min(htmlColWidth, htmlColMax));
   // Unfolded on demand by the title bar's button while the window is too narrow: the column then lies
   // over the conversation's right edge instead of squeezing it, until it is folded or the window widens.
   const [projectColumnOnDemand, setProjectColumnOnDemand] = useState(false);
@@ -3848,6 +3888,14 @@ export function WorkspaceView({
   const runNowMut = useMutation({
     mutationFn: runQueuedSessionNow,
     onError: (error: Error) => message.error(RUN_NOW_FAILED, error.message),
+    onSettled: (_data, _error, id) => {
+      refreshSessionLists();
+      return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
+    },
+  });
+  const startAnywayMut = useMutation({
+    mutationFn: startSessionAnyway,
+    onError: (error: Error) => message.error(DISK_LOW_START_ANYWAY_FAILED, error.message),
     onSettled: (_data, _error, id) => {
       refreshSessionLists();
       return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
@@ -4069,6 +4117,26 @@ export function WorkspaceView({
   // A task docked beside the conversation (TaskOverPagePanel) holds the same slot: the right side is one
   // column (docs/mocks/right-panel-stack), and the task's head leads back to the project column under it.
   const taskColumnShown = taskOverPage != null && taskColumnRoomy && !isMobile && !!selectedId && !settingsColumnShown;
+  // An HTML file a reply linked, opened from its chip (lib/htmlFilePanel), takes the same slot over whatever was
+  // there; on a phone the chip opens a dialog instead, so nothing registers.
+  const htmlFile = useOpenHtmlFile();
+  const htmlColumnShown = htmlFile != null && !isMobile && !!selectedId && !selectedTrashed;
+  const [htmlExpanded, setHtmlExpanded] = useState(false);
+  useEffect(() => (isMobile ? undefined : registerHtmlFilePanel()), [isMobile]);
+  // It belongs to the conversation it was opened from.
+  useEffect(() => { closeHtmlFile(); }, [selectedId]);
+  useEffect(() => { if (!htmlFile) setHtmlExpanded(false); }, [htmlFile]);
+  // One thing in the slot: a file opened closes the settings and a docked task, and either opened closes the file.
+  const htmlFileKey = htmlFile?.key ?? null;
+  useEffect(() => {
+    if (!htmlFileKey) return;
+    setSettingsOpen(false);
+    if (taskOverPage != null && taskColumnRoomy) closeTaskOverPage();
+    // Only a newly opened file closes them: what opens after it closes the file instead (below).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [htmlFileKey]);
+  useEffect(() => { if (settingsOpen) closeHtmlFile(); }, [settingsOpen]);
+  useEffect(() => { if (taskOverPage != null) closeHtmlFile(); }, [taskOverPage]);
   // Whether this session's own task is open beside (or over) it: the Task badge reads pressed then.
   const selectedTaskOpen =
     !!selected?.taskId && taskOverPage != null && routeId(taskOverPage) === routeId(selected.taskId);
@@ -4078,7 +4146,8 @@ export function WorkspaceView({
   // until asked for: the overlay would cover the conversation it was opened for.
   const ownRunSessionId: string | null = selected?.taskId && !selectedTrashed ? selected.id : null;
   const ownRunTaskId: string | null = ownRunSessionId ? selected!.taskId! : null;
-  useEffect(() => {
+  // Before paint, so a run switched to never draws the project column for a frame in the task's slot.
+  useLayoutEffect(() => {
     if (!ownRunSessionId || !ownRunTaskId || !taskColumnRoomy || settingsOpen || taskOverPage != null) return;
     if (taskRunSidebarClosed(ownRunSessionId)) return;
     showTaskOverPage(encodeId(ownRunTaskId));
@@ -4389,6 +4458,17 @@ export function WorkspaceView({
         ? new Set([...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])]
           .filter((s) => s.sessionKind !== 'LANDING').map((s) => s.id)).size
         : null;
+  // The coordinator of the open member's project, which places the list where the project's row is (below). None
+  // for the coordinator itself or a landing, which are no member conversation.
+  const selectedRole = selectedSession?.projectMembership?.role ?? null;
+  const headerCoordinator = titleBarProjectId && selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING'
+    ? (titleBarOwnRead ? [...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])] : allProjectMembers)
+      .find((s) => s.projectMembership?.role === 'COORDINATOR') ?? null
+    : null;
+  // Whether the project reads that find it have answered, so "no coordinator" is an answer, not a wait.
+  const headerCoordinatorRead = !titleBarProjectId || (titleBarOwnRead
+    ? titleBarOpenQ.isSuccess && titleBarCompletedQ.isSuccess
+    : projectSessionsQ.isSuccess && completedProjectSessionsQ.isSuccess);
   const pageMenuCoordinator = pageCoordinator;
   const pageProject = projectsQ.data?.find((p) => p.id === openProjectId);
   const pageProjectDetailsQ = useQuery({
@@ -4596,15 +4676,22 @@ export function WorkspaceView({
     if (!selectedId || placedSessionId.current === selectedId || !selectedSession) return;
     if (!scopeWorkspaceId || scopeWorkspaceId !== resolvedWorkspaceId) return;
     if (!sessionsQ.isSuccess || sessionsQ.isPlaceholderData || !foldersQ.isSuccess) return;
+    // A member is placed where its project's row is, the coordinator's place, once the project's reads say where.
+    if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
     placedSessionId.current = selectedId;
     if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
     const memberOf = selectedSession.projectMembership?.projectId;
     if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
-    const place = selectedSession.runSource === 'SCHEDULE' ? SCHEDULED_RUNS_FOLDER
-      : selectedSession.folderId ? encodeId(selectedSession.folderId) : null;
+    // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
+    // task's runs) takes the list to the coordinator's page, where that row is selected for it. A coordinator in
+    // another workspace has no row in this list: the member is placed where it is filed itself.
+    const filed = headerCoordinator && headerCoordinator.workspaceId === scopeWorkspaceId ? headerCoordinator : selectedSession;
+    const place = filed.runSource === 'SCHEDULE' ? SCHEDULED_RUNS_FOLDER
+      : filed.folderId ? encodeId(filed.folderId) : null;
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
-    sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam]);
+    sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
+    selectedRole, headerCoordinator, headerCoordinatorRead]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder
     ? `?folder=${encodeId(openFolder.id)}`
@@ -4779,7 +4866,7 @@ export function WorkspaceView({
   // read here only while that page is shut: open, the page reads them itself (the same cache entries),
   // and these stop.
   const titleBarPageShown = !!titleBarProjectId && (isMobile ? sheetProjectId === titleBarProjectId
-    : titleBarProjectId === columnProjectId && projectColumnOpen && !settingsColumnShown && !taskColumnShown);
+    : titleBarProjectId === columnProjectId && projectColumnOpen && !settingsColumnShown && !taskColumnShown && !htmlColumnShown);
   const titleBarReadsLine = !!titleBarProjectId && !selectedTrashed && !titleBarPageShown;
   const titleBarIntegrationQ = useProjectIntegration(titleBarProjectId ?? '', titleBarReadsLine);
   const titleBarPromotionQ = useQuery({
@@ -4793,18 +4880,13 @@ export function WorkspaceView({
     titleBarIntegrationQ.data,
     titleBarPromotionQ.data,
   );
-  // A member conversation's way back to its project's coordinator (docs/mocks/right-panel-stack ⑥): the head of
-  // every session of a project but the coordinator itself, and the project's landings, which are no conversation.
-  const selectedRole = selectedSession?.projectMembership?.role ?? null;
-  const headerCoordinator = titleBarProjectId && selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING'
-    ? (titleBarOwnRead ? [...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])] : allProjectMembers)
-      .find((s) => s.projectMembership?.role === 'COORDINATOR') ?? null
-    : null;
   // Esc folds the column too, unless focus is in a field, a dialog or a menu, which own the key.
   // With the settings column over it, Esc is the settings column's: it closes that, and the project column
   // underneath comes back.
   useEffect(() => {
     if (!projectColumnOpen && !settingsColumnShown) return;
+    // An HTML file over the column answers Esc itself (below).
+    if (htmlColumnShown) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       const focused = document.activeElement;
@@ -4822,17 +4904,35 @@ export function WorkspaceView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [projectColumnOpen, settingsColumnShown, taskColumnShown]);
+  }, [projectColumnOpen, settingsColumnShown, taskColumnShown, htmlColumnShown]);
+  // Esc in an HTML file's column steps back once: out of Expand, then the file closes (the column under it,
+  // if any, comes back). Focus inside the frame is the page's own, so the key does not reach here then.
+  useEffect(() => {
+    if (!htmlColumnShown) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && (focused.isContentEditable ||
+        focused.closest('input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))) return;
+      if (htmlExpanded) setHtmlExpanded(false);
+      else closeHtmlFile();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [htmlColumnShown, htmlExpanded]);
   // Tell the docked task which project column it stands in for, so its head can lead back to it.
   const foldProjectColumnRef = useRef(foldProjectColumn);
   foldProjectColumnRef.current = foldProjectColumn;
   const foldUnderTask = useCallback(() => foldProjectColumnRef.current(true), []);
   const taskOverProjectTitle = taskColumnShown && projectColumnOpen && columnProjectId ? pageProjectTitle : null;
-  useEffect(() => {
-    if (taskOverProjectTitle == null) return;
-    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask });
+  // The element in the project column the task draws into: the same column, at the same width, so going from
+  // the coordinator to a run changes what the column shows and nothing else (owner 2026-11-29).
+  const [taskHost, setTaskHost] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (taskOverProjectTitle == null || !taskHost) return;
+    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask, host: taskHost });
     return () => setTaskColumnProject(null);
-  }, [taskOverProjectTitle, foldUnderTask]);
+  }, [taskOverProjectTitle, foldUnderTask, taskHost]);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
   // already open. Read by the effect below, so it is written first.
@@ -4869,6 +4969,21 @@ export function WorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setProjectPage and carryProjectPage are rebuilt each render
   }, [columnProjectId, landingsProjectId, composingRoute, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess,
     selectedId, allProjectMembers, selectedSession, selectedMissing, pageCoordinator, projectMembers, navigate, sessionPath]);
+  // The open conversation promoted to its project's coordinator (project_create from this session)
+  // opens that project's column beside it, unfolded even if it was folded by hand (owner 2026-11-30).
+  // Only a change seen while the conversation stays open counts: opening an existing coordinator does not.
+  const coordinatorPrev = useRef<{ sessionId: string | null; projectId: string | null | undefined }>({ sessionId: null, projectId: undefined });
+  const selectedCoordinatedProjectId = !selectedSession ? undefined
+    : selectedSession.projectMembership?.role === 'COORDINATOR' ? selectedSession.projectMembership.projectId : null;
+  useEffect(() => {
+    const prev = coordinatorPrev.current;
+    coordinatorPrev.current = { sessionId: selectedId, projectId: selectedCoordinatedProjectId };
+    if (isMobile || !selectedId || prev.sessionId !== selectedId) return;
+    if (prev.projectId !== null || !selectedCoordinatedProjectId) return;
+    foldProjectColumn(false);
+    if (columnProjectId !== selectedCoordinatedProjectId) setProjectPage(selectedCoordinatedProjectId, false, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- foldProjectColumn and setProjectPage are rebuilt each render
+  }, [selectedId, selectedCoordinatedProjectId, isMobile]);
 
   // The rows in the order they're actually on screen. Sectioning can reorder relative to the
   // server sort — Completed arrives ordered by completion time but buckets by last activity,
@@ -5970,6 +6085,15 @@ export function WorkspaceView({
   // The tag says it on each turn of the queued tail the update holds — what is actually waiting
   // (board queued-card-runner-updating ②⑤) — and falls back to that last message only where the
   // tail holds none.
+  // Keep Free's hold, with the press that starts the session on the full disk regardless.
+  const startAnywayAction = selectedId && !selectedTrashed && isDiskLowHeld(selectedSession ?? selected) ? (
+    <div className="queued-start-anyway">
+      <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
+        onClick={() => startAnywayMut.mutate(selectedId)}>
+        {DISK_LOW_START_ANYWAY}
+      </Button>
+    </div>
+  ) : null;
   const queuedHeldTag = runnerUpdatingGate ? (
     <RunnerUpdatingTag
       gate={runnerUpdatingGate}
@@ -7035,8 +7159,15 @@ export function WorkspaceView({
   }, [waitingReveal]);
   // Content that lands while a card is held — the rest of the first page, a receipt, a page of older
   // events — is put back before the browser paints, so the card does not visibly jump and return.
+  // A reader at the tail is put back too: a receipt whose moment is older than every loaded row is
+  // drawn at the head of the window (decisionReceiptAnchor's `head`), and the scroller does not
+  // anchor (overflow-anchor: none), so that insert would carry the reader back up into old history
+  // with the newest message below the fold and the jump button as the only way down. On a reload
+  // the cached transcript is pinned before the decisions read lands, so nothing else re-follows it.
   useLayoutEffect(() => {
-    keepLanding();
+    if (keepLanding()) return;
+    const el = scrollRef.current;
+    if (el && atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
   }, [transcriptEvents, transcriptInserts, approvals, keepLanding]);
   // The start card's "View tasks": the tasks this conversation filed are the strip above the
   // composer, so it is opened there rather than navigating away from the card being read. The same
@@ -7924,7 +8055,7 @@ export function WorkspaceView({
           action: {
             label: 'Project page',
             ariaLabel: 'Open the project page to change the daily limit',
-            onClick: () => navigate(`/projects/${encodeId(projectId)}`),
+            onClick: () => navigate(`/projects/${encodeId(projectId)}`, { state: returnHereState() }),
           },
         });
       }
@@ -8625,19 +8756,20 @@ export function WorkspaceView({
   // left column. Listeners live on `document` so a fast drag that outruns the 1px
   // handle keeps tracking; body cursor/select are pinned for the drag's duration.
   // The project's column sits at the right edge, so its divider widens it dragged leftwards.
-  const startResize = (e: ReactMouseEvent, which: 'list' | 'project' | 'settings' = 'list'): void => {
+  const startResize = (e: ReactMouseEvent, which: 'list' | 'project' | 'settings' | 'html' = 'list'): void => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = which === 'list' ? colWidth : which === 'project' ? projectColWidth : settingsColWidth;
-    const setWidth = which === 'list' ? setColWidth : which === 'project' ? setProjectColWidth : setSettingsColWidth;
-    const min = which === 'settings' ? SETTINGS_COL_MIN : SESSION_COL_MIN;
+    const startW = which === 'list' ? colWidth : which === 'project' ? projectColWidth : which === 'html' ? htmlWidthShown : settingsColWidth;
+    const setWidth = which === 'list' ? setColWidth : which === 'project' ? setProjectColWidth : which === 'html' ? setHtmlColWidth : setSettingsColWidth;
+    const min = which === 'settings' ? SETTINGS_COL_MIN : which === 'html' ? HTML_COL_MIN : SESSION_COL_MIN;
+    const max = which === 'html' ? Math.max(HTML_COL_MIN, htmlColMax) : SESSION_COL_MAX;
     const sign = which === 'list' ? 1 : -1;
     let latest = startW;
     setResizing(which);
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
     const onMove = (ev: MouseEvent): void => {
-      latest = Math.min(SESSION_COL_MAX, Math.max(min, startW + sign * (ev.clientX - startX)));
+      latest = Math.min(max, Math.max(min, startW + sign * (ev.clientX - startX)));
       setWidth(latest);
     };
     const onUp = (): void => {
@@ -8646,7 +8778,10 @@ export function WorkspaceView({
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       setResizing(null);
-      localStorage.setItem(which === 'list' ? SESSION_COL_KEY : which === 'project' ? PROJECT_COL_KEY : SETTINGS_COL_KEY, String(latest));
+      localStorage.setItem(
+        which === 'list' ? SESSION_COL_KEY : which === 'project' ? PROJECT_COL_KEY : which === 'html' ? HTML_COL_KEY : SETTINGS_COL_KEY,
+        String(latest),
+      );
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
@@ -10307,9 +10442,10 @@ export function WorkspaceView({
       dragPointerY.current = null;
     },
   } : {};
-  // A folder row: the folder, who in it waits on you, how many sessions it holds. Activity sits on
-  // the folder itself as on the sidebar's Workspace rows: a still dot while a session runs, a
-  // breathing one while only a background job does. Its ⋯ takes the chevron's place on hover.
+  // A folder row: the folder, and who in it waits on you. No count of what it holds (the owner, 2026-11-30: a
+  // folder shows that it is doing something, not how much is in it). Activity sits on the folder itself as on the
+  // sidebar's Workspace rows: a still dot while a session runs or runs a task it created, a breathing one while
+  // only a background job does. Its ⋯ takes the chevron's place on hover.
   const folderRowView = (row: SessionFolderRow): ReactNode => {
     const enter = (): void => enterFolder(row.folder);
     // One number on the row: who waits on you takes the total's place, which moves into its label.
@@ -10344,9 +10480,7 @@ export function WorkspaceView({
               {row.needsYou}
             </span>
           </Tooltip>
-        ) : (
-          <span className="session-folder-count">{row.sessionCount}</span>
-        )}
+        ) : null}
         <span className="session-folder-end">
           <RightOutlined className="session-folder-chev" />
           <Menu
@@ -10405,9 +10539,7 @@ export function WorkspaceView({
               {needsYou}
             </span>
           </Tooltip>
-        ) : (
-          <span className="session-folder-count">{scheduledRuns.length}</span>
-        )}
+        ) : null}
         <span className="session-folder-end">
           <RightOutlined className="session-folder-chev" />
         </span>
@@ -11437,7 +11569,9 @@ export function WorkspaceView({
       <Tooltip side="bottom" align="end" content={SESSION_PROJECT_COPY.openProject}>
         <button type="button" className="session-kebab session-folder-head-more session-project-page-open"
           aria-label={SESSION_PROJECT_COPY.openProject}
-          onClick={() => navigate(`/projects/${encodeId(openProjectId)}`)}>
+          onClick={() => navigate(`/projects/${encodeId(openProjectId)}`, {
+            state: returnHereState(),
+          })}>
           <AppstoreOutlined />
         </button>
       </Tooltip>
@@ -11473,7 +11607,9 @@ export function WorkspaceView({
           {/* The landing left the progress card on 2026-10-11: it is a card of its own under it
               (docs/mocks/project-landing-card), ahead of the merge card in the same list. */}
           <SessionProjectLanding projectId={projectId}
-            onOpen={() => navigate(`/projects/${encodeId(projectId)}`)} />
+            onOpen={() => navigate(`/projects/${encodeId(projectId)}`, {
+              state: returnHereState(),
+            })} />
         </>
       )}
       <ProjectMergeStrip key={`merge:${projectId}`} projectId={projectId}
@@ -11582,7 +11718,7 @@ export function WorkspaceView({
       );
     },
     projectSessions: enterProjectSessions,
-    openProject: (projectId) => navigate(`/projects/${encodeId(projectId)}`),
+    openProject: (projectId) => navigate(`/projects/${encodeId(projectId)}`, { state: returnHereState() }),
     // The menu's Open Session: the session the row's second line is about (§4.3).
     openTarget: (row) => {
       if (row.target.kind === 'project') enterProjectSessions(row.target.id);
@@ -11810,7 +11946,7 @@ export function WorkspaceView({
   ) : null;
 
   return (
-    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute || landingsProjectId ? ' show-conversation' : ''}`}>
+    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute || landingsProjectId ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
       {/* A machine with no workspace has no sessions to list: its setup page is the card alone. */}
       {!bareMachine && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
@@ -12096,21 +12232,6 @@ export function WorkspaceView({
                   what tells the capsule when something waits. */}
               {isMobile && capsuleMounted && (
                 <div className="workspace-title-jump" hidden={!topPillShown}>{topPill(decisionStrip('line'))}</div>
-              )}
-              {/* docs/mocks/right-panel-stack ⑥: a member of a project leads back to its coordinator in one press,
-                  however it was reached; the column beside the conversation is left as it is. */}
-              {!isMobile && !composing && headerCoordinator && (
-                <button
-                  type="button"
-                  className="workspace-coordinator-back"
-                  aria-label={`Back to the coordinator · ${selectedSession?.projectMembership?.projectTitle ?? headerCoordinator.title}`}
-                  onClick={() => navigate(sessionPath(headerCoordinator.id))}
-                >
-                  <LeftOutlined aria-hidden />
-                  <span className="workspace-coordinator-back-text">
-                    {selectedSession?.projectMembership?.projectTitle ?? headerCoordinator.title}
-                  </span>
-                </button>
               )}
               {selected && !selectedTrashed && !composing ? (
                 // A click opens the session's settings, and again closes them (docs/mocks/session-settings-column ③);
@@ -12593,6 +12714,7 @@ export function WorkspaceView({
                       <>
                         <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
                         <div className="chat-queued-desc">{slotWaitDescription}</div>
+                        {startAnywayAction}
                       </>
                     )
                   )}
@@ -12829,6 +12951,16 @@ export function WorkspaceView({
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : cloneWait ? (
                   <div className="chat-note chat-slot-wait chat-clone-wait">
                     <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
+                  </div>
+                ) : startAnywayAction ? (
+                  // Keep Free's hold is a warning with a way out: the reason on the left, the press on the right.
+                  <div className="chat-note chat-slot-wait chat-disk-low">
+                    <ExclamationCircleFilled className="chat-disk-low-icon" aria-hidden="true" />
+                    <div className="chat-disk-low-text">
+                      <span>{queuedTitle(selectedSession ?? selected)}</span>
+                      <span>{slotWaitDescription}</span>
+                    </div>
+                    {startAnywayAction}
                   </div>
                 ) : <div className="chat-note chat-slot-wait">
                   <span>{queuedTitle(selectedSession ?? selected)}</span>
@@ -13407,7 +13539,36 @@ export function WorkspaceView({
         </>
         )}
       </div>
-      {settingsColumnShown && settingsProps && (
+      {htmlColumnShown && htmlFile && (
+        <>
+          {!htmlColumnCrowds && !htmlExpanded && (
+            <div
+              className={`session-resizer${resizing === 'html' ? ' resizing' : ''}`}
+              onMouseDown={(e) => startResize(e, 'html')}
+              role="separator"
+              aria-orientation="vertical"
+            />
+          )}
+          {/* An HTML file a reply linked (docs/mocks/html-preview-panel): the project column's card, in its slot.
+              Over the project page it reads "‹ project", which closes the file and the page comes back; ✕ closes both. */}
+          <aside
+            className={`session-col session-project-column session-html-column${htmlColumnCrowds && !htmlExpanded ? ' session-project-column-over' : ''}${htmlExpanded ? ' is-expanded' : ''}`}
+            style={htmlExpanded ? undefined : { width: htmlWidthShown }}
+            aria-label={htmlFile.name}>
+            <HtmlFilePanel
+              file={htmlFile}
+              back={projectColumnOpen && columnProjectId ? { label: pageProjectTitle, onBack: closeHtmlFile } : null}
+              onClose={() => {
+                closeHtmlFile();
+                if (projectColumnOpen && columnProjectId) foldProjectColumn(true);
+              }}
+              expanded={htmlExpanded}
+              onExpandedChange={setHtmlExpanded}
+            />
+          </aside>
+        </>
+      )}
+      {settingsColumnShown && settingsProps && !htmlColumnShown && (
         <>
           {!settingsColumnCrowds && (
             <div
@@ -13420,7 +13581,7 @@ export function WorkspaceView({
           <SessionSettingsDrawer {...settingsProps} variant="column" width={settingsColWidth} overlay={settingsColumnCrowds} />
         </>
       )}
-      {projectColumnOpen && columnProjectId && !settingsColumnShown && !taskColumnShown && (
+      {projectColumnOpen && columnProjectId && !settingsColumnShown && !htmlColumnShown && (
         <>
           {!projectColumnOnDemand && (
             <div
@@ -13435,16 +13596,22 @@ export function WorkspaceView({
               selected one, and ✕ folds the column (the button in the title bar brings it back). */}
           <aside className={`session-col session-project-column${projectColumnOnDemand ? ' session-project-column-over' : ''}`}
             style={{ width: projectColWidth }}
-            aria-label={PROJECT_COLUMN_COPY.label}>
-            {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
-            <div className="workspace-sessions session-col-list autohide-scrollbar">
-              {projectPageItems(columnProjectId)}
-              {loadingProjectSessions && (
-                <div className="session-list-more">
-                  <Spinner size="small" />
+            aria-label={taskColumnShown ? undefined : PROJECT_COLUMN_COPY.label}>
+            {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
+                portals into it): the column stays, its width and its divider with it, and its head leads back. */}
+            {taskColumnShown ? <div className="session-project-task-host" ref={setTaskHost} /> : (
+              <>
+                {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
+                <div className="workspace-sessions session-col-list autohide-scrollbar">
+                  {projectPageItems(columnProjectId)}
+                  {loadingProjectSessions && (
+                    <div className="session-list-more">
+                      <Spinner size="small" />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
           </aside>
         </>
       )}
@@ -13819,7 +13986,7 @@ export function SessionComposer({
   // session at itself.
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-  const mentionToken = referenceToken(text, '@');
+  const mentionToken = referenceToken(text, '@', composerRefs);
   const mentionSearchQ = useQuery({
     ...sessionSearchQuery(mentionToken?.trim() ?? ''),
     enabled: mentionToken !== null && !composerDisabled,
@@ -13861,7 +14028,7 @@ export function SessionComposer({
   // caret aligned with it.
   const [refIndex, setRefIndex] = useState(0);
   const [refDismissed, setRefDismissed] = useState<string | null>(null);
-  const refToken = referenceToken(text);
+  const refToken = referenceToken(text, '#', composerRefs);
   const refProjectsQ = useQuery({
     ...openProjectsQuery(),
     // Only once the user reaches for the menu: most drafts never contain a reference.

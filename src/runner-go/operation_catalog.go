@@ -263,6 +263,7 @@ var catalogCLIExemptions = map[string]string{
 	"integration_retry":               "reruns a landing as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_abandon":             "abandons a running job as the project's coordinator session: a terminal outside one is refused by the server",
 	"integration_observe":             "asks for an observation as the project's coordinator session: a terminal outside one is refused by the server",
+	"session_turns":                   "reads another session's conversation as the calling session, which the server's door requires: a terminal outside one is refused",
 }
 
 // catalogMCPOnlyMutations says whether an operation with no CLI command writes. The CLI specs
@@ -299,6 +300,7 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"schedule_delete":                 true,
 	"schedule_run_report":             true,
 	"condition_get":                   false,
+	"session_turns":                   false,
 }
 
 // catalogCallerKeyOperations take a caller idempotency key (idempotencyKey, or clientTurnId on
@@ -2981,6 +2983,19 @@ func buildOperationCatalog() []*operation {
 				}, "sessionId"),
 			},
 			map[string]interface{}{
+				"name": "session_turns",
+				"description": "Read a bounded slice of one of this owner's sessions' conversation, turn by turn: who sent each turn (sender.kind PERSON, SESSION with its sessionId, EXTERNAL such as a Feishu group member, or ORBIT for a delivery of Orbit's own or a turn older than the sender record), its text, the last thing the agent said in it (reply), its status, outcome and error, and when it was created, delivered and answered. " +
+					"Use it to look into what happened in a session someone pointed you at — session_get says where it stands now, this says what was said. " +
+					"Newest first; pass around (a turn id, or the id of a transcript event that turn produced) to centre the page on one turn instead. olderRemain / newerRemain say whether more lies either way: pass the last (or first) turn's id as around to read on. " +
+					"The server bounds the page: at most 30 turns whatever limit asks for, and every text cut at 2,000 characters with its whole length in textTruncated / replyTruncated / errorTruncated. " +
+					"A session of another owner, or a turn that is not this session's, is answered as not found.",
+				"inputSchema": obj(map[string]interface{}{
+					"sessionId": sessionIDProp,
+					"around":    map[string]interface{}{"type": "string", "description": "A turn id, or a transcript event id, to centre the page on. Omitted: the newest turns."},
+					"limit":     map[string]interface{}{"type": "integer", "description": "How many turns. Default 10; the server answers at most 30."},
+				}, "sessionId"),
+			},
+			map[string]interface{}{
 				"name":        "session_send",
 				"description": "Send a message to a session you started (e.g. correct a sub-agent that's going off track, or answer one that is waiting for you). The server decides where it lands and reports it in `placement`: `steer` writes it into the turn already running, which gets no independent reply and cannot be withdrawn, while `accepted`/`queued` files it as that session's next turn. A session that has ended refuses the message unless you pass resumeIfEnded. Reuse clientTurnId after an uncertain response. Pass expectReply to make it a request: the call still returns at once (with `requestId` and `replyBy`), and the answer — or why there is none — comes back to you later as a turn of its own. An ordered pair of sessions may exchange at most 60 messages in any rolling 5 minutes (requests, project_send and message-carrying interrupts included); a send over that is refused with SESSION_MESSAGE_RATE_LIMITED and is not retryable — wait for the window or call session_await on the recipient. Sending to other sessions is unaffected.",
 				"inputSchema": obj(withSessionRequestProps(map[string]interface{}{
@@ -5233,6 +5248,10 @@ var catalogMetadata = map[string]operationMeta{
 	"session_get": {
 		Object: objectSession,
 		Intent: "Read one session's state.",
+	},
+	"session_turns": {
+		Object: objectSession,
+		Intent: "Read a range of a session's turns.",
 	},
 	"session_send": {
 		Object:          objectSession,

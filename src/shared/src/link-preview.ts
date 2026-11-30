@@ -116,6 +116,9 @@ export interface LinkPreviewTask<Instant = string> {
   /** The task list's live overlays: a RUNNING session on it, or a PENDING one with none running. */
   running: boolean;
   queued: boolean;
+  /** Whether a press of Run would start it now: the task list's own `runnable`, the predicate its
+   *  Ready filter and `task_start` share. Absent from an older server, which offers no Run. */
+  runnable?: boolean;
   project: { id: string; title: string } | null;
   /** The workspace responsible for it. */
   assignee: { id: string; name: string } | null;

@@ -154,6 +154,7 @@ export function RunnerSignIn({
   account,
   accountName,
   onDone,
+  onSignedIn,
   onUseApiKey,
   onCancel,
   autoStart,
@@ -167,6 +168,9 @@ export function RunnerSignIn({
    *  blank name would read as no account at all, which is the runner's own login. */
   accountName?: string;
   onDone?: () => void;
+  /** Told once this card reports the sign-in it watched as done, so the row it opened under can say so
+   *  before the runner list catches up. */
+  onSignedIn?: () => void;
   /** Take the other route out: a key on the account, good for every runner. Offered beside the
    *  sign-in while it is still a choice — once one is under way the other is just noise. */
   onUseApiKey?: () => void;
@@ -432,8 +436,11 @@ export function RunnerSignIn({
   // this card's "this runner is ready", until the page was reloaded. Re-read the runner list until
   // that machine's own probe agrees — a single refetch on `done` would only lose the same race.
   const [awaitingProbe, setAwaitingProbe] = useState(false);
+  const signedInRef = useRef(onSignedIn);
+  signedInRef.current = onSignedIn;
   useEffect(() => {
     if (status !== 'done') return;
+    signedInRef.current?.();
     setAwaitingProbe(true);
     // The runners query is usually already mounted by the page this card is on. Mark it stale when the
     // relay finishes so that this transition always starts a fresh list read; merely mounting a

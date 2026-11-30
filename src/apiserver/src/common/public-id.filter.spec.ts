@@ -129,7 +129,7 @@ test('a refusal from the machine protocol keeps the uuid the runner keys by', ()
   const served = body as Record<string, unknown>;
 
   assert.equal(served.runId, UUID, 'a runner compares this against what it has on disk');
-  assert.equal(served.runPublicId, B62, 'the twin is additive here, exactly as on success');
+  assert.ok(!('runPublicId' in served), 'the machine protocol carries no twin');
 });
 
 test('a refusal decided before the interceptor ran adds the twin and rewrites nothing', () => {
@@ -244,7 +244,7 @@ test('over real HTTP, the 409 that started this carries base62', async (t) => {
   const machine = await patch('/api/runner/machine/349bHrtPbgwiouD3cfCVP');
   assert.equal(machine.status, 409);
   assert.equal(machine.body.runId, UUID, 'the machine protocol keeps its keys');
-  assert.equal(machine.body.runPublicId, B62);
+  assert.ok(!('runPublicId' in machine.body), 'and carries no twin');
 
   // Thrown a stage earlier than any interceptor: the twin is added, the source is not rewritten.
   const guarded = await patch('/api/guarded/x');

@@ -356,6 +356,8 @@ final class AppModel {
     /// Workspace ids with at least one Session that draws the shared running spinner. Cached beside
     /// `agentNeedsYou` so the drawer, the iPad sidebar and the Mac sidebar never rescan Open once per row/render.
     private(set) var runningWorkspaceIDs: Set<String> = []
+    /// Workspace ids with a session Keep Free holds for low disk: the row's amber folder badge.
+    private(set) var diskHeldWorkspaceIDs: Set<String> = []
     /// Each project's coordinator conversation as the Open list shows it, by project — what the
     /// drawer's project rows read beside their fetched summaries (`ProjectCoordinatorPulse`).
     private(set) var projectCoordinators: [String: ProjectCoordinatorPulse] = [:]
@@ -508,6 +510,12 @@ final class AppModel {
 #if DEBUG
     /// Test-only: a screenshot gallery's Drive model.
     func seedDriveForTesting(_ model: DriveModel) { drive = model }
+
+    func seedSessionCompletionForTesting(api: APIClient) {
+        self.api = api
+        openListReader = OpenListReader(api: api)
+        ownerRequests = OwnerRequestsModel(api: api)
+    }
 #endif
 
     init() {
@@ -612,7 +620,8 @@ final class AppModel {
         // asks for its cards again as it redraws, and only what has gone stale costs a request.
         linkCards = OrbitLinkCards(baseURL: url,
                                    store: OrbitLinkPreviewStore(client: client,
-                                                                maxAge: OrbitLinkCards.maxAge))
+                                                                maxAge: OrbitLinkCards.maxAge),
+                                   execute: { id in try await client.executeTask(id, triggerId: PublicID.newToken()) })
         let tasksModel = TasksModel(baseURL: url, tokenStore: tokenStore)
         tasksModel.onSelectedDetailMissing = { [weak self] id in
             // A task deleted under either container closes it: the Tasks page pops the frame, the
@@ -945,6 +954,7 @@ final class AppModel {
 
     func logout() {
         apiGeneration &+= 1
+        sessionCompletionConfirmation = nil
         #if os(iOS)
         needsYouSeen = nil
         needsYouToasts = []
@@ -1005,6 +1015,7 @@ final class AppModel {
         needsYouSessions = []
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
+        diskHeldWorkspaceIDs = []
         projectCoordinators = [:]
         projectSessions = []
         projectSessionsAddress = nil
@@ -2141,6 +2152,7 @@ final class AppModel {
         sessionDetails.reconcile(with: [row])
 
         let activity = OpenListDerived.Activity(runningWorkspaceIDs: runningWorkspaceIDs,
+                                                diskHeldWorkspaceIDs: diskHeldWorkspaceIDs,
                                                 coordinatorPulses: projectCoordinators)
         var derived = OpenListDerived(needsYou: needsYouSessions, agentNeedsYou: agentNeedsYou,
                                       menu: menuSummary, activity: activity)
@@ -2153,6 +2165,7 @@ final class AppModel {
         if derived.agentNeedsYou != agentNeedsYou { agentNeedsYou = derived.agentNeedsYou }
         if let marks = derived.activity {
             if marks.runningWorkspaceIDs != runningWorkspaceIDs { runningWorkspaceIDs = marks.runningWorkspaceIDs }
+            if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
         agents?.applyOpenRow(sessions, workspaceIDs: [old.agent?.id ?? old.agentId, row.agent?.id ?? row.agentId])
@@ -2192,6 +2205,7 @@ final class AppModel {
         needsYouSessions = SessionGrouping.group(list).needsYou
         agentNeedsYou = NeedsYouLogic.byAgent(list)
         runningWorkspaceIDs = WorkspaceActivityLogic.runningWorkspaceIDs(list)
+        diskHeldWorkspaceIDs = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
         projectCoordinators = ProjectAttention.coordinatorPulses(list)
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
@@ -2883,19 +2897,19 @@ final class AppModel {
         }
     }
 
-    /// ⌘D: complete the open session. The server ends a live run as part of the same completion
-    /// operation, so this is one immediate action for every run state. Clears the selection, then
-    /// refreshes Open.
+    /// ⌘D: complete the open session. The server also ends any live run.
     func completeCurrentSession() {
         guard let id = currentSessionID else { return }
         guard canCompleteCurrentSession else {
             errorText = "This session can't be completed right now."
             return
         }
-        performCurrentSessionCompletion(id)
+        sessionCompletionConfirmation = prepareSessionCompletion(id) { [weak self] withdraw in
+            self?.performCurrentSessionCompletion(id, withdrawPendingQuestions: withdraw)
+        }
     }
 
-    private func performCurrentSessionCompletion(_ id: String) {
+    private func performCurrentSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
             errorText = "This session can't be completed right now."
@@ -2907,7 +2921,7 @@ final class AppModel {
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do {
-                try await api.completeSession(id)
+                try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions)
             } catch {
                 revealTrashedSession(id)
                 errorText = "Couldn't complete the session."
@@ -2917,7 +2931,25 @@ final class AppModel {
             sessionDetails.remove(id)
             await loadSessions()
             revealTrashedSession(id)
+            if withdrawPendingQuestions { await ownerRequests?.load() }
         }
+    }
+
+    /// Start anyway on a session Keep Free holds (`QueuedDiskLow`, web `startAnywayMut`): nil once the server
+    /// took it, else the server's reason. Either way the lists are read again, so the hold goes or names what
+    /// holds it now.
+    func startAnyway(_ id: String) async -> String? {
+        guard let api else { return "Not signed in." }
+        var failure: String?
+        do {
+            try await api.startAnyway(id)
+        } catch APIError.http(_, let body) {
+            failure = ComposerLogic.serverMessage(body) ?? QueuedDiskLow.startAnywayFailed
+        } catch {
+            failure = QueuedDiskLow.startAnywayFailed
+        }
+        await reloadSessionLists()
+        return failure
     }
 
     /// Clear a session out of the pane that has it open (the agent console selection), so a
@@ -3113,10 +3145,32 @@ final class AppModel {
         }
     }
 
-    /// Complete a session, drop it from any open pane and offer Undo. Like Delete, the row leaves
-    /// every list on the tap rather than once the server has answered and the lists have been read
-    /// again (`hideTrashedSession`); a refusal brings it back.
-    func completeSession(_ id: String) {
+    var sessionCompletionConfirmation: SessionCompletionConfirmation?
+
+    /// Complete immediately when the session has no open questions. Otherwise the action waits
+    /// for the confirmation in the view that raised it.
+    func prepareSessionCompletion(_ id: String, perform: @escaping (Bool) -> Void) -> SessionCompletionConfirmation? {
+        let count = OwnerRequests.questionsCompleteEnds(ownerRequests?.open ?? [], sessionID: id).count
+        guard count > 0 else {
+            perform(false)
+            return nil
+        }
+        return SessionCompletionConfirmation(count: count, confirm: { perform(true) })
+    }
+
+    /// Complete a session from its row or console, drop it from any open pane and offer Undo.
+    func completeSession(_ id: String) -> SessionCompletionConfirmation? {
+        guard api != nil else { return nil }
+        guard session(id: id)?.capabilities?.canComplete != false else {
+            errorText = "This session can't be completed right now."
+            return nil
+        }
+        return prepareSessionCompletion(id) { [weak self] withdraw in
+            self?.performSessionCompletion(id, withdrawPendingQuestions: withdraw)
+        }
+    }
+
+    private func performSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
             errorText = "This session can't be completed right now."
@@ -3128,7 +3182,7 @@ final class AppModel {
         dropIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
-            do { try await api.completeSession(id) }
+            do { try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions) }
             catch {
                 revealTrashedSession(id)
                 showToast("Couldn't complete the session", sessionID: id, sessionTitle: name,
@@ -3140,6 +3194,7 @@ final class AppModel {
             showToast("Session completed", sessionID: id, sessionTitle: name, canUndo: true)
             await reloadSessionLists()
             revealTrashedSession(id)
+            if withdrawPendingQuestions { await ownerRequests?.load() }
         }
     }
 

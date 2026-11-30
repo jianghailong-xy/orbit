@@ -216,6 +216,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
             }
         }, images = { galleryImages } ) }
+    // The task cards the conversation's replies show, read in one batch and again behind each of the session's snapshot reads.
+    val taskLinks = remember(handle, route.id) { TaskLinkCards.of(app.session, handle) }
+    TaskLinkCardsReads(taskLinks, state.session?.snapshotReads)
     val openLink = rememberReaderLinkHandler(resources) { next ->
         if (next.destination == Destination.SESSION && ObjectId.same(next.id, route.id) &&
             next.recordId != null && next.recordId == route.recordId) model.openRecord(next.recordId)
@@ -270,9 +273,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // QueuedCapacity's words; only the queued page and Later… are the update's alone.
     val runnerUpdatingGate = listRow?.takeIf {
         it.effectiveLifecycleState != "TRASH" && it.effectiveRunState == RunState.QUEUED && !it.regionHeld &&
-            (RunnerUpdating.isRunnerUpdating(it.queuedGate) || QueuedCapacity.isCapacityHeld(it.queuedGate) ||
-                QueuedDiskLow.isDiskHeld(it.queuedGate))
+            (RunnerUpdating.isRunnerUpdating(it.queuedGate) || QueuedCapacity.isCapacityHeld(it.queuedGate))
     }?.queuedGate
+    // Keep Free's hold has no foot-row tag: its card above the composer says it (DiskLowCard).
+    val diskHeld = listRow?.let { it.effectiveLifecycleState != "TRASH" && !it.regionHeld && QueuedDiskLow.holds(it) } == true
     val runnerUpdatingMachine = listRow?.let { data.machineName(it.workspace) }
     // Later… for the runner the update holds this session on (its workspace's runner), and Update Now… when that runner takes it: the
     // runner's row as GET /runners lists it says so, with the owner's turns in flight (`updateTurns`) the confirmation names. A runner
@@ -318,6 +322,19 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             }
         }
     } }
+    // Start anyway on a session Keep Free holds (web `startAnywayMut`): the session starts below its runner's floor. A refusal is said in
+    // a toast; either way the row is read again, so the card goes or the list names what holds it now.
+    var startAnywayPending by remember(route.id) { mutableStateOf(false) }
+    val startAnyway: () -> Unit = {
+        startAnywayPending = true
+        updateNowScope.launch {
+            try { api.mutate(listOf("sessions", route.id!!, "start-anyway")) }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (e: Exception) { OrbitToasts.show(QueuedDiskLow.START_ANYWAY_FAILED, detail = personalFailure(e), tone = ToastTone.ERROR) }
+            app.realtime.refreshDirectory(); app.realtime.refreshSession()
+            startAnywayPending = false
+        }
+    }
     val actions = remember(api) { SessionActions(api, app) { app.realtime.refreshDirectory(); app.realtime.refreshSession() } }
     // The project this conversation is the coordinator or a member of (owner 2026-11-11, docs/mocks/project-sessions-column board 5):
     // its bar carries the button that opens the project's sessions in a sheet. Read off the detail, or the list's row before that.
@@ -332,9 +349,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     var sheetCount by remember(projectId) { mutableStateOf<Int?>(null) }
     val link = remember(handle, route.id) { "${handle.account.server.trimEnd('/')}/sessions/${ObjectId.toPublic(route.id!!)}" }
     val currentRows by rememberUpdatedState(shownRows)
-    val nested = remember { object : NestedScrollConnection {
+    val nested = remember(route.id) { object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source == NestedScrollSource.UserInput) { follow = false; dragging = true }
+            // A card being brought into view scrolls the list as user input too; that is not the reader's drag.
+            if (source == NestedScrollSource.UserInput && !CardFocus.bringing(route.id!!)) { follow = false; dragging = true }
             return Offset.Zero
         }
     } }
@@ -784,7 +802,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     val workflowJump: (String) -> (() -> Unit)? = { toolUseId ->
         workflowCalls[toolUseId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let { seq -> { model.show(seq) } }
     }
-    CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries,
+    CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries,
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued,
@@ -1157,6 +1175,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     openRunner = { runner -> open(OrbitRoute(Destination.RUNNER, runner)) },
                     // The region card's Move to another machine: the session's own Move…, as its menu opens it.
                     move = listed?.takeIf { it.workspace != null }?.let { session -> { action = DirectoryDialog.Move(session) } }) }
+                // Keep Free holds it: the warning, with Start anyway (web `.chat-disk-low`, iOS `DiskLowCardView`).
+                if (diskHeld) DiskLowCard(startAnywayPending, startAnyway, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 // A07-4: a session queued behind the runner's Antigravity gate says what to fix, above the composer (iOS
                 // `queuedAntigravityRepair`).
                 val queuedDetail = console.detail

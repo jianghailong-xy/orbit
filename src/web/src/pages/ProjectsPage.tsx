@@ -333,6 +333,16 @@ export function projectsReturnPath(state: unknown): string {
     : projectsRoutePath('OPEN');
 }
 
+/** Where the detail page's "← Back" goes back to: the page that opened it when that page said
+ *  so (a workspace's project panel stamps `returnTo`), else the list route above. Only an
+ *  in-app path is taken — one leading slash, so it cannot become a protocol-relative URL. */
+export function projectDetailBackPath(state: unknown): string {
+  const returnTo = (state as { returnTo?: unknown } | null)?.returnTo;
+  return typeof returnTo === 'string' && /^\/(?![/\\])/.test(returnTo)
+    ? returnTo
+    : projectsReturnPath(state);
+}
+
 /**
  * Whether one project answers what was typed in the search box.
  *
@@ -1124,7 +1134,7 @@ export function ProjectDetailPage() {
     // 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
     // and the ranking bars in the left one stop being readable at half of 900.
     <div style={{ maxWidth: 1040, margin: '0 auto' }}>
-      <Link to={projectsReturnPath(location.state)}>← Projects</Link>
+      <Link to={projectDetailBackPath(location.state)}>← Back</Link>
 
       {!id ? (
         // Nothing was asked for, so there is nothing to retry — only a way back. A malformed but

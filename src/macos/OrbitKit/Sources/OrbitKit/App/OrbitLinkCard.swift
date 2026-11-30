@@ -99,6 +99,16 @@ public enum OrbitLinkCopy {
         return count == 1 ? "1 run" : "\(number(count)) runs"
     }
 
+    /// "4 tasks" — the count in a task list's header.
+    public static func taskCount(_ count: Int) -> String {
+        count == 1 ? "1 task" : "\(number(count)) tasks"
+    }
+
+    /// A task card's start press — the Tasks list's row action (web `RUN_ENTRY_LABEL`), and Retry
+    /// for a task that failed (`RETRY_ENTRY_LABEL`).
+    public static let runLabel = "Run"
+    public static let retryLabel = "Retry"
+
     /// "93 turns".
     public static func turns(_ count: Int) -> String {
         count == 1 ? "1 turn" : "\(number(count)) turns"
@@ -108,6 +118,67 @@ public enum OrbitLinkCopy {
     /// already uses.
     public static func lastRun(_ word: String, turns count: Int) -> String {
         count > 0 ? "last \(word), \(turns(count))" : "last \(word)"
+    }
+}
+
+/// A task as a card of two lines, or as a row of a task list (docs/mocks/task-link-card/board.png, B):
+/// its state, the title, and the facts under it — the browser's `OrbitLinkCard.tsx` row, word for word.
+public struct OrbitLinkTaskRow: Equatable, Sendable {
+    public let title: String
+    /// The task list's own word and tone: a live run outranks the lifecycle.
+    public let pill: TaskPill
+    /// The project it is filed under; nil when it is in none.
+    public let project: String?
+    /// `orbit · 2 runs · last Finished, 93 turns` — who has it and how its runs went.
+    public let facts: String
+    /// When anything last happened to it, relative.
+    public let time: String?
+    /// A press of Run would start it now: the server says it is runnable and nothing carries it yet —
+    /// the Tasks list's row rule. False from an older server, which does not say.
+    public let startable: Bool
+    /// The press is Retry rather than Run: the task failed.
+    public let retry: Bool
+
+    public init(title: String, pill: TaskPill, project: String?, facts: String, time: String?,
+                startable: Bool = false, retry: Bool = false) {
+        self.title = title
+        self.pill = pill
+        self.project = project
+        self.facts = facts
+        self.time = time
+        self.startable = startable
+        self.retry = retry
+    }
+
+    /// What the start press says.
+    public var runLabel: String { retry ? OrbitLinkCopy.retryLabel : OrbitLinkCopy.runLabel }
+
+    /// A lone card's second line: the project, the facts, the time.
+    public var cardLine: String {
+        [project, facts, time].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: OrbitLinkCopy.separator)
+    }
+
+    /// A list row's facts: the row's own project in front only when the list's header does not say a
+    /// shared one; the time is drawn on the row's right.
+    public func rowLine(sharedProject: Bool) -> String {
+        [sharedProject ? nil : project, facts].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: OrbitLinkCopy.separator)
+    }
+}
+
+/// Two or more task cards in a row, drawn as one list: what its header says.
+public struct OrbitLinkTaskList: Equatable, Sendable {
+    /// The project, said once, when every row has been read and every row is filed under it.
+    public let sharedProject: String?
+    /// "4 tasks".
+    public let count: String
+
+    public static func make(_ cards: [OrbitLinkCardContent]) -> OrbitLinkTaskList {
+        let rows = cards.compactMap(\.taskRow)
+        let projects = Set(rows.map { $0.project ?? "" })
+        let shared = rows.count == cards.count && projects.count == 1 ? projects.first : nil
+        return OrbitLinkTaskList(sharedProject: shared?.isEmpty == false ? shared : nil,
+                                 count: OrbitLinkCopy.taskCount(cards.count))
     }
 }
 
@@ -182,6 +253,8 @@ public struct OrbitLinkCardContent: Equatable, Sendable {
     public let wikiKind: WikiEntryKind?
     /// A wiki entry's trust, drawn as the badge the Wiki's own pages give it.
     public let wikiTrust: WikiTrust?
+    /// A task that has been read, as its two-line card and its row of a task list draw it.
+    public var taskRow: OrbitLinkTaskRow? = nil
 
     public init(state: State, kind: OrbitLinkKind, title: String?, pill: TaskPill?,
                 sessionGlyph: SessionStatusGlyph?, meter: [Segment], lines: [Line], foot: Foot?,
@@ -256,17 +329,24 @@ public struct OrbitLinkCardContent: Equatable, Sendable {
         if let run = task.lastRun {
             parts.append(OrbitLinkCopy.lastRun(runWord(run), turns: run.numTurns ?? 0))
         }
-        if let relative = task.lastActivityAt.flatMap({ RelativeTime.format($0, now: now) }) {
-            parts.append(relative)
-        }
+        let facts = parts.joined(separator: OrbitLinkCopy.separator)
+        let relative = task.lastActivityAt.flatMap({ RelativeTime.format($0, now: now) })
+        if let relative { parts.append(relative) }
         var lines: [Line] = []
-        if let project = task.project?.title, !project.isEmpty {
+        let project = task.project?.title.flatMap { $0.isEmpty ? nil : $0 }
+        if let project {
             lines.append(Line(text: project, glyph: .project))
         }
         lines.append(Line(text: parts.joined(separator: OrbitLinkCopy.separator)))
-        return OrbitLinkCardContent(
-            state: .ready, kind: ref.kind, title: cardTitle(task.title, ref), pill: taskPill(task),
+        let title = cardTitle(task.title, ref)
+        let pill = taskPill(task)
+        var content = OrbitLinkCardContent(
+            state: .ready, kind: ref.kind, title: title, pill: pill,
             sessionGlyph: nil, meter: [], lines: lines, foot: nil, path: pathLabel(ref, host: host))
+        let startable = task.runnable == true && task.running != true && task.queued != true && task.status != "DONE"
+        content.taskRow = OrbitLinkTaskRow(title: title, pill: pill, project: project, facts: facts, time: relative,
+                                           startable: startable, retry: task.status == "FAILED")
+        return content
     }
 
     /// The task's own pill rule, from `TaskListLogic`: a live run outranks the lifecycle — and the

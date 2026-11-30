@@ -23,4 +23,14 @@ class DrawerWorkspaceIconTest {
         assertTrue(shell.contains("val onCloud = runner != null && RunnerPage.isManaged(runner.id, managed = runner.managed)"))
         assertTrue(shell.contains("cloud = onCloud,"))
     }
+
+    /** Board docs/mocks/workspace-disk-low-mark, B: a workspace with a session Keep Free holds wears the amber badge, unless its
+     * runner's own state (Offline, Asleep…) is said. */
+    @Test fun aWorkspaceWithASessionHeldForDiskWearsTheAmberBadge() {
+        val chrome = source("app/src/main/kotlin/io/orbitd/android/navigation/DrawerChrome.kt")
+        assertTrue(chrome.contains("val badged = diskHeld && stateLabel == null"))
+        assertTrue(chrome.contains("iconBadge = if (badged) ({ LowDiskBadge("))
+        val shell = source("app/src/main/kotlin/io/orbitd/android/MainActivity.kt")
+        assertTrue(shell.contains("diskHeld = sessions.any(QueuedDiskLow::holds),"))
+    }
 }

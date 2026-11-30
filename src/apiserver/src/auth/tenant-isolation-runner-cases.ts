@@ -502,6 +502,8 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
 
   // ── sessions, from a shell, a bridge's service token, or another session ─────────────────────────
   'GET /runner/sessions/:id': { as: ['runner', 'service', 'session'], request: (of) => ({ params: { id: of.sessionId } }) },
+  // `session_turns`: conversation text, so in-session only, as search is.
+  'GET /runner/sessions/:id/turns': { as: SESSION, request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /runner/sessions/:id/turns': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: { id: of.sessionId }, body: { message: 'from the census' } }),
@@ -951,6 +953,7 @@ const ownSessionRequests: Readonly<Record<string, (mine: RunnerTenant) => Tenant
   'GET /runner/sessions': () => ({ params: {} }),
   'GET /runner/sessions/search': () => ({ params: {}, query: { q: 'census' } }),
   'GET /runner/sessions/:id': (mine) => ({ params: { id: mine.sessionId } }),
+  'GET /runner/sessions/:id/turns': (mine) => ({ params: { id: mine.sessionId } }),
   'POST /runner/sessions/:id/turns': (mine) => ({ params: { id: mine.sessionId }, body: { message: 'from the census' } }),
   'POST /runner/session-requests/:id/reply': (mine) => ({ params: { id: mine.runner.replyRequestId }, body: { message: 'answered by the census' } }),
   'POST /runner/sessions/:id/interrupt': (mine) => ({ params: { id: mine.runner.interruptSessionId }, body: {} }),
@@ -1221,6 +1224,14 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
       body: { claudeSessionId: of.runner.runtimeSessionId, workspaceId: mine.workspaceId, title: 'imported by the census' },
     }),
   },
+  // A page of B's own session centred on A's turn: answered as a turn that does not exist, never as A's.
+  'GET /runner/sessions/:id/turns query around': {
+    as: SESSION,
+    request: (of, mine) => ({ params: { id: mine.sessionId }, query: { around: of.turnId } }),
+  },
+  // The reclaim of the sessions a runner names (design runner-sync-at-scale §5.2): only the calling runner's own open rows
+  // are read, so A's session there is answered as one that names nothing, an empty page.
+  'GET /runner/sessions/reclaim query ids': { as: RUNNER, request: (of) => ({ params: {}, query: { ids: of.sessionId } }) },
   'GET /runner/sessions query parentSessionId': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }),
@@ -1643,6 +1654,11 @@ const planUsageReadings = Object.fromEntries(
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  // ── the reclaim snapshot's pages ────────────────────────────────────────────────────────────────
+  'GET /runner/sessions/reclaim query after':
+    "a cursor, not an address: it only narrows a read already held to the calling runner's own open sessions (assignedRunnerId "
+    + 'and ownerId, runner-api/runner-api.controller.ts:4670) to the ids after it, so another account\'s session id there reads '
+    + 'some of B\'s own sessions or none, never one of A\'s, and nothing is written by it',
   // ── Push as me's credential door (docs/design/protected-branch-landing.md §5.2) ───────────────────────────
   'POST /runner/git-credential body jobId':
     "read only by (id, the runner's owner) and only when its source session's workspace is the named one, which is first "
@@ -1821,6 +1837,13 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     'a SubAgent run looked up only among the calling account\'s RUNNING runs of the session the path names that were '
     + 'handed to this runner (runner-api/subagent-remote.ts:659); any other id, another account\'s run included, is '
     + 'the 403 of naming none; files/file-tools.pg.spec.ts (11)',
+  'GET /runner/sessions/:id/attachments/:attId query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), then the attachment is read within '
+    + 'that session (FilesService.readableInSession); any other id, another account\'s run included, falls to the runner\'s '
+    + 'own session check and is the 403 of naming none; files/file-tools.pg.spec.ts (11)',
+  'GET /runner/sessions/:id/files/:fileId query subagentRunId':
+    'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), run by hostedSession '
+    + '(runner-api/runner-files.controller.ts:98), then the file is read within that session; files/file-tools.pg.spec.ts (11)',
   'PUT /runner/sessions/:id/files/:fileId/pin query subagentRunId':
     'the same lookup as the upload\'s subagentRunId (runner-api/subagent-remote.ts:659), then the file is read within '
     + 'that session; files/file-tools.pg.spec.ts (11)',

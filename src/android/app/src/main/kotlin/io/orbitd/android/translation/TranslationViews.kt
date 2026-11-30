@@ -42,7 +42,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.management.LocalTranslation
+import io.orbitd.android.text.LocalTaskLinkCards
 import io.orbitd.android.text.MarkdownText
+import io.orbitd.android.text.TaskLinkList
+import io.orbitd.android.text.TaskLinkPlacement
 
 /** Settings › Translation's words, identical on Web (`TRANSLATION_COPY`, SettingsPage's Translation card) and iOS/macOS. */
 object TranslationCopy {
@@ -174,8 +177,19 @@ internal fun inlineCode(english: String, ground: Color): AnnotatedString = build
  */
 @Composable
 fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> Unit, modifier: Modifier = Modifier) {
+    // In a conversation view a pair whose translation is nothing but a task reference is its card (no bullet beside it), and two or
+    // more in a row one task list, drawn once from the translation (TaskLinkPlacement.interleaved).
+    val taskCards = LocalTaskLinkCards.current != null
+    val runs = remember(pairs, taskCards) {
+        if (taskCards) TaskLinkPlacement.interleaved(pairs) else pairs.map { TaskLinkPlacement.Run.Item(it) }
+    }
     Column(modifier.fillMaxWidth().testTag("translation-interleaved"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        pairs.forEach { pair ->
+        runs.forEach { run ->
+            val pair = when (run) {
+                is TaskLinkPlacement.Run.Item -> run.item
+                is TaskLinkPlacement.Run.Card -> { InterleavedWords(run.item, open, Modifier.padding(start = (run.item.depth * 24).dp)); return@forEach }
+                is TaskLinkPlacement.Run.Group -> { TaskLinkList(run.refs, open); return@forEach }
+            }
             val indent = Modifier.padding(start = (pair.depth * 24).dp, top = if (pair.kind == Translation.BlockKind.HEADING) 4.dp else 0.dp)
             when (pair.kind) {
                 // The marker drawn here, as MarkdownText draws a list's, so the original sits under the item's words.

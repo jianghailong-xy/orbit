@@ -198,7 +198,8 @@ import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
-import { diskBelowFloor } from '../common/runner-disk-gate';
+import { diskBelowFloor, RUNNER_DISK_BELOW_FLOOR } from '../common/runner-disk-gate';
+import { queuedReasonSql } from './queued-reason-sql';
 import {
   reprojectAfterSettledChecks,
   settleChecksOfEndedRun,
@@ -238,6 +239,7 @@ import { runnerActiveTurns, runnerBackgroundHeldSessions } from '../common/sessi
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
 import { queuedGateLateral, queuedRunNowOf } from './queued-gate';
 import { grantRunNow, refuseRunNowForSession } from './run-now';
+import { grantStartAnyway, refuseStartAnywayForSession } from './start-anyway';
 import { QueueService } from '../queue/queue.service';
 import { mergeDispatchGate } from '../projects/task-checkpoint.service';
 import {
@@ -398,6 +400,7 @@ import {
   type TranscriptPage,
   type TranscriptRecordKind,
 } from './transcript-around';
+import { readSessionTurns } from './session-turns';
 import {
   ClaudeRegionConflict,
   EngineSignedOutConflict,
@@ -3666,6 +3669,14 @@ export class SessionsService {
   }
 
   /**
+   * `session_turns`: a bounded page of one of the owner's sessions' turns, newest first or around one turn
+   * (session-turns.ts). Owner-scoped like getForOrchestration: another owner's session is not found.
+   */
+  turnsForOrchestration(ownerId: string, id: string, opts: { around?: string; limit?: number }) {
+    return readSessionTurns(this.prisma, ownerId, id, opts);
+  }
+
+  /**
    * Cross-scope session search backing the clients' ⌘K palette.
    *
    * Distinct from `list` above in two ways that matter: it spans EVERY scope at once (Open,
@@ -4214,6 +4225,9 @@ export class SessionsService {
    * the Session list draws that row with the waiting glyph, not the spinner or the breathing
    * terminal, and the expanded sidebar shows its activity dot beside the count — where a turn
    * blocked on you would otherwise light the dot for work that is not moving.
+   * `diskHeld` is the queued sessions Keep Free holds (queuedReason `disk_below_floor`, the list's own CASE): the
+   * row's amber folder badge, while low disk costs a session its start (board docs/mocks/workspace-disk-low-mark, B).
+   * A held session is also in `active`, as every queued one is.
    * Sessions with no workspace belong to no row and are skipped.
    */
   async workspaceSessionCounts(ownerId: string) {
@@ -4229,22 +4243,23 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, tallies] = await Promise.all([
+    const [active, tallies, diskHeld] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
         _count: { _all: true },
       }),
       this.sessionTallies(ownerId, open),
+      this.diskHeldWorkspaces(open),
     ]);
     const counts = new Map<
       string,
-      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number }
+      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number }
     >();
     const row = (workspaceId: string) => {
       const existing = counts.get(workspaceId);
       if (existing) return existing;
-      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0 };
+      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0 };
       counts.set(workspaceId, fresh);
       return fresh;
     };
@@ -4257,7 +4272,29 @@ export class SessionsService {
       if (session.stalled) row(session.workspaceId).stalledJobs += 1;
       else row(session.workspaceId).jobs += 1;
     }
+    for (const { workspaceId } of diskHeld) row(workspaceId).diskHeld += 1;
     return [...counts.values()];
+  }
+
+  /**
+   * One row per session `open` selects that Keep Free holds, with its workspace. Only a queued session that has never
+   * run can be held (common/runner-disk-gate.ts), so those are the candidates, a handful at most; the list's own CASE
+   * (queuedReasonSql) then says which of them it names disk_below_floor, so a gate ranked above it (an offline runner,
+   * a clone) leaves the row unbadged exactly where the list says something else.
+   */
+  private async diskHeldWorkspaces(open: Prisma.SessionWhereInput): Promise<Array<{ workspaceId: string }>> {
+    const candidates = await this.prisma.session.findMany({
+      where: { ...open, ...turnStateFilter(['QUEUED']), startedAt: null, cancelRequestedAt: null },
+      select: { id: true },
+    });
+    if (candidates.length === 0) return [];
+    const ids = candidates.map((c) => c.id);
+    return this.prisma.$queryRaw<Array<{ workspaceId: string }>>(Prisma.sql`
+      SELECT s.workspace_id::text AS "workspaceId"
+        FROM "session" s
+        LEFT JOIN runner r ON r.id = s.assigned_runner_id
+       WHERE s.id = ANY(${ids}::uuid[])
+         AND ${queuedReasonSql()} = ${RUNNER_DISK_BELOW_FLOOR}`);
   }
 
   /**
@@ -4934,8 +4971,9 @@ export class SessionsService {
     const watching = new Set(account.watching ?? []);
     const shared = new Set(account.shared ?? []);
     const guests = new Set(account.guests ?? []);
-    // The tasks each row created that are carried now: other sessions' rows, which the row's own version cannot see.
-    const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, null);
+    // What each row's task badge reads: its created tasks carried now, still open, and their tallies. Other sessions'
+    // and tasks' rows, which the row's own version cannot see.
+    const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((row) => row.id));
     const nowMs = Date.now();
     return { questions: shortHash(account.questions ?? null), rows: rows.map((row) => {
       let unknown = false;
@@ -5166,6 +5204,13 @@ export class SessionsService {
       (!opts.after && !opts.folderId && folders.length > 0) || projectIds.length > 0 ? tallies() : null,
     ]);
     const coordinators = new Map(found.map((row) => [row.projectId, row.id ? row as ListingCoordinator : null]));
+    // The filed sessions running a task they created: a folder row lights for them too. Read with the tallies only,
+    // so only where folder rows are built, and only for the sessions filed in a folder.
+    const filedIds = folders.length === 0 ? [] : sessions.filter((session) => session.folderId).map((session) => session.id);
+    const tasksRunning = async (): Promise<Set<string>> => new Set(
+      [...(await readCreatedTasksActive(this.prisma, ownerId, filedIds))].filter(([, counts]) => counts.running > 0).map(([id]) => id),
+    );
+    let withTasks: Set<string> | null = null;
     const listing = (activity: Awaited<ReturnType<typeof tallies>> | null) => buildSessionListing({
       view: opts.view,
       workspaceId: opts.workspaceId,
@@ -5179,15 +5224,21 @@ export class SessionsService {
         // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
         // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
         jobs: new Set(activity.jobs.map((session) => session.id)),
+        tasks: withTasks ?? undefined,
       },
     });
+    if (tallied) withTasks = await tasksRunning();
     let built = listing(tallied);
     // A cursor written under the other order (the Completed view's switches on whether anything is held;
     // session-listing.ts) places nothing in this one: the list starts again, and says so with `restarted`,
     // carrying what a first page carries, so a client replaces the pages it holds rather than appending.
     const restarted = !!opts.after && opts.after.order !== built.order;
     const withFolders = !opts.folderId && (!opts.after || restarted);
-    if (restarted && withFolders && folders.length > 0 && !tallied) built = listing(await tallies());
+    if (restarted && withFolders && folders.length > 0 && !tallied) {
+      const late = await tallies();
+      withTasks = await tasksRunning();
+      built = listing(late);
+    }
     const { page, next } = listingPage(built.entries, restarted ? null : opts.after, opts.limit, built.order);
     const shown = page.flatMap((entry) => entry.kind === 'session' ? [entry.id] : entry.coordinatorId ? [entry.coordinatorId] : []);
     const rowConfined = opts.confinedTo
@@ -13797,6 +13848,24 @@ export class SessionsService {
     if (!granted.alreadyPassed) this.realtime.publishSessionUpdated(id);
     this.queue.notifySessionQueued(granted.runnerId);
     return { ok: true, turnId: granted.turnId, alreadyPassed: granted.alreadyPassed };
+  }
+
+  /**
+   * `POST /sessions/:id/start-anyway`: let this session's first run start below its runner's Keep Free floor
+   * (start-anyway.ts). The runner is woken at once so its claim takes it.
+   */
+  async startAnyway(ownerId: string, id: string, actingSessionId: string | null) {
+    refuseStartAnywayForSession(actingSessionId);
+    assertEngineSessionRow(await this.get(ownerId, id)); // ownership check (404s otherwise); a landing is the platform's
+    const granted = await withTransactionRetry(this.prisma, async (tx) => {
+      const [session] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "session" WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid FOR UPDATE`;
+      if (!session) throw new NotFoundException('session not found');
+      return grantStartAnyway(tx, ownerId, id);
+    }, loggedRetry(this.logger, 'sessions.startAnyway'));
+    if (!granted.alreadyWaived) this.realtime.publishSessionUpdated(id);
+    this.queue.notifySessionQueued(granted.runnerId);
+    return { ok: true, alreadyWaived: granted.alreadyWaived };
   }
 
   /** Remove a session's pin, dropping it back into time order. */
