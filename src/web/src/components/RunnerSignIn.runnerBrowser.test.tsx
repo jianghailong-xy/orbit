@@ -91,7 +91,11 @@ async function mount(initial: RunnerLoginState, { engine = 'claude', declares = 
       </QueryClientProvider>,
     ),
   );
+  // The card's queries (/runners, /runners/:id/browser) are async, and a loaded CI box can take
+  // longer than the fixed flushes this used to do: the button then read as undefined and two cases
+  // failed on nothing. Flush until React Query has nothing in flight, plus one render after.
   await settle();
+  for (let i = 0; i < 100 && qc.isFetching() > 0; i++) await settle();
   await settle();
   return host;
 }
