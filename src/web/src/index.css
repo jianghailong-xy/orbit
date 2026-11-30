@@ -8606,9 +8606,33 @@ button.toast--pill:focus-visible {
 .composer-mode-arrow {
   opacity: 0.8;
 }
-/* The Mode menu with a reason at its head: wide enough for the reason to read as a sentence. */
-.composer-mode-popup {
+/* The Mode menu (board: 300px at least, as wide as its longest row beyond that): its rows take the board's
+   tint and 6px corner, and a long note wraps instead of being cut off — on a phone the menu stays
+   inside the screen. */
+.orbit-select-popup.composer-mode-popup {
   min-width: 300px;
+  max-width: calc(100vw - 16px);
+}
+.composer-mode-popup .orbit-select-option {
+  white-space: normal;
+  text-overflow: clip;
+  border-radius: 6px;
+}
+.composer-mode-popup .orbit-select-option[data-selected],
+.composer-mode-popup .orbit-select-option[data-selected][data-highlighted] {
+  background: var(--brand-tint, #eaf1ff);
+}
+/* The tooltip that says why the capsule is not the mode asked for: the board's ink. */
+.orbit-tooltip.composer-mode-tip {
+  --orbit-tooltip-bg: #1f2329;
+}
+/* The capsule's keyboard focus is the ring the model chip beside it draws, not the select's 1px inset outline. */
+.composer-toolbar .orbit-select[data-variant='borderless']:not([data-disabled]) {
+  outline: none;
+}
+.composer-toolbar .orbit-select[data-variant='borderless']:not([data-disabled]):not([data-open]):has(:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
 }
 /* What a mode does here, after its name in the Mode menu: quieter than the name, as the board draws it. */
 .composer-mode-note {
@@ -9147,7 +9171,8 @@ button.composer-usage:focus-visible {
   gap: 6px;
   color: var(--text-3);
   font-size: 13px;
-  padding: 6px 4px;
+  padding: 6px 12px;
+  margin: 4px 0;
 }
 .chat-mode-line-icon {
   width: 14px;
