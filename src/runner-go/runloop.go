@@ -2165,6 +2165,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		agentDirs.rescan()
 		beatNow()
 	})
+	clones.progressed = beatNow
 	// Condition probes (condition_probe.go): the heartbeat answer names them, each runs on its own interval, and
 	// what they read rides the next beat.
 	conditions := newConditionProber(loopCtx)
