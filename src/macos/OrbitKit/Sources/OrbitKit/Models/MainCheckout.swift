@@ -49,11 +49,18 @@ public struct MainCheckoutSnapshot: Codable, Equatable, Sendable {
     public let truncated: Bool
     public let fingerprint: String
     public let checkedAt: String
+    /// The commits not pushed (`upstream..HEAD`), newest first, at most 20. Absent without
+    /// an upstream, on a detached HEAD, and from older runners: then the bar and the sheet draw as they did.
+    /// On this on-demand read only, never on the heartbeat.
+    public var commits: [BranchCommit]? = nil
+    /// There are more commits not pushed than `commits` lists.
+    public var commitsTruncated: Bool? = nil
 
     public init(root: String, branch: String? = nil, head: String? = nil, state: String,
                 upstream: String? = nil, ahead: Int? = nil, behind: Int? = nil,
                 files: [MainCheckoutFile], fileCount: Int, truncated: Bool,
-                fingerprint: String, checkedAt: String) {
+                fingerprint: String, checkedAt: String,
+                commits: [BranchCommit]? = nil, commitsTruncated: Bool? = nil) {
         self.root = root
         self.branch = branch
         self.head = head
@@ -66,6 +73,8 @@ public struct MainCheckoutSnapshot: Codable, Equatable, Sendable {
         self.truncated = truncated
         self.fingerprint = fingerprint
         self.checkedAt = checkedAt
+        self.commits = commits
+        self.commitsTruncated = commitsTruncated
     }
 }
 

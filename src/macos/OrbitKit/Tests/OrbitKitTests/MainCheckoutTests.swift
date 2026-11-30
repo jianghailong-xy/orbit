@@ -474,6 +474,111 @@ final class MainCheckoutTests: XCTestCase {
         }
     }
 
+    // MARK: commits not pushed (board 02-native)
+
+    /// The runner's real answers, captured from the web task: 21 commits not pushed (20 listed), 3 dirty
+    /// files, and one commit's read.
+    private static func unpushed() throws -> [String: Any] {
+        let data = try Data(contentsOf: repoFile("src/shared/src/main-checkout-unpushed.fixture.json"))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func commit(_ n: Int) -> BranchCommit {
+        BranchCommit(sha: String(format: "%040x", n), subject: "commit \(n)",
+                     committedAt: "2026-11-28T13:00:00Z",
+                     files: [BranchCommitFile(path: "a1.ts", additions: 1, deletions: 0)])
+    }
+
+    private func snapshot(ahead: Int? = 4, files: [MainCheckoutFile] = [], commits: [BranchCommit]?,
+                          truncated: Bool? = nil) -> MainCheckoutSnapshot {
+        MainCheckoutSnapshot(root: "/root/orbit", branch: "develop", head: "f9c9bd6", state: files.isEmpty ? "clean" : "dirty",
+                             upstream: "origin/develop", ahead: ahead, behind: 0, files: files, fileCount: files.count,
+                             truncated: false, fingerprint: "mc1:x:y", checkedAt: "2026-11-28T13:31:36Z",
+                             commits: commits, commitsTruncated: truncated)
+    }
+
+    /// The snapshot decodes the runner's `commits` and `commitsTruncated`; both absent is an older runner.
+    func testSnapshotDecodesCommitsAndAnOlderRunnerHasNone() throws {
+        let plain = try XCTUnwrap(Self.unpushed()["plain"] as? [String: Any])
+        let object = try XCTUnwrap(plain["snapshot"] as? [String: Any])
+        let snap = try Self.decode(MainCheckoutSnapshot.self, object)
+        XCTAssertEqual(snap.ahead, 21)
+        XCTAssertEqual(snap.commits?.count, 20)
+        XCTAssertEqual(snap.commitsTruncated, true)
+        XCTAssertEqual(snap.commits?.first?.subject,
+                       "fix(web): Settings and Admin nav take the sidebar's width, so the page panel doesn't jump")
+        XCTAssertEqual(snap.commits?.first?.files.map(\.path),
+                       ["src/web/src/index.css", "src/web/src/pages/SettingsLayout.tsx"])
+        XCTAssertEqual(snap.commits?.first?.files.first?.additions, 1)
+
+        var older = object
+        older.removeValue(forKey: "commits")
+        older.removeValue(forKey: "commitsTruncated")
+        let old = try Self.decode(MainCheckoutSnapshot.self, older)
+        XCTAssertNil(old.commits)
+        XCTAssertNil(old.commitsTruncated)
+
+        // The older fixture snapshot (the main checkout Git board) carries no list either.
+        let git = try Self.decode(MainCheckoutSnapshot.self, try XCTUnwrap(Self.fixture()["snapshot"]))
+        XCTAssertNil(git.commits)
+    }
+
+    /// Clean: the group lists every commit. Dirty: it folds to the newest one and "N more", and unfolds.
+    func testCleanListsEveryCommitDirtyFoldsToOneRowAndMore() {
+        let clean = MainCheckoutNotPushed.make(snapshot: snapshot(commits: (1...4).map(commit)))
+        XCTAssertEqual(clean?.heading, "Not pushed · 4")
+        XCTAssertEqual(clean?.shown.count, 4)
+        XCTAssertEqual(clean?.hidden, 0)
+        XCTAssertEqual(clean?.footer, "On develop, not on origin/develop.")
+        XCTAssertEqual(clean?.notListed, 0)
+
+        let dirty = MainCheckoutNotPushed.make(snapshot: snapshot(files: [MainCheckoutFile(path: "a.ts", status: "M")],
+                                                                  commits: (1...4).map(commit)))
+        XCTAssertEqual(dirty?.shown.map(\.subject), ["commit 1"])
+        XCTAssertEqual(dirty?.hidden, 3)
+        XCTAssertEqual(MainCheckoutCopy.moreCommits(dirty?.hidden ?? 0), "3 more")
+
+        let unfolded = MainCheckoutNotPushed.make(snapshot: snapshot(files: [MainCheckoutFile(path: "a.ts", status: "M")],
+                                                                     commits: (1...4).map(commit)), expanded: true)
+        XCTAssertEqual(unfolded?.shown.count, 4)
+        XCTAssertEqual(unfolded?.hidden, 0)
+
+        XCTAssertNil(MainCheckoutNotPushed.make(snapshot: snapshot(ahead: 4, commits: nil)))
+        XCTAssertNil(MainCheckoutNotPushed.make(snapshot: snapshot(ahead: 4, commits: [])))
+    }
+
+    /// Past the runner's cap the last line counts the commits it could not list; the heading keeps `ahead`.
+    func testPastTheCapTheLastLineCountsWhatIsNotListed() {
+        let capped = MainCheckoutNotPushed.make(snapshot: snapshot(
+            ahead: 25, commits: (1...20).map(commit), truncated: true))
+        XCTAssertEqual(capped?.heading, "Not pushed · 25")
+        XCTAssertEqual(capped?.shown.count, 20)
+        XCTAssertEqual(capped?.notListed, 5)
+        XCTAssertEqual(MainCheckoutCopy.moreNotListed(capped?.notListed ?? 0), "and 5 more not listed")
+        XCTAssertEqual(MainCheckoutNotPushed.make(snapshot: snapshot(ahead: 4, commits: (1...4).map(commit)))?.notListed, 0)
+    }
+
+    /// The review sheet's group words are the board's, word for word.
+    func testNotPushedCopy() {
+        XCTAssertEqual(MainCheckoutCopy.notPushed, "Not pushed")
+        XCTAssertEqual(MainCheckoutCopy.notPushedHeading(4), "Not pushed · 4")
+        XCTAssertEqual(MainCheckoutCopy.notPushedFooter(branch: "develop", upstream: "origin/develop"),
+                       "On develop, not on origin/develop.")
+        XCTAssertEqual(MainCheckoutCopy.notPushedFooter(branch: nil, upstream: nil), "On HEAD, not on its upstream.")
+    }
+
+    /// The bar's › follows the counts, and needs the runner to list the commits.
+    func testBarCaretNeedsCommitsAheadAndARunnerThatListsThem() {
+        XCTAssertEqual(MainCheckoutBar.make(health: health(files: 0, ahead: 4), isolationStatus: nil, isolated: false,
+                                            actionsSupported: true, commitsListed: true)?.caret, true)
+        XCTAssertEqual(MainCheckoutBar.make(health: health(files: 3, ahead: 4), isolationStatus: nil, isolated: false,
+                                            actionsSupported: true, commitsListed: true)?.caret, true)
+        XCTAssertEqual(MainCheckoutBar.make(health: health(files: 0, ahead: 4), isolationStatus: nil, isolated: false,
+                                            actionsSupported: true, commitsListed: false)?.caret, false)
+        XCTAssertEqual(MainCheckoutBar.make(health: health(files: 3, ahead: 0), isolationStatus: nil, isolated: false,
+                                            actionsSupported: true, commitsListed: true)?.caret, false)
+    }
+
     func testEndpoints() async throws {
         MainCheckoutURLProtocol.requests = []
         let read = try XCTUnwrap(Self.fixture()["snapshot"])
@@ -515,6 +620,76 @@ final class MainCheckoutTests: XCTestCase {
         XCTAssertEqual(body, ["kind": "commit", "root": "/root/orbit", "fingerprint": "mc1:x:y", "files": ["a"],
                               "message": "m", "requestId": "req-1", "initiatedFromSessionId": "sess-1"] as NSDictionary)
         XCTAssertEqual(sent[2].path, "/api/workspaces/w1/main-checkout/actions/req-1/cancel")
+    }
+
+    /// A "Not pushed" row's file asks with `commit=<sha>` beside the `diff=` paths: that commit's patch,
+    /// never the working tree's.
+    func testACommitReadAsksForThatCommitsPatches() async throws {
+        MainCheckoutURLProtocol.requests = []
+        let sha = "f9c9bd676fe5c21df65f8f593f4bf4b22cfc2ed7"
+        let plain = try XCTUnwrap(Self.unpushed()["plain"] as? [String: Any])
+        let snapshot = try XCTUnwrap(plain["snapshot"])
+        MainCheckoutURLProtocol.handler = { _ in
+            let body: [String: Any] = ["snapshot": snapshot, "actionsSupported": true,
+                                       "diffs": [["path": "src/web/src/index.css", "binary": false,
+                                                  "patch": "@@ -1,3 +1,2 @@\n a\n-b\n+c\n"]]]
+            return (200, try! JSONSerialization.data(withJSONObject: body))
+        }
+        defer { MainCheckoutURLProtocol.handler = nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MainCheckoutURLProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore(),
+                            session: URLSession(configuration: configuration))
+
+        let view = try await api.mainCheckout(workspaceId: "w1", diff: ["src/web/src/index.css"], commit: sha)
+        XCTAssertEqual(view.diffs?.first?.path, "src/web/src/index.css")
+        XCTAssertEqual(view.snapshot.commits?.count, 20)
+        let sent = MainCheckoutURLProtocol.requests
+        XCTAssertEqual(sent.map(\.method), ["GET"])
+        XCTAssertEqual(sent[0].path, "/api/workspaces/w1/main-checkout")
+        XCTAssertEqual(sent[0].query, "diff=src/web/src/index.css&commit=\(sha)")
+    }
+
+    /// The runner's real answers, decoded exactly as the fixture holds them: `plain.snapshot` (21 ahead,
+    /// 20 commits, `commitsTruncated`, 3 dirty files) and `commit` (that snapshot plus one file's real patch).
+    /// The shapes are taken as they arrive: a commit's files are `BranchCommitFile` — no status letter and no
+    /// `filesTruncated`; `binary` is a JSON boolean; the patch keeps git's full diff headers.
+    func testTheRunnersRealAnswersDecodeAsIs() throws {
+        struct CommitRead: Decodable {
+            let snapshot: MainCheckoutSnapshot
+            let diffs: [MainCheckoutFileDiff]
+        }
+        let fx = try Self.unpushed()
+        let plainObject = try XCTUnwrap((fx["plain"] as? [String: Any])?["snapshot"])
+        let plain = try Self.decode(MainCheckoutSnapshot.self, plainObject)
+        XCTAssertEqual(plain.ahead, 21)
+        XCTAssertEqual(plain.commits?.count, 20)
+        XCTAssertEqual(plain.commitsTruncated, true)
+        XCTAssertEqual(plain.files.count, 3)
+        XCTAssertEqual(plain.fileCount, 3)
+        XCTAssertEqual(plain.branch, "develop")
+        XCTAssertEqual(plain.upstream, "origin/develop")
+        XCTAssertEqual(plain.files.map(\.path),
+                       ["notes.md", "src/web/src/index.css", "src/web/src/pages/SettingsLayout.tsx"])
+        // A commit's files carry no status letter and no filesTruncated — BranchCommitFile is exactly that shape.
+        XCTAssertEqual(plain.commits?.first?.files.map(\.path),
+                       ["src/web/src/index.css", "src/web/src/pages/SettingsLayout.tsx"])
+        XCTAssertNil(plain.commits?.first?.filesTruncated)
+
+        let commitRead = try Self.decode(CommitRead.self, try XCTUnwrap(fx["commit"] as? [String: Any]))
+        XCTAssertEqual(commitRead.snapshot.commits?.count, 20)
+        XCTAssertEqual(commitRead.snapshot.commitsTruncated, true)
+        XCTAssertEqual(commitRead.snapshot.files.count, 3)
+        let diff = try XCTUnwrap(commitRead.diffs.first)
+        XCTAssertEqual(diff.path, "src/web/src/index.css")
+        XCTAssertFalse(diff.binary)
+        let patch = try XCTUnwrap(diff.patch)
+        let lines = patch.split(separator: "\n", omittingEmptySubsequences: false)
+        XCTAssertTrue(patch.hasPrefix("diff --git a/src/web/src/index.css b/src/web/src/index.css"))
+        XCTAssertTrue(lines.contains { $0.hasPrefix("--- a/src/web/src/index.css") })
+        XCTAssertTrue(lines.contains { $0.hasPrefix("+++ b/src/web/src/index.css") })
+        XCTAssertTrue(lines.contains { $0.hasPrefix("@@ -1,3 +1,2 @@") })
+        XCTAssertTrue(lines.contains { $0 == "+/* v21 */" })
     }
 }
 

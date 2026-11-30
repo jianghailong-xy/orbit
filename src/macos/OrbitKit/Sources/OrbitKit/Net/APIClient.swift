@@ -2423,10 +2423,12 @@ public final class APIClient: @unchecked Sendable {
     // MARK: main checkout Git (docs/main-checkout-git-contract.md §10.4)
 
     /// The main checkout as its runner sees it now, with the patches of `diff` (repeated `diff=` per file,
-    /// at most 20).
-    public func mainCheckout(workspaceId: String, diff: [String] = []) async throws -> MainCheckoutRead {
-        try await get("workspaces/\(workspaceId)/main-checkout",
-                      query: diff.prefix(20).map { URLQueryItem(name: "diff", value: $0) })
+    /// at most 20). `commit` answers those patches from that commit against its first parent instead of the
+    /// working tree (the snapshot's "Not pushed" rows); the runner refuses a sha outside `upstream..HEAD`.
+    public func mainCheckout(workspaceId: String, diff: [String] = [], commit: String? = nil) async throws -> MainCheckoutRead {
+        var query = diff.prefix(20).map { URLQueryItem(name: "diff", value: $0) }
+        if let commit, !commit.isEmpty { query.append(URLQueryItem(name: "commit", value: commit)) }
+        return try await get("workspaces/\(workspaceId)/main-checkout", query: query)
     }
 
     /// Move, commit, push or rescue. Pending until the runner answers; the outcome is a line in the

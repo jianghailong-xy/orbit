@@ -194,7 +194,7 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            glassEffect(.regular, in: shape)
+            modifier(ComposerGlassSurface(cornerRadius: cornerRadius))
         } else {
             background(shape.fill(Color.editorSurface)
                 .shadow(color: .black.opacity(focused ? 0.12 : 0.06), radius: focused ? 7 : 4, y: 1.5))
@@ -205,6 +205,63 @@ extension View {
         #endif
     }
 }
+
+#if os(iOS)
+/// Where the console's composer band folds to its pill (`FoldedBandBar`), the namespace the composer
+/// card's glass and the pill's share, so one glass shape morphs into the other as Safari's address
+/// bar does (`ConsoleView.composerBand`). Nil anywhere else, and under Reduce Motion.
+struct ComposerGlassMorph {
+    let namespace: Namespace.ID
+    let folded: Bool
+    /// The glass ID the composer card and the folded pill share.
+    static let id = "composer-band"
+}
+
+private struct ComposerGlassMorphKey: EnvironmentKey {
+    static let defaultValue: ComposerGlassMorph? = nil
+}
+
+extension EnvironmentValues {
+    var composerGlassMorph: ComposerGlassMorph? {
+        get { self[ComposerGlassMorphKey.self] }
+        set { self[ComposerGlassMorphKey.self] = newValue }
+    }
+}
+
+/// Where the composer card stands and how round it is, for the band to draw its glass
+/// (`ComposerBandGlassMorph`).
+struct ComposerGlassFrame: Equatable {
+    let bounds: Anchor<CGRect>
+    let cornerRadius: CGFloat
+}
+
+struct ComposerGlassFrameKey: PreferenceKey {
+    static let defaultValue: ComposerGlassFrame? = nil
+    static func reduce(value: inout ComposerGlassFrame?, nextValue: () -> ComposerGlassFrame?) {
+        value = value ?? nextValue()
+    }
+}
+
+/// The composer card's glass. In a band that folds the card draws none of its own: it says where it
+/// stands, and the band draws its glass behind it (`ComposerBandGlassMorph`), out of the fade the folded
+/// band goes under (`ComposerBandFold`), so the glass is seen whole as it morphs into the pill. The
+/// card itself stays in the tree, its field keeping its text and focus state.
+@available(iOS 26.0, *)
+private struct ComposerGlassSurface: ViewModifier {
+    @Environment(\.composerGlassMorph) private var morph
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        if morph != nil {
+            content.anchorPreference(key: ComposerGlassFrameKey.self, value: .bounds) {
+                ComposerGlassFrame(bounds: $0, cornerRadius: cornerRadius)
+            }
+        } else {
+            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+    }
+}
+#endif
 
 struct ComposerView: View {
     @Environment(\.openURL) private var openURL

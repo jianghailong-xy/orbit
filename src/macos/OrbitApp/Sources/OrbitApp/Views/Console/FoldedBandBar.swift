@@ -26,7 +26,51 @@ struct ComposerBandFold: ViewModifier {
     }
 }
 
+/// The composer band's glass drawn as one (`GlassEffectContainer`), so the composer card's glass can
+/// morph into the folded pill's (`ComposerGlassMorph`). Spacing 0: the band's cards stand 8pt apart
+/// and must not blend into each other. Elsewhere the band is as it was.
+struct ComposerBandGlassContainer: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: 0) { content }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 #if os(iOS)
+/// The composer card's glass, drawn behind the band where the card says it stands
+/// (`ComposerGlassFrameKey`) while the band is open, carrying the ID the folded pill carries
+/// (`ComposerGlassMorph.id`): taken away as the band folds, it morphs into the pill, and back.
+struct ComposerBandGlassMorph: ViewModifier {
+    let morph: ComposerGlassMorph?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), let morph {
+            content.backgroundPreferenceValue(ComposerGlassFrameKey.self) { card in
+                if let card, !morph.folded {
+                    GeometryReader { proxy in
+                        let rect = proxy[card.bounds]
+                        Color.clear
+                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: card.cornerRadius,
+                                                                        style: .continuous))
+                            .glassEffectID(ComposerGlassMorph.id, in: morph.namespace)
+                            .frame(width: rect.width, height: rect.height)
+                            .offset(x: rect.minX, y: rect.minY)
+                    }
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// A phone's composer band folded to one small pill while the reader goes back through the history
 /// (the owner, 2026-10-16: the parking strip and the composer shrink to a thin row, and a tap brings
 /// them back; 2026-11-11: like Safari's address bar, one centred pill that says one thing). It leads
@@ -39,6 +83,9 @@ struct ComposerBandFold: ViewModifier {
 struct FoldedBandBar: View {
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
+    /// The namespace of the glass it shares with the composer card (`ComposerGlassMorph`), so the
+    /// card folds into it; nil under Reduce Motion.
+    let glass: Namespace.ID?
     /// Open the band where the reader is.
     let open: () -> Void
 
@@ -86,6 +133,7 @@ struct FoldedBandBar: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Capsule())
+        .modifier(SharedGlassID(namespace: glass))
         .accessibilityLabel("Show the composer")
         .accessibilityValue(spoken(draft: draft, turnActive: turnActive, tasks: tasks, branch: branch))
     }
@@ -225,6 +273,19 @@ struct FoldedBandBar: View {
         case nil: break
         }
         return parts.joined(separator: ", ")
+    }
+}
+/// The pill's glass ID, shared with the composer card's (`ComposerGlassMorph.id`).
+@available(iOS 26.0, *)
+private struct SharedGlassID: ViewModifier {
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.glassEffectID(ComposerGlassMorph.id, in: namespace)
+        } else {
+            content
+        }
     }
 }
 #endif
