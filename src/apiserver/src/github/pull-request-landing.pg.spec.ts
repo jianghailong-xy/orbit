@@ -969,9 +969,11 @@ test('(10) §3 rule 4: Push as me is handed out only where it can be carried', {
   const [spent] = await beatV2(h, stale.runnerId, true);
   assert.equal(spent?.landVia, 'PULL_REQUEST');
 
-  // The setting off: PULL_REQUEST.
+  // The setting off: PULL_REQUEST. A new workspace defaults to Push as me (migration 1870), so the
+  // default case below names PULL_REQUEST on purpose.
   const off = await h.newWorkspace(ownerId, 'push-as-me-off', { github: true });
   h.github.granted.set(off.installationId, GRANTED);
+  await h.prisma.workspace.update({ where: { id: off.workspaceId }, data: { landingMode: 'PULL_REQUEST' } });
   await h.queuedLanding(ownerId, off, 'the default');
   const [byDefault] = await beatV2(h, off.runnerId, true);
   assert.equal(byDefault?.landVia, 'PULL_REQUEST');
@@ -1068,6 +1070,7 @@ test('(11) §5.2: the owner\'s token is answered once, at the push boundary, and
   // A landing handed out PULL_REQUEST is never answered the owner's token.
   const prWs = await h.newWorkspace(ownerId, 'pull-request-only', { github: true });
   h.github.granted.set(prWs.installationId, GRANTED);
+  await h.prisma.workspace.update({ where: { id: prWs.workspaceId }, data: { landingMode: 'PULL_REQUEST' } });
   await h.queuedLanding(ownerId, prWs, 'Default mode');
   const [prCommand] = await beatV2(h, prWs.runnerId, true);
   assert.equal(prCommand?.landVia, 'PULL_REQUEST');
