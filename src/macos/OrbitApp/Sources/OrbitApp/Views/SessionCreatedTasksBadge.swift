@@ -21,10 +21,10 @@ struct SessionCreatedTasksBadge: View {
                                         flow: active.animatesFlow(reduceMotion: reduceMotion, liveCues: liveRowCues))
                 HStack(spacing: 0) {
                     Text("\(progress.done)")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.orbitRowNote.weight(.semibold))
                         .monospacedDigit()
                     Text("/\(progress.total)")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.orbitRowNote.weight(.semibold))
                         .monospacedDigit()
                         .opacity(0.55)
                 }
@@ -39,9 +39,9 @@ struct SessionCreatedTasksBadge: View {
         } else if active.count > 0 {
             HStack(spacing: 3) {
                 Image(systemName: "checkmark.square")
-                    .font(.system(size: 12))
+                    .font(.orbitLabel)
                 Text("\(active.count)")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.orbitRowNote.weight(.semibold))
                     .monospacedDigit()
             }
             .fixedSize()
