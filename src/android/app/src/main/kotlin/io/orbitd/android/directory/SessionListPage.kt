@@ -1,5 +1,6 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.schedule.ScheduledChatLogic
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -147,6 +148,10 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
                 Modifier.background(muted.copy(alpha = 0.14f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp)
                     .clearAndSetSemantics { contentDescription = SessionListCopy.COORDINATOR_LABEL },
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            ScheduledChatLogic.originTag(session.chatOrigin)?.let { tag ->
+                Text(tag, Modifier.background(muted.copy(alpha = 0.14f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp).testTag("session-origin-tag"),
+                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            }
             Text(line.text, (if (marks.isNullOrEmpty()) Modifier else Modifier.weight(1f)).testTag("session-state:${session.id}"), maxLines = 1,
                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = lineColor(line.tone))
             // The marks at the line's right end, two at most (the board's phone rows).

@@ -49,6 +49,8 @@ data class DirectorySession(
     /** When the turn now running began, which a working row counts from; null with none running and from an older server. */
     val currentTurnStartedAt: String? = null,
     val pendingApprovals: Int = 0, val runningBgJobCount: Int = 0,
+    /** What opened it when a page's chat did: `SCHEDULE_CHAT` for the Scheduled page's. Null for any other session and from an older server. */
+    val chatOrigin: String? = null,
     val confirmationUnderReview: JsonObject? = null,
     val lastAssistantText: String? = null, val lastUserText: String? = null,
     /** Who sent [lastUserText], when another Orbit session did: the row names that session instead of saying "You"

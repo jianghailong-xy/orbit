@@ -99,6 +99,8 @@ fun rememberReaderLinkHandler(resources: ReaderResources, open: (OrbitRoute) -> 
         val route = OrbitLinks.parse(raw, resources.handle.account.server)
         when {
             route != null -> latestOpen(route)
+            // A Scheduled chat's Run now offer: the card under the answer is the press, the link itself does nothing.
+            raw.startsWith("orbit-run-now:") -> Unit
             resourceRequest(raw, resources.sessionId) != null -> file = raw
             runCatching { URI(raw).scheme?.lowercase() in setOf("https", "http", "mailto") }.getOrDefault(false) -> {
                 try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw))) }

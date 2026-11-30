@@ -1,5 +1,11 @@
 package io.orbitd.android.schedule
 
+import androidx.compose.ui.platform.LocalContext
+import io.orbitd.android.OrbitApplication
+import io.orbitd.android.core.schedule.ScheduledChatCopy
+import io.orbitd.android.directory.DirectoryApi
+import io.orbitd.android.directory.DirectoryData
+import io.orbitd.android.navigation.OrbitRoute
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -168,8 +174,11 @@ private data class ScheduleRowModel(val id: String, val circle: ScheduleDisplay.
 @Composable
 fun ScheduledPage(store: ScheduledStore, workspaces: List<Pair<String, String>>, preferredWorkspace: String?, focused: String?,
     openSession: (String) -> Unit, openRun: (String) -> Unit, change: (ScheduleView) -> Unit, openTask: (String) -> Unit = {},
-    waiting: List<ScheduleWaitingItem> = emptyList(), conditionWaiting: List<ConditionWaitingItem> = emptyList(), answered: () -> Unit = {}) {
+    waiting: List<ScheduleWaitingItem> = emptyList(), conditionWaiting: List<ConditionWaitingItem> = emptyList(), answered: () -> Unit = {},
+    chat: ScheduledChatHost? = null) {
     val state by store.state.collectAsState()
+    val chats = chat?.let { ScheduledChats.of(LocalContext.current.applicationContext as OrbitApplication, store.handle, store) }
+    val chatRows = remember(chat?.data?.sessions) { chat?.let { ScheduledChats.rows(it.data.sessions.values) }.orEmpty() }
     val zone = store.timezone
     LaunchedEffect(store) { store.loadNow() }
     LaunchedEffect(focused) { focused?.let { store.inspect(it); store.loadDetail(it) } }
@@ -193,7 +202,7 @@ fun ScheduledPage(store: ScheduledStore, workspaces: List<Pair<String, String>>,
         delete = { s -> deleting = s },
     )
     LazyColumn(Modifier.fillMaxSize().testTag("scheduled-page"), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-        item(key = "header") { ScheduledHeader(store, state) }
+        item(key = "header") { ScheduledHeader(store, state, chats?.let { { ScheduledChatButton(it, chatRows) } }) }
         // A condition's items (the can't-read card and the 30-day question, condition-triggers board ⑥ ①) and a scheduled task's
         // (failed, held, a run's approval, a run asking for more), whole, under the head: each answers at its own doors. There is no
         // Waiting on you page (docs/mocks/waiting-on-you-removal; the owner, 2026-11-16); the run's session draws its own.
@@ -231,15 +240,20 @@ fun ScheduledPage(store: ScheduledStore, workspaces: List<Pair<String, String>>,
         state.errorText?.let { error -> item(key = "error") { Text(error, color = scheduleRed(), style = MaterialTheme.typography.bodySmall) } }
     }
     state.inspectedId?.let { id ->
-        ScheduleDetailSheet(store, id, close = { store.inspect(null) }, openSession = { session -> store.inspect(null); openRun(session) },
-            change = { s -> store.inspect(null); change(s) })
+        ScheduleDetailSheet(store, id, close = { store.inspect(null); chats?.scheduleClosed() },
+            openSession = { session -> store.inspect(null); chats?.scheduleClosed(); openRun(session) },
+            change = { s -> store.inspect(null); chats?.scheduleClosed(); change(s) }, backToChat = chats?.takeIf { it.cameFromChat }?.let { { it.backToChat() } })
     }
+    if (chats != null && chat != null) ScheduledChatLayer(chats, chat.api, chat.data, chat.open)
     state.draftPanel?.let { panel ->
         ScheduleDraftSheet(store, panel, close = store::closeDraftPanel) { store.closeDraftPanel(); openSession(panel.sessionId) }
     }
     renaming?.let { ScheduleRenameDialog(store, it) { renaming = null } }
     deleting?.let { ScheduleDeleteDialog(store, it) { deleting = null } }
 }
+
+/** What the page needs to host its chat: the directory's reads for the session page inside the sheet, and where a link in it goes. */
+class ScheduledChatHost(val api: DirectoryApi, val data: DirectoryData, val open: (OrbitRoute) -> Unit)
 
 /** The schedule being renamed and the name it had when asked. */
 private data class Renaming(val id: String, val title: String)
@@ -319,7 +333,7 @@ private fun ScheduleDeleteDialog(store: ScheduledStore, s: ScheduleView, dismiss
 
 /** "Scheduled 6" in the boards' blue, the ⋯ menu with Show past runs, and the workspace filter under it (board 01 ②). */
 @Composable
-private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State) {
+private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State, chatButton: (@Composable () -> Unit)? = null) {
     var filterOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,6 +342,7 @@ private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State) 
                 color = MaterialTheme.colorScheme.primary)
             Text("${state.shownSchedules.size + state.shownWaitingTasks.size}", Modifier.testTag("scheduled-count"), style = MaterialTheme.typography.headlineLarge.copy(
                 fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            chatButton?.invoke()
             Box {
                 IconButton(onClick = { moreOpen = true }, Modifier.testTag("scheduled-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
                 DropdownMenu(moreOpen, { moreOpen = false }) {
@@ -527,7 +542,8 @@ private fun QuickAddLine(store: ScheduledStore, typed: String, type: (String) ->
  * Pause and Change… (a conversation, not a form). Delete is behind ⋯ and asks first. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> Unit, openSession: (String) -> Unit, change: (ScheduleView) -> Unit) {
+private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> Unit, openSession: (String) -> Unit, change: (ScheduleView) -> Unit,
+    backToChat: (() -> Unit)? = null) {
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     var confirmingDelete by remember { mutableStateOf(false) }
@@ -542,7 +558,10 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = close, contentPadding = PaddingValues(0.dp)) { Text("Close") }
+                if (backToChat != null) TextButton(onClick = backToChat, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("schedule-detail-back-to-chat")) {
+                    Icon(painterResource(R.drawable.ic_back), null, Modifier.size(18.dp))
+                    Text(ScheduledChatCopy.BACK)
+                } else TextButton(onClick = close, contentPadding = PaddingValues(0.dp)) { Text("Close") }
                 Spacer(Modifier.weight(1f))
                 Box {
                     IconButton(onClick = { more = true }, Modifier.testTag("schedule-detail-more")) { Icon(painterResource(R.drawable.ic_more), "More") }

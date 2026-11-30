@@ -63,6 +63,7 @@ import io.orbitd.android.management.RunnerUpdateNow
 import io.orbitd.android.text.*
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.wiki.RelativeTime
+import io.orbitd.android.chat.LocalAssistantExtras
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
@@ -469,7 +470,13 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 if (pairs != null) InterleavedReply(pairs, open)
                 else if (pendingReply) CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
                     MarkdownText(words.ifBlank { shown.payload.toString() }, open = open)
-                } else MarkdownText(words.ifBlank { shown.payload.toString() }, open = open)
+                } else {
+                    // A page chat's own reading of an answer (Scheduled's Run now offers): its words as drawn, and what stands under them.
+                    val extras = if (event.type == "assistant") LocalAssistantExtras.current else null
+                    val body = words.ifBlank { shown.payload.toString() }
+                    MarkdownText(extras?.filter?.invoke(body) ?: body, open = open)
+                    extras?.below?.invoke(body)
+                }
                 // The English the agent read or wrote, below its dashed divider; a long reply's collapsed (frame 3).
                 (if (event.type == "user") BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth)
                     else if (event.type == "assistant") BilingualShown.replyEnglish(shown.body(), replyTranslation, showsBoth) else null)

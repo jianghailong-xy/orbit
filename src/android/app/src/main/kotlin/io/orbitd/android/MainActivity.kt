@@ -72,6 +72,7 @@ import io.orbitd.android.core.cards.OwnerRequestsApi
 import io.orbitd.android.core.schedule.ScheduleCopy
 import io.orbitd.android.schedule.ScheduledDrawerCount
 import io.orbitd.android.schedule.ScheduleChangePage
+import io.orbitd.android.schedule.ScheduledChatHost
 import io.orbitd.android.schedule.ScheduledPage
 import io.orbitd.android.schedule.ScheduledStore
 import io.orbitd.android.watch.WatchStore
@@ -625,7 +626,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                         change = { open(OrbitRoute(Destination.SCHEDULE_CHANGE, ObjectId.canonical(it.id) ?: it.id, origin = Origin.LIST)) },
                                         openTask = { open(OrbitRoute(Destination.TASK, it, origin = Origin.LIST)) },
                                         waiting = requestState.scheduleItems, conditionWaiting = requestState.conditionItems,
-                                        answered = { requests.load(OwnerRequestStore.OPEN) })
+                                        answered = { requests.load(OwnerRequestStore.OPEN) },
+                                        chat = ScheduledChatHost(api, data, ::open))
                                 }
                                 // A schedule's Change… (§8.2, board 03-change ③): the draft change conversation. The
                                 // conversation it opens — or the one already open — takes the page's place.

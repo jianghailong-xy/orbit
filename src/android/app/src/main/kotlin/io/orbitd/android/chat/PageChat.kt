@@ -60,6 +60,14 @@ class ReaderChatCard(val key: String, val turnId: String, val content: @Composab
  */
 class ReaderChat(val placeholder: String, val chips: @Composable () -> Unit, val cards: List<ReaderChatCard>)
 
+/**
+ * A page chat's reading of the assistant's settled answers: [filter] gives the words as drawn, and [below] draws what stands under an
+ * answer (the Scheduled chat's Run now card). Provided around the reader by the page; nothing outside a page chat sets it.
+ */
+class AssistantExtras(val filter: (String) -> String, val below: @Composable (String) -> Unit)
+
+val LocalAssistantExtras = staticCompositionLocalOf<AssistantExtras?> { null }
+
 /** The board's metrics: the button 56 dp, 16 from the edges; the sheet's half detent a little over half the page. */
 object ChatMetrics {
     val fab = 56.dp
