@@ -31,8 +31,11 @@ import (
 // Every assertion of today's behaviour is marked `TODAY:` with the plan step that is to change it, so a later task
 // finds and flips exactly the ones it changes:
 //
-//   - engine cancelled            → step 3 (conversations) and step 4 (auto-run tasks) keep it running;
-//   - uncommitted files, no commit → step 5 WIP-commits on a "released" signal (a takeover still commits nothing).
+//   - engine cancelled            → step 3 (conversations) and step 4 (auto-run tasks) keep it running.
+//
+// Step 5 is done: a heartbeat that names the session released (releasedSessionIds, session-released-v1) — the control
+// plane released it because a replacement run took its place — WIP-commits the checkout onto the session's branch
+// before the supervisor is gone; a lease lost to a takeover still finalizes nothing and commits nothing.
 //
 // Step 2 is done: a refusal that says the session will be revived keeps the spool, and the revived session's supervisor
 // sends it first and numbers after it, so every event of the outage is stored once; a session ended for good still has
@@ -105,45 +108,100 @@ func supervisorGone(pool *sessionPool, sessionID string) bool {
 func assertWorkLeftUncommitted(t *testing.T, s *supervisedSession, base string) {
 	t.Helper()
 	checkout := s.job.WT.Path
-	// TODAY: the work done in the turn stays in the worktree, uncommitted (step 5 WIP-commits it on "released").
+	// The work done in the turn stays in the worktree, uncommitted: only a release WIP-commits it.
 	if status := mustGit(t, checkout, "status", "--porcelain", "--untracked-files=all"); !strings.Contains(status, "?? "+reapedTurnFile) {
-		t.Errorf("TODAY: the worktree should still hold the engine's uncommitted %s; git status says %q", reapedTurnFile, status)
+		t.Errorf("the worktree should still hold the engine's uncommitted %s; git status says %q", reapedTurnFile, status)
 	}
-	// TODAY: no commit is made (step 5 adds a WIP commit on "released"; a takeover keeps making none).
+	// No commit is made: a takeover, or a refused batch, commits nothing.
 	if head := mustGit(t, checkout, "rev-parse", "HEAD"); head != base {
-		t.Errorf("TODAY: the branch should still be at its base %s, but a commit was made: HEAD is %s (%s)", base, head,
+		t.Errorf("the branch should still be at its base %s, but a commit was made: HEAD is %s (%s)", base, head,
 			mustGit(t, checkout, "log", "--oneline", base+"..HEAD"))
 	}
 }
 
 func TestReapThenReconnectToday(t *testing.T) {
-	// The heartbeat after the reconnect names the session in leaseLostSessionIds (the apiserver spec pins that it does):
-	// the supervisor is detached and the engine killed mid-turn, its work left as it was.
-	t.Run("lease lost on the heartbeat", func(t *testing.T) {
+	// The heartbeat after the reconnect names the session in leaseLostSessionIds alone (the apiserver spec pins that it
+	// does): a newer process took the lease over. The supervisor is detached and the engine killed mid-turn, and the
+	// predecessor finalizes nothing and commits nothing: the checkout is the newer process's now.
+	t.Run("lease lost to a takeover on the heartbeat", func(t *testing.T) {
 		r, in := newLinkEventsRig(t)
 		pool := newSessionPool(2)
 		s, base := superviseTurnInFlightInWorktree(t, r, in, pool)
 		id := s.job.SessionID
 
 		// runloop.go, as one heartbeat answer is applied: the supervisors as the beat advertised them, then, first of
-		// all, every lease the answer says is lost (`for _, id := range resp.LeaseLostSessionIDs {`).
+		// all, every lease the answer says is lost (applyLeaseLoss).
 		supervisors, _ := pool.heartbeatSnapshot()
-		resp := HeartbeatResponse{LeaseLostSessionIDs: []string{id}}
-		detached := false
-		for _, lost := range resp.LeaseLostSessionIDs {
-			if snapshot, ok := supervisors[lost]; ok {
-				_, detached = pool.detachExpectedForTakeover(snapshot.supervisor)
-			}
-		}
-		// TODAY: the supervisor receives the lease loss and is detached (steps 3 and 4: a reaped conversation or
-		// auto-run task is no longer named lost while its runner was merely unreachable).
-		if !detached {
-			t.Fatal("TODAY: the heartbeat's lease loss should detach the session's supervisor")
+		applyLeaseLoss(pool, supervisors, &HeartbeatResponse{LeaseLostSessionIDs: []string{id}})
+		if _, detaching := pool.detachingDone(id); !detaching {
+			t.Fatal("the heartbeat's lease loss should detach the session's supervisor")
 		}
 		// TODAY: the engine is cancelled mid-turn and the supervisor returns (steps 3 and 4 keep it running).
 		linkWaitFor(t, 30*time.Second, "TODAY: the engine to be killed by the lease loss", func() bool { return engineGone(t, s) })
 		linkWaitFor(t, 30*time.Second, "TODAY: the supervisor to return after the lease loss", func() bool { return supervisorGone(pool, id) })
+		// The takeover's rule: no finalize, no commit.
+		assertNoFinalize(t, s)
 		assertWorkLeftUncommitted(t, s, base)
+	})
+
+	// The same heartbeat, but the answer also names the session in releasedSessionIds: the control plane released the
+	// run because a replacement took its place (apiserver sessions/lost-runner-run.ts releaseLostRun), so nothing else
+	// will take its checkout over. The supervisor detaches, still without finalizing, and on its way out WIP-commits the
+	// engine's uncommitted file onto the session's branch: the commit is there by the time the supervisor is gone.
+	t.Run("released for a replacement on the heartbeat", func(t *testing.T) {
+		r, in := newLinkEventsRig(t)
+		pool := newSessionPool(2)
+		s, base := superviseTurnInFlightInWorktree(t, r, in, pool)
+		id := s.job.SessionID
+		checkout := s.job.WT.Path
+
+		supervisors, _ := pool.heartbeatSnapshot()
+		// The released run is also cancelled (releaseLostRun writes cancel_requested_at), as the control plane answers it.
+		resp := &HeartbeatResponse{LeaseLostSessionIDs: []string{id}, ReleasedSessionIDs: []string{id}, CancelSessionIDs: []string{id}}
+		applyLeaseLoss(pool, supervisors, resp)
+		if _, detaching := pool.detachingDone(id); !detaching {
+			t.Fatal("the heartbeat's release should detach the session's supervisor")
+		}
+		// runloop.go cancels after the lease loss: a detaching supervisor takes the no-finalize path all the same.
+		for _, cancelled := range resp.CancelSessionIDs {
+			if snapshot, ok := supervisors[cancelled]; ok && snapshot.cancel != nil {
+				snapshot.cancel()
+			}
+		}
+		// The moment the supervisor is gone (pool.finish, after runInteractiveSession returned), the commit is there.
+		var head string
+		linkWaitFor(t, 30*time.Second, "the released supervisor to return", func() bool {
+			if !supervisorGone(pool, id) {
+				return false
+			}
+			head = mustGit(t, checkout, "rev-parse", "HEAD")
+			return true
+		})
+		if head == base {
+			t.Fatalf("by the time the released supervisor is gone its work should be committed; the branch is still at its base %s", base)
+		}
+		if !engineGone(t, s) {
+			t.Error("the engine should have stopped before the released session's work was committed")
+		}
+		// One commit, on the session's branch, holding exactly the engine's uncommitted file, marked as Orbit's WIP save.
+		if tip := mustGit(t, checkout, "rev-parse", "refs/heads/orbit/reap-reconnect"); tip != head {
+			t.Errorf("the WIP commit %s should be the tip of the session's branch, which is at %s", head, tip)
+		}
+		if n := mustGit(t, checkout, "rev-list", "--count", base+".."+head); n != "1" {
+			t.Errorf("the release should make one commit on the branch; %s..%s holds %s", base, head, n)
+		}
+		if files := mustGit(t, checkout, "diff", "--name-only", base, head); files != reapedTurnFile {
+			t.Errorf("the WIP commit should hold the engine's uncommitted %s; it changes %q", reapedTurnFile, files)
+		}
+		msg := mustGit(t, checkout, "log", "-1", "--format=%B", head)
+		if !strings.HasPrefix(msg, "WIP: ") || !strings.Contains(msg, orbitSavedTrailer+": "+orbitSavedReleased) {
+			t.Errorf("the commit should read as Orbit's WIP save of a released session; its message is %q", msg)
+		}
+		if status := mustGit(t, checkout, "status", "--porcelain", "--untracked-files=all"); status != "" {
+			t.Errorf("nothing should be left uncommitted in the released session's checkout; git status says %q", status)
+		}
+		// Still no finalize: the control plane already settled the session.
+		assertNoFinalize(t, s)
 	})
 
 	// The link was down long enough that what the engine emitted spilled from memory to the spool, and the session was
@@ -330,5 +388,17 @@ func assertSpoolHolds(t *testing.T, dir, sessionID string, first, last uint64) {
 	n, gotFirst, gotLast := linkSpoolDirEvents(sessionDir, files)
 	if want := int(last - first + 1); n != want || gotFirst != first || gotLast != last {
 		t.Fatalf("the session's spool holds %d events, seqs %d to %d; want the outage's %d, seqs %d to %d", n, gotFirst, gotLast, want, first, last)
+	}
+}
+
+// assertNoFinalize checks that the supervisor never asked the control plane to finalize the session.
+func assertNoFinalize(t *testing.T, s *supervisedSession) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.paths {
+		if strings.HasSuffix(p, "/finalize") {
+			t.Errorf("a detached supervisor must not finalize the session, but it sent %s", p)
+		}
 	}
 }

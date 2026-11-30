@@ -79,7 +79,10 @@ type liveSession struct {
 	// epoch. detaching distinguishes that no-finalize handoff from a real UI cancel.
 	detaching bool
 	detach    context.CancelFunc
-	doneOnce  sync.Once
+	// released: this detach is the control plane's release of the session for a replacement run
+	// (detachExpectedForRelease), not a takeover, so the supervisor WIP-commits its checkout before it returns.
+	released bool
+	doneOnce sync.Once
 
 	active        bool // owns a turn permit
 	permitPending bool // server claim is installed but still waiting for local capacity
@@ -1496,6 +1499,40 @@ func (p *sessionPool) detachExpectedForTakeover(expected *liveSession) (<-chan s
 		cancel()
 	}
 	return done, true
+}
+
+// detachExpectedForRelease is detachExpectedForTakeover for a session the heartbeat names released
+// (releasedSessionIds, session-released-v1): the control plane released it because a replacement run took its place,
+// and no newer process takes its checkout over. The supervisor still detaches without finalizing (the control plane
+// has already settled the session), but it is marked released, and on its way out it WIP-commits what its checkout
+// holds onto its branch (saveReleasedWork) before pool.finish lowers its worktree fence. A supervisor already
+// detaching for a takeover is left to that takeover: it commits nothing, as before.
+func (p *sessionPool) detachExpectedForRelease(expected *liveSession) (<-chan struct{}, bool) {
+	if expected == nil {
+		return nil, false
+	}
+	p.mu.Lock()
+	if p.sessions[expected.id] != expected {
+		p.mu.Unlock()
+		return nil, false
+	}
+	if !expected.detaching {
+		expected.released = true
+	}
+	done, cancel := p.startDetachLocked(expected)
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return done, true
+}
+
+// releasedOnDetach is whether this supervisor is detaching because the control plane released its session
+// (detachExpectedForRelease), and so is to WIP-commit its checkout before it returns.
+func (p *sessionPool) releasedOnDetach(s *liveSession) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return s.detaching && s.released
 }
 
 func (p *sessionPool) isDetaching(s *liveSession) bool {

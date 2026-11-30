@@ -475,6 +475,11 @@ type HeartbeatResponse struct {
 	// The runner detaches the exact supervisor epoch advertised by this heartbeat;
 	// a delayed response cannot cancel a replacement with the same session id.
 	LeaseLostSessionIDs []string `json:"leaseLostSessionIds,omitempty"`
+	// ReleasedSessionIDs are those of LeaseLostSessionIDs the control plane released because a replacement run took
+	// their place (session-released-v1): not a takeover by a newer process, so nothing else will touch their checkout.
+	// The runner WIP-commits each one's checkout onto its branch, then detaches, still without finalizing. Absent from
+	// an older control plane, and from any answer to a runner that does not declare the capability, which reads as none.
+	ReleasedSessionIDs []string `json:"releasedSessionIds,omitempty"`
 	// AttachSessionIDs are open sessions of this runner a supervisor is needed for (a Merge, a Commit or an end to run,
 	// a turn in flight, …) that the beat did not name supervised, at most 200, sent to a runner that declares
 	// session-attach/v1 on a full reconcile (docs/design/runner-sync-at-scale.md §5.3). The claim loop attaches each
