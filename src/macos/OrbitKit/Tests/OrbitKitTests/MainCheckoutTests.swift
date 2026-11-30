@@ -96,7 +96,8 @@ final class MainCheckoutTests: XCTestCase {
             MainCheckoutCopy.saveAndCleanHint, MainCheckoutCopy.askAgent, MainCheckoutCopy.askAgentHint,
             MainCheckoutCopy.leaveAsIs, MainCheckoutCopy.reviewAndCommitShort, MainCheckoutCopy.reviewMainCheckout,
             MainCheckoutCopy.notShown, MainCheckoutCopy.targetOpenedFrom,
-            MainCheckoutCopy.targetBusy, MainCheckoutCopy.cleanUpCheckout,
+            MainCheckoutCopy.targetBusy, MainCheckoutCopy.cleanUpCheckout, MainCheckoutCopy.chooseFilesFirst,
+            MainCheckoutCopy.moreActions,
             WorktreeIsolationDialog.turnOnTitle, WorktreeIsolationDialog.turnOffTitle,
             WorktreeIsolationDialog.unchanged, WorktreeIsolationDialog.reviewFiles, WorktreeIsolationDialog.turnOn,
             WorktreeIsolationDialog.turnOff,
@@ -105,6 +106,16 @@ final class MainCheckoutTests: XCTestCase {
             XCTAssertTrue(ts.contains("'\(sentence)'") || ts.contains("\"\(sentence)\""), sentence)
         }
         XCTAssertTrue(ts.contains(#"unseen: "Orbit can't see this checkout right now.""#))
+    }
+
+    /// Board main-checkout-more-menu: the review sheet's ⋯ menu, word for word as mainCheckoutGit.spec.ts asserts.
+    func testMoreMenuCountsMoveByChosenAndSaveByEveryFile() {
+        XCTAssertEqual(MainCheckoutCopy.moveFiles(chosen: 2), "Move 2 files to a worktree")
+        XCTAssertEqual(MainCheckoutCopy.moveFiles(chosen: 1), "Move 1 file to a worktree")
+        XCTAssertEqual(MainCheckoutCopy.moveFiles(chosen: 0), "Move to a worktree")
+        XCTAssertEqual(MainCheckoutCopy.saveAllAndClean(total: 3, truncated: false), "Save all 3 files to a rescue branch and clean")
+        XCTAssertEqual(MainCheckoutCopy.saveAllAndClean(total: 1, truncated: false), "Save 1 file to a rescue branch and clean")
+        XCTAssertEqual(MainCheckoutCopy.saveAllAndClean(total: 200, truncated: true), "Save to a rescue branch and clean")
     }
 
     // MARK: card (board 01)

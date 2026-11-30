@@ -619,9 +619,13 @@ struct MainCheckoutReviewSheet: View {
                     .font(.orbitLabel).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            commitButton(read, branch: branch, chosen: chosen)
-            discardButton(read, chosen: chosen)
-            HStack(spacing: 8) { moveMenu(read, chosen: chosen); moreMenu(read, chosen: chosen) }
+            // Board main-checkout-more-menu: ⋯ trails Discard, or Commit on a runner without Discard; never alone on a row.
+            if read.discardSupported == true {
+                commitButton(read, branch: branch, chosen: chosen)
+                HStack(spacing: 8) { discardButton(read, chosen: chosen); moreMenu(read, chosen: chosen) }
+            } else {
+                HStack(spacing: 8) { commitButton(read, branch: branch, chosen: chosen); moreMenu(read, chosen: chosen) }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
@@ -641,16 +645,13 @@ struct MainCheckoutReviewSheet: View {
         }
     }
 
-    /// Only on a runner that can: an older one would refuse it.
-    @ViewBuilder
+    /// Only on a runner that can (`actionBar` asks): an older one would refuse it.
     private func discardButton(_ read: MainCheckoutRead, chosen: [String]) -> some View {
-        if read.discardSupported == true {
-            Button(role: .destructive) { discarding = chosen } label: {
-                Text(MainCheckoutCopy.discardButton(chosen: chosen.count)).frame(maxWidth: .infinity)
-            }
-            .controlSize(.large)
-            .disabled(!model.selection.canCommit || read.snapshot.head == nil)
+        Button(role: .destructive) { discarding = chosen } label: {
+            Text(MainCheckoutCopy.discardButton(chosen: chosen.count)).frame(maxWidth: .infinity)
         }
+        .controlSize(.large)
+        .disabled(!model.selection.canCommit || read.snapshot.head == nil)
     }
 
     private func commitButton(_ read: MainCheckoutRead, branch: String, chosen: [String]) -> some View {
@@ -676,39 +677,44 @@ struct MainCheckoutReviewSheet: View {
         return all.filter { $0.id == opened } + all.filter { $0.id != opened }
     }
 
-    private func moveMenu(_ read: MainCheckoutRead, chosen: [String]) -> some View {
-        Menu {
-            if targets.isEmpty { Text(MainCheckoutCopy.noTargets) }
-            ForEach(targets) { session in
-                let busy = WorktreeBarLogic.turnActive(status: session.effectiveRunStatus,
-                                                       runningSubagents: session.runningSubagentCount, sending: false)
-                Button {
-                    send { requestId, from in
-                        .move(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, files: chosen,
-                              targetSessionId: session.id, requestId: requestId, from: from)
-                    }
-                } label: {
-                    Text("\(session.title ?? "Untitled") · \(session.branch ?? "")")
-                    if busy { Text(MainCheckoutCopy.targetBusy) }
-                    else if session.id == console?.sessionID { Text(MainCheckoutCopy.targetOpenedFrom) }
-                }
-                .disabled(busy)
-            }
-        } label: {
-            Text(MainCheckoutCopy.moveToAWorktree)
-        }
-        .fixedSize()
-        .disabled(!model.selection.canMove)
-    }
-
+    /// Board main-checkout-more-menu ②: what acts on the chosen files first, then, under a divider, what acts on
+    /// the whole checkout. Move is left out when there is no other session to move to.
     private func moreMenu(_ read: MainCheckoutRead, chosen: [String]) -> some View {
         Menu {
+            if !targets.isEmpty {
+                if model.selection.canMove {
+                    Menu(MainCheckoutCopy.moveFiles(chosen: chosen.count)) {
+                        ForEach(targets) { session in
+                            let busy = WorktreeBarLogic.turnActive(status: session.effectiveRunStatus,
+                                                                   runningSubagents: session.runningSubagentCount, sending: false)
+                            Button {
+                                send { requestId, from in
+                                    .move(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, files: chosen,
+                                          targetSessionId: session.id, requestId: requestId, from: from)
+                                }
+                            } label: {
+                                Text("\(session.title ?? "Untitled") · \(session.branch ?? "")")
+                                if busy { Text(MainCheckoutCopy.targetBusy) }
+                                else if session.id == console?.sessionID { Text(MainCheckoutCopy.targetOpenedFrom) }
+                            }
+                            .disabled(busy)
+                        }
+                    }
+                } else {
+                    Button {} label: {
+                        Text(MainCheckoutCopy.moveFiles(chosen: 0))
+                        Text(MainCheckoutCopy.chooseFilesFirst)
+                    }
+                    .disabled(true)
+                }
+                Divider()
+            }
             Button {
                 send { requestId, from in
                     .rescue(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, requestId: requestId, from: from)
                 }
             } label: {
-                Text(MainCheckoutCopy.saveAndClean)
+                Text(MainCheckoutCopy.saveAllAndClean(total: read.snapshot.fileCount, truncated: read.snapshot.truncated))
                 Text(MainCheckoutCopy.saveAndCleanHint)
             }
             if let console {
@@ -724,9 +730,12 @@ struct MainCheckoutReviewSheet: View {
         } label: {
             Image(systemName: "ellipsis").frame(minWidth: 28, minHeight: 22)
         }
+        .menuStyle(.button)
+        .controlSize(.large)
         .menuIndicator(.hidden)
         .fixedSize()
-        .accessibilityLabel("More")
+        .help(MainCheckoutCopy.moreActions)
+        .accessibilityLabel(MainCheckoutCopy.moreActions)
     }
 
     /// Send, and on the server's acceptance close the sheet: the outcome comes back as a line.
