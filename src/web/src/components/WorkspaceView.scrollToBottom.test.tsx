@@ -44,6 +44,11 @@ const { encodeId } = await import('../lib/idCodec');
 /** How long a pinned transcript's tail has to sit out of view before the button offers it. */
 const STRAND_MS = 400;
 
+/** The pending-decisions read's answer, and a gate a test can hold it behind so that it lands
+ *  after the transcript has painted and pinned its tail — the order a reload produces. */
+let decisionsBody: unknown = { decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] };
+let decisionsGate: Promise<void> | null = null;
+
 const RUNNER_ID = '0195c0de-0000-7000-8000-000000000051';
 const WORKSPACE_PUBLIC = encodeId('0195c0de-0000-7000-8000-000000000052');
 const SESSION_PUBLIC = encodeId('0195c0de-0000-7000-8000-000000000053');
@@ -119,13 +124,18 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 let client: QueryClient | null = null;
 
-/** The transcript's geometry, faked: a viewport, and content that grows with the rows on screen and
- *  with `grown` — height the content gained with no event behind it, like a card opened at the tail. */
+/** The transcript's geometry, faked: a viewport, and content that grows with the rows on screen, the
+ *  decision receipts inserted at their moments, and `grown` — height the content gained with no
+ *  event behind it, like a card opened at the tail. */
 const VIEWPORT = 800;
+const RECEIPT_HEIGHT = 240;
 let grown = 0;
 let scrollTop = 0;
 const contentHeight = (): number =>
-  2000 + 1000 * document.querySelectorAll('.workspace-scroll-wrap [data-seq]').length + grown;
+  2000
+  + 1000 * document.querySelectorAll('.workspace-scroll-wrap [data-seq]').length
+  + RECEIPT_HEIGHT * document.querySelectorAll('.workspace-scroll-wrap [data-decision-receipt]').length
+  + grown;
 /** How far below the viewport the tail sits: zero at the very end. */
 const gap = (): number => contentHeight() - scrollTop - VIEWPORT;
 
@@ -206,6 +216,8 @@ beforeEach(() => {
   FakeResizeObserver.all = [];
   grown = 0;
   scrollTop = 0;
+  decisionsBody = { decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] };
+  decisionsGate = null;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
@@ -229,7 +241,7 @@ beforeEach(() => {
     }
     if (path.startsWith('/sessions')) return reply([SESSION]);
     if (path.startsWith('/tasks/evidence-decisions/pending')) {
-      return reply({ decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] });
+      return (decisionsGate ?? Promise.resolve()).then(() => reply(decisionsBody));
     }
     if (path.startsWith('/tasks/page')) return reply({ items: [], nextCursor: null });
     if (path.startsWith('/tasks')) return reply({ items: [], total: 0, counts: {} });
@@ -388,6 +400,38 @@ describe('the jump-to-bottom button', { timeout: 60_000 }, () => {
     expect(button(), 'back at the tail, there is nothing to jump to').toBeNull();
     advance(STRAND_MS * 3);
     expect(button(), 'and it stays gone').toBeNull();
+  });
+
+  it('keeps a reader at the tail when a receipt lands at the head of the loaded window', async () => {
+    // The decisions read is what a reload lands after the stored transcript has painted and pinned
+    // its tail. A receipt whose moment is older than every loaded row is drawn at the window's head
+    // (`decisionReceiptAnchor`'s `head`), above the viewport: without a follow the reader is left
+    // that far back up the conversation, with the newest message below and nothing streaming to
+    // catch the pin up.
+    let release!: () => void;
+    decisionsGate = new Promise<void>((resolve) => { release = resolve; });
+    decisionsBody = {
+      decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [],
+      decided: [{
+        taskId: '0195c0de-0000-7000-8000-000000000061',
+        title: 'A decision older than the loaded window',
+        projectId: null,
+        evidenceRevision: '1',
+        decision: 'CONFIRM',
+        note: null,
+        decidedAt: '2026-10-02T08:59:30Z',
+        decidedByType: 'AGENT',
+      }],
+    };
+    await mountTranscript();
+    const heldAt = scrollTop;
+    const before = contentHeight();
+    release();
+    await waitForUi(() => expect(document.querySelector('[data-decision-receipt]'), 'the receipt landed').not.toBeNull());
+    expect(contentHeight(), 'the insert grew the content above the viewport').toBeGreaterThan(before);
+    expect(scrollTop, 'the follow moved the reader down by the insert').toBeGreaterThan(heldAt);
+    expect(gap(), 'and they are still at the tail').toBe(0);
+    expect(button(), 'with nothing to jump to').toBeNull();
   });
 
   it('never flashes while a streaming reply grows under the reader and the follow catches up', async () => {
