@@ -46,6 +46,7 @@ import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/
 import { importForkSessionId } from '../sessions/import-fork';
 import { reloadCarriesEnv } from '../sessions/session-settings';
 import {
+  attributeEngineConfirmation,
   causeOfConfigTurn,
   claimRecordsMode,
   configTurnPayload,
@@ -7661,7 +7662,9 @@ export class RunnerApiController {
    * Record the mode a `setconfig` turn carried as the session's actual mode, now that the runner says the engine took
    * it (runner-go claude_setconfig.go): applied in place, or by the re-spawn it fell back to. Not when the runner
    * could not read the payload, which applied nothing, and not for an acknowledgement older than a config turn
-   * handed out after it, whose mode is no longer the one running.
+   * handed out after it, whose mode is no longer the one running. When Claude's status frame confirming the mode was
+   * recorded first, as the engine's report, the acknowledgement makes that row the turn's change instead
+   * (attributeEngineConfirmation): one change, put down to whoever asked for it.
    *
    * Nor when the runner sent the engine no mode: "nothing to change", or a model or effort alone. Its config already
    * held the mode, which no longer says the engine runs in it — a config change hands Auto as asked
@@ -7683,15 +7686,21 @@ export class RunnerApiController {
       select: { seq: true, content: true, senderClient: true, clientTurnId: true },
     });
     if (!turn) return;
+    const payload = configTurnPayload(turn.content);
+    const cause = causeOfConfigTurn(turn.clientTurnId);
+    const substitution = configTurnSubstitution(payload.permissionModeSubstitution);
+    // Claude's status frame naming the mode it took usually reaches the server first, as an ENGINE_REPORT: that row is
+    // this pick's, and becomes it, even behind a later config turn, since it moves no mode.
+    if (await attributeEngineConfirmation(
+      tx, sessionId, turnId, payload.permissionMode, cause, turn.senderClient, substitution,
+    )) {
+      return;
+    }
     const later = await tx.conversationTurn.count({
       where: { sessionId, kind: { in: ['setconfig', 'reload'] }, seq: { gt: turn.seq }, status: 'ANSWERED' },
     });
     if (later > 0) return;
-    const payload = configTurnPayload(turn.content);
-    await recordActualPermissionMode(
-      tx, sessionId, payload.permissionMode, causeOfConfigTurn(turn.clientTurnId), turn.senderClient,
-      configTurnSubstitution(payload.permissionModeSubstitution),
-    );
+    await recordActualPermissionMode(tx, sessionId, payload.permissionMode, cause, turn.senderClient, substitution);
   }
 
   /** A single interactive turn finished; retain or release its active-turn slot. */
