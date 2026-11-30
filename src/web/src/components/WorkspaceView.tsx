@@ -862,7 +862,7 @@ interface ComposerSendVars {
   clientRequestId?: string;
 }
 
-/** Navigation state for opening a project's page from here: its "← Projects" comes back to this
+/** Navigation state for opening a project's page from here: its "← Back" comes back to this
  *  page (read off the browser's own URL — useLocation() trails it by a render) instead of the list. */
 function returnHereState(): { returnTo: string } {
   return { returnTo: window.location.pathname + window.location.search };
