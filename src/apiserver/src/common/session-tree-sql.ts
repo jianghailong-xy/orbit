@@ -1,5 +1,4 @@
 import { Prisma } from '@prisma/client';
-import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { sessionHeldSql } from './session-release';
 import { SPAWN_TREE_RUNNER_RESERVE } from './session-scheduling';
 
@@ -16,10 +15,12 @@ import { SPAWN_TREE_RUNNER_RESERVE } from './session-scheduling';
  * table differently, and neither may bind an alias as a parameter.
  *
  * An active turn, the one thing that holds a slot, is the turn state IN_FLIGHT (what RUNNING said), and a turn still
- * owed is QUEUED or IN_FLIGHT (PENDING or RUNNING), read through sessions/session-turn-state.ts
- * (docs/session-status-retirement-plan.md §1.4). `phase` is never read here: it is RUNNING for a background job too.
+ * owed is QUEUED or IN_FLIGHT (PENDING or RUNNING, docs/session-status-retirement-plan.md §1.4).
+ * Test the held predicate separately so the planner can use the indexes on the stored turn state.
+ * `phase` is never read here: it is RUNNING for a background job too.
  */
-const inFlight = (alias: string): Prisma.Sql => Prisma.sql`${sessionTurnStateSql(alias)} = 'IN_FLIGHT'`;
+const inFlight = (alias: string): Prisma.Sql =>
+  Prisma.sql`${sessionHeldSql(alias)} AND ${Prisma.raw(alias)}."turn_state" = 'IN_FLIGHT'`;
 
 /**
  * How many active turns a spawn tree currently holds, NOT counting supervisors.
@@ -43,7 +44,8 @@ export function treeActiveTurns(sessionAlias: string): Prisma.Sql {
       AND NOT EXISTS (
         SELECT 1 FROM "session" child
         WHERE child."parent_session_id" = tree.id
-          AND ${sessionTurnStateSql('child')} IN ('QUEUED', 'IN_FLIGHT')
+          AND ${sessionHeldSql('child')}
+          AND child."turn_state" IN ('QUEUED', 'IN_FLIGHT')
       )
   )`;
 }
@@ -77,8 +79,6 @@ export function runnerActiveTurns(runnerIdSql: Prisma.Sql, exceptSessionSql?: Pr
     SELECT count(*) FROM "session" active
     WHERE active."assigned_runner_id" = ${runnerIdSql}
       ${exceptSessionSql ? Prisma.sql`AND active.id <> ${exceptSessionSql}` : Prisma.empty}
-      -- Held, beside the turn state, so a runner's held rows are the access path (session_runner_held_idx).
-      AND ${sessionHeldSql('active')}
       AND ${inFlight('active')}
   )`;
 }
@@ -104,11 +104,13 @@ export function runnerBackgroundHeldSessions(runnerIdSql: Prisma.Sql, exceptSess
     WHERE held."assigned_runner_id" = ${runnerIdSql}
       ${exceptSessionSql ? Prisma.sql`AND held.id <> ${exceptSessionSql}` : Prisma.empty}
       AND ${sessionHeldSql('held')}
-      AND ${sessionTurnStateSql('held')} IS DISTINCT FROM 'IN_FLIGHT'
-      AND held.id = ANY(
-        SELECT unnest(p."background_job_session_ids") FROM "runner_presence" p
-         WHERE p."runner_id" = ${runnerIdSql}
-      )
+      AND held."turn_state" IS DISTINCT FROM 'IN_FLIGHT'
+      -- Compare to the array value so the listed IDs can drive primary-key lookups.
+      AND held.id = ANY(COALESCE(
+        (SELECT p."background_job_session_ids" FROM "runner_presence" p
+          WHERE p."runner_id" = ${runnerIdSql}),
+        '{}'::uuid[]
+      ))
   )`;
 }
 
