@@ -415,7 +415,7 @@ func statusServerFailure(r *statusReport, err error) {
 		next = []string{"curl -fsS " + r.Runner.Server + "/healthz", "check this machine's network, VPN or proxy, then run orbit doctor"}
 	case he.statusCode == 401:
 		c = statusCheck{Kind: "runner.credential-invalid", Level: "err", Short: "the control plane refused this runner's credential"}
-		next = []string{register, "this issues a new credential and restarts the runner's service"}
+		next = []string{register, "this issues a new credential and installs the runner's service"}
 	case he.statusCode == 403:
 		e.ServerCode = he.code()
 		c = statusCheck{Kind: "runner.refused", Level: "err", Short: "the control plane refused this runner"}
