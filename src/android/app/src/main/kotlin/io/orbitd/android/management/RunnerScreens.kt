@@ -261,10 +261,11 @@ private fun styled(text: String, strong: List<String> = emptyList(), code: List<
 }
 
 /** Machines & models' machines (iOS 5e75edbde's Machines section): every runner — a row opens it, its handle reorders it and its ⋯ menu
- * removes it, with no Edit mode (iOS 91316c246). The managed runner is pinned above the reorderable rows. */
+ * removes it, with no Edit mode (iOS 91316c246). The managed runner is pinned above the reorderable rows. Without [remove] (Settings'
+ * Machines group, owner 2026-11-30) a row only opens its machine: no ⋯, no handle, no Move actions, so its lines keep the width. */
 @Composable
 internal fun MachineRows(model: RunnersModel, now: Long, openRunner: (String) -> Unit, managed: ManagedRunner.Status? = null,
-                         remove: (JsonObject) -> Unit) {
+                         remove: ((JsonObject) -> Unit)?) {
     val scope = rememberCoroutineScope()
     var drag by remember { mutableStateOf<RunnerDrag?>(null) }
     val heights = remember { mutableStateMapOf<String, Int>() }
@@ -311,8 +312,8 @@ internal fun MachineRows(model: RunnersModel, now: Long, openRunner: (String) ->
                         translationY = if (pinned.isNotEmpty() && index == pinned.size) offset.coerceAtLeast(0f) else offset
                     }) {
                     RunnerRow(runner, model.workspacesOf(id), model.latestVersion, now, ManagedRunner.row(id, managed), isPinned, managedId,
-                        canMoveUp = index > pinned.size, canMoveDown = !isPinned && index < shown.lastIndex,
-                        open = { openRunner(id) }, remove = { remove(runner) },
+                        canMoveUp = remove != null && index > pinned.size, canMoveDown = remove != null && !isPinned && index < shown.lastIndex,
+                        open = { openRunner(id) }, remove = remove?.let { { it(runner) } },
                         move = { by -> scope.launch {
                             val at = current.indexOf(id)
                             if (at >= 0 && at + by in current.indices) {
@@ -353,7 +354,7 @@ internal data class RunnerDrag(val id: String, val order: List<String>, val offs
 @Composable
 private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: String?, now: Long, managed: ManagedRunner.Row?,
                       pinned: Boolean, managedId: String?, canMoveUp: Boolean, canMoveDown: Boolean, open: () -> Unit,
-                      remove: () -> Unit, move: (Int) -> Unit, handle: Modifier, updateDot: Boolean = false) {
+                      remove: (() -> Unit)?, move: (Int) -> Unit, handle: Modifier, updateDot: Boolean = false) {
     val items = RunnerPage.attention(runner, workspaces, now, latest, managed = pinned)
     val name = RunnerPage.displayName(runner, managedId)
     var menu by remember { mutableStateOf(false) }
@@ -400,14 +401,17 @@ private fun RunnerRow(runner: JsonObject, workspaces: List<JsonObject>, latest: 
                 }
             }
         }
-        Box {
+        if (remove != null) Box {
             TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for $name" }) }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text(AccountCopy.REMOVE, color = Ink.red) }, onClick = { menu = false; remove() })
             }
         }
         // The handle a row is dragged by; the drag itself is the list's.
-        if (!pinned) Box(handle.size(48.dp).testTag("runner-handle:${runner.text("id")}").clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+        // An open-only row (Settings) says it goes somewhere with iOS's disclosure chevron.
+        if (remove == null) Icon(painterResource(R.drawable.ic_chevron_forward), null,
+            Modifier.padding(start = 8.dp).size(14.dp).testTag("runner-chevron:${runner.text("id")}"), tint = Ink.muted)
+        if (remove != null && !pinned) Box(handle.size(48.dp).testTag("runner-handle:${runner.text("id")}").clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_reorder), null, tint = Ink.muted)
         }
     }
