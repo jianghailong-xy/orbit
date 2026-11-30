@@ -2577,6 +2577,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					if err := t.mergeResult(req.SessionID, MergeResultRequest{
 						OperationID: req.OperationID, LeaseOwner: req.LeaseOwner,
 						Status: res.Status, MergedSha: res.MergedSha, SourceSha: res.SourceSha, Message: res.Message,
+						Code: res.Code, Root: res.Root,
 						TargetBranch: res.TargetBranch, TargetShaBefore: res.TargetShaBefore,
 						RebaseBaseSha: res.RebaseBase, Conflicts: res.Conflicts,
 						AlreadyMerged: res.AlreadyMerged,
@@ -2662,6 +2663,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					if err := t.commitResult(req.SessionID, CommitResultRequest{
 						OperationID: req.OperationID, LeaseOwner: req.LeaseOwner,
 						Status: res.Status, Message: res.Message, Summary: res.Summary,
+						Code: res.Code, Root: res.Root,
 					}); err != nil {
 						logln("commit-result POST failed for", req.SessionID+":", err)
 						if !isRetryableTransportError(err) {
@@ -2852,7 +2854,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				syncManagedVolume("a checkout cleanup", expandTilde(rc.Root))
 				if err := t.repoCleanupResult(RepoCleanupResultRequest{
 					Root: rc.Root, Status: out.Status, State: out.State,
-					RescueBranch: out.RescueBranch, Message: out.Message,
+					RescueBranch: out.RescueBranch, Message: out.Message, Code: out.Code,
 				}); err != nil {
 					logln("repo-cleanup-result POST failed:", err)
 				}

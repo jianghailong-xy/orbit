@@ -29,6 +29,10 @@ const (
 	mainCheckoutPush    = "push"
 	mainCheckoutRescue  = "rescue"
 	mainCheckoutDiscard = "discard"
+	// mainCheckoutSetIdentity writes Name and Email to the checkout's own .git/config (setGitIdentity), the
+	// answer to a mainCheckoutGitIdentityMissing refusal. Declared by gitIdentityCapabilityV1; not yet in
+	// the shared module's actionKinds, which the web card's task adds it to.
+	mainCheckoutSetIdentity = "set_identity"
 )
 
 // Result statuses: done; partial (MOVE_SOURCE_CHANGED only: copied, not cleared); refused
@@ -62,6 +66,10 @@ const (
 	mainCheckoutRunnerOffline     = "RUNNER_OFFLINE"
 	mainCheckoutTimeout           = "TIMEOUT"
 	mainCheckoutCancelled         = "CANCELLED"
+	// mainCheckoutGitIdentityMissing: git has no name or email for the checkout, so the action, which
+	// would commit, was refused before it changed anything (git_identity.go). Not yet in the shared
+	// module's refusalCodes, which the web card's task adds it to.
+	mainCheckoutGitIdentityMissing = gitIdentityMissingCode
 )
 
 // mainCheckoutRefusalCodes lists every code in the shared module's order.
@@ -140,7 +148,10 @@ type MainCheckoutActionRequest struct {
 	Files           []string `json:"files,omitempty"`
 	Message         string   `json:"message,omitempty"`
 	TargetSessionID string   `json:"targetSessionId,omitempty"`
-	RequestID       string   `json:"requestId"`
+	// set_identity only: the git user.name and user.email to write to this checkout's .git/config.
+	Name      string `json:"name,omitempty"`
+	Email     string `json:"email,omitempty"`
+	RequestID string `json:"requestId"`
 }
 
 // MainCheckoutActionCommand is the request as relayed to the runner, which must not start it
