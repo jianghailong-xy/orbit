@@ -615,9 +615,9 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             }
             val own = if (account.text("auth") == "yes") accountSnapshot(usage, id) else null
             val rows = own?.let(::usageRows).orEmpty()
-            // The window closest to its limit; a bucket's row counts what is left, so its tightest is the binding one.
+            // The window closest to its limit; a row that counts what is left has its tightest in the binding one.
             val row = if (rows.any { it.remaining }) own?.let { bindingRow(it, System.currentTimeMillis()) } else rows.maxByOrNull { it.percent }
-            AccountChoice(id, label, row?.let(::quotaText), (row?.utilization ?: 0.0) >= 90)
+            AccountChoice(id, label, row?.let { quotaText(it, provider) }, (row?.utilization ?: 0.0) >= 90)
         }
     }
 
@@ -672,10 +672,13 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
 /** Cursor CLI's one model while a runner has reported no catalogue: naming none, which runs Auto. */
 private val CURSOR_AUTO_FALLBACK = buildJsonObject { put("value", ""); put("label", CursorRuntime.AUTO) }
 
-/** One account's tightest window, compactly: "5h 100%" — or, for an Antigravity bucket, which counts what is left, its bucket
- * and that: "gemini-5h 4% left". */
-internal fun quotaText(row: UsageRow) =
-    if (row.remaining) "${row.groupLabel ?: row.label} ${row.percent}% left" else ProviderPools.quotaReading(row)
+/** One account's tightest window, compactly: "5h 100%"; an Antigravity bucket by agy's name for it, "gemini-5h 96%" — or, for
+ * a row that counts what is left, its bucket and that: "Included 4% left". */
+internal fun quotaText(row: UsageRow, provider: String? = null) = when {
+    row.remaining -> "${row.groupLabel ?: row.label} ${row.percent}% left"
+    provider == "antigravity" -> "${row.groupLabel ?: row.label} ${row.percent}%"
+    else -> ProviderPools.quotaReading(row)
+}
 
 /** What the re-send behind Retry runs on while this composer holds a pick for the session (RetryIdentityDto): the provider, its
  * engine and the account, and nothing else of what is held, which only a message sent carries. Empty without a provider: the

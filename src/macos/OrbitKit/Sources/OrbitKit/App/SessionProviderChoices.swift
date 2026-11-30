@@ -99,7 +99,7 @@ public struct AccountChoice: Equatable, Sendable, Identifiable {
     public let id: String
     public let label: String
     /// Its own quota's tightest window — the one closest to its limit, which is the one that stops it —
-    /// compactly: "5h 100%", "Weekly 0%"; an Antigravity bucket by what is left, "gemini-5h 4% left".
+    /// compactly: "5h 100%", "Weekly 0%"; an Antigravity bucket by agy's name for it, "gemini-5h 96%".
     /// "env key" for Antigravity's Default on a runner that runs it on its own Gemini key. Nil when
     /// none is reported.
     public let quota: String?
@@ -243,9 +243,9 @@ public enum SessionProviderChoices {
             let own = account.auth == "yes" ? CodexAccounts.snapshot(usage, account: account.id) : nil
             let rows = own?.rows ?? []
             // The window closest to its limit: a Claude login's 5-hour window can read 0% while its
-            // weekly one is spent, and the first window alone would say it has room. An Antigravity
-            // bucket's row counts what is left rather than what is used, so its tightest is the one
-            // with least left: the binding row, judged by use.
+            // weekly one is spent, and the first window alone would say it has room. A row that counts
+            // what is left rather than what is used has its tightest in the one with least left: the
+            // binding row, judged by use.
             let row: PlanUsageRow?
             if rows.contains(where: \.remaining) {
                 row = own?.bindingRow()
@@ -257,15 +257,18 @@ public enum SessionProviderChoices {
             return AccountChoice(
                 id: account.id,
                 label: CodexAccounts.label(account.id, accounts: accounts),
-                quota: row.map(quotaText),
+                quota: row.map { quotaText($0, engine: health.engine) },
                 nearLimit: (row?.window.utilization ?? 0) >= 90)
         }
     }
 
-    /// One account's tightest window, compactly: "5h 100%" — or, for one that counts what is left, its
-    /// bucket and that: "gemini-5h 4% left".
-    static func quotaText(_ row: PlanUsageRow) -> String {
-        guard row.remaining else { return "\(compactWindowLabel(row.label)) \(row.percent)%" }
+    /// One account's tightest window, compactly: "5h 100%"; an Antigravity bucket by agy's name for it,
+    /// "gemini-5h 96%" — or, for one that counts what is left, its bucket and that: "Included 4% left".
+    static func quotaText(_ row: PlanUsageRow, engine: String? = nil) -> String {
+        guard row.remaining else {
+            let name = engine == "antigravity" ? row.groupLabel ?? row.label : compactWindowLabel(row.label)
+            return "\(name) \(row.percent)%"
+        }
         return "\(row.groupLabel ?? row.label) \(row.percent)% left"
     }
 

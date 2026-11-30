@@ -87,8 +87,7 @@ const BUCKET_WINDOW_MINS: Record<string, number> = { '5h': 5 * 60, weekly: 7 * 2
 
 /**
  * One Antigravity bucket as a window: what agy says is left, turned into the share consumed every
- * other window speaks in, with its reset. Only for weighing quota against quota — what a page shows
- * stays agy's own remaining fraction.
+ * other window speaks in, with its reset — the share every client's page shows too.
  */
 function bucketWindow(bucket: PlanUsageBucket): PlanUsageWindow {
   return {

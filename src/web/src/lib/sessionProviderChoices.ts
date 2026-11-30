@@ -371,10 +371,10 @@ function accountChoices(
       label: accountNameOf(account),
       ...(quota
         ? {
-            // Antigravity's buckets say what is left, under agy's own names for them.
+            // Antigravity's buckets go by agy's own names for them (gemini-5h).
             quota: quota.remaining
               ? `${quota.groupLabel ?? quota.label} ${quota.percent}% left`
-              : `${compactWindowLabel(quota.label)} ${quota.percent}%`,
+              : `${engine === AgentProvider.ANTIGRAVITY ? (quota.groupLabel ?? quota.label) : compactWindowLabel(quota.label)} ${quota.percent}%`,
             ...(quota.nearLimit ? { nearLimit: true } : {}),
           }
         : {}),
