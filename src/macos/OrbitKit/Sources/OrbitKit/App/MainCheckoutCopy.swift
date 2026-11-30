@@ -121,6 +121,25 @@ public enum MainCheckoutCopy {
 
     public static func pushLabel(upstream: String) -> String { "Push to \(upstream)" }
 
+    // MARK: board 02-native — the commits not pushed
+
+    /// The back button of a commit opened from the group.
+    public static let notPushed = "Not pushed"
+
+    /// The review sheet's group heading: "Not pushed · 4".
+    public static func notPushedHeading(_ ahead: Int) -> String { "\(notPushed) · \(ahead)" }
+
+    /// Under the group: "On develop, not on origin/develop."
+    public static func notPushedFooter(branch: String?, upstream: String?) -> String {
+        "On \(branch ?? "HEAD"), not on \(upstream ?? "its upstream")."
+    }
+
+    /// Past the runner's cap: "and 5 more not listed".
+    public static func moreNotListed(_ count: Int) -> String { "and \(count) more not listed" }
+
+    /// A folded commit list's way out: "3 more".
+    public static func moreCommits(_ hidden: Int) -> String { "\(hidden) more" }
+
     /// Before Commit and Push when the branch is one a project lands on. It informs; it never blocks.
     public static func managedBranchWarning(projectTitle: String) -> String {
         "This skips project \(projectTitle)'s landing check."
@@ -375,6 +394,8 @@ public struct MainCheckoutBar: Equatable, Sendable {
     public let pushLabel: String?
     /// The dot's tone: amber while the checkout holds uncommitted files.
     public let dirty: Bool
+    /// A › after the status: the runner lists the commits it counts (an older runner's snapshot has none).
+    public let caret: Bool
 
     /// The rules:
     /// - a session with no git (`shared-nogit`) has its own notice instead, and no main checkout;
@@ -383,7 +404,7 @@ public struct MainCheckoutBar: Equatable, Sendable {
     /// - Shared and Worktree sessions alike: both work in or fork from this one checkout;
     /// - without the runner's capability the bar still says what it sees, with no buttons.
     public static func make(health: RunnerRepoHealth?, isolationStatus: String?, isolated: Bool,
-                            actionsSupported: Bool) -> MainCheckoutBar? {
+                            actionsSupported: Bool, commitsListed: Bool = false) -> MainCheckoutBar? {
         guard isolationStatus != "shared-nogit", let health else { return nil }
         guard health.fileCount != nil || health.ahead != nil else { return nil }
         let files = health.fileCount ?? 0
@@ -401,7 +422,34 @@ public struct MainCheckoutBar: Equatable, Sendable {
                 ? (isolated ? MainCheckoutCopy.review : MainCheckoutCopy.reviewAndCommitShort) : nil,
             pushLabel: actionsSupported && ahead > 0 && files == 0
                 ? upstream.map(MainCheckoutCopy.pushLabel(upstream:)) : nil,
-            dirty: files > 0)
+            dirty: files > 0,
+            caret: ahead > 0 && commitsListed)
+    }
+}
+
+/// The review sheet's "Not pushed · N" group (board 02-native B and D; web `CommitList`). Alone when the
+/// checkout is clean; below the files, folded to the newest commit and "N more", when it is not.
+public struct MainCheckoutNotPushed: Equatable, Sendable {
+    public let heading: String
+    public let shown: [BranchCommit]
+    /// How many of the runner's commits the fold hides ("3 more"); 0 when every listed commit shows.
+    public let hidden: Int
+    /// Commits past the runner's cap ("and 5 more not listed"); 0 unless `commitsTruncated`.
+    public let notListed: Int
+    public let footer: String
+
+    /// Nil: nothing to show — no list from the runner (an older runner), or nothing ahead.
+    public static func make(snapshot: MainCheckoutSnapshot, expanded: Bool = false) -> MainCheckoutNotPushed? {
+        guard let commits = snapshot.commits, !commits.isEmpty else { return nil }
+        let fold = !snapshot.files.isEmpty && !expanded
+        let shown = fold ? Array(commits.prefix(1)) : commits
+        return MainCheckoutNotPushed(
+            heading: MainCheckoutCopy.notPushedHeading(max(snapshot.ahead ?? 0, commits.count)),
+            shown: shown,
+            hidden: commits.count - shown.count,
+            notListed: snapshot.commitsTruncated == true
+                ? max((snapshot.ahead ?? commits.count) - commits.count, 0) : 0,
+            footer: MainCheckoutCopy.notPushedFooter(branch: snapshot.branch, upstream: snapshot.upstream))
     }
 }
 

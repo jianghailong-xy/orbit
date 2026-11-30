@@ -4969,6 +4969,21 @@ export function WorkspaceView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setProjectPage and carryProjectPage are rebuilt each render
   }, [columnProjectId, landingsProjectId, composingRoute, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess,
     selectedId, allProjectMembers, selectedSession, selectedMissing, pageCoordinator, projectMembers, navigate, sessionPath]);
+  // The open conversation promoted to its project's coordinator (project_create from this session)
+  // opens that project's column beside it, unfolded even if it was folded by hand (owner 2026-11-30).
+  // Only a change seen while the conversation stays open counts: opening an existing coordinator does not.
+  const coordinatorPrev = useRef<{ sessionId: string | null; projectId: string | null | undefined }>({ sessionId: null, projectId: undefined });
+  const selectedCoordinatedProjectId = !selectedSession ? undefined
+    : selectedSession.projectMembership?.role === 'COORDINATOR' ? selectedSession.projectMembership.projectId : null;
+  useEffect(() => {
+    const prev = coordinatorPrev.current;
+    coordinatorPrev.current = { sessionId: selectedId, projectId: selectedCoordinatedProjectId };
+    if (isMobile || !selectedId || prev.sessionId !== selectedId) return;
+    if (prev.projectId !== null || !selectedCoordinatedProjectId) return;
+    foldProjectColumn(false);
+    if (columnProjectId !== selectedCoordinatedProjectId) setProjectPage(selectedCoordinatedProjectId, false, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- foldProjectColumn and setProjectPage are rebuilt each render
+  }, [selectedId, selectedCoordinatedProjectId, isMobile]);
 
   // The rows in the order they're actually on screen. Sectioning can reorder relative to the
   // server sort — Completed arrives ordered by completion time but buckets by last activity,

@@ -1088,6 +1088,26 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     await until(() => expect(column()).not.toBeNull());
     expect(stored.get('orbit.projectColumnFolded')).toBe('0');
   });
+
+  it('opens the column when the open conversation is promoted to its project’s coordinator, through a hand fold', async () => {
+    const stored = new Map<string, string>([['orbit.projectColumnFolded', '1']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, value); },
+      removeItem: (key: string) => { stored.delete(key); },
+    });
+    rows = [LOOSE, TASK];
+    await mount(() => expect(mounted().querySelector('.workspace-header .workspace-name')?.textContent).toBe(LOOSE.title));
+    expect(column()).toBeNull();
+    expect(projectSessionsButton()).toBeNull();
+    // project_create from this conversation makes it the project's coordinator.
+    rows = [{ ...LOOSE, projectMembership: membership('COORDINATOR') }, TASK];
+    await act(async () => { await client!.invalidateQueries(); });
+    await until(() => expect(column()).not.toBeNull());
+    expect(shown()).toBe(`/sessions/${LOOSE.id}?project=${PROJECT_ID}`);
+    expect(button().getAttribute('aria-pressed')).toBe('true');
+    expect(stored.get('orbit.projectColumnFolded')).toBe('0');
+  });
 });
 
 // Owner decisions of 2026-11-11 (docs/mocks/project-sessions-column, board 5): at phone width a project row

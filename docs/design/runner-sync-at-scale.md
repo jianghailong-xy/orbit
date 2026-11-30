@@ -620,6 +620,21 @@ full-reconcile churn; whether it is worth building once step 5 has shipped is qu
    delivery the p50 was 57.7 s and the p90 was 67.8 s, including queue wait before startup.
    The 334 claim RPCs all returned 200. Their p50 was 53 ms, p90 286 ms and maximum 3,963 ms.
    The apiserver logged zero `P2028` or `DATABASE_UNAVAILABLE` events during that replay.
+
+   The full rerun, end to end on the release that carries the fix (main `850ea9922a`, one beta.114 runner at
+   32 slots, 65,295 held sessions, 13 minutes): the startup reclaim read by need in 743 ms and finished 410
+   sessions in 3.76 s. 200 turns queued before the runner started — 347 pending together with the 147 the
+   broken run left behind — were all answered 26 s after the reclaim; their claim p50 was 14.2 s, the engine
+   starts and startup inside it. The failed run's whole batch of 500 stands ANSWERED (claim p50 7,566 s, the
+   wait it spent stuck), and the queue emptied. A further 500 turns to different sessions answered in 38 s;
+   their claim p50 was 20.0 s and maximum 40.0 s, which is queue wait behind 32 slots, not claim cost — the
+   statement itself ran 858 times at 2.4 ms mean and 9.7 ms maximum. No `P2028` or `DATABASE_UNAVAILABLE`
+   appeared in the apiserver's log over the 13 minutes. The runner held 119 MB after the reclaim, 149 MB idle
+   and 203 MB after the burst (19 threads, 980 open files, 32 warm engines), and the VM used 3.0 GB of its 6.
+   Heartbeats were 577 bytes each while 347 sessions needed supervision and 3.4 KB once 905 were supervised
+   (32 warm and the rest cold for less than `supervisorRetireAfter`), none refused. The heaviest statement over
+   the run totalled 2.9 s; one at 97 ms over 65,295 rows per call, 26 calls, is the runner-sized read question
+   6 describes, not a per-claim one. Queue and needed count were both 0 at the end.
 8. **One-day resync interval** as the bound on undetected drift: acceptable, or should it be tied to something
    observable instead? *Falls with question 2 (2026-11-30): without step 6 there is no resync.*
 

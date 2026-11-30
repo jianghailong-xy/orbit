@@ -43,6 +43,13 @@ export const START_VIEW_TASKS = 'View tasks ›';
 /** Beside it, while the plan is drawn as levels: the project page's task graph, full screen. */
 export const START_TASK_GRAPH = 'Task graph';
 export const START_PROJECT_ACTION = 'Start the project';
+/** The conversation's preview of the card, in iOS's words (`ApprovalReviewLayout`): the project
+ *  and its tally, and the press that opens the whole card — only to look, once Start is dead. */
+export function startPreviewSummary(title: string, criteria: number, tasks: number): string {
+  return `${title} · ${criteria} criteria · ${tasks} tasks`;
+}
+export const START_VIEW_DETAILS_AND_ACT = 'View details & act';
+export const START_VIEW_DETAILS = 'View details';
 /** What the armed composer asks for, once "Chat about this" has handed the reply to it. */
 export const START_CHAT_PLACEHOLDER = 'What should change before it starts?';
 /** The card's header when nobody asked — the owner's own Start… — and, after it, when the project

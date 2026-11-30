@@ -172,11 +172,3 @@ func TestRunLoopSweepsTmpAtStartAndAtSessionEnd(t *testing.T) {
 		t.Fatal("a supervisor's end does not ask for the session-end sweep once it has left the pool")
 	}
 }
-
-func runLoopSource(t *testing.T) string {
-	t.Helper()
-	data, err := os.ReadFile("runloop.go")
-	must(t, err)
-	body := string(data)
-	return body[strings.Index(body, "func runLoop("):]
-}

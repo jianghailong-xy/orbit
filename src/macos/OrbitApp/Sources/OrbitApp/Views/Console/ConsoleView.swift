@@ -18,6 +18,8 @@ struct ConsoleView: View {
     /// The transcript's one full-screen image viewer (see `SessionImagePreview`): the image it's open
     /// on, and the pages it was opened over.
     @Namespace private var imagePreviewNS
+    /// The glass the composer card and its folded pill share (`ComposerGlassMorph`).
+    @Namespace private var bandGlassNS
     @State private var imagePreviewTarget: ImagePreviewTarget?
     @State private var imagePreviewPages: [PreviewImage] = []
     @State private var fetchedToolImages = FetchedToolImages()
@@ -210,25 +212,40 @@ struct ConsoleView: View {
     /// history (`foldsBand`) — the one pill they stand behind (`ComposerBandFold`), centred and sunk
     /// below the band's foot to stand over the home indicator, as Safari's folded address bar does. A
     /// tap on the pill opens the band where the reader is.
+    ///
+    /// The fold is Safari's address bar folding (the owner, 2026-11-30): the composer card's glass and
+    /// the pill's are one glass (`ComposerGlassMorph`), so the card's shape shrinks into the capsule
+    /// and grows back out of it, while what each says crosses over inside; the cards above fade into
+    /// it. Under Reduce Motion the two only cross-fade.
     private func composerBand(_ console: ConsoleModel) -> some View {
         let folded = foldsBand(console)
+        #if os(iOS)
+        let morph = reduceMotion ? nil : ComposerGlassMorph(namespace: bandGlassNS, folded: folded)
+        #endif
         return ZStack(alignment: .bottom) {
             bandMembers(console)
                 .modifier(ComposerBandFold(folded: folded))
+                #if os(iOS)
+                .environment(\.composerGlassMorph, morph)
+                #endif
             #if os(iOS)
             if #available(iOS 26.0, *), folded {
-                FoldedBandBar(console: console, open: { bandOpened = true })
+                FoldedBandBar(console: console, glass: reduceMotion ? nil : bandGlassNS,
+                              open: { bandOpened = true })
                     // The pill hugs what it says; this only caps it, and a long draft is what gives way.
                     .padding(.horizontal, 72)
                     // Its foot is off the screen's edge, not the safe area's: the band stands on the
                     // safe area, so the pill reaches down into it by the difference.
                     .padding(.bottom, .foldedBandPillFoot - windowBottomInset)
-                    .transition(reduceMotion ? .opacity
-                                : .opacity.combined(with: .scale(scale: 0.8, anchor: .bottom)))
+                    .transition(.opacity)
             }
             #endif
         }
-        .animation(.smooth(duration: 0.3), value: folded)
+        #if os(iOS)
+        .modifier(ComposerBandGlassMorph(morph: morph))
+        #endif
+        .modifier(ComposerBandGlassContainer())
+        .animation(.smooth(duration: 0.35), value: folded)
         // Putting the keyboard away leaves the band open where the reader is, as a tap on its bar
         // does, until their next drag. A drag is how the keyboard goes, and a fold in the same breath
         // landed in the middle of the keyboard's own layout: the list read as at its tail for a frame,

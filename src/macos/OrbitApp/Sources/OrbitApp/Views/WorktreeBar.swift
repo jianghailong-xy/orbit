@@ -1594,7 +1594,8 @@ struct MainCheckoutBarView: View {
         if let workspaceID = ctx.workspaceID,
            let bar = MainCheckoutBar.make(health: ctx.workspace?.repoHealth,
                                           isolationStatus: console.worktree.detail?.isolationStatus,
-                                          isolated: ctx.isolated, actionsSupported: ctx.actionsSupported) {
+                                          isolated: ctx.isolated, actionsSupported: ctx.actionsSupported,
+                                          commitsListed: console.mainCheckout.commitsListed == true) {
             let model = console.mainCheckout
             HStack(spacing: 8) {
                 Button { if ctx.actionsSupported { model.openReview(workspaceID: workspaceID) } } label: {
@@ -1625,6 +1626,11 @@ struct MainCheckoutBarView: View {
             .composerBandCard()
             .padding(.bottom, .composerBandGap)
             .accessibilityIdentifier("main-checkout-bar")
+            // A › needs the snapshot: read it once while commits are counted, to tell a runner that lists
+            // them from an older one that doesn't.
+            .task(id: "\(workspaceID)-\(bar.ahead)") {
+                if bar.ahead > 0 { await model.learnCommitsListed(workspaceID: workspaceID) }
+            }
         }
     }
 
@@ -1643,6 +1649,10 @@ struct MainCheckoutBarView: View {
             }
             Text(status).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
                 .fixedSize(horizontal: !truncates, vertical: false)
+            // Right after the words: a phone's status gives way before the › does (the branch never does).
+            if bar.caret {
+                Text("›").font(.orbitLabel).foregroundStyle(.secondary).fixedSize()
+            }
             Spacer(minLength: 4)
         }
     }

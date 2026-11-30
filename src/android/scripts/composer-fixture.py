@@ -1,3 +1,4 @@
+import os
 #!/usr/bin/env python3
 """A07 loopback contract fixture. Records authenticated requests and accepted state, not a deployment."""
 import base64
@@ -35,6 +36,8 @@ class State:
         self.driveChats=[]; self.driveFab={'needsYou':0,'working':False}; self.driveGroups=[]; self.driveQuestions=[]; self.drivePosts=[]
         # The task card's state (task_card_states.STATES): the task the conversation runs, and the reads beside it, by path.
         self.taskReads={}
+        # The main checkout (docs/mocks/main-checkout-unpushed-commits): `{'files':N}` makes the workspace report it, 4 commits not pushed.
+        self.mainCheckout=None
     def detail(self):
         return {'id':SESSION,'title':'Composer conversation','workspaceId':WORKSPACE,'assignedRunnerId':RUNNER,
             'status':self.status,'runState':self.status,'lifecycleState':'OPEN','provider':'codex','model':'fixture-model',
@@ -44,10 +47,23 @@ class State:
         return {'drivePosts':self.drivePosts,'scope':'controlled HTTP fixture; not deployed backend','uniqueTurns':len(self.turns),'attempts':self.attempts,
             'turns':self.turns,'attachments':{k:{a:b for a,b in v.items() if a!='bytes'} for k,v in self.attachments.items()},
             'calls':self.calls,'controls':self.controls,'config':self.config,'rotations':self.rotation,'creations':self.creations,'downloads':self.downloads}
+# The runner's real answers for 21 commits not pushed with 3 dirty files and for one commit's read, as the web task captured them
+# (src/shared/src/main-checkout-unpushed.fixture.json): served as they are, but for the files list, which `files:0` empties.
+MC=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','shared','src','main-checkout-unpushed.fixture.json')))
+MC_COMMITS=MC['plain']['snapshot']['commits']
+def main_checkout_snapshot():
+    snap=dict(MC['plain']['snapshot']); n=state.mainCheckout['files']
+    if n==0: snap.update(files=[],fileCount=0,state='clean')
+    return snap
+def main_checkout_view(q):
+    commit=q.get('commit',[None])[0]
+    if commit is None: return {'snapshot':main_checkout_snapshot(),'actionsSupported':True}
+    paths=q.get('diff',[])
+    return {**MC['commit'],'snapshot':main_checkout_snapshot(),'diffs':[x for x in MC['commit']['diffs'] if x['path'] in paths],'actionsSupported':True}
 state=State()
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    def log_message(self,*args): pass
+    def log_message(self,fmt,*args): print(fmt%args,flush=True)
     def reply(self,value,status=200,mime='application/json'):
         data=value if isinstance(value,bytes) else encoded(value)
         self.send_response(status); self.send_header('Content-Type',mime); self.send_header('Content-Length',str(len(data))); self.end_headers()
@@ -73,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get('reset'): state.reset()
                 for k in ['losses','uploadFailures','uploadDelay','denial','status','expired','discussion','rejectTurnOnce','rejectTurnStatus','postDelay','createDelay',
                           'extraDetail','runnerExtra','providers','pools','retryMessage','rows','me','queuedTurns',
-                          'driveChats','driveFab','driveGroups','driveQuestions']:
+                          'driveChats','driveFab','driveGroups','driveQuestions','mainCheckout']:
                     if k in body: setattr(state,k,body[k])
                 # The task card: this conversation becomes a run of a task in that state, on a branch of its own.
                 if body.get('taskCard'):
@@ -219,7 +235,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in state.taskReads: return self.reply(state.taskReads[path])
         if path=='/api/users/me' and state.me is not None: return self.reply(state.me)
         if path=='/api/workspaces': return self.reply([{'id':WORKSPACE,'name':'Composer fixture','runnerId':RUNNER,'enabled':True}])
-        if path==f'/api/workspaces/{WORKSPACE}': return self.reply({'id':WORKSPACE,'name':'Composer fixture','runnerId':RUNNER,'provider':'codex','model':'fixture-model'})
+        if path==f'/api/workspaces/{WORKSPACE}/main-checkout' and state.mainCheckout is not None: return self.reply(main_checkout_view(parse_qs(url.query)))
+        if path==f'/api/workspaces/{WORKSPACE}': return self.reply({'id':WORKSPACE,'name':'Composer fixture','runnerId':RUNNER,'provider':'codex','model':'fixture-model',
+            **({'mainCheckoutActions':True,'repoHealth':{k:v for k,v in main_checkout_snapshot().items() if k in ('root','branch','head','state','upstream','ahead','behind','fileCount','fingerprint')}} if state.mainCheckout is not None else {})})
         if path=='/api/sessions': return self.reply([state.detail()] if parse_qs(url.query).get('view',['open'])[0]=='open' else [])
         if path==f'/api/sessions/{SESSION}': return self.reply(state.detail())
         if path==f'/api/sessions/{CREATED}': return self.reply({**state.detail(),'id':CREATED,'title':'Created conversation'})
