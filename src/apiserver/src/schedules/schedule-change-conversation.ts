@@ -112,7 +112,7 @@ export async function scheduleChangeOpening(tx: Tx, schedule: Schedule): Promise
     when: whenText(schedule),
     runsIn: scheduleRunsInText(names.get(schedule.workspaceId) ?? 'a deleted workspace', engine),
     may: scheduleMayText(schedule.accessLevel),
-    costs: scheduleCostsText(schedule.envelopeRunsPerWeek, schedule.envelopeRunLimitMinutes),
+    costs: scheduleCostsText(schedule.envelopeRunsPerWeek),
   };
 }
 

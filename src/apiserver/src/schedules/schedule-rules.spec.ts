@@ -240,7 +240,7 @@ test('runsPerWeek(EVERY) is slots per day × distinct weekdays', () => {
 });
 
 const env = (over: Partial<Envelope> = {}): Envelope => ({
-  workspaceId: 'w1', accessLevel: 'CHECK_ONLY', runsPerWeek: 7, runLimitMinutes: 30, ...over,
+  workspaceId: 'w1', accessLevel: 'CHECK_ONLY', runsPerWeek: 7, ...over,
 });
 
 test('envelope: a WHEN rule\'s command other than the approved one widens it; the same one is inside', () => {
@@ -252,12 +252,11 @@ test('envelope: a WHEN rule\'s command other than the approved one widens it; th
   assert.equal(judged.next.commandHash, 'b', 'Allow approves the new command');
 });
 
-test('envelope: each of the four parts widens, and narrower values are inside', () => {
+test('envelope: each of the three parts widens, and narrower values are inside', () => {
   assert.deepEqual(widenedParts(env(), env({ workspaceId: 'w2' })), ['WORKSPACE']);
   assert.deepEqual(widenedParts(env(), env({ accessLevel: 'OPEN_PR' })), ['ACCESS_LEVEL']);
   assert.deepEqual(widenedParts(env({ runsPerWeek: 1 }), env()), ['RUNS_PER_WEEK']);
-  assert.deepEqual(widenedParts(env(), env({ runLimitMinutes: 31 })), ['RUN_LIMIT']);
-  assert.deepEqual(widenedParts(env({ accessLevel: 'OPEN_PR' }), env({ runsPerWeek: 1, runLimitMinutes: 10 })), []);
+  assert.deepEqual(widenedParts(env({ accessLevel: 'OPEN_PR' }), env({ runsPerWeek: 1 })), []);
 });
 
 test('envelope: a person narrows it, a run does not, and only the parts the change narrowed', () => {
@@ -271,10 +270,10 @@ test('envelope: a person narrows it, a run does not, and only the parts the chan
   const untouched = judgeEnvelopeChange(wide, env({ runsPerWeek: 1, accessLevel: 'OPEN_PR' }), env({ runsPerWeek: 1, accessLevel: 'OPEN_PR' }), 'SESSION');
   assert.deepEqual(untouched.next, wide);
   // Outside: on Allow the widened part takes what is needed, a narrowed one shrinks.
-  const mixed = judgeEnvelopeChange(env(), env(), env({ runLimitMinutes: 60, runsPerWeek: 2 }), 'SESSION');
+  const mixed = judgeEnvelopeChange(env(), env(), env({ accessLevel: 'OPEN_PR', runsPerWeek: 2 }), 'SESSION');
   assert.equal(mixed.inside, false);
-  assert.deepEqual(mixed.widens, ['RUN_LIMIT']);
-  assert.deepEqual(mixed.next, env({ runLimitMinutes: 60, runsPerWeek: 2 }));
+  assert.deepEqual(mixed.widens, ['ACCESS_LEVEL']);
+  assert.deepEqual(mixed.next, env({ accessLevel: 'OPEN_PR', runsPerWeek: 2 }));
 });
 
 

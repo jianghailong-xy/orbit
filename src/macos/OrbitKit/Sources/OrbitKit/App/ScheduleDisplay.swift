@@ -305,7 +305,7 @@ public enum ScheduleDisplay {
         fill(runsPerWeek == 1 ? C.Costs.runsOne : C.Costs.runsOther, ["count": String(runsPerWeek)])
     }
 
-    /// The Costs line, "Up to 7 runs a week, 30 min each", with the part the card sets in bold.
+    /// The Costs line, "Up to 7 runs a week", with the part the card sets in bold.
     public struct CostsParts: Equatable, Sendable {
         public let text: String
         public let before: String
@@ -313,9 +313,9 @@ public enum ScheduleDisplay {
         public let after: String
     }
 
-    public static func costsParts(runsPerWeek: Int, runLimitMinutes: Int) -> CostsParts {
+    public static func costsParts(runsPerWeek: Int) -> CostsParts {
         let emphasis = runsPerWeekText(runsPerWeek)
-        let text = fill(C.Costs.upTo, ["runs": emphasis, "minutes": String(runLimitMinutes)])
+        let text = fill(C.Costs.upTo, ["runs": emphasis])
         guard let range = text.range(of: emphasis) else {
             return CostsParts(text: text, before: text, emphasis: "", after: "")
         }
@@ -323,14 +323,13 @@ public enum ScheduleDisplay {
                           after: String(text[range.upperBound...]))
     }
 
-    public static func costsText(runsPerWeek: Int, runLimitMinutes: Int) -> String {
-        costsParts(runsPerWeek: runsPerWeek, runLimitMinutes: runLimitMinutes).text
+    public static func costsText(runsPerWeek: Int) -> String {
+        costsParts(runsPerWeek: runsPerWeek).text
     }
 
-    /// "Allowed: up to 7 runs a week, 30 min each", under This month.
-    public static func allowedText(runsPerWeek: Int, runLimitMinutes: Int) -> String {
-        fill(C.Costs.allowed, ["costs": fill(C.Costs.upToLower, ["runs": runsPerWeekText(runsPerWeek),
-                                                                 "minutes": String(runLimitMinutes)])])
+    /// "Allowed: up to 7 runs a week", under This month.
+    public static func allowedText(runsPerWeek: Int) -> String {
+        fill(C.Costs.allowed, ["costs": fill(C.Costs.runsOnly, ["runs": runsPerWeekText(runsPerWeek)])])
     }
 
     /// "14 runs · 41 min".
@@ -719,7 +718,6 @@ public enum ScheduleDisplay {
         if after.workspaceId != before.workspaceId { parts.append("WORKSPACE") }
         if (accessOrder[after.accessLevel] ?? 0) > (accessOrder[before.accessLevel] ?? 0) { parts.append("ACCESS_LEVEL") }
         if after.runsPerWeek > before.runsPerWeek { parts.append("RUNS_PER_WEEK") }
-        if after.runLimitMinutes > before.runLimitMinutes { parts.append("RUN_LIMIT") }
         if let hash = after.commandHash, hash != before.commandHash { parts.append("PROBE_COMMAND") }
         return parts
     }
@@ -731,12 +729,12 @@ public enum ScheduleDisplay {
         public let text: String
     }
 
-    /// The part a card is about: access first, then where it runs, how often, how long.
+    /// The part a card is about: access first, then where it runs, how often.
     static func headPart(_ widens: [String]) -> String? {
-        ["ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK", "RUN_LIMIT"].first(where: widens.contains)
+        ["ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK"].first(where: widens.contains)
     }
 
-    /// An envelope card's Now and Asked lines (board 2/2 ② ③). Now names the run limit only where it differs.
+    /// An envelope card's Now and Asked lines (board 2/2 ② ③).
     public static func envelopeSides(widens: [String], now: ScheduleEnvelope?, asked: ScheduleEnvelope,
                                      ruleNow: ScheduleRule? = nil, ruleAsked: ScheduleRule? = nil,
                                      workspaceNames: [String: String] = [:]) -> (now: EnvelopeSide?, asked: EnvelopeSide) {
@@ -752,10 +750,7 @@ public enum ScheduleDisplay {
                 let command = rule?.condition?.command ?? ""
                 return EnvelopeSide(lead: command, detail: "", text: command)
             }
-            let sameLimit = now?.runLimitMinutes == asked.runLimitMinutes
-            let costs = isNow && sameLimit
-                ? fill(C.Costs.runsOnly, ["runs": runsPerWeekText(e.runsPerWeek)])
-                : fill(C.Costs.upToLower, ["runs": runsPerWeekText(e.runsPerWeek), "minutes": String(e.runLimitMinutes)])
+            let costs = fill(C.Costs.runsOnly, ["runs": runsPerWeekText(e.runsPerWeek)])
             let lead = part == "WORKSPACE"
                 ? (workspaceNames[e.workspaceId] ?? e.workspaceId)
                 : rule.map { ruleText($0, form: .short) } ?? ""
@@ -778,7 +773,6 @@ public enum ScheduleDisplay {
         let part = headPart(widens)
         if part == "ACCESS_LEVEL", now?.accessLevel == "CHECK_ONLY" { return C.keep["ACCESS_LEVEL"]! }
         if part == "RUNS_PER_WEEK", now?.runsPerWeek == 1 { return C.keep["RUNS_PER_WEEK"]! }
-        if part == "RUN_LIMIT", let now { return fill(C.keep["RUN_LIMIT"]!, ["minutes": String(now.runLimitMinutes)]) }
         if part == "WORKSPACE", let workspaceName { return fill(C.keep["WORKSPACE"]!, ["workspace": workspaceName]) }
         if part == "PROBE_COMMAND" { return ScheduleConditionCopy.keep }
         return C.keep["other"]!
@@ -872,7 +866,6 @@ public enum ScheduleDisplay {
     static func fieldValueText(_ field: String, _ value: JSONValue?, names: [String: String]) -> String {
         guard let value, value != .null else { return field == "endAt" || field == "maxRuns" ? C.History.noEnd : "" }
         if field == "accessLevel" { return C.access[value.asString ?? ""]?.label ?? (value.asString ?? "") }
-        if field == "runLimitMinutes" { return fill(C.History.minutes, ["minutes": value.asString ?? ""]) }
         if field == "workspaceId" { return names[value.asString ?? ""] ?? (value.asString ?? "") }
         return value.asString ?? ""
     }
@@ -944,8 +937,7 @@ public enum ScheduleDisplay {
     /// The web takes the first key the change wrote; a Swift dictionary has no order, so the field list's
     /// order (`history.fields`) stands in for it.
     static func orderedFirst(after: [String: JSONValue], among fields: [String]) -> String? {
-        let order = ["title", "prompt", "intent", "rule", "timezone", "endAt", "maxRuns", "accessLevel", "runLimitMinutes",
-                     "workspaceId"]
+        let order = ["title", "prompt", "intent", "rule", "timezone", "endAt", "maxRuns", "accessLevel", "workspaceId"]
         return order.first(where: fields.contains) ?? fields.first
     }
 

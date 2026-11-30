@@ -437,7 +437,7 @@ test('§8.5 maxRuns is inside the envelope: a session sets it at once; at or bel
   await refusedWith(schedules.update(w.session, s.id, { maxRuns: 0 }), 'SCHEDULE_MAX_RUNS_INVALID');
   // Also beside a change that needs a card (every 30 minutes is more runs a week than allowed): refused before it.
   await refusedWith(
-    schedules.update(w.session, s.id, { rule: every(30), runLimitMinutes: 15, maxRuns: 2 }),
+    schedules.update(w.session, s.id, { rule: every(30), maxRuns: 2 }),
     'SCHEDULE_MAX_RUNS_ALREADY_REACHED',
   );
   assert.equal(await db.scheduleChangeRequest.count({ where: { scheduleId: s.id, kind: 'UPDATE' } }), 0, 'no card was written');

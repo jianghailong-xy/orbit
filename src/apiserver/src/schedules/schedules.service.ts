@@ -16,7 +16,7 @@
  * THE RULE (§4, schedule-envelope.ts)
  * ===================================
  * A change from a session inside the envelope applies at once and writes a ScheduleRevision. A change that grows
- * it — another workspace, a wider access level, more runs a week, a longer run limit — applies nothing and is
+ * it — another workspace, a wider access level, more runs a week — applies nothing and is
  * written as a PENDING ScheduleChangeRequest, which only the OWNER's Allow applies. A session's create is always
  * such a request: the card's Create is the press that writes the first envelope. A session cannot ask for an
  * access level whose mode is wider than its own (PERMISSION_MODE_WIDER_THAN_SESSION).
@@ -52,8 +52,6 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ACCESS_LEVEL_MODE,
-  DEFAULT_RUN_LIMIT_MINUTES,
-  MAX_RUN_LIMIT_MINUTES,
   judgeEnvelopeChange,
   sameEnvelope,
   type AccessLevel,
@@ -122,7 +120,6 @@ export interface ScheduleCreateInput {
    */
   timezone?: string | null;
   accessLevel: AccessLevel;
-  runLimitMinutes?: number;
   startAt?: Date;
   endAt?: Date | null;
   /** The planned end by count (§8.5): the schedule stops after this many runs have started. */
@@ -181,7 +178,6 @@ export interface SchedulePatch {
   /** null removes it. At or below the runs already started is refused (SCHEDULE_MAX_RUNS_ALREADY_REACHED). */
   maxRuns?: number | null;
   accessLevel?: AccessLevel;
-  runLimitMinutes?: number;
   workspaceId?: string;
 }
 
@@ -206,12 +202,12 @@ type Tx = Prisma.TransactionClient;
 type FieldValues = Record<string, unknown>;
 
 const PATCH_FIELDS = [
-  'intent', 'title', 'prompt', 'rule', 'timezone', 'endAt', 'maxRuns', 'accessLevel', 'runLimitMinutes', 'workspaceId',
+  'intent', 'title', 'prompt', 'rule', 'timezone', 'endAt', 'maxRuns', 'accessLevel', 'workspaceId',
   'readBack',
 ] as const;
 
 /** The fields that say when and how much a schedule runs: a change of these alone is no restated goal (§8.2). */
-const RESCHEDULE_FIELDS = ['rule', 'timezone', 'endAt', 'maxRuns', 'accessLevel', 'runLimitMinutes'] as const;
+const RESCHEDULE_FIELDS = ['rule', 'timezone', 'endAt', 'maxRuns', 'accessLevel'] as const;
 
 /**
  * Whether `patch` changes only when and how much the schedule runs, besides any intent and read-back it carries:
@@ -320,33 +316,6 @@ function checkTimezone(timezone: string): void {
   }
 }
 
-function checkRunLimit(minutes: number): void {
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_RUN_LIMIT_MINUTES) {
-    throw refusal(
-      'BAD_REQUEST',
-      'SCHEDULE_RUN_LIMIT_INVALID',
-      `A run limit is a whole number of minutes from 1 to ${MAX_RUN_LIMIT_MINUTES}.`,
-    );
-  }
-}
-
-/** An EVERY rule's run ends before its next slot is due: its run limit is shorter than its interval. */
-function checkRunLimitFitsRule(rule: ScheduleRule, runLimitMinutes: number): void {
-  if (rule.kind === 'EVERY' && runLimitMinutes >= rule.minutes) {
-    throw refusal(
-      'BAD_REQUEST',
-      'SCHEDULE_RUN_LIMIT_NOT_SHORTER_THAN_INTERVAL',
-      `A run limit of ${runLimitMinutes} minutes is not shorter than the ${rule.minutes}-minute interval: ` +
-        `give a run limit under ${rule.minutes} minutes, or a longer interval.`,
-    );
-  }
-}
-
-/** The run limit a schedule gets when it names none: half an EVERY rule's interval, at most the default (30). */
-function defaultRunLimit(rule: ScheduleRule): number {
-  return rule.kind === 'EVERY' ? Math.min(DEFAULT_RUN_LIMIT_MINUTES, rule.minutes / 2) : DEFAULT_RUN_LIMIT_MINUTES;
-}
-
 /** A planned end by count is a whole number of started runs, at least 1 (§8.5); null is none. */
 function checkMaxRuns(value: unknown): void {
   if (value === null) return;
@@ -395,13 +364,12 @@ function checkText(name: string, value: unknown): void {
 }
 
 /** What a schedule's settings need of the envelope. */
-function needOf(s: { workspaceId: string; accessLevel: AccessLevel; rule: unknown; runLimitMinutes: number }): Envelope {
+function needOf(s: { workspaceId: string; accessLevel: AccessLevel; rule: unknown }): Envelope {
   const rule = ruleOf(s.rule);
   return {
     workspaceId: s.workspaceId,
     accessLevel: s.accessLevel,
     runsPerWeek: runsPerWeek(rule),
-    runLimitMinutes: s.runLimitMinutes,
     commandHash: ruleCommandHash(rule),
   };
 }
@@ -423,7 +391,6 @@ function envelopeOf(s: Schedule): Envelope {
     workspaceId: s.envelopeWorkspaceId,
     accessLevel: s.envelopeAccessLevel,
     runsPerWeek: s.envelopeRunsPerWeek,
-    runLimitMinutes: s.envelopeRunLimitMinutes,
     commandHash: s.envelopeCommandHash,
   };
 }
@@ -433,7 +400,6 @@ function envelopeColumns(e: Envelope) {
     envelopeWorkspaceId: e.workspaceId,
     envelopeAccessLevel: e.accessLevel,
     envelopeRunsPerWeek: e.runsPerWeek,
-    envelopeRunLimitMinutes: e.runLimitMinutes,
     envelopeCommandHash: e.commandHash ?? null,
   };
 }
@@ -1229,7 +1195,6 @@ export class SchedulesService {
         endAt: afterSchedule.endAt,
         maxRuns: afterSchedule.maxRuns,
         accessLevel: afterSchedule.accessLevel,
-        runLimitMinutes: afterSchedule.runLimitMinutes,
         workspaceId: afterSchedule.workspaceId,
         ...envelopeColumns(envelope),
         state,
@@ -1302,7 +1267,6 @@ export class SchedulesService {
         endAt: input.endAt,
         maxRuns: input.maxRuns,
         accessLevel: input.accessLevel,
-        runLimitMinutes: input.runLimitMinutes,
         ...envelopeColumns(envelope),
         state: 'ACTIVE',
         nextDueAt: due,
@@ -1524,12 +1488,9 @@ export class SchedulesService {
     if (input.findings != null && (typeof input.findings !== 'string' || input.findings.length > 60)) {
       throw refusal('BAD_REQUEST', 'SCHEDULE_FIELD_INVALID', 'findings is a plural noun of at most 60 characters.');
     }
-    if (input.runLimitMinutes != null) checkRunLimit(input.runLimitMinutes);
     if (input.maxRuns != null) checkMaxRuns(input.maxRuns);
     if (input.baseline) checkText('baseline key', input.baseline.key);
     const rule = ruleOf(input.rule);
-    const runLimitMinutes = input.runLimitMinutes ?? defaultRunLimit(rule);
-    checkRunLimitFitsRule(rule, runLimitMinutes);
     if (rule.kind === 'WHEN') {
       // docs/condition-triggers-design.md §4.1, §8: the agent ran the probe once; that reading is the card's Today.
       if (!input.baseline) {
@@ -1549,7 +1510,6 @@ export class SchedulesService {
       rule,
       timezone,
       accessLevel: input.accessLevel,
-      runLimitMinutes,
       startAt: input.startAt ?? null,
       endAt: input.endAt ?? null,
       maxRuns: input.maxRuns ?? null,
@@ -1592,7 +1552,6 @@ export class SchedulesService {
       endAt: s.endAt,
       maxRuns: s.maxRuns,
       accessLevel: s.accessLevel,
-      runLimitMinutes: s.runLimitMinutes,
       workspaceId: s.workspaceId,
     };
   }
@@ -1608,12 +1567,10 @@ export class SchedulesService {
     if (patch.endAt !== undefined) next.endAt = patch.endAt;
     if (patch.maxRuns !== undefined) (checkMaxRuns(patch.maxRuns), (next.maxRuns = patch.maxRuns));
     if (patch.accessLevel !== undefined) (checkAccessLevel(patch.accessLevel), (next.accessLevel = patch.accessLevel));
-    if (patch.runLimitMinutes !== undefined) (checkRunLimit(patch.runLimitMinutes), (next.runLimitMinutes = patch.runLimitMinutes));
     if (patch.workspaceId !== undefined) {
       checkText('workspace', patch.workspaceId);
       next.workspaceId = patch.workspaceId;
     }
-    if (patch.rule !== undefined || patch.runLimitMinutes !== undefined) checkRunLimitFitsRule(next.rule, next.runLimitMinutes);
     return next;
   }
 
@@ -1627,7 +1584,6 @@ export class SchedulesService {
       endAt: stored(s.endAt),
       maxRuns: s.maxRuns,
       accessLevel: s.accessLevel,
-      runLimitMinutes: s.runLimitMinutes,
       workspaceId: s.workspaceId,
     };
   }
@@ -1668,7 +1624,6 @@ interface Settings {
   endAt: Date | null;
   maxRuns: number | null;
   accessLevel: AccessLevel;
-  runLimitMinutes: number;
   workspaceId: string;
 }
 
