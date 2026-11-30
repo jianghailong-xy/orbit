@@ -11042,21 +11042,58 @@ button.chat-jump-start:hover {
   margin-top: 0;
 }
 
-/* A clone's progress in the waiting card (docs/mocks/clone-progress-wait-card ②): git's percentage between
-   the title and where it runs, on the bar the conversation's first line uses, drawn wider here. */
+/* A clone's progress in the waiting card (docs/mocks/clone-progress-wait-card ②): a row under the title and where
+   it runs, the stage on the left and git's percentage on the right. Both sides keep one width, so the bar stays
+   put from Queued to Unpacking. */
 .chat-clone-meter {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
-  font-size: 13px;
+  margin-top: 4px;
+  font-size: 12px;
   color: var(--text-2);
 }
-.chat-clone-meter .msc-clone-bar {
-  width: 220px;
+.chat-clone-meter .chat-clone-stage,
+.chat-clone-meter .msc-clone-pct {
+  flex: none;
+  width: 132px;
+  white-space: nowrap;
+}
+/* span.: outranks .chat-slot-wait span:first-child, which bolds a waiting note's first words. */
+.chat-clone-meter span.chat-clone-stage {
+  text-align: right;
+  color: var(--text-2);
+  font-weight: 400;
 }
 .chat-clone-meter .msc-clone-pct {
-  min-width: 34px;
   text-align: left;
+}
+.chat-clone-meter .msc-clone-bar {
+  position: relative;
+  width: 220px;
+  height: 6px;
+  border-radius: 3px;
+}
+.chat-clone-meter .msc-clone-bar i {
+  border-radius: 3px;
+}
+/* No percentage yet: a segment slides across instead of a fill. */
+.chat-clone-meter .chat-clone-bar-moving i {
+  position: absolute;
+  top: 0;
+  width: 30%;
+  animation: chat-clone-slide 1.4s ease-in-out infinite;
+}
+@keyframes chat-clone-slide {
+  from { left: -30%; }
+  to { left: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-clone-meter .chat-clone-bar-moving i {
+    animation: none;
+    left: 35%;
+  }
 }
 .chat-queued-desc.chat-clone-desc {
   max-width: 480px;

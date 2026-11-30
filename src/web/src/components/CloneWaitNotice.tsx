@@ -1,7 +1,6 @@
-import { LoadingOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { sessionQuery } from '../lib/queries';
-import { CLONE_WAIT_STARTS, cloneWaitTitle } from '../lib/runnerSlots';
+import { CLONE_WAIT_STARTS, cloneStage, cloneWaitTitle } from '../lib/runnerSlots';
 import { cloneNow, githubRepositoryOf, useCloneHeard } from '../lib/workspaceClone';
 import './MachineSetupCard.css';
 
@@ -29,43 +28,32 @@ export function useCloneWait(sessionId: string | null | undefined, workspace: Cl
 
 /**
  * The waiting card of a session held by its workspace's clone (board docs/mocks/clone-progress-wait-card ②): what is
- * cloning, git's percentage once it has said one, and where. The full-height card and the one under a transcript
- * both draw it.
+ * cloning and where, then a bar under both lines. Before git has said a percentage the bar moves without a number;
+ * after, it fills. The label beside it names the stage. The full-height card and the one under a transcript both
+ * draw it.
  */
-export function CloneWaitNotice({
-  clone,
-  machine,
-  spinner = true,
-}: {
-  clone: NonNullable<ReturnType<typeof useCloneWait>>;
-  machine: string;
-  /** Off where the card's own dots already say it is waiting. */
-  spinner?: boolean;
-}) {
+export function CloneWaitNotice({ clone, machine }: { clone: NonNullable<ReturnType<typeof useCloneWait>>; machine: string }) {
   const title = cloneWaitTitle(clone.state, clone.repository);
+  const known = clone.progress !== null;
   return (
     <>
-      <div className="chat-queued-title">
-        {spinner && clone.progress === null && <><LoadingOutlined className="msc-clone-spin" aria-hidden="true" />{' '}</>}
-        {title}
-      </div>
-      {clone.progress !== null && (
-        <div className="chat-clone-meter" aria-live="polite">
-          <span
-            className="msc-clone-bar"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={clone.progress}
-            aria-label={title}
-          >
-            <i style={{ width: `${clone.progress}%` }} />
-          </span>
-          <span className="msc-clone-pct">{`${clone.progress}%`}</span>
-        </div>
-      )}
+      <div className="chat-queued-title">{title}</div>
       <div className="chat-queued-desc chat-clone-desc">
         On <b>{machine}</b>. {CLONE_WAIT_STARTS}
+      </div>
+      <div className="chat-clone-meter" aria-live="polite">
+        <span className="chat-clone-stage">{cloneStage(clone.state, clone.progress)}</span>
+        <span
+          className={known ? 'msc-clone-bar' : 'msc-clone-bar chat-clone-bar-moving'}
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={known ? clone.progress! : undefined}
+          aria-label={title}
+        >
+          <i style={known ? { width: `${clone.progress}%` } : undefined} />
+        </span>
+        <span className="msc-clone-pct">{known ? `${clone.progress}%` : ''}</span>
       </div>
     </>
   );

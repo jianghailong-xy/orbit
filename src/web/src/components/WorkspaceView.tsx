@@ -12709,7 +12709,7 @@ export function WorkspaceView({
                     />
                   ) : (
                     cloneWait ? (
-                      <CloneWaitNotice clone={cloneWait} machine={runnerShownName} spinner={false} />
+                      <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
                     ) : (
                       <>
                         <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
