@@ -1,6 +1,7 @@
 # Design proposal: one runner image across apiservers during a deploy
 
-Status: proposal, revision 2, 2026-12-01. Nothing here is implemented yet. Revision 2 takes in a review by Claude Fable
+Status: proposal, revision 2, 2026-12-01. Nothing here is implemented yet. The implementation plan is
+[managed-runner-image-skew-plan.md](managed-runner-image-skew-plan.md). Revision 2 takes in a review by Claude Fable
 5.2 (summarised under "Review" at the end).
 
 ## The incident
