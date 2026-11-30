@@ -171,7 +171,7 @@ func systemdRestarts(unit string) int {
 // not know (LoadState=not-found). The error is systemctl's own, so a host without
 // systemd is told apart from a host that has no such unit.
 func systemdShow(unit string) (map[string]string, error) {
-	out, err := serviceQuery("systemctl", "show", unit, "--property=LoadState,ActiveState,SubState,NRestarts,ExecMainCode,ExecMainStatus")
+	out, err := serviceQuery("systemctl", "show", unit, "--property=LoadState,ActiveState,SubState,NRestarts,ExecMainCode,ExecMainStatus,UnitFileState,InvocationID")
 	if err != nil {
 		return nil, err
 	}
