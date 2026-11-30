@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -488,6 +489,12 @@ func TestClonerRecoversAfterRestart(t *testing.T) {
 	}
 	changed := make(chan struct{}, 8)
 	c := newCloner(context.Background(), testCloneMachine, func() { changed <- struct{}{} })
+	// git's percentages send a beat early, but no more than one per cloneProgressBeatEvery.
+	previous := cloneProgressBeatEvery
+	cloneProgressBeatEvery = time.Hour
+	t.Cleanup(func() { cloneProgressBeatEvery = previous })
+	var progressBeats atomic.Int32
+	c.progressed = func() { progressBeats.Add(1) }
 	request := fx.request("repo")
 	request.State = cloneStateCloning
 	reports, seq := c.snapshot()
@@ -507,6 +514,9 @@ func TestClonerRecoversAfterRestart(t *testing.T) {
 	}
 	if len(changed) == 0 {
 		t.Error("the end of the clone did not ask for a beat")
+	}
+	if n := progressBeats.Load(); n != 1 {
+		t.Errorf("git's percentages asked for %d early beats within cloneProgressBeatEvery, want 1", n)
 	}
 	// The answer to a beat sent before the outcome was carried still lists it: it is kept.
 	c.reconcile(&[]CloneRequest{request}, seq-1, true)
