@@ -1258,10 +1258,10 @@ final class AppModel {
             if terminalRequestToLight == lit { terminalRequestToLight = nil }
         }
         #if os(iOS)
-        // Settings is a sheet on the phone: raise it and put Machines on its stack, where the
-        // pending terminals are (the Machines half of the old Machines & models page).
+        // Settings is a sheet on the phone: raise it on its own list, where the pending terminals sit
+        // above the Machines group.
         settingsPresented = true
-        nav.settingsPath = [.settingsPage(.machines)]
+        nav.settingsPath = []
         #else
         selectedSection = .runners
         #endif
