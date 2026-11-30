@@ -316,7 +316,7 @@ test('§7.3 FAILED: push and Waiting on you; the third in a row says "failed 3 r
   assert.match(pending[0].why, /^The last run reported a failure: The releases page returned 503 \(Nov \d+, \d\d:\d\d\)\. /);
   assert.equal((await db.session.findUniqueOrThrow({ where: { id: one.sessionId } })).completedAt, null, 'a FAILED run\'s session stays open');
 
-  // The second fails without a report (its turn settled idle), the third past its limit.
+  // The second and the third fail without a report (their turns settled idle).
   const two = await nextRun(schedule.id);
   await db.conversationTurn.updateMany({ where: { sessionId: two.sessionId }, data: { status: 'ANSWERED' } });
   await db.session.update({ where: { id: two.sessionId }, data: { turnState: null } });
@@ -326,19 +326,22 @@ test('§7.3 FAILED: push and Waiting on you; the third in a row says "failed 3 r
   assert.equal(await runs.reconcileRun(two.run.id), 'FAILED');
   assert.equal((await runOf(two.run.id)).failureReason, 'NO_REPORT');
   const three = await nextRun(schedule.id);
-  advance(31 * MINUTE);
+  await db.conversationTurn.updateMany({ where: { sessionId: three.sessionId }, data: { status: 'ANSWERED' } });
+  await db.session.update({ where: { id: three.sessionId }, data: { turnState: null } });
+  assert.equal(await runs.reconcileRun(three.run.id), 'UNCHANGED');
+  advance(SCHEDULE_IDLE_SETTLE_MS);
   assert.equal(await runs.reconcileRun(three.run.id), 'FAILED');
-  assert.equal((await runOf(three.run.id)).failureReason, 'RUN_LIMIT');
+  assert.equal((await runOf(three.run.id)).failureReason, 'NO_REPORT');
 
   pushed = alertsOf(schedule.id);
   assert.deepEqual(pushed.map((a) => a.kind), ['FAILED', 'FAILED', 'FAILED']);
   assert.match(pushed[2].title, / failed 3 runs in a row$/);
-  assert.equal(pushed[2].body, 'The last run ran past its run limit. It keeps running until you pause it.');
+  assert.equal(pushed[2].body, 'The last run ended without a report. It keeps running until you pause it.');
   pending = await pendingItems(schedule.id);
   assert.equal(pending.length, 1, 'one failure item at a time: the newest');
   assert.equal(pending[0].scheduleRunId, three.run.id);
   assert.match(pending[0].title, / failed 3 runs in a row$/);
-  assert.match(pending[0].why, /^The last run ran past its run limit \(Nov \d+, \d\d:\d\d\)\. It keeps running on schedule until you pause it\./);
+  assert.match(pending[0].why, /^The last run ended without a report \(Nov \d+, \d\d:\d\d\)\. It keeps running on schedule until you pause it\./);
   assert.equal((await scheduleOf(schedule.id)).state, 'ACTIVE', 'failures never pause the schedule');
 
   const four = await nextRun(schedule.id);
@@ -760,7 +763,7 @@ test('§8.3/Waiting on you: a run asking for a wider envelope files an item; All
   assert.equal(item.scheduleRunId, run.id);
   assert.equal(item.askedBySessionId, sessionId);
   assert.match(item.title, /^Let .+ run more often\?$/);
-  assert.match(item.why, /Now: Mondays 10:00 · up to 1 run a week\. Asked: Daily 10:00 · up to 7 runs a week, 30 min each$/);
+  assert.match(item.why, /Now: Mondays 10:00 · up to 1 run a week\. Asked: Daily 10:00 · up to 7 runs a week$/);
   const pushed = alertsOf(schedule.id);
   assert.deepEqual(pushed.map((a) => a.kind), ['WIDEN']);
   assert.equal(pushed[0].ownerRequestId, item.id);
@@ -777,7 +780,7 @@ test('§8.3/Waiting on you: a run asking for a wider envelope files an item; All
   assert.equal((await db.ownerRequest.findUniqueOrThrow({ where: { id: pending[0].id } })).state, 'DONE');
 
   // Decline closes it the same way, through the same decide code S4's door calls.
-  const declinedAsk = await schedules.update(asRun, schedule.id, { runLimitMinutes: 90 });
+  const declinedAsk = await schedules.update(asRun, schedule.id, { rule: { kind: 'DAILY', time: '10:00' } });
   assert.equal(declinedAsk.outcome, 'PENDING');
   const [toDecline] = await pendingItems(schedule.id);
   assert.equal(toDecline.kind, 'SCHEDULE_WIDEN');
@@ -792,7 +795,7 @@ test('§8.3/Waiting on you: a run asking for a wider envelope files an item; All
 
   // A person's own ask from a conversation is the card in that conversation, not an item in Waiting on you.
   const person = await conversation(w);
-  const own = await schedules.update({ kind: 'SESSION', ownerId: w.ownerId, sessionId: person }, schedule.id, { runLimitMinutes: 60 });
+  const own = await schedules.update({ kind: 'SESSION', ownerId: w.ownerId, sessionId: person }, schedule.id, { rule: { kind: 'DAILY', time: '10:00' } });
   assert.equal(own.outcome, 'PENDING');
   assert.deepEqual(await pendingItems(schedule.id), []);
 });

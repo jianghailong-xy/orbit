@@ -611,7 +611,7 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
             }
             Section(SC.Inspector.thisMonth) {
                 detail?.usage?.let { Text(ScheduleDisplay.usageText(it.runs, it.minutes), style = MaterialTheme.typography.bodyMedium) }
-                Text(ScheduleDisplay.allowedText(s.envelope.runsPerWeek, s.envelope.runLimitMinutes), style = MaterialTheme.typography.bodySmall,
+                Text(ScheduleDisplay.allowedText(s.envelope.runsPerWeek), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             HistorySection(store, s, detail, condition, now, zone, openSession)

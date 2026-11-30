@@ -34,6 +34,13 @@ type Tx = Prisma.TransactionClient;
 
 export { scheduleMayText };
 
+/**
+ * Schedules have no run limit any more (migration 1850), but macOS, iOS and Android clients shipped before that
+ * decode `runLimitMinutes` as required on a card's Costs and an envelope (§9.3), and fail the whole card without it.
+ * Every view still carries the old default for them; current clients ignore it.
+ */
+const SHIPPED_CLIENT_RUN_LIMIT_MINUTES = 30;
+
 /** "Daily 10:00", "Weekdays at 09:00", "Mondays 10:00", "Mon, Thu 10:00", "Once": the cards' short form. */
 export function scheduleRuleText(rule: ScheduleRule): string {
   return sharedRuleText(rule as SharedRule, 'short');
@@ -77,8 +84,8 @@ function envelopeLines(e: Envelope, workspace: WorkspaceRef, engine: string | nu
     may: { accessLevel: e.accessLevel, text: scheduleMayText(e.accessLevel) },
     costs: {
       runsPerWeek: e.runsPerWeek,
-      runLimitMinutes: e.runLimitMinutes,
-      text: scheduleCostsText(e.runsPerWeek, e.runLimitMinutes),
+      runLimitMinutes: SHIPPED_CLIENT_RUN_LIMIT_MINUTES,
+      text: scheduleCostsText(e.runsPerWeek),
     },
   };
 }
@@ -432,13 +439,13 @@ export function scheduleView(s: Schedule, workspaces: Map<string, string>, names
     engine: (s.createdFromSessionId && names?.engines.get(s.createdFromSessionId)) || null,
     accessLevel: s.accessLevel,
     may: scheduleMayText(s.accessLevel),
-    runLimitMinutes: s.runLimitMinutes,
+    runLimitMinutes: SHIPPED_CLIENT_RUN_LIMIT_MINUTES,
     runsPerWeek: runsPerWeek(rule),
     envelope: {
       workspaceId: s.envelopeWorkspaceId,
       accessLevel: s.envelopeAccessLevel,
       runsPerWeek: s.envelopeRunsPerWeek,
-      runLimitMinutes: s.envelopeRunLimitMinutes,
+      runLimitMinutes: SHIPPED_CLIENT_RUN_LIMIT_MINUTES,
       commandHash: s.envelopeCommandHash,
     },
     state: s.state,

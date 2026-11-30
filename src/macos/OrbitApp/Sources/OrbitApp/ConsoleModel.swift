@@ -584,7 +584,10 @@ final class ConsoleModel {
         for refusal in permissionModeRefusals {
             if let i = refusal.answeredChange(in: permissionModeChanges) { placedAt[i] = refusal.at }
         }
-        return permissionModeChanges.enumerated().map { i, change in
+        let last = permissionModeChanges.count - 1
+        return permissionModeChanges.enumerated().filter { i, change in
+            change.drawn(isLatest: i == last, intent: permissionMode, actual: actualPermissionMode)
+        }.map { i, change in
             DeliveredDecisionCard(kind: .permissionModeChange(change), placement: .at(placedAt[i] ?? change.at))
         } + permissionModeRefusals.map {
             DeliveredDecisionCard(kind: .permissionModeRefusal($0), placement: .at($0.at))

@@ -204,22 +204,22 @@ object ScheduleDisplay {
     fun runsPerWeekText(runsPerWeek: Int): String =
         fill(if (runsPerWeek == 1) C.Costs.runsOne else C.Costs.runsOther, mapOf("count" to runsPerWeek.toString()))
 
-    /** The Costs line, "Up to 7 runs a week, 30 min each", with the part the card sets in bold. */
+    /** The Costs line, "Up to 7 runs a week", with the part the card sets in bold. */
     data class CostsParts(val text: String, val before: String, val emphasis: String, val after: String)
 
-    fun costsParts(runsPerWeek: Int, runLimitMinutes: Int): CostsParts {
+    fun costsParts(runsPerWeek: Int): CostsParts {
         val emphasis = runsPerWeekText(runsPerWeek)
-        val text = fill(C.Costs.upTo, mapOf("runs" to emphasis, "minutes" to runLimitMinutes.toString()))
+        val text = fill(C.Costs.upTo, mapOf("runs" to emphasis))
         val at = text.indexOf(emphasis)
         if (at < 0) return CostsParts(text, text, "", "")
         return CostsParts(text, text.substring(0, at), emphasis, text.substring(at + emphasis.length))
     }
 
-    fun costsText(runsPerWeek: Int, runLimitMinutes: Int): String = costsParts(runsPerWeek, runLimitMinutes).text
+    fun costsText(runsPerWeek: Int): String = costsParts(runsPerWeek).text
 
-    /** "Allowed: up to 7 runs a week, 30 min each", under This month. */
-    fun allowedText(runsPerWeek: Int, runLimitMinutes: Int): String = fill(C.Costs.allowed, mapOf("costs" to
-        fill(C.Costs.upToLower, mapOf("runs" to runsPerWeekText(runsPerWeek), "minutes" to runLimitMinutes.toString()))))
+    /** "Allowed: up to 7 runs a week", under This month. */
+    fun allowedText(runsPerWeek: Int): String = fill(C.Costs.allowed, mapOf("costs" to
+        fill(C.Costs.runsOnly, mapOf("runs" to runsPerWeekText(runsPerWeek)))))
 
     /** "14 runs · 41 min". */
     fun usageText(runs: Int, minutes: Int): String =
@@ -547,7 +547,6 @@ object ScheduleDisplay {
         if (after.workspaceId != before.workspaceId) add("WORKSPACE")
         if ((accessOrder[after.accessLevel] ?: 0) > (accessOrder[before.accessLevel] ?: 0)) add("ACCESS_LEVEL")
         if (after.runsPerWeek > before.runsPerWeek) add("RUNS_PER_WEEK")
-        if (after.runLimitMinutes > before.runLimitMinutes) add("RUN_LIMIT")
         if (after.commandHash != null && after.commandHash != before.commandHash) add("PROBE_COMMAND")
     }
 
@@ -555,10 +554,10 @@ object ScheduleDisplay {
     data class EnvelopeSide(val lead: String, val detail: String, val text: String)
     data class EnvelopeSides(val now: EnvelopeSide?, val asked: EnvelopeSide)
 
-    /** The part a card is about: access first, then where it runs, how often, how long. */
-    internal fun headPart(widens: List<String>): String? = listOf("ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK", "RUN_LIMIT").firstOrNull { it in widens }
+    /** The part a card is about: access first, then where it runs, how often. */
+    internal fun headPart(widens: List<String>): String? = listOf("ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK").firstOrNull { it in widens }
 
-    /** An envelope card's Now and Asked lines (board 2/2 ② ③). Now names the run limit only where it differs. */
+    /** An envelope card's Now and Asked lines (board 2/2 ② ③). */
     fun envelopeSides(widens: List<String>, now: ScheduleEnvelope?, asked: ScheduleEnvelope, ruleNow: ScheduleRule? = null,
                       ruleAsked: ScheduleRule? = null, workspaceNames: Map<String, String> = emptyMap()): EnvelopeSides {
         val part = headPart(widens)
@@ -573,9 +572,7 @@ object ScheduleDisplay {
                 val command = rule?.condition?.command ?: ""
                 return EnvelopeSide(command, "", command)
             }
-            val sameLimit = now?.runLimitMinutes == asked.runLimitMinutes
-            val costs = if (isNow && sameLimit) fill(C.Costs.runsOnly, mapOf("runs" to runsPerWeekText(e.runsPerWeek)))
-                else fill(C.Costs.upToLower, mapOf("runs" to runsPerWeekText(e.runsPerWeek), "minutes" to e.runLimitMinutes.toString()))
+            val costs = fill(C.Costs.runsOnly, mapOf("runs" to runsPerWeekText(e.runsPerWeek)))
             val lead = if (part == "WORKSPACE") workspaceNames[e.workspaceId] ?: e.workspaceId
                 else rule?.let { ruleText(it, RuleForm.short) } ?: ""
             return EnvelopeSide(lead, costs, if (lead.isEmpty()) capitalize(costs) else "$lead${C.separator}$costs")
@@ -595,7 +592,6 @@ object ScheduleDisplay {
         val part = headPart(widens)
         if (part == "ACCESS_LEVEL" && now?.accessLevel == "CHECK_ONLY") return C.keep.getValue("ACCESS_LEVEL")
         if (part == "RUNS_PER_WEEK" && now?.runsPerWeek == 1) return C.keep.getValue("RUNS_PER_WEEK")
-        if (part == "RUN_LIMIT" && now != null) return fill(C.keep.getValue("RUN_LIMIT"), mapOf("minutes" to now.runLimitMinutes.toString()))
         if (part == "WORKSPACE" && workspaceName != null) return fill(C.keep.getValue("WORKSPACE"), mapOf("workspace" to workspaceName))
         if (part == "PROBE_COMMAND") return ScheduleConditionCopy.keep
         return C.keep.getValue("other")
@@ -656,7 +652,6 @@ object ScheduleDisplay {
         val text = asString(value)
         return when (field) {
             "accessLevel" -> C.access[text ?: ""]?.label ?: text ?: ""
-            "runLimitMinutes" -> fill(C.History.minutes, mapOf("minutes" to (text ?: "")))
             "workspaceId" -> names[text ?: ""] ?: text ?: ""
             else -> text ?: ""
         }
@@ -724,7 +719,7 @@ object ScheduleDisplay {
     /** The web takes the first key the change wrote; the field list's order (`history.fields`) stands in for it, as on
      * OrbitKit, so the two clients agree. */
     internal fun orderedFirst(fields: List<String>): String? =
-        listOf("title", "prompt", "intent", "rule", "timezone", "endAt", "accessLevel", "runLimitMinutes", "workspaceId")
+        listOf("title", "prompt", "intent", "rule", "timezone", "endAt", "accessLevel", "workspaceId")
             .firstOrNull { it in fields } ?: fields.firstOrNull()
 
     /** A person's rename as the history says it (§8.4 *Rename*): "Renamed from “Codex check”". Null for any other record,

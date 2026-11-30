@@ -26,8 +26,10 @@ type runnerService struct {
 	// logFrom is logPath's size when the agent was loaded: the file outlives every runner that wrote
 	// to it, and what this one logs starts there.
 	logFrom int64
-	how     string   // how it comes back: "runs at boot", "starts at login" or that it does not
-	notes   []string // what its owner has to know about that, when anything
+	// userUnit says unit is the account's own (systemctl --user), not the system's.
+	userUnit bool
+	how      string   // how it comes back: "runs at boot", "starts at login" or that it does not
+	notes    []string // what its owner has to know about that, when anything
 }
 
 // What register waits for. onlineWait bounds it: past it, a runner still not heard from is reported,
@@ -124,19 +126,13 @@ func beatAfter(after, before *string) bool {
 // that only the restarts since count. A unit that is gone, failed or stopped is down, and so is one
 // restarted twice since: the runner exits within moments when it cannot start, and its unit restarts
 // it every 5 s.
-func systemdState(unit string, restartsBefore int) (serviceState, bool) {
-	props, ok := systemdProps(unit)
+func systemdState(unit string, userUnit bool, restartsBefore int) (serviceState, bool) {
+	props, ok := systemdProps(unit, userUnit)
 	if !ok {
 		return serviceState{}, false
 	}
 	restarts := atoiOr(props["NRestarts"], 0) - restartsBefore
-	var how string
-	switch props["ExecMainCode"] {
-	case "1": // CLD_EXITED
-		how = "exited with status " + props["ExecMainStatus"]
-	case "2", "3": // CLD_KILLED, CLD_DUMPED
-		how = "was killed by signal " + props["ExecMainStatus"]
-	}
+	how := systemdExitText(props)
 	switch {
 	case props["LoadState"] == "not-found":
 		return serviceState{down: true, summary: unit + " is no longer installed"}, true
@@ -155,16 +151,36 @@ func systemdState(unit string, restartsBefore int) (serviceState, bool) {
 	return serviceState{}, true
 }
 
+// systemdExitText is how a unit's main process ended, from the properties systemctl
+// reports: "" when it did not exit by itself.
+func systemdExitText(props map[string]string) string {
+	switch props["ExecMainCode"] {
+	case "1": // CLD_EXITED
+		return "exited with status " + props["ExecMainStatus"]
+	case "2", "3": // CLD_KILLED, CLD_DUMPED
+		return "was killed by signal " + props["ExecMainStatus"]
+	}
+	return ""
+}
+
 // systemdRestarts is unit's restart count now, for systemdState to count from.
-func systemdRestarts(unit string) int {
-	props, _ := systemdProps(unit)
+func systemdRestarts(unit string, userUnit bool) int {
+	props, _ := systemdProps(unit, userUnit)
 	return atoiOr(props["NRestarts"], 0)
 }
 
-func systemdProps(unit string) (map[string]string, bool) {
-	out, err := serviceQuery("systemctl", "show", unit, "--property=LoadState,ActiveState,SubState,NRestarts,ExecMainCode,ExecMainStatus")
+// systemdShow asks systemd about unit and returns what it said, even for a unit it does
+// not know (LoadState=not-found). The error is systemctl's own, so a host without
+// systemd is told apart from a host that has no such unit. userUnit asks the account's
+// own service manager (systemctl --user) instead of the system's.
+func systemdShow(unit string, userUnit bool) (map[string]string, error) {
+	args := []string{"show", unit, "--property=LoadState,ActiveState,SubState,NRestarts,ExecMainCode,ExecMainStatus,UnitFileState,InvocationID"}
+	if userUnit {
+		args = append([]string{"--user"}, args...)
+	}
+	out, err := serviceQuery("systemctl", args...)
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	props := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
@@ -172,7 +188,12 @@ func systemdProps(unit string) (map[string]string, bool) {
 			props[k] = v
 		}
 	}
-	return props, props["ActiveState"] != ""
+	return props, nil
+}
+
+func systemdProps(unit string, userUnit bool) (map[string]string, bool) {
+	props, err := systemdShow(unit, userUnit)
+	return props, err == nil && props["ActiveState"] != ""
 }
 
 // launchdExitGaps is how many polls may find the agent not running after a failed exit before that is a
@@ -227,8 +248,12 @@ func serviceLog(svc *runnerService, started time.Time, n int) []string {
 	var text string
 	switch {
 	case svc.unit != "":
-		out, err := serviceQuery("journalctl", "-u", svc.unit, "--since", "@"+strconv.FormatInt(started.Unix(), 10),
-			"--no-pager", "--output=cat", "-n", strconv.Itoa(n))
+		args := []string{"-u", svc.unit}
+		if svc.userUnit {
+			args = []string{"--user-unit", svc.unit}
+		}
+		out, err := serviceQuery("journalctl", append(args, "--since", "@"+strconv.FormatInt(started.Unix(), 10),
+			"--no-pager", "--output=cat", "-n", strconv.Itoa(n))...)
 		if err != nil {
 			return nil
 		}
@@ -257,6 +282,9 @@ func serviceLog(svc *runnerService, started time.Time, n int) []string {
 
 // whereToLook is the commands that show the service's state and its whole log.
 func (svc *runnerService) whereToLook() []string {
+	if svc.userUnit {
+		return []string{"systemctl --user status " + svc.unit, "journalctl --user-unit " + svc.unit + " -e"}
+	}
 	if svc.unit != "" {
 		return []string{"systemctl status " + svc.unit, "journalctl -u " + svc.unit + " -e"}
 	}

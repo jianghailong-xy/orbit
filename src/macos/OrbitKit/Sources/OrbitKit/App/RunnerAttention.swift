@@ -645,13 +645,13 @@ public enum RunnerAttention {
     private static func quotaWindow(_ row: PlanUsageRow) -> String {
         if let claude = claudeWindows[row.key] { return claude }
         // An Antigravity bucket, by the window agy names for it.
-        if row.remaining { return antigravityWindows[row.label] ?? RunnerPageCopy.RUNNER_QUOTA_OTHER }
+        if let antigravity = antigravityWindows[row.label] { return antigravity }
         return codexWindows.first { row.label.hasSuffix($0.label) }?.window ?? RunnerPageCopy.RUNNER_QUOTA_OTHER
     }
 
     /// How much of a window is used, whichever way its row counts it, as a quota sentence says it ("at
-    /// 96%"): an Antigravity bucket's row says what is left (`PlanUsageRow.remaining`), which read as
-    /// used would rank the window with the most room fullest.
+    /// 96%"): a row that says what is left (`PlanUsageRow.remaining`), read as used, would rank the
+    /// window with the most room fullest.
     private static func usedPercent(_ row: PlanUsageRow) -> Int {
         row.remaining ? 100 - row.percent : row.percent
     }

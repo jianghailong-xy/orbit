@@ -134,7 +134,6 @@ class PermissionModeDisplayTest {
             change("auto", "plan", "SOMETHING_NEW", at = "2026-11-22T12:00:12.000Z"),
             intent = "plan")
         assertEquals(listOf(
-            "Started in Auto",
             "Mode set to Plan by you, on the web",
             "Mode set to Accept Edits by you, on iOS",
             "Mode set to Don't Ask by you, on Mac",
@@ -149,7 +148,7 @@ class PermissionModeDisplayTest {
             "Mode changed to Plan",
         ), said.map { it.text })
         // The mode is the line's bold part.
-        assertEquals(listOf("Auto", "Plan", "Accept Edits"), said.take(3).map { it.mode })
+        assertEquals(listOf("Plan", "Accept Edits"), said.take(2).map { it.mode })
         assertEquals(said.size, said.map { it.key }.toSet().size)
     }
 
@@ -160,13 +159,13 @@ class PermissionModeDisplayTest {
         val corrected = lines(change(null, "auto", "CLAIM", at = "2026-11-22T12:00:00.000Z"),
             change("auto", "default", "ENGINE_REPORT", at = "2026-11-22T12:00:01.000Z"),
             change("default", "auto", "RUNNER_CORRECTION", at = "2026-11-22T12:00:02.000Z"))
-        assertEquals(listOf("Started in Auto", "Mode set back to Auto by the runner — Claude had started in Default"), corrected.map { it.text })
+        assertEquals(listOf("Mode set back to Auto by the runner — Claude had started in Default"), corrected.map { it.text })
         assertTrue(corrected.none { it.gap })
         assertEquals("Mode set back to Auto by the runner — Claude had restarted in Default", lines(
             change("auto", "default", "RESPAWN", at = "2026-11-22T12:00:01.000Z"),
             change("default", "auto", "RUNNER_CORRECTION", at = "2026-11-22T12:00:02.000Z")).single().text)
         // Before the runner acts, Claude's report is the line, and the gap's.
-        assertEquals(listOf(false, true), lines(change(null, "auto", "CLAIM", at = "2026-11-22T12:00:00.000Z"),
+        assertEquals(listOf(true), lines(change(null, "auto", "CLAIM", at = "2026-11-22T12:00:00.000Z"),
             change("auto", "default", "ENGINE_REPORT", at = "2026-11-22T12:00:01.000Z")).map { it.gap })
 
         val root = lines(change(null, "auto", "CLAIM"), intent = "bypassPermissions", runsAsRoot = true).single()
@@ -179,8 +178,8 @@ class PermissionModeDisplayTest {
 
         val haiku = lines(change(null, "auto", "CLAIM", at = "2026-11-22T12:00:00.000Z"),
             change("auto", "default", "OWNER_PICK", "android", at = "2026-11-22T12:00:01.000Z"), noAutoModel = "Haiku 4.5")
-        assertEquals(listOf("Started in Auto", "Mode now Default — you picked Haiku 4.5, which has no Auto"), haiku.map { it.text })
-        assertEquals(listOf(false, true), haiku.map { it.gap })
+        assertEquals(listOf("Mode now Default — you picked Haiku 4.5, which has no Auto"), haiku.map { it.text })
+        assertEquals(listOf(true), haiku.map { it.gap })
         assertEquals("Started in Default, not Auto — Haiku 4.5 has no Auto",
             lines(change(null, "default", "CLAIM"), noAutoModel = "Haiku 4.5").single().text)
     }
@@ -189,10 +188,12 @@ class PermissionModeDisplayTest {
     @Test fun onlyTheNewestLineCanBeAmber() {
         val closed = lines(change(null, "default", "CLAIM", at = "2026-11-22T12:00:00.000Z"),
             change("default", "auto", "OWNER_PICK", "android", at = "2026-11-22T12:00:01.000Z"), noAutoModel = "Haiku 4.5")
-        assertEquals(listOf("Started in Default", "Mode set to Auto by you, on Android"), closed.map { it.text })
+        assertEquals(listOf("Mode set to Auto by you, on Android"), closed.map { it.text })
         assertTrue(closed.none { it.gap })
-        // A mode the server has moved past since (the detail's actual is newer than its last change) is no gap either.
-        assertFalse(lines(change(null, "default", "CLAIM"), actual = "auto").single().gap)
+        // A mode the server has moved past since (the detail's actual is newer than its last change) is no gap either, and a
+        // first claim that is no gap is how every session starts: as on the web, it says nothing.
+        assertTrue(lines(change(null, "default", "CLAIM"), actual = "auto").isEmpty())
+        assertTrue(lines(change(null, "auto", "CLAIM")).isEmpty())
     }
 
     @Test fun eachLineGoesAfterTheLastRowStampedAtOrBeforeIt() {
@@ -228,10 +229,10 @@ class PermissionModeDisplayTest {
     @Test fun theTranscriptSaysTheRunnerCouldNotSwitchItAndWhy() {
         val said = PermissionModeDisplay.lines(listOf(change(null, "auto", "CLAIM", at = "2026-11-22T12:00:04.000Z"), report), "auto",
             "default", null, false, false, listOf(refusal))
-        assertEquals(listOf("Started in Auto", "Claude started in Default",
+        assertEquals(listOf("Claude started in Default",
             "Claude stays in Default — the runner couldn’t switch it to Auto: $words"), said.map { it.text })
         // The refusal is the gap's line now; the report it answers is said plainly.
-        assertEquals(listOf(false, false, true), said.map { it.gap })
+        assertEquals(listOf(false, true), said.map { it.gap })
         assertEquals("2026-11-22T12:00:06.000Z", said.last().at)
         // History once the owner moved on: still said, no longer amber.
         val later = PermissionModeDisplay.lines(listOf(report, change("default", "plan", "OWNER_PICK", "android", at = "2026-11-22T12:09:00.000Z")),

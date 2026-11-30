@@ -65,7 +65,8 @@ class PermissionModeShellTest : ComposerShellTest() {
         await { has(hasTestTag("composer-mode") and hasText("Auto")) }
         mode().assertContentDescriptionEquals("Permission mode Auto")
         assertFalse(has(hasTestTag("composer-mode-correcting"), unmerged = true) || has(hasTestTag("composer-mode-gap"), unmerged = true))
-        await { has(hasText("Started in Auto")) }
+        // As on the web, a first claim in the mode asked for is how every session starts and says nothing.
+        assertFalse(has(hasText("Started in Auto")))
         shot("01-running-auto")
         openModeMenu()
         item("auto").assertTextContains("✓", substring = true)
@@ -160,7 +161,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         // The reply comes after the runner's first correction (the payload's third change), as the board draws it.
         session("every-cause", replyAfter = 2)
         signIn(); openSession()
-        val said = listOf("Started in Auto", "Mode set back to Auto by the runner — Claude had started in Default",
+        val said = listOf("Mode set back to Auto by the runner — Claude had started in Default",
             "Mode set to Plan by you, on the web", "Mode set to Accept Edits by you, on iOS", "Mode set to Auto by you, on Android",
             "Mode set back to Auto by the runner — Claude had restarted in Default", "Mode set to Default by Orbit",
             "Mode set to Auto by you, on Android", "Mode now Default — you picked Haiku 4.5, which has no Auto")
@@ -173,11 +174,11 @@ class PermissionModeShellTest : ComposerShellTest() {
         lines.forEach { compose.onNodeWithTag(it.key).assertTextEquals(it.text) }
         // Claude's reports are said by the corrections that followed them, once each.
         assertFalse(has(hasText("Claude started in Default")) || has(hasText("Claude restarted in Default")))
-        // In time order, among the messages: the claim before the question, the first correction before the reply, the rest after it.
+        // In time order, among the messages: the first correction after the question and before the reply, the rest after it.
         val tops = lines.map { top(it.key) }
         assertEquals(tops.sorted(), tops)
-        assertTrue(tops[0] < top("event:1")); assertTrue(top("event:1") < tops[1]); assertTrue(tops[1] < top("event:2"))
-        assertTrue(top("event:2") < tops[2])
+        assertTrue(top("event:1") < tops[0]); assertTrue(tops[0] < top("event:2"))
+        assertTrue(top("event:2") < tops[1])
         shot("05-transcript-lines")
     }
 
@@ -208,16 +209,16 @@ class PermissionModeShellTest : ComposerShellTest() {
 
         val lines = PermissionModeDisplay.lines(all, PermissionModes.intent(detail), PermissionModes.actual(detail), noAutoModel = null,
             runsAsRoot = false, scheduledOnClaude = false)
-        assertEquals(1 + 6 + 52, lines.size)
+        assertEquals(6 + 52, lines.size)
         await { lines.all { has(hasTestTag(it.key)) } }
         // Each once, saying who or what made it.
         lines.forEach { line ->
             assertEquals(line.key, 1, compose.onAllNodesWithTag(line.key).fetchSemanticsNodes().size)
             compose.onNodeWithTag(line.key).assertTextEquals(line.text)
         }
-        assertEquals(listOf("Started in Auto", "Mode set to Plan by you, on the web", "Mode set to Auto by you, on iOS",
+        assertEquals(listOf("Mode set to Plan by you, on the web", "Mode set to Auto by you, on iOS",
             "Mode set to Accept Edits by you, on Android", "Mode set to Auto by you, on the web", "Mode set to Plan by you, on iOS",
-            "Mode set to Auto by you, on Android"), lines.take(7).map { it.text })
+            "Mode set to Auto by you, on Android"), lines.take(6).map { it.text })
         // In the order they were recorded, after the question that opened the session. Where each is in the whole transcript, not
         // the window: the reader follows the tail, so the oldest lines are above it, where their visible bounds are clipped to 0.
         fun y(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
@@ -229,9 +230,9 @@ class PermissionModeShellTest : ComposerShellTest() {
         assertEquals(before.map { "GET sessions/${ComposerShell.SESSION}/permission-mode-changes?before=$it" },
             ComposerShell.calls.filter { it.startsWith("GET sessions/${ComposerShell.SESSION}/permission-mode-changes") })
         shot("07-older-mode-changes")
-        // Scrolled up to where the session started: the lines the pages brought, the claim and the owner's picks.
+        // Scrolled up to where the session started: the lines the pages brought, the owner's picks.
         compose.onNodeWithTag("event:1").performScrollTo()
-        compose.onNodeWithTag(lines[6].key).assertIsDisplayed()
+        compose.onNodeWithTag(lines[5].key).assertIsDisplayed()
         shot("07b-older-mode-changes-start")
     }
 

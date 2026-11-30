@@ -5,7 +5,7 @@
  * a start — asks this, so none of them reads a session column as state (docs/session-three-state-design.md §11.5).
  *
  *   WORKING    held, and something executes or a turn is queued (phase RUNNING or PENDING). A queued turn kept from
- *              starting by a hold (`waitingOn: HOLD`) is WORKING too: its wait counts toward the run limit.
+ *              starting by a hold (`waitingOn: HOLD`) is WORKING too.
  *   WILL_WAKE  nothing executes, but something will give it a turn without anybody writing: a watch, a scheduled
  *              wake-up or an armed retry on a held session; on a released one only what revives a release. Asked
  *              beside PERSON, so an owner request the run filed does not hide it.

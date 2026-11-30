@@ -84,8 +84,7 @@ object ScheduleCopy {
         "LAND" to ScheduleAccessCopy("Edit and land on main", "edits in its own worktree, then Orbit merges it into main after the run. It can't release or deploy.", "edits in its own worktree, then Orbit merges it into main after the run. It can't release or deploy."),
     )
     object Costs {
-        const val upTo = "Up to {runs}, {minutes} min each"
-        const val upToLower = "up to {runs}, {minutes} min each"
+        const val upTo = "Up to {runs}"
         const val runsOnly = "up to {runs}"
         const val runsOne = "{count} run a week"
         const val runsOther = "{count} runs a week"
@@ -232,7 +231,6 @@ object ScheduleCopy {
     val keep: Map<String, String> = mapOf(
         "ACCESS_LEVEL" to "Keep check only",
         "RUNS_PER_WEEK" to "Keep weekly",
-        "RUN_LIMIT" to "Keep {minutes} min",
         "WORKSPACE" to "Keep in {workspace}",
         "other" to "Keep as it is",
     )
@@ -276,7 +274,6 @@ object ScheduleCopy {
             "endAt" to "Ends",
             "maxRuns" to "Runs",
             "accessLevel" to "Access",
-            "runLimitMinutes" to "Run limit",
             "workspaceId" to "Workspace",
             "readBack" to "Read-back",
         )
@@ -288,7 +285,6 @@ object ScheduleCopy {
         const val paused = "Paused"
         const val resumed = "Resumed"
         const val ended = "Ended: {reason}"
-        const val minutes = "{minutes} min"
         const val noEnd = "no end"
         const val renamed = "Renamed from “{title}”"
     }
@@ -300,7 +296,7 @@ object ScheduleCopy {
         const val runsIn = "Runs in"
         const val may = "May"
         const val costs = "Costs"
-        const val tail = "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, longer runs, more access or another workspace need your Allow."
+        const val tail = "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, more access or another workspace need your Allow."
         const val placeholder = "Say what to change…"
         const val openSchedule = "Open"
         const val openInScheduled = "Open in Scheduled"
@@ -331,7 +327,6 @@ object ScheduleCopy {
         val titles: Map<String, String> = mapOf(
             "ACCESS_LEVEL" to "Let {title} open PRs?",
             "RUNS_PER_WEEK" to "Let {title} run more often?",
-            "RUN_LIMIT" to "Let {title} run longer?",
             "PROBE_COMMAND" to "Let {title} check with a new command?",
             "WORKSPACE" to "Let {title} run in {workspace}?",
         )
@@ -460,7 +455,6 @@ object ScheduleCopy {
         "access.LAND.detail" to access.getValue("LAND").detail,
         "access.LAND.brief" to access.getValue("LAND").brief,
         "costs.upTo" to Costs.upTo,
-        "costs.upToLower" to Costs.upToLower,
         "costs.runsOnly" to Costs.runsOnly,
         "costs.runs.one" to Costs.runsOne,
         "costs.runs.other" to Costs.runsOther,
@@ -588,7 +582,6 @@ object ScheduleCopy {
         "stopConfirm.cancel" to StopConfirm.cancel,
         "keep.ACCESS_LEVEL" to keep.getValue("ACCESS_LEVEL"),
         "keep.RUNS_PER_WEEK" to keep.getValue("RUNS_PER_WEEK"),
-        "keep.RUN_LIMIT" to keep.getValue("RUN_LIMIT"),
         "keep.WORKSPACE" to keep.getValue("WORKSPACE"),
         "keep.other" to keep.getValue("other"),
         "every.minutes" to Every.minutes,
@@ -623,7 +616,6 @@ object ScheduleCopy {
         "history.fields.endAt" to History.fields.getValue("endAt"),
         "history.fields.maxRuns" to History.fields.getValue("maxRuns"),
         "history.fields.accessLevel" to History.fields.getValue("accessLevel"),
-        "history.fields.runLimitMinutes" to History.fields.getValue("runLimitMinutes"),
         "history.fields.workspaceId" to History.fields.getValue("workspaceId"),
         "history.fields.readBack" to History.fields.getValue("readBack"),
         "history.change" to History.change,
@@ -634,7 +626,6 @@ object ScheduleCopy {
         "history.paused" to History.paused,
         "history.resumed" to History.resumed,
         "history.ended" to History.ended,
-        "history.minutes" to History.minutes,
         "history.noEnd" to History.noEnd,
         "history.renamed" to History.renamed,
         "changeConversation.title" to ChangeConversation.title,
@@ -668,7 +659,6 @@ object ScheduleCopy {
         "createCard.noticeAbout" to CreateCard.noticeAbout,
         "envelopeCard.titles.ACCESS_LEVEL" to EnvelopeCard.titles.getValue("ACCESS_LEVEL"),
         "envelopeCard.titles.RUNS_PER_WEEK" to EnvelopeCard.titles.getValue("RUNS_PER_WEEK"),
-        "envelopeCard.titles.RUN_LIMIT" to EnvelopeCard.titles.getValue("RUN_LIMIT"),
         "envelopeCard.titles.PROBE_COMMAND" to EnvelopeCard.titles.getValue("PROBE_COMMAND"),
         "envelopeCard.titles.WORKSPACE" to EnvelopeCard.titles.getValue("WORKSPACE"),
         "envelopeCard.now" to EnvelopeCard.now,

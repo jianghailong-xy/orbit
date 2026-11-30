@@ -36,8 +36,8 @@ class AntigravityAccountsTest {
         val rows = RunnerPage.accountWindows(runner, "antigravity", "default")
         assertEquals(listOf("Weekly", "5-hour"), rows.map { it.label })
         assertEquals(listOf("gemini-weekly", "3p-5h"), rows.map { it.groupLabel })
-        assertEquals(listOf(72, 18), rows.map { it.percent })
-        assertTrue(rows.all { it.remaining })
+        assertEquals(listOf(28, 82), rows.map { it.percent })
+        assertFalse(rows.any { it.remaining })
         assertEquals(listOf("2026-10-09T03:00:00Z", "2026-10-04T08:00:00Z"), rows.map { it.window.str("resetsAt") })
     }
 
@@ -91,11 +91,11 @@ class AntigravityAccountsTest {
 
     @Test fun zeroRemainingIsSpentAndSignedOutHasNoQuota() {
         val row = usageRows(json("""{"provider":"antigravity","buckets":[{"id":"3p-5h","window":"5h","remainingFraction":0,"resetTime":"2026-10-04T08:00:00Z"}]}""")).single()
-        assertEquals(0, row.percent)
+        assertEquals(100, row.percent)
         assertEquals(100.0, row.utilization, 0.0001)
         assertTrue(row.nearLimit)
-        assertTrue(row.remaining)
-        // Spent: its gauge is full (and red), not an empty track at 0% remaining.
+        assertFalse(row.remaining)
+        // Spent: its gauge is full (and red).
         assertTrue(row.spent)
         assertEquals(1f, row.gaugeFraction, 0f)
         assertTrue(RunnerPage.engineWindows(fixture("expired"), "antigravity").isEmpty())
@@ -107,7 +107,7 @@ class AntigravityAccountsTest {
             {"id":"gemini-5h","window":"5h","remainingFraction":0.04},
             {"id":"gemini-argon-wtu-weekly","window":"weekly","remainingFraction":0}]}"""))
         assertEquals(listOf(false, false, true), rows.map { it.spent })
-        assertEquals(listOf(1f, 0.04f, 1f), rows.map { it.gaugeFraction })
+        assertEquals(listOf(0f, 0.96f, 1f), rows.map { it.gaugeFraction })
         val claude = usageRows(json("""{"provider":"claude","fiveHour":{"utilization":99.6},"sevenDay":{"utilization":100}}"""))
         assertEquals(listOf(false, true), claude.map { it.spent })
     }
@@ -177,8 +177,8 @@ class AntigravityAccountsTest {
         val rows = RunnerPage.accountWindows(hpc, "antigravity", "default")
         assertEquals(listOf("gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"), rows.map { it.groupLabel })
         assertEquals(listOf("Weekly", "5-hour", "Weekly", "5-hour"), rows.map { it.label })
-        assertEquals(listOf(100, 100, 98, 100), rows.map { it.percent })
-        assertTrue("still what is left, as agy says it", rows.all { it.remaining })
+        assertEquals(listOf(0, 0, 2, 0), rows.map { it.percent })
+        assertFalse("the share used, as every other engine's", rows.any { it.remaining })
     }
 
     /** ③ Several read like Claude Code: "2 accounts signed in", and the window of the account a new session starts on, named. */
@@ -189,8 +189,8 @@ class AntigravityAccountsTest {
         // Work's 5 hours are down to 4%, nearly spent: a new session starts on Default.
         assertEquals("Default", RunnerPage.engineNextAccount(hpc, "antigravity", now))
         assertEquals(listOf("3p-weekly"), RunnerPage.engineWindows(hpc, "antigravity", now).map { it.groupLabel })
-        assertEquals(listOf(100, 100, 98, 100), RunnerPage.accountWindows(hpc, "antigravity", "default").map { it.percent })
-        assertEquals(listOf(61, 4, 100, 100), RunnerPage.accountWindows(hpc, "antigravity", work).map { it.percent })
+        assertEquals(listOf(0, 0, 2, 0), RunnerPage.accountWindows(hpc, "antigravity", "default").map { it.percent })
+        assertEquals(listOf(39, 96, 0, 0), RunnerPage.accountWindows(hpc, "antigravity", work).map { it.percent })
         assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(hpc, "antigravity", "gone"))
     }
 
@@ -206,9 +206,9 @@ class AntigravityAccountsTest {
         val defaultOut = runner(engine(auth = "no", accounts = listOf(Triple("default", null, "no"), Triple(work, "Work", "yes")), others = mapOf(work to workBuckets)))
         assertEquals("Signed out", RunnerPage.engineStatus(agy(defaultOut), defaultOut)?.first)
         assertEquals(emptyList<UsageRow>(), RunnerPage.accountWindows(defaultOut, "antigravity", "default"))
-        assertEquals(listOf(61, 4, 100, 100), RunnerPage.accountWindows(defaultOut, "antigravity", work).map { it.percent })
+        assertEquals(listOf(39, 96, 0, 0), RunnerPage.accountWindows(defaultOut, "antigravity", work).map { it.percent })
         assertEquals("Work", RunnerPage.engineNextAccount(defaultOut, "antigravity", now))
-        assertEquals(listOf(4), RunnerPage.engineWindows(defaultOut, "antigravity", now).map { it.percent })
+        assertEquals(listOf(96), RunnerPage.engineWindows(defaultOut, "antigravity", now).map { it.percent })
     }
 
     /** A runner on its own GEMINI_API_KEY keeps saying "env key": its Default answers no, yet is neither signed out nor short

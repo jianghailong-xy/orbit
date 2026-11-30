@@ -308,7 +308,7 @@ final class KimiAccountsTests: XCTestCase {
         }
         XCTAssertEqual(try marked("claude"), ["a1b2c3d4"])
         XCTAssertEqual(try marked("codex"), ["1fda3f43"])
-        XCTAssertEqual(try marked("antigravity"), ["default"], "Work's 5 hours have 4% left")
+        XCTAssertEqual(try marked("antigravity"), ["default"], "Work's 5 hours are at 96%")
         XCTAssertEqual(try marked("kimi"), ["default"], "Work's 5 hours are at 91%")
         // The row's Next names the same account the page marks.
         XCTAssertEqual(RunnerPageFormat.engineNextAccount(machine, engine: "claude", now: now), "Team")
