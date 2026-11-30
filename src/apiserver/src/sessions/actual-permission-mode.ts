@@ -24,7 +24,9 @@ import {
  *  - Claude Code's init frame, carried in the runner's Agent Tools report (`agentTools.permissionMode`), records what
  *    the engine itself says (ENGINE_REPORT, or RESPAWN when a reload re-spawned it since the last record);
  *  - a `setconfig` turn's acknowledgement, and a `reload` handed to the runner, record the mode they carried
- *    (OWNER_PICK, or ORBIT_CHANGE when Orbit made the change, which the turn's key says: configTurnKey);
+ *    (OWNER_PICK, or ORBIT_CHANGE when Orbit made the change, which the turn's key says: configTurnKey). Claude's
+ *    status frame confirming a setconfig's mode usually arrives first, as an ENGINE_REPORT; the acknowledgement then
+ *    takes that row as its own (attributeEngineConfirmation), so the change is recorded once, as the pick;
  *  - a runner's `permission_mode_corrected` event records a correction it made by itself (RUNNER_CORRECTION).
  *
  * A runner's `permission_mode_correction_failed` event (Claude refused the Auto it was asked for) is no change: it is
@@ -94,6 +96,45 @@ export async function recordActualPermissionMode(
       ${substitution?.requestedMode ?? null}, ${substitution?.reason ?? null}, clock_timestamp()
     FROM "moved"
     RETURNING "id"
+  `;
+  return rows.length > 0;
+}
+
+/**
+ * Put a setconfig's change down to whoever asked for it, when Claude's own report of the mode got there first. Claude
+ * answers a set_permission_mode with a success and a status frame naming the mode it took, and the runner forwards the
+ * status frame as an Agent Tools report (ENGINE_REPORT), flushing it before it acknowledges the turn. That report is
+ * the engine confirming the mode it was just handed, not a change of its own, so the acknowledgement takes its row:
+ * the first ENGINE_REPORT of `mode` recorded since the turn (`turnId`) was handed out becomes the turn's change, with
+ * its cause (OWNER_PICK, or ORBIT_CHANGE), client and substitution. Other changes may lie in between, as when picks
+ * are handed out back to back and each is confirmed in turn. An ack that finds no such row records its mode as before
+ * (recordActualPermissionMode). The turn's delivered_at and the change rows' created_at are
+ * both written by the database clock, and compared in SQL. Returns whether a row was put down to the turn.
+ */
+export async function attributeEngineConfirmation(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  sessionId: string,
+  turnId: string,
+  mode: unknown,
+  cause: PermissionModeChangeCause,
+  client?: string | null,
+  substitution?: ClaimedModeSubstitution | null,
+): Promise<boolean> {
+  if (!isKnownPermissionMode(mode)) return false;
+  const rows = await db.$queryRaw<Array<{ id: string }>>`
+    UPDATE "session_permission_mode_change" AS c
+    SET "cause" = ${cause}, "client" = ${client ?? null},
+      "requested_mode" = ${substitution?.requestedMode ?? null}, "reason" = ${substitution?.reason ?? null}
+    FROM (
+      SELECT "id" FROM "session_permission_mode_change"
+      WHERE "session_id" = ${sessionId}::uuid AND "to_mode" = ${mode} AND "cause" = 'ENGINE_REPORT'
+        AND "created_at" >= (
+          SELECT t."delivered_at" FROM "conversation_turn" t WHERE t."id" = ${turnId}::uuid AND t."session_id" = ${sessionId}::uuid
+        )
+      ORDER BY "seq" ASC LIMIT 1
+    ) AS first
+    WHERE c."id" = first."id"
+    RETURNING c."id"
   `;
   return rows.length > 0;
 }

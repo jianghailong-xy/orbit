@@ -14835,7 +14835,7 @@ export function SessionComposer({
         {/* Mode: the mode the engine actually runs in, as the server recorded it, and the gap from the
             intent the menu's check stays on (docs/mocks/permission-mode-actual, A1 and C1). The reason
             for a gap is said on hover and at the head of the menu. */}
-        <Tooltip content={capsule.reason ? `${capsule.reason.lead} ${capsule.reason.rest}` : null}>
+        <Tooltip content={capsule.reason ? `${capsule.reason.lead} ${capsule.reason.rest}` : null} popupClassName="composer-mode-tip">
         <span className="composer-pill">
           <Select
             size="small"
@@ -14845,7 +14845,7 @@ export function SessionComposer({
             renderValue={() => <ModeCapsuleValue capsule={capsule} />}
             renderOption={(option) => <ModeOptionLabel label={option.label} />}
             header={capsule.reason ? <ModeReason reason={capsule.reason} /> : undefined}
-            popupClassName={capsule.reason ? 'composer-mode-popup' : undefined}
+            popupClassName="composer-mode-popup"
             onValueChange={(v) => {
               if (v === null) return;
               if (live) {
