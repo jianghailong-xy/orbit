@@ -50,15 +50,17 @@ const report = async (next: RunnerLoginState) => {
   await act(async () => {
     await qc.cancelQueries({ queryKey: ['runner-login', RUNNER] });
     qc.setQueryData(['runner-login', RUNNER], next);
-    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 };
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+/** Wait (bounded) for what a case asserts on, flushing React's updates while it polls. */
+const until = (check: () => void) => act(async () => { await vi.waitFor(check, { timeout: 4000, interval: 5 }); });
+const called = (path: string) => apiMock.mock.calls.some(([p]) => p === path);
 
 /** The card on a runner that declares the capability (or not) and whose browser answers (or is absent). */
 async function mount(initial: RunnerLoginState, { engine = 'claude', declares = true, browser = true, autoStart = false }: { engine?: LoginEngine; declares?: boolean; browser?: boolean; autoStart?: boolean } = {}) {
   current = initial;
   opened = [];
+  apiMock.mockReset();
   vi.spyOn(window, 'open').mockImplementation((url?: string | URL, target?: string) => {
     opened.push([url, target]);
     return null;
@@ -91,8 +93,17 @@ async function mount(initial: RunnerLoginState, { engine = 'claude', declares = 
       </QueryClientProvider>,
     ),
   );
-  await settle();
-  await settle();
+  if (initial.url) {
+    // The card reads the runners, then (when the runner declares it) the runner's browser: two reads in a row. Wait for
+    // both to have been asked and answered rather than count ticks.
+    await until(() => {
+      expect(called('/runners')).toBe(true);
+      if (declares) expect(called(`/runners/${RUNNER}/browser`)).toBe(true);
+      expect(qc.isFetching()).toBe(0);
+      // The reads can be answered a beat before React draws them: when the runner's browser is offered, wait for it.
+      if (declares && browser) expect(host!.querySelector('.rsi-runner-browser')).not.toBeNull();
+    });
+  }
   return host;
 }
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
@@ -128,14 +139,13 @@ describe("Use the runner's browser on the sign-in card", () => {
 
   it('opens the browser tab in control on the press and asks the runner to open the link there', async () => {
     const card = await mount(claudeLink());
-    // The button waits on two reads in a row (the runners, then the runner's browser): under a loaded suite two ticks
-    // are not always enough for both, so wait for it rather than count ticks.
-    await vi.waitFor(() => expect(useButton(card)).toBeDefined());
+    await until(() => expect(useButton(card)).toBeDefined());
     await act(async () => useButton(card)!.click());
-    await settle();
-    expect(opened).toEqual([[`/runners/${RUNNER}/browser?control=1`, `orbit-browser-${RUNNER}`]]);
-    expect(apiMock).toHaveBeenCalledWith(`/runners/${RUNNER}/browser/sign-in`, { method: 'POST' });
-    expect(text(card.querySelector('.rsi-runner-browser .rsi-row'))).toBe("Opening the sign-in page in the runner's browser…");
+    await until(() => {
+      expect(opened).toEqual([[`/runners/${RUNNER}/browser?control=1`, `orbit-browser-${RUNNER}`]]);
+      expect(apiMock).toHaveBeenCalledWith(`/runners/${RUNNER}/browser/sign-in`, { method: 'POST' });
+      expect(text(card.querySelector('.rsi-runner-browser .rsi-row'))).toBe("Opening the sign-in page in the runner's browser…");
+    });
   });
 
   it('for Claude Code, waits for the code from the runner’s browser, with the paste a press away', async () => {
@@ -159,10 +169,12 @@ describe("Use the runner's browser on the sign-in card", () => {
   it('shows the code being used once the runner took it, and the paste again if the CLI refused it', async () => {
     const card = await mount(claudeLink({ browser: 'opened' }));
     await report(claudeLink({ browser: 'code-taken' }));
-    expect(text(card.querySelector('.rsi-row'))).toBe('Signing in with your code…');
+    await until(() => expect(text(card.querySelector('.rsi-row'))).toBe('Signing in with your code…'));
     await report(claudeLink({ browser: 'code-taken', message: "That code wasn't accepted — make sure you copied all of it, then try again." }));
-    expect(text(card.querySelector('.rsi-warn'))).toContain("That code wasn't accepted");
-    expect(card.querySelector('.rsi-input')).not.toBeNull();
+    await until(() => {
+      expect(text(card.querySelector('.rsi-warn'))).toContain("That code wasn't accepted");
+      expect(card.querySelector('.rsi-input')).not.toBeNull();
+    });
   });
 
   it('says so when the runner could not open it, and can be pressed again', async () => {
@@ -199,11 +211,10 @@ describe("Use the runner's browser on the sign-in card", () => {
     expect(text(card.querySelector('.rsi-row'))).toBe('Starting sign-in on the runner…');
     expect(card.querySelector('.rsi-btn')).toBeNull();
     await report(claudeLink());
-    await settle();
-    await settle();
-    await settle();
-    expect(text(card.querySelector('a.rsi-open'))).toBe('In this browser');
-    expect(useButton(card)).toBeDefined();
+    await until(() => {
+      expect(text(card.querySelector('a.rsi-open'))).toBe('In this browser');
+      expect(useButton(card)).toBeDefined();
+    });
     expect(opened).toEqual([]);
   });
 
@@ -222,12 +233,14 @@ describe("Use the runner's browser on the sign-in card", () => {
       return viewer as unknown as Window;
     });
     await act(async () => useButton(card)!.click());
-    await settle();
+    await until(() => expect(opened).toHaveLength(1));
     await report(claudeLink({ browser: 'opened' }));
     expect(viewer.close).not.toHaveBeenCalled();
     await report(state({ status: 'done', engine: 'claude' }));
-    expect(viewer.close).toHaveBeenCalledTimes(1);
-    expect(text(card)).toContain('Signed in');
+    await until(() => {
+      expect(viewer.close).toHaveBeenCalledTimes(1);
+      expect(text(card)).toContain('Signed in');
+    });
   });
 
   it('leaves the viewer tab open when the sign-in failed, or when it was never opened from the card', async () => {
@@ -235,8 +248,9 @@ describe("Use the runner's browser on the sign-in card", () => {
     const viewer = { closed: false, close: vi.fn() };
     vi.mocked(window.open).mockImplementation(() => viewer as unknown as Window);
     await act(async () => useButton(card)!.click());
-    await settle();
+    await until(() => expect(apiMock).toHaveBeenCalledWith(`/runners/${RUNNER}/browser/sign-in`, { method: 'POST' }));
     await report(state({ status: 'failed', engine: 'claude', message: 'sign-in did not complete' }));
+    await until(() => expect(text(card)).toContain('sign-in did not complete'));
     expect(viewer.close).not.toHaveBeenCalled();
     act(() => root?.unmount());
 
