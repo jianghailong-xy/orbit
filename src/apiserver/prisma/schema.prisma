@@ -2812,10 +2812,10 @@ model Session {
   changeSchedule        Schedule? @relation("ScheduleChangeConversations", fields: [changeScheduleId], references: [id], onDelete: SetNull, map: "session_change_schedule_id_fkey")
   /// The opening Orbit drew for it, as the schedule was when the conversation was opened (`ScheduleChangeOpening`).
   scheduleChangeOpening Json?     @map("schedule_change_opening")
-  /// When the Scheduled page's chat was opened (migration 1860, docs/scheduled-chat-design.md §4.3): a session is the
+  /// When the Scheduled page's chat was opened (migration 1890, docs/scheduled-chat-design.md §4.3): a session is the
   /// page chat exactly when it is set. Written by `POST /api/schedules/chat` in this row's own INSERT and never
   /// afterwards (a trigger refuses the UPDATE). An ordinary MANUAL session otherwise, listed in its workspace with
-  /// `chatOrigin: SCHEDULE_CHAT` (From Scheduled). Its partial index over (owner_id, created_at) is migration 1861's.
+  /// `chatOrigin: SCHEDULE_CHAT` (From Scheduled). Its partial index over (owner_id, created_at) is migration 1891's.
   scheduleChatAt        DateTime? @map("schedule_chat_at")
 
   // "what did this workspace last run on", the derived seed a new session inherits when the
@@ -3389,7 +3389,7 @@ model ConversationTurn {
   /// the owner's words. Null for every other turn.
   driveContext    Json?     @map("drive_context")
   /// A Scheduled page chat's message: the workspace filter and selected schedule (`{ scheduleFilter?, scheduleId? }`,
-  /// migration 1862), as ids. Delivery reads what they name and appends `<orbit_schedules>`. Null for every other turn.
+  /// migration 1892), as ids. Delivery reads what they name and appends `<orbit_schedules>`. Null for every other turn.
   scheduleContext Json?     @map("schedule_context")
   answeredAt      DateTime? @map("answered_at")
   /// How this turn's latest completion ended (migration 1201, CHECK conversation_turn_outcome_chk):

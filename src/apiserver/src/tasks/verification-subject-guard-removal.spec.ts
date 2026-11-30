@@ -322,7 +322,7 @@ const CORE_TRIGGERS_AFTER: Readonly<Record<string, readonly string[]>> = {
     // 0350's session-request close: a session's run ending, or the session being completed or
     // moved to Trash, closes the requests still waiting on it. Another SIBLING change.
     'session_request_recipient_ended',
-    // 1860's: a session is the Scheduled page's chat for its whole life or never; the column is written by the chat's
+    // 1890's: a session is the Scheduled page's chat for its whole life or never; the column is written by the chat's
     // create alone. Another SIBLING change.
     'session_schedule_chat_guard',
     // 0231's SOURCE snapshot freeze guard: the selector and the pin are frozen facts, and this is
@@ -387,7 +387,7 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
     + 'order key when a session ends or is completed, and 70 once 1611 added `session_aa_turn_state_from_status` and '
     + '`session_zz_phase` to `session`, which kept the row\'s own `turn_state` and `phase` from its stored word; 1671 '
     + 'replaced the first with `session_aa_status_from_facts`, which kept the stored word from the facts, and 69 once '
-    + '1711 dropped it with the column, and 70 once 1860 added `session_schedule_chat_guard` to `session`, which refuses a '
+    + '1711 dropped it with the column, and 70 once 1890 added `session_schedule_chat_guard` to `session`, which refuses a '
     + 'write that would make a session the Scheduled page chat or not');
   assert.deepEqual(core.filter((entry) => entry.since.startsWith('0207_')), [],
     'no trigger attributed to 0207 may still be registered');
@@ -436,7 +436,7 @@ test('(g) exactly the three 0207 triggers left, and nothing installed before the
     + 'and 0476\'s `session_wiki_chat_space_guard`. '
     + '0484\'s nine `open_list_epoch_*` triggers and `conversation_turn_evidence_review_deadline`, '
     + 'and 0615\'s `task_fork_guard`, and 0850\'s `session_help_ask_guard`, and 1060\'s `condition_ended_with_task`, '
-    + 'and 1434\'s `session_listed_at_settle` and 1611\'s `session_zz_phase`, and 1860\'s `session_schedule_chat_guard`. '
+    + 'and 1434\'s `session_listed_at_settle` and 1611\'s `session_zz_phase`, and 1890\'s `session_schedule_chat_guard`. '
     + '0212\'s `failure_successor_task_binding_immutable` was another, and 0226 removed it',
   );
   assert.ok(

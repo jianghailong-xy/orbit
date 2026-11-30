@@ -3646,15 +3646,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1870 adds the `workspace` landing push-as-me default (a column default, no row of a preserved relation read or
       // written). No trigger, function or DONE fence changes.
       '1870_workspace_landing_push_as_me_default',
-      // 1860 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
-      // change of it; 1861 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
+      // 1890 adds the nullable `session.schedule_chat_at` (catalog-only) and a BEFORE UPDATE OF guard that refuses a
+      // change of it; 1891 builds a partial index CONCURRENTLY over the rows that carry one. Only `session` is touched;
       // no row is written, and no preserved relation, trigger, function of one or DONE fence changes. Renumbered
       // above main's 1850 when main took 1780-1850.
-      '1860_session_schedule_chat',
-      '1861_session_schedule_chat_index',
-      // 1862 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
-      // preserved relation, trigger, function or DONE fence changes. Renumbered with 1860.
-      '1862_conversation_turn_schedule_context'],
+      '1890_session_schedule_chat',
+      '1891_session_schedule_chat_index',
+      // 1892 adds the nullable `conversation_turn.schedule_context` (catalog-only, IF NOT EXISTS). No row is written, and no
+      // preserved relation, trigger, function or DONE fence changes. Renumbered with 1890.
+      '1892_conversation_turn_schedule_context'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

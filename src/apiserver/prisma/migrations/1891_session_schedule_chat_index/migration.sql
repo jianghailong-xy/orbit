@@ -1,4 +1,4 @@
--- 1861 — finishes 1860: the partial index the Scheduled page chat's doors read (schedules/schedule-page-chat.ts): an
+-- 1891 — finishes 1890: the partial index the Scheduled page chat's doors read (schedules/schedule-page-chat.ts): an
 -- owner's page chats, newest first, so `GET /api/schedules/chat` finds the open one without walking the owner's
 -- sessions.
 --
