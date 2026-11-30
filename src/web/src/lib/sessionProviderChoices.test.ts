@@ -531,7 +531,7 @@ describe('the runner’s Antigravity (Google) accounts, on Antigravity’s own s
   const login = (engineHealth: ChoiceSources['engineHealth'], antigravity: ChoiceSources['antigravity'], planUsage: ChoiceSources['planUsage'] = null) =>
     loginOf(engineProviders(ANTIGRAVITY, sources({ engineHealth, antigravity, planUsage })));
 
-  it('lists each account by the bucket with the least left, in what is left, read from the engine’s health', () => {
+  it('lists each account by the bucket closest to its limit, in the share used, read from the engine’s health', () => {
     const row = login(
       engines([{ id: 'default', auth: 'yes' }, { id: '5c2e91a0', name: 'Work', auth: 'yes' }, { id: 'c0ffee42', auth: 'no' }]),
       google,
@@ -539,8 +539,8 @@ describe('the runner’s Antigravity (Google) accounts, on Antigravity’s own s
       { claude: { provider: 'claude', fiveHour: { utilization: 3 } } } as never,
     );
     expect(row?.accounts).toEqual([
-      { id: 'default', label: 'Default', quota: '3p-weekly 98% left' },
-      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 4% left', nearLimit: true },
+      { id: 'default', label: 'Default', quota: '3p-weekly 2%' },
+      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 96%', nearLimit: true },
     ]);
     // The Provider menu may still say how the engine signs in.
     expect(row?.labelDetail).toBe('Google account');
@@ -560,7 +560,7 @@ describe('the runner’s Antigravity (Google) accounts, on Antigravity’s own s
     );
     expect(row?.accounts).toEqual([
       { id: 'default', label: 'Default', quota: 'env key' },
-      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 4% left', nearLimit: true },
+      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 96%', nearLimit: true },
     ]);
   });
 });

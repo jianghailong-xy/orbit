@@ -563,11 +563,12 @@ function quotaWindow(row: PlanUsageDisplayRow): string {
   const claude = CLAUDE_WINDOW.get(row.key);
   if (claude) return claude;
   // An Antigravity bucket, by the window agy names for it.
-  if (row.remaining) return ANTIGRAVITY_WINDOW.get(row.label) ?? RUNNER_QUOTA_OTHER;
+  const antigravity = ANTIGRAVITY_WINDOW.get(row.label);
+  if (antigravity) return antigravity;
   return CODEX_WINDOW.find(([label]) => row.label.endsWith(label))?.[1] ?? RUNNER_QUOTA_OTHER;
 }
 
-/** How much of a window is used, whichever way its row counts: Antigravity's say what is left. */
+/** How much of a window is used, whichever way its row counts: Cursor's allowance says what is left. */
 const usedPercent = (row: PlanUsageDisplayRow): number => (row.remaining ? 100 - row.percent : row.percent);
 
 /** Warn only when every candidate account is near its limit. Show the fullest window of the

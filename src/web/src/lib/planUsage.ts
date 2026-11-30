@@ -342,9 +342,8 @@ export function planUsageRows(usage: PlanUsageSnapshot): PlanUsageDisplayRow[] {
       label: bucket.window === 'weekly' ? 'Weekly' : bucket.window === '5h' ? '5-hour' : bucket.window,
       groupLabel: bucket.id,
       window: { utilization: used, resetsAt: bucket.resetTime },
-      percent: clampPercent(bucket.remainingFraction * 100),
+      percent: clampPercent(used),
       nearLimit: used >= 90,
-      remaining: true,
     };
   });
   const codex = usage.provider === 'codex' || !!usage.primary || !!usage.secondary || !!usage.rateLimits?.length;
@@ -474,7 +473,7 @@ export function currentPlanUsageRows(usage: PlanUsageSnapshot, now: number = Dat
 
 /**
  * Nothing left of the window (100% used). Its bar is drawn full and red whichever way the row counts:
- * an Antigravity bucket at 0% remaining would otherwise be an empty track that reads as no data
+ * a Cursor allowance with nothing left would otherwise be an empty track that reads as no data
  * (Apple's `PlanUsageRow.spent`).
  */
 export function planUsageRowSpent(row: PlanUsageDisplayRow): boolean {

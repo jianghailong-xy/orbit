@@ -141,8 +141,8 @@ export function PlanUsageIndicator({
             {groupLabel && <div className="cu-label">{groupLabel}</div>}
             <div className="cu-head">
               <span className="cu-label">{label}</span>
-              {/* An Antigravity bucket counts what is left, as agy does: said so, or 100% reads spent.
-                  Cursor's included allowance prefers "$12.34 left" when Cursor sent cents. */}
+              {/* Cursor's included allowance counts what is left: said so, or 100% reads spent. It
+                  prefers "$12.34 left" when Cursor sent cents. */}
               <span className="cu-pct">{reading}</span>
             </div>
             <div className={`runner-util ${spent ? 'spent' : nearLimit ? 'full' : ''}`}>
