@@ -919,8 +919,7 @@ extension ScheduleDetailPanel {
                         if let usage = detail?.usage {
                             Text(ScheduleDisplay.usageText(runs: usage.runs, minutes: usage.minutes)).font(.orbitSubtext)
                         }
-                        Text(ScheduleDisplay.allowedText(runsPerWeek: s.envelope.runsPerWeek,
-                                                         runLimitMinutes: s.envelope.runLimitMinutes))
+                        Text(ScheduleDisplay.allowedText(runsPerWeek: s.envelope.runsPerWeek))
                             .font(.orbitLabel).foregroundStyle(.secondary)
                     }
                 }

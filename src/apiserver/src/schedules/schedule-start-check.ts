@@ -89,7 +89,6 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<St
     workspaceId: schedule.envelopeWorkspaceId,
     accessLevel: schedule.envelopeAccessLevel,
     runsPerWeek: schedule.envelopeRunsPerWeek,
-    runLimitMinutes: schedule.envelopeRunLimitMinutes,
     commandHash: schedule.envelopeCommandHash,
   };
   const rule = parseRule(schedule.rule);
@@ -97,7 +96,6 @@ export async function scheduleStartCheck(db: Db, schedule: Schedule): Promise<St
     workspaceId: schedule.workspaceId,
     accessLevel: schedule.accessLevel,
     runsPerWeek: runsPerWeek(rule),
-    runLimitMinutes: schedule.runLimitMinutes,
     commandHash: ruleCommandHash(rule),
   };
   if (widenedParts(envelope, need).length > 0) return { ok: false, reason: 'OUTSIDE_ENVELOPE' };

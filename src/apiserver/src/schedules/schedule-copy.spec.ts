@@ -33,7 +33,7 @@ import { parseRule } from './schedule-time';
 import { scheduleCardView, scheduleMayText, scheduleRuleText, scheduleUsageThisMonth, scheduleView } from './schedule-views';
 
 const TZ = 'Asia/Shanghai';
-const CHECK: Envelope = { workspaceId: 'ws-apiserver', accessLevel: 'CHECK_ONLY', runsPerWeek: 7, runLimitMinutes: 30 };
+const CHECK: Envelope = { workspaceId: 'ws-apiserver', accessLevel: 'CHECK_ONLY', runsPerWeek: 7 };
 const PR: Envelope = { ...CHECK, accessLevel: 'OPEN_PR' };
 
 function createCard(over: { engine?: string | null; findings?: string | null; timezone?: string | null } = {}) {
@@ -262,8 +262,8 @@ test('(h) the notice says what this task finds, as the boards do per task', () =
 test('(e) a schedule\'s view names its agent and the engine its runs start on', () => {
   const row = {
     id: 's1', title: 'Weekly dependency audit', intent: '', prompt: '', rule: { kind: 'DAILY', time: '10:00' }, timezone: TZ,
-    workspaceId: 'ws-web', agentId: 'ag-1', accessLevel: 'CHECK_ONLY', runLimitMinutes: 30, envelopeWorkspaceId: 'ws-web',
-    envelopeAccessLevel: 'CHECK_ONLY', envelopeRunsPerWeek: 7, envelopeRunLimitMinutes: 30, state: 'HELD',
+    workspaceId: 'ws-web', agentId: 'ag-1', accessLevel: 'CHECK_ONLY', envelopeWorkspaceId: 'ws-web',
+    envelopeAccessLevel: 'CHECK_ONLY', envelopeRunsPerWeek: 7, state: 'HELD',
     heldReason: 'AGENT_DISABLED', endedReason: null, note: null, revision: 1, startAt: new Date(), endAt: null,
     nextDueAt: null, consecutiveFailures: 0, createdFromSessionId: 'sess-1', createdAt: new Date(), endedAt: null,
   };

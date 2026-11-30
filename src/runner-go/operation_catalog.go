@@ -5317,7 +5317,7 @@ var catalogMetadata = map[string]operationMeta{
 		Object:         objectSchedule,
 		Intent:         "Change a scheduled task; a change that grows its envelope waits on the owner's card.",
 		Approval:       approvalKindOwner,
-		ApprovalDetail: "Inside the envelope it applies at once with Undo; another workspace, a wider access level, more runs a week or a longer run limit go on an envelope card.",
+		ApprovalDetail: "Inside the envelope it applies at once with Undo; another workspace, a wider access level, or more runs a week go on an envelope card.",
 	},
 	"schedule_list": {
 		Object: objectSchedule,

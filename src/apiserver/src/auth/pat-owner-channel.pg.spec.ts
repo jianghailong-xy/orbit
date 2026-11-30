@@ -255,10 +255,10 @@ test('the owner channel refuses a personal access token door by door and field b
       ownerId: userId, kind: 'CREATE', askedBy: 'SESSION', askedBySessionId: sessionId,
       proposed: {
         workspaceId, intent: 'check it daily', title: 'Owner channel check', prompt: 'check it', readBack: null,
-        rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY', runLimitMinutes: 30,
+        rule: { kind: 'DAILY', time: '10:00' }, timezone: 'UTC', accessLevel: 'CHECK_ONLY',
         startAt: null, endAt: null, baseline: null,
       },
-      envelopeAsked: { workspaceId, accessLevel: 'CHECK_ONLY', runsPerWeek: 7, runLimitMinutes: 30 },
+      envelopeAsked: { workspaceId, accessLevel: 'CHECK_ONLY', runsPerWeek: 7 },
     },
   })).id;
   const cardToAllow = await scheduleCard();

@@ -432,7 +432,7 @@ internal object EngineAccounts {
     }
 
     /** One Antigravity bucket as the window it names, for weighing quota against quota: what agy says is left, as the
-     * share used every other window speaks in. What a page shows stays agy's remaining fraction (usageRows). */
+     * share used every other window speaks in — the share a page shows too (usageRows). */
     fun bucketWindow(bucket: JsonObject): JsonObject = buildJsonObject {
         put("utilization", (1 - (bucket.dbl("remainingFraction") ?: 0.0)) * 100)
         bucket.str("resetTime")?.let { put("resetsAt", it) }
@@ -594,7 +594,7 @@ internal data class AgentFixView(val fixing: AgentFixing?, val enabled: Boolean,
 
 internal data class RunnerDisk(val freeBytes: Long, val totalBytes: Long, val usedPercent: Int)
 
-/** One quota window. [remaining]: an Antigravity bucket, whose percent says what is left, as agy says it; `utilization`
+/** One quota window. [remaining]: a row whose percent says what is left (Cursor's included allowance); `utilization`
  * stays the share used every other window speaks in. [headline] replaces the percent text when set (Cursor "$12.34 left"). */
 internal data class UsageRow(
     val key: String,
@@ -608,8 +608,8 @@ internal data class UsageRow(
     val percent get() = Math.round(if (remaining) 100 - utilization else utilization).toInt().coerceIn(0, 100)
     /** At or past 90% used, judged on the reading rather than its rounding. */
     val nearLimit get() = utilization >= 90
-    /** Nothing left of the window. Its gauge is drawn full and red whichever way the row counts: an Antigravity bucket at 0%
-     * remaining would otherwise be an empty track that reads as no data (iOS `PlanUsageRow.spent`). */
+    /** Nothing left of the window. Its gauge is drawn full and red whichever way the row counts: a row at 0% remaining
+     * would otherwise be an empty track that reads as no data (iOS `PlanUsageRow.spent`). */
     val spent get() = utilization >= 100
     /** How much of the gauge is filled: all of it once spent. */
     val gaugeFraction get() = if (spent) 1f else percent / 100f
@@ -1022,10 +1022,10 @@ internal object RunnerPage {
 
     private fun quotaWindow(row: UsageRow) = claudeWindows[row.key]
         // An Antigravity bucket, by the window agy names for it.
-        ?: (if (row.remaining) antigravityWindows[row.label] ?: "usage limit" else null)
+        ?: antigravityWindows[row.label]
         ?: codexWindows.firstOrNull { row.label.endsWith(it.first) }?.second ?: "usage limit"
 
-    /** How much of a window is used, whichever way its row counts it: an Antigravity bucket's says what is left. */
+    /** How much of a window is used, whichever way its row counts it: Cursor's allowance says what is left. */
     private fun usedPercent(row: UsageRow) = if (row.remaining) 100 - row.percent else row.percent
 
     /** Warn only when every candidate account is near its limit; name the fullest window of the roomiest. An Antigravity
@@ -2046,7 +2046,7 @@ private fun codexWindowLabel(window: JsonObject, secondary: Boolean): String {
 }
 
 /** PlanUsageSnapshot.rows: present windows in provider order, every Codex rate-limit bucket kept, each Antigravity bucket
- * by what it has left ("Weekly" / "5-hour", grouped by the bucket's id), and Kimi Code's in the words of its own /usage
+ * by the share used ("Weekly" / "5-hour", grouped by the bucket's id), and Kimi Code's in the words of its own /usage
  * panel — the month as one row, its total: the coding share of it (`monthCode`) is not a row of its own. */
 internal fun usageRows(snapshot: JsonObject): List<UsageRow> {
     if (snapshot.str("provider") == ProviderEngines.CURSOR) return cursorUsageRows(snapshot)
@@ -2055,7 +2055,7 @@ internal fun usageRows(snapshot: JsonObject): List<UsageRow> {
         val label = when (window) { "weekly" -> "Weekly"; "5h" -> "5-hour"; else -> window }
         UsageRow(bucket.text("id"), label, bucket.text("id"), buildJsonObject {
             put("utilization", (1 - (bucket.dbl("remainingFraction") ?: 0.0)) * 100); bucket.str("resetTime")?.let { put("resetsAt", it) }
-        }, remaining = true)
+        })
     }
     val limits = snapshot.list("rateLimits")
     val codex = snapshot.str("provider") == "codex" || snapshot.obj("primary") != null || snapshot.obj("secondary") != null || limits.isNotEmpty()

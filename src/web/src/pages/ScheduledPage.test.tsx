@@ -354,7 +354,7 @@ describe('the inspector (board 1/2 ②)', () => {
     expect(block('does').textContent).toBe(scheduleDetail('sch-codex').readBack);
     expect(block('asked').textContent).toBe(`${scheduleDetail('sch-codex').schedule.intent}Your words in Codex release watch, Nov 3`);
     expect(block('note').textContent).toBe('Release notes moved to github.com/openai/codex/releases. The old changelog URL is 404.Left by the run of Nov 14');
-    expect(block('month').textContent).toBe('14 runs · 41 minAllowed: up to 7 runs a week, 30 min each');
+    expect(block('month').textContent).toBe('14 runs · 41 minAllowed: up to 7 runs a week');
   });
 
   it('lists runs and revisions together, newest first, with who and Undo', async () => {
@@ -438,7 +438,7 @@ describe('a draft’s inspector (board 1/2 ④)', () => {
       'Weekdays at 09:00 · Asia/ShanghaiFirst run Monday',
       'apiserver · Claude agent',
       'Check only · reads and reports, edits nothing',
-      'Up to 5 runs a week, 30 min each',
+      'Up to 5 runs a week',
       '12 issues are open now. The first run reports what comes after.',
     ]);
     expect([...card.querySelectorAll('.sched-card-foot button')].map((b) => b.textContent)).toEqual(['Open conversation', 'Not now', 'Create']);

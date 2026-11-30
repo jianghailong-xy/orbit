@@ -44,9 +44,8 @@ class ScheduleModelsTest {
         val s = ScheduleView.parse(json("""{"id":"a","title":"A","rule":{"kind":"DAILY","time":"09:00"},"workspaceId":"w"}"""))!!
         assertEquals("UTC", s.timezone)
         assertEquals("CHECK_ONLY", s.accessLevel)
-        assertEquals(30, s.runLimitMinutes)
         assertEquals(7, s.runsPerWeek)
-        assertEquals(ScheduleEnvelope("w", "CHECK_ONLY", 7, 30), s.envelope)
+        assertEquals(ScheduleEnvelope("w", "CHECK_ONLY", 7), s.envelope)
         assertEquals("ACTIVE", s.state)
         assertEquals(1, s.revision)
         assertEquals(0, s.consecutiveFailures)
@@ -57,9 +56,9 @@ class ScheduleModelsTest {
         assertNull(ScheduleView.parse(json("""{"id":1,"title":"A","rule":{"kind":"DAILY","time":"09:00"},"workspaceId":"w"}""")))
         // A whole number written 7.0 is still 7; a string is not a number.
         val t = ScheduleView.parse(json("""{"id":"a","title":"A","rule":{"kind":"DAILY","time":"09:00"},"workspaceId":"w",
-            "runsPerWeek":3.0,"runLimitMinutes":"45"}"""))!!
+            "runsPerWeek":3.0,"revision":"4"}"""))!!
         assertEquals(3, t.runsPerWeek)
-        assertEquals(30, t.runLimitMinutes)
+        assertEquals(1, t.revision)
     }
 
     @Test fun oneBadElementIsDroppedNeverTheList() {
@@ -84,7 +83,7 @@ class ScheduleModelsTest {
         assertTrue(ScheduleDisplay.recordUndoable(record))
         assertEquals("Paused", ScheduleDisplay.recordText(record))
         val card = detail.pendingCards.single()
-        assertEquals(ScheduleEnvelope("w", "OPEN_PR", 7, 30), card.envelope?.asked?.envelope)
+        assertEquals(ScheduleEnvelope("w", "OPEN_PR", 7), card.envelope?.asked?.envelope)
         assertNull(card.envelope?.now)
         assertEquals("PENDING", card.state)
         assertNull(card.askedBy)
@@ -110,10 +109,10 @@ class ScheduleModelsTest {
         assertEquals("true", ScheduleDisplay.asString(JsonPrimitive(true)))
         assertNull(ScheduleDisplay.asString(json("null")))
         assertNull(ScheduleDisplay.asString(json("{}")))
-        val after = buildJsonObject { put("runLimitMinutes", 45) }
-        val before = buildJsonObject { put("runLimitMinutes", 30) }
-        assertEquals("Run limit 30 min → 45 min", ScheduleDisplay.recordParts(2, before, after).text)
-        assertEquals("Changed Codex stable check: run limit 30 min → 45 min",
+        val after = buildJsonObject { put("timezone", "Asia/Shanghai") }
+        val before = buildJsonObject { put("timezone", "UTC") }
+        assertEquals("Time zone UTC → Asia/Shanghai", ScheduleDisplay.recordParts(2, before, after).text)
+        assertEquals("Changed Codex stable check: time zone UTC → Asia/Shanghai",
             ScheduleDisplay.changeLineText("Codex stable check", 2, "USER", before, after))
         val ends = buildJsonObject { put("endAt", kotlinx.serialization.json.JsonNull) }
         assertEquals("Ends 2026-12-01T00:00:00.000Z → no end",
@@ -124,7 +123,7 @@ class ScheduleModelsTest {
 
     private val openingJson = """{"scheduleId":"a","title":"Codex stable check","revision":3,
         "does":"Check the Codex stable release against our pinned version","when":"Every day at 09:00 · Asia/Shanghai",
-        "runsIn":"apiserver · Codex agent","may":"Check only · reads and reports, edits nothing","costs":"Up to 7 runs a week, 30 min each"}"""
+        "runsIn":"apiserver · Codex agent","may":"Check only · reads and reports, edits nothing","costs":"Up to 7 runs a week"}"""
 
     @Test fun aChangeConversationReadsItsOpeningAndItsAnswer() {
         val get = ScheduleChangeConversationResponse.parse(json("""{"sessionId":null,"opening":$openingJson}"""))!!
@@ -134,7 +133,7 @@ class ScheduleModelsTest {
         assertEquals("Codex stable check", opening.title)
         assertEquals(3, opening.revision)
         assertEquals("Every day at 09:00 · Asia/Shanghai", opening.`when`)
-        assertEquals("Up to 7 runs a week, 30 min each", opening.costs)
+        assertEquals("Up to 7 runs a week", opening.costs)
         assertEquals("S9", ScheduleChangeConversationResponse.parse(json("""{"sessionId":"S9","opening":$openingJson}"""))!!.sessionId)
         // The opening is required; an opening this build cannot read is no answer.
         assertNull(ScheduleChangeConversationResponse.parse(json("""{"sessionId":null}""")))

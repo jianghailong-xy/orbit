@@ -277,8 +277,11 @@ final class TerminalsTests: XCTestCase {
         let list = try webSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
         XCTAssertTrue(list.contains("if let terminal = app.terminalNeedsYou(now: terminalNow)"))
         XCTAssertTrue(list.contains("TerminalNeedsYouRow(line: terminal) { app.openTerminalNeedsYou(terminal) }"))
-        XCTAssertTrue(app.contains("nav.settingsPath = [.settingsPage(.machines)]"),
-                      "the phone raises Settings on the Machines page, where its pending terminals are")
+        XCTAssertTrue(app.contains("nav.settingsPath = []"),
+                      "the phone raises Settings on its list, where its pending terminals sit above Machines")
+        let settings = try webSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsSheet.swift")
+        XCTAssertTrue(settings.contains("MachinesAndModelsNeedsYouSection(items: [], terminals: terminals, ownerRequests: model.ownerRequests,"))
+        XCTAssertTrue(settings.contains(".modifier(TerminalRequestsCurrent(now: $terminalNow))"))
         XCTAssertTrue(app.contains("case .openTerminalRequests(let requestID):"))
         let links = try webSource("src/macos/OrbitKit/Sources/OrbitKit/App/DeepLink.swift")
         XCTAssertTrue(links.contains("case \"terminal-login\": return id.map(Route.terminalLogin)"))

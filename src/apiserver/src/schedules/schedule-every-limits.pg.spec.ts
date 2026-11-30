@@ -1,10 +1,8 @@
 /**
- * An EVERY rule's run limit and catch-up (docs/scheduled-tasks-design.md §5.2), against a real PostgreSQL migrated
+ * An EVERY rule's catch-up (docs/scheduled-tasks-design.md §5.2), against a real PostgreSQL migrated
  * from empty, through SchedulesService and the real firing pass:
  *
- *   1. a run limit not shorter than the interval is refused, on create and on update;
- *   2. an EVERY rule without a run limit gets half its interval, at most 30 minutes;
- *   3. after a 3-hour outage an EVERY 60 schedule runs one CATCH_UP for the latest slot and records the earlier ones
+ *   1. after a 3-hour outage an EVERY 60 schedule runs one CATCH_UP for the latest slot and records the earlier ones
  *      MISSED; a latest slot older than one interval (the day's last, its next one the next morning) is MISSED.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/schedules/schedule-every-limits.pg.spec.ts
@@ -130,17 +128,6 @@ async function created(w: World, over: Partial<ScheduleCreateInput>) {
 const ALL_DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const every = (minutes: number) => ({ kind: 'EVERY', minutes, time: '00:00', weekdays: ALL_DAYS });
 
-async function refusedWith(promise: Promise<unknown>, code: string): Promise<string> {
-  let message = '';
-  await assert.rejects(promise, (err: unknown) => {
-    const body = (err as { getResponse?: () => unknown }).getResponse?.() as { code?: string; message?: string } | undefined;
-    assert.equal(body?.code, code, `expected ${code}, got ${JSON.stringify(body ?? String(err))}`);
-    message = body?.message ?? '';
-    return true;
-  });
-  return message;
-}
-
 async function runsOf(scheduleId: string) {
   const list = await db.scheduleRun.findMany({ where: { scheduleId }, orderBy: { plannedAt: 'asc' } });
   return list.map((r) => [r.plannedAt.toISOString(), r.trigger, r.state]);
@@ -148,40 +135,7 @@ async function runsOf(scheduleId: string) {
 
 // =============================================================================================================
 
-test('1. a run limit not shorter than the EVERY interval is refused, on create and on update', { skip }, async () => {
-  at('2026-11-16T08:05:00Z');
-  const w = await world('every-limit');
-  const message = await refusedWith(
-    created(w, { rule: every(30), runLimitMinutes: 30 }),
-    'SCHEDULE_RUN_LIMIT_NOT_SHORTER_THAN_INTERVAL',
-  );
-  assert.match(message, /not shorter than the 30-minute interval/);
-  await refusedWith(created(w, { rule: every(60), runLimitMinutes: 90 }), 'SCHEDULE_RUN_LIMIT_NOT_SHORTER_THAN_INTERVAL');
-  assert.equal(await db.schedule.count({ where: { ownerId: w.ownerId } }), 0, 'nothing written');
-
-  const s = await created(w, { rule: every(30), runLimitMinutes: 14 });
-  assert.equal(s.runLimitMinutes, 14);
-
-  // Update: a longer limit, or a shorter interval, that would reach the next slot is refused and changes nothing.
-  await refusedWith(schedules.update(w.owner, s.id, { runLimitMinutes: 30 }), 'SCHEDULE_RUN_LIMIT_NOT_SHORTER_THAN_INTERVAL');
-  const daily = await created(w, { rule: { kind: 'DAILY', time: '10:00' }, runLimitMinutes: 60 });
-  assert.equal(daily.runLimitMinutes, 60, 'a DAILY rule keeps any limit');
-  await refusedWith(schedules.update(w.owner, daily.id, { rule: every(60) }), 'SCHEDULE_RUN_LIMIT_NOT_SHORTER_THAN_INTERVAL');
-  const unchanged = await db.schedule.findUniqueOrThrow({ where: { id: daily.id } });
-  assert.deepEqual(unchanged.rule, { kind: 'DAILY', time: '10:00' });
-  assert.equal(unchanged.runLimitMinutes, 60);
-});
-
-test('2. an EVERY rule without a run limit gets half its interval, at most 30 minutes', { skip }, async () => {
-  at('2026-11-16T08:05:00Z');
-  const w = await world('every-default');
-  assert.equal((await created(w, { rule: every(60) })).runLimitMinutes, 30);
-  assert.equal((await created(w, { rule: every(30) })).runLimitMinutes, 15);
-  assert.equal((await created(w, { rule: every(720) })).runLimitMinutes, 30);
-  assert.equal((await created(w, { rule: { kind: 'DAILY', time: '10:00' } })).runLimitMinutes, 30, 'DAILY keeps 30');
-});
-
-test('3. after a 3-hour outage EVERY 60 catches up the latest slot only; a slot older than one interval is MISSED', { skip }, async () => {
+test('1. after a 3-hour outage EVERY 60 catches up the latest slot only; a slot older than one interval is MISSED', { skip }, async () => {
   at('2026-11-16T08:05:00Z');
   const w = await world('every-catch-up');
   const s = await created(w, { rule: every(60) });

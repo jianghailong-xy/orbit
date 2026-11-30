@@ -118,7 +118,6 @@ func scheduleToolDescriptors(obj func(map[string]interface{}, ...string) map[str
 			"lands it on main through the normal merge check. LAND never opens a PR and cannot release or deploy. " +
 			"Creating or widening to LAND needs the owner to allow it.",
 	}
-	runLimit := map[string]interface{}{"type": "integer", "minimum": 1, "maximum": 120, "description": "Minutes one run may work, 30 when omitted, at most 120."}
 	timezone := str("IANA time zone the person named (\"Beijing time\" is Asia/Shanghai). Leave it out when they named none.")
 	endAt := str("When the schedule ends by itself, as an ISO 8601 date-time. For \"for 6 hours\" or \"for 2 weeks\", compute it from the current time in the schedule's time zone (6 hours or 2 weeks from now), with that zone's offset.")
 	maxRuns := map[string]interface{}{"type": "integer", "minimum": 1, "description": "The schedule ends after this many runs. For \"3 times\" or \"run it 10 times\", pass the count here instead of an endAt."}
@@ -146,12 +145,11 @@ func scheduleToolDescriptors(obj func(map[string]interface{}, ...string) map[str
 				"findings": str("What a new finding of this task is, as a plural noun, such as \"versions\" or \"issues\": the card ends \"You'll hear about new versions and failures only.\""),
 				"prompt": str("What every run does, written for an agent that starts with no context: what to check, how to tell new " +
 					"from already seen, the key to report a finding under (such as codex@0.48.1), and when to report CHANGED."),
-				"rule":            ruleSchema(true),
-				"timezone":        timezone,
-				"accessLevel":     access,
-				"runLimitMinutes": runLimit,
-				"endAt":           endAt,
-				"maxRuns":         maxRuns,
+				"rule":        ruleSchema(true),
+				"timezone":    timezone,
+				"accessLevel": access,
+				"endAt":       endAt,
+				"maxRuns":     maxRuns,
 				"baseline": map[string]interface{}{
 					"type":        "object",
 					"description": "What your own check found today: recorded as already told, so the first run doesn't announce it. Required with a WHEN rule: what the condition's command read when you ran it.",
@@ -167,9 +165,9 @@ func scheduleToolDescriptors(obj func(map[string]interface{}, ...string) map[str
 		{
 			"name": "schedule_update",
 			"description": "Change a schedule from what the person says (\"make it 9:00\", \"only on weekdays\", \"stop opening " +
-				"PRs\"). A change inside what the person allowed (the envelope: workspace, access level, runs per week, run " +
-				"limit) applies at once: the answer is outcome APPLIED with the record of the change, which the person can " +
-				"undo. A change that grows the envelope (another workspace, a wider access level (OPEN_PR or LAND), more runs a week, a longer run limit) " +
+				"PRs\"). A change inside what the person allowed (the envelope: workspace, access level, runs per week) " +
+				"applies at once: the answer is outcome APPLIED with the record of the change, which the person can " +
+				"undo. A change that grows the envelope (another workspace, a wider access level (OPEN_PR or LAND), more runs a week) " +
 				"applies nothing. It puts a card showing Now and Asked in front of the person and returns outcome PENDING, " +
 				"and the schedule runs as before until they allow it. Leave intent out unless the person restates the goal " +
 				"(what to watch, what counts as news): a change of time, frequency, limits or prompt leaves intent alone, " +
@@ -180,18 +178,17 @@ func scheduleToolDescriptors(obj func(map[string]interface{}, ...string) map[str
 				"what was allowed. A run's request to widen goes to the person's Waiting on you, and the run goes on with the " +
 				"access it has.",
 			"inputSchema": obj(map[string]interface{}{
-				"scheduleId":      id,
-				"intent":          str("Only when the person restates the goal: their new goal, verbatim. Never a correction of the time, frequency or limits."),
-				"readBack":        str("The schedule read back as it is after this change, one first-person sentence of at most 500 characters, like schedule_create's: \"Every Monday at 09:00 Beijing time I check ...\". Pass it whenever the prompt, access, time or frequency changes; say both when it runs and what it checks. A readBack-only change applies at once and is undoable."),
-				"title":           str("A new title."),
-				"prompt":          str("New instructions for every run."),
-				"rule":            ruleSchema(false),
-				"timezone":        str("A new IANA time zone."),
-				"accessLevel":     access,
-				"runLimitMinutes": runLimit,
-				"endAt":           map[string]interface{}{"type": []string{"string", "null"}, "description": "When it ends by itself (ISO 8601); null for never. For \"for 6 hours\", compute it from now in the schedule's time zone."},
-				"maxRuns":         map[string]interface{}{"type": []string{"integer", "null"}, "minimum": 1, "description": "It ends after this many runs; null for no limit. Must be more than the runs already started."},
-				"workspaceId":     str("Run it in another of the person's workspaces. Always needs their Allow."),
+				"scheduleId":  id,
+				"intent":      str("Only when the person restates the goal: their new goal, verbatim. Never a correction of the time, frequency or limits."),
+				"readBack":    str("The schedule read back as it is after this change, one first-person sentence of at most 500 characters, like schedule_create's: \"Every Monday at 09:00 Beijing time I check ...\". Pass it whenever the prompt, access, time or frequency changes; say both when it runs and what it checks. A readBack-only change applies at once and is undoable."),
+				"title":       str("A new title."),
+				"prompt":      str("New instructions for every run."),
+				"rule":        ruleSchema(false),
+				"timezone":    str("A new IANA time zone."),
+				"accessLevel": access,
+				"endAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When it ends by itself (ISO 8601); null for never. For \"for 6 hours\", compute it from now in the schedule's time zone."},
+				"maxRuns":     map[string]interface{}{"type": []string{"integer", "null"}, "minimum": 1, "description": "It ends after this many runs; null for no limit. Must be more than the runs already started."},
+				"workspaceId": str("Run it in another of the person's workspaces. Always needs their Allow."),
 			}, "scheduleId"),
 		},
 		{
@@ -300,8 +297,8 @@ func scheduleToolText(name string, raw json.RawMessage) string {
 
 // scheduleBodyFields are the fields each write sends, as given.
 var scheduleBodyFields = map[string][]string{
-	"schedule_create":     {"intent", "title", "readBack", "findings", "prompt", "rule", "timezone", "accessLevel", "runLimitMinutes", "endAt", "maxRuns", "baseline"},
-	"schedule_update":     {"intent", "title", "readBack", "prompt", "rule", "timezone", "accessLevel", "runLimitMinutes", "endAt", "maxRuns", "workspaceId"},
+	"schedule_create":     {"intent", "title", "readBack", "findings", "prompt", "rule", "timezone", "accessLevel", "endAt", "maxRuns", "baseline"},
+	"schedule_update":     {"intent", "title", "readBack", "prompt", "rule", "timezone", "accessLevel", "endAt", "maxRuns", "workspaceId"},
 	scheduleRunReportTool: {"outcome", "key", "summary", "links", "note"},
 }
 

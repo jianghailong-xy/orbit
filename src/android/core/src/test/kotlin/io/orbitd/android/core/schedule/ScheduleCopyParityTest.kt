@@ -105,12 +105,12 @@ class ScheduleCopyParityTest {
 
     @Test fun costsAllowedUsageAndMay() {
         for (row in rows("costs")) {
-            val parts = ScheduleDisplay.costsParts(row.int("runsPerWeek")!!, row.int("runLimitMinutes")!!)
+            val parts = ScheduleDisplay.costsParts(row.int("runsPerWeek")!!)
             assertEquals(row.str("text"), parts.text)
             assertEquals(row.str("emphasis"), parts.emphasis)
             assertEquals(parts.text, parts.before + parts.emphasis + parts.after)
         }
-        for (row in rows("allowed")) assertEquals(row.str("text"), ScheduleDisplay.allowedText(row.int("runsPerWeek")!!, row.int("runLimitMinutes")!!))
+        for (row in rows("allowed")) assertEquals(row.str("text"), ScheduleDisplay.allowedText(row.int("runsPerWeek")!!))
         for (row in rows("usage")) assertEquals(row.str("text"), ScheduleDisplay.usageText(row.int("runs")!!, row.int("minutes")!!))
         for (row in rows("may")) assertEquals(row.str("text"), ScheduleDisplay.mayText(row.str("accessLevel")!!))
     }

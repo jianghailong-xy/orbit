@@ -93,7 +93,7 @@ final class ScheduleChangeTests: XCTestCase {
     {"scheduleId":"sch1","title":"Codex stable check","revision":3,
      "does":"Checks the latest stable Codex against the pinned version, opens a PR when there is a new one",
      "when":"Every day at 09:00 · Asia/Shanghai","runsIn":"apiserver · Codex agent",
-     "may":"Open a PR","costs":"Up to 7 runs a week, 30 min each"}
+     "may":"Open a PR","costs":"Up to 7 runs a week"}
     """#
 
     func testChangeReadNamesTheOpenConversationOrTheOpeningANewOneStartsWith() async throws {
@@ -111,7 +111,7 @@ final class ScheduleChangeTests: XCTestCase {
         XCTAssertEqual(opening.title, "Codex stable check")
         XCTAssertEqual(opening.revision, 3)
         XCTAssertEqual(opening.when, "Every day at 09:00 · Asia/Shanghai")
-        XCTAssertEqual(opening.costs, "Up to 7 runs a week, 30 min each")
+        XCTAssertEqual(opening.costs, "Up to 7 runs a week")
     }
 
     func testChangeOpenPostsTheWordsAndAnswersCreated() async throws {

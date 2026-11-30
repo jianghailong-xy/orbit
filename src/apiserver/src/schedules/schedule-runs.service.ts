@@ -31,8 +31,7 @@
  * NO_REPORT (an end asked for counts once it is released), and one held IDLE with nothing executing, queued or set to
  * wake it is NO_REPORT once it has read so for SCHEDULE_IDLE_SETTLE_MS; a report from that session still replaces
  * either once a person has written to it (`acceptsLateReport`);
- * a run past its limit is interrupted, RUN_LIMIT; a card nobody
- * answered for two hours interrupts it, APPROVAL_TIMEOUT. Whether the run reached its engine is read from its first
+ * a card nobody answered for two hours interrupts it, APPROVAL_TIMEOUT. Whether the run reached its engine is read from its first
  * turn's `delivered_at`: a run that never did (RUNNER_UNAVAILABLE, QUOTA, ENGINE_CRASHED_BEFORE_START) has its
  * session retired and is retried after 1, 5 and 15 minutes, then hourly, inside its catch-up window, and is MISSED
  * past it (§5.2: a slot not run, not a failure); one that did is never retried. A runner that is offline at the
@@ -144,7 +143,6 @@ export type ScheduleFailureReason =
   | 'NO_REPORT'
   | 'ENGINE_CRASHED'
   | 'APPROVAL_TIMEOUT'
-  | 'RUN_LIMIT'
   | 'CANCELLED_BY_OWNER'
   | 'LANDING_FAILED';
 
@@ -231,7 +229,7 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * §7.1: the failures the server inferred from the run's session, which a late report from that session may replace.
- * RUN_LIMIT, APPROVAL_TIMEOUT and the owner's stop end the run on purpose and stay final.
+ * APPROVAL_TIMEOUT and the owner's stop end the run on purpose and stay final.
  */
 /**
  * §7.1: how long a delivered run's session must read idle, with nothing executing, queued or set to wake it, before
@@ -262,19 +260,6 @@ function refusal(kind: 'BAD_REQUEST' | 'CONFLICT' | 'FORBIDDEN' | 'NOT_FOUND', c
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** How long cards kept a session waiting: the union of each card's open interval, up to now. */
-export function waitedOnCards(cards: Array<{ createdAt: Date; decidedAt: Date | null; status: string }>, now: Date): number {
-  let waited = 0;
-  let reach = -Infinity;
-  for (const c of [...cards].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
-    const from = Math.max(c.createdAt.getTime(), reach);
-    const to = c.status === 'PENDING' ? now.getTime() : (c.decidedAt ?? c.createdAt).getTime();
-    if (to > from) waited += to - from;
-    reach = Math.max(reach, to);
-  }
-  return waited;
 }
 
 /** How far back a slot may still be caught up, or retried: one period of its rule. */
@@ -653,7 +638,7 @@ export class ScheduleRunsService {
       include: {
         schedule: {
           select: {
-            runLimitMinutes: true, ownerId: true, rule: true, timezone: true, state: true, endedReason: true,
+            ownerId: true, rule: true, timezone: true, state: true, endedReason: true,
           },
         },
       },
@@ -723,12 +708,6 @@ export class ScheduleRunsService {
       orderBy: { createdAt: 'asc' },
       select: { createdAt: true, decidedAt: true, status: true },
     });
-    // The limit is the engine's working time: time spent waiting on a person's card is not the run's to spend, or a
-    // two-hour card could never time out under a run limit of at most two hours (§12).
-    const working = now.getTime() - deliveredAt.getTime() - waitedOnCards(cards, now);
-    if (working >= run.schedule.runLimitMinutes * MINUTE) {
-      return this.fail(runId, 'RUN_LIMIT', { sessionId, interrupt: true });
-    }
     const card = cards.find((c) => c.status === 'PENDING')
       ?? await this.prisma.approval.findFirst({
         where: { sessionId, status: 'PENDING' },
@@ -746,8 +725,7 @@ export class ScheduleRunsService {
     // Idle is not finished while the run still has work coming back to it, which the reading says
     // (schedule-run-session-reading.ts): WORKING while anything executes for it (a turn, the engine's own turn, a
     // SubAgent, a `bg_run` job silent or not) or a turn is queued, WILL_WAKE while a `schedule_wakeup`, the watch a
-    // `task_await` or `session_await` leaves, or an armed retry will give it one. Its working time still counts
-    // toward RUN_LIMIT above. A job's end is reported a moment before the wake it files, so IDLE fails the run only
+    // `task_await` or `session_await` leaves, or an armed retry will give it one. A job's end is reported a moment before the wake it files, so IDLE fails the run only
     // once it has read so for SCHEDULE_IDLE_SETTLE_MS (`idleSeenAt`).
     const idle = !card && session.reading === 'IDLE' && opening?.status === 'ANSWERED';
     if (idle && run.idleSeenAt && now.getTime() - run.idleSeenAt.getTime() >= SCHEDULE_IDLE_SETTLE_MS) {
@@ -811,25 +789,9 @@ export class ScheduleRunsService {
     }
     // The tool reports during the turn. A commit and its final worktree report may still be on the way while anything
     // executes for the session (a turn, the engine's own, a SubAgent, a background job) or a turn is queued. The
-    // worker's next pass looks again; the run limit bounds the wait. A watch or wake-up left behind after the report
-    // does not hold it: the report said the work is done.
-    if (state.reading === 'WORKING') {
-      // Reporting does not exempt the rest of a LAND run from its run limit.
-      const opening = await this.prisma.conversationTurn.findFirst({
-        where: { sessionId: session.id, clientTurnId: openingTurnKey(session.id) }, select: { deliveredAt: true },
-      });
-      if (opening?.deliveredAt) {
-        const schedule = await this.prisma.schedule.findUniqueOrThrow({ where: { id: run.scheduleId } });
-        const cards = await this.prisma.approval.findMany({ where: { sessionId: session.id, createdAt: { gte: opening.deliveredAt } } });
-        const now = this.clock();
-        const working = now.getTime() - opening.deliveredAt.getTime() - waitedOnCards(cards, now);
-        if (working >= schedule.runLimitMinutes * MINUTE) {
-          await this.sessions.interrupt(session.ownerId, session.id);
-          await this.settleLanding(run.id, 'FAILED', null, 'The run exceeded its working-time limit after reporting.', 'RUN_LIMIT');
-        }
-      }
-      return;
-    }
+    // worker's next pass looks again. A watch or wake-up left behind after the report does not hold it: the report
+    // said the work is done.
+    if (state.reading === 'WORKING') return;
     if (!session.branchSha || !session.baseSha) {
       await this.settleLanding(run.id, 'FAILED', null, 'The runner did not report the branch and base commits.');
       return;
@@ -867,7 +829,6 @@ export class ScheduleRunsService {
 
   private async settleLanding(
     runId: string, status: 'MERGING' | 'LANDED' | 'NO_COMMITS' | 'FAILED', sha: string | null = null, reason?: string,
-    failureReason: ScheduleFailureReason = 'LANDING_FAILED',
   ): Promise<void> {
     const alerts: ScheduleAlert[] = [];
     await withTransactionRetry(this.prisma, async (tx) => {
@@ -884,12 +845,12 @@ export class ScheduleRunsService {
       const summary = suffix ? `${run.summary ?? ''}\n${suffix}`.trim() : run.summary;
       await tx.scheduleRun.update({ where: { id: runId }, data: {
         landingStatus: status, landedSha: sha, summary,
-        ...(failed ? { state: 'FAILED', failureReason } : {}),
+        ...(failed ? { state: 'FAILED', failureReason: 'LANDING_FAILED' } : {}),
       } });
       if (status !== 'MERGING') {
         await tx.schedule.update({ where: { id: schedule.id }, data: { consecutiveFailures: failed ? { increment: 1 } : 0 } });
         await this.settleItems(tx, schedule, run, failed ? 'FAILED' : 'SUCCEEDED', this.clock(), alerts, {
-          reason: failureReason, summary: reason ?? null, consecutiveFailures: failed ? schedule.consecutiveFailures + 1 : 0,
+          reason: 'LANDING_FAILED', summary: reason ?? null, consecutiveFailures: failed ? schedule.consecutiveFailures + 1 : 0,
         });
       }
     }, loggedRetry(this.logger, 'scheduleRuns.settleLanding'));
@@ -1763,7 +1724,6 @@ export class ScheduleRunsService {
         .map((f) => ({ key: f.key, firstSeenAt: f.firstRunId ? f.createdAt : null })),
       note: schedule.note,
       accessLevel: schedule.accessLevel,
-      runLimitMinutes: schedule.runLimitMinutes,
       firing: run.trigger === 'CONDITION' ? await this.firingOf(tx, schedule, run) : null,
     });
   }
