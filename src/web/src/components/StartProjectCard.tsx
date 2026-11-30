@@ -116,7 +116,7 @@ import { MainBranchSelect } from './MainBranchSelect';
 import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import { ago } from '../lib/watches';
 import { ReviewCard } from './ReviewCard';
-import { useIsMobile } from '../lib/useMediaQuery';
+import { START_REVIEW_WIDE_QUERY, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
 import { Dialog } from './ui/Dialog';
@@ -335,6 +335,7 @@ export function StartProjectCard({
   busy = false,
   error = null,
   keys = false,
+  wide = false,
   projectHref,
   onDraft,
   onStart,
@@ -373,6 +374,9 @@ export function StartProjectCard({
   error?: Error | null;
   /** Whether this card holds the keyboard — see `CardHotkey.ts`. */
   keys?: boolean;
+  /** The review is wide enough for two columns (`START_REVIEW_WIDE_QUERY`): its presses then sit at
+   *  the right, Chat about this before Start, in that order for Tab as well as for the eye. */
+  wide?: boolean;
   /** Where "View tasks" goes when there is nothing on this page to open. */
   projectHref: string;
   onDraft: (next: StartSettingsDraft) => void;
@@ -456,6 +460,11 @@ export function StartProjectCard({
       ))}
     </ol>
   ) : null;
+  const chatButton = onChatAbout ? (
+    <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
+      {OWNER_SEND_BACK_ACTION}
+    </CardActionButton>
+  ) : null;
   return (
     <div ref={ref} className="approval-card settlement-card start-card">
       <div className="approval-head settlement-card-head">
@@ -467,15 +476,18 @@ export function StartProjectCard({
         </Tooltip>
       </div>
       <div className="approval-body is-questions settlement-card-body">
-        {/* Two parts, one under the other on the card: the decision (who asks, the criteria, how it
-            runs) and the plan. A wide review dialog sets them side by side, so the task graph is in
-            view the moment it opens (`.start-review-dialog`). */}
-        <div className="start-card-main">
+        {/* Three parts, one under the other on the card: the project and who asks, the decision (the
+            coordinator's words, the criteria, how it runs) and the plan. A wide review dialog sets the
+            plan's graph on the left of the decision under the project's name, so the graph is in view
+            the moment it opens (`.start-review-dialog`, docs/mocks/start-review-graph-left board 02). */}
+        <div className="start-card-head">
         {/* Who is asking, and in their own words: the card is the coordinator asking to begin. */}
         <div className="start-card-project">{projectTitle}</div>
         <div className="settlement-card-meta">
           {asked ? startAskedLine(ago(askedAt, Date.now())) : startNobodyAskedLine(facts.hasCoordinator)}
         </div>
+        </div>
+        <div className="start-card-main">
         {asked && request.why ? (
           <div className="start-card-quote">
             <div className="start-card-quote-head">{START_COORDINATOR}</div>
@@ -777,15 +789,12 @@ export function StartProjectCard({
       </div>
       <div className="start-card-bar">
         <CardActions className="approval-actions settlement-card-actions">
+          {wide ? chatButton : null}
           <CardActionButton tone="primary" disabled={!startable} onClick={onStart}>
             {START_PROJECT_ACTION}
             {keys && startable && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
-          {onChatAbout ? (
-            <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
-              {OWNER_SEND_BACK_ACTION}
-            </CardActionButton>
-          ) : null}
+          {wide ? null : chatButton}
         </CardActions>
         <p className="start-card-caption">
           {startBarCaption({
@@ -899,6 +908,7 @@ export function SessionStartProjectCard({
   onViewTasks?: () => void;
 }): JSX.Element | null {
   const [reviewOpen, setReviewOpen] = useState(false);
+  const wide = useMediaQuery(START_REVIEW_WIDE_QUERY);
   const qc = useQueryClient();
   const project = projectId ?? '';
   const enabled = Boolean(projectId);
@@ -1046,6 +1056,8 @@ export function SessionStartProjectCard({
       // The refusal of a press on THIS request: a newer request starts with a clean card.
       error={start.isError && start.variables?.requestId === shown.itemId ? start.error : null}
       keys={keys}
+      // The project's own sessions page draws the card in its single-column dialog.
+      wide={wide && !bare}
       projectHref={`/projects/${encodeURIComponent(project)}`}
       onDraft={(next) => setEdited({ itemId: shown.itemId, draft: next })}
       onStart={press}
