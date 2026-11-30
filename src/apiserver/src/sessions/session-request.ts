@@ -593,6 +593,9 @@ export type UnrunSessionRequests =
   | { code: 'TURN_INTERRUPTED' }
   /** The account owner withdrew one queued turn. */
   | { code: 'TURN_WITHDRAWN'; turnId: string }
+  /** These queued turns bounced: they waited QUEUED_TURN_BOUNCE_AFTER_MS behind a turn whose runner is unreachable
+   *  (realtime/unreachable-conversation.ts). The session lives on. */
+  | { code: 'RUNNER_UNREACHABLE'; turnIds: readonly string[] }
   /**
    * The session's run is ending and its turns are drained. `closesRequests` is true where the status
    * write that ends the run has ALREADY happened in this transaction (a failed turn, the runner's
@@ -648,6 +651,7 @@ export async function settleUnrunSessionRequests(
       kind: { in: ['message', 'steer'] },
       status: drainsInFlight ? { in: ['PENDING', 'IN_FLIGHT'] } : 'PENDING',
       ...(unrun.code === 'TURN_WITHDRAWN' ? { id: unrun.turnId } : {}),
+      ...(unrun.code === 'RUNNER_UNREACHABLE' ? { id: { in: [...unrun.turnIds] } } : {}),
     },
     select: { id: true, clientTurnId: true, kind: true, status: true, deliveryStatus: true },
   });
@@ -690,7 +694,9 @@ export async function settleUnrunSessionRequests(
       where: { toSessionId: sessionId, turnId: { in: queued }, state: 'OPEN' },
       data: {
         state: 'UNDELIVERED',
-        closeReason: unrun.code === 'TURN_INTERRUPTED' ? 'INTERRUPTED' : unrun.code === 'TURN_WITHDRAWN' ? 'WITHDRAWN' : 'DRAINED',
+        closeReason: unrun.code === 'TURN_INTERRUPTED' ? 'INTERRUPTED'
+          : unrun.code === 'TURN_WITHDRAWN' ? 'WITHDRAWN'
+            : unrun.code === 'RUNNER_UNREACHABLE' ? 'RUNNER_UNREACHABLE' : 'DRAINED',
         closedAt: new Date(),
       },
     });
@@ -1400,6 +1406,9 @@ const UNDELIVERED_BECAUSE: Record<string, string> = {
     + 'interrupted, and was cleared along with the queue. The recipient never saw it.',
   WITHDRAWN: 'This request was not delivered: the account owner withdrew it while it was still in the '
     + "recipient's queue. The recipient never saw it.",
+  RUNNER_UNREACHABLE: "This request was not delivered: the recipient's runner was unreachable, and the request waited "
+    + "5 minutes in the recipient's queue without being picked up. The recipient never saw it; send it again "
+    + 'once its runner is back if you still need it.',
   DRAINED: 'This request was not delivered: the turn the recipient was running failed, and the queued messages '
     + 'were cleared along with the queue (Orbit retries the failed turn, but does not resend this request). '
     + 'The recipient never saw it.',

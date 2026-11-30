@@ -23,6 +23,12 @@ import { wasOutOfMemoryStop } from '../managed-runners/managed-runner-fencing';
 import { fileSubagentWake, fileWorkflowWake } from '../runner-api/subagent-wake';
 import { SessionsService } from '../sessions/sessions.service';
 import { fileLostJobWake, RUNNER_LIVENESS, settleLostRunnerWork, type RunnerLiveness } from './lost-runner-work';
+import {
+  QUEUED_TURN_BOUNCE_AFTER_MS,
+  RUNNER_UNREACHABLE_BOUNCE_CODE,
+  RUNNER_UNREACHABLE_BOUNCE_ERROR,
+  keptThroughRunnerSilence,
+} from './unreachable-conversation';
 import { retireSessionInboxGeneration } from '../common/session-inbox-fence';
 import { PrismaService } from '../prisma/prisma.service';
 import { returnWaitingSessionsToOpen } from '../sessions/return-to-open';
@@ -703,6 +709,13 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
                 continue;
               }
             }
+            // A plain conversation whose runner has only gone quiet is not finalized (unreachable-conversation.ts): its
+            // turn goes on on the machine and keeps its slot there, and it reads "Runner unreachable" from presence.
+            // What waits behind that turn bounces at its deadline instead, so nothing waits for the runner forever.
+            if (keptThroughRunnerSilence(s)) {
+              await this.bounceQueuedTurns(s.id, s.assignedRunnerId);
+              continue;
+            }
             await this.forceFinalize(s.id, s.assignedRunnerId, s.taskId, 'runner offline', {
               expectedTurnStates: ['IN_FLIGHT'],
               onlyIfNotCancelling: true,
@@ -766,6 +779,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
                 continue;
               }
             }
+            // Nor are a plain conversation's SubAgents and jobs ended while its runner is only unreachable: they run on
+            // that machine, and the runner reports them again when it is back.
+            if (keptThroughRunnerSilence(s)) continue;
             await this.settleLostWork(s.id, s.assignedRunnerId);
           }
           continue;
@@ -900,6 +916,73 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       await fileWorkflowWake(this.prisma, sessions, runId).catch((error: unknown) =>
         this.log.warn(`the wake for interrupted workflow run ${runId} was not filed yet: ${(error as Error).message}`));
     }
+  }
+
+  /**
+   * Bounce what waits behind the turn of a conversation whose runner is unreachable (unreachable-conversation.ts): each
+   * turn still queued that was sent QUEUED_TURN_BOUNCE_AFTER_MS ago or more is answered unrun. Messages and `!cmd` turns
+   * are retired in place, outcome FAILED with RUNNER_UNREACHABLE_BOUNCE_ERROR, which the queued-turn listing shows their
+   * sender as not delivered; a CURRENT_WORK steer gets its failed-delivery receipt (current-work-delivery.ts). What rides
+   * on a bounced turn is settled as a withdrawal settles it: a Watch wake dead-lettered, a job's wakes and a due wakeup
+   * settled, an exception item kept for its coordinator, a session's request closed UNDELIVERED (RUNNER_UNREACHABLE).
+   *
+   * The turn the runner was handed is never one of them, and nor is the head of the queue when nothing is leased yet:
+   * the claim has already reserved the runner's slot for it, so it is the runner's, as the turn in flight is
+   * (SessionsService.interrupt refuses to drop it for the same reason). Re-read under the session lock: still held, a
+   * turn in flight, no end asked, the runner still offline.
+   */
+  private async bounceQueuedTurns(sessionId: string, runnerId: string | null): Promise<void> {
+    if (!runnerId) return;
+    const bounced = await withTransactionRetry(this.prisma, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "session" WHERE id = ${sessionId}::uuid FOR UPDATE`;
+      const session = await tx.session.findUnique({
+        where: { id: sessionId },
+        select: { assignedRunnerId: true, cancelRequestedAt: true, ...TURN_STATE_SELECT },
+      });
+      if (!session || session.assignedRunnerId !== runnerId || session.cancelRequestedAt
+        || turnStateOf(session) !== 'IN_FLIGHT') return [];
+      const runner = await tx.runner.findUnique({ where: { id: runnerId }, select: RUNNER_LIVENESS });
+      if (!runnerLooksOffline(runner, Date.now()) || !keptThroughRunnerSilence({ taskId: null, assignedRunner: runner })) {
+        return [];
+      }
+      const waiting = await tx.conversationTurn.findMany({
+        where: { sessionId, kind: { in: ['message', 'shell', 'steer'] }, status: { in: ['PENDING', 'IN_FLIGHT'] } },
+        orderBy: { seq: 'asc' },
+        select: { id: true, kind: true, status: true, sendIntent: true, createdAt: true },
+      });
+      const executable = (t: { kind: string }) => t.kind === 'message' || t.kind === 'shell';
+      const handed = waiting.some((t) => executable(t) && t.status === 'IN_FLIGHT')
+        ? null
+        : waiting.find((t) => executable(t) && t.status === 'PENDING')?.id ?? null;
+      const due = new Date(Date.now() - QUEUED_TURN_BOUNCE_AFTER_MS);
+      const turns = waiting.filter((t) => t.status === 'PENDING' && t.id !== handed && t.createdAt <= due);
+      if (turns.length === 0) return [];
+      const ids = turns.map((t) => t.id);
+      for (const turnId of ids) {
+        await deadLetterQueuedWatchWakes(tx, sessionId, { code: 'OBSERVER_RUNNER_UNREACHABLE', turnId });
+        await settleUnrunWakeTurns(tx, sessionId, { turnId });
+        await returnQueuedTurns(tx, sessionId, { code: 'TURN_WITHDRAWN', turnId });
+      }
+      await settleUnrunSessionRequests(tx, sessionId, { code: 'RUNNER_UNREACHABLE', turnIds: ids });
+      const steers = turns.filter((t) => t.kind === 'steer' && t.sendIntent === 'CURRENT_WORK').map((t) => t.id);
+      if (steers.length > 0) {
+        await terminalizePendingCurrentWorkSteers(tx, sessionId, {
+          turnIds: steers,
+          code: RUNNER_UNREACHABLE_BOUNCE_CODE,
+          reason: RUNNER_UNREACHABLE_BOUNCE_ERROR,
+        });
+      }
+      const now = new Date();
+      await tx.conversationTurn.updateMany({
+        where: { sessionId, id: { in: ids.filter((id) => !steers.includes(id)) }, status: 'PENDING' },
+        data: { status: 'ANSWERED', answeredAt: now, outcome: 'FAILED', error: RUNNER_UNREACHABLE_BOUNCE_ERROR },
+      });
+      return ids;
+    }, loggedRetry(this.log, 'reaper.bounceQueuedTurns'));
+    if (bounced.length === 0) return;
+    this.realtime.publishQueuedTurnsChanged(sessionId);
+    this.realtime.publishSessionUpdated(sessionId);
+    this.log.warn(`bounced ${bounced.length} turn(s) queued to ${sessionId}: its runner ${runnerId} is unreachable`);
   }
 
   /** SessionsService, resolved when a wake is to be filed: by then every module is loaded. */

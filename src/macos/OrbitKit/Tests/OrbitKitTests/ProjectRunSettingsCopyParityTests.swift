@@ -149,7 +149,7 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         assertSays(card, "{startHowItRunsNote(asked, asked && request.settings.automatic === false)}",
                    in: Self.card)
         assertSays(card, "{asked && request.why ? (", in: Self.card)
-        assertSays(card, "{onChatAbout ? (", in: Self.card)
+        assertSays(card, "const chatButton = onChatAbout ? (", in: Self.card)
     }
 
     // MARK: How it runs

@@ -48,7 +48,8 @@ export type SessionMark =
   | 'NEEDS_YOU'
   | 'FAILED'
   | 'RETRYING'
-  | 'ON_HOLD';
+  | 'ON_HOLD'
+  | 'RUNNER_UNREACHABLE';
 
 /** The only colour a mark may carry: amber = the person has to act, red = a failure nobody is retrying, grey = everything
  *  else. */
@@ -59,6 +60,7 @@ export const SESSION_MARKS: Record<SessionMark, { word: string; tone: SessionMar
   FAILED: { word: 'Failed', tone: 'red' },
   RETRYING: { word: 'Retrying', tone: 'grey' },
   ON_HOLD: { word: 'On hold', tone: 'grey' },
+  RUNNER_UNREACHABLE: { word: 'Runner unreachable', tone: 'grey' },
 };
 
 /** The fields beside the six facts that a mark reads: the approvals count, and the background work the server counts
@@ -66,6 +68,9 @@ export const SESSION_MARKS: Record<SessionMark, { word: string; tone: SessionMar
 export type SessionMarkSource = SessionStateSource & {
   pendingApprovals?: number | null;
   runningBgCount?: number | null;
+  /** Something executes for the session and its runner is offline by presence: the list row's server-built fact. A
+   *  plain conversation is kept through its runner's silence, and reads this until the runner is back. */
+  runnerUnreachable?: boolean | null;
 };
 
 /** Released by a move to another workspace (`endReason` moved): the server let it go so its runner could commit what it
@@ -91,6 +96,7 @@ export function sessionMarks(session: SessionMarkSource): SessionMark[] | null {
   if (waitingOn === 'PERSON' || (session.pendingApprovals ?? 0) > 0) out.push('NEEDS_YOU');
   if (failure) out.push(waitingOn === 'WAKE' ? 'RETRYING' : 'FAILED');
   if (waitingOn === 'HOLD') out.push('ON_HOLD');
+  if (session.runnerUnreachable === true) out.push('RUNNER_UNREACHABLE');
   return out;
 }
 

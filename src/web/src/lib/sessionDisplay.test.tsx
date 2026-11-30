@@ -245,3 +245,17 @@ describe('the Tasks list pill', () => {
     expect(pill({ status: 'DONE' })).toContain('Done');
   });
 });
+
+describe('Runner unreachable (a plain conversation kept through its runner\'s silence)', () => {
+  const running = { phase: 'RUNNING', released: false, lastTurnOutcome: null, waitingOn: null, endReason: null, workFinished: false };
+  it('is a grey mark read from the server\'s runnerUnreachable, and the line says it', () => {
+    expect(sessionMarks({ ...running, runnerUnreachable: true })).toEqual(['RUNNER_UNREACHABLE']);
+    expect(SESSION_MARKS.RUNNER_UNREACHABLE).toEqual({ word: 'Runner unreachable', tone: 'grey' });
+    expect(sessionDisplayText({ ...running, runnerUnreachable: true })).toBe('Running · Runner unreachable');
+    expect(sessionRowMarks({ ...running, runnerUnreachable: true })).toEqual(['RUNNER_UNREACHABLE']);
+  });
+  it('is not drawn when the server says the runner is there, or says nothing', () => {
+    expect(sessionMarks({ ...running, runnerUnreachable: false })).toEqual([]);
+    expect(sessionMarks(running)).toEqual([]);
+  });
+});
