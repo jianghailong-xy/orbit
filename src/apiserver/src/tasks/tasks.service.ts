@@ -151,6 +151,7 @@ import {
   withoutWordFacts,
 } from '../sessions/session-legacy-words';
 import { sessionTurnStateSql, turnStateFilter } from '../sessions/session-turn-state';
+import { heldForLostRunnerSql } from '../sessions/lost-runner-run';
 import { withSessionState } from '../sessions/session-state';
 import {
   readSessionBackgroundFields,
@@ -1600,6 +1601,9 @@ interface EndedAutoRunMoment {
   deletedAt: Date | null;
   /** The run's own automatic retry (AutoRetryService), when one is armed. */
   retryAt: Date | null;
+  /** When the auto-retry sweep claimed that retry and began resuming the run (migration 0354): `retry_at` is NULL then,
+   *  and the retry is still the run's. A claim older than RETRY_CLAIM_WINDOW_MS is given up by the sweep itself. */
+  retryClaimedAt: Date | null;
   /** The task's engine and provider pins and whether smart selection is on for it (its account's
    *  switch; there is no per-Agent one): what a re-run would start on, and so which quota holds it (dispatchEngines). */
   taskEngine: string | null;
@@ -1781,6 +1785,8 @@ export function parseLabelsQuery(raw: string | string[] | undefined): string[] {
 // reconcileReadyTasks). This is only a backstop — the instant path is triggerDependents,
 // fired the moment a prerequisite reaches DONE — so a coarse cadence is enough.
 const RECONCILE_INTERVAL_MS = 60_000;
+/** How many runs held for their lost runner one reconcile pass replaces at most (replaceLostRuns); the rest wait a pass. */
+const LOST_RUN_REPLACEMENTS_PER_PASS = 50;
 
 // Brake on the reconciler's re-dispatch. A task it auto-runs can land straight back in
 // the candidate set: when a run dies before its workspace ever moved the task to IN_PROGRESS,
@@ -2886,7 +2892,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // ended up running twice a minute (TasksService was provided by two modules), and the
     // symptom — duplicate dispatch — took a production incident to spot. Sequential, not
     // concurrent, so the foreman sees the dispatch decisions this same tick already made.
-    return this.reconcileReadyTasks()
+    //
+    // The runs held for their lost runner whose own retry is spent are replaced first (replaceLostRuns): each
+    // replacement takes the held run's place, so the scans after it find its task occupied, as they should. Failing
+    // there costs this tick those replacements and nothing else; the next tick finds them again.
+    return this.replaceLostRuns()
+      .catch((e) =>
+        this.logger.error(`lost-run replacement sweep failed: ${e instanceof Error ? e.message : e}`),
+      )
+      .then(() => this.reconcileReadyTasks())
       .catch((e) =>
         this.logger.error(`reconcile sweep failed: ${e instanceof Error ? e.message : e}`),
       )
@@ -12292,6 +12306,69 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * The replacement of an auto-run task's run held for its lost runner, once that run's own retry is spent
+   * (sessions/lost-runner-run.ts; project "Runner disconnects keep their work", plan step 4).
+   *
+   * The reaper keeps such a run HELD at the silence deadline and arms its retry, so the task keeps its one execution
+   * claim and every scan above stands aside: each asks that nothing hold the task. That is the stand-aside the retry
+   * policy names RUN_RETRY_ARMED, and it holds for as long as the retry is armed or a claim of it is in flight — a run
+   * whose `retry_at` or `retry_claimed_at` is set is not selected here. The auto-retry resumes the same session if its
+   * runner comes back; once it has given up (the runner silent for its 30-minute wait), or somebody turned it off,
+   * this starts the task again: an automatic run at the task's current moment, under a request named after the held run
+   * (TASK_RUN_TRIGGER.lostRunner), so every pass that finds that run is one request and it is replaced once. The plan
+   * that request makes is a CREATE that names the held run (planWorkspaceRun), and the run is released in the
+   * transaction that inserts the replacement's session (SessionsService.create `releasesLostRun`): the task has one live
+   * session before, during and after, and the old run is released by nothing else.
+   *
+   * Every stand-down an automatic door takes applies to it (execute), and the scan below asks the standing ones first,
+   * as the candidate scans do: a held list, a cancelled or paused project, a retired task. The quota gate, the failure
+   * backoff and the project's budget are not asked: the replacement takes the held run's place rather than adding one,
+   * and the 30 minutes the run waited for its runner bound it to one start per lost run.
+   */
+  private async replaceLostRuns(): Promise<void> {
+    const lost = await this.prisma.$queryRaw<Array<{
+      sessionId: string; ownerId: string; taskId: string; epoch: bigint; runSource: string;
+    }>>(Prisma.sql`
+      SELECT s."id" AS "sessionId", s."owner_id" AS "ownerId", s."task_id" AS "taskId",
+             moment."epoch" AS "epoch", s."run_source"::text AS "runSource"
+        FROM "session" s
+        JOIN "task" t ON t."id" = s."task_id"
+        JOIN "task_dispatch_epoch" moment ON moment."task_id" = t."id"
+       WHERE ${heldForLostRunnerSql('s')}
+         AND s."starts_task_work" = true
+         AND s."deleted_at" IS NULL AND s."completed_at" IS NULL AND s."archived_at" IS NULL
+         AND s."cancel_requested_at" IS NULL
+         -- RUN_RETRY_ARMED: the run's own retry goes first, armed or claimed.
+         AND s."retry_at" IS NULL
+         AND s."retry_claimed_at" IS NULL
+         AND t."status" IN ('OPEN'::task_status, 'IN_PROGRESS'::task_status)
+         AND t."auto_run_when_ready" = true
+         AND t."dispatch_hold" = false
+         AND ${Prisma.raw(projectNotCancelledSql('t'))}
+         AND ${Prisma.raw(projectMovesForTaskSql('t'))}
+         AND ${Prisma.raw(taskNotObsoleteSql('t'))}
+       ORDER BY s."runner_lost_at"
+       LIMIT ${LOST_RUN_REPLACEMENTS_PER_PASS}`);
+    for (const run of lost) {
+      try {
+        const answer = await this.execute(
+          run.ownerId,
+          run.taskId,
+          { observedEpoch: BigInt(run.epoch), continuesManualStart: run.runSource === SessionRunSource.MANUAL },
+          TASK_RUN_TRIGGER.lostRunner(run.taskId, run.sessionId),
+        );
+        if (answer.ok) {
+          this.logger.log(`task ${run.taskId}: run ${run.sessionId} waited for its runner past its retry; `
+            + `replaced by ${answer.sessionId}, which released it`);
+        }
+      } catch (e) {
+        this.logger.warn(`task ${run.taskId}: run ${run.sessionId}, held for its lost runner, was not replaced: ${
+          e instanceof Error ? e.message : e}`);
+      }
+    }
+  }
+
+  /**
    * §7.3 of docs/routing-account-health-design.md: a run its account refused at admission is replaced by a new run of
    * its task at once, with no backoff, for every task whether or not it auto-runs (owner decision Q3). Called by the
    * runner API once the run's release and its account health are committed, so the new dispatch routes on what the
@@ -13771,7 +13848,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
              run.finished_at AS "finishedAt", run.kind AS "sessionKind", run.end_reason AS "endReason",
              run.completed_at AS "completedAt",
              run.archived_at AS "archivedAt", run.deleted_at AS "deletedAt",
-             run.retry_at AS "retryAt", t.engine AS "taskEngine", t.provider AS "taskProvider",
+             run.retry_at AS "retryAt", run.retry_claimed_at AS "retryClaimedAt",
+             t.engine AS "taskEngine", t.provider AS "taskProvider",
              ${modelRoutingEnabledSql('t.owner_id')} AS "modelRouting"
         FROM task t
         JOIN workspace a ON a.id = t.assignee_id
@@ -13808,10 +13886,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         decisions.set(moment.id, { code: 'STOPPED_ON_REQUEST', retryAt: null });
       } else if (ended === 'FINISHED') {
         decisions.set(moment.id, { code: 'MOMENT_ALREADY_DISPATCHED', retryAt: null });
-      } else if (moment.retryAt) {
+      } else if (moment.retryAt || moment.retryClaimedAt) {
         // AutoRetryService is going to resume this very Session. Two schedulers reviving one task
-        // is how it gets two runs, so this one waits until that retry is spent or turned off.
-        decisions.set(moment.id, { code: 'RUN_RETRY_ARMED', retryAt: moment.retryAt });
+        // is how it gets two runs, so this one waits until that retry is spent or turned off —
+        // and while the sweep's claim of it is in flight too: the claim clears `retry_at` before
+        // the resume revives the Session, and a re-arm read in that gap would start a second run
+        // beside the revive (realtime/lost-runner-replacement.pg.spec.ts).
+        decisions.set(moment.id, { code: 'RUN_RETRY_ARMED', retryAt: moment.retryAt ?? moment.retryClaimedAt });
       } else {
         retryable.push(moment);
       }
@@ -15933,14 +16014,23 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // carrying the task, and is never handed the prompt: it is excluded here by the same predicate
     // the read above refuses on, so a wake source that appeared between the two reads cannot turn
     // that refusal into a delivery.
+    //
+    // ...and never an auto-run task's run held for its lost runner (sessions/lost-runner-run.ts), which this read finds
+    // too and says so (`lostRunner`): its prompt would wait for a machine that may never come back. With its retry
+    // armed it carries the task and was refused just above, which is the scheduler standing aside (RUN_RETRY_ARMED).
+    // Otherwise this request replaces it, wherever it ran: a fresh Session, and the held run released in the
+    // transaction that inserts it (`releasesLostRunId`). One claimed by the auto-retry meanwhile is not released, and
+    // the insert meets it at the execution claim index. A task has one held session at most (the claim index), so
+    // the one row this reads is either kind, never both.
     const [latest] = await this.prisma.$queryRaw<Array<{
       id: string; engine: string | null; provider: string; providerBuiltin: boolean; ownerId: string;
+      lostRunner: boolean | null;
     }>>(Prisma.sql`
       SELECT s."id", s."engine", s."provider", s."provider_builtin" AS "providerBuiltin",
-             s."owner_id"::text AS "ownerId"
+             s."owner_id"::text AS "ownerId", ${heldForLostRunnerSql('s')} AS "lostRunner"
         FROM "session" s
        WHERE s."task_id" = ${task.id}::uuid
-         AND s."workspace_id" = ${workspace.id}::uuid
+         AND (s."workspace_id" = ${workspace.id}::uuid OR ${heldForLostRunnerSql('s')})
          AND s."owner_id" = ${ownerId}::uuid
          AND s."deleted_at" IS NULL
          -- Paused: held, and parked or its turn abandoned (plan §2.1: AI).
@@ -15963,6 +16053,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     // for a turn that is already on the row.
     if (latest && await this.hasDeliveredResumeTurn(requestToken, latest.id)) {
       return { kind: 'ADOPT', sessionId: latest.id };
+    }
+    // The run held for its lost runner is replaced, not continued (above): whatever the task is pinned to now, the
+    // replacement is created on it.
+    if (latest?.lostRunner) {
+      return { kind: 'CREATE', sessionId: desiredSessionId, releasesLostRunId: latest.id };
     }
     // A session's provider is fixed for its lifetime — its runtime thread belongs to the CLI that
     // created it — so a task re-pinned to a different provider can't be continued on the old
@@ -16121,6 +16216,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // Unpinned and unrouted, a project's task runs on its coordinator's pair, not the
         // workspace's newest conversation (docs/workspace-default-model-design.md §2.1).
         anchor: () => taskRunAnchor(this.prisma, task.id),
+        // The run held for its lost runner this one replaces, released in the insert's own transaction
+        // (sessions/lost-runner-run.ts).
+        ...(plan.releasesLostRunId ? { releasesLostRun: plan.releasesLostRunId } : {}),
       },
     );
     await this.clearStaleDispatchRefusal(task.id, session.id);

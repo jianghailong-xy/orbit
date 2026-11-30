@@ -58,6 +58,7 @@ import {
 } from './session-turn-state';
 import { deriveSessionPhase, readOneSessionPhaseFields, readSessionPhaseFields } from './session-phase';
 import { CLEARED_RUNNING_WORK, KEEP_BACKGROUND_WORK_END_CONTENT } from './running-work';
+import { releaseLostRun } from './lost-runner-run';
 import { resolveLegacyArtifactPath, runEventPayloadMentions } from './legacy-artifact-path';
 import { isWorktreeArtifactPath, readWorktreeArtifactRequest, worktreeFileAnswerKey } from './worktree-artifact';
 import { isOrbitAuthoredTurn, isOrbitAuthoredTurnOf, openingTurnId, openingTurnKey } from './orbit-authored-turn';
@@ -1256,12 +1257,37 @@ export class SessionsService {
   private async writeFenced<T>(
     fence: TaskRunEffectFence | undefined,
     write: (client: PrismaService | Prisma.TransactionClient) => Promise<T>,
+    /** A transaction even without a fence: `write` makes more than one statement that must commit together. */
+    opts: { transaction?: boolean } = {},
   ): Promise<T> {
-    if (!fence) return write(this.prisma);
+    if (!fence && !opts.transaction) return write(this.prisma);
     return withTransactionRetry(this.prisma, async (tx) => {
-      await this.assertFenceHeld(tx, fence);
+      if (fence) await this.assertFenceHeld(tx, fence);
       return write(tx);
     }, loggedRetry(this.logger, 'sessions.writeFenced'));
+  }
+
+  /**
+   * After the commit that released a run held for its lost runner (`create`'s `releasesLostRun`): the run's STATUS, as
+   * the reaper publishes one for a run it releases — `final` with no `retryAt`, the settlement the hold withheld — and a
+   * cancel for its runner, which a runner recovering from the partition reads as the reaper's.
+   */
+  private announceLostRunReleased(sessionId: string): void {
+    void this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: { assignedRunnerId: true, error: true, ...LEGACY_STATUS_SELECT },
+    }).then((run) => {
+      if (!run) return;
+      if (run.assignedRunnerId) this.realtime.requestCancel(run.assignedRunnerId, sessionId);
+      this.realtime.publish(sessionId, {
+        seq: Number.MAX_SAFE_INTEGER,
+        type: RunEventType.STATUS,
+        ts: new Date().toISOString(),
+        payload: { status: legacySessionStatus(run), final: true, ...(run.error ? { reason: run.error } : {}) },
+      });
+    }).catch((error: unknown) => {
+      this.logger.warn(`the release of lost run ${sessionId} was not announced: ${(error as Error).message}`);
+    });
   }
 
   /**
@@ -1466,6 +1492,15 @@ export class SessionsService {
        * `runSource: SCHEDULE_CHANGE`.
        */
       changeSchedule?: { scheduleId: string; opening: unknown };
+      /**
+       * The run this session replaces: its task's run the reaper kept held for its lost runner, whose retry is spent
+       * (sessions/lost-runner-run.ts). Released by `releaseLostRun` in the transaction that inserts this session, after
+       * its run request's fence and before the insert, so the task has one live session throughout and the old run is
+       * released only by the replacement that takes its place. A run no longer releasable (resumed, its retry armed or
+       * claimed again) is left as it is, and the insert meets it at the execution claim index. Internal: set only by the
+       * task scheduler's CREATE plan that names it (TasksService.planWorkspaceRun).
+       */
+      releasesLostRun?: string;
     },
   ) {
     refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode });
@@ -2038,6 +2073,10 @@ export class SessionsService {
         ...(opts?.helpAsk ? { helpAsk: opts.helpAsk as unknown as Prisma.InputJsonValue } : {}),
       },
     });
+    // The run this one replaces, released in the insert's own transaction (`releasesLostRun`): only a task's run, on a
+    // write that is that task's.
+    const lostRun = opts?.releasesLostRun && dto.taskId ? { sessionId: opts.releasesLostRun, taskId: dto.taskId } : null;
+    let lostRunReleased = false;
     // Settings › Translation: the language the opening message is translated from, or null.
     const optimizedTranslation = readOptimizedTranslation(dto.optimizedTranslation);
     const heldFrom = opts?.translate && dto.skipTranslation !== true && !dto.taskId && !wikiChat && !driveChat && !opts.helpAsk && !dto.shell && !attachmentsAlone
@@ -2063,7 +2102,12 @@ export class SessionsService {
           )
         : heldFrom
           ? this.createWithHeldOpening(insertSession, heldFrom)
-          : this.writeFenced(opts?.fence, (client) => insertSession(client))
+          : this.writeFenced(opts?.fence, async (client) => {
+            // The replaced run first, in this same transaction (`releasesLostRun`).
+            lostRunReleased = lostRun !== null
+              && await releaseLostRun(client as Prisma.TransactionClient, lostRun);
+            return insertSession(client);
+          }, { transaction: lostRun !== null })
     ).catch(async (e: unknown) => {
       // The same request twice at once: the other one's INSERT won the key's index, so this one answers with the
       // session that one made. Re-read rather than parsed out of the error, as below.
@@ -2127,6 +2171,9 @@ export class SessionsService {
       if (opening) this.startTurnTranslation(ownerId, session.id, opening.id, optimizedTranslation);
     }
     this.queue.notifySessionQueued(session.assignedRunnerId);
+    // The run this one replaced is released: its clients are told it settled, as the reaper tells them of a run it
+    // released (no `retryAt`, so the settlement is announced), and its runner, should it come back, to let go of it.
+    if (lostRun && lostRunReleased) this.announceLostRunReleased(lostRun.sessionId);
     // A task run, a delegation or a message opening a session on a sleeping managed runner wakes it.
     await this.wakeManagedRunner(session.assignedRunnerId, 'session');
     // Push the new session to the owner's control-plane stream (GET /api/events) so other
@@ -12508,6 +12555,8 @@ export class SessionsService {
           endReason: null,
           // Held again (design §4.2).
           finishedAt: null,
+          // And no longer a run held for, or released after, its lost runner (sessions/lost-runner-run.ts).
+          runnerLostAt: null,
           error: null,
           // The failure's classification goes with its error (routing-account-health-design §5.1).
           ...CLEARED_RUN_FAILURE,
