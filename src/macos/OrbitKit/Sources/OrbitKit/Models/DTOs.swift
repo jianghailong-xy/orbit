@@ -753,6 +753,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public let recapText: String?
     public let recapAt: String?
     public let runningBgCount: Int?
+    /// The server's `runnerUnreachable`: a conversation whose turn is running but whose runner is not
+    /// answering, so nothing will arrive until it is back (web `SessionMarkSource.runnerUnreachable`).
+    /// Nil from an older server.
+    public let runnerUnreachable: Bool?
     public let createdTasksActive: SessionCreatedTasksActive?
     /// Of `runningBgCount`, the ones that are jobs with an end (a `bg_run` of kind `job`/`watch`,
     /// never a `service`): the background work a session can be doing with nobody generating in it.
@@ -999,6 +1003,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         recapText = try values.decodeIfPresent(String.self, forKey: .recapText)
         recapAt = try values.decodeIfPresent(String.self, forKey: .recapAt)
         runningBgCount = try values.decodeIfPresent(Int.self, forKey: .runningBgCount)
+        runnerUnreachable = try values.decodeIfPresent(Bool.self, forKey: .runnerUnreachable)
         createdTasksActive = try values.decodeIfPresent(SessionCreatedTasksActive.self, forKey: .createdTasksActive)
         runningBgJobCount = try values.decodeIfPresent(Int.self, forKey: .runningBgJobCount)
         runningSubagentCount = try values.decodeIfPresent(Int.self, forKey: .runningSubagentCount)
@@ -1048,7 +1053,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 lastUserFromOrbit: OrbitMessageFrom? = nil,
                 lastUserFromExternal: ExternalMessageFrom? = nil,
                 recapText: String? = nil, recapAt: String? = nil,
-                runningBgCount: Int? = nil,
+                runningBgCount: Int? = nil, runnerUnreachable: Bool? = nil,
                 createdTasksActive: SessionCreatedTasksActive? = nil,
                 runningBgJobCount: Int? = nil,
                 runningSubagentCount: Int? = nil,
@@ -1140,6 +1145,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         self.recapText = recapText
         self.recapAt = recapAt
         self.runningBgCount = runningBgCount
+        self.runnerUnreachable = runnerUnreachable
         self.createdTasksActive = createdTasksActive
         self.runningBgJobCount = runningBgJobCount
         self.runningSubagentCount = runningSubagentCount
