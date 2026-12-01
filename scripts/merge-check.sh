@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
-suites=(shared apiserver runner-go web android orbitkit compose)
+suites=(shared apiserver runner-go sandbox-init web android orbitkit compose)
 selected=' '
 plan=false
 range=''
@@ -20,6 +20,7 @@ plan_path() {
     src/shared/*) matches=(shared apiserver web) ;;
     src/apiserver/*) matches=(apiserver) ;;
     src/runner-go/*) matches=(runner-go) ;;
+    src/sandbox-init/*) matches=(sandbox-init) ;;
     src/web/*) matches=(web) ;;
     src/android/*) matches=(android) ;;
     src/macos/OrbitKit/*) matches=(orbitkit) ;;
@@ -58,7 +59,7 @@ if [[ -n ${MERGE_CHECK_SUITES:-} ]]; then
   IFS=, read -r -a forced <<< "$MERGE_CHECK_SUITES"
   for suite in "${forced[@]}"; do
     case "$suite" in
-      shared|apiserver|runner-go|web|android|orbitkit|compose) selected+="$suite " ;;
+      shared|apiserver|runner-go|sandbox-init|web|android|orbitkit|compose) selected+="$suite " ;;
       *) die "Unknown suite in MERGE_CHECK_SUITES: $suite" ;;
     esac
   done
@@ -127,6 +128,13 @@ run_runner_go() (
   TMPDIR="$scratch" GOTMPDIR="$scratch" go build ./...
   # -c builds each package's test binary into the scratch directory without running it.
   TMPDIR="$scratch" GOTMPDIR="$scratch" go test -c -o "$scratch/" ./...
+)
+
+# The sandbox supervisor's tests take seconds, so this suite runs them; -race needs cgo, which a merge host may lack.
+run_sandbox_init() (
+  cd src/sandbox-init
+  go vet ./...
+  go test -count=1 ./...
 )
 
 run_web() (
