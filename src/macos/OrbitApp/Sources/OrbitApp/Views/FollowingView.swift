@@ -25,6 +25,7 @@ struct FollowingListView: View {
                     }
                 }
                 .orbitRevealSurface()
+                .orbitListSelectionByRows()
             }
             .overlay { FollowingPlaceholder(store: store) }
             .navigationTitle("Following")
@@ -56,6 +57,9 @@ private struct FollowingSection: View {
         switch rowNavigation {
         case .selection:
             FollowingRow(watch: watch, now: now).tag(watch.id)
+                #if os(macOS)
+                .orbitListRow(selected: model.selectedWatchID == watch.id)
+                #endif
         case .push:
             Button { model.push(.watchDetail(watchID: watch.id)) } label: {
                 FollowingRow(watch: watch, now: now).foregroundStyle(.primary)

@@ -142,6 +142,7 @@ struct ProjectsListView: View {
                     }
                 }
                 .orbitRevealSurface()
+                .orbitListSelectionByRows()
                 #if os(iOS)
                 // Plain, like the sessions list: light section headers over full-width rows, not
                 // boxed inset-grouped cards.
@@ -227,6 +228,10 @@ private struct ProjectGroupSection: View {
         switch rowNavigation {
         case .selection:
             row.tag(project.id)
+                #if os(macOS)
+                .orbitListRow(selected: model.selectedProjectID == project.id,
+                              minHeight: OrbitTokens.ListRow.projectHeight)
+                #endif
         case .push:
             // A `Button`, not a `NavigationLink(value:)` — see `AppModel.push`. `Color.primary`, not
             // the hierarchical `.primary`: inside a button that resolves against the button's tint,

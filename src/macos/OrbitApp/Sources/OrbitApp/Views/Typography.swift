@@ -18,14 +18,18 @@ import SwiftUI
 // orbitTableCell   markdown table cells                              .subheadline 15       13
 // orbitControl     text inputs: composer field, approval free-text   .body        17       14
 // orbitSubtext     one-line content previews (sticky question)       .subheadline 15       13
-// orbitListSubtitle list second lines, composer footer controls      .subheadline 15       10 (.caption)
+// orbitListSubtitle list second lines, composer footer controls      .subheadline 15       13
+// orbitListTitle   list row titles (macOS only)                      —                     14
+// orbitPageTitle   a page's header title (macOS only)                —                     20 semi
+// orbitHeader      a column's / session's header (macOS only)        —                     17 semi
+// orbitSidebar*    the sidebar's labels, heads, brand (macOS only)   —                     14/13/18
 // orbitLabel       small UI labels/buttons: Show more, banners       .footnote    13       12
 // orbitMono        code blocks, tool output, commands, paths, branch .footnote    13 mono  11.5 mono
 // orbitDiffLine    diff body lines                                   .caption     12 mono  11 mono
 // orbitMonoFine    diff gutters/gaps, tiny mono badges               .caption2    11 mono  10 mono
 // orbitCode        a one-time code to type elsewhere (device sign-in) .title2      22 mono  20 mono
 // orbitSectionLabel tracked-out micro headers (OUTPUT / ERROR)       .caption2    11       9
-// orbitMeta        glance metadata: timestamps, badges, chevrons     .caption2    11       10 (.caption2)
+// orbitMeta        glance metadata: timestamps, badges, chevrons     .caption2    11       12
 // orbitGlyph       row-scale icons: status glyphs, + button, avatar  .subheadline 15       15
 // orbitHeroGlyph   decorative hero/brand glyphs (login logo)         44 (static)           44
 // orbitGraphTitle  a task-graph mark's title (fixed-size box)        12 semi (static)      12 semi
@@ -79,14 +83,29 @@ extension Font {
     static let orbitTableCell: Font = .system(size: 13)
     static let orbitControl: Font = .system(size: 14)
     static let orbitSubtext: Font = .system(size: 13)
-    static let orbitListSubtitle: Font = .caption
+    // The web's ramp from here (board docs/mocks/macos-web-alignment, Shared foundation: Type ramp); the sizes are
+    // OrbitTokens.TypeSize's, read from index.css.
+    static let orbitListSubtitle: Font = .system(size: OrbitTokens.TypeSize.listSubtitle)
+    /// A list row's title (session, task, project and watch rows): 14.
+    static let orbitListTitle: Font = .system(size: OrbitTokens.TypeSize.listTitle)
+    /// A page's title in its header ("All tasks", "Projects"): 20 semibold.
+    static let orbitPageTitle: Font = .system(size: OrbitTokens.TypeSize.pageTitle, weight: .semibold)
+    /// A column's or a session's header (a workspace's name, a session's title): 17 semibold.
+    static let orbitHeader: Font = .system(size: OrbitTokens.TypeSize.header, weight: .semibold)
+    /// The sidebar: a row's label, a group's head, the brand row, a row's icon and its shortcut hint.
+    static let orbitSidebarLabel: Font = .system(size: OrbitTokens.TypeSize.sidebarLabel)
+    static let orbitSidebarGroup: Font = .system(size: OrbitTokens.TypeSize.sidebarGroup, weight: .semibold)
+    static let orbitBrandName: Font = .system(size: OrbitTokens.TypeSize.brandName, weight: .semibold)
+    static let orbitBrandLogo: Font = .system(size: OrbitTokens.TypeSize.brandLogo)
+    static let orbitSidebarIcon: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
+    static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
     static let orbitLabel: Font = .system(size: 12)
     static let orbitMono: Font = .system(size: 11.5, design: .monospaced)
     static let orbitDiffLine: Font = .system(size: 11, design: .monospaced)
     static let orbitMonoFine: Font = .system(size: 10, design: .monospaced)
     static let orbitCode: Font = .system(size: 20, weight: .semibold, design: .monospaced)
     static let orbitSectionLabel: Font = .system(size: 9)
-    static let orbitMeta: Font = .caption2
+    static let orbitMeta: Font = .system(size: OrbitTokens.TypeSize.meta)
     /// A row's one quiet line under its title (a held task's): 11pt.
     static let orbitRowNote: Font = .system(size: 11)
     static let orbitGlyph: Font = .system(size: 15)

@@ -54,6 +54,11 @@ struct SessionListRow<Content: View, Menu: View>: View {
             // Both are read off the view the `List` hosts as its row, so they attach here — outside
             // the `Button` where the compact shape has one, never to its label (see `wrapped`).
             .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
+            #if os(macOS)
+            // The web's session row: 64 tall, 14pt title, the brand tint when it is the one open.
+            .orbitListRow(selected: app.selectedAgentSessionID == subject.id,
+                          minHeight: OrbitTokens.ListRow.sessionHeight)
+            #endif
     }
 
     /// Who moves the screen: the three-column `List`'s selection, or the compact row's own press.

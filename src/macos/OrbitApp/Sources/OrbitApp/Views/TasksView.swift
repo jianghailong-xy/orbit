@@ -361,6 +361,7 @@ struct TasksListView: View {
             }
         }
         .orbitRevealSurface()
+        .orbitListSelectionByRows()
         .overlay { emptyOverlay(tasks) }
         #endif
     }
@@ -521,6 +522,9 @@ struct TasksListView: View {
         switch rowNavigation {
         case .selection:
             rowActions(row, tasks, task).tag(task.id)
+                #if os(macOS)
+                .orbitListRow(selected: model.selectedTaskID == task.id, minHeight: OrbitTokens.ListRow.taskHeight)
+                #endif
         case .push:
             // A `Button`, not a `NavigationLink(value:)`: the link's disclosure indicator has no
             // usable hiding place on iOS 17/18 (see `AppModel.push` — which also keeps the detail
