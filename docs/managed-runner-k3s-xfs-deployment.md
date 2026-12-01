@@ -256,6 +256,66 @@ ceph osd pool get-quota orbit-files.rgw.buckets.data
 Set `ORBIT_DRIVE_STORE_QUOTA_BYTES` to the verified pool quota at the corresponding apiserver
 configuration rollout.
 
+## Sandboxes
+
+The inputs for [Orbit Cloud sandboxes](sandbox-design.md) on `.3` (its §14 T2). **Nothing here is applied yet**, and
+collecting it changed nothing on `.3`; the rollout is T19.
+
+**Who decided:** the account owner, who answered each item on an Orbit request card on 2026-12-01 (times in UTC).
+"Measured" means a read-only check of `.3` the owner allowed the same day (09:25Z), run from workspace `orbit-ws03`.
+
+### Q2: gVisor and the network policy controller (owner, 09:35Z)
+
+- **gVisor may be installed at T19.** It is not installed: measured, there is no `runsc`, no
+  `containerd-shim-runsc-v1` and no gVisor RuntimeClass. The host has Debian 12, kernel 6.1.0-52, k3s v1.37.2+k3s1,
+  containerd 2.3.7-k3s1, cgroup v2, user namespaces and seccomp. That `.3` **can run** the shim is therefore not yet
+  proven; the lab spike (T1) and the install at T19 have to show it.
+- **k3s's network policy controller is on** (measured: v2.11.1-k3s1, `KUBE-ROUTER` and `KUBE-NWPLCY` chains loaded,
+  not disabled). There is no NetworkPolicy object in any namespace. Pods are IPv4 only.
+
+### Q5: the public path (owner, 09:35Z)
+
+`orbitd.io` is behind Cloudflare's proxy on a **non-Enterprise** plan, with no custom WebSocket limit, no Worker,
+Tunnel, WAF or rate rule on `/api`, and no other proxy besides Orbit's own gateway.
+[Cloudflare's WebSocket documentation](https://developers.cloudflare.com/network/websockets/), read 2026-12-01:
+WebSockets work on all plans; a connection with no data in either direction is closed after a period, so the exec
+relay must ping; Cloudflare's own restarts can drop connections. No maximum duration is stated there.
+
+### Q8: the sandbox budget (owner, 09:25Z; ephemeral storage 09:34Z)
+
+It comes out of the runners' budget, which shrinks by the same amount. The canary Pod counts inside it.
+
+| Dimension | Sandboxes | Runners, now → after |
+| --- | --- | --- |
+| Ceph bytes (all kept sandboxes) | 1 TiB | 10 TiB → 9 TiB usable |
+| CPU requests | 4 | 8 → 4 |
+| Memory requests | 16 GiB | 32 → 16 GiB |
+| Ephemeral storage | 8 GiB | 32 → 24 GiB |
+| Pods | 8 | 32 → 24 |
+| Volume attachments | 8 | 32 → 24 |
+
+### Network lists
+
+- **`sandboxBlockedCidrs`** (owner, 09:34Z): three IPv4 `/32`s, beyond the private and reserved ranges the design
+  already refuses. This repository is public, so the owner decided (09:36Z) to keep the addresses out of it: they are
+  in the comment of 2026-12-01 on Orbit task "T2 Collect the operator and owner inputs for .3", and T19 writes them
+  into the profile. One of them is `.3`'s own public egress address; if it changes, the list must follow. Whether the
+  Ceph host has a public address of its own was not checked.
+- **`sandboxProbeTargets`** (owner, 09:34Z; each measured open from `.3`): `192.168.1.11:6443`,
+  `192.168.1.11:10250`, `10.66.0.3:6443`, `10.66.0.3:10250`, `192.168.1.12:3300`, `192.168.1.12:6789`,
+  `10.66.0.1:5000`, `10.43.0.1:443`. Ceph is probed at `192.168.1.12`: `10.66.0.2:3300` and `:6789`, which the design
+  names, are refused from `.3` even unconfined, so they would prove nothing.
+- **`sandboxResolvers`** (owner, 09:25Z): `1.1.1.1`, `8.8.8.8`. Both answered from `.3`.
+
+### Kubelet image GC (owner, 09:34Z)
+
+Keep the current thresholds: `imageGCHighThresholdPercent` **85**, `imageGCLowThresholdPercent` **80**. No kubelet
+change. Measured: `imageMinimumGCAge` 2m, no maximum age, hard eviction below 5% free; images share `/` (937 GB, 72%
+used, 255 GB free).
+
+When GC does run, it can remove unused images. 27 `orbit-cloud-runner` digests on the node were unused, and the three
+of them sampled were not in the registry (404), so GC could remove old rollback images for good.
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes
