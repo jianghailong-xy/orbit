@@ -119,6 +119,7 @@ import { codelessClaimFields } from '../sessions/codeless-checkout';
 import { managedRunnerInstanceClaimable, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
 import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
+import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import { DISPATCH_PAUSED } from './dispatch-pause';
 import { CLAUDE_REGION_ERROR_PREFIX, claudeRegionHold } from '../runners/runner-region';
 import { holdNoticeSql } from './hold-notice';
@@ -205,6 +206,8 @@ export class QueueService {
     @Optional() private readonly hints?: RunnerHints,
     /** The browser switch, said on every claim (browserClaimFields); absent in the specs that build this by hand: off. */
     @Optional() @Inject(MANAGED_RUNNER_BROWSER_GATE) private readonly browserGate?: ManagedRunnerBrowserGate,
+    /** The sandbox switch, said on every claim (sandboxClaimFields); absent in the specs that build this by hand: off. */
+    @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate?: ManagedRunnerSandboxGate,
   ) {}
 
   /**
@@ -1371,6 +1374,9 @@ export class QueueService {
       // The browser switch (managed-runner-browser-gate.ts): `browserEnabled` while it is on, so the runner spawns the
       // session with the browser tools; absent, they are not there.
       ...browserClaimFields(this.browserGate),
+      // The sandbox switch (managed-runner-sandbox-gate.ts): `sandboxEnabled` while it is on, so the runner offers the
+      // sandbox tools; absent, they are not there.
+      ...sandboxClaimFields(this.sandboxGate),
       // The Agent's Workflows switch (runner-api/workflow-run.ts): `workflowsDisabled` when its sessions may not start
       // a workflow, so the runner spawns the session without the `workflow` tool. Absent otherwise.
       ...workflowClaimFields(workspace),
