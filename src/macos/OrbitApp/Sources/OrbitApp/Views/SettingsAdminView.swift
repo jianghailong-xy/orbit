@@ -53,7 +53,32 @@ struct SettingsView: View {
     /// What the last photo or name write went wrong with, under the account's rows.
     @State private var accountMessage: String?
 
+    /// The page showing beside the Mac's settings list (the web's Settings sidebar, one page per entry).
+    @State private var page: SettingsMacPage = .general
+
     var body: some View {
+        #if os(macOS)
+        if inSettingsWindow {
+            form
+                .fileImporter(isPresented: $choosingPhoto, allowedContentTypes: [.image], onCompletion: photoChosen)
+                .task { await model.accessTokens?.load() }
+                .task { await model.runners?.load() }
+                .onAppear(perform: loadPreferences)
+                .onChange(of: name) { accountMessage = nil }
+        } else {
+            HStack(spacing: 0) {
+                SettingsMacNav(page: $page)
+                form
+                    .frame(maxWidth: 860)
+                    .frame(maxWidth: .infinity)
+            }
+            .fileImporter(isPresented: $choosingPhoto, allowedContentTypes: [.image], onCompletion: photoChosen)
+            .task { await model.accessTokens?.load() }
+            .task { await model.runners?.load() }
+            .onAppear(perform: loadPreferences)
+            .onChange(of: name) { accountMessage = nil }
+        }
+        #else
         form
         // The photo is cut to its middle square and scaled down here, then sent at once — a form
         // takes effect as it is used, as the web Profile page's photo does.
@@ -62,6 +87,7 @@ struct SettingsView: View {
         .task { await model.runners?.load() }
         .onAppear(perform: loadPreferences)
         .onChange(of: name) { accountMessage = nil }
+        #endif
     }
 
     /// The chosen photo, sent as the account's avatar. Apart from `body`, as `loadPreferences` is:
@@ -105,16 +131,15 @@ struct SettingsView: View {
     /// run 43775274262).
     private var form: some View {
         Form {
-            accountSection
-            machinesSection
-            // Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations page, as groups of this form.
-            GithubSettingsSections()
-            preferencesSection
-            translationSection
-            orchestrationSection
-            passwordSection
-            AccessTokensSection()
-            updatesSection
+            #if os(macOS)
+            if inSettingsWindow {
+                allSections
+            } else {
+                pageSections
+            }
+            #else
+            allSections
+            #endif
         }
         .orbitRevealSurface()   // reveal the unified `orbitSurface` behind the grouped form
         .formStyle(.grouped)
@@ -136,6 +161,44 @@ struct SettingsView: View {
         // Another client changed it: follow the account.
         .onChange(of: model.user?.preferences?.translationBilingual) { bilingual = model.user?.preferences?.translationBilingual == true }
     }
+    @ViewBuilder
+    private var allSections: some View {
+        accountSection
+        machinesSection
+        // Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations page, as groups of this form.
+        GithubSettingsSections()
+        preferencesSection
+        translationSection
+        orchestrationSection
+        passwordSection
+        AccessTokensSection()
+        updatesSection
+    }
+
+    #if os(macOS)
+    /// One page of the web's Settings sidebar at a time (`SettingsMacNav`).
+    @ViewBuilder
+    private var pageSections: some View {
+        switch page {
+        case .general:
+            preferencesSection
+            translationSection
+            orchestrationSection
+        case .profile:
+            accountSection
+            passwordSection
+        case .accessTokens:
+            AccessTokensSection()
+        case .github:
+            GithubSettingsSections()
+        case .machines:
+            machinesSection
+        case .updates:
+            updatesSection
+        }
+    }
+    #endif
+
     @ViewBuilder
     private var accountSection: some View {
     // The account as the web Profile page has it: the photo, the name (the two things its
@@ -667,3 +730,82 @@ struct NewUserSheet: View {
         .frame(width: 380)
     }
 }
+
+#if os(macOS)
+/// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
+enum SettingsMacPage: String, CaseIterable, Identifiable {
+    case general, profile, accessTokens, github, machines, updates
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .profile: return "Profile"
+        case .accessTokens: return "Access tokens"
+        case .github: return "GitHub"
+        case .machines: return "Machines & models"
+        case .updates: return "Updates"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .profile: return "person"
+        case .accessTokens: return "key"
+        case .github: return "chevron.left.forwardslash.chevron.right"
+        case .machines: return "desktopcomputer"
+        case .updates: return "arrow.down.circle"
+        }
+    }
+
+    var group: String {
+        switch self {
+        case .general, .profile, .accessTokens: return "Personal"
+        case .github: return "Integrations"
+        case .machines, .updates: return "Machines"
+        }
+    }
+}
+
+/// The web's Settings sidebar inside the Settings page: group heads (13 pt semibold grey) over 36 pt rows
+/// with the brand-tint selection, the shell sidebar's own metrics.
+struct SettingsMacNav: View {
+    @Binding var page: SettingsMacPage
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(["Personal", "Integrations", "Machines"], id: \.self) { group in
+                    Text(group)
+                        .font(.system(size: OrbitTokens.TypeSize.sidebarGroup, weight: .semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                        .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
+                    ForEach(SettingsMacPage.allCases.filter { $0.group == group }) { item in
+                        Button { page = item } label: {
+                            HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+                                Image(systemName: item.symbol)
+                                    .font(.system(size: OrbitTokens.TypeSize.sidebarIcon - 2))
+                                    .frame(width: 18)
+                                Text(item.title).font(.system(size: OrbitTokens.TypeSize.sidebarLabel))
+                                Spacer(minLength: 0)
+                            }
+                            .foregroundStyle(page == item ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+                            .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
+                            .frame(height: OrbitTokens.Sidebar.rowHeight)
+                            .background(page == item ? OrbitTokens.Palette.brandTint : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, OrbitTokens.Space.sidebarInset)
+                    }
+                }
+            }
+            .padding(.bottom, 12)
+        }
+        .frame(width: 240)
+        .overlay(alignment: .trailing) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
+    }
+}
+#endif
