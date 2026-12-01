@@ -1,24 +1,27 @@
 /**
- * The Drive chat's server side (drive/drive-chat.ts, drive-chat-notes.ts; migrations 1680–1681; project "Drive chat:
- * manage files by talking to an agent", board docs/mocks/drive-chat/01-board.html), held against the production
- * apiserver — `build/main.js`, the whole AppModule — over a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from
- * empty:
+ * The Drive chat's server side (drive/drive-chat.ts, drive-chat-notes.ts; migrations 1680–1681 and 2047; project "Drive
+ * chat: manage files by talking to an agent", board docs/mocks/drive-chat/01-board.html; docs/drive-chat-runs-on-cloud.md),
+ * held against the whole application in this process with Orbit Cloud switched on (test-support/drive-chat-cloud-app.ts)
+ * over a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/drive/drive-chat.pg.spec.ts
  *
- *   1. create: `POST /api/drive/chats` makes an ordinary session of the named workspace with `opened_by` DRIVE_CHAT, and
- *      files its first turn with it — the owner's words alone, under the client's UUID, with the folder and the
- *      selection as ids; the session reads `chatOrigin: DRIVE_CHAT` ("From Drive"); a malformed body, a session header,
- *      another account's workspace and a driveContext sent to a session that is no Drive chat are refused and make
- *      nothing;
- *   2. the delivered note: the first delivery appends `<orbit_drive_chat>` with the guidance, the folder's path and each
- *      selected file's path, kind, size and last writer, read at delivery, an item in Trash or not the owner's left out
- *      and said so; a later message carries its own folder and selection without the guidance; the guidance comes again
- *      when its text changes;
- *   3. default workspace (owner Q3 A): the workspace of the owner's most recent Drive chat that is still there, else the
- *      account's Orbit Cloud workspace, else a readable 400 that makes nothing; GET names it with where it came from;
- *   4. the delivered note on an Orbit Cloud runner: its guidance says ~/Files, and a claim rolled back leaves it to be
- *      sent again;
+ * Every account here that chats has an Orbit Cloud runner, seeded as its managed mapping: every new chat runs there, in
+ * the account's Drive-chat workspace, whatever the body names (docs/drive-chat-runs-on-cloud.md Rule 1, S3).
+ *
+ *   1. create: `POST /api/drive/chats` makes an ordinary session of the Drive-chat workspace with `opened_by`
+ *      DRIVE_CHAT, and files its first turn with it — the owner's words alone, under the client's UUID, with the folder
+ *      and the selection as ids; the session reads `chatOrigin: DRIVE_CHAT` ("From Drive"); a malformed body and a
+ *      session header are refused and make nothing; another account's workspace named in the body is ignored, not
+ *      reached; a driveContext sent to a session that is no Drive chat is refused;
+ *   2. the delivered note: the first delivery appends `<orbit_drive_chat>` with the Drive-chat guidance (the session's
+ *      own uploads directory in it), the folder's path and each selected file's path, kind, size and last writer, read
+ *      at delivery, an item in Trash or not the owner's left out and said so; a later message carries its own folder and
+ *      selection without the guidance; the guidance comes again when its text changes;
+ *   3. where it runs: an account with no Orbit Cloud yet is refused and GET says why; with one, every chat runs in its
+ *      one Drive-chat workspace, a body's workspaceId ignored, and GET names it;
+ *   4. the delivered note of a chat made before, on another workspace of an Orbit Cloud runner: its guidance says
+ *      ~/Drive, and a claim rolled back leaves it to be sent again;
  *   5. list, search and paging: Open first — the ones that need the owner, then the ones working, then the one last
  *      spoken in — then Completed; 50 to a page with `more`; `?status=`, `?q=` and `?offset=`; the round button's counts
  *      over all; Trash and other accounts left out.
@@ -28,35 +31,57 @@
  * Not destructive: every row belongs to accounts this run creates.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
-import { DRIVE_CHAT_RULES, driveChatGuidance, sessionOriginTag, toUuid, uuidToBase62 } from '@orbit/shared';
+import {
+  DRIVE_CHAT_CWD_V1,
+  DRIVE_CHAT_RULES,
+  MANAGED_RUNNER_GENERATION_HEADER,
+  MANAGED_RUNNER_INSTANCE_CAPABILITY,
+  MANAGED_RUNNER_POD_UID_HEADER,
+  driveChatGuidance,
+  driveChatUploadsDir,
+  sessionOriginTag,
+  toUuid,
+  uuidToBase62,
+  type DriveChatGuidanceWhere,
+} from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
-import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
-import { hashPassword } from '../common/crypto.util';
+import { call, type Reply } from '../auth/pat-test-apiserver';
 import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { controlPlaneNoteOf } from '../runner-api/control-plane-note';
+import { bootDriveChatApp, type DriveChatApp } from '../test-support/drive-chat-cloud-app';
 import { isOwnerTurn } from '../wiki/wiki.service';
 import { appendDriveChatNotes, driveChatGuidanceDigest } from './drive-chat-notes';
 import { DriveService } from './drive.service';
-import '../test-support/daemon-routes-over-http';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 const ENGINES = [{ engine: 'claude', installed: true, auth: 'yes', version: '2.3.0' }];
 const CAPABILITIES = 'source-pin/v1';
+const IDLE = { activeTurns: 0, backgroundJobs: 0, operations: 0, unflushedEvents: 0, idleSeconds: 1 };
 const pub = (id: string) => uuidToBase62(id);
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 interface Machine {
   runnerId: string;
   token: string;
 }
 
-test('the Drive chat: made as a session, run where the owner last chatted, listed Open then Completed, each turn with its folder and selection', {
+/** An account's Orbit Cloud runner: its runner, as its instance of generation 1 calls. */
+interface Cloud extends Machine {
+  podUid: string;
+}
+
+test('the Drive chat: made as a session of the Drive-chat workspace on Orbit Cloud, listed Open then Completed, each turn with its folder and selection', {
   skip: !URL_, concurrency: 1, timeout: 900_000,
 }, async (t) => {
   const url = URL_!;
@@ -65,39 +90,30 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
   await sql.connect();
   await verifyCoordinatorPgIdentity(sql);
   const prisma: PrismaClient = prismaClientFor(url);
-  let server: Apiserver | undefined;
+  const scratch = mkdtempSync(path.join(tmpdir(), 'drive-chat-'));
+  let booted: DriveChatApp | undefined;
   t.after(async () => {
-    await server?.stop();
+    await booted?.close();
     await prisma.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
+    rmSync(scratch, { recursive: true, force: true });
   });
+  // No model titles a chat here: the titles this spec sets are the ones it reads.
+  booted = await bootDriveChatApp({ url, scratch, label: 'drive-chat', cloud: 'on', prisma: prisma as unknown as PrismaService });
+  const app = booted;
+  const api = (method: string, route: string, bearer?: string, body?: unknown, headers?: Record<string, string>): Promise<Reply> =>
+    call(app.server, method, route, bearer, body, headers);
 
+  // Signed in with the app's own secret, as a login would issue: no sign-in hook makes a mapping this spec did not write.
   const account = async (name: string) => {
     const id = randomUUID();
-    const password = `pw-${name}-${RUN}`;
-    const email = `${name}-${RUN}@drive-chat.invalid`;
-    await sql.query(`INSERT INTO "user" (id, email, name, password_hash, role) VALUES ($1, $2, $3, $4, 'MEMBER')`,
-      [id, email, name, hashPassword(password)]);
-    return { id, email, password };
+    await sql.query(`INSERT INTO "user" (id, email, name, role) VALUES ($1, $2, $3, 'MEMBER')`, [id, `${name}-${RUN}@drive-chat.invalid`, name]);
+    return { id, token: await app.bearer(id) };
   };
   const owner = await account('owner');
   const stranger = await account('stranger');
   const newcomer = await account('newcomer');
   const clouded = await account('clouded');
-
-  // No model titles a chat here: the titles this spec sets are the ones it reads.
-  server = await startApiserver(url, `drive-chat-${randomUUID()}`, { DEEPSEEK_API_KEY: '' });
-  const api = (method: string, route: string, bearer?: string, body?: unknown, headers?: Record<string, string>): Promise<Reply> =>
-    call(server!, method, route, bearer, body, headers);
-  const signIn = async (who: { email: string; password: string }) => {
-    const reply = await api('POST', '/api/auth/login', undefined, { email: who.email, password: who.password });
-    assert.equal(reply.status, 201, reply.text);
-    return reply.json.accessToken as string;
-  };
-  const ownerToken = await signIn(owner);
-  const strangerToken = await signIn(stranger);
-  const newcomerToken = await signIn(newcomer);
-  const cloudedToken = await signIn(clouded);
 
   const register = async (bearer: string, name: string): Promise<Machine> => {
     const minted = await api('POST', '/api/runners/enrollment-tokens', bearer, { label: `drive chat ${RUN}` });
@@ -111,36 +127,49 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
       { 'x-orbit-runner-capabilities': CAPABILITIES });
     assert.equal(reply.status < 300, true, reply.text);
   };
-  const hpc = await register(ownerToken, `hpc-${RUN}`);
-  const delivery = await register(ownerToken, `delivery-${RUN}`);
-  const strangers = await register(strangerToken, `strangers-${RUN}`);
-  const newcomers = await register(newcomerToken, `newcomers-${RUN}`);
-  const cloudRunner = await register(cloudedToken, `cloud-${RUN}`);
-  const laptop = await register(cloudedToken, `laptop-${RUN}`);
-  for (const machine of [hpc, delivery, strangers, newcomers, cloudRunner, laptop]) await beat(machine);
+  /** The account's Orbit Cloud runner: its managed mapping READY, and its instance up on an image that works in the drive. */
+  const cloudOf = async (who: { id: string }, name: string): Promise<Cloud> => {
+    const runnerId = randomUUID();
+    const token = `drive-chat-cloud-${randomUUID()}`;
+    await prisma.runner.create({ data: { id: runnerId, ownerId: who.id, name, tokenHash: sha256(token) } });
+    const podUid = randomUUID();
+    await prisma.managedRunner.create({
+      data: {
+        ownerId: who.id, runnerId, clusterKey: `drive-chat-spec-${RUN}`, namespace: 'orbit', pvcName: `mr-data-${runnerId}`,
+        desiredState: 'RUNNING', managementState: 'READY', generation: 1, podUid, initialProvider: 'claude',
+      },
+    });
+    const cloud = { runnerId, token, podUid };
+    const reply = await api('POST', '/api/runner/heartbeat', token,
+      { status: 'ONLINE', engines: ENGINES, version: '0.1.0', managedWorkload: IDLE }, cloudHeaders(cloud));
+    assert.equal(reply.status < 300, true, reply.text);
+    return cloud;
+  };
+  const cloudHeaders = (cloud: Cloud) => ({
+    'x-orbit-runner-capabilities': [MANAGED_RUNNER_INSTANCE_CAPABILITY, 'session-terminal-handoff-v1', CAPABILITIES, DRIVE_CHAT_CWD_V1].join(','),
+    [MANAGED_RUNNER_GENERATION_HEADER]: '1',
+    [MANAGED_RUNNER_POD_UID_HEADER]: cloud.podUid,
+  });
+  const hpc = await register(owner.token, `hpc-${RUN}`);
+  const strangers = await register(stranger.token, `strangers-${RUN}`);
+  const laptop = await register(clouded.token, `laptop-${RUN}`);
+  for (const machine of [hpc, strangers, laptop]) await beat(machine);
+  const ownerCloud = await cloudOf(owner, `owner-cloud-${RUN}`);
+  const cloudedCloud = await cloudOf(clouded, `cloud-${RUN}`);
 
-  const workspace = async (ownerId: string, runnerId: string, name: string) => {
+  const workspace = async (ownerId: string, runnerId: string, name: string, workDir = `/srv/${name}`) => {
     const id = randomUUID();
     await sql.query(
       `INSERT INTO "workspace" (id, name, owner_id, runner_id, work_dir, enable_worktree) VALUES ($1, $2, $3, $4, $5, false)`,
-      [id, name, ownerId, runnerId, `/srv/${name}`],
+      [id, name, ownerId, runnerId, workDir],
     );
     return id;
   };
   const wsA = await workspace(owner.id, hpc.runnerId, 'files-a');
-  const wsB = await workspace(owner.id, hpc.runnerId, 'files-b');
-  const wsDelivery = await workspace(owner.id, delivery.runnerId, 'files-delivery');
   const wsStranger = await workspace(stranger.id, strangers.runnerId, 'theirs');
-  await workspace(newcomer.id, newcomers.runnerId, 'newcomer-only');
-  const wsCloud = await workspace(clouded.id, cloudRunner.runnerId, 'Orbit Cloud');
   const wsLaptop = await workspace(clouded.id, laptop.runnerId, 'laptop');
-  // The account's Orbit Cloud runner, and the workspace it was made with (managed_runner.default_workspace_id).
-  await prisma.managedRunner.create({
-    data: {
-      ownerId: clouded.id, runnerId: cloudRunner.runnerId, defaultWorkspaceId: wsCloud, clusterKey: 'drive-chat-spec', namespace: 'orbit',
-      pvcName: `mr-data-${cloudRunner.runnerId}`, desiredState: 'SLEEPING', managementState: 'SLEEPING', generation: 1, podUid: randomUUID(),
-    },
-  });
+  // A workspace the clouded account made on its Orbit Cloud runner before Drive chats had one of their own.
+  const wsCloud = await workspace(clouded.id, cloudedCloud.runnerId, 'Orbit Cloud', '/home/orbit');
 
   // ── the owner's drive ───────────────────────────────────────────────────────────────────────────────────────
   const drive = new DriveService(prisma as never);
@@ -160,36 +189,44 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
             "last_written_at" = '2026-11-21T14:05:00Z' WHERE "id" = $1::uuid`, [notes.id]);
 
   const chats = '/api/drive/chats';
-  const create = (body: Record<string, unknown>, bearer = ownerToken, headers?: Record<string, string>) =>
+  const create = (body: Record<string, unknown>, bearer = owner.token, headers?: Record<string, string>) =>
     api('POST', chats, bearer, { clientTurnId: randomUUID(), text: 'Sort these into folders by year.', ...body }, headers);
-  const list = (query = '', bearer = ownerToken, headers?: Record<string, string>) => api('GET', `${chats}${query}`, bearer, undefined, headers);
+  const list = (query = '', bearer = owner.token, headers?: Record<string, string>) => api('GET', `${chats}${query}`, bearer, undefined, headers);
   const sessionRow = async (id: string) => (await sql.query(`SELECT * FROM "session" WHERE "id" = $1::uuid`, [id])).rows[0];
   const turnsOf = async (sessionId: string) =>
     (await sql.query(`SELECT * FROM "conversation_turn" WHERE "session_id" = $1::uuid ORDER BY "seq"`, [sessionId])).rows;
   const driveChatsOf = async (ownerId: string) =>
     Number((await sql.query(`SELECT count(*)::int AS n FROM "session" WHERE "owner_id" = $1::uuid AND "opened_by" = 'DRIVE_CHAT'`, [ownerId])).rows[0].n);
+  const driveWorkspaceOf = async (ownerId: string): Promise<string | undefined> => (await sql.query(
+    `SELECT "id"::text AS id FROM "workspace" WHERE "owner_id" = $1::uuid AND "system_purpose" = 'DRIVE_CHAT' AND "deleted_at" IS NULL`,
+    [ownerId])).rows[0]?.id;
+  const guidance = (where: DriveChatGuidanceWhere) => ['How to work in this chat:', ...driveChatGuidance(where).map((line) => `- ${line}`)];
+  const inDrive = (sessionId: string): DriveChatGuidanceWhere => ({ kind: 'DRIVE', uploadsDir: driveChatUploadsDir(sessionId) });
 
   const WORDS = 'Rename the report so it says the year, and tidy this folder.';
   const SELECTED = [pub(report.id), pub(notes.id), pub(old.id), pub(theirs.id), pub(report.id)];
   let deliveryChat = '';
+  let ownerDriveWs = '';
 
-  await t.test('1. create: a session of the named workspace, opened by DRIVE_CHAT, its first turn the owner\'s words with the folder and selection as ids', async () => {
+  await t.test('1. create: a session of the Drive-chat workspace, opened by DRIVE_CHAT, its first turn the owner\'s words with the folder and selection as ids', async () => {
     const clientTurnId = randomUUID();
-    const answer = await create({ workspaceId: pub(wsDelivery), text: WORDS, clientTurnId, folderId: pub(year.id), entryIds: SELECTED });
+    const answer = await create({ text: WORDS, clientTurnId, folderId: pub(year.id), entryIds: SELECTED });
     assert.equal(answer.status, 201, answer.text);
     deliveryChat = toUuid(answer.json.sessionId);
+    ownerDriveWs = (await driveWorkspaceOf(owner.id))!;
+    assert.ok(ownerDriveWs, 'the first chat made the Drive-chat workspace');
     const chat = answer.json.chat;
     assert.deepEqual(
       [toUuid(chat.sessionId), chat.status, chat.open, chat.completed, chat.working, chat.needsYou, toUuid(chat.workspaceId), typeof chat.title, typeof chat.lastActiveAt],
-      [deliveryChat, 'PENDING', true, false, true, 0, wsDelivery, 'string', 'string'],
+      [deliveryChat, 'PENDING', true, false, true, 0, ownerDriveWs, 'string', 'string'],
       'the answer is the chat as the list serves it',
     );
     assert.deepEqual([toUuid(answer.json.workspace.id), answer.json.workspace.name, answer.json.workspace.runner, answer.json.workspace.online],
-      [wsDelivery, 'files-delivery', `delivery-${RUN}`, true], 'and where it runs');
+      [ownerDriveWs, 'Drive', `owner-cloud-${RUN}`, true], 'and where it runs');
 
     const row = await sessionRow(deliveryChat);
     assert.deepEqual([row.opened_by, row.workspace_id, row.assigned_runner_id, row.prompt, row.wiki_chat_space_id],
-      ['DRIVE_CHAT', wsDelivery, delivery.runnerId, WORDS, null], 'an ordinary session of the workspace, opened by DRIVE_CHAT');
+      ['DRIVE_CHAT', ownerDriveWs, ownerCloud.runnerId, WORDS, null], 'an ordinary session of the Drive-chat workspace, opened by DRIVE_CHAT');
     const turns = await turnsOf(deliveryChat);
     assert.equal(turns.length, 1, 'one turn, the one the create filed');
     assert.deepEqual(
@@ -201,10 +238,10 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
       'the folder and the selection as UUIDs, each item once; nothing read yet');
     assert.equal(isOwnerTurn({ kind: turns[0].kind, sendIntent: turns[0].send_intent, clientTurnId: turns[0].client_turn_id }), true,
       'first-hand: the owner\'s own words');
-    const queued = await api('GET', `/api/sessions/${pub(deliveryChat)}/turns`, ownerToken);
+    const queued = await api('GET', `/api/sessions/${pub(deliveryChat)}/turns`, owner.token);
     assert.deepEqual([queued.status, queued.json], [200, []], 'its opening turn is its prompt, no queued follow-up');
 
-    const detail = await api('GET', `/api/sessions/${pub(deliveryChat)}`, ownerToken);
+    const detail = await api('GET', `/api/sessions/${pub(deliveryChat)}`, owner.token);
     assert.equal(detail.status, 200, detail.text);
     assert.equal(detail.json.chatOrigin, 'DRIVE_CHAT');
     assert.equal(sessionOriginTag(detail.json.chatOrigin), 'From Drive', 'the header tag reads From Drive');
@@ -213,31 +250,41 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
 
     const before = await driveChatsOf(owner.id);
     const refusals: Array<[string, Reply, number, string?]> = [
-      ['no words', await create({ text: '   ', workspaceId: pub(wsA) }), 400],
-      ['no client UUID', await create({ clientTurnId: 'turn-1', workspaceId: pub(wsA) }), 400],
-      ['a selection that is not ids', await create({ workspaceId: pub(wsA), entryIds: 'all' }), 400, 'DRIVE_CHAT_CONTEXT_INVALID'],
-      ['an id that names no row', await create({ workspaceId: pub(wsA), entryIds: ['not-an-id!'] }), 400, 'DRIVE_CHAT_CONTEXT_INVALID'],
-      ['too many items', await create({ workspaceId: pub(wsA), entryIds: Array.from({ length: DRIVE_CHAT_RULES.selectionMax + 1 }, () => pub(randomUUID())) }), 400, 'DRIVE_CHAT_CONTEXT_INVALID'],
-      ['a session header', await create({ workspaceId: pub(wsA) }, ownerToken, { 'x-orbit-session-id': pub(deliveryChat) }), 403, 'DRIVE_CHAT_OWNER_CHANNEL_ONLY'],
-      ["another account's workspace", await create({ workspaceId: pub(wsStranger) }), 404],
+      ['no words', await create({ text: '   ' }), 400],
+      ['no client UUID', await create({ clientTurnId: 'turn-1' }), 400],
+      ['a selection that is not ids', await create({ entryIds: 'all' }), 400, 'DRIVE_CHAT_CONTEXT_INVALID'],
+      ['an id that names no row', await create({ entryIds: ['not-an-id!'] }), 400, 'DRIVE_CHAT_CONTEXT_INVALID'],
+      ['too many items', await create({ entryIds: Array.from({ length: DRIVE_CHAT_RULES.selectionMax + 1 }, () => pub(randomUUID())) }), 400, 'DRIVE_CHAT_CONTEXT_INVALID'],
+      ['a session header', await create({}, owner.token, { 'x-orbit-session-id': pub(deliveryChat) }), 403, 'DRIVE_CHAT_OWNER_CHANNEL_ONLY'],
       ['a blank workspaceId', await create({ workspaceId: '  ' }), 400],
-      ['a blank attachmentIds', await create({ workspaceId: pub(wsA), attachmentIds: ' ' }), 400],
-      ['a blank attachment id', await create({ workspaceId: pub(wsA), attachmentIds: [''] }), 400],
+      ['a blank attachmentIds', await create({ attachmentIds: ' ' }), 400],
+      ['a blank attachment id', await create({ attachmentIds: [''] }), 400],
     ];
     for (const [what, reply, status, code] of refusals) {
       assert.equal(reply.status, status, `${what}: ${reply.text}`);
       if (code) assert.equal(reply.json.code, code, `${what}: ${reply.text}`);
     }
-    const header = await list('', ownerToken, { 'x-orbit-session-id': pub(deliveryChat) });
+    const header = await list('', owner.token, { 'x-orbit-session-id': pub(deliveryChat) });
     assert.deepEqual([header.status, header.json.code], [403, 'DRIVE_CHAT_OWNER_CHANNEL_ONLY'], 'the read is the owner\'s too');
     assert.equal(await driveChatsOf(owner.id), before, 'no refusal made a chat');
 
+    // Another account's workspace named in the body is ignored, as every workspaceId is: the chat is the owner's, on
+    // their own Orbit Cloud, and the stranger's workspace is not touched.
+    const strangersBefore = Number((await sql.query(`SELECT count(*)::int AS n FROM "session" WHERE "workspace_id" = $1::uuid`, [wsStranger])).rows[0].n);
+    const elsewhere = await create({ workspaceId: pub(wsStranger) });
+    assert.equal(elsewhere.status, 201, elsewhere.text);
+    assert.equal((await sessionRow(toUuid(elsewhere.json.sessionId))).workspace_id, ownerDriveWs);
+    assert.equal(Number((await sql.query(`SELECT count(*)::int AS n FROM "session" WHERE "workspace_id" = $1::uuid`, [wsStranger])).rows[0].n),
+      strangersBefore, 'nothing reached the stranger\'s workspace');
+    // Not handed out with the chats below: it is parked, as a chat whose first turn ran is.
+    await sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [toUuid(elsewhere.json.sessionId)]);
+
     // A later message of a session that is no Drive chat cannot carry a folder and a selection.
-    const plain = await api('POST', '/api/sessions', ownerToken, { prompt: 'An ordinary session.', workspaceId: pub(wsA) });
+    const plain = await api('POST', '/api/sessions', owner.token, { prompt: 'An ordinary session.', workspaceId: pub(wsA) });
     assert.equal(plain.status, 201, plain.text);
     const plainId = toUuid(plain.json.id);
     const turnsBefore = (await turnsOf(plainId)).length;
-    const outside = await api('POST', `/api/sessions/${pub(plainId)}/turns`, ownerToken,
+    const outside = await api('POST', `/api/sessions/${pub(plainId)}/turns`, owner.token,
       { clientTurnId: randomUUID(), intent: 'NEXT_TURN', content: 'and this', driveContext: { folderId: null, entryIds: [] } });
     assert.equal(outside.status, 400, outside.text);
     assert.match(outside.text, /driveContext rides only on a message to a Drive chat/u);
@@ -248,21 +295,23 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
   await t.test('2. delivered note: the first delivery appends <orbit_drive_chat>: the guidance, the folder and each selected file, read at delivery', async () => {
     // Read at delivery, not at the send: the report is renamed between the two.
     await sql.query(`UPDATE "drive_entry" SET "name" = 'report 2026.pdf' WHERE "id" = $1::uuid`, [report.id]);
-    const claim = await api('GET', '/api/runner/sessions/claim', delivery.token, undefined, { 'x-orbit-runner-capabilities': CAPABILITIES });
+    const headers = cloudHeaders(ownerCloud);
+    const claim = await api('GET', '/api/runner/sessions/claim', ownerCloud.token, undefined, headers);
     assert.equal(claim.status, 200, claim.text);
     assert.equal(toUuid(claim.json?.sessionId ?? '00000000-0000-0000-0000-000000000000'), deliveryChat, claim.text.slice(0, 400));
+    assert.deepEqual([claim.json.workDir, claim.json.driveChat], ['/home/orbit/Drive', true], 'it works in the mounted drive');
     assert.equal((await turnsOf(deliveryChat)).length, 1, 'the claim laid no second opening turn down');
     const leaseOwner = randomUUID();
-    const taken = await api('POST', `/api/runner/sessions/${pub(deliveryChat)}/takeover-leases`, delivery.token,
-      { leaseOwner, expectedLeaseOwner: null }, { 'x-orbit-runner-capabilities': CAPABILITIES });
+    const taken = await api('POST', `/api/runner/sessions/${pub(deliveryChat)}/takeover-leases`, ownerCloud.token,
+      { leaseOwner, expectedLeaseOwner: null }, headers);
     assert.equal(taken.status, 200, taken.text);
     const generation = randomUUID();
-    const activated = await api('POST', `/api/runner/sessions/${pub(deliveryChat)}/activate-leases`, delivery.token,
-      { leaseOwner, leaseGeneration: generation }, { 'x-orbit-runner-capabilities': CAPABILITIES });
+    const activated = await api('POST', `/api/runner/sessions/${pub(deliveryChat)}/activate-leases`, ownerCloud.token,
+      { leaseOwner, leaseGeneration: generation }, headers);
     assert.equal(activated.status, 200, activated.text);
     const inbox = async () => {
-      const answer = await api('GET', `/api/runner/sessions/${pub(deliveryChat)}/inbox?leaseGeneration=${generation}`, delivery.token,
-        undefined, { 'x-orbit-runner-capabilities': CAPABILITIES });
+      const answer = await api('GET', `/api/runner/sessions/${pub(deliveryChat)}/inbox?leaseGeneration=${generation}`, ownerCloud.token,
+        undefined, headers);
       assert.equal(answer.status, 200, answer.text);
       assert.ok(answer.json?.turnId, `the inbox handed out no turn: ${answer.text}`);
       return { turnId: toUuid(answer.json.turnId), content: String(answer.json.content ?? '') };
@@ -270,15 +319,14 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
     const answered = (turnId: string) =>
       sql.query(`UPDATE "conversation_turn" SET "status" = 'ANSWERED', "answered_at" = now() WHERE "id" = $1::uuid`, [turnId]);
     const send = (body: Record<string, unknown>) =>
-      api('POST', `/api/sessions/${pub(deliveryChat)}/turns`, ownerToken, { clientTurnId: randomUUID(), intent: 'NEXT_TURN', ...body });
-    const guidance = (onCloud: boolean) => ['How to work in this chat:', ...driveChatGuidance(onCloud).map((line) => `- ${line}`)];
+      api('POST', `/api/sessions/${pub(deliveryChat)}/turns`, owner.token, { clientTurnId: randomUUID(), intent: 'NEXT_TURN', ...body });
 
     const handed = await inbox();
     const [turn] = await turnsOf(deliveryChat);
     assert.equal(handed.turnId, turn.id);
     const NOTE = [
       '<orbit_drive_chat folder="/Projects/2026" selected="2">',
-      ...guidance(false),
+      ...guidance(inDrive(deliveryChat)),
       '',
       `The owner has the folder /Projects/2026 open (id ${pub(year.id)}).`,
       'Selected (2):',
@@ -288,11 +336,13 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
       '</orbit_drive_chat>',
     ].join('\n');
     assert.equal(handed.content, `${WORDS}\n\n${NOTE}`, 'the words, then the note: Trash and another account\'s file left out');
-    assert.ok(handed.content.includes('drive_* tools') && !handed.content.includes('~/Files'), 'not an Orbit Cloud runner: the drive tools');
+    assert.ok(handed.content.includes('Your working directory is /home/orbit/Drive') && !handed.content.includes('~/Files'),
+      'the chat works in the drive itself');
+    assert.ok(handed.content.includes(`Your scratch directory is /home/orbit/.orbit/uploads/${deliveryChat}:`), 'its own scratch directory');
     assert.equal(turn.content, WORDS, "the turn's content is the owner's words alone");
     assert.equal(controlPlaneNoteOf(handed.content, turn.content), `\n\n${NOTE}`, 'the note recorded beside the echo is what delivery appended');
-    assert.equal((await sessionRow(deliveryChat)).drive_chat_prompt_digest, driveChatGuidanceDigest(driveChatGuidance(false).join('\n')),
-      'the guidance handed out is remembered');
+    assert.equal((await sessionRow(deliveryChat)).drive_chat_prompt_digest,
+      driveChatGuidanceDigest(driveChatGuidance(inDrive(deliveryChat)).join('\n')), 'the guidance handed out is remembered');
     await answered(turn.id);
 
     // A later message: its own folder (the top level) and nothing selected; the guidance is not sent again.
@@ -334,7 +384,7 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
       'Now move the report into Archive.',
       '',
       '<orbit_drive_chat folder="/Projects" selected="1">',
-      ...guidance(false),
+      ...guidance(inDrive(deliveryChat)),
       '',
       `The owner has the folder /Projects open (id ${pub(projects.id)}).`,
       'Selected (1):',
@@ -347,60 +397,48 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
     assert.equal((await inbox()).content, 'And again.', 'the same text is not sent twice');
   });
 
-  await t.test('3. default workspace: the last Drive chat\'s, else the Orbit Cloud workspace, else a readable 400', async () => {
-    // An account with neither: GET names none, and a create that names none is refused and makes nothing.
-    const none = await list('', newcomerToken);
+  await t.test('3. where it runs: refused with no Orbit Cloud yet; with one, every chat in the one Drive-chat workspace, whatever the body names', async () => {
+    // An account with no Orbit Cloud runner yet: GET says so and names no workspace; a create is refused and makes nothing.
+    const none = await list('', newcomer.token);
     assert.equal(none.status, 200, none.text);
-    assert.deepEqual([none.json.workspace, none.json.workspaceFrom, none.json.chats, none.json.more], [null, null, [], false]);
-    const refused = await create({}, newcomerToken);
-    assert.equal(refused.status, 400, refused.text);
-    assert.equal(refused.json.code, 'DRIVE_CHAT_WORKSPACE_REQUIRED');
-    assert.match(refused.json.message, /^Choose where Drive chats run: .*name a workspaceId/u);
+    assert.deepEqual([none.json.workspace, none.json.workspaceFrom, none.json.chats, none.json.more, none.json.cloud.state],
+      [null, null, [], false, 'NOT_PROVISIONED']);
+    const refused = await create({}, newcomer.token);
+    assert.equal(refused.status, 409, refused.text);
+    assert.equal(refused.json.code, 'DRIVE_CHAT_CLOUD_NOT_PROVISIONED');
     assert.equal(await driveChatsOf(newcomer.id), 0, 'nothing made');
+    assert.equal(await driveWorkspaceOf(newcomer.id), undefined, 'and no workspace');
 
-    // The Orbit Cloud account, with no Drive chat yet: its Orbit Cloud workspace is the default.
-    const first = await list('', cloudedToken);
-    assert.deepEqual([toUuid(first.json.workspace.id), first.json.workspace.name, first.json.workspace.runner, first.json.workspaceFrom],
-      [wsCloud, 'Orbit Cloud', `cloud-${RUN}`, 'ORBIT_CLOUD'], 'no Drive chat yet: the account\'s Orbit Cloud workspace');
-    const onCloud = await create({}, cloudedToken);
+    // The Orbit Cloud account, with no Drive chat yet: GET names no workspace but the runner a chat starts on.
+    const first = await list('', clouded.token);
+    assert.deepEqual([first.json.workspace, first.json.workspaceFrom, first.json.cloud.state, first.json.cloud.runner],
+      [null, null, 'READY', `cloud-${RUN}`], 'no Drive chat yet: no workspace, and nothing written by reading');
+    const onCloud = await create({}, clouded.token);
     assert.equal(onCloud.status, 201, onCloud.text);
-    assert.equal((await sessionRow(toUuid(onCloud.json.sessionId))).workspace_id, wsCloud, 'a create naming none runs there');
-
-    // Naming another moves the default there: the workspace of the most recent Drive chat.
-    const named = await create({ workspaceId: pub(wsLaptop) }, cloudedToken);
-    assert.equal(named.status, 201, named.text);
-    const after = await list('', cloudedToken);
-    assert.deepEqual([toUuid(after.json.workspace.id), after.json.workspaceFrom], [wsLaptop, 'LAST_CHAT'], 'Runs in: the last one');
-    const follows = await create({}, cloudedToken);
-    assert.equal(follows.status, 201, follows.text);
-    assert.equal((await sessionRow(toUuid(follows.json.sessionId))).workspace_id, wsLaptop, 'and the next chat runs there');
-
-    // A last workspace that was deleted is passed over for the chat before it.
-    await sql.query(`UPDATE "workspace" SET "deleted_at" = now() WHERE "id" = $1::uuid`, [wsLaptop]);
-    const fallback = await list('', cloudedToken);
-    assert.deepEqual([toUuid(fallback.json.workspace.id), fallback.json.workspaceFrom], [wsCloud, 'LAST_CHAT'],
-      'the most recent Drive chat whose workspace is still there');
-
-    // The owner: no Orbit Cloud runner, and the last chat ran on the delivery workspace.
-    const ownerDefault = await list();
-    assert.deepEqual([toUuid(ownerDefault.json.workspace.id), ownerDefault.json.workspaceFrom], [wsDelivery, 'LAST_CHAT']);
-    const onB = await create({ workspaceId: pub(wsB) });
-    assert.equal(onB.status, 201, onB.text);
-    const nowB = await create({});
-    assert.equal(nowB.status, 201, nowB.text);
-    assert.equal((await sessionRow(toUuid(nowB.json.sessionId))).workspace_id, wsB, 'the owner\'s default followed to files-b');
+    const cloudedDriveWs = (await driveWorkspaceOf(clouded.id))!;
+    assert.equal((await sessionRow(toUuid(onCloud.json.sessionId))).workspace_id, cloudedDriveWs, 'a create naming none runs there');
+    // A body naming a workspace — what every shipped client sends — lands in the same one.
+    for (const named of [wsLaptop, wsCloud]) {
+      const made = await create({ workspaceId: pub(named) }, clouded.token);
+      assert.equal(made.status, 201, made.text);
+      assert.equal((await sessionRow(toUuid(made.json.sessionId))).workspace_id, cloudedDriveWs, 'a named workspace is ignored');
+    }
+    const after = await list('', clouded.token);
+    assert.deepEqual([toUuid(after.json.workspace.id), after.json.workspace.name, after.json.workspaceFrom], [cloudedDriveWs, 'Drive', 'ORBIT_CLOUD']);
+    assert.equal(Number((await sql.query(
+      `SELECT count(*)::int AS n FROM "workspace" WHERE "owner_id" = $1::uuid AND "system_purpose" IS NOT NULL`, [clouded.id])).rows[0].n), 1);
   });
 
-  await t.test('4. delivered note on an Orbit Cloud runner: the guidance says ~/Files; a delivery rolled back leaves it to be sent again', async () => {
-    const answer = await create({ workspaceId: pub(wsCloud), text: 'What is in my drive?' }, cloudedToken);
-    assert.equal(answer.status, 201, answer.text);
-    const chatId = toUuid(answer.json.sessionId);
-    const [turn] = await turnsOf(chatId);
-    assert.deepEqual(turn.drive_context, { folderId: null, entryIds: [] }, 'no folder named: the top level');
+  await t.test('4. a chat made before on another Orbit Cloud workspace: its guidance says ~/Drive; a delivery rolled back leaves it to be sent again', async () => {
+    const chatId = randomUUID();
+    await sql.query(
+      `INSERT INTO "session"(id, title, prompt, owner_id, creator_id, workspace_id, assigned_runner_id, opened_by, num_turns, updated_at)
+       VALUES ($1, 'What is in my drive?', 'What is in my drive?', $2, $2, $3, $4, 'DRIVE_CHAT', 0, clock_timestamp())`,
+      [chatId, clouded.id, wsCloud, cloudedCloud.runnerId]);
     const deliver = (fail: boolean) => prisma.$transaction(async (tx) => {
       const out = await appendDriveChatNotes(tx as never, {
-        ownerId: clouded.id, sessionId: chatId, runnerId: cloudRunner.runnerId,
-        turn: { seq: turn.seq, kind: 'message', driveContext: turn.drive_context },
+        ownerId: clouded.id, sessionId: chatId, runnerId: cloudedCloud.runnerId,
+        turn: { seq: 1, kind: 'message', driveContext: { folderId: null, entryIds: [] } },
       }, 'What is in my drive?');
       if (fail) throw new Error('claim rolled back');
       return out;
@@ -408,16 +446,16 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
     await assert.rejects(deliver(true), /claim rolled back/u);
     assert.equal((await sessionRow(chatId)).drive_chat_prompt_digest, null, 'nothing remembered from a claim rolled back');
     const out = await deliver(false);
-    assert.ok(out!.includes(`- ${driveChatGuidance(true)[5]}`), out!);
-    assert.match(out!, /mounted at ~\/Files/u);
-    // Since 5afbca5c81 a Cloud chat reads ~/Files but changes the drive only through the drive_* tools.
-    assert.match(out!, /Make every change to the drive with the drive_\* tools, never with file commands on ~\/Files/u);
-    assert.equal((await sessionRow(chatId)).drive_chat_prompt_digest, driveChatGuidanceDigest(driveChatGuidance(true).join('\n')));
+    assert.ok(out!.includes(`- ${driveChatGuidance({ kind: 'CLOUD' })[5]}`), out!);
+    assert.match(out!, /mounted at ~\/Drive/u);
+    assert.ok(!out!.includes('~/Files'), 'never the stale ~/Files');
+    assert.match(out!, /Make every change to the drive with the drive_\* tools, never with file commands on ~\/Drive/u);
+    assert.equal((await sessionRow(chatId)).drive_chat_prompt_digest, driveChatGuidanceDigest(driveChatGuidance({ kind: 'CLOUD' }).join('\n')));
   });
 
   await t.test('5. list/search/paging: Open (needs you, working, last spoken) then Completed, 50 to a page, ?status=, ?q=, ?offset=', async () => {
     for (let i = 0; i < 52; i += 1) {
-      const made = await create({ workspaceId: pub(wsA), text: `Chat number ${i}` });
+      const made = await create({ text: `Chat number ${i}` });
       assert.equal(made.status, 201, made.text);
     }
     const ids: string[] = (await sql.query(
@@ -468,7 +506,7 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
     const nothing = await list('?q=nothing-is-called-this');
     assert.deepEqual([nothing.status, nothing.json.chats, nothing.json.more], [200, [], false]);
 
-    const others = await list('', strangerToken);
+    const others = await list('', stranger.token);
     assert.deepEqual([others.status, others.json.chats, others.json.workspace], [200, [], null], 'another account sees none of them');
     for (const bad of ['offset=-1', 'offset=one', 'status=done', `q=${'x'.repeat(DRIVE_CHAT_RULES.queryMax + 1)}`, 'offset=1&offset=2']) {
       const refused = await list(`?${bad}`);
@@ -477,39 +515,36 @@ test('the Drive chat: made as a session, run where the owner last chatted, liste
   });
 
   await t.test('6. noFolder: the folder chip removed, the first turn carries no folder, and its note names none (not the top level)', async () => {
-    // An account of its own, so the cases above keep their counts and their default workspaces.
+    // An account of its own, so the cases above keep their counts.
     const crossed = await account('crossed');
-    const crossedToken = await signIn(crossed);
-    const machine = await register(crossedToken, `crossed-${RUN}`);
-    await beat(machine);
-    const ws = await workspace(crossed.id, machine.runnerId, 'crossed-files');
+    const crossedCloud = await cloudOf(crossed, `crossed-${RUN}`);
     const before = await driveChatsOf(crossed.id);
     const refusals: Array<[string, Reply]> = [
-      ['noFolder that is not a boolean', await create({ workspaceId: pub(ws), noFolder: 'yes' }, crossedToken)],
-      ['noFolder with a folder', await create({ workspaceId: pub(ws), noFolder: true, folderId: pub(year.id) }, crossedToken)],
-      ['noFolder with a selection', await create({ workspaceId: pub(ws), noFolder: true, entryIds: [] }, crossedToken)],
+      ['noFolder that is not a boolean', await create({ noFolder: 'yes' }, crossed.token)],
+      ['noFolder with a folder', await create({ noFolder: true, folderId: pub(year.id) }, crossed.token)],
+      ['noFolder with a selection', await create({ noFolder: true, entryIds: [] }, crossed.token)],
     ];
     for (const [what, reply] of refusals) assert.equal(reply.status, 400, `${what}: ${reply.text}`);
     assert.equal(await driveChatsOf(crossed.id), before, 'no refusal made a chat');
 
     const WORDS_ = 'What is taking up the most space?';
-    const answer = await create({ workspaceId: pub(ws), text: WORDS_, noFolder: true }, crossedToken);
+    const answer = await create({ text: WORDS_, noFolder: true }, crossed.token);
     assert.equal(answer.status, 201, answer.text);
     const chatId = toUuid(answer.json.sessionId);
     const [turn] = await turnsOf(chatId);
     assert.equal(turn.drive_context, null, 'no folder and no selection filed with the first turn');
     const out = await prisma.$transaction((tx) => appendDriveChatNotes(tx as never, {
-      ownerId: crossed.id, sessionId: chatId, runnerId: machine.runnerId,
+      ownerId: crossed.id, sessionId: chatId, runnerId: crossedCloud.runnerId,
       turn: { seq: turn.seq, kind: 'message', driveContext: turn.drive_context },
     }, WORDS_));
     assert.equal(out, [
       WORDS_,
       '',
-      ['<orbit_drive_chat>', 'How to work in this chat:', ...driveChatGuidance(false).map((line) => `- ${line}`), '</orbit_drive_chat>'].join('\n'),
+      ['<orbit_drive_chat>', ...guidance(inDrive(chatId)), '</orbit_drive_chat>'].join('\n'),
     ].join('\n'), 'the guidance alone: no folder attribute, no top-level line, no selection line');
 
     // Left out, the folder still means the top level, as before.
-    const plain = await create({ workspaceId: pub(ws), text: 'And at the top?' }, crossedToken);
+    const plain = await create({ text: 'And at the top?' }, crossed.token);
     assert.equal(plain.status, 201, plain.text);
     assert.deepEqual((await turnsOf(toUuid(plain.json.sessionId)))[0].drive_context, { folderId: null, entryIds: [] });
   });

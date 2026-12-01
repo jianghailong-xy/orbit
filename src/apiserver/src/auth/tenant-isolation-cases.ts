@@ -1409,7 +1409,8 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     'PATCH /drive/entries/:id body parentId': {
       request: (of, mine) => ({ params: { id: mine.driveFileId }, body: { parentId: of.driveFolderId } }),
     },
-    // A Drive chat named into another account's workspace: no such workspace for this one (DriveChat.ownedWorkspace).
+    // A Drive chat named into another account's workspace: the body's workspaceId is accepted and ignored (every new chat
+    // runs in the account's own Drive-chat workspace, docs/drive-chat-runs-on-cloud.md S3), so A's is never read or written.
     'POST /drive/chats body workspaceId': {
       request: (of) => ({ params: {}, body: { workspaceId: of.workspaceId, text: 'from the census', clientTurnId: CENSUS_CHAT_TURN } }),
     },
