@@ -37,7 +37,7 @@ final class StartCardShotTests: XCTestCase {
         shot(app, "02-review-top")
 
         let plan = element(app, "Plan · 7")
-        bring(app, plan, between: 150, and: 300, "p7-plan")
+        bring(app, plan, between: 150, and: 470, "p7-plan")
         settle(1.5)
         shot(app, "03-plan-7-fitted")
 

@@ -7,7 +7,8 @@
 // calls), so the start card the iPhone draws reads only what the server built:
 //
 //   p7     "Runner disconnects keep their work" — 7 criteria, the board's 7-task plan (T1 and T6
-//          ready), a merge check suggested: the plan fits a phone and is drawn whole.
+//          ready, two side by side on four levels), a merge check suggested: it fits a phone and is
+//          drawn whole.
 //   p21    "Orbit Cloud sandboxes v1" — 10 criteria, the board's 21-task plan (T0 ready, up to four
 //          side by side, eleven levels): too wide for a phone, so it is the fixed-height preview.
 //   stale  "Spool retention follow-up" — 3 criteria, 3 tasks; the UI test adds a task while the card
@@ -197,11 +198,12 @@ const small = await project({
   criteria: CRIT(7, 'a runner that reconnects after its session was reaped keeps its spool, and the revived session stores every event exactly once.'),
   levels: [
     [['T1', "Pin today's reap-then-reconnect behaviour"], ['T6', 'Document why managed runners keep reclaim']],
-    [['T2', 'Keep the spool on a revived session'], ['T3', 'Conversations survive runner silence'], ['T5', 'Released signal and WIP commit']],
-    [['T4', 'Retry on the same session']],
+    [['T2', 'Keep the spool on a revived session'], ['T3', 'Conversations survive runner silence']],
+    [['T4', 'Retry on the same session'], ['T5', 'Released signal and WIP commit']],
     [['T7', "End-to-end walk: cut a real runner's link"]],
   ],
-  edges: [['T1', 'T2'], ['T1', 'T3'], ['T2', 'T4'], ['T3', 'T4'], ['T1', 'T5'], ['T4', 'T7'], ['T5', 'T7'], ['T6', 'T7']],
+  // The board's shape: two side by side on every level, and no edge that skips one.
+  edges: [['T1', 'T2'], ['T1', 'T3'], ['T6', 'T3'], ['T2', 'T4'], ['T3', 'T5'], ['T4', 'T7'], ['T5', 'T7']],
   request: {
     line: 'PROJECT_BRANCH', automatic: true, maxConcurrentTasks: 3,
     mergeCheckCommand: 'bash scripts/merge-check.sh', mergeCheckTimeoutSeconds: 5400,
