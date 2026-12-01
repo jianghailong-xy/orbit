@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type {
   ManagedSandbox,
   ManagedSandboxExecState,
@@ -37,6 +37,7 @@ import {
   type ResolvedSandboxImage,
   type SandboxImageResolver,
 } from './sandbox-registry';
+import type { SandboxRefusal } from './sandbox-readiness';
 
 /**
  * A sandbox's lifecycle (docs/sandbox-design.md §4.2, §4.3, §4.5, §6), as the manager drives it:
@@ -86,6 +87,12 @@ export const SANDBOX_TTL_MAX_MINUTES = 480;
 
 export const SANDBOX_IMAGE_INVALID = 'SANDBOX_IMAGE_INVALID';
 export const SANDBOX_TTL_INVALID = 'SANDBOX_TTL_INVALID';
+/** sandbox_extend of a sandbox that is not running (§7.1). */
+export const SANDBOX_NOT_RUNNING = 'SANDBOX_NOT_RUNNING';
+/** sandbox_extend past 8 hours from the run's start (§6): refused, not clamped. */
+export const SANDBOX_TTL_OVER_MAX = 'SANDBOX_TTL_OVER_MAX';
+/** A create or a wake while the switch is off (§3): the sweep still stops and purges, nothing starts. */
+export const SANDBOXES_OFF = 'SANDBOXES_OFF';
 
 const DAY_MS = 86_400_000;
 /** How long the manager waits for the supervisor's `ctl status`; unanswered, it asks again on the next step. */
@@ -129,10 +136,23 @@ export interface SandboxWakeRequest {
 
 type DeadlineState = 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'WAKING' | 'STOPPING';
 
+/** What a session is told without asking (§6): its sandbox is RUNNING or FAILED after a create or a wake, or it ran out of memory. */
+export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY';
+
+/** What the supervisor's `ctl status` says (T4, serve.go): its state, and every probe target a re-probe reached. */
+export interface SupervisorStatus {
+  state: string;
+  breaches: Array<{ target: string; at?: string }>;
+  /** Commands running now, and clients attached to any command (T5): what S12's idle reads. */
+  commandsRunning: number;
+  attached: number;
+}
+
 export class SandboxLifecycle {
   readonly deploymentId: string;
   readonly deadlines: SandboxDeadlines;
-  private readonly sandbox: ManagedRunnerSandboxProfile;
+  /** The profile's sandbox section: its sizes, deadlines and the rest. */
+  readonly sandbox: ManagedRunnerSandboxProfile;
   private readonly now: () => Date;
   private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>;
   private pool?: Promise<string>;
@@ -140,6 +160,11 @@ export class SandboxLifecycle {
   private readonly waiting = new Map<string, string>();
   /** Told when a sandbox wants a step now: a create, a wake, a stop. The worker sets it. */
   onChange: (sandboxId: string) => void = () => undefined;
+  /** Told when a sandbox became RUNNING or FAILED, or ran out of memory: the sweep tells its session (§6). */
+  onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
+  /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
+  readonly enabled: boolean;
+  private readonly readiness?: { refusal(): Promise<SandboxRefusal | null> };
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -147,7 +172,14 @@ export class SandboxLifecycle {
     readonly kube: SandboxKubeClient,
     private readonly profile: ManagedRunnerProfile,
     private readonly images: SandboxImageResolver,
-    options: { now?: () => Date; log?: Pick<Logger, 'log' | 'warn' | 'error'> } = {},
+    options: {
+      now?: () => Date;
+      log?: Pick<Logger, 'log' | 'warn' | 'error'>;
+      /** False while the switch is off. Default true. */
+      enabled?: boolean;
+      /** Runtime readiness (sandbox-readiness.ts): a create or a wake is refused while it gives a refusal. */
+      readiness?: { refusal(): Promise<SandboxRefusal | null> };
+    } = {},
   ) {
     if (!profile.sandbox) throw new Error('the managed runner profile has no sandbox section');
     this.sandbox = profile.sandbox;
@@ -155,6 +187,8 @@ export class SandboxLifecycle {
     this.deadlines = sandboxDeadlines(profile.sandbox);
     this.now = options.now ?? (() => new Date());
     this.log = options.log ?? new Logger('Sandboxes');
+    this.enabled = options.enabled ?? true;
+    this.readiness = options.readiness;
   }
 
   /** The sandboxes' pool row of this environment (managed-sandbox-capacity.ts), made on first use. */
@@ -173,6 +207,7 @@ export class SandboxLifecycle {
    * once; the worker takes it from there.
    */
   async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
+    await this.mayStart();
     const imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
     try {
       parseImageReference(imageRef);
@@ -204,6 +239,7 @@ export class SandboxLifecycle {
 
   /** sandbox_wake: compute again, at the size it asks for, and WAKING; the worker starts the run Pod. */
   async wake(request: SandboxWakeRequest): Promise<ManagedSandbox> {
+    await this.mayStart();
     const row = await wakeSandbox(this.prisma, await this.poolId(), {
       accountId: request.accountId,
       sandboxId: request.sandboxId,
@@ -236,6 +272,43 @@ export class SandboxLifecycle {
     });
     this.onChange(row.id);
     return row;
+  }
+
+  /**
+   * sandbox_extend (§7.1): `minutes` more for the running sandbox's TTL, refused past 8 hours from this run's start
+   * (§6), not clamped. The one place that rule lives: the control routes (sandbox-control.ts) call it. The row with its
+   * new stop time.
+   */
+  async extend(accountId: string, sandboxId: string, minutes: number): Promise<ManagedSandbox> {
+    if (!Number.isInteger(minutes) || minutes < 1) {
+      throw new BadRequestException({ code: SANDBOX_TTL_INVALID, message: `An extension is a whole number of minutes, at least 1; ${String(minutes)} was asked for.` });
+    }
+    return inSandboxAccount(this.prisma, accountId, async (tx) => {
+      const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
+      if (!found) throw new NotFoundException('sandbox not found');
+      if ((found.state !== 'RUNNING' && found.state !== 'SEEDING') || !found.stopsAt || !found.runStartedAt) {
+        throw new ConflictException({ code: SANDBOX_NOT_RUNNING, message: 'Only a running sandbox can be extended.', state: found.state });
+      }
+      const latest = new Date(found.runStartedAt.getTime() + SANDBOX_TTL_MAX_MINUTES * 60_000);
+      const stopsAt = new Date(found.stopsAt.getTime() + minutes * 60_000);
+      if (stopsAt > latest) {
+        throw new ConflictException({
+          code: SANDBOX_TTL_OVER_MAX,
+          message: `A run lasts at most ${SANDBOX_TTL_MAX_MINUTES / 60} hours from its start. This one can be extended until ${latest.toISOString()}.`,
+          latest: latest.toISOString(),
+        });
+      }
+      await this.move(tx, found, { stopsAt, ttlMinutes: found.ttlMinutes + minutes });
+      return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
+    });
+  }
+
+  /**
+   * What the sweep found about a sandbox, written only if it is still in the state the sweep read: when it was last
+   * active (S12), or when its supervisor reached a probe target (NETWORK_UNCONFINED). Whether it was written.
+   */
+  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date }): Promise<boolean> {
+    return inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, data));
   }
 
   /** sandbox_delete (§7.1): stops it if it runs, and deletes its storage at once. No Pod is started to do it. */
@@ -501,13 +574,14 @@ export class SandboxLifecycle {
     }
     const now = this.now();
     const seeding = row.state === 'STARTING' && row.seedRequested;
-    await this.transition(row, {
+    const moved = await this.transition(row, {
       state: seeding ? 'SEEDING' : 'RUNNING',
       hasRun: true,
       runStartedAt: now,
       stopsAt: new Date(now.getTime() + row.ttlMinutes * 60_000),
       stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
     });
+    if (moved && !seeding) await this.tell(row.id, 'RUNNING');
     return seeding;
   }
 
@@ -521,6 +595,7 @@ export class SandboxLifecycle {
     const reason: ManagedSandboxStopReason = pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const moved = await this.transition(row, { state: 'STOPPING', stopReason: reason, stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', this.now()) });
     if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${pod ? describePod(pod) : 'gone'}`);
+    if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
     return true;
   }
 
@@ -615,6 +690,7 @@ export class SandboxLifecycle {
     if (!failed) return;
     this.waiting.delete(row.id);
     this.log.warn(`sandbox ${row.id} failed: ${failure}`);
+    await this.tell(row.id, 'FAILED');
   }
 
   /**
@@ -634,7 +710,24 @@ export class SandboxLifecycle {
 
   /** SEEDING ends: RUNNING, and the seed's failure, if any, recorded where the session reads it (§6). */
   private async endSeed(row: ManagedSandbox, failure: string | null): Promise<void> {
-    await this.transition(row, { state: 'RUNNING', seedFailure: failure, stateDeadlineAt: null });
+    if (await this.transition(row, { state: 'RUNNING', seedFailure: failure, stateDeadlineAt: null })) await this.tell(row.id, 'RUNNING');
+  }
+
+  /** `onEvent`, with the row as it is now; what it does never fails the step that moved the sandbox. */
+  private async tell(sandboxId: string, event: SandboxEvent): Promise<void> {
+    try {
+      const row = await this.prisma.managedSandbox.findUnique({ where: { id: sandboxId } });
+      if (row) this.onEvent(row, event);
+    } catch (error) {
+      this.log.error(`sandbox ${sandboxId}: its ${event} notice was not sent: ${(error as Error).message}`);
+    }
+  }
+
+  /** Refused while the switch is off or the runtime is not ready (§3). */
+  private async mayStart(): Promise<void> {
+    if (!this.enabled) throw new NotFoundException({ code: SANDBOXES_OFF, message: 'This Orbit server has no sandboxes.' });
+    const refusal = await this.readiness?.refusal();
+    if (refusal) throw new ServiceUnavailableException(refusal);
   }
 
   /** A change of one sandbox in the account's transaction, if it is still in the state it was read in. */
@@ -731,6 +824,15 @@ export class SandboxLifecycle {
 
   /** The supervisor's own state, from `ctl status` (T4): `confined` once it accepts commands. */
   private async supervisorState(podName: string): Promise<string> {
+    const status = await this.supervisorStatus(podName);
+    return typeof status === 'string' ? status : status.state;
+  }
+
+  /**
+   * What the run Pod's supervisor says of itself (`ctl status`, T4): its state and the probe targets its re-probes
+   * reached. A string: why it could not be read, which proves nothing either way.
+   */
+  async supervisorStatus(podName: string): Promise<SupervisorStatus | string> {
     const out: Buffer[] = [];
     let exec: KubeExec;
     try {
@@ -743,8 +845,18 @@ export class SandboxLifecycle {
     try {
       const { exitCode } = await exec.done;
       if (exitCode !== 0) return `ctl status exited ${exitCode}`;
-      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { state?: unknown };
-      return typeof status.state === 'string' ? status.state : 'ctl status named no state';
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown };
+      if (typeof status.state !== 'string') return 'ctl status named no state';
+      const breaches = Array.isArray(status.breaches)
+        ? status.breaches.filter((b): b is { target: string; at?: string } => typeof (b as { target?: unknown })?.target === 'string')
+        : [];
+      const commands = Array.isArray(status.commands) ? (status.commands as Array<{ attached?: unknown }>) : [];
+      return {
+        state: status.state,
+        breaches,
+        commandsRunning: typeof status.commandsRunning === 'number' ? status.commandsRunning : 0,
+        attached: commands.reduce((n, c) => n + (typeof c.attached === 'number' ? c.attached : 0), 0),
+      };
     } catch (error) {
       return `ctl status: ${(error as Error).message}`;
     } finally {

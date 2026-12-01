@@ -119,7 +119,8 @@ Module._load = function (request) {
       const profile = testManagedRunnerProfile({ sandbox: true });
       profile.sandbox.budget = { ...profile.sandbox.budget, pods: 500, attachments: 500 };
       const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet });
-      return { lifecycle, worker: { start() {}, async stop() {} } };
+      // The switch on (enabled), whatever the server environment says; no readiness and no sweep.
+      return { enabled: true, lifecycle, readiness: null, sweep: null, worker: { start() {}, async stop() {} } };
     };
   }
   return exported;

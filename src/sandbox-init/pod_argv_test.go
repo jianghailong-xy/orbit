@@ -103,10 +103,11 @@ func TestThePodCommandsTheWebhookPinsRunOnThisBinary(t *testing.T) {
 	}
 	unpackPod := fixture.Reviews["unpack"].Request.Object.Spec
 	runPod := fixture.Reviews["run"].Request.Object.Spec
-	if len(unpackPod.InitContainers) != 1 || len(unpackPod.Containers) != 1 || len(runPod.Containers) != 1 {
-		t.Fatalf("the fixture's unpack and run Pods are not the shapes this test reads: %+v %+v", unpackPod, runPod)
+	canaryPod := fixture.Reviews["canary"].Request.Object.Spec
+	if len(unpackPod.InitContainers) != 1 || len(unpackPod.Containers) != 1 || len(runPod.Containers) != 1 || len(canaryPod.Containers) != 1 {
+		t.Fatalf("the fixture's unpack, run and canary Pods are not the shapes this test reads: %+v %+v %+v", unpackPod, runPod, canaryPod)
 	}
-	install, unpack, serve := unpackPod.InitContainers[0], unpackPod.Containers[0], runPod.Containers[0]
+	install, unpack, serve, canary := unpackPod.InitContainers[0], unpackPod.Containers[0], runPod.Containers[0], canaryPod.Containers[0]
 
 	// Where the commands find the binary: orbit-sandbox-base has it at /.orbit/init (deploy/managed-runner/sandbox-base),
 	// and the unpack container runs the copy its init container installed.
@@ -173,4 +174,24 @@ func TestThePodCommandsTheWebhookPinsRunOnThisBinary(t *testing.T) {
 	expect("serve", serve.Command, podEnv(serve), 4, "ROOTFS_MISSING")
 	// Without that environment the same command is refused at its configuration: the variable is what carried them.
 	expect("serve without its environment", serve.Command, nil, 2, "no probe targets")
+	// The canary: its argv taken, its targets and resolvers in its environment, every one of them parsed. It is not run
+	// with that environment here, since it would probe the fixture's addresses from this host.
+	if canary.Command[0] != "/.orbit/init" || len(canary.Command) != 2 || canary.Command[1] != "canary" {
+		t.Errorf("the canary runs %q, not the base image's /.orbit/init canary", canary.Command)
+	}
+	env := podEnv(canary)
+	var targets []string
+	for _, e := range env {
+		if name, value, _ := strings.Cut(e, "="); name == probeTargetsEnv {
+			targets = strings.Split(value, ",")
+		}
+	}
+	if err := parseProbeTargets(targets); err != nil {
+		t.Errorf("the canary's targets are refused: %v", err)
+	}
+	if !strings.Contains(strings.Join(env, "\n"), resolversEnv+"=") {
+		t.Errorf("the canary Pod gives no %s: %q", resolversEnv, canary.Env)
+	}
+	expect("canary without its environment", canary.Command, []string{}, 2, "no probe targets")
+	expect("canary with its targets and no resolvers", canary.Command, []string{probeTargetsEnv + "=10.0.0.1:6443"}, 2, "no resolvers")
 }

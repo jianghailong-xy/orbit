@@ -149,6 +149,8 @@ export interface ManagedRunnerProfile {
 
 /** The namespace sandboxes run in (docs/sandbox-design.md §4.1), kept apart from the runners'. */
 export const SANDBOX_NAMESPACE = 'orbit-cloud-sandboxes';
+/** k3s's cluster DNS service (its `--cluster-dns` default), for a profile that names none (`sandbox.clusterDns`). */
+export const SANDBOX_CLUSTER_DNS_DEFAULT = '10.43.0.10:53';
 /** The StorageClass of a sandbox's volume (§4.2). */
 export const SANDBOX_STORAGE_CLASS = 'sandbox-data-xfs';
 
@@ -194,6 +196,11 @@ export interface ManagedRunnerSandboxProfile {
   sandboxProbeTargets: string[];
   /** The public DNS resolvers a sandbox Pod gets in place of the cluster's (`dnsPolicy: None`; at most three). */
   sandboxResolvers: string[];
+  /**
+   * The cluster's DNS service, `ip:port`, which the canary must be refused at (§3): absent, k3s's default,
+   * SANDBOX_CLUSTER_DNS_DEFAULT.
+   */
+  clusterDns?: string;
   /**
    * How long each lifecycle state may last (sandbox-deadlines.ts, §6), as the operator wrote it: absent, or any of its
    * fields; §6's default applies to the rest.
@@ -536,6 +543,15 @@ function sandboxOf(
     }),
     sandboxResolvers: list('sandbox.sandboxResolvers', 1, 3, (entry) => (publicIpv4(entry) ? null : 'is not a public IPv4 address')),
   };
+  const clusterDns = at('sandbox.clusterDns');
+  if (clusterDns !== undefined) {
+    const match = typeof clusterDns === 'string' ? /^(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})$/.exec(clusterDns) : null;
+    if (!match || !privateIpv4(match[1]) || Number(match[2]) < 1 || Number(match[2]) > 65_535) {
+      problems.push('sandbox.clusterDns must be the cluster DNS service as a private IPv4 address and port (a.b.c.d:53)');
+    } else {
+      sandbox.clusterDns = clusterDns as string;
+    }
+  }
   const deadlines = parseSandboxDeadlines(at('sandbox.deadlines'), problems);
   const sizes = parseSandboxSizes(at('sandbox.sizes'), sandbox.budget, problems);
   return { ...sandbox, ...(deadlines === undefined ? {} : { deadlines }), ...(sizes === undefined ? {} : { sizes }) };

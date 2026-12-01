@@ -4253,7 +4253,6 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
-  { at: 'managed-runners/sandbox-control.ts#extend', class: 'ONE_ROW_CAS', statements: 1, note: "sandbox_extend (docs/sandbox-design.md §6, task T12): one UPDATE of the sandbox by id while its state and stops_at are what the route read, writing the new stops_at and ttl_minutes. A sandbox that moved meanwhile matches nothing and is answered 409, to be asked again." },
   { at: 'managed-runners/sandbox-exec-records.ts#nameExec', class: 'ONE_ROW_CAS', statements: 1, note: "The supervisor's `started` for a new command (docs/sandbox-design.md §8): one UPDATE of its managed_sandbox_exec row by id while command_id is NULL." },
   { at: 'managed-runners/sandbox-exec-records.ts#beatExec', class: 'ONE_ROW_CAS', statements: 2, note: "An attached relay's beat every 30 s: one UPDATE of its exec row's heartbeat_at by id while it holds an attachment, then one UPDATE of the sandbox's last_exec_at by id. Not atomic with each other, and need not be: each is a time that only moves forward." },
   { at: 'managed-runners/sandbox-exec-records.ts#detachExec', class: 'ONE_ROW_CAS', statements: 2, note: "A client gone or a relay ended: one UPDATE decrementing its exec row's attached_count by id while it is above 0, then one UPDATE of the sandbox's last_exec_at by id." },
@@ -5132,6 +5131,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   {
     path: 'test-support/dequeue-under-lease.ts',
     why: 'A PostgreSQL-spec fixture helper for the specs that drive the inbox without a supervisor in front of it. It writes the session\'s lease generation a takeover and an activation would have written, in a transaction that declares what the database asks of a lease write. It is not reachable from an application path.',
+  },
+  {
+    path: 'test-support/sandbox-world.ts',
+    why: 'A PostgreSQL-spec fixture helper for the sandbox sweep spec. It seeds the accounts, runners, workspaces and parked sessions the sandboxes of a spec run for, in that spec\'s own database, and is imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
     path: 'test-support/managed-runner-world.ts',

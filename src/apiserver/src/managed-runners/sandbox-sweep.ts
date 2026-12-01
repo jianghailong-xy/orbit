@@ -1,0 +1,325 @@
+import { Logger } from '@nestjs/common';
+import type { ManagedSandbox, ManagedSandboxStopReason, PrismaClient } from '@prisma/client';
+
+import { sessionHasEnded } from '../common/session-release';
+import { isSessionExecuting } from '../common/session-working';
+import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
+import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
+import type { SandboxKubeClient } from './kube-client';
+import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPodOfName } from './managed-sandbox-pods';
+import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
+import { sandboxSizes } from './sandbox-sizes';
+import type { SandboxReadiness } from './sandbox-readiness';
+
+/**
+ * The sweep (docs/sandbox-design.md §3, §6): once a minute while managed runners are on, the switch on or off, for this
+ * deployment's sandboxes and objects only (its rows, and the Pods and PVCs carrying its deployment label). The worker
+ * (sandbox-worker.ts) already takes every sandbox's next step every 5 s: each state's deadline, LOST and OUT_OF_MEMORY
+ * from the run Pod, and the purge 30 days after the last stop. The sweep adds what is decided about a running sandbox
+ * from outside it, and what no row knows:
+ *
+ *   switch off       every sandbox still on its way or running is stopped, SWITCHED_OFF; wakes are refused
+ *                    (sandbox-lifecycle.ts); stopped ones are still purged on their date
+ *   account          one whose account was disabled stops, ACCOUNT_DISABLED
+ *   session          one whose session has ended (Completed, Trash, or released) stops, SESSION_ENDED
+ *   re-probe         one whose supervisor reached a probe target at a re-probe (T4: `ctl status` breaches) stops,
+ *                    NETWORK_UNCONFINED; the row records when, every apiserver refuses creates and wakes until its own
+ *                    canary passes after it (sandbox-readiness.ts), and the operator's log says so
+ *   TTL              one past its stop time stops, TTL; five minutes before, its session is told
+ *   idle             one with no command running, no client attached, and, when it runs for a session, that session
+ *                    with no turn and no job (S12, S17) for 15 minutes stops, IDLE; five minutes before, its session
+ *                    is told
+ *   orphan Pods      a Pod with this deployment's label that no row expects is deleted once it has been seen so for
+ *                    10 minutes (the canary this process runs is not one)
+ *   orphan PVCs      a PVC with this deployment's label that no row holds is reported in the log, with its labels and
+ *                    age, and never deleted: after a database restore it may be someone's 30-day data
+ *   readiness        the RuntimeClass and StorageClass every sweep, the canary when it is due (switch on only)
+ *
+ * Every stop goes through the lifecycle's `stop`, which keeps the volume (§6). What the sweep cannot read (a
+ * supervisor that does not answer) proves nothing: such a sandbox is neither idle nor breached this minute.
+ */
+
+/** How often the sweep runs. */
+export const SANDBOX_SWEEP_EVERY_MS = 60_000;
+/** S12: idle this long, a sandbox stops. */
+export const SANDBOX_IDLE_MS = 15 * 60_000;
+/** A TTL or idle stop is told to the session this long before it (§6). */
+export const SANDBOX_NOTICE_BEFORE_MS = 5 * 60_000;
+/** A Pod no row knows is deleted once it has been seen so for this long (§6). */
+export const SANDBOX_ORPHAN_POD_GRACE_MS = 10 * 60_000;
+
+const RUNNING_STATES = ['RUNNING', 'SEEDING'] as const;
+/** Everything a switch-off stops: what holds compute or is on its way to. */
+const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING'] as const;
+
+/** Tells a session something about one of its sandboxes, as a turn of its own, once per `key`. */
+export interface SandboxNotifier {
+  tell(accountId: string, sessionId: string, key: string, text: string): Promise<void>;
+}
+
+/** What one sweep did: for the log, and what the specs read. */
+export interface SandboxSweepReport {
+  stopped: Array<{ id: string; reason: ManagedSandboxStopReason }>;
+  orphanPodsDeleted: string[];
+  orphanPvcsReported: string[];
+}
+
+export class SandboxSweep {
+  private readonly now: () => Date;
+  private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>;
+  private readonly notifier?: SandboxNotifier;
+  /** Pods no row knows, by uid: when this process first saw each so. */
+  private readonly unknownPods = new Map<string, Date>();
+  /** PVCs no row holds that the log has named, by uid: each is reported once per process. */
+  private readonly reportedPvcs = new Set<string>();
+  /** Notices given, by key: a turn's own key makes a repeat harmless, and this keeps it from being asked for. */
+  private readonly told = new Set<string>();
+
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly kube: SandboxKubeClient,
+    private readonly lifecycle: SandboxLifecycle,
+    private readonly readiness: SandboxReadiness | null,
+    options: { now?: () => Date; log?: Pick<Logger, 'log' | 'warn' | 'error'>; notifier?: SandboxNotifier } = {},
+  ) {
+    this.now = options.now ?? (() => new Date());
+    this.log = options.log ?? new Logger('SandboxSweep');
+    this.notifier = options.notifier;
+    lifecycle.onEvent = (row, event) => {
+      void this.tellEvent(row, event);
+    };
+  }
+
+  private get deploymentId(): string {
+    return this.lifecycle.deploymentId;
+  }
+
+  async sweep(): Promise<SandboxSweepReport> {
+    const report: SandboxSweepReport = { stopped: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
+    if (this.lifecycle.enabled && this.readiness) {
+      await this.readiness.checkClasses();
+      if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
+    } else if (!(await this.prisma.managedSandbox.findFirst({ where: { deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }] }, select: { id: true } }))) {
+      // Switched off, and nothing of this deployment's is kept: nothing to stop, no object to look for.
+      return report;
+    }
+    if (!this.lifecycle.enabled) await this.switchOff(report);
+    await this.running(report);
+    await this.orphans(report);
+    return report;
+  }
+
+  /** §3: with the switch off, every sandbox still on its way or running stops. */
+  private async switchOff(report: SandboxSweepReport): Promise<void> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { deploymentId: this.deploymentId, state: { in: [...SWITCH_OFF_STOPS] } },
+      select: { id: true, accountId: true },
+    });
+    for (const row of rows) await this.stop(row, 'SWITCHED_OFF', report);
+  }
+
+  /** The running sandboxes: account, session, re-probe, TTL and idle, and the notices before a stop. */
+  private async running(report: SandboxSweepReport): Promise<void> {
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { deploymentId: this.deploymentId, state: { in: [...RUNNING_STATES] } },
+      include: {
+        account: { select: { disabledAt: true } },
+        runsForSession: {
+          select: {
+            ...TURN_STATE_SELECT,
+            endReason: true,
+            completedAt: true,
+            archivedAt: true,
+            deletedAt: true,
+            engineTurnActive: true,
+            runningSubagents: true,
+            runningBgJobs: true,
+          },
+        },
+      },
+    });
+    const now = this.now();
+    for (const row of rows) {
+      try {
+        if (row.account.disabledAt) {
+          await this.stop(row, 'ACCOUNT_DISABLED', report);
+          continue;
+        }
+        if (row.runsForSession && sessionHasEnded(row.runsForSession)) {
+          await this.stop(row, 'SESSION_ENDED', report);
+          continue;
+        }
+        const status = row.podName ? await this.lifecycle.supervisorStatus(row.podName) : 'no run Pod is named';
+        if (typeof status !== 'string' && status.breaches.length > 0) {
+          await this.breach(row, status.breaches.map((b) => b.target), report);
+          continue;
+        }
+        if (row.stopsAt && now >= row.stopsAt) {
+          await this.stop(row, 'TTL', report);
+          continue;
+        }
+        // S12: active while a command runs or a client is attached, or the session it runs for has a turn or a job.
+        // A supervisor that does not answer proves nothing, so it is not counted idle this minute.
+        const active = typeof status === 'string' || status.commandsRunning > 0 || status.attached > 0
+          || (row.runsForSession !== null && isSessionExecuting(row.runsForSession));
+        let lastActiveAt = row.lastActiveAt ?? row.runStartedAt ?? now;
+        if (active) {
+          lastActiveAt = now;
+          await this.lifecycle.note(row, { lastActiveAt: now });
+        } else if (now.getTime() - lastActiveAt.getTime() >= SANDBOX_IDLE_MS) {
+          await this.stop(row, 'IDLE', report);
+          continue;
+        }
+        await this.warn(row, lastActiveAt, now);
+      } catch (error) {
+        this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  /**
+   * A probe target reached at a re-probe (T4): the sandbox stops, its volume kept, the row records the breach, and no
+   * create or wake is accepted until the canary passes again. The operator reads it in the log.
+   */
+  private async breach(row: ManagedSandbox, targets: string[], report: SandboxSweepReport): Promise<void> {
+    const now = this.now();
+    await this.lifecycle.note(row, { networkBreachAt: now });
+    this.readiness?.breached(row.id, targets);
+    this.log.error(
+      `NETWORK_UNCONFINED: sandbox ${row.id} (account ${row.accountId}) reached ${targets.join(', ')} at its supervisor's re-probe. `
+      + 'It is stopped and its volume kept; no sandbox is created or woken until the readiness canary passes again. '
+      + "Check the namespace's NetworkPolicy and the cluster's policy controller.",
+    );
+    await this.stop(row, 'NETWORK_UNCONFINED', report);
+  }
+
+  private async stop(row: Pick<ManagedSandbox, 'id' | 'accountId'>, reason: ManagedSandboxStopReason, report: SandboxSweepReport): Promise<void> {
+    const after = await this.lifecycle.stop(row.accountId, row.id, reason);
+    if (after.stopReason === reason || after.state === 'FAILED') {
+      report.stopped.push({ id: row.id, reason });
+      this.log.log(`sandbox ${row.id} is stopping (${reason}); its volume is kept`);
+    }
+  }
+
+  /** §6: five minutes before a TTL or an idle stop, the session it runs for is told, once for each stop time. */
+  private async warn(row: ManagedSandbox, lastActiveAt: Date, now: Date): Promise<void> {
+    if (!row.runsForSessionId) return;
+    const idleStop = new Date(lastActiveAt.getTime() + SANDBOX_IDLE_MS);
+    const ttlStop = row.stopsAt;
+    // The sooner of the two is the stop that will happen.
+    if (ttlStop && ttlStop <= idleStop && ttlStop.getTime() - now.getTime() <= SANDBOX_NOTICE_BEFORE_MS) {
+      const cap = new Date(row.runStartedAt!.getTime() + SANDBOX_TTL_MAX_MINUTES * 60_000);
+      const extend = ttlStop < cap
+        ? `Call sandbox_extend to give it more time, up to ${cap.toISOString()} (8 hours from this run's start).`
+        : 'It has had the 8 hours one run may have; wake it again after it stops for a new run.';
+      await this.tell(row, `ttl:${ttlStop.getTime()}`,
+        `Sandbox ${row.id} stops at ${ttlStop.toISOString()}, in ${minutesUntil(ttlStop, now)}, when its TTL runs out. Its files are kept. ${extend}`);
+      return;
+    }
+    if (idleStop.getTime() - now.getTime() <= SANDBOX_NOTICE_BEFORE_MS) {
+      await this.tell(row, `idle:${lastActiveAt.getTime()}`,
+        `Sandbox ${row.id} has been idle since ${lastActiveAt.toISOString()}: no command runs in it, no client is attached, and this session has no turn or job running. `
+        + `It stops at ${idleStop.toISOString()}, in ${minutesUntil(idleStop, now)}, unless something runs in it. Its files are kept, and sandbox_wake starts it again.`);
+    }
+  }
+
+  /** The lifecycle's events (§6): RUNNING or FAILED after a create or a wake, and a stop for memory, told to the session. */
+  private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
+    if (!row.runsForSessionId) return;
+    if (event === 'RUNNING') {
+      const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ' Its checkout is in /work.' : '';
+      await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
+        `Sandbox ${row.id} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}`);
+    } else if (event === 'FAILED') {
+      await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${row.id} failed: ${row.failure ?? 'no reason was recorded.'}`);
+    } else {
+      await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
+        `Sandbox ${row.id} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
+        + `Wake it with more memory (sandbox_wake memoryGiB, up to ${gib(sandboxSizes(this.lifecycle.sandbox).ceilings.memoryMiB)}).`);
+    }
+  }
+
+  private async tell(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'runsForSessionId'>, what: string, text: string): Promise<void> {
+    const key = `sandbox:${row.id}:${what}`;
+    if (!this.notifier || !row.runsForSessionId || this.told.has(key)) return;
+    try {
+      await this.notifier.tell(row.accountId, row.runsForSessionId, key, text);
+      this.told.add(key);
+    } catch (error) {
+      this.log.warn(`sandbox ${row.id}: its session was not told (${what}), tried again next minute: ${(error as Error).message}`);
+    }
+  }
+
+  /**
+   * The Pods and PVCs of this deployment no row knows (§6). Pods are listed before the rows are read, so one a wake
+   * creates in between is found known; a Pod is deleted only after 10 minutes of being unknown at every sweep.
+   */
+  private async orphans(report: SandboxSweepReport): Promise<void> {
+    const selector = `${SANDBOX_DEPLOYMENT_LABEL}=${this.deploymentId}`;
+    const pods = await this.kube.pods.list({ labelSelector: selector });
+    const claims = await this.kube.persistentVolumeClaims.list({ labelSelector: selector });
+    const rows = await this.prisma.managedSandbox.findMany({
+      where: { deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }, { podName: { not: null } }] },
+      select: { id: true, state: true, pvcName: true, reservedDiskGiB: true },
+    });
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const now = this.now();
+
+    const seen = new Set<string>();
+    for (const pod of pods) {
+      const uid = pod.metadata.uid ?? pod.metadata.name;
+      if (this.known(pod, byId)) continue;
+      seen.add(uid);
+      const since = this.unknownPods.get(uid) ?? now;
+      this.unknownPods.set(uid, since);
+      if (pod.metadata.deletionTimestamp || now.getTime() - since.getTime() < SANDBOX_ORPHAN_POD_GRACE_MS) continue;
+      try {
+        await this.kube.pods.delete(pod.metadata.name, { uid: pod.metadata.uid, gracePeriodSeconds: SANDBOX_TERMINATION_GRACE_SECONDS });
+        report.orphanPodsDeleted.push(pod.metadata.name);
+        this.log.warn(`sandbox sweep: deleted Pod ${pod.metadata.name}, which no sandbox of this deployment expects (${describe(pod.metadata, now)}), after ${SANDBOX_ORPHAN_POD_GRACE_MS / 60_000} minutes`);
+      } catch (error) {
+        if (!(error instanceof KubeApiError && (error.status === 404 || error.status === 409))) throw error;
+      }
+    }
+    for (const uid of this.unknownPods.keys()) if (!seen.has(uid)) this.unknownPods.delete(uid);
+
+    const held = new Set(rows.filter((r) => r.reservedDiskGiB > 0).map((r) => r.pvcName));
+    for (const claim of claims) {
+      const uid = claim.metadata.uid ?? claim.metadata.name;
+      if (held.has(claim.metadata.name) || claim.metadata.deletionTimestamp) continue;
+      report.orphanPvcsReported.push(claim.metadata.name);
+      if (this.reportedPvcs.has(uid)) continue;
+      this.reportedPvcs.add(uid);
+      this.log.warn(
+        `sandbox sweep: PVC ${claim.metadata.name} carries this deployment's label but no sandbox holds it (${describe(claim.metadata, now)}). `
+        + "It is left in place: it may be a sandbox's kept data after a database restore. Deleting it is an operator's act.",
+      );
+    }
+  }
+
+  /** Whether a row of this deployment expects this Pod now, or it is the canary this process runs. */
+  private known(pod: Pod, rows: Map<string, { state: ManagedSandbox['state'] }>): boolean {
+    const named = sandboxPodOfName(pod.metadata.name);
+    if (!named) return false;
+    if (named.kind === 'canary') return this.readiness?.currentCanaryPod === pod.metadata.name;
+    const row = rows.get(named.id);
+    // A stopped sandbox has no Pod; a failed or purged one's Pods are the worker's to delete (settle).
+    return row !== undefined && row.state !== 'STOPPED';
+  }
+}
+
+function minutesUntil(at: Date, now: Date): string {
+  const minutes = Math.max(1, Math.round((at.getTime() - now.getTime()) / 60_000));
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+}
+
+function gib(mib: number): string {
+  return Number.isInteger(mib / 1024) ? `${mib / 1024} GiB` : `${mib} MiB`;
+}
+
+function describe(meta: KubeObjectMeta, now: Date): string {
+  const labels = Object.entries(meta.labels ?? {}).map(([k, v]) => `${k}=${v}`).join(', ');
+  const created = meta.creationTimestamp ? Date.parse(meta.creationTimestamp) : NaN;
+  const age = Number.isNaN(created) ? 'age unknown' : `${Math.max(0, Math.round((now.getTime() - created) / 60_000))} minutes old`;
+  return `labels ${labels || 'none'}; ${age}`;
+}

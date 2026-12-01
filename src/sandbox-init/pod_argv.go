@@ -13,6 +13,7 @@ import (
 //
 //	/.orbit/init install /orbit-bin/init      the unpack Pod's init container (the same copy as copy-self --to)
 //	/.orbit/init serve                        the run Pod's PID 1, its probe targets in ORBIT_SANDBOX_PROBE_TARGETS
+//	/.orbit/init canary                       the readiness canary, its targets and resolvers in the environment
 
 // probeTargetsEnv carries the profile's sandboxProbeTargets, comma-separated, to a serve that names no --probe.
 const probeTargetsEnv = "ORBIT_SANDBOX_PROBE_TARGETS"

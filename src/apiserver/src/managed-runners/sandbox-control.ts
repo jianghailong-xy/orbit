@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -18,7 +17,6 @@ import {
   managedRunnerNotEligibleReason,
   type ManagedRunnerEligibility,
 } from './managed-runner-eligibility';
-import { SANDBOX_TTL_MAX_MINUTES } from './sandbox-lifecycle';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -38,8 +36,7 @@ import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 export const SANDBOX_REFUSED_IN_MODE = 'SANDBOX_REFUSED_IN_MODE';
 export const SANDBOX_SESSION_REFUSED = 'SANDBOX_SESSION_REFUSED';
-export const SANDBOX_NOT_RUNNING = 'SANDBOX_NOT_RUNNING';
-export const SANDBOX_TTL_OVER_MAX = 'SANDBOX_TTL_OVER_MAX';
+export { SANDBOX_NOT_RUNNING, SANDBOX_TTL_OVER_MAX } from './sandbox-lifecycle';
 export const SANDBOXES_UNAVAILABLE = 'SANDBOXES_UNAVAILABLE';
 
 /** The modes a session cannot make or wake a sandbox in: what runs in one is not reviewable there (S4). */
@@ -132,13 +129,16 @@ export class SandboxControl {
     this.eligibility = enabledAccountsOnly(rule ?? EVERY_ACCOUNT, prisma);
   }
 
-  /** Whether sandboxes are on and usable in this process: the guards answer 404 while they are not. */
+  /**
+   * Whether sandboxes are on and usable in this process: the guards answer 404 while they are not. The runtime exists
+   * with the switch off too, for the sweep's stops and purges (sandbox-worker.ts); `enabled` is the switch.
+   */
   get available(): boolean {
-    return this.runtime !== null;
+    return this.runtime?.enabled === true;
   }
 
   private lifecycle() {
-    if (!this.runtime) throw new NotFoundException({ code: SANDBOXES_UNAVAILABLE, message: 'This Orbit server has no sandboxes.' });
+    if (!this.runtime?.enabled) throw new NotFoundException({ code: SANDBOXES_UNAVAILABLE, message: 'This Orbit server has no sandboxes.' });
     return this.runtime.lifecycle;
   }
 
@@ -236,33 +236,12 @@ export class SandboxControl {
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row }) => sandboxView(row));
   }
 
-  /** More time for this run, never past 8 hours from its start (§6): refused, not clamped. */
+  /** More time for this run, never past 8 hours from its start (§6): refused, not clamped (sandbox-lifecycle.ts). */
   async extend(caller: SandboxCaller, sandboxId: string, dto: SandboxExtendDto): Promise<SandboxView> {
     const lifecycle = this.lifecycle();
     await this.callingSession(caller);
     await this.refuseIneligible(caller.accountId);
-    const row = await this.prisma.managedSandbox.findFirst({
-      where: { id: sandboxId, accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
-    });
-    if (!row) throw new NotFoundException('sandbox not found');
-    if ((row.state !== 'RUNNING' && row.state !== 'SEEDING') || !row.runStartedAt || !row.stopsAt) {
-      throw new ConflictException({ code: SANDBOX_NOT_RUNNING, message: 'Only a running sandbox can be extended.', state: row.state });
-    }
-    const latest = new Date(row.runStartedAt.getTime() + SANDBOX_TTL_MAX_MINUTES * 60_000);
-    const stopsAt = new Date(row.stopsAt.getTime() + dto.minutes * 60_000);
-    if (stopsAt > latest) {
-      throw new ConflictException({
-        code: SANDBOX_TTL_OVER_MAX,
-        message: `A run lasts at most ${SANDBOX_TTL_MAX_MINUTES / 60} hours from its start. This one can be extended until ${latest.toISOString()}.`,
-        latest: latest.toISOString(),
-      });
-    }
-    const { count } = await this.prisma.managedSandbox.updateMany({
-      where: { id: row.id, state: row.state, stopsAt: row.stopsAt },
-      data: { stopsAt, ttlMinutes: row.ttlMinutes + dto.minutes },
-    });
-    if (count === 0) throw new ConflictException({ code: SANDBOX_NOT_RUNNING, message: 'The sandbox changed while it was being extended. Try again.' });
-    return sandboxView(await this.prisma.managedSandbox.findFirstOrThrow({ where: { id: row.id } }));
+    return sandboxView(await lifecycle.extend(caller.accountId, sandboxId, dto.minutes));
   }
 
   async stop(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {
