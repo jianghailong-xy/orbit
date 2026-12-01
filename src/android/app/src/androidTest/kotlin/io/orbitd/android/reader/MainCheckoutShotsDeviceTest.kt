@@ -151,6 +151,23 @@ class MainCheckoutShotsDeviceTest {
         capture("04b-isolation-off", "worktree-isolation-dialog")
     }
 
+    /** A commit refused for a missing git identity, as the server writes it (the fixture's GIT_IDENTITY_MISSING commit result and the notice's retry). */
+    @Test fun identityShot() {
+        compose.waitForIdle(); SystemClock.sleep(3_000)
+        val notice = json("""{"noticeKind":"main-checkout-action-result",
+            "notice":"Nothing committed: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't commit. Nothing was changed. Add a name and email to continue.",
+            "result":{"requestId":"req-1","root":"/root/orbit","finishedAt":"2026-11-12T08:00:00.000Z","kind":"commit","status":"refused",
+              "code":"GIT_IDENTITY_MISSING","branch":"main","runnerName":"orbit-hpc","identityName":"Ada Lovelace"},
+            "retry":{"kind":"commit","root":"/root/orbit","fingerprint":"$fp","files":["src/api/client.ts"],"message":"Add retry backoff"}}""").jsonObject
+        show {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Added exponential backoff with jitter to the client and a test for the 429 path.")
+                MainCheckoutResultRow(MainCheckout.resultNotice(notice)!!, MainCheckout.retryOf(notice), 5L)
+            }
+        }
+        capture("05-identity-missing", "main-checkout-identity")
+    }
+
     /** Waits until the frame holds what it is meant to show ([tag] or [text]), then takes the whole screen, dialogs and sheets included. */
     private fun capture(name: String, tag: String? = null, text: String? = null) {
         compose.waitUntil(20_000) {

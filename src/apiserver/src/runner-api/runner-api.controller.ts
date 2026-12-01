@@ -659,6 +659,12 @@ import {
   scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import { storableBranchCommits } from './branch-commits';
+import {
+  gitIdentityPausedLine,
+  gitIdentityRefusal,
+  pauseForGitIdentity,
+  type PausedForGitIdentity,
+} from '../owner-requests/git-identity';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -674,6 +680,18 @@ const ACCOUNT_REMOVE_MOVE_TIMEOUT_MS = 6 * 60 * 60_000;
 export const CURSOR_LOGIN_RELAY_TIMEOUT_MS = 30 * 60_000;
 
 /** How long a sign-in of `engine` may stay in flight before it is swept as timed out. */
+/** A runner's name as the owner reads it. */
+async function runnerNameOf(tx: Prisma.TransactionClient, runnerId: string): Promise<string> {
+  const runner = await tx.runner.findUnique({ where: { id: runnerId }, select: { name: true, displayName: true } });
+  return runner?.displayName ?? runner?.name ?? 'this runner';
+}
+
+/** The project a session's task is filed under, or null: a paused write names it on the owner's request. */
+async function taskProjectId(tx: Prisma.TransactionClient, taskId: string | null): Promise<string | null> {
+  if (!taskId) return null;
+  return (await tx.task.findUnique({ where: { id: taskId }, select: { projectId: true } }))?.projectId ?? null;
+}
+
 export function loginRelayTimeoutMs(engine: string | null | undefined): number {
   return engine === 'cursor' ? CURSOR_LOGIN_RELAY_TIMEOUT_MS : LOGIN_RELAY_TIMEOUT_MS;
 }
@@ -10820,7 +10838,12 @@ export class RunnerApiController {
     // Retried whole: one locked re-read decides the final status and the checkout lifetime, and a
     // re-run re-reads it. A session another writer finalized first is seen as finalized, which is
     // the answer this already gives.
+    // The commit at the run's end (or its park checkpoint) refused for want of a git identity is paused, not lost: the
+    // work stays in the checkout, the session's Commit is what puts it on the branch, and the owner's answer presses it.
+    const identity = dto.captureError ? gitIdentityRefusal(dto.captureErrorCode, dto.captureErrorRoot) : null;
+    const paused: { request: PausedForGitIdentity | null } = { request: null };
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      paused.request = null;
       await this.lockSessionLeaseOwner(tx, sessionId, runner.id, leaseOwner);
       if (!release && !TERMINAL.includes(dto.status as string)) {
         throw new BadRequestException('finalization status must be terminal');
@@ -11029,7 +11052,12 @@ export class RunnerApiController {
           // actions last recorded alone — and never over a commit still in flight, whose own
           // outcome is the more specific answer to the same question and is still owed to the row.
           ...(dto.captureError && current.commitStatus !== 'pending'
-            ? { commitStatus: 'error', commitError: dto.captureError.slice(0, 1000) }
+            ? {
+                commitStatus: 'error',
+                commitError: dto.captureError.slice(0, 1000),
+                // Paused on a missing git identity (below): the session says so, and what answers it.
+                ...(identity ? { commitResultMessage: gitIdentityPausedLine(await runnerNameOf(tx, runner.id), identity.root) } : {}),
+              }
             : {}),
           // The session is ending — Claude (and its background children) are gone, so neither
           // the background-shell set nor any in-flight sub-workspace (Task/Workspace) can still be live.
@@ -11184,6 +11212,17 @@ export class RunnerApiController {
           dto.captureError.slice(0, 1000),
         );
       }
+      if (identity) {
+        const projectId = await taskProjectId(tx, current.taskId);
+        paused.request = await pauseForGitIdentity(tx, {
+          ownerId: current.ownerId,
+          runnerId: runner.id,
+          root: identity.root,
+          askingSessionId: sessionId,
+          projectId,
+          write: { kind: 'COMMIT', sessionId, taskId: current.taskId, projectId },
+        });
+      }
       return {
         finalized: true,
         effectiveStatus,
@@ -11212,6 +11251,7 @@ export class RunnerApiController {
         checksSettled,
       };
     }, loggedRetry(this.logger, 'runnerApi.finalize'));
+    if (paused.request) await this.announceGitIdentityRequest(paused.request);
     // A run the region check refused or stopped (§10): the session goes on, so no settlement is announced. Its row
     // and its queue changed, and the runner's slot is free for another session.
     if ('regionRested' in outcome) {
@@ -11675,6 +11715,9 @@ export class RunnerApiController {
     // docs/design/protected-branch-landing.md §4.6: the pull request a `pull_request` result left this Merge waiting
     // on, for the door to open after the commit. Reset by every attempt of the closure.
     let waitingPullRequestId: string | null = null;
+    // A merge git had no name or email for wrote nothing: it is paused and the owner asked for one, not failed.
+    const identity = dto.status === 'error' ? gitIdentityRefusal(dto.code, dto.root) : null;
+    const paused: { request: PausedForGitIdentity | null } = { request: null };
     // Retried whole. The worktree-op claim is re-read under its row lock inside the closure, so a
     // re-run either still owns the operation it is reporting on or finds it reclaimed — the same
     // two outcomes a first attempt has.
@@ -11803,6 +11846,37 @@ export class RunnerApiController {
         landedCheckpointId = authority.checkpointId;
       }
 
+      // A merge refused for want of a git identity is paused: the owner's request records it, and answering that
+      // request queues it again through Merge. A recovery action is the owner's own press on a check they are looking
+      // at, and keeps the runner's answer as before. No receipt is written for it — nothing was attempted
+      // on the repository, so there is no outcome to record — and the session reads the pause, not git's words.
+      paused.request = null;
+      if (identity && current.mergeRecoveryAction === null) {
+        const projectId = await taskProjectId(tx, current.taskId);
+        paused.request = await pauseForGitIdentity(tx, {
+          ownerId: current.ownerId,
+          runnerId: runner.id,
+          root: identity.root,
+          askingSessionId: sessionId,
+          projectId,
+          write: {
+            kind: 'MERGE', sessionId, taskId: current.taskId, projectId,
+            mergeTarget: current.mergeTarget,
+            requestedBy: current.mergeRequestedBy === 'USER' || current.mergeRequestedBy === 'AGENT' ? current.mergeRequestedBy : null,
+          },
+        });
+      }
+      const pausedFor = paused.request;
+      if (pausedFor && identity) {
+        await tx.session.update({
+          where: { id: sessionId },
+          data: {
+            mergeStatus: 'error',
+            mergeError: gitIdentityPausedLine(pausedFor.runnerName, identity.root),
+          },
+        });
+        return;
+      }
       // A landing that leaves no recovery standing ends the recovery action with it. LOCAL_SYNC_PENDING is the
       // landing still being finished: it keeps both, for sync-local.
       const recoveryKept = !!recovery && recovery.code !== 'DONE';
@@ -11940,6 +12014,7 @@ export class RunnerApiController {
         .catch((error) => this.logger.warn(
           `landing settlement after merge-result failed: ${(error as Error)?.message ?? error}`));
     }
+    if (paused.request) await this.announceGitIdentityRequest(paused.request);
     // §4.6 step 3: the Merge waits on its pull request, which the door opens on GitHub now that the row committed.
     if (waitingPullRequestId) await this.pullRequestDoor?.advance([waitingPullRequestId]);
     // §5.5: a Push as me Merge's outcome stays on its workspace.
@@ -11950,6 +12025,25 @@ export class RunnerApiController {
     // still pending and a successor process re-runs it.
     if (!released) this.queue.notifySessionQueued(runner.id);
     return { ok: true };
+  }
+
+  /**
+   * After the commit that paused a write on a missing git identity: the session the request shows in is now waiting on
+   * its owner, so its row moves up and its signal changes, as any filing's does; a request this write filed is pushed to
+   * the owner once. Never raised: the result is recorded either way.
+   */
+  private async announceGitIdentityRequest(paused: PausedForGitIdentity): Promise<void> {
+    try {
+      const request = await this.prisma.ownerRequest.findUnique({
+        where: { id: paused.requestId }, select: { ownerId: true },
+      });
+      if (!request) return;
+      await this.prisma.session.updateMany({ where: { id: paused.askedBySessionId }, data: { listedAt: new Date() } });
+      this.realtime.publishOwnerSignalChanged(request.ownerId, [paused.askedBySessionId]);
+      if (paused.created) void this.push.notifyOwnerRequest(paused.requestId);
+    } catch (error) {
+      this.logger.warn(`announcing git identity request ${paused.requestId} failed: ${(error as Error).message}`);
+    }
   }
 
   /** Outcome of a heartbeat-delivered CommitCommand — persist it so the worktree status bar
@@ -11991,8 +12085,12 @@ export class RunnerApiController {
     // the entry that listed it is done and gcWorktrees may now reclaim it.
     const clean =
       dto.status === 'committed' || dto.status === 'nochange' || dto.status === 'discarded';
+    // A commit git had no name or email for wrote nothing: it is paused, and the owner asked for one, not failed.
+    const identity = dto.status === 'error' ? gitIdentityRefusal(dto.code, dto.root) : null;
+    const paused: { request: PausedForGitIdentity | null } = { request: null };
     // Retried whole, on the same claim fence as the merge result above.
     await withTransactionRetry(this.prisma, async (tx) => {
+      paused.request = null;
       const locked = await tx.$queryRaw<
         Array<{
           status: string;
@@ -12002,12 +12100,16 @@ export class RunnerApiController {
           commitStatus: string | null;
           commitOperationId: string | null;
           commitOperationOwner: string | null;
+          ownerId: string;
+          taskId: string | null;
+          commitAction: string | null;
         }>
       >`
         SELECT ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt", "inbox_lease_owner" AS "inboxLeaseOwner",
                "commit_status" AS "commitStatus",
                "commit_operation_id" AS "commitOperationId",
-               "commit_operation_owner" AS "commitOperationOwner"
+               "commit_operation_owner" AS "commitOperationOwner",
+               "owner_id" AS "ownerId", "task_id" AS "taskId", "commit_action" AS "commitAction"
         FROM "session"
         WHERE id = ${sessionId}::uuid AND "assigned_runner_id" = ${runner.id}::uuid
         FOR UPDATE
@@ -12046,6 +12148,20 @@ export class RunnerApiController {
         });
         return;
       }
+      // A Discard saves a copy of the work first, and is paused the same way: what it was asked to do is the owner's
+      // press, which is not run again unasked. Only a commit is.
+      if (identity && current.commitAction !== 'discard') {
+        const projectId = await taskProjectId(tx, current.taskId);
+        paused.request = await pauseForGitIdentity(tx, {
+          ownerId: current.ownerId,
+          runnerId: runner.id,
+          root: identity.root,
+          askingSessionId: sessionId,
+          projectId,
+          write: { kind: 'COMMIT', sessionId, taskId: current.taskId, projectId },
+        });
+      }
+      const pausedFor = paused.request;
       await tx.session.update({
         where: { id: sessionId },
         data: {
@@ -12055,6 +12171,8 @@ export class RunnerApiController {
           // why it failed and what to do, for one that did not (git's words stay in commitError).
           commitResultMessage: clean
             ? (dto.message ?? null)
+            : pausedFor && identity
+              ? gitIdentityPausedLine(pausedFor.runnerName, identity.root)
             : dto.status === 'error'
               ? dto.summary?.trim().slice(0, 1000) || null
               : null,
@@ -12068,6 +12186,7 @@ export class RunnerApiController {
         await tx.abandonedCheckout.deleteMany({ where: { sessionId } });
       }
     }, loggedRetry(this.logger, 'runnerApi.commitResult'));
+    if (paused.request) await this.announceGitIdentityRequest(paused.request);
     // Mirror mergeResult: release a message queued behind this commit now that the
     // checkout is free, rather than waiting for the queue's periodic poll.
     if (!released) this.queue.notifySessionQueued(runner.id);

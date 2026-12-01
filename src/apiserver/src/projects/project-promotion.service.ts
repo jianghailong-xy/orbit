@@ -10,6 +10,7 @@ import {
 import { Prisma, TaskStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import type { IntegrationJobPhase, PromotionTask, UpstreamMovedCommitsEnriched } from '@orbit/shared';
+import { GIT_IDENTITY_MISSING_CODE } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { type MergeReceiptResult, resultLanded } from '../sessions/merge-receipt';
@@ -948,6 +949,13 @@ export interface PromotionJobOutcome {
    */
   requeuedUnderConfirmation?: boolean;
   /**
+   * The job's runner refused it because git has no name or email for the repository (GIT_IDENTITY_MISSING): nothing was
+   * merged, checked or pushed, and the candidate stays where it was — CHECKING, or CONFIRMED / RECHECKING with the
+   * owner's confirmation kept. Not a failure: the relay opens no item, and the owner is asked for an identity instead
+   * (owner-requests/git-identity.ts), whose answer resumes it (`resumePromotionAfterGitIdentity`).
+   */
+  pausedForGitIdentity?: boolean;
+  /**
    * J-T17 (docs/design/protected-branch-landing.md §4.5): the landing's pull request fell behind its target and the
    * next attempt is already on its way — a generation under the same confirmation, or, for an Automatic one, the
    * check on the new main. Nobody has anything to fix, so the relay opens no item for it either.
@@ -1533,6 +1541,15 @@ export async function applyPromotionJobResult(
     });
     await closePromotionItems(tx, promotion.projectId, promotion.id, 'RESOLVED');
     return { promotionId: promotion.id, state: 'CANCELLED', receiptIds: [], openApproval: null };
+  }
+
+  // A job its runner refused for want of a git identity wrote nothing: the candidate is paused where it stands, not
+  // blocked (M-T9 is for failures somebody has to fix), and the owner's answer to the identity request resumes it.
+  if (input.state === 'ERROR' && input.errorCode === GIT_IDENTITY_MISSING_CODE) {
+    return {
+      promotionId: promotion.id, state: promotion.state as PromotionState, receiptIds: [], openApproval: null,
+      pausedForGitIdentity: true,
+    };
   }
 
   if (input.jobKind === 'CHECK_PROMOTION') {
@@ -2152,6 +2169,61 @@ export async function requeuePromotionCheck(
     generation: queued.generation,
     landingSessionId: landing?.sessionId ?? null,
   };
+}
+
+/**
+ * Resume a candidate whose job was paused on a missing git identity (`pausedForGitIdentity`), once the owner's answer
+ * saved one — inside the caller's transaction, under the candidate's row lock taken here (FOR NO KEY UPDATE, as every
+ * other writer of a candidate takes it).
+ *
+ * Through the candidate's own doors, and only while that job is still where the candidate stands:
+ *   - a paused CHECK_PROMOTION that is still the candidate's check, the candidate still CHECKING: the next check
+ *     generation (`requeuePromotionCheck`), recording the paused one it reruns;
+ *   - a paused LAND_PROMOTION that is still the candidate's landing, the candidate still CONFIRMED or RECHECKING: the
+ *     next landing generation under the same confirmation, as J-T13 queues one after a refused push.
+ * `MOVED_ON` when the candidate or its job has moved since (superseded, cancelled, run again): nothing is queued.
+ */
+export async function resumePromotionAfterGitIdentity(
+  tx: Prisma.TransactionClient,
+  input: { ownerId: string; promotionId: string; jobId: string; reason: string; requestedByUserId: string },
+): Promise<'QUEUED' | 'MOVED_ON'> {
+  const [locked] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "project_promotion"
+     WHERE "id" = ${input.promotionId}::uuid AND "owner_id" = ${input.ownerId}::uuid
+     FOR NO KEY UPDATE`;
+  if (!locked) return 'MOVED_ON';
+  const promotion = await tx.projectPromotion.findUniqueOrThrow({ where: { id: input.promotionId }, select: PROMOTION_COLUMNS });
+  const job = await tx.projectIntegrationJob.findUnique({
+    where: { id: input.jobId },
+    select: { kind: true, state: true, errorCode: true },
+  });
+  if (!job || job.state !== 'ERROR' || job.errorCode !== GIT_IDENTITY_MISSING_CODE) return 'MOVED_ON';
+  if (job.kind === 'CHECK_PROMOTION') {
+    if (promotion.state !== 'CHECKING' || promotion.checkJobId !== input.jobId) return 'MOVED_ON';
+    const queued = await requeuePromotionCheck(tx, {
+      promotionId: promotion.id,
+      retry: { ofJobId: input.jobId, failureClass: 'ERROR', reason: input.reason, requestedByUserId: input.requestedByUserId },
+    });
+    return queued ? 'QUEUED' : 'MOVED_ON';
+  }
+  if (job.kind !== 'LAND_PROMOTION' || promotion.landJobId !== input.jobId
+      || (promotion.state !== 'CONFIRMED' && promotion.state !== 'RECHECKING')) {
+    return 'MOVED_ON';
+  }
+  const codebase = await tx.projectCodebase.findUnique({
+    where: { id: promotion.codebaseId },
+    select: { canonicalRepoUrl: true },
+  });
+  if (!codebase) return 'MOVED_ON';
+  const landJobId = await queuePromotionJob(tx, {
+    kind: 'LAND_PROMOTION',
+    promotion,
+    canonicalRepoUrl: codebase.canonicalRepoUrl,
+    confirmedAutomatically: promotion.confirmedAutomatically,
+    cause: 'RETRY',
+  });
+  await tx.projectPromotion.update({ where: { id: promotion.id }, data: { landJobId } });
+  return 'QUEUED';
 }
 
 /**
