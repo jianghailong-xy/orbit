@@ -12,7 +12,6 @@ function usage(extra: Partial<StorageUsage> = {}): StorageUsage {
   return {
     totalBytes: Math.round(1.5 * GB),
     fileCount: 3120,
-    quotaBytes: null,
     projects: [{ projectId: 'p1', title: 'Drive', bytes: GB, fileCount: 2000 }],
     tasks: [
       { taskId: 't1', title: 'Web evidence card', bytes: 300 * MB, fileCount: 40 },
@@ -54,21 +53,39 @@ describe('Files → Storage', () => {
 
   it('says what the account keeps, where most of it is, and what each week added', () => {
     const text = card(render(usage()));
-    expect(text).toContain('|1.5 GB · 3,120 files|');
-    expect(text).toContain('Largest projects|Drive|1.0 GB|');
-    expect(text).toContain('Largest tasks|Web evidence card|300.0 MB|Retention|12.0 MB|');
-    expect(text).toContain('Added each week|Week of Nov 2|118.0 MB|Week of Oct 26|5.0 MB|');
+    // Every size on the page in binary units (docs/mocks/drive-account-quota/02-storage, D1 A).
+    expect(text).toContain('|1.5 GiB · 3,120 files|');
+    expect(text).toContain('Largest projects|Drive|1 GiB|');
+    expect(text).toContain('Largest tasks|Web evidence card|300 MiB|Retention|12 MiB|');
+    expect(text).toContain('Added each week|Week of Nov 2|118 MiB|Week of Oct 26|5 MiB|');
     expect(text).not.toContain(' of 1');
     expect(text).not.toContain('Your storage is full');
   });
 
-  it('says the quota beside the size on an instance that sets one, and when it has been reached', () => {
-    const under = card(render(usage({ quotaBytes: 10 * GB })));
-    expect(under).toContain('|1.5 GB of 10.0 GB · 3,120 files|');
-    expect(under).not.toContain('Your storage is full');
-    const full = card(render(usage({ quotaBytes: GB })));
-    expect(full).toContain('|1.5 GB of 1.0 GB · 3,120 files|');
-    expect(full).toContain('Your storage is full, so new uploads are refused.');
+  it('shows the Drive against its quota: a blue bar under 90%, amber with the percent from 90%, red and Full at it', () => {
+    const drive = { totalBytes: 60 * GB, driveBytes: 12 * GB, trashBytes: GB, otherBytes: 48 * GB };
+    const text = (d: DriveUsage) => render(usage(), d).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+    const level = (d: DriveUsage) => /class="storage-drive"(?: data-level="(\w+)")?/.exec(render(usage(), d))?.[1] ?? null;
+
+    expect(level(drive), 'no quota, no bar').toBeNull();
+    expect(text(drive)).toContain('|Drive|12 GiB|Files 11 GiB · Trash 1 GiB, older versions included|');
+    expect(text(drive)).not.toContain('not limited');
+
+    const under = { ...drive, quotaBytes: 50 * GB };
+    expect(level(under)).toBe('blue');
+    expect(text(under)).toContain('|Drive|12 GiB| of 50 GiB|');
+    expect(text(under)).toContain('earlier file uploads · not limited|');
+    expect(text(under)).not.toContain('Uploads stop');
+
+    const near = { ...drive, driveBytes: 46 * GB, trashBytes: 2.9 * GB, quotaBytes: 50 * GB };
+    expect(level(near)).toBe('amber');
+    expect(text(near)).toContain('|46 GiB| of 50 GiB|92%|');
+    expect(text(near)).toContain('Uploads stop at 50 GiB. Emptying Trash makes 2.9 GiB of room.');
+
+    const full = { ...drive, driveBytes: Math.round(52.1 * GB), quotaBytes: 50 * GB };
+    expect(level(full)).toBe('red');
+    expect(text(full)).toContain('|52.1 GiB| of 50 GiB|Full|');
+    expect(text(full)).toContain('New uploads are refused until the Drive is under 50 GiB.');
   });
 
   it('leaves out the rankings an account has nothing in, and counts one file as one', () => {
@@ -85,13 +102,10 @@ describe('Files → Storage', () => {
     expect(text).not.toContain('Added each week');
   });
 
-  it('shows the total as the drive and everything else, with Trash inside the drive', () => {
+  it('shows the drive, then everything else, then their total, with Trash inside the drive', () => {
     const text = render(usage(), { totalBytes: 300 * MB, driveBytes: 200 * MB, trashBytes: 20 * MB, otherBytes: 100 * MB })
       .replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
-    expect(text).toContain('Total|300.0 MB|');
-    expect(text).toContain('Drive|Including 20.0 MB in Trash|200.0 MB|');
-    expect(text).toContain('Everything else|');
-    expect(text).toContain('|100.0 MB|');
+    expect(text).toMatch(/\|Drive\|200 MiB\|Files 180 MiB · Trash 20 MiB, older versions included\|Everything else\|.*\|100 MiB\|Total\|300 MiB\|/);
   });
 
   it('shows the S3 quota warning from 80% and the drive storage full message from 100%', () => {

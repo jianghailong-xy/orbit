@@ -2192,6 +2192,8 @@ export interface SessionDetail {
    *  `scheduleRunId` names the run. Optional, because an older server does not send them. */
   runSource?: string | null;
   scheduleRunId?: string | null;
+  /** The folder of its workspace it is filed in; null (or absent, from an older server) for none. */
+  folderId?: string | null;
   /** On an account pool: the member its last claim dispatched on (null before the first). */
   poolMemberProviderId?: string | null;
   /** On a shared pool: the key its last claim chose (null before the first, or when none could run). */

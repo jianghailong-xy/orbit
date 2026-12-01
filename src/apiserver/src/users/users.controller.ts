@@ -7,6 +7,7 @@ import {
   Headers,
   Logger,
   NotFoundException,
+  Optional,
   Patch,
   Put,
   StreamableFile,
@@ -21,6 +22,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { UploadedFile } from '../attachments/attachments.media';
+import { AccountClosure } from './account-closure';
 import { AVATAR_MAX_BYTES, readAvatar } from './avatar';
 import { UpdatePreferencesDto, UpdateProfileDto } from './dto';
 import { SIGN_IN_METHODS_SELECT, signInMethodsOf } from './sign-in-methods';
@@ -73,7 +75,12 @@ function asMe<T extends { avatar?: { updatedAt: Date } | null; passwordHash: str
 export class UsersController {
   private readonly logger = new Logger(UsersController.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Optional only so the specs' harnesses that mount this controller for other routes need not provide it;
+    // UsersModule always does.
+    @Optional() private readonly closure?: AccountClosure,
+  ) {}
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
@@ -135,6 +142,19 @@ export class UsersController {
       update: { mimeType, data, updatedAt },
     });
     return this.me(user);
+  }
+
+  /**
+   * Delete the current user's account (users/account-closure.ts): closed at once — signed out
+   * everywhere, every credential and linked identity removed, email, name and photo replaced — and
+   * its content erased by the purge within ACCOUNT_PURGE_DAYS. Answers `{closed, purgeBy}`. Refused
+   * ACCOUNT_LAST_ADMIN for the server's only enabled administrator. Never to an access token: the
+   * class is PatForbidden.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Delete('me')
+  closeAccount(@CurrentUser() user: AuthUser) {
+    return this.closure!.close(user.userId);
   }
 
   /** Remove the current user's profile photo, so every client draws the name's first letter again.

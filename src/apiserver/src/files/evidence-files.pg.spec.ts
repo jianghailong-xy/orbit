@@ -36,6 +36,7 @@ import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-te
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { EVIDENCE_FILES_PAGE, MAX_BUNDLE_FILES, MAX_BUNDLE_PATH_CHARS, MAX_FILE_LABEL_CHARS } from './files.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -139,7 +140,7 @@ test('the files of a version of evidence', { skip: !URL, concurrency: 1, timeout
       },
     });
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+    await seedToolCalls(db, { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
     return { taskId, sessionId, tool: { kind: 'TOOL_CALL', ref: toolUseId } };
   };
   type Work = Awaited<ReturnType<typeof workOf>>;

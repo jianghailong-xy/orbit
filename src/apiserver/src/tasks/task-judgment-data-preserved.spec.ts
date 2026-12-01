@@ -3659,11 +3659,48 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // check, under a retried lock_timeout. Only `session` loses a column; no preserved relation, trigger, function or
       // DONE fence changes, and no row is written.
       '1910_session_codex_sandbox_unavailable_drop',
-      // 1930 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
+      // 1913 adds the nullable user.closed_at and user_identity.refresh_token_enc (catalog only, no default, no row
+      // rewritten) and widens user_identity_provider_chk to admit 'apple'. Only `user` and `user_identity` are touched;
+      // no trigger, function, preserved relation or DONE fence changes.
+      '1913_account_closure_apple_sign_in',
+      // 1943 builds three partial indexes on run_event CONCURRENTLY (a tool call by session and tool_use id, its result
+      // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
+      // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
+      '1943_run_event_tool_call_lookup_idx',
+      // 1947 builds the partial index run_event_tool_error_session_idx on run_event CONCURRENTLY (a session's error
+      // results), catalog only, no row written. Only `run_event` gains an index; no column, trigger, function, preserved
+      // relation or DONE fence changes.
+      '1947_run_event_tool_error_idx',
+      // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
+      // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
+      // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
+      '1951_account_purge',
+      // 1963 sets two autovacuum storage parameters on `run_event` (insert threshold 50000, insert scale factor 0),
+      // catalog only. No column, index, trigger, function, preserved relation or DONE fence changes, and no row is
+      // read or written.
+      '1963_run_event_autovacuum_insert',
+      // 1970 adds user.drive_quota_bytes (nullable) and user.drive_quota_unlimited (default false) with a CHECK over
+      // the two. Only `user` is touched: no task, preserved relation, trigger, function or DONE fence changes.
+      '1970_user_drive_quota',
+      // 1971 rewrites the wiki's citations of a tool_call row (wiki_source rows, changeset op payload sources, doc footnotes
+      // and kept section versions' footnotes) to the run_event of the call's result or tool_use, and drops the never-written
+      // wiki_entry_revision.author_tool_call_id and wiki_changeset.tool_call_id. Wiki tables only: no task, preserved
+      // relation, trigger, function or DONE fence is named, read or written.
+      '1971_wiki_tool_call_citations_to_events',
+      // 2000 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
+      // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
+      // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written. Written as 1930,
+      // renumbered to 2000 after main took 1951-1970 and other branches took up to 1990.
+      '2000_open_list_bump_cost',
+      // 2010 sets fastupdate = on and gin_pending_list_limit = 256 on run_event's trigram index (1220 had turned
+      // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
+      // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
+      '2010_run_event_text_trgm_small_pending_list',
+      // 2030 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
       // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
-      // touched; no trigger, function, preserved relation or DONE fence changes. 1860 and 1890 were taken on other
-      // branches when it was written.
-      '1930_apiserver_process_runner_image'],
+      // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
+      // on other branches when it was written.
+      '2030_apiserver_process_runner_image'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

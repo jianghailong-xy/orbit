@@ -39,6 +39,7 @@ import {
   notOnlineTitle,
   RUN_YOURSELF_HELP,
   RUN_YOURSELF_TITLE,
+  WAYS_OR,
   STEP_APPROVE,
   STEP_APPROVE_HELP,
   STEP_APPROVED,
@@ -472,6 +473,10 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
                 primary
               />
             </section>
+
+            <div className="runner-ways-or" role="separator" aria-label={WAYS_OR}>
+              <span>{WAYS_OR}</span>
+            </div>
 
             <section className="runner-way runner-way-command">
               <div className="runner-way-title">{RUN_YOURSELF_TITLE}</div>

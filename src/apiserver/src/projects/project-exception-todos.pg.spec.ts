@@ -66,6 +66,7 @@ import '../test-support/dequeue-under-lease';
 import { landingFixWorkSession, settleDeliveredIdentityAfterFinish } from './project-integration-job';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { WORD_SELECT, wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * Exception items (docs/project-integration-line-contract.md §4): a task FAILED from any door opens
@@ -1101,15 +1102,13 @@ test('the evidence judgment settles the task, and answers the failure item an ea
       // Declared through the edit door: declaring the criterion, not being filed under the project,
       // is what holds the task to the wording its evidence quotes below.
       await stack.tasks.update(w.ownerId, a.taskId, { criterionKey });
-      await stack.db.toolCall.create({
-        data: {
+      await seedToolCalls(stack.db, {
           sessionId: a.sessionId,
           name: 'Bash',
           toolUseId: 'toolu_stranded_judgment',
           input: { command: 'npm test -w @orbit/apiserver', description: 'the suite' },
           isError: false,
-        },
-      });
+        });
       await stack.evidence.submit(
         w.ownerId,
         a.taskId,

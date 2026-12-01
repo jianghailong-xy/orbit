@@ -12,6 +12,12 @@
 	<string>development</string>
 	<!-- Share to Orbit: the inbox the OrbitShare extension writes and the recent-sessions snapshot
 	     it reads (docs/share-to-orbit-design.md §3.1). -->
+	<!-- Sign in with Apple (App Store Review Guideline 4.8): the App ID io.orbitd.app needs the capability
+	     enabled, and the App Store provisioning profile regenerated after it. -->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.io.orbitd.app</string>

@@ -1495,14 +1495,15 @@ struct DriveStoragePage: View {
         List {
             if let usage = model.usage {
                 Section { total(usage) }
+                if let quota = DriveLogic.driveQuota(usage) {
+                    Section { DriveQuotaBlock(quota: quota).padding(.vertical, 6) }
+                }
             }
             if let storage = model.storage {
                 Section {
-                    valueRow(DriveLogic.everythingElse, detail: DriveLogic.everythingElseNote,
+                    valueRow(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
                              value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
-                    valueRow(DriveLogic.storedFiles,
-                             detail: DriveLogic.storageFull(storage) ? DriveLogic.storageFullNote : nil,
-                             value: DriveLogic.storedValue(storage))
+                    valueRow(DriveLogic.storedFiles, detail: nil, value: DriveLogic.storedValue(storage))
                 } header: {
                     Text(DriveLogic.otherStorage)
                 } footer: {

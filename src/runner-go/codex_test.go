@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1470,6 +1472,95 @@ func TestRewriteLocalMarkdownImagesSkipsOutsideRootFileLink(t *testing.T) {
 	}
 	if got != text {
 		t.Fatalf("rewritten = %q, want unchanged", got)
+	}
+}
+
+// An agent may link its files as file:// URLs. Left as written, the web drops the scheme and shows a broken image, so
+// each goes the way of the absolute path it names: uploaded inside the session, refused outside it, reported when gone.
+func TestRewriteLocalMarkdownLinksHandlesFileURLs(t *testing.T) {
+	dir := t.TempDir()
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	image := filepath.Join(dir, "shot.png")
+	encoded := filepath.Join(dir, "桌面端 预览.png")
+	svg := filepath.Join(dir, "concept.svg")
+	outsideImage := filepath.Join(t.TempDir(), "secret.png")
+	for path, body := range map[string][]byte{image: png, encoded: png, svg: []byte("<svg></svg>"), outsideImage: png} {
+		if err := os.WriteFile(path, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := map[string]string{image: "att-image", encoded: "att-encoded", svg: "att-svg"}
+	rewrite := func(text string) (string, []string, []string) {
+		return rewriteLocalMarkdownLinks(context.Background(), text, []string{dir},
+			func(ctx context.Context, file *os.File, path, mimeType string) (string, error) {
+				id, ok := ids[path]
+				if !ok {
+					t.Fatalf("uploader called for %q", path)
+				}
+				return id, nil
+			}, nil)
+	}
+	encodedURL := "file://" + filepath.ToSlash(dir) + "/" + url.PathEscape("桌面端 预览.png")
+	gone := "file://" + filepath.Join(dir, "gone.png")
+	for _, tc := range []struct {
+		name, text, want string
+		outside, missing []string
+	}{
+		{name: "image", text: "![mock](file://" + image + ")", want: "![mock](orbit-attachment:att-image)"},
+		{name: "localhost", text: "![mock](file://localhost" + image + ")", want: "![mock](orbit-attachment:att-image)"},
+		{name: "percent-encoded", text: "![mock](" + encodedURL + ")", want: "![mock](orbit-attachment:att-encoded)"},
+		{name: "file link", text: "[the logo](file://" + svg + ")", want: `[the logo](orbit-attachment:att-svg "concept.svg")`},
+		{name: "outside", text: "![mock](file://" + outsideImage + ")", want: "![mock](file://" + outsideImage + ")",
+			outside: []string{"file://" + outsideImage}},
+		{name: "missing", text: "![mock](" + gone + ")", want: "![mock](" + gone + ")", missing: []string{gone}},
+		{name: "single slash", text: "![mock](file:" + image + ")", want: "![mock](orbit-attachment:att-image)"},
+		{name: "fragment", text: "[the logo](file://" + svg + "#symbol)", want: `[the logo](orbit-attachment:att-svg "concept.svg")`},
+		{name: "query", text: "![mock](file://" + image + "?v=2)", want: "![mock](orbit-attachment:att-image)"},
+		{name: "drive letter", text: "![mock](file:///C:/work/shot.png)", want: "![mock](file:///C:/work/shot.png)",
+			missing: []string{"file:///C:/work/shot.png"}},
+		{name: "other host", text: "![mock](file://otherhost" + image + ")", want: "![mock](file://otherhost" + image + ")"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, outside, missing := rewrite(tc.text)
+			if got != tc.want {
+				t.Fatalf("rewritten = %q, want %q", got, tc.want)
+			}
+			if !slices.Equal(outside, tc.outside) || !slices.Equal(missing, tc.missing) {
+				t.Fatalf("outside = %q, missing = %q, want %q and %q", outside, missing, tc.outside, tc.missing)
+			}
+		})
+	}
+}
+
+func TestFileURLPath(t *testing.T) {
+	for src, want := range map[string]string{
+		"file:///abs/a.png":           "/abs/a.png",
+		"FILE://LOCALHOST/abs/a.png":  "/abs/a.png",
+		"file:/abs/a.png":             "/abs/a.png",
+		"file:///abs/a%20b.png":       "/abs/a%20b.png",
+		"file:///abs/p.html#logo":     "/abs/p.html",
+		"file:///abs/p.html?v=1#logo": "/abs/p.html",
+		"file:///abs/a%23b.png":       "/abs/a%23b.png",
+		"file:///C:/work/a.png":       "C:/work/a.png",
+		"file:///c:":                  "c:",
+		"file:///Cx:/work/a.png":      "/Cx:/work/a.png",
+		"file://otherhost/abs/a.png":  "",
+		"file://localhost":            "",
+		"file:relative/a.png":         "",
+		"files:///abs/a.png":          "",
+		"/abs/a.png":                  "",
+		"https://example.com/a.png":   "",
+	} {
+		got, ok := fileURLPath(src)
+		if want == "" {
+			if ok || got != src {
+				t.Errorf("fileURLPath(%q) = %q, %v; want it left as written", src, got, ok)
+			}
+			continue
+		}
+		if !ok || got != want {
+			t.Errorf("fileURLPath(%q) = %q, %v; want %q", src, got, ok, want)
+		}
 	}
 }
 
