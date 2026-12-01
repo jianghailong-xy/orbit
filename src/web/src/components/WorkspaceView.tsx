@@ -11526,7 +11526,6 @@ export function WorkspaceView({
       sendable:
         !!selectedSession &&
         !selectedTrashed &&
-        !selectedCompleted &&
         !selectedMissing &&
         !loadingSession &&
         !sameSessionSendBlocked &&
