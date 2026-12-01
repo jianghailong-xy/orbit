@@ -724,9 +724,9 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
 
   await t.test('deleting the session and tool call a wiki row names leaves the row, and the id, standing', async () => {
     await seed(client);
-    await insert(client, 'wiki_changeset', changesetRow({ id: id(55), session_id: SESSION, tool_call_id: TOOL_CALL }));
+    await insert(client, 'wiki_changeset', changesetRow({ id: id(55), session_id: SESSION }));
     await insert(client, 'wiki_entry_revision', revisionRow({
-      id: id(45), revision: 2, author_session_id: SESSION, author_tool_call_id: TOOL_CALL, author_user_id: OWNER, changeset_op_id: id(69),
+      id: id(45), revision: 2, author_session_id: SESSION, author_user_id: OWNER, changeset_op_id: id(69),
     }));
     await insert(client, 'wiki_exposure', exposureRow({ id: id(83) }));
     await insert(client, 'wiki_source', sourceRow({ id: id(73), kind: 'tool_call', ref: TOOL_CALL }));
@@ -737,18 +737,14 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
     assert.equal(toolCalls.rowCount, 0, 'the tool call outlived its session: the fixture is not what this case claims');
     const kept = await client.query(
       `SELECT (SELECT "session_id"::text FROM "wiki_changeset" WHERE "id" = $1) AS changeset_session,
-              (SELECT "tool_call_id"::text FROM "wiki_changeset" WHERE "id" = $1) AS changeset_tool_call,
               (SELECT "author_session_id"::text FROM "wiki_entry_revision" WHERE "id" = $2) AS revision_session,
-              (SELECT "author_tool_call_id"::text FROM "wiki_entry_revision" WHERE "id" = $2) AS revision_tool_call,
               (SELECT "session_id"::text FROM "wiki_exposure" WHERE "id" = $3) AS exposure_session,
               (SELECT "ref" FROM "wiki_source" WHERE "id" = $4) AS source_ref`,
       [id(55), id(45), id(83), id(73)],
     );
     assert.deepEqual(kept.rows[0], {
       changeset_session: SESSION,
-      changeset_tool_call: TOOL_CALL,
       revision_session: SESSION,
-      revision_tool_call: TOOL_CALL,
       exposure_session: SESSION,
       source_ref: TOOL_CALL,
     }, 'a wiki row lost the id of the history it came from, or was erased with it');

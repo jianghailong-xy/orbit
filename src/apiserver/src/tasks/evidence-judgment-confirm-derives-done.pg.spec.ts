@@ -44,6 +44,7 @@ import {
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -143,15 +144,13 @@ async function fixture(db: PrismaClient) {
       startsTaskWork: false,
     },
   });
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId: workerSessionId,
       name: 'Bash',
       toolUseId: 'toolu_confirm',
       input: { command: 'npm run test:outcome-reconciler:fast-gate', description: 'the work' },
       isError: false,
-    },
-  });
+    });
 
   return { ownerId, workspaceId, projectId, criterionId, taskId, workerSessionId, coordinatorSessionId };
 }
