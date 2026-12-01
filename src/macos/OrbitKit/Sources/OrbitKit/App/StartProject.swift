@@ -755,6 +755,8 @@ public enum StartProject {
     public static let reviewSheetMargin = 24.0
     /// The widest the review grows: the web dialog's and the macOS sheet's 1320.
     public static let reviewSheetMaxWidth = 1320.0
+    /// The tallest the macOS review sheet grows (the web dialog's 820).
+    public static let reviewSheetMaxHeight = 820.0
     /// The widest a form-style sheet grows, in a window without room for the wide layout.
     public static let reviewFormSheetWidth = 820.0
 

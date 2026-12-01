@@ -390,17 +390,47 @@ extension View {
     /// (`StartProject.reviewSheetSize`) — page-style where that reaches the wide layout, an iPad in
     /// landscape; form-style otherwise — so that the layout the review takes is its own measured
     /// width's to say (docs/design/start-card-system.md, sections 3 and 8). A window without regular
-    /// room both ways (a phone, a narrow split) keeps the system's sheet; so does macOS, whose sheet
-    /// is sized where it is presented.
+    /// room both ways (a phone, a narrow split) keeps the system's sheet. macOS: the sheet opens at
+    /// that same size over its parent window (up to 1320 x 820), and stays resizable.
     @ViewBuilder
     func startReviewSheetSizing(_ applies: Bool = true) -> some View {
         #if os(iOS)
         if applies { modifier(StartReviewSheetSizing()) } else { self }
         #else
-        self
+        if applies { modifier(StartReviewSheetSizingMac()) } else { self }
         #endif
     }
 }
+
+#if os(macOS)
+private struct StartReviewSheetSizingMac: ViewModifier {
+    /// The parent window's size: read before the sheet exists (the key window is then the parent),
+    /// and again from the sheet's own parent once it is on screen.
+    @State private var parent: CGSize = NSApp.keyWindow?.frame.size ?? .zero
+
+    func body(content: Content) -> some View {
+        let size = StartProject.reviewSheetSize(windowWidth: Double(parent.width),
+                                                windowHeight: Double(parent.height))
+        let width = size.map { CGFloat($0.width) } ?? max(520, parent.width - 2 * CGFloat(StartProject.reviewSheetMargin))
+        let height = size.map { CGFloat(min($0.height, StartProject.reviewSheetMaxHeight)) }
+            ?? max(560, parent.height - 2 * CGFloat(StartProject.reviewSheetMargin))
+        content
+            .frame(minWidth: 520, idealWidth: parent == .zero ? nil : width, maxWidth: .infinity,
+                   minHeight: 560, idealHeight: parent == .zero ? nil : height, maxHeight: .infinity)
+            .background(SheetParentReader { parent = $0 })
+    }
+}
+
+private struct SheetParentReader: NSViewRepresentable {
+    let onChange: (CGSize) -> Void
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async {
+            if let size = view.window?.sheetParent?.frame.size { onChange(size) }
+        }
+    }
+}
+#endif
 
 #if os(iOS)
 private struct StartReviewSheetSizing: ViewModifier {
