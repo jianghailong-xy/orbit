@@ -1702,6 +1702,9 @@ struct NewSessionView: View {
                     retryEnabled: !draft.sending))
             } else if draft.localStatusCards.isEmpty {
                 VStack(spacing: 18) {
+                    #if os(macOS)
+                    if app.projectDraftIntent { projectIntentTitle }
+                    #endif
                     // Which engine runs this session is the hero — the native port of web's
                     // `NewSessionProviderHero`: the vendor's own mark, then the engine's name as the
                     // one tappable identity. Which provider of it the session spends is the
@@ -1839,9 +1842,22 @@ struct NewSessionView: View {
                     }
                     .padding(.bottom, .composerBandGap)
                 }
+                #if os(macOS)
+                if app.projectDraftIntent { projectIntentStrip }
+                #endif
                 ComposerView(console: draft, autoFocus: focusesComposer)
             }
         }
+        #if os(macOS)
+        // The project intent is one-shot: gone once the first message is sent, and when the draft is left (a rebuild of
+        // this same draft keeps it).
+        .onChange(of: draft.draftPendingBubble != nil) { _, sent in
+            if sent { app.projectDraftIntent = false }
+        }
+        .onDisappear {
+            if !app.composingAgentSession { app.projectDraftIntent = false }
+        }
+        #endif
         #if os(iOS)
         // The title names the workspace this draft will run in.
         .toolbar {
@@ -1899,6 +1915,47 @@ struct NewSessionView: View {
                 } })
         }
     }
+
+    #if os(macOS)
+    /// The web's project framing of this same new session (`?intent=project`), in its words: the title and line over
+    /// the engine (`NewSessionProviderHero`), and the strip over the composer (`.composer-project-intent`).
+    private var projectIntentTitle: some View {
+        VStack(spacing: 5) {
+            Text("Start a new project")
+                .font(.orbitHeader)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Text("Describe what you want done — define the goal, acceptance criteria, and task breakdown together.")
+                .font(.orbitNote)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var projectIntentStrip: some View {
+        HStack(spacing: 8) {
+            Text("◧ This will create a new project")
+                .fontWeight(.semibold)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .fixedSize()
+            Text("— Describe the outcome you want; Orbit will read the repository before working out the plan with you")
+                .foregroundStyle(OrbitTokens.Palette.text2)
+            Spacer(minLength: 0)
+            Button { app.projectDraftIntent = false } label: { Text("✕") }
+                .buttonStyle(.plain)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .help("Dismiss project intent")
+                .accessibilityLabel("Dismiss project intent")
+        }
+        .font(.orbitNote)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(OrbitTokens.Palette.brandTint,
+                    in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+            .strokeBorder(OrbitTokens.Palette.brandBorder, lineWidth: 1))
+        .padding(.bottom, 8)
+    }
+    #endif
 
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the
