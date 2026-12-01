@@ -252,9 +252,8 @@ async function session(
 }
 
 async function toolCall(h: Harness, sessionId: string, name: string, output: string): Promise<string> {
-  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
-  // run_event names.
-  return (await recordToolCall(h.sql, { sessionId, name, output })).id!;
+  // Its events and its tool_call row, as ingestion records one; a `tool_call` source names the call by its tool_use id.
+  return (await recordToolCall(h.sql, { sessionId, name, output })).toolUseId!;
 }
 
 /** A space the owner makes through the door, in a mode, bound to a workspace when one is named. */

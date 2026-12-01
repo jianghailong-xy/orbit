@@ -248,9 +248,8 @@ async function session(h: Harness, ownerId: string, workspaceId: string | null, 
 }
 
 async function toolCall(h: Harness, sessionId: string, name: string, output: string): Promise<string> {
-  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
-  // run_event names.
-  return (await recordToolCall(h.sql, { sessionId, name, output })).id!;
+  // Its events and its tool_call row, as ingestion records one; a `tool_call` source names the call by its tool_use id.
+  return (await recordToolCall(h.sql, { sessionId, name, output })).toolUseId!;
 }
 
 /** One run event of a session, in the payload shapes the runner stores (run_event.payload). */
@@ -273,7 +272,8 @@ async function recordedCall(h: Harness, sessionId: string, name: string, input: 
   await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","tool_use_id","input","output") VALUES ($1,$2,$3,$4,$5,$6)`, [
     id, sessionId, name, toolUseId, JSON.stringify(input), JSON.stringify(output),
   ]);
-  return { call: id, use, result };
+  // `call` is its tool_use id: what a `tool_call` source names it by.
+  return { call: toolUseId, use, result };
 }
 
 /** A conversation turn of a session; by default what the user door files, the owner's own words (`isOwnerTurn`). */
@@ -333,7 +333,7 @@ function pitfall(title: string, summary = `What the space knows about ${title.to
 
 /** The principal a one-off import in the API server's container runs as (reviewModes.verification.who.import). */
 function importer(ownerId: string): WikiPrincipal {
-  return { origin: 'import', ownerId, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  return { origin: 'import', ownerId, userId: null, sessionId: null, authorKind: 'system' };
 }
 
 /** The proposing session, as the server's verify job reads its ops and records their verdicts (wiki-worker/wiki-verify-job.ts). */
@@ -480,7 +480,7 @@ test('evidence · a tool call, a tool result and a thinking reach the verifier a
     assert.equal(kept.quoteVerified, false);
   });
 
-  await t.test('the list hands each source\'s text: a tool\'s name and input, a result\'s content, a thinking\'s words', async () => {
+  await t.test('the list hands each source\'s text: a tool\'s name and input, a result\'s content (with its call, when the call is recorded), a thinking\'s words', async () => {
     const items = await listed(h, owner.id, proposer, space);
     const item = (title: string) => {
       const found = items.find((candidate) => candidate.entry.title === title);
@@ -489,7 +489,8 @@ test('evidence · a tool call, a tool result and a thinking reach the verifier a
     };
     const release = item('The release script tags at once');
     assert.equal(release.sources[0].text, 'Bash\ncommand: bash scripts/release.sh next\ndescription: Cut the next release');
-    assert.equal(release.sources[1].text, 'Tagged v0.1.196 and pushed the tag: release.sh next is not a dry run');
+    // A result whose call is recorded is read with it, as a `tool_call` source reads them (the text a converted one kept).
+    assert.equal(release.sources[1].text, 'Bash\ncommand: bash scripts/release.sh next\ndescription: Cut the next release\nTagged v0.1.196 and pushed the tag: release.sh next is not a dry run');
     assert.equal(release.evidence, 'readable');
     assert.equal(item('The index is missing after a restore').sources[0].text, 'The first block of the result\nThe second block says the index is missing');
     assert.equal(item('Permission denied under the orbit state directory').sources[0].text, 'The tool reported an error:\npermission denied: /var/lib/orbit');
@@ -987,7 +988,7 @@ test('evidence · class by class, only a note is capped: its supported is no mor
   const mine = { runner: machine, headers: { 'x-orbit-session-id': proposer } };
   const verify = (opId: string, value: string, over: Record<string, unknown> = {}) =>
     h.service.recordVerifications(agent(owner.id, proposer), space, [verdict(opId, value, over)]);
-  const reader: WikiPrincipal = { origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null, toolCallId: null };
+  const reader: WikiPrincipal = { origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null };
 
   const ran = await recordedCall(h, records, 'Bash', { command: 'npm test' }, 'The suite passed: 12 tests, none skipped.');
   const wrote = await recordedCall(h, records, 'Write', { file_path: 'docs/notes.md', content: 'The suite passes.' }, 'File created.');
@@ -1345,7 +1346,7 @@ test('evidence · an op that came from a note: promptedBy is the server\'s, and 
   const proposer = await session(h, owner.id, ws, machine);
   const mine = { runner: machine, headers: { 'x-orbit-session-id': proposer } };
   const as = agent(owner.id, proposer);
-  const reader: WikiPrincipal = { origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null, toolCallId: null };
+  const reader: WikiPrincipal = { origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null };
 
   const words = 'The upload test fails with ECONNREFUSED because the port is read at import, before the fixture sets it.';
   const written = await recordedCall(h, records, 'Write', { file_path: '/home/me/.claude/projects/app/memory/port.md', content: `---\ntype: feedback\n---\n${words}\n` }, 'File created.');
