@@ -202,7 +202,7 @@ struct WikiContentsRows: View {
         #if os(macOS)
         if macColumn { return AnyView(webRow(title, glyph: glyph, lit: lit, count: 0, dot: false, action)) }
         #endif
-        return AnyView(phoneRow(title, glyph: glyph, lit: lit, action))
+        return AnyView(phoneRow(title, glyph: glyph, lit: lit, action: action))
     }
 
     #if os(macOS)
