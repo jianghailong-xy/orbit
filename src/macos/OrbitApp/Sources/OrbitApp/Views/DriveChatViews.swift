@@ -42,27 +42,25 @@ private struct DriveChatLive: ViewModifier {
                 }
             }
             .onChange(of: choices) { _, choices in chat.setWorkspaceChoices(choices) }
-            .onChange(of: foldedUntilOpened, initial: true) { _, sheet in
+            .onChange(of: sheet, initial: true) { _, sheet in
                 chat.asSheet = sheet
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
             }
+            #if os(macOS)
+            // The web keeps the Drive chat closed until its button opens it in a window narrower than 1200
+            // (`WIKI_CHAT_WIDTH.docked`); the Mac measures the window by the detail column's right edge.
+            .onChange(of: chat.windowWidth > 0 && chat.windowWidth < 1200, initial: true) { _, narrow in
+                chat.asSheet = sheet || narrow
+                chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
+            }
+            #endif
             .onChange(of: shown) { _, shown in chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown) }
             .onChange(of: followKey, initial: true) { _, _ in follow() }
             // The panel's chat streams while it is open on Drive (`AppModel.syncConsoleFocus`).
             .onChange(of: chat.focusedSessionID) { _, _ in app.syncConsoleFocus() }
             .onAppear { app.syncConsoleFocus() }
             .onDisappear { app.syncConsoleFocus() }
-    }
-
-    /// Where the web keeps the Drive chat closed until its button opens it: a window narrower than 1200
-    /// (`WIKI_CHAT_WIDTH.docked`), measured on the Mac by the detail column's right edge. The iPad always docks it.
-    private var foldedUntilOpened: Bool {
-        #if os(macOS)
-        return sheet || (chat.windowWidth > 0 && chat.windowWidth < 1200)
-        #else
-        return sheet
-        #endif
     }
 
     /// The owner's workspaces, as Runs in lists them (`driveChatWorkspace`).
