@@ -417,16 +417,28 @@ private struct StartReviewSheetSizingMac: ViewModifier {
         content
             .frame(minWidth: 520, idealWidth: parent == .zero ? nil : width, maxWidth: .infinity,
                    minHeight: 560, idealHeight: parent == .zero ? nil : height, maxHeight: .infinity)
-            .background(SheetParentReader { parent = $0 })
+            .background(SheetParentReader(target: CGSize(width: width, height: height)) { parent = $0 })
     }
 }
 
 private struct SheetParentReader: NSViewRepresentable {
+    let target: CGSize
     let onChange: (CGSize) -> Void
+
+    /// A macOS sheet takes its width from the content's minimum, not its ideal, so the opening size
+    /// is set on the window once, clamped to the parent's room.
+    final class Coordinator { var sized = false }
+    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ view: NSView, context: Context) {
         DispatchQueue.main.async {
-            if let size = view.window?.sheetParent?.frame.size { onChange(size) }
+            guard let window = view.window, let parent = window.sheetParent?.frame.size else { return }
+            onChange(parent)
+            guard !context.coordinator.sized, target.width > 0 else { return }
+            context.coordinator.sized = true
+            let margin = CGFloat(StartProject.reviewSheetMargin)
+            window.setContentSize(CGSize(width: min(target.width, max(520, parent.width - 2 * margin)),
+                                         height: min(target.height, max(560, parent.height - 2 * margin))))
         }
     }
 }
