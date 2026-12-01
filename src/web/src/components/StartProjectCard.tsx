@@ -388,8 +388,8 @@ export function StartProjectCard({
   onViewTasks?: () => void;
 }): JSX.Element {
   const listId = useId();
-  // The review is wide enough for two columns (its own width, `StartReviewSurface`): its presses then
-  // sit at the right, Chat about this before Start, in that order for Tab as well as for the eye.
+  // The review is wide enough for two columns (its own width, `StartReviewSurface`): the plan's graph
+  // then fills one of them.
   const wide = useContext(StartReviewLayoutContext) === 'wide';
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
@@ -492,11 +492,6 @@ export function StartProjectCard({
       ))}
     </ol>
   ) : null;
-  const chatButton = onChatAbout ? (
-    <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
-      {OWNER_SEND_BACK_ACTION}
-    </CardActionButton>
-  ) : null;
   return (
     // Drawn straight on the review surface (`StartDialog`), whose title is the one heading: no frame
     // and no head of its own (docs/design/start-card-system.md §1.2).
@@ -529,7 +524,6 @@ export function StartProjectCard({
             {translated.foot}
           </div>
         ) : null}
-        {stale ? <p className="settlement-card-stale">{stale}</p> : null}
 
         {/* Done when: what a press confirms, open — each clamped to two lines, the toggle taking the
             clamp off while the clamp hides anything. A folded list is an invitation to sign unread. */}
@@ -826,14 +820,20 @@ export function StartProjectCard({
           />
         ) : null}
       </div>
+      {/* Pinned under the scrolling document: why Start is dead, then the presses in one order at every
+          width — Chat about this, then Start — and what Start does (docs/design/start-card-system.md §6). */}
       <div className="start-card-bar">
         <CardActions className="approval-actions settlement-card-actions">
-          {wide ? chatButton : null}
+          {stale ? <p className="settlement-card-stale start-card-stale">{stale}</p> : null}
+          {onChatAbout ? (
+            <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
+              {OWNER_SEND_BACK_ACTION}
+            </CardActionButton>
+          ) : null}
           <CardActionButton tone="primary" disabled={!startable} onClick={onStart}>
             {START_PROJECT_ACTION}
             {keys && startable && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
-          {wide ? null : chatButton}
         </CardActions>
         <p className="start-card-caption">
           {startBarCaption({

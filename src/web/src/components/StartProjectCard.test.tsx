@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query';
-import { act } from 'react';
+import { act, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
@@ -17,6 +17,7 @@ import { START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM } from '../lib/start
 import { meQuery } from '../lib/queries';
 import { TRANSLATION_COPY } from '../lib/translation';
 import { OWNER_LANG, ownerMe } from '../test/ownerCardTranslation';
+import { useDecisionCardKeys } from './CardHotkey';
 import { revealSettlementCard } from './DecisionRail';
 import type { StandardSetConfirmationStanding } from '../lib/acceptanceConfirmation';
 import {
@@ -820,15 +821,6 @@ describe('when the card is drawn', () => {
     expect(review.querySelector('.start-card-side .start-card-plan')).not.toBeNull();
     // The project's name and who asks are a row of their own, which the wide review lays across the top.
     expect(review.querySelector('.start-card-head .start-card-project')?.textContent).toBe(TITLE);
-    // Not wide: Start first, as on every other card.
-    expect(actionsOf(review as HTMLElement).map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
-  });
-
-  it('puts Chat about this before Start in a wide review, where the presses sit at the right', async () => {
-    surfaceWidth = 1320;
-    const { card } = await delivered();
-    expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
-    expect(action(card(), START_PROJECT_ACTION).querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
   });
 
   it('draws nothing for a plan nobody asked to start, however ready it looks, and the card once asked', async () => {
@@ -944,7 +936,7 @@ describe('what the card says', () => {
     expect(card().querySelector('.start-card-warn')).toBeNull();
     expect(card().querySelector('.start-card-checked')).toBeNull();
     // Start, and the line saying what it does.
-    expect(actionsOf(card()).map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
+    expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
     expect(card().querySelector('.start-card-caption')?.textContent)
       .toBe(`Starts A now · confirms these 4 criteria · seal ${shortSeal(SEAL)}`);
     // The primary action shows Enter; Chat about this has no shortcut.
@@ -1185,15 +1177,21 @@ describe('the review surface', () => {
   // The window says the opposite of the surface each time: a 1440px window whose dialog is 640 wide
   // is compact, and a window that answers no min-width query is still wide when the surface is.
   it.each([
-    [640, true, 'compact', [START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]],
-    [900, true, 'regular', [START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]],
-    [1320, false, 'wide', [OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]],
-  ] as const)('lays the review out by the surface\u2019s measured width, not the window (%ipx)', async (width, wideWindow, layout, presses) => {
+    [390, true, false, 'compact'],
+    [640, false, true, 'compact'],
+    [900, false, true, 'regular'],
+    [1320, false, false, 'wide'],
+  ] as const)('lays the review out by the surface\u2019s measured width, not the window (%ipx), and keeps one order of presses', async (width, phone, wideWindow, layout) => {
     surfaceWidth = width;
+    narrow = phone;
     windowWide = wideWindow;
     const review = await openFrom('conversation');
+    expect(review.classList.contains(phone ? 'start-card-sheet' : 'start-card-dialog')).toBe(true);
     expect(review.querySelector('.start-review')?.getAttribute('data-layout')).toBe(layout);
-    expect(actionsOf(review).map(labelOf)).toEqual(presses);
+    // The footer is outside the scrolling document, and reads Chat about this then Start, in DOM order.
+    expect(review.querySelector('.start-card > .approval-body .settlement-card-actions')).toBeNull();
+    expect(review.querySelector('.start-card > .start-card-bar .settlement-card-actions')).not.toBeNull();
+    expect(actionsOf(review).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
   });
 
   it('is the same surface from the conversation, the project panel and the project page', async () => {
@@ -1231,6 +1229,84 @@ describe('the review surface', () => {
     // Orbit's mark sits beside it, in the same title row, and nowhere else.
     expect(review.querySelectorAll('.criteria-provenance')).toHaveLength(1);
     expect(review.querySelector('.orbit-overlay-title .start-review-title > .criteria-provenance')?.textContent).toBe(PROVENANCE_LABEL);
+  });
+});
+
+describe('the footer and its states', () => {
+  /** Another card asking for Enter, drawn above everything else on the page. */
+  async function cardBehind(onConfirm: () => void): Promise<() => Promise<void>> {
+    const node = document.createElement('div');
+    document.body.prepend(node);
+    function Behind() {
+      const anchor = useRef<HTMLDivElement>(null);
+      const keys = useDecisionCardKeys({ confirmEnabled: true, onConfirm, anchor });
+      return <div ref={anchor}>{keys ? 'keys' : 'waits'}</div>;
+    }
+    const tree = createRoot(node);
+    await act(async () => tree.render(<Behind />));
+    return async () => {
+      await act(async () => tree.unmount());
+      node.remove();
+    };
+  }
+
+  it('starts on Enter only while the review is open, and the cards behind it wait', async () => {
+    const behind = vi.fn();
+    const remove = await cardBehind(behind);
+    try {
+      const { node } = await mount();
+      await until(() => node.querySelector('.review-card-preview') !== null, 'the preview');
+      // Closed: the preview holds no key, so the card above it keeps Enter.
+      await key();
+      expect(bodies).toEqual([]);
+      expect(behind).toHaveBeenCalledTimes(1);
+
+      await act(async () => node.querySelector<HTMLButtonElement>('.review-card-preview')!.click());
+      await until(() => cardIn(node)?.querySelector('.approval-kbd') !== null, 'the review to take the keys');
+      await key();
+      await until(() => bodies.length === 1, 'Enter to start');
+      expect(behind).toHaveBeenCalledTimes(1);
+    } finally {
+      await remove();
+    }
+  });
+
+  it.each([
+    [true, 'Nobody asked yet'],
+    [false, 'Nobody asked yet · no coordinator yet'],
+  ])('draws the owner’s own Start… with no Chat about this, and says nobody asked (coordinator: %s)', async (hasCoordinator, line) => {
+    server.row = null;
+    server.integration = integrationOf();
+    if (!hasCoordinator) server.document = { ...documentOf(), coordinatorSessionId: null };
+    await mount({ own: true });
+    await until(() => document.querySelector('.start-card-dialog .start-card .approval-kbd') !== null, 'the owner’s own card');
+    const card = document.querySelector<HTMLElement>('.start-card')!;
+    expect(actionsOf(card).map(labelOf)).toEqual([START_PROJECT_ACTION]);
+    expect(card.querySelector('.settlement-card-meta')?.textContent).toBe(line);
+    expect(card.querySelector('.start-card-quote')).toBeNull();
+    // Its review is a review: Enter starts it, and the press answers no request.
+    await key();
+    await until(() => bodies.length === 1, 'Enter to start');
+    expect(bodies[0]?.requestId).toBeNull();
+  });
+
+  it('draws why a stale request is dead above the footer’s presses, with Start disabled and everything readable', async () => {
+    server.standing = standingOf(MOVED);
+    const { card } = await delivered();
+    await until(() => card().querySelector('.settlement-card-stale') !== null, 'the reason');
+    const reason = card().querySelector('.settlement-card-stale')!;
+    expect(reason.textContent).toBe(START_REQUEST_GONE);
+    const footer = card().querySelector('.start-card-bar .settlement-card-actions')!;
+    expect(footer.firstElementChild).toBe(reason);
+    expect(card().querySelector('.approval-body .settlement-card-stale')).toBeNull();
+    expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
+    expect(action(card(), START_PROJECT_ACTION).disabled).toBe(true);
+    expect(action(card(), OWNER_SEND_BACK_ACTION).disabled).toBe(false);
+    // The review is still all there to read.
+    expect(card().querySelectorAll('.settlement-card-criteria li')).toHaveLength(CRITERIA.length);
+    expect(card().querySelector('.start-card-plan')).not.toBeNull();
+    await key();
+    expect(bodies).toEqual([]);
   });
 });
 

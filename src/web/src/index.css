@@ -14117,35 +14117,59 @@ button.chat-jump-start:hover {
 .start-review-title .criteria-provenance {
   flex: none;
 }
-/* The presses' row keeps its rule above it, in the surface's hairline rather than a card's blue edge. */
+/* The surface is no taller than the window, and its footer is pinned to the bottom of it: the document
+   scrolls above (docs/design/start-card-system.md §2). */
+.orbit-dialog-viewport:has(> .start-card-dialog) { padding: 24px 0; }
+.start-card-dialog.orbit-overlay:not([hidden]) { display: flex; flex-direction: column; max-height: calc(100dvh - 48px); }
+.start-card-dialog > .orbit-overlay-body,
+.start-card-sheet > .orbit-overlay-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.start-card-sheet > .orbit-overlay-body { padding-bottom: 8px; }
+.start-review { flex-direction: column; }
+.start-review .start-card { display: flex; flex-direction: column; flex: 1; width: 100%; min-height: 0; }
+.start-card-bar { flex: none; }
+/* The presses' row keeps its rule above it, in the surface's hairline rather than a card's blue edge.
+   Chat about this, then Start, at the right, with why Start is dead on its own line above them. */
 .start-card .approval-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
   padding: 10px 0;
-  border-top-color: var(--border-subtle);
+  border-top: 1px solid var(--border-subtle);
 }
+.start-card-stale {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: left;
+  color: var(--warning);
+}
+/* On a phone's sheet the two presses share the row equally, with no key to hint at. */
+.start-card-sheet .start-review[data-layout='compact'] .start-card-bar .card-action { flex: 1; width: auto; }
+.start-card-sheet .start-review[data-layout='compact'] .approval-kbd { display: none; }
 .start-card > .approval-body {
   padding: 0;
   max-height: none;
-  overflow: visible;
   font-size: 13.5px;
   color: var(--text-1);
+}
+/* Three classes, over `.approval-body.is-questions`, which draws the body whole. */
+.start-review .start-card > .approval-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 /* From a 1200px window the start dialog is as wide as the page lets it be, at most 1320. */
 @media (min-width: 1200px) {
   .orbit-dialog-viewport:has(> .start-card-dialog) {
     --start-review-width: min(1320px, calc(100vw - 48px));
-    padding: 24px 0;
   }
 }
 /* The wide layout, chosen by the review's own width (START_REVIEW_WIDE_FROM, `StartReviewSurface`),
    not the window's (docs/mocks/start-review-graph-left, board 02): the project's name and who asked
    across the top, the plan's graph on the left and the coordinator's words, the criteria and how it
-   runs on the right, each column scrolling on its own, and the presses at the right under them. The
+   runs on the right, each column scrolling on its own, over the pinned presses. The
    graph's column is START_REVIEW_PLAN_COLUMN: wide enough for it to keep the fit the
    start-card-web-width board ruled (0.7x or more, else the plan by level) and to draw larger. */
-.start-card-dialog:has(.start-review[data-layout='wide']) { display: flex; flex-direction: column; height: min(820px, calc(100dvh - 48px)); }
-.start-card-dialog:has(.start-review[data-layout='wide']) > .orbit-overlay-body { display: flex; flex: 1; min-height: 0; }
-.start-review[data-layout='wide'] { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.start-review[data-layout='wide'] .start-card { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.start-card-dialog:has(.start-review[data-layout='wide']) { height: min(820px, calc(100dvh - 48px)); }
 .start-review[data-layout='wide'] .start-card > .approval-body {
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: minmax(0, 680px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
@@ -14171,8 +14195,6 @@ button.chat-jump-start:hover {
 .start-review[data-layout='wide'] .start-card-side > .start-card-section:first-child,
 .start-review[data-layout='wide'] .start-card-main > :first-child { margin-top: 14px; }
 .start-review[data-layout='wide'] .start-card > .approval-body > .settlement-card-error { grid-column: 1 / -1; grid-row: 3; margin: 8px 0; }
-.start-review[data-layout='wide'] .start-card-bar .card-actions { justify-content: flex-end; }
-.start-review[data-layout='wide'] .start-card-caption { text-align: right; }
 /* The plan as the project page's task graph (`StartPlanGraph`). */
 .start-card-graph {
   margin: 2px 0 6px;
@@ -14596,13 +14618,12 @@ button.chat-jump-start:hover {
   line-height: 1.5;
   color: var(--text-3);
 }
-/* Start, with the line saying what pressing it does under it. (The card's own `overflow: hidden`
-   rules out holding it at the bottom of a scrolling dialog; iOS pins it.) */
+/* The line under the presses saying what Start does. */
 .start-card-caption {
   margin: 4px 0 0;
   font-size: 11.5px;
   line-height: 1.5;
-  text-align: center;
+  text-align: right;
   color: var(--text-3);
 }
 
