@@ -11,17 +11,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -37,16 +30,6 @@ internal data class SubagentTierModel(val model: String, val levels: List<String
 
 /** Which model a row is (shared ProviderModelTier.identity): `key` names the model, `name` is its vendor name when known. */
 internal data class SubagentModelIdentity(val key: String, val name: String?)
-
-/** One account listing a model: its provider, and the model as that provider lists it (its id and tier). */
-internal data class SubagentAccount(val provider: SubagentProvider, val model: SubagentTierModel)
-
-/** One model of the Model tiers table, as web's Model routing and iOS draw it: the accounts listing it, by the server's identity.
- *  One account's model is one row; several open, closed at first, to a row per account. */
-internal data class SubagentModelBlock(val key: String, val name: String, val accounts: List<SubagentAccount>) {
-    /** The account, when there is only one. */
-    val single: SubagentAccount? get() = accounts.singleOrNull()
-}
 
 /** A model's Quality on one line (web's qualitySummary): the figures there are, "Not enough data" with neither, "No runs yet" with no
  *  run at all. `detail` is what a tap shows: both lines in full, and who rated. */
@@ -97,7 +80,7 @@ internal data class SubagentSettings(val enabled: Boolean, val maxRunning: Int, 
     }
 }
 
-/** The SubAgents settings and the Providers page's Model tiers (docs/subagent-design.md §7, docs/mocks/subagent/05.png). */
+/** The SubAgents settings and the models' tiers Model routing lists (docs/subagent-design.md §7, docs/mocks/subagent/05.png). */
 internal object Subagents {
     const val GROUP = "SubAgents"
     const val SWITCH = "SubAgents"
@@ -108,8 +91,6 @@ internal object Subagents {
     const val PROVIDERS_DETAIL = "All enabled providers. Block one to keep SubAgents off it."
     const val RUNNING = "Running at once"
     const val RUNNING_DETAIL = "Per session: delegated SubAgents and workflow calls together"
-    const val TIERS = "Model tiers"
-    const val TIERS_FOOTER = "Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits."
     const val NOT_SET = "Not set"
     const val SUBSCRIPTION = "Subscription"
     const val CLEAR = "Clear"
@@ -189,20 +170,6 @@ internal object Subagents {
         )
     }
 
-    /** The table's models, one per identity (a model the server names none of, from an older server, is its provider's own), by name
-     *  with the numbers in it as numbers: GPT-5.6 Sol, GPT-6.1 Sol, GPT-6.2 Sol. */
-    fun tableModels(providers: List<SubagentProvider>): List<SubagentModelBlock> {
-        val accounts = LinkedHashMap<String, MutableList<SubagentAccount>>()
-        providers.forEach { provider ->
-            provider.models.forEach { model ->
-                accounts.getOrPut(model.identity?.key ?: "${provider.slug}\n${model.model}") { mutableListOf() }.add(SubagentAccount(provider, model))
-            }
-        }
-        return accounts.map { (key, listed) ->
-            SubagentModelBlock(key, listed.firstNotNullOfOrNull { it.model.identity?.name } ?: listed.first().model.model, listed)
-        }.sortedWith { a, b -> compareNatural(a.name, b.name) }
-    }
-
     /** Names compared case-blind, a run of digits as one number: "GPT-6.1" before "GPT-6.2", "K3" before "K12". */
     fun compareNatural(a: String, b: String): Int {
         val chunk = Regex("\\d+|\\D+")
@@ -215,16 +182,6 @@ internal object Subagents {
         }
         return x.size - y.size
     }
-
-    /** Beside a model's name: its provider when it has one account, else how many. */
-    fun accountsText(block: SubagentModelBlock) = block.single?.provider?.label ?: "${block.accounts.size} accounts"
-
-    /** A model's Tier, its accounts' when they all agree, else Varies. */
-    fun blockTierText(block: SubagentModelBlock) = block.accounts.map { modelTierText(it.model) }.distinct().singleOrNull() ?: VARIES
-
-    /** A model's Price, its accounts' when they all agree, else Varies. */
-    fun blockPriceText(block: SubagentModelBlock) =
-        block.accounts.map { priceText(it.model, it.provider.billing) }.distinct().singleOrNull() ?: VARIES
 
     /** A model's Quality on one line (web's qualitySummary). */
     fun qualitySummary(quality: SubagentQuality): QualitySummary {
@@ -377,156 +334,8 @@ internal fun SubagentProvidersDialog(providers: List<SubagentProvider>, blocked:
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
 }
 
-/**
- * The Providers page's Model tiers (docs/subagent-design.md §7), as web's Model routing and iOS draw it: a row per model, by name, with
- * its provider (or how many accounts list it), its tier, its Quality on one line and its price. A model on several accounts reads Tier
- * and Price "Varies" where they differ and opens, closed at first, to a row per account: its provider, its tier and its price. A model
- * the owner may tier (a key's own, or any of a built-in engine's catalogue) opens a menu of the four, and Clear where the owner's tier
- * can be cleared; a tier the owner set carries a Yours tag. On a phone the provider and the Quality line sit under the name.
- */
 @Composable
-internal fun ModelTiersSection(api: ManagementApi, revision: Long) {
-    var providers by remember(api) { mutableStateOf<List<SubagentProvider>?>(null) }
-    var failure by remember(api) { mutableStateOf<String?>(null) }
-    var reads by remember { mutableIntStateOf(0) }
-    var open by remember { mutableStateOf(emptySet<String>()) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(api, revision, reads) {
-        try { providers = Subagents.decode(api.get("providers/subagent-tiers")); failure = null }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { if (providers == null) failure = Subagents.PROVIDERS_LOAD_FAILED }
-    }
-    val rows = providers.orEmpty().filter { it.models.isNotEmpty() }
-    if (providers != null && rows.isEmpty() && failure == null) return
-    val setTier: (SubagentTierModel, String, String?) -> Unit = { model, path, tier ->
-        scope.launch {
-            try {
-                api.patch(path, buildJsonObject { put("model", model.model); put("tier", tier?.let(::JsonPrimitive) ?: JsonNull) })
-                reads++; failure = null
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { failure = Subagents.TIER_SAVE_FAILED }
-        }
-    }
-    FormSection(Subagents.TIERS, footer = Subagents.TIERS_FOOTER + "\n\n" + Subagents.QUALITY_FOOTER) {
-        failure?.let { Text(it, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.red) }
-        if (providers == null && failure == null) Text("Loading…", Modifier.padding(vertical = 8.dp), color = Ink.muted)
-        if (rows.isNotEmpty()) BoxWithConstraints {
-            val wide = maxWidth >= 520.dp
-            Column {
-                TierHeader(wide)
-                Subagents.tableModels(rows).forEach { block ->
-                    HorizontalDivider()
-                    val isOpen = block.key in open
-                    ModelRow(wide, block, isOpen, onToggle = { open = if (isOpen) open - block.key else open + block.key }, setTier)
-                    if (block.single == null && isOpen) block.accounts.forEach { AccountRow(wide, it, setTier) }
-                }
-            }
-        }
-    }
-}
-
-/** The room the open/closed arrow takes; a model that does not open keeps it, so every name lines up. */
-private val ARROW = 16.dp
-
-@Composable
-private fun TierHeader(wide: Boolean) {
-    val style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, color = Ink.muted)
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Model", Modifier.weight(if (wide) 2.15f else 1f), style = style)
-        Text("Tier", if (wide) Modifier.weight(1.1f) else Modifier.width(112.dp), style = style)
-        if (wide) Text(Subagents.QUALITY, Modifier.weight(2.1f), style = style)
-        Text("Price / M out", if (wide) Modifier.weight(0.75f) else Modifier.width(96.dp), style = style, textAlign = TextAlign.End)
-    }
-}
-
-/** A model: the arrow (kept, unseen, where it does not open), its name and provider or account count, Tier, Quality and Price. With
- *  one account its tier is that account's; with several, Tier and Price are theirs when they agree, else Varies. */
-@Composable
-private fun ModelRow(wide: Boolean, block: SubagentModelBlock, isOpen: Boolean, onToggle: () -> Unit,
-                     setTier: (SubagentTierModel, String, String?) -> Unit) {
-    val body = MaterialTheme.typography.bodyMedium
-    val small = if (wide) body else MaterialTheme.typography.bodySmall
-    val name = @Composable {
-        Row(if (block.single == null) Modifier.clickable(role = Role.Button, onClick = onToggle).testTag("model:${block.key}") else Modifier,
-            verticalAlignment = Alignment.Top) {
-            Text(if (isOpen) "▾" else "▸", Modifier.width(ARROW).alpha(if (block.single == null) 1f else 0f), style = small, color = Ink.muted)
-            // The name and, on a wide screen, its provider or account count as one text that wraps rather than cuts a word off.
-            Text(buildAnnotatedString {
-                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)) { append(block.name) }
-                if (wide) withStyle(SpanStyle(color = Ink.muted)) { append("  " + Subagents.accountsText(block)) }
-            }, style = body, maxLines = if (wide) 2 else Int.MAX_VALUE)
-        }
-    }
-    val tier = @Composable {
-        val single = block.single
-        if (single != null) TierCell(single.provider, single.model, body) { path, t -> setTier(single.model, path, t) }
-        else Subagents.blockTierText(block).let { Text(it, style = body, color = if (it == Subagents.VARIES) Ink.muted else MaterialTheme.colorScheme.onSurface, maxLines = 1) }
-    }
-    val price = @Composable {
-        val single = block.single
-        val text = if (single != null) Subagents.priceText(single.model, single.provider.billing) else Subagents.blockPriceText(block)
-        val muted = text == Subagents.VARIES || (single != null && single.model.outputPricePerMTok == null)
-        Text(text, style = body, maxLines = 1, color = if (muted) Ink.muted else MaterialTheme.colorScheme.onSurface)
-    }
-    val quality = block.accounts.first().model.quality
-    if (wide) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(2.15f)) { name() }
-        Box(Modifier.weight(1.1f)) { tier() }
-        Box(Modifier.weight(2.1f)) { QualityCell(block.key, quality, small) }
-        Box(Modifier.weight(0.75f), contentAlignment = Alignment.CenterEnd) { price() }
-    } else Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        // A phone, as iOS: the name on its own line; under it the provider or account count, Tier and Price, then the Quality line.
-        name()
-        Row(Modifier.fillMaxWidth().padding(start = ARROW), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(Subagents.accountsText(block), Modifier.weight(1f), style = small, color = Ink.muted, maxLines = 2)
-            Box(Modifier.width(112.dp)) { tier() }
-            Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) { price() }
-        }
-        Box(Modifier.padding(start = ARROW)) { QualityCell(block.key, quality, small) }
-    }
-}
-
-/** One account of an open model: its provider, indented under the name, its own tier (a menu where the owner may set it) and price. */
-@Composable
-private fun AccountRow(wide: Boolean, account: SubagentAccount, setTier: (SubagentTierModel, String, String?) -> Unit) {
-    val body = MaterialTheme.typography.bodyMedium
-    val (provider, model) = account
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("account:${provider.slug}:${model.model}"),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(provider.label, (if (wide) Modifier.weight(2.15f) else Modifier.weight(1f)).padding(start = ARROW + 16.dp),
-            style = body, color = Ink.muted, maxLines = 2)
-        Box(if (wide) Modifier.weight(1.1f) else Modifier.width(112.dp)) { TierCell(provider, model, body) { path, t -> setTier(model, path, t) } }
-        if (wide) Spacer(Modifier.weight(2.1f))
-        Box(if (wide) Modifier.weight(0.75f) else Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
-            Text(Subagents.priceText(model, provider.billing), style = body, maxLines = 1,
-                color = if (model.outputPricePerMTok == null) Ink.muted else MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-/** A model's Quality on one line (docs/subagent-design.md §7.1, Subagents.qualitySummary); a tap shows both lines in full and who
- *  rated, as the iOS popover does. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun QualityCell(key: String, quality: SubagentQuality, style: androidx.compose.ui.text.TextStyle) {
-    val summary = Subagents.qualitySummary(quality)
-    val text = @Composable { modifier: Modifier ->
-        Text(summary.text, modifier.testTag("quality:$key"), style = style, maxLines = 2,
-            color = if (summary.muted) Ink.muted else MaterialTheme.colorScheme.onSurface)
-    }
-    val detail = summary.detail
-    if (detail == null) { text(Modifier); return }
-    val state = rememberTooltipState(isPersistent = true)
-    val scope = rememberCoroutineScope()
-    TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above), tooltip = { PlainTooltip { Text(detail) } },
-        state = state) {
-        text(Modifier.clickable { scope.launch { if (state.isVisible) state.dismiss() else state.show() } }
-            .semantics { contentDescription = detail })
-    }
-}
-
-@Composable
-private fun TierCell(provider: SubagentProvider, model: SubagentTierModel, style: androidx.compose.ui.text.TextStyle,
+internal fun TierCell(provider: SubagentProvider, model: SubagentTierModel, style: androidx.compose.ui.text.TextStyle,
                      set: (String, String?) -> Unit) {
     val text = Subagents.modelTierText(model)
     val color = if (Subagents.isOlder(model)) Ink.muted else if (model.levels.isEmpty()) Ink.amber else MaterialTheme.colorScheme.onSurface

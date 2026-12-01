@@ -14473,4 +14473,29 @@ export class SessionsService {
     this.realtime.publishViewerRevoked({ sessionId: id });
     return { ok: true };
   }
+
+  /**
+   * Empty Trash: permanently delete every session one workspace's Trash lists (`listQuery`'s trash
+   * view), the way a person deleting each one would (`purge`). One at a time, each in its own
+   * transaction: a single purge's cascade took up to 36 s on production. A session restored or purged
+   * elsewhere meanwhile is left alone. Pinned or cited files do not hold a session here, as they do the
+   * hourly purge: the person asked for it all to go.
+   */
+  async emptyTrash(ownerId: string, workspaceId: string): Promise<{ purged: number }> {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s.id FROM "session" s
+      WHERE s.owner_id = ${ownerId}::uuid AND s.workspace_id = ${workspaceId}::uuid
+        AND s.deleted_at IS NOT NULL AND s.kind = 'CONVERSATION' AND s.help_ask IS NULL
+        AND s.run_source NOT IN ('SCHEDULE', 'SCHEDULE_CHANGE')`;
+    let purged = 0;
+    for (const { id } of rows) {
+      try {
+        await this.purge(ownerId, id);
+        purged++;
+      } catch (err) {
+        if (!(err instanceof NotFoundException) && !(err instanceof BadRequestException)) throw err;
+      }
+    }
+    return { purged };
+  }
 }

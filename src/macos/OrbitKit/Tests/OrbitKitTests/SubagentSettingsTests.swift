@@ -72,11 +72,6 @@ final class SubagentSettingsTests: XCTestCase {
         XCTAssertNil(sparse.raters, "no tooltip without an average")
     }
 
-    func testTableSkipsProvidersWithoutModels() throws {
-        XCTAssertEqual(SubagentSettings.tableProviders(try tiers().providers).map(\.slug),
-                       ["deepseek", "claude", "codex", "my-endpoint"])
-    }
-
     func testTierText() {
         XCTAssertEqual(SubagentSettings.tierText([]), "Not set")
         XCTAssertTrue(SubagentSettings.tierIsUnset([]))
@@ -214,36 +209,6 @@ final class SubagentSettingsTests: XCTestCase {
         XCTAssertEqual(codex?["subagentBlockedProviders"] as? [String], ["codex"])
         XCTAssertEqual(String(decoding: try JSONEncoder().encode(UpdatePreferencesRequest(subagentBlockedProviders: ["codex"])),
                               as: UTF8.self), #"{"subagentBlockedProviders":["codex"]}"#)
-    }
-
-    /// One row per model by name, numbers as numbers, each with the accounts listing it; a model the server names none of
-    /// (an older server) is its provider's own. Tier and Price are the accounts' when they agree, else Varies.
-    func testTableModelsGroupAccountsUnderEachModelByName() throws {
-        let json = """
-        {"providers":[
-          {"slug":"kimi","label":"Kimi Code","kind":"builtin","providerId":null,"billing":"subscription",
-           "models":[{"model":"kimi-code/k3","levels":["S","M"],"identity":{"key":"k3","name":"Kimi K3"}},
-                     {"model":"gpt-6.2-sol","levels":["S"],"identity":{"key":"gpt-6-2-sol","name":"GPT-6.2 Sol"}}]},
-          {"slug":"codex","label":"Codex","kind":"builtin","providerId":null,"billing":"subscription",
-           "models":[{"model":"gpt-6.1-sol","levels":["S"],"identity":{"key":"gpt-6-1-sol","name":"GPT-6.1 Sol"}},
-                     {"model":"gpt-5.6-sol","levels":["S"],"identity":{"key":"gpt-5-6-sol","name":"GPT-5.6 Sol"}}]},
-          {"slug":"moonshot","label":"Kimi (Moonshot)","kind":"key","providerId":"p3","billing":"key",
-           "models":[{"model":"kimi-k3","levels":["S"],"outputPricePerMTok":15,"identity":{"key":"k3","name":"Kimi K3"}},
-                     {"model":"old-model","levels":[]}]}
-        ]}
-        """
-        let providers = try JSONDecoder().decode(SubagentTiersResponse.self, from: Data(json.utf8)).providers
-        let models = SubagentSettings.tableModels(providers)
-        XCTAssertEqual(models.map(\.name), ["GPT-5.6 Sol", "GPT-6.1 Sol", "GPT-6.2 Sol", "Kimi K3", "old-model"])
-        let k3 = models[3]
-        XCTAssertEqual(k3.accounts.map(\.provider.slug), ["kimi", "moonshot"])
-        XCTAssertNil(k3.single)
-        XCTAssertEqual(SubagentSettings.accountsText(k3), "2 accounts")
-        XCTAssertEqual(SubagentSettings.blockTierText(k3), "Varies", "S · M on Kimi Code, S on Moonshot")
-        XCTAssertEqual(SubagentSettings.blockPriceText(k3), "Varies", "a subscription and $15.00")
-        XCTAssertEqual(SubagentSettings.accountsText(models[1]), "Codex")
-        XCTAssertEqual(SubagentSettings.blockTierText(models[1]), "S")
-        XCTAssertEqual(models[4].key, "moonshot\nold-model", "an older server sends no identity: its provider's own")
     }
 
     /// Quality on one line: the figures there are, Not enough data with neither, No runs yet with no run; both lines in

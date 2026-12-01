@@ -56,6 +56,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'DELETE /sessions/:id/purge',
   'DELETE /sessions/:id/share',
   'DELETE /sessions/:id/turns/:turnId',
+  'DELETE /sessions/trash',
   'DELETE /share-links/:id',
   'DELETE /task-lists/:id',
   'DELETE /tasks/:id',
