@@ -77,6 +77,11 @@ struct WikiContentsRows: View {
     var docGroups: [WikiDocLogic.DirectoryGroup] = []
     /// What of the plan waits on the owner (`WikiPlanLogic.pending`).
     var planPending = 0
+    /// The Mac's column, drawn as the web's contents column (36 pt rows, grey line icons, the brand tint on the row on
+    /// show) with its Activity row — red dot and count — after the Plan. The phone's sheet and the iPad's column keep theirs.
+    var macColumn = false
+    var activityWaiting = 0
+    var openActivity: () -> Void = {}
     let pick: (WikiContentsPick) -> Void
 
     var body: some View {
@@ -85,6 +90,9 @@ struct WikiContentsRows: View {
             row(WikiArticleCopy.browse, glyph: "square.grid.2x2", lit: at == .browse) { pick(.browse) }
             row(WikiArticleCopy.azIndex, glyph: "textformat.abc", lit: at == .index) { pick(.index) }
             planRow
+            #if os(macOS)
+            if macColumn { activityRow }
+            #endif
         }
         if !docGroups.isEmpty {
             WikiDocContentsRows(groups: docGroups, open: openDoc) { destination in pick(destination) }
@@ -113,6 +121,16 @@ struct WikiContentsRows: View {
 
     /// Plan, with the amber count of what of it waits on the owner — the system's badge style.
     private var planRow: some View {
+        #if os(macOS)
+        if macColumn {
+            return AnyView(webRow(WikiDocCopy.plan, glyph: "list.bullet.rectangle", lit: at == .plan,
+                                  count: planPending, dot: false) { pick(.plan) })
+        }
+        #endif
+        return AnyView(phonePlanRow)
+    }
+
+    private var phonePlanRow: some View {
         Button { pick(.plan) } label: {
             HStack(spacing: 12) {
                 Image(systemName: "list.bullet.rectangle")
@@ -180,7 +198,59 @@ struct WikiContentsRows: View {
         }
     }
 
-    private func row(_ title: String, glyph: String, lit: Bool, _ action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, glyph: String, lit: Bool, _ action: @escaping () -> Void) -> AnyView {
+        #if os(macOS)
+        if macColumn { return AnyView(webRow(title, glyph: glyph, lit: lit, count: 0, dot: false, action)) }
+        #endif
+        return AnyView(phoneRow(title, glyph: glyph, lit: lit, action: action))
+    }
+
+    #if os(macOS)
+    private var activityRow: some View {
+        webRow(WikiCopy.activity, glyph: "clock.arrow.circlepath", lit: false, count: activityWaiting,
+               dot: activityWaiting > 0, openActivity)
+    }
+
+    /// A row of the web's contents column (`.wk-contents` item): 36 pt tall, 14 pt, a 16 pt grey line icon, the brand
+    /// tint and the brand colour while lit, an amber count pill on the right and a red dot before it for Activity.
+    private func webRow(_ title: String, glyph: String, lit: Bool, count: Int, dot: Bool,
+                        _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
+                Image(systemName: glyph)
+                    .font(.orbitSidebarIcon)
+                    .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                    .frame(width: 20)
+                Text(title)
+                    .font(.orbitSidebarLabel)
+                    .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+                Spacer(minLength: 0)
+                if dot {
+                    Circle().fill(Color.red).frame(width: 6, height: 6)
+                }
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.orbitLabel.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(OrbitTokens.Palette.warningSolid)
+                        .padding(.horizontal, 7)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(OrbitTokens.Palette.warningSolid.opacity(0.14), in: Capsule())
+                }
+            }
+            .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
+            .frame(height: OrbitTokens.Sidebar.rowHeight)
+            .background(lit ? OrbitTokens.Palette.brandTint : Color.clear,
+                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 0, leading: OrbitTokens.Space.sidebarInset, bottom: 0, trailing: OrbitTokens.Space.sidebarInset))
+    }
+    #endif
+
+    private func phoneRow(_ title: String, glyph: String, lit: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: glyph)

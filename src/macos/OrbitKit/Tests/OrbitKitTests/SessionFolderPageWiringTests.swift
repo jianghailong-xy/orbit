@@ -361,10 +361,13 @@ final class SessionFolderPageWiringTests: XCTestCase {
                      "@State private var namingFolder = false", "private func createFolderFromMenu() {"] {
             XCTAssertEqual(try branches(of: part, in: agents), [], "`\(part)` is every platform's")
         }
-        // The Mac's New Folder… is a toolbar button, beside the workspace's settings.
-        let macToolbar = try slice(agents, from: "ToolbarItem(placement: .navigation) {\n                Button {\n                    app.startComposingSession()", to: "#endif")
-        XCTAssertTrue(macToolbar.contains("Button { namingFolder = true } label: {"))
-        XCTAssertTrue(macToolbar.contains(".disabled(view == .trash)"), "no folder row is drawn in Trash")
+        // The Mac's New Folder… is an item of the list head's view menu ("Open ⌄"), beside the workspace's settings,
+        // where the web has it (docs/mocks/macos-web-alignment, shell row "Session column header").
+        XCTAssertEqual(try branches(of: "private var scopeMenu: some View {", in: agents), ["os(macOS)"])
+        let macMenu = try slice(agents, from: "private var scopeMenu: some View {", to: "#endif")
+        XCTAssertTrue(macMenu.contains("if view != .trash {\n                Button { namingFolder = true } label: {"),
+                      "no folder row is drawn in Trash, so no New Folder… there")
+        XCTAssertTrue(macMenu.contains("Button { showSettings = true }"))
         XCTAssertFalse(agents.contains("ForEach(agents.agentSessions) { s in"),
                        "the Mac's flat list is gone: it draws the folder rows and sections")
 

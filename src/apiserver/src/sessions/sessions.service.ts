@@ -199,12 +199,14 @@ import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
+import { returnedToolCalls, toolCallKey, toolUseInputSql } from '../common/run-event-tool-calls';
 import { diskBelowFloor, RUNNER_DISK_BELOW_FLOOR } from '../common/runner-disk-gate';
 import { queuedReasonSql } from './queued-reason-sql';
 import {
   BOUNCED_TURN_WHERE,
   RUNNER_UNREACHABLE_BOUNCE_CODE,
   isBouncedTurn,
+  runnerAwayOf,
 } from '../realtime/unreachable-conversation';
 import {
   reprojectAfterSettledChecks,
@@ -403,6 +405,7 @@ import {
   toPageEvent,
   type TranscriptAnchor,
   transcriptAnchorSql,
+  transcriptRecordOf,
   type TranscriptPage,
   type TranscriptRecordKind,
 } from './transcript-around';
@@ -4958,14 +4961,9 @@ export class SessionsService {
           SELECT max(ct.delivered_at) FROM conversation_turn ct
            WHERE ct.session_id = s.id AND ct.answered_at IS NULL
         ) END AS "turnAt",
-        CASE WHEN cardinality(s.running_subagents) > 0 THEN (
-          SELECT NULLIF(btrim(tc.input->>'description'), '')
-            FROM tool_call tc
-           WHERE tc.session_id = s.id
-             AND tc.tool_use_id = s.running_subagents[cardinality(s.running_subagents)]
-           ORDER BY tc.started_at DESC NULLS LAST
-           LIMIT 1
-        ) END AS "subagentTitle"
+        CASE WHEN cardinality(s.running_subagents) > 0 THEN NULLIF(btrim(
+          ${toolUseInputSql(Prisma.sql`s.id`, Prisma.sql`s.running_subagents[cardinality(s.running_subagents)]`)}->>'description'
+        ), '') END AS "subagentTitle"
       FROM session s
       LEFT JOIN task t ON t.id = s.task_id
       LEFT JOIN task ctx ON ctx.id = s.context_task_id
@@ -5453,6 +5451,8 @@ export class SessionsService {
       runnerName: string | null;
       runnerStatus: string | null;
       runnerLastHeartbeatAt: Date | null;
+      runnerHeartbeatDraining: boolean | null;
+      runnerDrainSelfUpdate: unknown;
       taskId: string | null;
       taskTitle: string | null;
       projectId: string | null;
@@ -5613,15 +5613,11 @@ export class SessionsService {
         -- What the newest of those is doing, as its launch call described it (the Agent tool's and
         -- delegate's \`description\`): the row says "Agent: <this>…" rather than only that one runs.
         -- Launches are appended, so the last id is the newest; an id with no described call is null
-        -- and the row keeps "Running Agent…". One indexed lookup, on the few rows with one in flight.
-        (
-          SELECT NULLIF(btrim(tc.input->>'description'), '')
-          FROM tool_call tc
-          WHERE tc.session_id = s.id
-            AND tc.tool_use_id = s.running_subagents[cardinality(s.running_subagents)]
-          ORDER BY tc.started_at DESC NULLS LAST
-          LIMIT 1
-        ) AS "runningSubagentTitle",
+        -- and the row keeps "Running Agent…". One indexed lookup (the launch's tool_use event, through
+        -- run_event_tool_use_session_call_idx), on the few rows with one in flight.
+        CASE WHEN cardinality(s.running_subagents) > 0 THEN NULLIF(btrim(
+          ${toolUseInputSql(Prisma.sql`s.id`, Prisma.sql`s.running_subagents[cardinality(s.running_subagents)]`)}->>'description'
+        ), '') END AS "runningSubagentTitle",
         s.engine_turn_active AS "engineTurnActive",
         -- What it is doing beyond its status (sessionActivitySql): the one answer to whether a parked
         -- session is still working, so no client has to rebuild it from the columns around it.
@@ -5639,6 +5635,10 @@ export class SessionsService {
         r.status AS "runnerStatus",
         -- When it was last present: a beat from either record of it, or heard over the link (runners/runner-presence.ts).
         ${runnerPresenceSql('r')} AS "runnerLastHeartbeatAt",
+        -- What its last beat said of a drain: a runner gone silent after draining for a stop reads "Runner stopped"
+        -- (realtime/unreachable-conversation.ts runnerAwayOf). The update report only beside a drain.
+        r.heartbeat_draining AS "runnerHeartbeatDraining",
+        CASE WHEN r.heartbeat_draining THEN r.self_update END AS "runnerDrainSelfUpdate",
         s.task_id AS "taskId",
         t.title   AS "taskTitle",
         cp.id     AS "projectId",
@@ -5903,19 +5903,27 @@ export class SessionsService {
       rows.map((r) => r.id),
       new Map(rows.map((r) => [r.id, overlays.get(r.id)!.pendingApprovals])),
     );
+    // What each row's runner last said of a drain, for runnerAway below; the row itself does not carry it.
+    const drains = new Map(rows.map((r) => [r.id, { heartbeatDraining: r.runnerHeartbeatDraining, selfUpdate: r.runnerDrainSelfUpdate }]));
     // The tasks each row's session created that are running or queued now: the count beside its title.
     const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((r) => r.id));
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
-    return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) =>
-      ({
+    return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
+      // "Runner unreachable": something executes for the session and its runner is offline by presence
+      // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
+      // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back. `runnerAway` says
+      // why: STOPPED after a clean stop, UNREACHABLE otherwise (runnerAwayOf); `runnerUnreachable` stays true for
+      // both, as older clients read it.
+      const away = phases.get(s.id)?.phase === 'RUNNING' && s.assignedRunner != null
+        ? runnerAwayOf({ ...s.assignedRunner, ...drains.get(s.id) })
+        : null;
+      return {
         ...s, ...overlays.get(s.id)!, ...phases.get(s.id), createdTasksActive: createdTasks.get(s.id) ?? null,
-        // "Runner unreachable": something executes for the session and its runner is offline by presence
-        // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
-        // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back.
-        runnerUnreachable: phases.get(s.id)?.phase === 'RUNNING' && s.assignedRunner != null
-          && !runnerIsOnline(s.assignedRunner),
-      }));
+        runnerUnreachable: away !== null,
+        runnerAway: away,
+      };
+    });
   }
 
   /**
@@ -6334,11 +6342,23 @@ export class SessionsService {
       // in) ride along in the spread; here, how the actual mode came to be (actual-permission-mode.ts).
       ...permissionModeChangesOfDetail(permissionModeChanges),
     }, Date.now(), landing);
+    const phaseFields = await readOneSessionPhaseFields(this.prisma, session.id);
+    // Whether its runner is away and why, as the list row says it (listRowsByIds): only while something executes.
+    const runnerAway = phaseFields?.phase === 'RUNNING' && session.assignedRunner
+      ? runnerAwayOf({
+        ...session.assignedRunner,
+        ...await this.prisma.runner.findUnique({
+          where: { id: session.assignedRunner.id }, select: { heartbeatDraining: true, selfUpdate: true },
+        }),
+      })
+      : null;
     return {
       ...detail,
       // phase, released, lastTurnOutcome, waitingOn (sessions/session-phase.ts), as every payload kind carries them.
       // Added after the words: withSessionState takes the stored `phase` off the row, which this read replaces.
-      ...(await readOneSessionPhaseFields(this.prisma, session.id)),
+      ...phaseFields,
+      runnerUnreachable: runnerAway !== null,
+      runnerAway,
       // The Background mark's inputs, activity and runningBgCount, as the list row reads them.
       ...(await readOneSessionBackgroundFields(this.prisma, session.id)),
     };
@@ -6831,13 +6851,14 @@ export class SessionsService {
     id: string,
     opts: { around: string; limit?: number; maxPayload?: number },
   ): Promise<TranscriptPage & { anchor: TranscriptAnchor }> {
+    const record = transcriptRecordOf(opts.around);
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: userId },
       select: { id: true },
     });
     if (!session) throw new NotFoundException('session not found');
     const [found] = await this.prisma.$queryRaw<{ kind: TranscriptRecordKind; seq: number | null }[]>(
-      transcriptAnchorSql(id, opts.around),
+      transcriptAnchorSql(id, record),
     );
     if (!found || found.seq === null) throw new NotFoundException('record not found in this session');
     const take = Math.min(Math.max(Math.trunc(opts.limit ?? 200), 1), 500);
@@ -6865,7 +6886,7 @@ export class SessionsService {
     ]);
     const page = pageAround(older, newer, take);
     return {
-      anchor: { kind: found.kind, id: opts.around, seq: found.seq },
+      anchor: { kind: found.kind, id: found.kind === 'tool_call' ? record.toolUseId! : record.id!, seq: found.seq },
       events: page.events.map((e) => toPageEvent(e, opts.maxPayload)),
       hasMore: page.before !== null,
       before: page.before,
@@ -11491,26 +11512,13 @@ export class SessionsService {
     // left alone: this drops a card on evidence that it is over, never on the absence of it. The
     // read is skipped when there is nothing the turn could tell us about — no id to pair against,
     // or a turn that is not running, which leaves its cards over whatever the calls say.
-    const over =
-      raised.length === 0
-        ? new Set<string>()
-        : new Set(
-            (
-              await this.prisma.toolCall.findMany({
-                where: {
-                  sessionId: session.id,
-                  toolUseId: { in: raised },
-                  finishedAt: { not: null },
-                },
-                select: { toolUseId: true },
-              })
-            ).map((call) => call.toolUseId),
-          );
+    const over = await returnedToolCalls(this.prisma, raised.map((toolUseId) => ({ sessionId: session.id, toolUseId })));
+    const returned = (toolUseId: string | null) => toolUseId !== null && over.has(toolCallKey(session.id, toolUseId));
     return approvals.filter((a) =>
       a.subagentRunId
-        ? readByRunningSubagent(a, runningSubagentRuns) && (a.toolUseId === null || !over.has(a.toolUseId))
+        ? readByRunningSubagent(a, runningSubagentRuns) && !returned(a.toolUseId)
         : a.backgroundJobId === null
-          ? generating && (a.toolUseId === null || !over.has(a.toolUseId))
+          ? generating && !returned(a.toolUseId)
           : readByLiveBackgroundJob(a, session.runningBgShells),
     );
   }

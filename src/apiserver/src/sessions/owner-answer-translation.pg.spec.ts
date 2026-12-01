@@ -53,6 +53,7 @@ import { TaskOwnerConfirmationService } from '../tasks/task-owner-confirmation.s
 import { WatchDeliveryService } from '../watches/watch-delivery.service';
 import { replyTranslationsSettled } from './reply-translation';
 import { SessionsService } from './sessions.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 // The translator's circuit breaker is the process's: each test starts with it closed and nothing counted.
 beforeEach(() => resetTranslationBreaker());
@@ -393,7 +394,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
       const runSessionId = await session('the run that did the work', taskId);
       const decider = await session('the deciding session');
       const toolUseId = `toolu_answer_${taskId.slice(0, 8)}`;
-      await db.toolCall.create({ data: { sessionId: runSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+      await seedToolCalls(db, { sessionId: runSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
       const filed = await evidence.submit(a.ownerId, taskId, { type: CreatorType.AGENT, id: a.workspaceId }, {
         sourceSessionId: runSessionId,
         evidence: { claim: 'It works.', checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },

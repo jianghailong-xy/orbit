@@ -40,12 +40,6 @@ function harness(options: HarnessOptions = {}) {
         return { count: 1 };
       },
     },
-    toolCall: {
-      createMany: async () => {
-        writes.push('tool-call');
-        return { count: 1 };
-      },
-    },
     session: {
       findUniqueOrThrow: async ({ select }: { select?: Record<string, boolean> }) => {
         if (select?.runtimeSessionId) {

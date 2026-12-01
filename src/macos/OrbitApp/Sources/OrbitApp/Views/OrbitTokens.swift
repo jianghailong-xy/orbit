@@ -21,6 +21,8 @@ enum OrbitTokens {
         static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
         /// `--fill-muted`: a quiet pill's fill.
         static let fillMuted = Color(light: OrbitTokens.hex(0xF1F1F4), dark: OrbitTokens.hex(0x38383C))
+        /// `--bg-sunken`: inline code's chip.
+        static let bgSunken = Color(light: OrbitTokens.hex(0xF7F8FA), dark: OrbitTokens.hex(0x17171A))
         /// `--border`.
         static let border = Color(light: OrbitTokens.hex(0xDEE0E3), dark: OrbitTokens.hex(0x424246))
         /// `--border-subtle`: the panel's edge, the sidebar's dividers.
@@ -64,6 +66,8 @@ enum OrbitTokens {
         static let header: CGFloat = 17
         /// The composer's field.
         static let composer: CGFloat = 15
+        /// Inline `code` in a message: `.md code { font-size: 0.88em }` of the 14 base.
+        static let inlineCode: CGFloat = 12.3
         /// `.tp-item`: a sidebar row's label.
         static let sidebarLabel: CGFloat = 14
         /// `.tp-group-name`: a sidebar group's head, semibold.

@@ -107,6 +107,7 @@ import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { TaskRunStoppedProducer } from './task-run-stopped.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import { sessionWord } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -355,15 +356,13 @@ async function fixture(stack: Stack, label: string): Promise<Fixture> {
       startsTaskWork: true,
     },
   });
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId: sourceSessionId,
       name: 'Bash',
       toolUseId: CITED,
       input: { command: 'npm test', description: 'the command this evidence is about' },
       isError: false,
-    },
-  });
+    });
   return {
     ownerId,
     workspaceId,

@@ -56,25 +56,27 @@ struct ConsoleView: View {
     /// The session whose Settings sheet is open (`SessionSettingsSheet`), from Settings… in the ⋯ menu
     /// or the Mac toolbar.
     @State private var settingsSession: Session?
-    #if os(iOS)
     /// The ⋯ menu's Rename… (web double-clicks its header title). Seeded from the session's own
     /// title — not `SessionHeader.title`, whose agent-name fallback would otherwise be typed in as if
-    /// it were the name.
+    /// it were the name. The menu is the phone's nav bar's and the Mac header's (`macHeader`).
     @State private var renaming = false
     @State private var renameDraft = ""
     @State private var taggingSession: Session?
     @State private var confirmPurge = false
+    /// A phone's stack: the task or project the ⋯ menu opens goes over this console, so the back
+    /// swipe returns here (`opensPagesOverConsole`). False on the Mac.
+    @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
+    #if os(iOS)
     /// Gates the "needs you" banner to the compact shell — see the `safeAreaInset` below.
     @Environment(\.horizontalSizeClass) private var hSize
-    /// A phone's stack: the task or project the ⋯ menu opens goes over this console, so the back
-    /// swipe returns here (`opensPagesOverConsole`).
-    @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
     /// The project sessions sheet a phone's navigation bar button puts up (board 5), and what a
     /// press inside it opens once it has closed.
     /// Carried by the presentation itself (`.sheet(item:)`): a `.sheet(isPresented:)` whose content
     /// read the address from a second state built an empty sheet on its first press.
     @State private var projectSheet: ProjectSheetTarget?
     @State private var afterProjectSheet: (() -> Void)?
+    /// The sheet opens at full height every time (owner 2026-12-01); a drag can still take it to medium.
+    @State private var projectSheetDetent: PresentationDetent = .large
     #endif
 
     var body: some View {
@@ -182,11 +184,16 @@ struct ConsoleView: View {
     /// `TailPinning.followsGeometry`).
     @ViewBuilder
     private func transcriptAndBand(_ console: ConsoleModel, navTitleWidth: CGFloat) -> some View {
+        #if os(macOS)
+        let showsStatusBar = false
+        #else
+        let showsStatusBar = true
+        #endif
         let transcript = TranscriptView(console: console, hidesStickyQuestion: foldsChrome(console),
                                         reviewingCard: approvalReview != nil || promotionReview != nil,
                                         questionWidth: navTitleWidth,
                                         readingBack: $readingBack, bandFolded: foldsBand(console),
-                                        bandOpened: $bandOpened)
+                                        bandOpened: $bandOpened, showsStatusBar: showsStatusBar)
         #if os(iOS)
         if #available(iOS 26.0, *) {
             transcript
@@ -207,11 +214,59 @@ struct ConsoleView: View {
         }
         #else
         VStack(spacing: 0) {
+            macHeader
             transcript
             composerBand(console)
         }
         #endif
     }
+
+    #if os(macOS)
+    /// The conversation's own header, as the web heads one (board docs/mocks/macos-web-alignment, session row
+    /// "Header"): its title at 17 semibold — with the Coordinator badge a project's conversation carries — and ⋯
+    /// then Share at the right edge. The run word, lifecycle and time are not repeated under it: the web's header is
+    /// the title's row alone (owner, 2026-11-26); the list's row and Session settings carry them.
+    @ViewBuilder private var macHeader: some View {
+        let session = appModel.session(id: sessionID)
+        HStack(spacing: 8) {
+            Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+                .font(.orbitHeader)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .accessibilityAddTraits(.isHeader)
+            if let session { SessionCoordinatorBadge(session: session) }
+            Spacer(minLength: 8)
+            if let session {
+                HStack(spacing: 6) {
+                    sessionMenu(session)
+                        .macPlainMenu()
+                        .help("More actions")
+                    // Share…, a button of its own beside ⋯ as on the wide web; none in Trash, where a
+                    // session can't be shared (docs/share-links-design.md §3).
+                    if session.effectiveLifecycleState != .trash {
+                        Button { showShare = true } label: {
+                            Label("Share session", systemImage: "square.and.arrow.up")
+                                .labelStyle(.iconOnly)
+                                .font(.orbitGlyph)
+                                .foregroundStyle(OrbitTokens.Palette.text1)
+                                .frame(width: 32, height: 32)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Share a read-only link to this session")
+                    }
+                }
+            }
+        }
+        // Level with the list head's name beside it; the window's own band above holds the traffic lights.
+        .frame(height: 24)
+        .padding(.leading, OrbitTokens.Space.paneGutter)
+        .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
+        .padding(.top, 2)
+        .padding(.bottom, 10)
+    }
+    #endif
 
     /// The band under the transcript: its members, or — folded while the reader goes back through the
     /// history (`foldsBand`) — the one pill they stand behind (`ComposerBandFold`), centred and sunk
@@ -711,7 +766,7 @@ struct ConsoleView: View {
                 })
             }
             .environment(appModel)
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large], selection: $projectSheetDetent)
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $taggingSession) { session in
@@ -720,51 +775,14 @@ struct ConsoleView: View {
                 .task { await appModel.loadSessionTags() }
         }
         #else
-        // The same link on macOS, from the window toolbar: a detail pane's own actions sit at
-        // `.primaryAction` there, as the project and task pages' menus do.
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                // No Share on a landing session (LS6): it is platform work, not a conversation,
-                // and its page's own ⋯ menu is the whole of what it offers.
-                if appModel.session(id: sessionID)?.isLanding != true {
-                    Button { showShare = true } label: {
-                        Label("Share session", systemImage: "square.and.arrow.up")
-                    }
-                    .help("Share a read-only link to this session")
-                }
-            }
-            // Move…, the iPhone's ⋯ menu item, beside Share: the same Move panel the list's rows
-            // open. None on a landing session (LS6), nor in Trash, where there is nothing to file.
-            ToolbarItem(placement: .primaryAction) {
-                if let session = appModel.session(id: sessionID), session.isLanding != true,
-                   session.effectiveLifecycleState != .trash {
-                    Button { openMove(session) } label: {
-                        Label("Move…", systemImage: "folder")
-                    }
-                    .help("Move this session to a folder or another workspace")
-                    .disabled(sessionWorkspace(session) == nil)
-                }
-            }
-            // Settings…, the iPhone's ⋯ menu item after Tags…: the same sheet. None on a landing
-            // session (LS6), which has no engine to set up.
-            ToolbarItem(placement: .primaryAction) {
-                if let session = appModel.session(id: sessionID), session.isLanding != true {
-                    Button { settingsSession = session } label: {
-                        Label(SessionSettingsPanel.menuItem, systemImage: "gearshape")
-                    }
-                    .help("Session settings: labels, public link, environment, notifications and info")
-                }
-            }
-            // Agent Tools (docs/mocks/agent-tools board ⑤): what the agent here can reach in Orbit and what
-            // it was told, read-only. None on a landing session (LS6), which runs no engine.
-            ToolbarItem(placement: .primaryAction) {
-                if appModel.session(id: sessionID)?.isLanding != true {
-                    Button { showAgentTools = true } label: {
-                        Label(AgentToolsCopy.title, systemImage: "puzzlepiece.extension")
-                    }
-                    .help(AgentToolsCopy.sessionLead)
-                }
-            }
+        // The Mac heads the conversation itself (`macHeader`): its ⋯ raises Rename… and Tags… as the
+        // phone's nav-bar menu does, and Share is the button beside it. The window toolbar keeps none of
+        // the session's actions (board docs/mocks/macos-web-alignment, session row "Header").
+        .sessionRenameAlert(isPresented: $renaming, draft: $renameDraft, sessionID: sessionID)
+        .sheet(item: $taggingSession) { session in
+            SessionTagSheet(session: session)
+                .environment(appModel)
+                .task { await appModel.loadSessionTags() }
         }
         .sheet(isPresented: $showAgentTools) {
             let session = appModel.session(id: sessionID)
@@ -843,11 +861,12 @@ struct ConsoleView: View {
     /// The project glyph and the project's session count ("⊞ 11"); while anything the sheet shows is
     /// active the glyph gives its place to the session rows' spinner, in the accent (owner
     /// 2026-11-17, docs/mocks/project-sessions-button-running, option C). A press puts the
-    /// project's sessions page up as a sheet, opening at medium height.
+    /// project's sessions page up as a sheet, opening at full height.
     private func projectSessionsButton(_ projectID: String) -> some View {
         let count = appModel.projectSessionCount(projectID)
         let active = appModel.projectActive(projectID)
         return Button {
+            projectSheetDetent = .large
             projectSheet = ProjectSheetTarget(
                 address: appModel.projectSheetAddress(projectID, session: appModel.session(id: sessionID)))
         } label: {
@@ -882,7 +901,8 @@ struct ConsoleView: View {
         movingSession = session
     }
 
-    #if os(iOS)
+    /// The session's ⋯: the phone's nav bar holds it, and the Mac's header (`macHeader`) beside Share,
+    /// which on the Mac is a button of its own as on the wide web (so the Mac's menu leaves it out).
     private func sessionMenu(_ session: Session) -> some View {
         Menu {
             if session.effectiveLifecycleState == .trash {
@@ -896,9 +916,11 @@ struct ConsoleView: View {
                 }
             } else {
                 Section {
+                    #if os(iOS)
                     Button { showShare = true } label: {
                         Label(SharePanelCopy.share, systemImage: "square.and.arrow.up")
                     }
+                    #endif
                     if let url = appModel.sessionWebURL(session.id) {
                         Button {
                             PlatformPasteboard.copyString(url.absoluteString)
@@ -929,6 +951,13 @@ struct ConsoleView: View {
                     Button { settingsSession = session } label: {
                         Label(SessionSettingsPanel.menuItem, systemImage: "gearshape")
                     }
+                    #if os(macOS)
+                    // What the agent here can reach in Orbit and what it was told (docs/mocks/agent-tools
+                    // board ⑤), an item of the web's ⋯ too.
+                    Button { showAgentTools = true } label: {
+                        Label(AgentToolsCopy.title, systemImage: "puzzlepiece.extension")
+                    }
+                    #endif
                 }
                 if let taskID = session.taskId {
                     Section {
@@ -972,7 +1001,15 @@ struct ConsoleView: View {
                 }
             }
         } label: {
+            #if os(iOS)
             Image(systemName: "ellipsis")
+            #else
+            Image(systemName: "ellipsis")
+                .font(.orbitGlyph)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .frame(width: 32, height: 32)
+                .contentShape(Rectangle())
+            #endif
         }
         .menuOrder(.fixed)
         .accessibilityLabel("Session actions")
@@ -985,7 +1022,6 @@ struct ConsoleView: View {
             Text("This session and its full transcript will be permanently deleted. This can't be undone.")
         }
     }
-    #endif
 }
 
 #if os(macOS)
@@ -1078,6 +1114,9 @@ struct TranscriptView: View {
     var bandFolded = false
     /// The bar was tapped open; the reader's next drag folds the band again.
     var bandOpened: Binding<Bool> = .constant(false)
+    /// macOS: the "state · lifecycle · when" band over the transcript. A session's console heads itself
+    /// instead (`ConsoleView.macHeader`, the web's title row) and turns it off; a wiki chat keeps it.
+    var showsStatusBar = true
     @State private var reviewSessionID: String?
     /// The settled-items folds the reader opened, by their first card's row id (D1 = A).
     @State private var settledFoldsOpen: Set<String> = []
@@ -1252,6 +1291,10 @@ struct TranscriptView: View {
         .environment(\.runnerUpdatingFoot, runnerUpdatingFoot)
         // A turn its owner started over the runner's limit: `Running  over limit · 17/16` under its message.
         .environment(\.runningOverLimitFoot, runningOverLimitFoot)
+        #if os(macOS)
+        // Copy and the time under each finished turn's last reply (web `TurnFoot`).
+        .environment(\.turnFeet, TurnFoot.feet(console.state.items, ends: console.state.turnEnds))
+        #endif
         // …and where that message is one no runner has taken, Cancel beside the tag (`HeldCancel`).
         .environment(\.heldCancel, { [console] bubble in Task { await console.cancelHeld(bubble) } })
         // A `Not sent` message's Retry and Put back; Retry waits while another send is on its way.
@@ -1263,7 +1306,9 @@ struct TranscriptView: View {
         // macOS shows the session state in this band. iOS gave the state up with the nav-bar title,
         // for reading space (see `ConsoleView`'s toolbar), so the band is retired there.
         #if os(macOS)
-        .safeAreaInset(edge: .top, spacing: 0) { statusBar }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showsStatusBar { statusBar }
+        }
         #endif
     }
 
@@ -1643,17 +1688,9 @@ struct TranscriptView: View {
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.26), value: handingOver)
             }
         }
-        #else
-        // Shown whenever such a question exists — including at the bottom — exactly like web, not
-        // gated on `atBottom`. In-flow inset (not an overlay) so it pushes content down like web: a
-        // `scrollTo(anchor: .top)` then lands the target just *below* the header, not hidden under it.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if #available(iOS 18, macOS 15, *), !hidesStickyQuestion, let q = stuckBubble {
-                stickyQuestion(q, proxy: proxy)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
         #endif
+        // The Mac draws no sticky "↑ Your question" band: the web pins no question over its
+        // conversation, and the owner dropped it (board docs/mocks/macos-web-alignment, ruling 3).
         .animation(.easeOut(duration: 0.15), value: atBottom)
         .animation(.easeOut(duration: 0.15), value: stranded)
         // Only fires when the header appears/disappears (not on every text swap), so animating it
@@ -1805,13 +1842,25 @@ struct TranscriptView: View {
 
     /// Only the load-earlier spinner and the tail row differ from the chat-flow insets.
     private func rowInsets(_ row: TranscriptRow) -> EdgeInsets {
+        let leading = Self.rowLeading, trailing = Self.rowTrailing
         switch row {
-        case .loadOlder: return EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
+        case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
         case .bottom:    return EdgeInsets()
-        case .turnHead:  return EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16)
-        default:         return EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
+        case .turnHead:  return EdgeInsets(top: 0, leading: leading, bottom: 4, trailing: trailing)
+        default:         return EdgeInsets(top: 6, leading: leading, bottom: 6, trailing: trailing)
         }
     }
+
+    #if os(macOS)
+    /// The web's gutters (board docs/mocks/macos-web-alignment, session row "Transcript width"): its replies start
+    /// 32 from the panel's column edge and its bubbles end 20 short of the other, where the table's own cell inset
+    /// (`OrbitTokens.Space.listInset`) already gives 8 of each.
+    private static let rowLeading = OrbitTokens.Space.paneGutter + 12 - OrbitTokens.Space.listInset
+    private static let rowTrailing = OrbitTokens.Space.paneGutter - OrbitTokens.Space.listInset
+    #else
+    private static let rowLeading: CGFloat = 16
+    private static let rowTrailing: CGFloat = 16
+    #endif
 
     /// Where a transfer card's "Show in Drive" goes: the file in its folder on the Mac's Drive page. The phone
     /// has no Drive page, so its card has no such press.

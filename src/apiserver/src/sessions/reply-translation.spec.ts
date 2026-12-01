@@ -147,7 +147,6 @@ function world(opts: { translation?: boolean; preferences?: Record<string, unkno
     $executeRaw: async () => 1,
     runEvent,
     approval,
-    toolCall: { createMany: async () => ({ count: 0 }), updateMany: async () => ({ count: 0 }), findMany: async () => [] },
     sessionRequest: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     conversationTurn: { findMany: async () => [], findFirst: async () => null },
     projectCoordinatorWake: { findMany: async () => [] },

@@ -125,6 +125,17 @@ struct WikiChatHost: ViewModifier {
         #endif
     }
 
+    /// Whether the panel stays folded until the button opens it: a phone, and on a Mac a window narrower than the web's
+    /// docking width (`WIKI_CHAT_WIDTH.docked`, 1200), where the web shows only the round button. The window is the
+    /// page's width plus the rail and the panel's gap.
+    private var foldedUntilOpened: Bool {
+        #if os(macOS)
+        return available + OrbitTokens.Sidebar.width + OrbitTokens.Space.panelGap < 1200
+        #else
+        return compact
+        #endif
+    }
+
     func body(content: Content) -> some View {
         if let chat = model.wikiChat, let space = model.wiki?.currentSpace {
             hosted(content, chat: chat, space: space)
@@ -175,7 +186,7 @@ struct WikiChatHost: ViewModifier {
             .onChange(of: chat.focusedSessionID) { _, _ in model.syncConsoleFocus() }
             .onAppear { model.syncConsoleFocus() }
             .onDisappear { model.syncConsoleFocus() }
-            .onChange(of: compact, initial: true) { _, sheet in
+            .onChange(of: foldedUntilOpened, initial: true) { _, sheet in
                 chat.asSheet = sheet
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: space.id, settingsOnTop: model.nav.wikiSettingsOnTop)

@@ -71,6 +71,7 @@ import { sessionMessageBlock } from './session-message';
 import { SessionsService } from './sessions.service';
 import { type SessionFixture, WORD_SELECT, wordOf } from '../test-support/session-word';
 import { turnStateOfWord } from './session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 declare global {
   interface BigInt { toJSON(): string; }
@@ -302,9 +303,7 @@ test('what a session answers about a run reaches the run only as the table says'
   /** The run submits a revision quoting the task's own standard, with a call of its own to cite. */
   async function submitted(taskId: string, run: string): Promise<void> {
     const toolUseId = `toolu_${randomUUID().slice(0, 12)}`;
-    await prisma.toolCall.create({
-      data: { sessionId: run, name: 'Bash', toolUseId, input: { command: 'npm test', description: 'the suite' }, isError: false },
-    });
+    await seedToolCalls(prisma, { sessionId: run, name: 'Bash', toolUseId, input: { command: 'npm test', description: 'the suite' }, isError: false });
     await evidence.submit(ownerId, taskId, agent, {
       sourceSessionId: run,
       evidence: {
