@@ -20,6 +20,7 @@ interface PlanNode {
   'Index Name'?: string;
   'Actual Rows'?: number;
   'Actual Loops'?: number;
+  'Rows Removed by Filter'?: number;
   Filter?: string;
   Plans?: PlanNode[];
 }
@@ -44,7 +45,11 @@ function assertReadsErrorsOnly(plan: PlanNode[], who: string): void {
   for (const node of [errors[0], ...(heap ? [heap] : [])]) {
     assert.ok(!(node.Filter ?? '').includes('isError'), `${who} asks no row its error flag: the index predicate holds it (${node.Filter})`);
   }
-  if (heap) assert.equal(heap['Actual Rows'], 3, `${who}'s bitmap heap scan reads the three error rows (${shown})`);
+  // The heap scan visits the three error rows; the one a later result supersedes is dropped by the newest-result check.
+  if (heap) {
+    assert.equal((heap['Actual Rows'] ?? 0) + (heap['Rows Removed by Filter'] ?? 0), 3,
+      `${who}'s bitmap heap scan visits the three error rows and no other (${shown})`);
+  }
   for (const node of onRunEvent.filter((n) => n !== errors[0] && n !== heap)) {
     assert.ok(['Index Scan', 'Index Only Scan'].includes(node['Node Type']) && (node['Actual Loops'] ?? 0) <= 3,
       `${who}: every other read of run_event is an index probe, once per error at most (${shown})`);
