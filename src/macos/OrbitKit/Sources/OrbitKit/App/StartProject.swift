@@ -384,8 +384,9 @@ public enum StartProject {
     public static let viewDetails = "View details"
     /// The badge beside the review's one heading.
     public static let provenance = "FROM ORBIT"
-    /// At the foot of the one-column plan preview, which a press anywhere on opens full screen.
-    public static let tapToOpenGraph = "Tap to open the whole graph"
+    /// Along the foot of the one-column preview of a plan too big to draw whole, which is one press
+    /// (web's `START_OPEN_WHOLE_GRAPH`).
+    public static let tapToOpenGraph = "Tap to open the whole graph ⤢"
 
     /// The preview's one line under its heading: "Orbit Cloud sandboxes v1 · 10 criteria · 21 tasks".
     public static func previewSummary(_ title: String, criteria: Int, tasks: Int) -> String {

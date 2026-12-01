@@ -4307,10 +4307,7 @@ struct StartProjectCard: View {
 
     /// The preview's foot: the graph fades out under `Tap to open the whole graph ⤢`.
     private var tapToOpen: some View {
-        HStack(spacing: 4) {
-            Text(StartProject.tapToOpenGraph)
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-        }
+        Text(StartProject.tapToOpenGraph)
         .font(.orbitSubtext.weight(.semibold))
         .foregroundStyle(Color.accentColor)
         .frame(maxWidth: .infinity)

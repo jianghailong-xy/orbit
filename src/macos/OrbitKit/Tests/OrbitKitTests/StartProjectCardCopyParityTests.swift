@@ -130,6 +130,8 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         // The conversation's preview (docs/design/start-card-system.md, 1.1).
         assertDeclares(web, "START_VIEW_DETAILS_AND_ACT", StartProject.viewDetailsAndAct)
         assertDeclares(web, "START_VIEW_DETAILS", StartProject.viewDetails)
+        // The foot of the one-column plan preview (section 4, rule 3).
+        assertDeclares(web, "START_OPEN_WHOLE_GRAPH", StartProject.tapToOpenGraph)
         assertSentence(web, StartProject.previewSummary(Self.title, criteria: Self.count, tasks: 24),
                        [(Self.title, "${title}"), ("\(Self.count) criteria", "${criteria} criteria"),
                         ("24 tasks", "${tasks} tasks")], "the preview's summary line")
