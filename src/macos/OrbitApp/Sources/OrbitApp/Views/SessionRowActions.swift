@@ -132,14 +132,6 @@ struct SessionRow: View {
             .sessionCompletionConfirmation($completionConfirmation)
     }
 
-    @ViewBuilder private var menu: some View {
-        if let pick, pick.ids.contains(session.id) {
-            pickedMenu(pick)
-        } else {
-            rowMenu
-        }
-    }
-
     /// A picked row's menu: what the picked rows can do together.
     @ViewBuilder private func pickedMenu(_ pick: SessionPick) -> some View {
         let n = pick.ids.count
@@ -154,36 +146,41 @@ struct SessionRow: View {
         }
     }
 
-    @ViewBuilder private var rowMenu: some View {
-        // The project's sessions, in a group of their own above this session's actions.
-        if let onSessions {
-            Section {
-                Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: "list.bullet") }
+    @ViewBuilder private var menu: some View {
+        // A picked row's menu acts on every picked row (`pickedMenu`); any other row's is its own.
+        if let pick, pick.ids.contains(session.id) {
+            pickedMenu(pick)
+        } else {
+            // The project's sessions, in a group of their own above this session's actions.
+            if let onSessions {
+                Section {
+                    Button(action: onSessions) { Label(SessionProjectCopy.sessions, systemImage: "list.bullet") }
+                }
             }
-        }
-        // Rename stays out of the swipe actions — it opens an editor rather than performing
-        // the action, which is not what a swipe promises. Trash matches web, where the
-        // header title isn't editable for a trashed session.
-        if !isTrash { renameButton }
-        if !isTrash { pinAction.menuItem }
-        if !isTrash, let onTag {
-            Button { onTag() } label: { Label("Tags…", systemImage: "tag") }
-        }
-        positiveAction.menuItem
-        // Share…, as the task and project menus spell the item that opens this same panel.
-        if let shareAction {
-            Button(action: shareAction.perform) {
-                Label(SharePanelCopy.share, systemImage: shareAction.systemImage)
+            // Rename stays out of the swipe actions — it opens an editor rather than performing
+            // the action, which is not what a swipe promises. Trash matches web, where the
+            // header title isn't editable for a trashed session.
+            if !isTrash { renameButton }
+            if !isTrash { pinAction.menuItem }
+            if !isTrash, let onTag {
+                Button { onTag() } label: { Label("Tags…", systemImage: "tag") }
             }
-        }
-        // Move… after it, so the menu's tail runs Share… · Move… · Delete as the swipe does.
-        if let moveAction {
-            Button(action: moveAction.perform) {
-                Label("Move…", systemImage: moveAction.systemImage)
+            positiveAction.menuItem
+            // Share…, as the task and project menus spell the item that opens this same panel.
+            if let shareAction {
+                Button(action: shareAction.perform) {
+                    Label(SharePanelCopy.share, systemImage: shareAction.systemImage)
+                }
             }
+            // Move… after it, so the menu's tail runs Share… · Move… · Delete as the swipe does.
+            if let moveAction {
+                Button(action: moveAction.perform) {
+                    Label("Move…", systemImage: moveAction.systemImage)
+                }
+            }
+            Divider()
+            deleteAction.menuItem
         }
-        Divider()
-        deleteAction.menuItem
     }
 
     /// Each side's swipe actions from the screen edge inward; the first leading one is what a full
