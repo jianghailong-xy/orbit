@@ -26,7 +26,8 @@ drive is at `~/Files`, a stale link the runner deletes (`local_file.go:36`). Fix
    through the API. Its sessions still show in the session list tagged "From Drive" and open normally.
 3. **When the Cloud runner cannot take the chat**, the panel says why instead of falling back to another machine, and
    `POST /api/drive/chats` answers 409 with a code per state:
-   - `DRIVE_CHAT_CLOUD_OFF`: managed runners are switched off on this server (`managed-runner-gate.ts`) (**Owner**).
+   - `DRIVE_CHAT_CLOUD_OFF`: managed runners are switched off on this server (`managed-runner-gate.ts`): "Drive chat
+     is not available on this server", no button (owner O1, 2026-12-01).
    - `DRIVE_CHAT_CLOUD_UNAVAILABLE`: not eligible, account disabled, or the mapping is deleted (`ensure` will not
      recreate it, `managed-runner.service.ts:222`): "Drive chat needs Orbit Cloud, which is not available for this
      account", no button.
@@ -111,9 +112,8 @@ C3. After the change: one image per client showing web, before and after, plus w
 
 ## Open points (owner)
 
-- **O1. Servers with Orbit Cloud switched off (self-hosted).** Today Drive chat works there through the `drive_*` tools
-  on any machine. Under Rule 1 it would stop. Recommendation: when the gate is off, keep today's behaviour (the
-  owner's workspaces, the drive through tools) and apply this plan only where Orbit Cloud exists.
+- **O1. Decided 2026-12-01:** where Orbit Cloud is switched off, Drive chat reads "not available on this server", no
+  button. It does not fall back to the owner's own workspaces.
 - **O2. `/home/orbit` as the working directory.** It works, because worktrees are off and the directory always
   exists. But a home is not a file root for the runner (`src/runner-go/file_tools.go:536-576`), so "put ~/proj/out.pdf
   in Drive" is refused. It also puts the runner's config, every repository and the engines' credentials inside the
