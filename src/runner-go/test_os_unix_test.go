@@ -23,3 +23,6 @@ func testDup(fd int) (int, error) { return syscall.Dup(fd) }
 
 // testShellScriptLauncher is what runs the shell script at path: the script itself, executable as it is.
 func testShellScriptLauncher(_ *testing.T, path string) string { return path }
+
+// testOrbitExe is an absolute path for the Orbit CLI in tests that render it into instructions.
+const testOrbitExe = "/usr/local/bin/orbit"
