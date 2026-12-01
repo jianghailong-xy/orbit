@@ -291,6 +291,11 @@ func (r *runner) run(ctx context.Context, stop <-chan struct{}) {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	defer r.closeAll()
+	defer func() {
+		if !r.beatOut.IsZero() && time.Since(r.beatOut) <= ackLate {
+			r.g.stats.with(func(w *window) { w.HeartbeatsInFlight++ })
+		}
+	}()
 	r.dialAt = time.Now()
 	generating := true
 	stopC := stop

@@ -497,6 +497,22 @@ func TestNoHeartbeatIsLostToARenewal(t *testing.T) {
 	}
 }
 
+// A beat a runner stops waiting for, as the drain timeout or a signal makes it, is counted as in flight, so that the
+// report can tell it from one that went unanswered while the runner was running.
+func TestAHeartbeatOutWhenARunnerStopsIsCountedInFlight(t *testing.T) {
+	fg := &fakeGateway{t: t, beat: 100 * time.Millisecond, beatDelay: 2 * time.Second, tokenLife: time.Hour,
+		stored: map[string][]uint64{}, byProc: map[string]*websocket.Conn{}}
+	sum, _ := runFleet(t, fg, func(o *options) { o.drainTimeout = 50 * time.Millisecond })
+	w := sum.Whole.Counters
+	if w.HeartbeatsInFlight != 3 || w.HeartbeatsSent != w.HeartbeatAcks+w.HeartbeatsInFlight {
+		t.Errorf("%d sent, %d acknowledged, %d in flight at the stop; want one in flight for each of the 3 runners",
+			w.HeartbeatsSent, w.HeartbeatAcks, w.HeartbeatsInFlight)
+	}
+	if n := sum.Steady.Counters.HeartbeatsInFlight; n != 0 {
+		t.Errorf("the steady window counts %d beats in flight at the stop", n)
+	}
+}
+
 // assertStoredInOrder fails unless every session's stored seqs count up from 1, for sessions that stream; it returns
 // how many are stored. Under fg.mu.
 func (fg *fakeGateway) assertStoredInOrder(t *testing.T, sessions map[string]bool) int64 {
