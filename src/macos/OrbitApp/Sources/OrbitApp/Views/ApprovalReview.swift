@@ -353,7 +353,13 @@ struct ApprovalReviewSheet: View {
             .onChange(of: console.statusMessageRevision) { _, _ in
                 reviewStatusMessage = console.statusMessage
             }
+            #if os(macOS)
+            // A desktop start review's one header holds its Close (`StartProjectCard`), so its
+            // sheet draws no bar of its own under the footer; every other review keeps this one.
+            .toolbar { if !isStartReview { ApprovalReviewCloseButton { dismiss() } } }
+            #else
             .toolbar { ApprovalReviewCloseButton { dismiss() } }
+            #endif
         }
         .task {
             await console.refreshRulerQuestions(force: true)

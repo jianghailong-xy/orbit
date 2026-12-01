@@ -3755,7 +3755,7 @@ struct StartProjectCard: View {
         .toolbar(.hidden, for: .navigationBar)
         #else
         // The same on a desktop sheet: the card's header carries the title and the Close, so no
-        // second title and no ✕ bar under the footer.
+        // second title here.
         .toolbar(inReview ? .hidden : .automatic, for: .windowToolbar)
         #endif
         #if os(iOS)
