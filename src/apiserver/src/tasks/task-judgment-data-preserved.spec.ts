@@ -3666,7 +3666,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1911 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY and builds the partial unique
       // index owner_request_git_identity_pending_key over no rows. Constraint swaps only: no row written, no trigger,
       // function, preserved relation or DONE fence changes. Written as 1910, renumbered to 1911 after main took 1910.
-      '1911_owner_request_git_identity'],
+      '1911_owner_request_git_identity',
+      // 1913 adds the nullable user.closed_at and user_identity.refresh_token_enc (catalog only, no default, no row
+      // rewritten) and widens user_identity_provider_chk to admit 'apple'. Only `user` and `user_identity` are touched;
+      // no trigger, function, preserved relation or DONE fence changes.
+      '1913_account_closure_apple_sign_in',
+      // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
+      // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
+      // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
+      '1951_account_purge'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

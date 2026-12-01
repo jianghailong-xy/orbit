@@ -43,7 +43,7 @@ If you registered with `--no-service`, run `orbit run` in a terminal you keep op
 ## 4. Still offline?
 
 - The machine may not reach your Orbit server (network, VPN, firewall or proxy). The long guide has two `curl` checks for this.
-- A runner whose credential was revoked gets refused. Register it again from **Register a machine**.
+- A runner whose credential was revoked gets refused. Register it again from **Add a machine**.
 
 ## Updating is not offline
 

@@ -434,9 +434,10 @@ func TestLinkDaemonRoutesAreTheControllersGuardedRoutes(t *testing.T) {
 	// main checkout answers (docs/main-checkout-git-contract.md §10), since 2026-11-13 the batch takeover, and since
 	// 2026-11-17 the Claude account swap's answer (docs/claude-default-swap-contract.md §5), and since 2026-11-22 the
 	// release report (session-release/v1, docs/session-three-state-plan.md step 6.1), and since 2026-11-25 the slot
-	// return (docs/runner-update-drain-design.md §7.3); less /complete, since the cleanup after the cut-over.
-	if n := len(guarded) + len(open); n != 61 {
-		t.Errorf("the controller has %d routes; 61 since the slot return", n)
+	// return (docs/runner-update-drain-design.md §7.3), and since 2026-12-01 the reply-file wake
+	// (reply_attachments.go requestReplyFileSelfFix); less /complete, since the cleanup after the cut-over.
+	if n := len(guarded) + len(open); n != 62 {
+		t.Errorf("the controller has %d routes; 62 since the reply-file wake", n)
 	}
 }
 
