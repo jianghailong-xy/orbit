@@ -1,7 +1,7 @@
 /**
  * A tool call as the runner's ingest records it, for the wiki's pg specs (project 356v5h8LCV5f0GRibgpOd, "Remove the
  * tool_call table"): its `tool_use` event, its `tool_result` event, and — while the table exists — the `tool_call` row
- * ingest copies from them (runner-api.controller.ts `writeToolCalls`). The wiki reads calls from the events
+ * ingest copied from them until it stopped writing the table. The wiki reads calls from the events
  * (common/run-event-tool-calls.ts); the row is what a `tool_call` source recorded before the move names by its id.
  *
  * Payloads are the shapes ingest stores: a tool_use `{ id, name, input }`, a tool_result `{ toolUseId, content, isError }`.

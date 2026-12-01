@@ -1,9 +1,10 @@
 /**
  * The run_event tool-call helper (common/run-event-tool-calls.ts) answers exactly what `tool_call` holds.
  *
- * Calls are reported through the runner door's own handler, over the runner link as production takes them, so the
- * ingest writes `tool_call` as it does today; then every helper read is held to the rows it wrote, read through the
- * same delegate or SQL the readers use now. The cases the pairing has to get right:
+ * Calls are reported through the runner door's own handler, over the runner link as production takes them. Ingest no
+ * longer writes `tool_call`, so after each batch the spec writes the rows ingest wrote for it until it stopped
+ * (recordAsIngestDid), and every helper read is held to them, read through the same delegate or SQL the readers used.
+ * The cases the pairing has to get right:
  *
  *   - a call and its result in one batch, and a call whose result arrives in the next batch (split batches);
  *   - a call with two results, in two batches and in one: the later one wins (duplicated result);
@@ -15,9 +16,6 @@
  * across an owner's sessions with and without a task, which sessions carry an id, a session's calls with filters, the
  * newest call, counts per session and within a window of `startedAt` (the tool_use's created_at, which holds the same
  * runner timestamp as tool_call.started_at), and the two SQL fragments a larger statement interpolates.
- *
- * The merged link call writes tool_call through writeCallToolCalls rather than writeToolCalls;
- * runner-link-merged-events.pg.spec.ts (10) holds that both leave the same rows, of two results the later one included.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/run-event-tool-calls.pg.spec.ts
  *
@@ -155,6 +153,33 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
     return { ownerId, runner };
   }
 
+  /**
+   * The tool_call rows ingest wrote for a batch until it stopped (runner-api.controller.ts before project
+   * 356v5h8LCV5f0GRibgpOd removed the writes): a row for each tool_use, its id minted as it is written, then the outcome
+   * of each tool_result that names its call on that call's rows, in the order of the batch.
+   */
+  async function recordAsIngestDid(sessionId: string, events: Array<Reported & { ts: string }>) {
+    const uses = events.filter((e) => e.type === RunEventType.TOOL_USE);
+    if (uses.length > 0) {
+      await prisma.toolCall.createMany({
+        data: uses.map((e) => ({
+          sessionId,
+          name: String(e.payload.name ?? 'unknown'),
+          toolUseId: String(e.payload.id ?? '') || null,
+          input: (e.payload.input ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+          startedAt: new Date(e.ts),
+        })),
+      });
+    }
+    for (const e of events) {
+      if (e.type !== RunEventType.TOOL_RESULT || String(e.payload.toolUseId ?? '') === '') continue;
+      await prisma.toolCall.updateMany({
+        where: { sessionId, toolUseId: String(e.payload.toolUseId) },
+        data: { output: (e.payload.content ?? Prisma.JsonNull) as Prisma.InputJsonValue, isError: !!e.payload.isError, finishedAt: new Date(e.ts) },
+      });
+    }
+  }
+
   /** A live session of that runner, and a door that reports its events over the link, numbered from 1. */
   async function session(owner: { ownerId: string; runner: { id: string } }, taskId: string | null = null) {
     const sessionId = randomUUID();
@@ -179,10 +204,10 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
     const base = Date.parse('2026-12-01T00:00:00.000Z');
     let seq = 0;
     const report = async (events: Reported[]) => {
-      const answer = await door.events(owner.runner, sessionId, {
-        events: events.map((event) => ({ ...event, seq: ++seq, ts: new Date(base + seq * 1_000).toISOString() })),
-      } as never, { leaseOwner, requestId: null, afterSeq: null });
+      const stamped = events.map((event) => ({ ...event, seq: ++seq, ts: new Date(base + seq * 1_000).toISOString() }));
+      const answer = await door.events(owner.runner, sessionId, { events: stamped } as never, { leaseOwner, requestId: null, afterSeq: null });
       assert.deepEqual((answer as { rejected?: unknown[] }).rejected ?? [], [], 'every event is stored');
+      await recordAsIngestDid(sessionId, stamped);
     };
     /** The time an event at this seq was reported at. */
     const at = (n: number) => new Date(base + n * 1_000);
@@ -247,7 +272,7 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
     for (const sessionId of sessions) {
       const table = await rows({ sessionId });
       const helper = (await listToolCalls(prisma, [sessionId], { output: true })).map(fromHelper);
-      assert.ok(table.length > 0, 'the fixture: ingest wrote tool_call rows');
+      assert.ok(table.length > 0, 'the fixture: the reference tool_call rows are written');
       assert.deepEqual(helper, table, `session ${sessionId}: the helper lists what tool_call holds, in its order`);
     }
   });

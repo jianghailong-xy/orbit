@@ -1,9 +1,9 @@
 /**
  * Every tool-call question, answered from `run_event` (project 356v5h8LCV5f0GRibgpOd, "Remove the tool_call table").
  *
- * `tool_call` is a copy: ingest (runner-api.controller.ts, `ingestSteps` and `writeToolCalls` / `writeCallToolCalls`)
- * writes a row for each tool_use event and puts each tool_result's outcome on the rows of its call. This module reads
- * the same answer out of the events themselves, so that every reader can move off the table before it is dropped. It is
+ * `tool_call` was a copy: until it stopped, ingest (runner-api.controller.ts, `ingestSteps`) wrote a row for each
+ * tool_use event and put each tool_result's outcome on the rows of its call. This module reads the same answer out of
+ * the events themselves, so that every reader moved off the table before ingest stopped writing it. It is
  * the one place that spells a tool-call read of `run_event`: a reader calls a function here, or interpolates one of the
  * SQL fragments below, and writes no `payload->>'id'` of its own.
  *
@@ -22,7 +22,7 @@
  *
  * WHICH CLOCK REPLACES started_at
  * -------------------------------
- * `startedAt` is the tool_use event's `created_at`, and `finishedAt` the result event's. Ingest writes both columns of
+ * `startedAt` is the tool_use event's `created_at`, and `finishedAt` the result event's. Ingest wrote both columns of
  * both tables from the same value, `new Date(e.ts)`, the runner's own timestamp of the event: `tool_call.started_at`
  * and the tool_use's `run_event.created_at` are equal on every row, as are `finished_at` and the result's
  * `created_at`. A count over a time window (coordinator convergence, the project fuse's newest call) therefore counts
@@ -30,8 +30,8 @@
  * clock, which would move a call whose batch was delayed (a spool sent after a reconnect) across a window's edge, and
  * it is null on the rows ingested before migration 0201, so a window over it would lose them.
  *
- * WHERE THE ANSWER CAN DIFFER FROM tool_call, AND WHY run_event IS THE RIGHT ONE
- * -----------------------------------------------------------------------------
+ * WHERE THE ANSWER CAN DIFFER FROM THE tool_call TABLE, AND WHY run_event IS THE RIGHT ONE
+ * -----------------------------------------------------------------------------------------
  *   - A batch sent again over HTTPS (before the runner link) inserted its tool_call rows again; `run_event` keeps one
  *     row per seq. Over the link, the only ingest production takes, a batch is stored once per seq, tool calls included.
  *   - A tool_result whose batch arrived before its tool_use's batch found no row to update, and the table lost it; here
@@ -51,7 +51,7 @@
  * session (`newestToolCallEventId`) reads no result.
  *
  * run-event-tool-calls.pg.spec.ts (src/runner-api) seeds calls through the real ingest and holds every answer here to
- * the `tool_call` rows that ingest wrote.
+ * the `tool_call` rows that ingest wrote for them, which the spec now writes itself as ingest did.
  */
 import { Prisma } from '@prisma/client';
 

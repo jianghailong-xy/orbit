@@ -70,19 +70,24 @@ function makeController(
     updateMany: [] as any[],
     update: [] as any[],
     executeRaw: [] as string[],
-    toolCreate: [] as any[],
-    toolUpdate: [] as any[],
+    /** Each collection of the cards of returned calls (reapApprovalsOfReturnedCalls): its arguments. */
+    approvalReaps: [] as any[],
   };
   const publishedEvents: any[] = [];
-  /** The `tool_call` table, as much of it as the fold reads: what a call was, and its result. */
-  const toolCallRows: Array<Record<string, unknown>> = [];
   const tx = {
     $queryRaw: async (...args: unknown[]) => {
       // The launch read-back pairs tool_use with tool_result in run_event (common/run-event-tool-calls.ts);
-      // the double answers it from the calls this batch wrote, which is what that read finds in the table.
+      // the double answers it from the events the batches stored, a call's output its latest result's content.
       if (renderRawQuery(args).text.includes(`u."type" = 'tool_use'`)) {
-        return toolCallRows.map((row) => ({
-          sessionId: 'session-1', toolUseId: row.toolUseId, name: row.name, input: row.input, output: row.output ?? null,
+        const stored = calls.createMany.flatMap((c) => c.data as Array<{ seq: number; type: string; payload: Record<string, unknown> }>)
+          .sort((x, y) => x.seq - y.seq);
+        return stored.filter((e) => e.type === RunEventType.TOOL_USE).map((use) => ({
+          sessionId: 'session-1',
+          toolUseId: use.payload.id,
+          name: use.payload.name,
+          input: use.payload.input,
+          output: stored.filter((e) => e.type === RunEventType.TOOL_RESULT && e.payload.toolUseId === use.payload.id)
+            .reduce<unknown>((_, e) => e.payload.content ?? null, null),
         }));
       }
       return [{ id: 'session-1', leaseOwnerMatches: true }];
@@ -107,34 +112,14 @@ function makeController(
       findMany: async (args: { where: { sessionId: string; seq: { in: number[] } } }) =>
         (runEventTable ?? []).filter((r) => r.sessionId === args.where.sessionId && args.where.seq.in.includes(r.seq)),
     },
-    // Every tool_use is denormalized into tool_call on create, and its tool_result pairs back
-    // via updateMany. Record both so a test can assert the id is stored and the outcome lands —
-    // and keep the rows, because that is the table the running-set fold reads a background
-    // launch's verdict out of (bg-launch-receipt.ts).
-    toolCall: {
-      createMany: async (args: any) => {
-        calls.toolCreate.push(args);
-        for (const row of args.data as Array<Record<string, unknown>>) {
-          toolCallRows.push({ ...row, output: null });
-        }
-        return { count: args.data.length };
-      },
-      updateMany: async (args: any) => {
-        calls.toolUpdate.push(args);
-        for (const row of toolCallRows) {
-          if (row.toolUseId === args.where.toolUseId) row.output = args.data.output ?? null;
-        }
-        return { count: 1 };
-      },
-      findMany: async (args: { where: { toolUseId: { in: string[] } } }) =>
-        toolCallRows.filter(
-          (row) => row.toolUseId != null && args.where.toolUseId.in.includes(String(row.toolUseId)),
-        ),
-    },
+    // No `toolCall` delegate: ingest writes no tool_call row, and one that tried would throw here.
     // A returned call collects its still-PENDING card (reapApprovalsOfReturnedCalls); these
     // sessions have none.
     approval: {
-      updateManyAndReturn: async () => [],
+      updateManyAndReturn: async (args: any) => {
+        calls.approvalReaps.push(args);
+        return [];
+      },
     },
     sessionRequest: noSessionRequests(),
     conversationTurn: {
@@ -751,9 +736,9 @@ test('an undelivered Codex 429 retry exhaustion error arms no automatic retry', 
   );
 });
 
-// A tool_use stores its id, and the tool_result pairs back to the row to fill the outcome —
-// output/is_error/finished_at were dead columns until the id gave the result something to join to.
-test('a tool_result fills the outcome of the tool_call its tool_use created', async () => {
+// A tool_result returns the call its id names: the card that call asked is collected by that id.
+// The call itself is its two events; ingest writes no tool_call row (the double has no delegate for one).
+test('a tool_result returns its call by its id, and writes no tool_call row', async () => {
   const { calls, controller } = makeController();
 
   await controller.events({ id: 'runner-1' }, 'session-1', {
@@ -773,16 +758,15 @@ test('a tool_result fills the outcome of the tool_call its tool_use created', as
     ],
   });
 
-  assert.equal(calls.toolCreate[0].data[0].toolUseId, 'toolu_1', 'the tool_use id is stored');
-  assert.equal(calls.toolUpdate.length, 1, 'the result pairs back to exactly one row');
-  assert.deepEqual(calls.toolUpdate[0].where, { sessionId: 'session-1', toolUseId: 'toolu_1' });
-  assert.equal(calls.toolUpdate[0].data.output, 'created task t_9');
-  assert.equal(calls.toolUpdate[0].data.isError, false);
+  assert.deepEqual(calls.createMany.flatMap((c) => c.data.map((e: { seq: number }) => e.seq)), [50, 51], 'both events are stored');
+  assert.equal(calls.approvalReaps.length, 1, 'the returned call\'s cards are collected once');
+  assert.equal(calls.approvalReaps[0].where.sessionId, 'session-1');
+  assert.deepEqual(calls.approvalReaps[0].where.toolUseId, { in: ['toolu_1'] });
 });
 
-// A result whose runtime emitted no tool_use id must not run an update — { toolUseId: '' } would
-// smear one outcome across every id-less row an old runtime produced.
-test('a tool_result with no tool_use id updates nothing', async () => {
+// A result whose runtime emitted no tool_use id returns no call — { toolUseId: '' } would
+// match every id-less card.
+test('a tool_result with no tool_use id returns no call', async () => {
   const { calls, controller } = makeController();
 
   await controller.events({ id: 'runner-1' }, 'session-1', {
@@ -796,7 +780,7 @@ test('a tool_result with no tool_use id updates nothing', async () => {
     ],
   });
 
-  assert.equal(calls.toolUpdate.length, 0, 'an id-less result never issues an update');
+  assert.equal(calls.approvalReaps.length, 0, 'an id-less result collects no card');
 });
 
 test('a durable turn event still advances lastTurnAt', async () => {
@@ -1374,7 +1358,7 @@ test('tool_output is broadcast at live-only seq 0 but never persisted or treated
     ],
   });
   assert.equal(calls.createMany.length, 0);
-  assert.equal(calls.toolUpdate.length, 0, 'live output must not complete the tool_call row');
+  assert.equal(calls.approvalReaps.length, 0, 'live output must not return its call');
   assert.equal(calls.updateMany.length, 0, 'live output must not move session durable state');
   assert.equal(published(), 1);
   assert.equal(publishedEvents()[0].seq, 0, 'old clients must not advance their durable cursor');
