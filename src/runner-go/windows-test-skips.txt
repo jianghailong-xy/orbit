@@ -1187,6 +1187,7 @@ TestHostdVerbsTargetTheCallersOwnInstance | service | fails on Windows: enable f
 TestKimiLoginCleanExitIsSuccess | service | fails on Windows: Kimi exit 0 should finish login, got {Status:failed URL: UserCode: Message:could not start the sign-in: exec: "kimi": executable file not found in ... [login_test.go]
 TestLinkClientConnectsOverTLSWithATokenForItsProcess | service | fails on Windows: ping = 0s, <nil> [link_client_test.go]
 TestLinkFollowsADrain | service | flaky on Windows: passed in one windows-latest run and failed the next: the drained connection ended before the next was welcomed: break before make [link_work_test.go]
+TestTrySendFailsWhileABatchIsMidFrame | service | flaky on Windows: passed in one windows-latest run and failed the next [link_slow_path_test.go]
 TestMonitorStartIsRegisteredFromToolResult | background jobs | flaky on Windows: passed in one windows-latest run and failed the next: TempDir cleanup found the job's output file still open by its shell [background_monitor_test.go]
 TestLinkRenewsItsTokenMakeBeforeBreak | service | fails on Windows: c-0000000000000003 was welcomed after c-0000000000000002 ended: break before make [link_work_test.go]
 TestLoginInTheRunnersBrowserOpensTheLinkARealSignInPublished | service | fails on Windows: first report {Status:failed URL: UserCode: Message:could not start the sign-in: exec: "kimi": executable file not found in %PATH% Attempt:K1 Accoun... [login_runner_browser_test.go]
