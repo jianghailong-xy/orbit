@@ -26,9 +26,9 @@ struct MacTasksTable<Banners: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // The window's toolbar band already holds the web's 24pt above the page.
             header
                 .padding(.horizontal, 32)
-                .padding(.top, 24)
             banners
                 .padding(.horizontal, 20)
             columnHead

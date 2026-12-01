@@ -27,7 +27,8 @@ struct MacProjectsPage: View {
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 32)
-                .padding(.vertical, 24)
+                // The window's toolbar band already holds the web's 24pt above the page.
+                .padding(.bottom, 24)
             }
         }
         .task { await store.load() }

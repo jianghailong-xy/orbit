@@ -83,9 +83,16 @@ struct ProjectGlyphMark: View {
 private struct ProjectTriangle: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
+        #if os(iOS)
         path.move(to: CGPoint(x: rect.midX, y: rect.minY))
         path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
         path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        #else
+        // The web's Ready mark points along: a play triangle.
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        #endif
         path.closeSubpath()
         return path
     }
@@ -739,7 +746,8 @@ struct ProjectDetailView: View {
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 32)
-            .padding(.vertical, 24)
+            // The window's toolbar band already holds the web's 24pt above the page.
+            .padding(.bottom, 24)
         }
         #endif
     }
