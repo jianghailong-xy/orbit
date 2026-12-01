@@ -340,7 +340,12 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     /// → Resources → Capacity → Engines → Workspaces → About → Rotate Token… → Remove Runner.
     func testTheSectionsComeInTheMocksOrder() throws {
         let page = try detail()
-        let body = try slice(page, from: "Form {", to: ".formStyle(.grouped)")
+        let wholeBody = try slice(page, from: "Form {", to: ".formStyle(.grouped)")
+        // The Mac follows the web (Resources, Engines, Capacity); the iPhone keeps the mocks' order.
+        let macBlock = try slice(wholeBody, from: "#if os(macOS)\n            if managedWaiting {", to: "#else\n")
+        try assertInOrder(macBlock, ["resourcesSection(workspaces, now: now)", "enginesSection(offline: offline, now: now)",
+                                     "capacitySection(now: now)"], "the Mac's sections")
+        let body = wholeBody.replacingOccurrences(of: macBlock, with: "")
         try assertInOrder(body, ["head(now: now)", "if !items.isEmpty {", "attentionSection(items, now: now)",
                                  "resourcesSection(workspaces, now: now)", "capacitySection(now: now)", "enginesSection(offline: offline, now: now)",
                                  "workspacesSection(workspaces)", "aboutSection(now: now)", "rotateSection",
@@ -366,6 +371,13 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "Text(statusLine(now: now))", "RunnerPageFormat.hostLine(runner, managed: managedRow != nil)",
                       ".listRowBackground(Color.clear)"] {
             XCTAssertTrue(head.contains(piece), "the head lost \(piece)")
+        }
+        // The Mac's head follows the web: no tile, the presence in the status pill beside the name.
+        let macHead = try slice(head, from: "#if os(macOS)\n", to: "#else\n")
+        XCTAssertFalse(macHead.contains("RunnerMachineTile"), "the Mac's head has no icon tile")
+        for piece in ["RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)",
+                      "Text(statusLine(now: now))", "Text(host)"] {
+            XCTAssertTrue(macHead.contains(piece), "the Mac's head lost \(piece)")
         }
     }
 

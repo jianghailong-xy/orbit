@@ -701,6 +701,18 @@ struct RunnerDetailContent: View {
             if !items.isEmpty {
                 attentionSection(items, now: now)
             }
+            #if os(macOS)
+            // The web's order: Resources, Engines, then Capacity. The iPhone keeps its own below.
+            if managedWaiting {
+                managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
+                managedWaitingSection(RunnerPageCopy.RUNNER_ENGINES)
+                capacitySection(now: now)
+            } else {
+                resourcesSection(workspaces, now: now)
+                enginesSection(offline: offline, now: now)
+                capacitySection(now: now)
+            }
+            #else
             if managedWaiting {
                 managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
                 capacitySection(now: now)
@@ -710,6 +722,7 @@ struct RunnerDetailContent: View {
                 capacitySection(now: now)
                 enginesSection(offline: offline, now: now)
             }
+            #endif
             workspacesSection(workspaces)
             terminalsSection(now: now)
             aboutSection(now: now)
@@ -774,15 +787,37 @@ struct RunnerDetailContent: View {
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
         Section {
+            #if os(macOS)
+            // The web's head: the name, a status pill ("Online · 0 of 6 running") and the host line; no tile.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
+                        .font(.system(size: 24, weight: .semibold))
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)
+                        if let managed = managedRow {
+                            Text(managed.label).foregroundStyle(managed.ink)
+                        } else {
+                            Text(statusLine(now: now)).foregroundStyle(OrbitTokens.Palette.text1)
+                        }
+                    }
+                    .font(.orbitMeta)
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background(OrbitTokens.Palette.fillMuted, in: Capsule())
+                    Spacer(minLength: 0)
+                }
+                if !host.isEmpty {
+                    Text(host).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                }
+            }
+            .padding(.horizontal, 4)
+            #else
             HStack(spacing: 14) {
                 RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
-                        #if os(macOS)
-                        .font(.system(size: 24, weight: .semibold))
-                        #else
                         .font(.title3.weight(.bold))
-                        #endif
                         .lineLimit(2)
                     if let managed = managedRow {
                         Text(managed.label)
@@ -802,6 +837,7 @@ struct RunnerDetailContent: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 4)
+            #endif
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
         }
