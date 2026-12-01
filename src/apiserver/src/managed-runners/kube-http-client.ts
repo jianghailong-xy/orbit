@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { isAbsolute } from 'node:path';
 
@@ -8,6 +9,8 @@ import {
   KubeUnreachableError,
   type ConfigMap,
   type JsonPatchOperation,
+  type KubeExec,
+  type KubeExecOptions,
   type KubeObject,
   type KubePods,
   type KubeResource,
@@ -17,10 +20,29 @@ import {
   type PersistentVolume,
   type PersistentVolumeClaim,
   type Pod,
+  type SandboxKubeClient,
   type Secret,
   type VolumeAttachment,
 } from './kube-client';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
+
+// `ws` carries no types of its own here; this is the part of its client the exec transport uses.
+interface WsClient {
+  readonly readyState: number;
+  send(data: Buffer, options: { binary: boolean }, done?: (error?: Error) => void): void;
+  close(code?: number): void;
+  terminate(): void;
+  pause(): void;
+  resume(): void;
+  on(event: 'open', listener: () => void): void;
+  on(event: 'message', listener: (data: Buffer) => void): void;
+  on(event: 'close', listener: (code: number, reason: Buffer) => void): void;
+  on(event: 'error', listener: (error: Error) => void): void;
+  on(event: 'unexpected-response', listener: (request: unknown, response: IncomingMessage) => void): void;
+}
+const WebSocket = require('ws') as {
+  new (url: URL, protocols: string[], options: Record<string, unknown>): WsClient;
+};
 
 /**
  * The real Kubernetes client: plain HTTPS to one API server, for one namespace.
@@ -36,6 +58,10 @@ import type { ManagedRunnerProfile } from './managed-runner-profile';
  * ends that way may have been applied, and the manager reads it back before it tries again. One that
  * ends before the TLS session with the API server was up is a `KubeUnreachableError`: no request
  * reached it.
+ *
+ * Orbit Cloud sandboxes have a client of their own (`sandboxKubeClientFromProfile`), for the profile's
+ * sandbox context and namespace: the same HTTPS for PVCs and Pods, and a WebSocket for `pods/exec`.
+ * `KubeHttpClient`, the runners' client, has no exec.
  */
 
 export interface KubeTransportRequest {
@@ -325,33 +351,41 @@ export interface KubeClientDependencies {
   transport?: KubeTransport;
 }
 
+/** What a profile says about one context: the kubeconfig file and what its context must agree with. */
+interface KubeContextRef {
+  kubeconfig: string;
+  context: string;
+  apiServer: string;
+  namespace: string;
+}
+
 /**
- * The real client for an enabled, valid profile: reads the one kubeconfig file the profile names
- * (JSON — `kubectl config view --raw --flatten -o json` writes it), takes the one context it names,
- * and checks that context against the profile's API server and namespace before anything is sent.
+ * Reads the one kubeconfig file a profile names (JSON — `kubectl config view --raw --flatten -o json`
+ * writes it), takes the one context it names, and checks that context against the profile's API server
+ * and namespace before anything is sent.
  */
-export function kubeClientFromProfile(profile: ManagedRunnerProfile, deps: KubeClientDependencies = {}): KubeHttpClient {
-  const read = deps.readFile ?? ((path: string) => readFileSync(path));
+function kubeconfigAccess(ref: KubeContextRef, readFile?: (path: string) => Buffer): { server: string; tls: KubeTls; token?: () => string } {
+  const read = readFile ?? ((path: string) => readFileSync(path));
   const file = (path: unknown, what: string): Buffer => {
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error(`the kubeconfig's ${what} must be an absolute path`);
     return read(path);
   };
   let config: Record<string, unknown>;
   try {
-    config = JSON.parse(read(profile.kubernetes.kubeconfig).toString('utf8')) as Record<string, unknown>;
+    config = JSON.parse(read(ref.kubeconfig).toString('utf8')) as Record<string, unknown>;
   } catch (error) {
-    throw new Error(`the kubeconfig ${profile.kubernetes.kubeconfig} is not readable JSON: ${(error as Error).message}`);
+    throw new Error(`the kubeconfig ${ref.kubeconfig} is not readable JSON: ${(error as Error).message}`);
   }
-  const context = named(config.contexts, 'context', profile.kubernetes.context);
+  const context = named(config.contexts, 'context', ref.context);
   const cluster = named(config.clusters, 'cluster', String(context.cluster ?? ''));
   const user = named(config.users, 'user', String(context.user ?? ''));
 
   const server = String(cluster.server ?? '').replace(/\/+$/, '');
-  if (server !== profile.kubernetes.apiServer) {
-    throw new Error(`context ${profile.kubernetes.context} points at ${server || 'no server'}, not the profile's ${profile.kubernetes.apiServer}`);
+  if (server !== ref.apiServer) {
+    throw new Error(`context ${ref.context} points at ${server || 'no server'}, not the profile's ${ref.apiServer}`);
   }
-  if (context.namespace !== undefined && context.namespace !== profile.kubernetes.namespace) {
-    throw new Error(`context ${profile.kubernetes.context} names namespace ${String(context.namespace)}, not the profile's ${profile.kubernetes.namespace}`);
+  if (context.namespace !== undefined && context.namespace !== ref.namespace) {
+    throw new Error(`context ${ref.context} names namespace ${String(context.namespace)}, not the profile's ${ref.namespace}`);
   }
   if (cluster['insecure-skip-tls-verify'] === true) throw new Error('a context that skips TLS verification is refused');
   for (const unsupported of ['exec', 'auth-provider', 'username', 'password']) {
@@ -377,15 +411,178 @@ export function kubeClientFromProfile(profile: ManagedRunnerProfile, deps: KubeC
     file(tokenFile, 'tokenFile');
     token = () => file(tokenFile, 'tokenFile').toString('utf8').trim();
   }
-  if (!token && !tls.cert) throw new Error(`the kubeconfig user of context ${profile.kubernetes.context} has no token or client certificate`);
+  if (!token && !tls.cert) throw new Error(`the kubeconfig user of context ${ref.context} has no token or client certificate`);
 
+  return { server, tls, token };
+}
+
+/** The real client for an enabled, valid profile: the runners' context and namespace. */
+export function kubeClientFromProfile(profile: ManagedRunnerProfile, deps: KubeClientDependencies = {}): KubeHttpClient {
   return new KubeHttpClient({
-    server,
+    ...kubeconfigAccess(profile.kubernetes, deps.readFile),
     namespace: profile.kubernetes.namespace,
     ...(profile.files ? { filesNamespace: profile.files.namespace } : {}),
-    tls,
-    token,
     requestTimeoutMs: profile.lifecycle.requestTimeoutSeconds * 1000,
     transport: deps.transport,
+  });
+}
+
+/** The sandboxes' client for a profile with a `sandbox` section: its own context and namespace, never the runners'. */
+export function sandboxKubeClientFromProfile(profile: ManagedRunnerProfile, deps: KubeClientDependencies = {}): SandboxKubeClient {
+  const context = profile.sandbox?.context;
+  if (!context) throw new Error('the managed runner profile has no sandbox section');
+  if (context.namespace === profile.kubernetes.namespace) throw new Error("sandboxes never share the runners' namespace");
+  return sandboxKubeClient({
+    ...kubeconfigAccess(context, deps.readFile),
+    namespace: context.namespace,
+    requestTimeoutMs: profile.lifecycle.requestTimeoutSeconds * 1000,
+    transport: deps.transport,
+  });
+}
+
+/** The sandbox namespace's client: PVCs and Pods over the transport, `pods/exec` over a WebSocket. */
+export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNamespace'>): SandboxKubeClient {
+  const base = new KubeHttpClient(options);
+  const claims = base.persistentVolumeClaims;
+  const pods = base.pods;
+  return {
+    namespace: base.namespace,
+    persistentVolumeClaims: { create: claims.create, get: claims.get, list: claims.list, delete: claims.delete },
+    pods: { create: pods.create, get: pods.get, list: pods.list, watch: pods.watch, delete: pods.delete },
+    exec: (pod, execOptions) => openExec(options, pod, execOptions),
+  };
+}
+
+// The Kubernetes streaming protocol: each binary message is a channel byte and its data. v5 adds the
+// close-a-stream message, which is the only way to give a command EOF on its stdin.
+const EXEC_PROTOCOL = 'v5.channel.k8s.io';
+const STDIN = 0;
+const STDOUT = 1;
+const STDERR = 2;
+const STATUS = 3;
+const RESIZE = 4;
+const CLOSE_STREAM = 255;
+const OPEN = 1;
+
+/** The Status object the API sends on the status channel once the command has ended. */
+interface ExecStatus {
+  status?: string;
+  reason?: string;
+  message?: string;
+  code?: number;
+  details?: { causes?: Array<{ reason?: string; message?: string }> };
+}
+
+function exitCodeOf(status: ExecStatus, what: string): { exitCode: number } {
+  if (status.status === 'Success') return { exitCode: 0 };
+  const code = status.reason === 'NonZeroExitCode' ? status.details?.causes?.find((c) => c.reason === 'ExitCode')?.message : undefined;
+  if (code !== undefined && /^\d+$/.test(code)) return { exitCode: Number(code) };
+  throw new KubeApiError(status.code ?? 500, status.reason ?? '', `${what}: ${status.message ?? 'the command could not be run'}`);
+}
+
+/**
+ * `pods/exec` over a WebSocket: a GET upgrade, which the API authorizes by `get` and `create` on
+ * `pods/exec`. The request deadline covers the upgrade only; an open exec has none.
+ */
+function openExec(client: Omit<KubeHttpClientOptions, 'filesNamespace'>, pod: string, options: KubeExecOptions): Promise<KubeExec> {
+  if (options.command.length === 0) throw new Error('an exec needs a command');
+  const what = `EXEC pods ${objectName(pod)}`;
+  const url = new URL(`/api/v1/namespaces/${client.namespace}/pods/${pod}/exec`, client.server);
+  url.protocol = 'wss:';
+  for (const part of options.command) url.searchParams.append('command', part);
+  if (options.container !== undefined) url.searchParams.set('container', options.container);
+  if (options.stdin) url.searchParams.set('stdin', 'true');
+  url.searchParams.set('stdout', 'true');
+  if (options.tty) url.searchParams.set('tty', 'true');
+  else url.searchParams.set('stderr', 'true');
+  const token = client.token?.();
+
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(url, [EXEC_PROTOCOL], {
+      ...client.tls,
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+      handshakeTimeout: client.requestTimeoutMs,
+      perMessageDeflate: false,
+    });
+    let opened = false;
+    let status: ExecStatus | undefined;
+    let failure = '';
+    let settle!: (outcome: () => { exitCode: number }) => void;
+    const done = new Promise<{ exitCode: number }>((resolveDone, rejectDone) => {
+      settle = (outcome) => {
+        try {
+          resolveDone(outcome());
+        } catch (error) {
+          rejectDone(error);
+        }
+      };
+    });
+    // A caller that only streams must not turn a lost connection into an unhandled rejection.
+    done.catch(() => undefined);
+
+    const send = (channel: number, data: Buffer): Promise<void> =>
+      new Promise((sent, failed) => {
+        if (socket.readyState !== OPEN) return failed(new KubeAmbiguousError(`${what}: the stream is closed`));
+        socket.send(Buffer.concat([Buffer.from([channel]), data]), { binary: true }, (error) =>
+          error ? failed(new KubeAmbiguousError(`${what}: ${error.message}`)) : sent(),
+        );
+      });
+    const control = (channel: number, data: Buffer) => void send(channel, data).catch(() => undefined);
+    const needStdin = () => {
+      if (!options.stdin) throw new Error(`${what}: opened without stdin`);
+    };
+
+    socket.on('open', () => {
+      opened = true;
+      resolve({
+        write: async (data) => {
+          needStdin();
+          await send(STDIN, data);
+        },
+        closeStdin: () => {
+          needStdin();
+          control(CLOSE_STREAM, Buffer.from([STDIN]));
+        },
+        resize: (columns, rows) => control(RESIZE, Buffer.from(JSON.stringify({ Width: columns, Height: rows }))),
+        pause: () => socket.pause(),
+        resume: () => socket.resume(),
+        close: () => {
+          socket.resume();
+          socket.close(1000);
+        },
+        done,
+      });
+    });
+    socket.on('message', (data) => {
+      if (data.length === 0) return;
+      const payload = data.subarray(1);
+      if (data[0] === STDOUT) options.onStdout?.(payload);
+      else if (data[0] === STDERR) options.onStderr?.(payload);
+      else if (data[0] === STATUS) {
+        try {
+          status = JSON.parse(payload.toString('utf8')) as ExecStatus;
+        } catch {
+          failure = 'the status was not JSON';
+        }
+      }
+    });
+    socket.on('unexpected-response', (_request, response) => {
+      const parts: Buffer[] = [];
+      response.on('data', (chunk: Buffer) => parts.push(chunk));
+      response.on('end', () => {
+        reject(apiError({ status: response.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8') }, what));
+        socket.terminate();
+      });
+    });
+    socket.on('error', (error) => {
+      failure = error.message;
+      if (!opened) reject(new KubeAmbiguousError(`${what} failed: ${error.message}`));
+    });
+    socket.on('close', (code) => {
+      settle(() => {
+        if (status) return exitCodeOf(status, what);
+        throw new KubeAmbiguousError(`${what}: the stream ended with no status (${failure || `close ${code}`})`);
+      });
+    });
   });
 }
