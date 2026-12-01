@@ -220,7 +220,7 @@ func runMainCheckoutAction(cmd MainCheckoutActionCommand, deps mainCheckoutDeps)
 		if root, err := mainCheckoutRoot(context.Background(), cmd.Root); err == nil && (deps.owns == nil || deps.owns(root)) && gitIdentityMissing(root) {
 			r := newMainCheckoutResult(cmd)
 			r.Root = root
-			return refuseMainCheckout(r, mainCheckoutGitIdentityMissing), nil
+			return withKnownGitIdentity(refuseMainCheckout(r, mainCheckoutGitIdentityMissing)), nil
 		}
 	}
 	res, err := runMainCheckoutKind(cmd, deps)
@@ -229,7 +229,23 @@ func runMainCheckoutAction(cmd MainCheckoutActionCommand, deps mainCheckoutDeps)
 		gitIdentityFailure(res.GitMessage) {
 		res.Code = mainCheckoutGitIdentityMissing
 	}
-	return res, err
+	return withKnownGitIdentity(res), err
+}
+
+// withKnownGitIdentity adds to a GIT_IDENTITY_MISSING refusal the name or email git already has for the checkout
+// (any config git reads there), so the form that asks for the missing one starts with the other filled in. Nothing
+// is guessed: a value git does not have stays empty.
+func withKnownGitIdentity(r MainCheckoutActionResult) MainCheckoutActionResult {
+	if r.Code != mainCheckoutGitIdentityMissing || r.Root == "" {
+		return r
+	}
+	if name, err := git(r.Root, "config", "--get", "user.name"); err == nil && validGitIdentityValue("name", name) == nil {
+		r.IdentityName = name
+	}
+	if email, err := git(r.Root, "config", "--get", "user.email"); err == nil && validGitIdentityValue("email", email) == nil {
+		r.IdentityEmail = email
+	}
+	return r
 }
 
 // setMainCheckoutIdentity is the set_identity action: the git name and email the person gave, written
