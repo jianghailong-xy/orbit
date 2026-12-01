@@ -19,7 +19,8 @@ concurrency:
 jobs:
   shots:
     name: Seed a real apiserver, drive the iPad simulator
-    runs-on: macos-26
+    # Intel: GitHub could not hand the arm64 image a runner for 40 min twice on 2026-12-01 (capacity).
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
