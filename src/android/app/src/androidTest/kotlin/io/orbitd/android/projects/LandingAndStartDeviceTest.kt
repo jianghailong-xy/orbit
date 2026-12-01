@@ -147,30 +147,29 @@ class LandingAndStartDeviceTest {
                 compose.onNodeWithTag("card-review:close").performClick(); settle()
 
                 // ⑦ Aurora's start card: the coordinator's words cut at three lines, so More; the criteria whole, so no Read all; a plan
-                // three tasks wide, which the phone cannot draw at 0.7: its levels, and Task graph.
+                // three tasks wide, which the phone cannot draw at 0.7: the fixed-height preview that opens the whole graph.
                 openStart()
-                await { exists(hasTestTag("project-start-request-why")) && exists(hasTestTag("project-start-request-task-graph")) }
+                await { exists(hasTestTag("project-start-request-why")) && exists(hasTestTag("project-start-request-plan-preview")) }
                 measure("why, long", "project-start-request-why-text")
                 criteria.indices.forEach { measure("criterion ${it + 1}", "project-start-request-criterion:$it") }
                 assertTrue(layout("project-start-request-why-text").didOverflowHeight)
                 assertEquals(StartProjectCopy.more, text("project-start-request-why"))
                 assertFalse(exists(hasTestTag("project-start-request-criteria")))
-                assertFalse(exists(hasTestTag("project-start-request-plan-graph")))
+                assertFalse(exists(hasTestTag("project-start-request-plan-fitted")))
                 capture("10-start-more-no-read-all")
                 compose.onNodeWithTag("project-start-request-why").performClick(); settle()
                 assertEquals(StartProjectCopy.less, text("project-start-request-why"))
                 assertFalse(layout("project-start-request-why-text").didOverflowHeight)
                 capture("11-start-why-open")
-                compose.onNodeWithTag("project-start-request-task-graph").performScrollTo()
-                assertTrue(exists(hasTestTag("project-start-request-level:2")))
-                capture("12-start-levels-task-graph")
-                compose.onNodeWithTag("project-start-request-task-graph").performClick()
+                compose.onNodeWithTag("project-start-request-plan-preview").performScrollTo()
+                capture("12-start-plan-preview")
+                compose.onNodeWithTag("project-start-request-plan-preview").performClick()
                 await { exists(hasTestTag("project-graph-fullscreen")) }
                 capture("13-task-graph-fullscreen")
                 compose.onNodeWithText("Done").performClick(); settle()
                 await { !exists(hasTestTag("project-graph-fullscreen")) }
                 // Cancel is at the head of the sheet, scrolled out of view: bring it back first.
-                compose.onNodeWithTag("project-start-request-cancel").performScrollTo().performClick(); settle()
+                compose.onNodeWithTag("project-start-request-cancel").performClick(); settle()
                 await { !exists(hasTestTag("project-start-request-sheet")) }
 
                 // ⑧ The same card with words that fit — no More — a criterion two lines cut — Read all — and a two-task plan, which the
@@ -191,7 +190,7 @@ class LandingAndStartDeviceTest {
                 compose.onNodeWithTag("project-start-request-plan-graph").performScrollTo()
                 capture("15-start-plan-graph")
                 // Cancel is at the head of the sheet, scrolled out of view: bring it back first.
-                compose.onNodeWithTag("project-start-request-cancel").performScrollTo().performClick(); settle()
+                compose.onNodeWithTag("project-start-request-cancel").performClick(); settle()
                 await { !exists(hasTestTag("project-start-request-sheet")) }
                 File(evidence, "result.txt").writeText("PASS\n")
             } catch (failure: Throwable) {

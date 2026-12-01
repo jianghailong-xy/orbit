@@ -35,6 +35,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import io.orbitd.android.cards.CardPreviewView
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.translation.CardTranslationFoot
 import io.orbitd.android.ui.LocalOrbitColors
@@ -42,20 +60,22 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 
-// "Start this project?" — the one card the owner starts a project on (ApprovalCards.swift `StartProjectCard`, web's
-// `StartProjectCard`): what done is, how much is delegated and what still comes to the owner, and the plan — drawn as the task
-// graph when it fits, by level otherwise — with Start and the line under it saying what pressing it does. The owner's own Start…
-// draws it over the project page and the project's sessions page, and the coordinator's request draws it in its conversation and
-// over the sessions page. Every word is `StartProjectCopy` / `RunSettings`.
+// "Start this project?" — the one review the owner starts a project on (docs/design/start-card-system.md; ApprovalCards.swift
+// `StartProjectCard`, web's `StartProjectCard`). Every way in opens the same full-screen sheet: the conversation's preview
+// (`StartPreview`), the project page's Start… and the sessions page's Review and start. Inside it, no framed card: one heading with
+// FROM ORBIT, then zone A (who asked) pinned under it, zone B (the coordinator's words, Done when, How it runs) and zone C (the plan)
+// in one column — or, on a sheet 1100 dp or wider, C on the left and B on the right, each scrolling on its own — and the footer
+// pinned at the bottom: the stale reason, [Chat about this] [Start the project], and the line that says what Start does. Every word
+// is `StartProjectCopy` / `RunSettings`.
 
 /** One criterion a press confirms. */
 data class StartCriterion(val ordinal: Int, val text: String)
 
-/** The card itself, drawn from what it is given. A card nobody asked for (`asked` false) quotes nobody and offers no
- * Chat about this; a request that no longer stands is dimmed with Start dead and the reason above it. [graph] is the dependency
- * graph [plan] was read off, which the Plan draws while the whole of it fits (iOS d91a0dd48). [recorded] draws it as the record a
- * start from a review made of it: dimmed, the criteria and the plan as they were, the settings [draft] holds as one line, and nothing
- * that says what pressing Start would do. */
+/** The review, drawn from what it is given, filling the sheet it is in — its layout chosen by that sheet's own width. A review nobody
+ * asked for (`asked` false) quotes nobody and offers no Chat about this; a request that no longer stands says why above the buttons,
+ * with Start dead. [graph] is the dependency graph [plan] was read off, drawn by the plan rule ([StartProjectCopy.planOutcome]).
+ * [recorded] draws it as the record a start from the review made of it: dimmed, no heading or footer (the record's sheet has its
+ * own), the settings [draft] holds as one line, and nothing that says what pressing Start would do. [close] is the heading's Close. */
 @Composable
 internal fun StartProjectCard(
     projectId: String, projectTitle: String, asked: Boolean, askedAgo: String?, request: StartProjectCopy.Request,
@@ -64,14 +84,129 @@ internal fun StartProjectCard(
     enabled: Boolean, starting: Boolean, error: String?, tag: String, startTag: String,
     onStart: () -> Unit, onViewTasks: () -> Unit, onChatAbout: (() -> Unit)? = null, chatEnabled: Boolean = true,
     branches: ProjectMainBranch.Branches? = null, lastChoice: ProjectMainBranch.LastChoice? = null, graph: DependencyGraph? = null,
-    recorded: Boolean = false, trailing: @Composable () -> Unit = {},
+    recorded: Boolean = false, close: (() -> Unit)? = null, closeTag: String = "$tag-close", modifier: Modifier = Modifier,
     /** The coordinator's words in the owner's language (Settings › Translation): the card's "Translated · Show original" foot. */
     translationFoot: (@Composable () -> Unit)? = null,
 ) {
-    val opensCoordinator = draft.automatic && !hasCoordinator
-    // The branch every sentence about where work goes names: the one on the card, or main for a project with no repository.
-    val main = draft.main
     val editable = enabled && standing == StartProjectCopy.Standing.LIVE && !starting
+    val startEnabled = enabled && !starting && standing == StartProjectCopy.Standing.LIVE && draft.complete
+    val focus = remember { FocusRequester() }
+    // Enter starts the project while the review is open, and only here (section 6); a field that takes Enter itself keeps it.
+    if (!recorded) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    BoxWithConstraints(modifier.fillMaxSize().testTag(tag).alpha(if (recorded) 0.6f else 1f)
+        .then(if (recorded) Modifier else Modifier.focusRequester(focus).focusable().onKeyEvent { event ->
+            val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+            if (enter && event.type == KeyEventType.KeyUp && startEnabled) { onStart(); true } else enter && startEnabled
+        })) {
+        val layout = StartProjectCopy.reviewLayout(maxWidth.value.toDouble())
+        val wide = layout == StartProjectCopy.ReviewLayout.WIDE
+        // The plan area: its column less the column's padding.
+        val planWidth = (if (wide) StartProjectCopy.reviewPlanColumn else maxWidth.value.toDouble()) - 2 * StartReviewPadding.value
+        Column(Modifier.fillMaxSize()) {
+            if (!recorded) StartReviewTitleBar(close, closeTag, closeEnabled = !starting)
+            // Zone A: what is to start, and who asked when.
+            Column(Modifier.fillMaxWidth().padding(horizontal = StartReviewPadding, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(projectTitle, Modifier.testTag("$tag-project"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(if (asked) StartProjectCopy.askedLine(askedAgo) else StartProjectCopy.nobodyAskedLine(hasCoordinator), Modifier.testTag("$tag-asked"),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (wide) HorizontalDivider()
+            val decision: @Composable ColumnScope.() -> Unit = {
+                StartDecision(projectId, asked, request, criteria, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, recorded, tag,
+                    branches, lastChoice, translationFoot)
+            }
+            val outcome = remember(graph, planWidth, layout) { StartProjectCopy.planOutcome(graph, planWidth, layout) }
+            Box(Modifier.weight(1f).fillMaxWidth().testTag("$tag-layout:${layout.name.lowercase()}")) {
+                if (wide) Row(Modifier.fillMaxSize()) {
+                    // C on the left, exactly the plan column wide; B takes the rest. Each scrolls on its own, the pannable graph not at all.
+                    val pannable = outcome is StartProjectCopy.PlanOutcome.Pannable
+                    Column(Modifier.width(StartProjectCopy.reviewPlanColumn.dp).fillMaxHeight().testTag("$tag-plan-column")
+                        .then(if (pannable) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                        .padding(StartReviewPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StartPlan(outcome, plan, graph, starting, tag, onViewTasks, fill = pannable)
+                    }
+                    VerticalDivider()
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(StartReviewPadding).testTag("$tag-decision-column"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp), content = decision)
+                } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = StartReviewPadding).padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    decision()
+                    StartPlan(outcome, plan, graph, starting, tag, onViewTasks, fill = false)
+                }
+            }
+            // A record's press is made: no Start, no Chat about this, nothing about what pressing would do.
+            if (!recorded) StartReviewFooter(layout, standing, error, startEnabled, onStart, onChatAbout, chatEnabled && criteria.isNotEmpty(), tag, startTag,
+                StartProjectCopy.barCaption(draft.automatic && !hasCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest)))
+        }
+    }
+}
+
+/** The review's padding at its sides. */
+private val StartReviewPadding = 16.dp
+
+/** The review's one heading: its title with FROM ORBIT beside it, and Close — a phone sheet's word for it (section 1.2). */
+@Composable
+internal fun StartReviewTitleBar(close: (() -> Unit)?, closeTag: String, closeEnabled: Boolean = true) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = StartReviewPadding, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(StartProjectCopy.title, Modifier.testTag("start-review-title"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(StartProjectCopy.fromOrbit, Modifier.border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
+            .testTag("start-review-badge"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = accent, letterSpacing = 0.6.sp)
+        Spacer(Modifier.weight(1f))
+        close?.let { TextButton(onClick = it, enabled = closeEnabled, modifier = Modifier.testTag(closeTag)) { Text(CardPreviews.close) } }
+    }
+    HorizontalDivider()
+}
+
+/** The full-screen sheet every way into the review opens (section 8): as wide as the window, so a tablet in landscape reaches the
+ * wide layout; it cannot be put away while [dismissible] is false (a start in flight). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StartReviewSheet(tag: String, dismissible: Boolean, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val canDismiss by rememberUpdatedState(dismissible)
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { it != SheetValue.Hidden || canDismiss })
+    ModalBottomSheet(onDismissRequest = { if (canDismiss) close() }, sheetState = state, sheetMaxWidth = Dp.Unspecified, dragHandle = null,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissible, shouldDismissOnClickOutside = dismissible)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight().imePadding().testTag(tag), content = content)
+    }
+}
+
+/** The footer, pinned under the content: the stale reason (or a refusal) left-aligned above the buttons, the buttons in one order —
+ * secondary left, primary right, side by side and equal on a phone, right-aligned at their own width with ⏎ wider — and the line
+ * that says what Start does. */
+@Composable
+private fun StartReviewFooter(layout: StartProjectCopy.ReviewLayout, standing: StartProjectCopy.Standing, error: String?, startEnabled: Boolean,
+    onStart: () -> Unit, onChatAbout: (() -> Unit)?, chatEnabled: Boolean, tag: String, startTag: String, caption: String) {
+    val compact = layout == StartProjectCopy.ReviewLayout.COMPACT
+    HorizontalDivider()
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).navigationBarsPadding()
+        .padding(horizontal = StartReviewPadding, vertical = 10.dp).testTag("$tag-footer"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        StartProjectCopy.staleExplanation(standing)?.let {
+            Text(it, Modifier.fillMaxWidth().testTag("$tag-stale"), style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou)
+        }
+        error?.let { Text(it, Modifier.fillMaxWidth().testTag("$tag-error"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, if (compact) Alignment.Start else Alignment.End)) {
+            val stretch = if (compact) Modifier.weight(1f) else Modifier
+            onChatAbout?.let { chat ->
+                OutlinedButton(onClick = chat, stretch.heightIn(min = 44.dp).testTag("$tag-chat"), enabled = chatEnabled) { Text(CardVerb.CHAT.label, maxLines = 1) }
+            }
+            Button(onClick = onStart, stretch.heightIn(min = 44.dp).testTag(startTag), enabled = startEnabled) {
+                Text(StartProjectCopy.action, maxLines = 1)
+                if (!compact) Text("  ${StartProjectCopy.enterHint}", Modifier.alpha(0.7f).clearAndSetSemantics {})
+            }
+        }
+        Text(caption, Modifier.fillMaxWidth().testTag("$tag-caption"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End)
+    }
+}
+
+/** Zone B: the coordinator's own words, what done is, and how it runs. */
+@Composable
+private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request: StartProjectCopy.Request, criteria: List<StartCriterion>,
+    plan: StartProjectCopy.PlanView, hasCoordinator: Boolean, escalationSeconds: Int, draft: StartProjectCopy.Draft,
+    onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, recorded: Boolean, tag: String, branches: ProjectMainBranch.Branches?,
+    lastChoice: ProjectMainBranch.LastChoice?, translationFoot: (@Composable () -> Unit)?) {
     var criteriaOpen by remember { mutableStateOf(false) }
     var whyOpen by remember { mutableStateOf(false) }
     // Whether the clamps hide anything, as each text's own layout says (iOS `ClampedText`): More and Read all are drawn only while
@@ -81,170 +216,245 @@ internal fun StartProjectCard(
     var cutCriteria by remember(criteria) { mutableStateOf(emptySet<Int>()) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
-    Column(Modifier.fillMaxWidth().testTag(tag).alpha(if (StartProjectCopy.isOpen(standing) && !recorded) 1f else 0.6f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (!recorded) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("▶", Modifier.clearAndSetSemantics {}, color = accent, style = MaterialTheme.typography.titleMedium)
-            Text(StartProjectCopy.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent)
-            trailing()
+    if (asked && request.why.isNotEmpty()) {
+        StartCardHead(StartProjectCopy.coordinator)
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(request.why, Modifier.testTag("$tag-why-text"), style = MaterialTheme.typography.bodySmall, maxLines = if (whyOpen) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis, onTextLayout = { whyCut = it.didOverflowHeight })
+            if (whyOpen || whyCut) Text(if (whyOpen) StartProjectCopy.less else StartProjectCopy.more,
+                Modifier.clickable(role = Role.Button) { whyOpen = !whyOpen }.testTag("$tag-why"), style = MaterialTheme.typography.labelMedium, color = accent)
+            translationFoot?.invoke()
         }
-        // Who is asking, and in their own words.
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(projectTitle, fontWeight = FontWeight.SemiBold)
-            Text(if (asked) StartProjectCopy.askedLine(askedAgo) else StartProjectCopy.nobodyAskedLine(hasCoordinator), Modifier.testTag("$tag-asked"),
-                style = MaterialTheme.typography.labelMedium, color = muted)
-        }
-        if (asked && request.why.isNotEmpty()) StartCardPanel {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(StartProjectCopy.coordinator, style = MaterialTheme.typography.labelMedium, color = muted)
-                Text(request.why, Modifier.testTag("$tag-why-text"), style = MaterialTheme.typography.bodySmall, maxLines = if (whyOpen) Int.MAX_VALUE else 3,
-                    overflow = TextOverflow.Ellipsis, onTextLayout = { whyCut = it.didOverflowHeight })
-                if (whyOpen || whyCut) Text(if (whyOpen) StartProjectCopy.less else StartProjectCopy.more,
-                    Modifier.clickable(role = Role.Button) { whyOpen = !whyOpen }.testTag("$tag-why"), style = MaterialTheme.typography.labelMedium, color = accent)
-                translationFoot?.invoke()
-            }
-        }
-        if (!recorded) StartProjectCopy.staleExplanation(standing)?.let {
-            Text(it, Modifier.fillMaxWidth().background(accent.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
-                .testTag("$tag-stale"), style = MaterialTheme.typography.labelMedium, color = muted)
-        }
+    }
 
-        // What done is: the criteria a press confirms, open, each clamped to two lines until the toggle — which is there while a clamp
-        // hides anything: a folded list is an invitation to sign unread.
-        StartCardHead(StartProjectCopy.doneWhenHead(criteria.size))
-        criteria.forEachIndexed { index, item -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${item.ordinal}", Modifier.widthIn(min = 14.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium, color = muted,
-                textAlign = TextAlign.End)
-            Text(item.text, Modifier.weight(1f).testTag("$tag-criterion:$index"), maxLines = if (criteriaOpen) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-                onTextLayout = { layout -> cutCriteria = if (layout.didOverflowHeight) cutCriteria + index else cutCriteria - index })
-        } }
-        if (criteriaOpen || cutCriteria.isNotEmpty()) Text(if (criteriaOpen) StartProjectCopy.showLess else StartProjectCopy.readAll(criteria.size),
-            Modifier.clickable(role = Role.Button) { criteriaOpen = !criteriaOpen }.testTag("$tag-criteria"), style = MaterialTheme.typography.labelMedium, color = accent)
-        if (!recorded) Text(StartProjectCopy.explanation(criteria.size), style = MaterialTheme.typography.labelMedium, color = muted)
+    // What done is: the criteria a press confirms, open, each clamped to two lines until the toggle — which is there while a clamp
+    // hides anything: a folded list is an invitation to sign unread.
+    StartCardHead(StartProjectCopy.doneWhenHead(criteria.size))
+    criteria.forEachIndexed { index, item -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${item.ordinal}", Modifier.widthIn(min = 14.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium, color = muted,
+            textAlign = TextAlign.End)
+        Text(item.text, Modifier.weight(1f).testTag("$tag-criterion:$index"), maxLines = if (criteriaOpen) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout -> cutCriteria = if (layout.didOverflowHeight) cutCriteria + index else cutCriteria - index })
+    } }
+    if (criteriaOpen || cutCriteria.isNotEmpty()) Text(if (criteriaOpen) StartProjectCopy.showLess else StartProjectCopy.readAll(criteria.size),
+        Modifier.clickable(role = Role.Button) { criteriaOpen = !criteriaOpen }.testTag("$tag-criteria"), style = MaterialTheme.typography.labelMedium, color = accent)
+    if (!recorded) Text(StartProjectCopy.explanation(criteria.size), style = MaterialTheme.typography.labelMedium, color = muted)
 
-        // How much is delegated: Automatic first, with what it leaves the owner, then the three settings that can change later. A
-        // record says what it started with, in one line.
-        StartCardHead(StartProjectCopy.howItRuns)
-        if (recorded) StartCardPanel {
-            Text(StartProjectCopy.settingsLine(draft, StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)),
-                Modifier.padding(12.dp).testTag("$tag-settings"), style = MaterialTheme.typography.bodySmall, color = muted)
-        } else StartCardPanel {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(RunSettings.automatic, Modifier.weight(1f))
-                    Switch(draft.automatic, { onDraft(draft.copy(automatic = it)) }, enabled = editable,
-                        modifier = Modifier.testTag("$tag-automatic").semantics { contentDescription = RunSettings.automatic })
-                }
-                // Where the agent pushes its own work, no merge into main asks anybody (§10.5 O-L2): its own sentence.
-                Text(if (draft.agentPushes) RunSettings.automaticSaysAgentPush(draft.automatic, main)
-                    else RunSettings.automaticSays(draft.automatic, draft.line, draft.hasMergeCheck, main), Modifier.testTag("$tag-automatic-says"),
-                    style = MaterialTheme.typography.labelMedium, color = muted)
-                if (opensCoordinator) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("✦", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, color = muted)
-                    Text(StartProjectCopy.opensCoordinator, Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.labelMedium, color = muted)
-                }
-                ComesToYou(StartProjectCopy.comesToYou(draft.automatic, draft.line, plan.ownerConfirmed, plan.evidenceJudged, escalationSeconds, main,
-                    RunSettings.delivery(draft.line, draft.deliveryMode)), tag)
-            }
-            HorizontalDivider()
-            // A request that names no line (§12.15 P-M2, rulings D1 and D8): one line in place of the line, its delivery, its main
-            // branch and the landing check — no control to choose a line — and the merge check kept.
-            if (draft.line == null) NoLineRow(tag) else LineRow(draft, request, projectId, editable, tag, onDraft)
-            // How the work reaches main, under the line it only means something for: a card whose read does not say offers no
-            // choice, and no row.
-            if (draft.line != null && draft.deliveryMode != null) {
-                HorizontalDivider()
-                DeliveryRow(draft, editable, tag, onDraft)
-            }
-            // A project with no repository has no branch to name, and no row.
-            if (draft.upstream != null) {
-                HorizontalDivider()
-                MainBranchRow(draft, branches, lastChoice, editable, tag, onDraft)
-            }
-            if (draft.line != null) HorizontalDivider()
-            if (draft.line != null) Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(LandingCheckCopy.label)
-                if (draft.line == "MAIN") Text(LandingCheckCopy.main) else {
-                    OutlinedTextField(draft.landingCheckCommand, { onDraft(draft.copy(landingCheckCommand = it)) },
-                        enabled = editable, placeholder = { Text(LandingCheckCopy.commandPlaceholder) }, label = { Text(LandingCheckCopy.command) })
-                    Text(LandingCheckCopy.hint, style = MaterialTheme.typography.labelMedium)
-                    if (draft.landingCheckCommand.isBlank()) Text(LandingCheckCopy.inheritedCommand(draft.mergeCheckCommand.takeIf { it.isNotBlank() }))
-                    OutlinedTextField(draft.landingCheckTimeoutSeconds?.toString().orEmpty(),
-                        { if (it.isEmpty() || (it.toIntOrNull() ?: 0) > 0) onDraft(draft.copy(landingCheckTimeoutSeconds = it.toIntOrNull())) },
-                        enabled = editable, placeholder = { Text(LandingCheckCopy.timeoutPlaceholder) }, label = { Text(LandingCheckCopy.timeout) })
-                    Text(LandingCheckCopy.timeoutHint, style = MaterialTheme.typography.labelMedium)
-                    if (draft.landingCheckTimeoutSeconds == null) Text(LandingCheckCopy.inheritedTimeout(draft.mergeCheckTimeoutSeconds))
-                }
-            }
-            HorizontalDivider()
-            MergeCheckRow(draft, editable, tag, onDraft)
-            HorizontalDivider()
-            Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(RunSettings.atMost); Spacer(Modifier.weight(1f))
-                Text("${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}", Modifier.testTag("$tag-at-most"), color = muted, maxLines = 1)
-                Stepper(draft.maxConcurrentTasks, 1..StartProjectCopy.maxConcurrentTasks, editable, "$tag-at-most") { onDraft(draft.copy(maxConcurrentTasks = it)) }
-            }
-        }
-        if (!recorded) Text(StartProjectCopy.howItRunsNote(asked, asked && !request.settings.automatic), Modifier.testTag("$tag-note"),
+    // How much is delegated: one row per setting, each opening its editor where it is. A record says what it started with, in one line.
+    StartCardHead(StartProjectCopy.howItRuns)
+    if (recorded) StartCardPanel {
+        Text(StartProjectCopy.settingsLine(draft, StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)),
+            Modifier.padding(12.dp).testTag("$tag-settings"), style = MaterialTheme.typography.bodySmall, color = muted)
+    } else {
+        StartSettings(projectId, request, plan, hasCoordinator, escalationSeconds, draft, onDraft, editable, tag, branches, lastChoice)
+        Text(StartProjectCopy.howItRunsNote(asked, asked && !request.settings.automatic), Modifier.testTag("$tag-note"),
             style = MaterialTheme.typography.labelMedium, color = muted)
+    }
+}
 
-        // The plan: the project page's task graph while the whole of it fits the card at `planGraphMinFit` or better — what waits on
-        // what, task by task, its head counting tasks only — and otherwise by level (what starts now, what runs side by side, what
-        // needs the owner) with the graph a press away (iOS d91a0dd48, docs/mocks/start-card-web-width board 02).
-        var planWidth by remember { mutableFloatStateOf(0f) }
-        var graphOpen by remember { mutableStateOf(false) }
-        val density = LocalDensity.current
-        val drawn = remember(graph, planWidth) { StartProjectCopy.planGraph(graph, planWidth.toDouble()) }
-        StartCardHead(StartProjectCopy.planHead(plan.count, if (drawn == null) plan.levels?.size ?: 1 else 1))
-        StartCardPanel {
-            Column(Modifier.fillMaxWidth().padding(12.dp).onSizeChanged { planWidth = with(density) { it.width.toDp().value } },
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // A task in the picture opens the way View tasks opens the plan's tasks.
-                if (drawn != null) PlanGraphCanvas(drawn.layout, drawn.edges, drawn.scale.toFloat(), Modifier.align(Alignment.CenterHorizontally)
-                    .testTag("$tag-plan-graph")) { mark -> if (mark.kind == MarkKind.TASK && !starting) onViewTasks() }
-                else plan.levels?.forEachIndexed { at, level -> PlanLevel(at + 1, level, tag) }
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    // Not while the start is out: leaving then would lose the server's answer to it.
-                    Text(StartProjectCopy.viewTasks, Modifier.clickable(enabled = !starting, role = Role.Button, onClick = onViewTasks).testTag("$tag-view-tasks"),
-                        style = MaterialTheme.typography.bodySmall, color = accent)
-                    if (graph != null && drawn == null) Text(StartProjectCopy.taskGraph, Modifier.clickable(role = Role.Button) { graphOpen = true }
-                        .testTag("$tag-task-graph"), style = MaterialTheme.typography.bodySmall, color = accent)
+/** How it runs (section 5): one row per setting — its name, its value and › — and a press opens that setting's editor where the row
+ * is, one at a time; hints live in the editors only. Automatic is a switch, with what it leaves the owner under it. */
+@Composable
+private fun StartSettings(projectId: String, request: StartProjectCopy.Request, plan: StartProjectCopy.PlanView, hasCoordinator: Boolean,
+    escalationSeconds: Int, draft: StartProjectCopy.Draft, onDraft: (StartProjectCopy.Draft) -> Unit, editable: Boolean, tag: String,
+    branches: ProjectMainBranch.Branches?, lastChoice: ProjectMainBranch.LastChoice?) {
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    val main = draft.main
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    StartCardPanel {
+        StartProjectCopy.settingRows(draft).forEachIndexed { index, row ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+            when (row) {
+                StartProjectCopy.SettingRow.AUTOMATIC -> Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(RunSettings.automatic, Modifier.weight(1f))
+                        Switch(draft.automatic, { onDraft(draft.copy(automatic = it)) }, enabled = editable,
+                            modifier = Modifier.testTag("$tag-automatic").semantics { contentDescription = RunSettings.automatic })
+                    }
+                    // The switch's consequence, drawn under it: a coordinator it opens, and what still comes to the owner.
+                    ComesToYou(draft.automatic && !hasCoordinator, StartProjectCopy.comesToYou(draft.automatic, draft.line, plan.ownerConfirmed,
+                        plan.evidenceJudged, escalationSeconds, main, RunSettings.delivery(draft.line, draft.deliveryMode)), tag)
+                }
+                StartProjectCopy.SettingRow.NO_LINE -> NoLineRow(tag)
+                else -> {
+                    val (name, value) = StartProjectCopy.settingRow(row, draft) ?: return@forEachIndexed
+                    val key = row.name
+                    val rowTag = "$tag-${rowTags.getValue(row)}"
+                    SettingRowView(name, value, open == key, editable, rowTag, monospace = row == StartProjectCopy.SettingRow.MAIN_BRANCH,
+                        valueTag = if (row == StartProjectCopy.SettingRow.AT_MOST) "$tag-at-most" else "$rowTag-value",
+                        toggle = { open = if (open == key) null else key }) {
+                        when (row) {
+                            StartProjectCopy.SettingRow.LINE -> Choices(listOf(
+                                Triple("PROJECT_BRANCH", RunSettings.lineProjectBranch,
+                                    "${StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)} — ${RunSettings.lineProjectBranchHint}"),
+                                Triple("MAIN", RunSettings.lineMain(main), RunSettings.lineMainHint(main))), draft.line, editable, "$tag-line") { value ->
+                                // Off a main line the agent cannot push, so the delivery goes back to Orbit's.
+                                open = null
+                                onDraft(draft.copy(line = value, deliveryMode = if (value != "MAIN" && draft.deliveryMode != null) "PLATFORM" else draft.deliveryMode))
+                            }
+                            StartProjectCopy.SettingRow.DELIVERY -> Choices(listOf(
+                                Triple("PLATFORM", RunSettings.deliveryPlatform, RunSettings.deliveryPlatformHint(main)),
+                                Triple("AGENT_PUSH", RunSettings.deliveryAgentPush, RunSettings.deliveryAgentPushHint(main))),
+                                RunSettings.delivery(draft.line, draft.deliveryMode), editable, "$tag-delivery") { value ->
+                                open = null; onDraft(draft.copy(deliveryMode = value))
+                            }
+                            StartProjectCopy.SettingRow.MAIN_BRANCH -> {
+                                MainBranchChoices(main, branches, lastChoice?.branch, "$tag-main-branch-picker", inline = true, enabled = editable) {
+                                    open = null; onDraft(draft.copy(upstream = it))
+                                }
+                                if (lastChoice != null && main == lastChoice.branch) Hint(RunSettings.lastChoiceFor(lastChoice.repository), "$tag-main-branch-last")
+                            }
+                            StartProjectCopy.SettingRow.LANDING_CHECK -> if (draft.line == "MAIN") Hint(LandingCheckCopy.main) else {
+                                OutlinedTextField(draft.landingCheckCommand, { onDraft(draft.copy(landingCheckCommand = it)) }, Modifier.fillMaxWidth()
+                                    .testTag("$tag-landing-check-command"), enabled = editable, placeholder = { Text(LandingCheckCopy.commandPlaceholder) },
+                                    label = { Text(LandingCheckCopy.command) }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
+                                Hint(LandingCheckCopy.hint)
+                                if (draft.landingCheckCommand.isBlank()) Hint(LandingCheckCopy.inheritedCommand(draft.mergeCheckCommand.takeIf { it.isNotBlank() }))
+                                OutlinedTextField(draft.landingCheckTimeoutSeconds?.toString().orEmpty(),
+                                    { if (it.isEmpty() || (it.toIntOrNull() ?: 0) > 0) onDraft(draft.copy(landingCheckTimeoutSeconds = it.toIntOrNull())) },
+                                    Modifier.fillMaxWidth().testTag("$tag-landing-check-timeout"), enabled = editable,
+                                    placeholder = { Text(LandingCheckCopy.timeoutPlaceholder) }, label = { Text(LandingCheckCopy.timeout) }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                Hint(LandingCheckCopy.timeoutHint)
+                                if (draft.landingCheckTimeoutSeconds == null) Hint(LandingCheckCopy.inheritedTimeout(draft.mergeCheckTimeoutSeconds))
+                            }
+                            StartProjectCopy.SettingRow.MERGE_CHECK -> {
+                                OutlinedTextField(draft.mergeCheckCommand, { onDraft(draft.copy(mergeCheckCommand = it)) }, Modifier.fillMaxWidth()
+                                    .testTag("$tag-merge-check-command"), enabled = editable, placeholder = { Text(RunSettings.mergeCheckPlaceholder) },
+                                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
+                                Hint(if (draft.agentPushes) RunSettings.mergeCheckHintAgentPush(main) else RunSettings.mergeCheckHint(main))
+                                if (!draft.hasMergeCheck) Hint(RunSettings.mergeCheckNoneSays)
+                            }
+                            StartProjectCopy.SettingRow.AT_MOST -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}", Modifier.weight(1f), color = muted)
+                                Stepper(draft.maxConcurrentTasks, 1..StartProjectCopy.maxConcurrentTasks, editable, "$tag-at-most") { onDraft(draft.copy(maxConcurrentTasks = it)) }
+                            }
+                            else -> Unit
+                        }
+                    }
                 }
             }
-        }
-        if (graphOpen && graph != null) {
-            var expanded by remember { mutableStateOf(emptySet<String>()) }
-            val (marks, edges) = remember(graph, expanded) { ProjectGraphLayout.prepare(graph, expanded) }
-            TaskGraphFullScreen(marks, edges, close = { graphOpen = false }) { mark ->
-                if (mark.kind == MarkKind.TASK) { if (!starting) { graphOpen = false; onViewTasks() } }
-                else if (ProjectGraphLayout.canOpen(mark)) expanded = expanded + mark.id
-            }
-        }
-        // A record's press is made: no Start, no Chat about this, nothing about what pressing would do.
-        if (!recorded) {
-            error?.let { Text(it, Modifier.testTag("$tag-error"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error) }
-
-            // One press, one write; the line under it says what pressing it does.
-            Button(onClick = onStart, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(startTag),
-                enabled = enabled && !starting && standing == StartProjectCopy.Standing.LIVE && draft.complete) { Text(StartProjectCopy.action) }
-            onChatAbout?.let { chat ->
-                OutlinedButton(onClick = chat, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-chat"), enabled = chatEnabled && criteria.isNotEmpty()) {
-                    Text(CardVerb.CHAT.label) }
-            }
-            Text(StartProjectCopy.barCaption(opensCoordinator, plan.startsNow, criteria.size, StartProjectCopy.shortSeal(request.criteriaDigest)),
-                Modifier.fillMaxWidth().testTag("$tag-caption"), style = MaterialTheme.typography.labelSmall, color = muted, textAlign = TextAlign.Center)
         }
     }
 }
 
-/** The coordinator's request in its conversation (ApprovalCards.swift `StartProjectCardView`): the same card, drawn from the
- * open `START_REQUEST` the session read carries, its standing re-derived from that read on every render, and pressed at the
- * start door through the card actions (`CardVerb.START`, the request named). A press in flight or taken holds it live while
- * the read catches up, as `RequestedStartProjectSheet` does; a refusal stays on the card in the door's words. [recorded] — what
- * the review's Start was pressed with — draws it as the record that start made of it, with the settings it was pressed with. */
+/** Each row's tag after the card's: what a test and the device journeys press. */
+private val rowTags = mapOf(StartProjectCopy.SettingRow.LINE to "line", StartProjectCopy.SettingRow.DELIVERY to "delivery",
+    StartProjectCopy.SettingRow.MAIN_BRANCH to "main-branch", StartProjectCopy.SettingRow.LANDING_CHECK to "landing-check",
+    StartProjectCopy.SettingRow.MERGE_CHECK to "merge-check", StartProjectCopy.SettingRow.AT_MOST to "at-most-row")
+
+/** One setting: its name at the left, its value and › at the right — ⌄ while its editor is open under it, where the row is. */
+@Composable
+private fun SettingRowView(name: String, value: String, open: Boolean, enabled: Boolean, tag: String, valueTag: String, monospace: Boolean = false,
+    toggle: () -> Unit, editor: @Composable ColumnScope.() -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().then(if (open) Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)) else Modifier)) {
+        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = toggle).testTag(tag).heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name)
+            // The value takes the rest of the row, right-aligned: cut only when the row truly has no room for it.
+            Text(value, Modifier.weight(1f).testTag(valueTag), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+                fontFamily = if (monospace) FontFamily.Monospace else null)
+            Text(StartProjectCopy.rowChevron(open), Modifier.clearAndSetSemantics {}, color = muted)
+        }
+        if (open) Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp).testTag("$tag-editor"),
+            verticalArrangement = Arrangement.spacedBy(6.dp), content = editor)
+    }
+}
+
+/** A setting's options in its open editor, as its menu had them: each with what choosing it means, the chosen one ticked. */
+@Composable
+private fun Choices(options: List<Triple<String, String, String>>, chosen: String?, enabled: Boolean, tag: String, pick: (String) -> Unit) {
+    options.forEach { (value, title, hint) ->
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = enabled, role = Role.Button) { pick(value) }
+            .padding(vertical = 6.dp, horizontal = 4.dp).testTag("$tag:$value")) {
+            Text(if (chosen == value) "✓ $title" else title, fontWeight = if (chosen == value) FontWeight.SemiBold else null)
+            Text(hint, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A hint inside an open editor. */
+@Composable
+private fun Hint(text: String, tag: String? = null) = Text(text, if (tag == null) Modifier else Modifier.testTag(tag), style = MaterialTheme.typography.labelMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Zone C (section 4): the plan's head, the graph — fitted whole, the wide column's pannable graph, or one column's fixed-height
+ * preview — or the levels when there is no graph to draw, then View tasks ›. [fill] gives the pannable graph the column's height. */
+@Composable
+private fun ColumnScope.StartPlan(outcome: StartProjectCopy.PlanOutcome, plan: StartProjectCopy.PlanView, graph: DependencyGraph?, starting: Boolean,
+    tag: String, onViewTasks: () -> Unit, fill: Boolean) {
+    var graphOpen by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.primary
+    val surface = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val levels = outcome == StartProjectCopy.PlanOutcome.Levels
+    // A task in a drawn picture opens the way View tasks opens the plan's tasks; in the preview, a press anywhere opens the graph.
+    val pressTask = { mark: GraphMark -> if (mark.kind == MarkKind.TASK && !starting) onViewTasks() }
+    StartCardHead(StartProjectCopy.planHead(plan.count, if (levels) plan.levels?.size ?: 1 else 1))
+    when (outcome) {
+        is StartProjectCopy.PlanOutcome.Fitted -> Box(Modifier.fillMaxWidth().background(surface, RoundedCornerShape(10.dp)).padding(top = 32.dp, bottom = 8.dp)
+            .testTag("$tag-plan-fitted")) {
+            PlanGraphCanvas(outcome.graph.layout, outcome.graph.edges, outcome.graph.scale.toFloat(), Modifier.align(Alignment.TopCenter)
+                .testTag("$tag-plan-graph"), pressTask)
+            OpenGraphControl(Modifier.align(Alignment.TopEnd).offset(y = (-26).dp).padding(end = 6.dp), "$tag-plan-open") { graphOpen = true }
+        }
+        is StartProjectCopy.PlanOutcome.Preview -> Box(Modifier.fillMaxWidth().height(StartProjectCopy.planPreviewHeight.dp).clip(RoundedCornerShape(10.dp))
+            .background(surface).clickable(role = Role.Button, onClickLabel = StartProjectCopy.openGraphLabel) { graphOpen = true }
+            .testTag("$tag-plan-preview")) {
+            // Not pannable inside: it scrolls with the sheet, and a drag in it would fight the sheet's scroll.
+            PlanGraphWindow(outcome.layout, outcome.edges, StartProjectCopy.planGraphReadableScale.toFloat(),
+                Offset(outcome.pan.x.toFloat(), outcome.pan.y.toFloat()), Modifier.matchParentSize().testTag("$tag-plan-graph")) { graphOpen = true }
+            OpenGraphControl(Modifier.align(Alignment.TopEnd).padding(6.dp), "$tag-plan-open") { graphOpen = true }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(46.dp)
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.7f to MaterialTheme.colorScheme.surfaceVariant)), contentAlignment = Alignment.BottomCenter) {
+                Text(StartProjectCopy.openWholeGraph, Modifier.padding(bottom = 8.dp).testTag("$tag-plan-tap"), style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold, color = accent)
+            }
+        }
+        is StartProjectCopy.PlanOutcome.Pannable -> PannablePlanGraph(outcome.layout, outcome.edges, StartProjectCopy.planGraphReadableScale.toFloat(),
+            Offset(outcome.pan.x.toFloat(), outcome.pan.y.toFloat()), graph?.let { "${ProjectGraphLayout.summary(it.taskCount, outcome.layout.placements.map { p -> p.mark })} · ${StartProjectCopy.zoomOutForWholePlan}" }.orEmpty(),
+            (if (fill) Modifier.weight(1f) else Modifier.height(StartProjectCopy.planPreviewHeight.dp)).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(surface)
+                .testTag("$tag-plan-pannable"), "$tag-plan", open = { graphOpen = true }, press = pressTask)
+        StartProjectCopy.PlanOutcome.Levels -> plan.levels?.forEachIndexed { at, level -> PlanLevel(at + 1, level, tag) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Not while the start is out: leaving then would lose the server's answer to it.
+        Text(StartProjectCopy.viewTasks, Modifier.clickable(enabled = !starting, role = Role.Button, onClick = onViewTasks).testTag("$tag-view-tasks"),
+            style = MaterialTheme.typography.bodySmall, color = accent)
+        if (levels && graph != null) Text("${StartProjectCopy.taskGraph} ${StartProjectCopy.openGraph}", Modifier.clickable(role = Role.Button) { graphOpen = true }
+            .testTag("$tag-task-graph"), style = MaterialTheme.typography.bodySmall, color = accent)
+    }
+    if (graphOpen && graph != null) {
+        var expanded by remember { mutableStateOf(emptySet<String>()) }
+        val (marks, edges) = remember(graph, expanded) { ProjectGraphLayout.prepare(graph, expanded) }
+        TaskGraphFullScreen(marks, edges, close = { graphOpen = false }) { mark ->
+            if (mark.kind == MarkKind.TASK) { if (!starting) { graphOpen = false; onViewTasks() } }
+            else if (ProjectGraphLayout.canOpen(mark)) expanded = expanded + mark.id
+        }
+    }
+}
+
+/** ⤢: the full-screen graph. */
+@Composable
+internal fun OpenGraphControl(modifier: Modifier, tag: String, open: () -> Unit) =
+    Box(modifier.size(28.dp).shadow(1.dp, RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(6.dp))
+        .clickable(role = Role.Button, onClickLabel = StartProjectCopy.openGraphLabel, onClick = open).semantics { contentDescription = StartProjectCopy.openGraphLabel }
+        .testTag(tag), contentAlignment = Alignment.Center) {
+        Text(StartProjectCopy.openGraph, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge)
+    }
+
+/** The coordinator's request in its conversation (ApprovalCards.swift `StartProjectCardView`): the review its preview opens, drawn
+ * from the open `START_REQUEST` the session read carries, its standing re-derived from that read on every render, and pressed at the
+ * start door through the card actions (`CardVerb.START`, the request named). A press in flight or taken holds it live while the read
+ * catches up, as `RequestedStartProjectSheet` does; a refusal stays on the review in the door's words. [recorded] — what the review's
+ * Start was pressed with — draws it as the record that start made of it, with the settings it was pressed with. */
 @Composable
 fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>, fresh: Boolean, result: CardActionState,
-    open: (String) -> Unit, discuss: ((String) -> Unit)?, recorded: CardInput? = null, submit: (CardVerb, CardInput) -> Unit) {
+    open: (String) -> Unit, discuss: ((String) -> Unit)?, recorded: CardInput? = null, close: (() -> Unit)? = null, submit: (CardVerb, CardInput) -> Unit) {
     val doc = card.context
     // The coordinator's why in the owner's language (Settings › Translation), flipped whole to its own words by the foot.
     var showOriginal by rememberSaveable(card.key) { mutableStateOf(false) }
@@ -260,49 +470,61 @@ fun CoordinatorStartCard(card: InteractionCard, reads: Map<String, JsonElement>,
     val draft = recorded?.settings?.let { pressed -> StartProjectCopy.Draft(pressed.line, pressed.automatic, pressed.maxConcurrentTasks,
         pressed.mergeCheckCommand.orEmpty(), pressed.upstreamRef?.let(RunSettings::mainBranchName), pressed.deliveryMode) }
         ?: edited ?: request?.let { StartProjectCopy.Draft.of(it.settings, integration) } ?: StartProjectCopy.Draft("PROJECT_BRANCH", true, 1)
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (request == null) {
-                // Nothing left to draw from: said, rather than drawn blank.
-                Text(StartProjectCopy.title, Modifier.testTag(card.key), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(StartProjectCopy.requestGone, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                val pressed = result.busy || result.settled
-                val standing = if (pressed) StartProjectCopy.Standing.LIVE else StartProjectCopy.standing(card.objectId, request,
-                    reads["openItems"] as? JsonObject, reads["acceptanceConfirmation"] as? JsonObject, ProjectDoc.started(doc))
-                val message = result.message
-                val error = when {
-                    message == null || pressed -> null
-                    result.uncertain -> message
-                    else -> "${StartProjectCopy.notRecorded} — $message"
-                }
-                val graph = (doc["plan"] as? JsonObject)?.let(DependencyGraph::of)
-                val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
-                    .map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
-                val chat = discuss?.let { hand -> CardDiscussion.context(card)?.let { context -> { hand(context) } } }
-                StartProjectCard(card.projectId.orEmpty(), doc.text("title").orEmpty(), asked = true,
-                    askedAgo = ProjectTime.ago(card.source.text("waitingSince"), Instant.now()), request = request, criteria = criteria,
-                    plan = StartProjectCopy.planView(graph, ProjectDoc.taskCount(doc)), hasCoordinator = true,
-                    escalationSeconds = doc.number("exceptionEscalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
-                    draft = draft, onDraft = { edited = it }, standing = standing,
-                    enabled = fresh && CardVerb.START in card.actions && !result.uncertain && !result.settled, starting = result.busy, error = error,
-                    tag = card.key, startTag = "${card.key}:${CardVerb.START.name}",
-                    onStart = { submit(CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.automatic, draft.maxConcurrentTasks,
-                        draft.mergeCheckCommand, request.settings.projectBranchName, draft.upstream?.let(RunSettings::mainBranchRef), draft.deliveryMode, draft.landingCheckCommand.takeIf { it.isNotBlank() },
-                        draft.landingCheckTimeoutSeconds, draft.mergeCheckTimeoutSeconds))) },
-                    // The tasks the plan names, on the project's page (the browser's link when there is no list to open).
-                    onViewTasks = { card.projectId?.let { open("orbit-project:$it") } },
-                    onChatAbout = chat, chatEnabled = fresh && !result.busy,
-                    branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration), graph = graph,
-                    recorded = recorded != null, translationFoot = if (translated != null && recorded == null) ({
-                        CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
-                    }) else null)
-                if (pressed && recorded == null) message?.let { Text(it, Modifier.testTag("card-result"), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    Column(Modifier.fillMaxSize()) {
+        if (request == null) {
+            // Nothing left to draw from: said, rather than drawn blank.
+            StartReviewTitleBar(close, "${card.key}-close")
+            Text(StartProjectCopy.requestGone, Modifier.padding(StartReviewPadding).testTag(card.key), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            val pressed = result.busy || result.settled
+            val standing = if (pressed) StartProjectCopy.Standing.LIVE else StartProjectCopy.standing(card.objectId, request,
+                reads["openItems"] as? JsonObject, reads["acceptanceConfirmation"] as? JsonObject, ProjectDoc.started(doc))
+            val message = result.message
+            val error = when {
+                message == null || pressed -> null
+                result.uncertain -> message
+                else -> "${StartProjectCopy.notRecorded} — $message"
             }
+            val graph = (doc["plan"] as? JsonObject)?.let(DependencyGraph::of)
+            val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
+                .map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
+            val chat = discuss?.let { hand -> CardDiscussion.context(card)?.let { context -> { hand(context) } } }
+            if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            StartProjectCard(card.projectId.orEmpty(), doc.text("title").orEmpty(), asked = true,
+                askedAgo = ProjectTime.ago(card.source.text("waitingSince"), Instant.now()), request = request, criteria = criteria,
+                plan = StartProjectCopy.planView(graph, ProjectDoc.taskCount(doc)), hasCoordinator = true,
+                escalationSeconds = doc.number("exceptionEscalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
+                draft = draft, onDraft = { edited = it }, standing = standing,
+                enabled = fresh && CardVerb.START in card.actions && !result.uncertain && !result.settled, starting = result.busy, error = error,
+                tag = card.key, startTag = "${card.key}:${CardVerb.START.name}",
+                onStart = { submit(CardVerb.START, CardInput(settings = ProjectStartSettings(draft.line, draft.automatic, draft.maxConcurrentTasks,
+                    draft.mergeCheckCommand, request.settings.projectBranchName, draft.upstream?.let(RunSettings::mainBranchRef), draft.deliveryMode, draft.landingCheckCommand.takeIf { it.isNotBlank() },
+                    draft.landingCheckTimeoutSeconds, draft.mergeCheckTimeoutSeconds))) },
+                // The tasks the plan names, on the project's page (the browser's link when there is no list to open).
+                onViewTasks = { card.projectId?.let { open("orbit-project:$it") } },
+                onChatAbout = chat, chatEnabled = fresh && !result.busy,
+                branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration), graph = graph,
+                recorded = recorded != null, close = close, closeTag = "card-review:close", modifier = Modifier.weight(1f),
+                translationFoot = if (translated != null && recorded == null) ({ CardTranslationFoot(showOriginal, { showOriginal = !showOriginal }) }) else null)
+            if (pressed && recorded == null) message?.let { Text(it, Modifier.padding(horizontal = StartReviewPadding, vertical = 6.dp).testTag("card-result"),
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
+}
+
+/** The start card as its conversation shows it (section 1.1; iOS `ApprovalReviewLayout`'s compact preview): the heading, "<project> ·
+ * N criteria · N tasks" and View details & act, one press that opens the review. A request the reads say no longer stands says why
+ * in one line and only opens to be read. */
+@Composable
+fun StartPreview(card: InteractionCard, reads: Map<String, JsonElement>, onOpen: () -> Unit) {
+    val preview = CardPreviews.preview(card) ?: return
+    val request = StartProjectCopy.request(card.source)
+    val started = ProjectDoc.started(card.context)
+    val gone = started != true && (request == null || StartProjectCopy.standing(card.objectId, request, reads["openItems"] as? JsonObject,
+        reads["acceptanceConfirmation"] as? JsonObject, started) == StartProjectCopy.Standing.GONE)
+    CardPreviewView(card, if (gone) preview.copy(dimmed = true) else preview, reason = if (gone) StartProjectCopy.requestGone else null, mark = "▶",
+        onOpen = onOpen)
 }
 
 /** An edited draft across recreation; none saved while nothing has been edited. */
@@ -310,13 +532,18 @@ private val draftSaver = Saver<StartProjectCopy.Draft?, List<Any?>>(
     save = { draft -> draft?.let { listOf(it.line, it.automatic, it.maxConcurrentTasks, it.mergeCheckCommand, it.upstream, it.deliveryMode) } },
     restore = { StartProjectCopy.Draft(it[0] as String?, it[1] as Boolean, it[2] as Int, it[3] as String, it[4] as String?, it[5] as String?) })
 
-/** What still comes to the owner once the project starts with these settings. */
+/** The Automatic switch's consequence, on one tint under it: the coordinator a start opens, when it opens one, and what still comes
+ * to the owner once the project starts with these settings. */
 @Composable
-private fun ComesToYou(items: List<StartProjectCopy.ComesToYouItem>, tag: String) {
+private fun ComesToYou(opensCoordinator: Boolean, items: List<StartProjectCopy.ComesToYouItem>, tag: String) {
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().background(accent.copy(alpha = 0.10f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 8.dp)
         .testTag("$tag-comes-to-you"), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (opensCoordinator) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("✦", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, color = muted)
+            Text(StartProjectCopy.opensCoordinator, Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.labelMedium, color = muted)
+        }
         Text(StartProjectCopy.comesToYou.uppercase(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = accent)
         items.forEach { item -> Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text("•", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = accent)
@@ -332,84 +559,6 @@ private fun ComesToYou(items: List<StartProjectCopy.ComesToYouItem>, tag: String
 @Composable
 private fun NoLineRow(tag: String) = Text(LandingMeasuredCopy.landsWhenATaskCommits, Modifier.fillMaxWidth()
     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)).padding(horizontal = 12.dp, vertical = 12.dp).testTag("$tag-no-line"))
-
-/** Where finished tasks land, picked from the platform's menu: each option with what choosing it means, the branch's own
- * name under its option, and the chosen one ticked. */
-@Composable
-private fun LineRow(draft: StartProjectCopy.Draft, request: StartProjectCopy.Request, projectId: String, editable: Boolean, tag: String,
-    onDraft: (StartProjectCopy.Draft) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(RunSettings.tasksLandOn, Modifier.weight(1f))
-        Box {
-            TextButton(onClick = { menu = true }, enabled = editable, modifier = Modifier.testTag("$tag-line")) {
-                Text("${if (draft.line == "MAIN") RunSettings.lineMain(draft.main) else RunSettings.lineProjectBranch} ▾", maxLines = 1) }
-            DropdownMenu(menu, { menu = false }) {
-                listOf(Triple("PROJECT_BRANCH", RunSettings.lineProjectBranch,
-                    "${StartProjectCopy.branch(request.settings.projectBranchName, request.defaultProjectBranchName, projectId)} — ${RunSettings.lineProjectBranchHint}"),
-                    Triple("MAIN", RunSettings.lineMain(draft.main), RunSettings.lineMainHint(draft.main))).forEach { (value, title, hint) ->
-                    DropdownMenuItem(text = { Column(Modifier.widthIn(max = 280.dp)) {
-                        Text(if (draft.line == value) "✓ $title" else title); Text(hint, style = MaterialTheme.typography.labelSmall) } },
-                        // Off a main line the agent cannot push, so the delivery goes back to Orbit's.
-                        onClick = { menu = false; onDraft(draft.copy(line = value, deliveryMode = if (value != "MAIN" && draft.deliveryMode != null) "PLATFORM"
-                            else draft.deliveryMode)) }, modifier = Modifier.testTag("$tag-line:$value"))
-                }
-            }
-        }
-    }
-}
-
-/** How the work reaches main (§10.5 O-L1, A-Q21), picked from the platform's menu as the line is: Orbit lands it, or the agent pushes
- * it there itself — a choice only a project landing directly into main has. Off a main line the menu stays on Orbit's and the line
- * under it says why; on one it says what the chosen way means. */
-@Composable
-private fun DeliveryRow(draft: StartProjectCopy.Draft, editable: Boolean, tag: String, onDraft: (StartProjectCopy.Draft) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val chosen = RunSettings.delivery(draft.line, draft.deliveryMode)
-    Column(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.delivery, Modifier.weight(1f))
-            Box {
-                TextButton(onClick = { menu = true }, enabled = editable && draft.line == "MAIN", modifier = Modifier.testTag("$tag-delivery")) {
-                    Text("${if (chosen == "AGENT_PUSH") RunSettings.deliveryAgentPush else RunSettings.deliveryPlatform} ▾", maxLines = 1) }
-                DropdownMenu(menu, { menu = false }) {
-                    listOf(Triple("PLATFORM", RunSettings.deliveryPlatform, RunSettings.deliveryPlatformHint(draft.main)),
-                        Triple("AGENT_PUSH", RunSettings.deliveryAgentPush, RunSettings.deliveryAgentPushHint(draft.main))).forEach { (value, title, hint) ->
-                        DropdownMenuItem(text = { Column(Modifier.widthIn(max = 280.dp)) {
-                            Text(if (chosen == value) "✓ $title" else title); Text(hint, style = MaterialTheme.typography.labelSmall) } },
-                            onClick = { menu = false; onDraft(draft.copy(deliveryMode = value)) }, modifier = Modifier.testTag("$tag-delivery:$value"))
-                    }
-                }
-            }
-        }
-        Text(when {
-            draft.line != "MAIN" -> RunSettings.deliveryNeedsMainLine(draft.main)
-            chosen == "AGENT_PUSH" -> RunSettings.deliveryAgentPushHint(draft.main)
-            else -> RunSettings.deliveryPlatformHint(draft.main)
-        }, Modifier.testTag("$tag-delivery-hint"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** Which branch main is for this project: where its tasks start and its work ends up. Under the line, because the two are one
- * decision and lock together; the value opens [MainBranchPicker], and while it is the owner's last choice for the repository the
- * row says so (`MainBranchRow`, web's start card row). */
-@Composable
-private fun MainBranchRow(draft: StartProjectCopy.Draft, branches: ProjectMainBranch.Branches?, lastChoice: ProjectMainBranch.LastChoice?,
-    editable: Boolean, tag: String, onDraft: (StartProjectCopy.Draft) -> Unit) {
-    val upstream = draft.upstream ?: return
-    var picking by remember { mutableStateOf(false) }
-    Column(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.mainBranch, Modifier.weight(1f))
-            MainBranchValue(upstream, editable, "$tag-main-branch") { picking = true }
-        }
-        if (lastChoice != null && upstream == lastChoice.branch) Text(RunSettings.lastChoiceFor(lastChoice.repository), Modifier.padding(bottom = 6.dp)
-            .testTag("$tag-main-branch-last"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (picking) MainBranchPicker(upstream, branches, lastChoice?.branch, "$tag-main-branch", close = { picking = false }) {
-        picking = false; onDraft(draft.copy(upstream = it))
-    }
-}
 
 /** A main branch as a row shows it: the name, monospaced, and the › that opens the picker. */
 @Composable
@@ -427,67 +576,54 @@ internal fun MainBranchValue(name: String, enabled: Boolean, tag: String, open: 
 @Composable
 internal fun MainBranchPicker(value: String, branches: ProjectMainBranch.Branches?, remembered: String?, tag: String, close: () -> Unit,
     pick: (String) -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val names = (branches?.names.orEmpty() + listOfNotNull(remembered) + value).distinct()
-    val typed = query.trim()
-    val shown = if (typed.isEmpty()) names else names.filter { it.contains(typed, ignoreCase = true) }
-    val offered = typed.takeIf { it.isNotEmpty() && it !in names && RunSettings.isBranchName(it) }
     Dialog(close) { Surface(Modifier.testTag("$tag-picker"), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp).heightIn(max = 520.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(RunSettings.mainBranch, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = close, modifier = Modifier.testTag("$tag-picker-cancel")) { Text("Cancel") }
             }
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("$tag-picker-field"), placeholder = { Text(RunSettings.typeABranch) },
-                singleLine = true, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
-            // Whose branches these are — or, with none reported, that the name is typed.
-            Text(branches?.let { RunSettings.branchesIn(it.workspaceName) } ?: RunSettings.typeABranch, Modifier.padding(top = 12.dp, bottom = 2.dp)
-                .testTag("$tag-picker-head"), style = MaterialTheme.typography.labelMedium, color = muted)
-            LazyColumn(Modifier.weight(1f, fill = false)) {
-                items(shown, key = { it }) { name ->
-                    Row(Modifier.fillMaxWidth().clickable { pick(name) }.testTag("$tag-picker:$name").padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(name, Modifier.weight(1f, fill = false), fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                            if (name == remembered) Text(RunSettings.lastChosen, style = MaterialTheme.typography.labelSmall, color = muted)
-                        }
-                        if (name == value) Text("✓", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                offered?.let { name -> item(key = "use") {
-                    Text(RunSettings.useBranch(name), Modifier.fillMaxWidth().clickable { pick(name) }.testTag("$tag-picker-use").padding(vertical = 12.dp),
-                        color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                } }
-            }
-            HorizontalDivider()
-            Text(RunSettings.mainBranchHint, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = muted)
+            MainBranchChoices(value, branches, remembered, "$tag-picker", inline = false, pick = pick)
         }
     } }
 }
 
-/** The check run on the combined tree before anything lands, folded to its value — Set, or None with what that means —
- * and opened to its command. An empty one is a setting like any other. */
+/** The picker's field, its list and what the choice decides: in [MainBranchPicker]'s dialog, or ([inline]) open in place under the
+ * start review's Main branch row, its list then part of the review's own scroll. */
 @Composable
-private fun MergeCheckRow(draft: StartProjectCopy.Draft, editable: Boolean, tag: String, onDraft: (StartProjectCopy.Draft) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+internal fun ColumnScope.MainBranchChoices(value: String, branches: ProjectMainBranch.Branches?, remembered: String?, tag: String, inline: Boolean,
+    enabled: Boolean = true, pick: (String) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.testTag("$tag-merge-check"), verticalAlignment = Alignment.CenterVertically) {
-            Text(RunSettings.mergeCheck, Modifier.weight(1f))
-            Text(if (draft.hasMergeCheck) RunSettings.mergeCheckSet else RunSettings.mergeCheckNone, Modifier.testTag("$tag-merge-check-value"), color = muted)
-            Text(if (open) "  ▴" else "  ›", Modifier.clearAndSetSemantics {}, color = muted)
+    val names = (branches?.names.orEmpty() + listOfNotNull(remembered) + value).distinct()
+    val typed = query.trim()
+    val shown = if (typed.isEmpty()) names else names.filter { it.contains(typed, ignoreCase = true) }
+    val offered = typed.takeIf { it.isNotEmpty() && it !in names && RunSettings.isBranchName(it) }
+    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("$tag-field"), placeholder = { Text(RunSettings.typeABranch) },
+        singleLine = true, enabled = enabled, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
+    // Whose branches these are — or, with none reported, that the name is typed.
+    Text(branches?.let { RunSettings.branchesIn(it.workspaceName) } ?: RunSettings.typeABranch, Modifier.padding(top = 12.dp, bottom = 2.dp)
+        .testTag("$tag-head"), style = MaterialTheme.typography.labelMedium, color = muted)
+    @Composable fun row(name: String) = Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { pick(name) }.testTag("$tag:$name").padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(name, Modifier.weight(1f, fill = false), fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            if (name == remembered) Text(RunSettings.lastChosen, style = MaterialTheme.typography.labelSmall, color = muted)
         }
-        if (open) {
-            OutlinedTextField(draft.mergeCheckCommand, { onDraft(draft.copy(mergeCheckCommand = it)) }, Modifier.fillMaxWidth().testTag("$tag-merge-check-command"),
-                enabled = editable, placeholder = { Text(RunSettings.mergeCheckPlaceholder) },
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
-            Text(if (draft.agentPushes) RunSettings.mergeCheckHintAgentPush(draft.main) else RunSettings.mergeCheckHint(draft.main),
-                style = MaterialTheme.typography.labelMedium, color = muted)
-        } else if (!draft.hasMergeCheck) Text(RunSettings.mergeCheckNoneSays, style = MaterialTheme.typography.labelMedium, color = muted)
+        if (name == value) Text("✓", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.primary)
     }
+    @Composable fun use(name: String) = Text(RunSettings.useBranch(name), Modifier.fillMaxWidth().clickable(enabled = enabled) { pick(name) }
+        .testTag("$tag-use").padding(vertical = 12.dp), color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+    // In place, the list is part of the review's own scroll: a second scroll inside it would fight the sheet's.
+    if (inline) Column {
+        shown.forEach { key(it) { row(it) } }
+        offered?.let { use(it) }
+    } else LazyColumn(Modifier.weight(1f, fill = false)) {
+        items(shown, key = { it }) { row(it) }
+        offered?.let { name -> item(key = "use") { use(name) } }
+    }
+    HorizontalDivider()
+    Text(RunSettings.mainBranchHint, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = muted)
 }
 
 /** One level of the plan: its number, then the one task by label with Now / You, or several side by side. */
