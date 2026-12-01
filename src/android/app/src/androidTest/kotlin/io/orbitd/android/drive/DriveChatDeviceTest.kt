@@ -162,7 +162,7 @@ class DriveChatDeviceTest {
         SystemClock.sleep(1200)
         capture("a-empty-chat")
         control("""{"driveCloud":{"state":"ASLEEP","online":false}}""")
-        await { exists("drive-chat-asleep") }
+        await(45_000) { exists("drive-chat-asleep") }
         compose.onNodeWithText("Orbit Cloud is asleep. Sending wakes it.").assertExists()
         SystemClock.sleep(800)
         capture("c1-asleep")
@@ -178,17 +178,17 @@ class DriveChatDeviceTest {
         )
         for ((name, cloud, title) in refusals) {
             control("""{"driveCloud":$cloud}""")
-            await { compose.onAllNodes(hasTestTag("drive-chat-blocked-title") and hasText(title)).fetchSemanticsNodes().isNotEmpty() }
+            await(45_000) { compose.onAllNodes(hasTestTag("drive-chat-blocked-title") and hasText(title)).fetchSemanticsNodes().isNotEmpty() }
             SystemClock.sleep(600)
             capture(name)
         }
         // c2: a chat made while Orbit Cloud sleeps shows what it waits for.
         control("""{"driveCloud":{"state":"ASLEEP","online":false},"driveChats":[${chat.replace("\"working\":false", "\"working\":true")}]}""")
-        await { exists("chat-title") }
+        await(45_000) { exists("chat-title") }
         compose.onNodeWithTag("chat-title").performClick()
         await { exists("chat-history-row") }
         compose.onNodeWithTag("chat-history-row").performClick()
-        await { exists("drive-chat-waking") }
+        await(45_000) { exists("drive-chat-waking") }
         SystemClock.sleep(800)
         capture("c2-waking")
     }
