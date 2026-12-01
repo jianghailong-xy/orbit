@@ -433,7 +433,8 @@ export async function loadDossierRecords(reader: DossierReader, ownerId: string,
 /** The owner's own workspace.env values: redacted literally wherever they appear (design §10.2). */
 export async function ownerEnvLiterals(reader: DossierReader, ownerId: string): Promise<string[]> {
   const rows = await reader.$queryRaw<Array<{ env: unknown }>>`
-    SELECT w."env" AS "env" FROM "workspace" w WHERE w."owner_id" = ${ownerId}::uuid ORDER BY w."id"`;
+    SELECT w."env" AS "env" FROM "workspace" w
+     WHERE w."owner_id" = ${ownerId}::uuid AND w."system_purpose" IS NULL ORDER BY w."id"`;
   const literals: string[] = [];
   for (const { env } of rows) {
     if (env === null || typeof env !== 'object' || Array.isArray(env)) continue;

@@ -44,10 +44,14 @@ enum OrbitTokens {
         static let brandStrong = Color(light: OrbitTokens.hex(0x245AE0), dark: OrbitTokens.hex(0x7AA2FF))
         /// `--brand-tint`: a selected row's fill.
         static let brandTint = Color(light: OrbitTokens.hex(0xEAF1FF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.16))
+        /// `--brand-border`: the edge of a brand-tinted strip.
+        static let brandBorder = Color(light: OrbitTokens.hex(0xBCD3FF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.32))
         /// `--brand-tint-hover`.
         static let brandTintHover = Color(light: OrbitTokens.hex(0xE1EBFF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.24))
         /// `--warning-solid`: the sidebar's waiting counts.
         static let warningSolid = Color(light: OrbitTokens.hex(0xFA8C16), dark: OrbitTokens.hex(0xE0902B))
+        /// `--error-solid`: a failed count, a cancelled prerequisite's lock.
+        static let errorSolid = Color(light: OrbitTokens.hex(0xD4380D), dark: OrbitTokens.hex(0xE5613C))
         /// `--success-solid`: an online dot.
         static let successSolid = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x3FB45B))
         /// `--canvas`: the window behind the panel, which the sidebar sits on.
@@ -90,6 +94,8 @@ enum OrbitTokens {
         static let listRowV: CGFloat = 6
         /// `.session-row` `padding` (value 2 of the shorthand): A list row's side padding.
         static let listRowH: CGFloat = 8
+        /// `.app-view--doc` `padding` (value 2 of the shorthand): A page's side padding (Projects, a project, Tasks).
+        static let pageSide: CGFloat = 32
         /// `.tp-section` `padding` (value 2 of the shorthand): a sidebar block's side inset.
         static let sidebarInset: CGFloat = 8
         /// `.tp-item` `padding` (value 2 of the shorthand): a sidebar row's inner side padding.
@@ -169,6 +175,10 @@ extension OrbitTokens.Space {
 }
 
 extension OrbitTokens.Radius {
+    /// A card, a button and a segmented track: the web's components set these in their own library rules.
+    static let card: CGFloat = 10
+    /// A field, a banner and a segment inside its track: likewise no single web rule.
+    static let field: CGFloat = 8
     /// A status pill. The web's `.status-pill` is fully round (999px); the Mac draws 10.
     static let pill: CGFloat = 10
 }

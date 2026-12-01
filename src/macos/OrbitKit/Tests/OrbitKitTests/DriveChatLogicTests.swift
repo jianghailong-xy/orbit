@@ -19,21 +19,33 @@ final class DriveChatLogicTests: XCTestCase {
 
     func testChatsListDecodesTheServersAnswer() throws {
         let list = try decode(DriveChatList.self, """
-        {"workspace":{"id":"ws1","name":"Orbit Cloud","runner":"cloud-1","online":true},"workspaceFrom":"ORBIT_CLOUD",
+        {"workspace":{"id":"ws1","name":"Drive Chat"},
+         "cloud":{"state":"READY","runner":"Orbit Cloud","online":true,"runnerId":"runner1",
+                  "seed":{"engine":"claude","provider":"claude","providerBuiltin":true,"model":"opus","effort":null}},
          "fab":{"needsYou":1,"working":true},
          "chats":[{"sessionId":"s1","title":"Sort October receipts","status":"RUNNING","open":true,"completed":false,
                    "working":true,"needsYou":1,"workspaceId":"ws1","createdAt":"2026-11-26T10:00:00.000Z",
                    "updatedAt":"2026-11-26T10:05:00.000Z","lastActiveAt":"2026-11-26T10:05:00.000Z"}],
          "more":false}
         """)
-        XCTAssertEqual(list.workspace?.name, "Orbit Cloud")
-        XCTAssertEqual(list.workspaceFrom, "ORBIT_CLOUD")
+        XCTAssertEqual(list.workspace?.name, "Drive Chat")
+        XCTAssertEqual(list.cloud?.state, .ready)
+        XCTAssertEqual(list.cloud?.runner, "Orbit Cloud")
+        XCTAssertEqual(list.cloud?.online, true)
+        XCTAssertEqual(list.cloud?.runnerId, "runner1")
+        XCTAssertNil(list.cloud?.reason)
+        XCTAssertEqual(list.cloud?.seed?.engine, "claude")
+        XCTAssertEqual(list.cloud?.seed?.provider, "claude")
+        XCTAssertEqual(list.cloud?.seed?.providerBuiltin, true)
+        XCTAssertEqual(list.cloud?.seed?.model, "opus")
+        XCTAssertNil(list.cloud?.seed?.effort)
         XCTAssertEqual(list.fab, DriveChatList.Fab(needsYou: 1, working: true))
         XCTAssertEqual(list.chats.first?.title, "Sort October receipts")
         XCTAssertEqual(list.chats.first?.needsYou, 1)
         // An older or a bare answer reads as empty, never as an error.
         let bare = try decode(DriveChatList.self, "{}")
         XCTAssertNil(bare.workspace)
+        XCTAssertNil(bare.cloud)
         XCTAssertEqual(bare.chats, [])
         XCTAssertFalse(bare.more)
     }
@@ -69,11 +81,11 @@ final class DriveChatLogicTests: XCTestCase {
         let first = WikiChatLogic.FirstMessage(words: "  Sort these  ", attachmentIds: ["f1"], model: "opus",
                                                permissionMode: "default", effort: "", fastMode: false)
         let inFolder = try XCTUnwrap(DriveChatLogic.createRequest(
-            first, workspaceId: "ws1", context: DriveChatContext(folderId: "scans", entryIds: ["a", "b"]), clientTurnId: "c1"))
+            first, context: DriveChatContext(folderId: "scans", entryIds: ["a", "b"]), clientTurnId: "c1"))
         let body = try encoded(inFolder)
         XCTAssertEqual(body["text"] as? String, "Sort these")
         XCTAssertEqual(body["clientTurnId"] as? String, "c1")
-        XCTAssertEqual(body["workspaceId"] as? String, "ws1")
+        XCTAssertNil(body["workspaceId"])
         XCTAssertEqual(body["folderId"] as? String, "scans")
         XCTAssertEqual(body["entryIds"] as? [String], ["a", "b"])
         XCTAssertEqual(body["attachmentIds"] as? [String], ["f1"])
@@ -82,20 +94,20 @@ final class DriveChatLogicTests: XCTestCase {
 
         // The top level: folderId null, said rather than left out.
         let top = try encoded(try XCTUnwrap(DriveChatLogic.createRequest(
-            first, workspaceId: nil, context: DriveChatContext(folderId: nil), clientTurnId: "c2")))
+            first, context: DriveChatContext(folderId: nil), clientTurnId: "c2")))
         XCTAssertTrue(top.keys.contains("folderId"))
         XCTAssertTrue(top["folderId"] is NSNull)
         XCTAssertNil(top["entryIds"])
         XCTAssertNil(top["workspaceId"])
 
         // The chip crossed out: noFolder, and neither folderId nor entryIds (the server refuses them together).
-        let none = try encoded(try XCTUnwrap(DriveChatLogic.createRequest(first, workspaceId: nil, context: nil, clientTurnId: "c3")))
+        let none = try encoded(try XCTUnwrap(DriveChatLogic.createRequest(first, context: nil, clientTurnId: "c3")))
         XCTAssertEqual(none["noFolder"] as? Bool, true)
         XCTAssertNil(none["folderId"])
         XCTAssertNil(none["entryIds"])
 
         // No words, no chat.
-        XCTAssertNil(DriveChatLogic.createRequest(WikiChatLogic.FirstMessage(words: "  "), workspaceId: nil, context: nil,
+        XCTAssertNil(DriveChatLogic.createRequest(WikiChatLogic.FirstMessage(words: "  "), context: nil,
                                                   clientTurnId: "c4"))
     }
 
@@ -153,29 +165,66 @@ final class DriveChatLogicTests: XCTestCase {
 
     func testHostListAndWhichChatOpens() {
         let list = DriveChatList(
-            workspace: DriveChatWorkspace(id: "cloud", name: "Orbit Cloud", runner: nil, online: true),
+            workspace: DriveChatWorkspace(id: "cloud", name: "Drive Chat"),
             fab: DriveChatList.Fab(needsYou: 2, working: true),
             chats: [DriveChatRow(sessionId: "done", completed: true),
                     DriveChatRow(sessionId: "recent"),
                     DriveChatRow(sessionId: "waits", needsYou: 1)])
-        let host = DriveChatLogic.hostList(list, choices: [WikiChatWorkspace(id: "mac", name: "Mac mini")])
+        let host = DriveChatLogic.hostList(list)
         XCTAssertEqual(host.spaceId, DriveChatLogic.scope)
-        XCTAssertEqual(host.choices.map(\.id), ["cloud", "mac"], "the default first among the owner's workspaces")
+        XCTAssertTrue(host.choices.isEmpty)
+        XCTAssertNil(host.workspace)
         XCTAssertEqual(host.fab, WikiChatFabCounts(needsYou: 2, working: true, updated: 0))
-        guard case .chosen(let workspace, _, _) = WikiChatLogic.runsIn(host, picked: nil) else {
-            return XCTFail("Runs in names the server's default")
-        }
-        XCTAssertEqual(workspace.name, "Orbit Cloud")
-        guard case .chosen(let picked, _, _) = WikiChatLogic.runsIn(host, picked: "mac") else { return XCTFail("a pick") }
-        XCTAssertEqual(picked.id, "mac")
-
         XCTAssertEqual(DriveChatLogic.toOpen(host.chats), "waits")
         XCTAssertEqual(DriveChatLogic.toOpen([DriveChatLogic.hostRow(DriveChatRow(sessionId: "done", completed: true))]),
                        WikiChatLogic.newChat, "a completed chat is not continued")
         XCTAssertEqual(DriveChatLogic.toOpen(nil), WikiChatLogic.newChat)
 
-        // No default and no workspaces: nothing to run in.
-        XCTAssertEqual(WikiChatLogic.runsIn(DriveChatLogic.hostList(DriveChatList()), picked: nil), .noWorktree)
+    }
+
+    func testComposerUsesTheSameCloudSeedBeforeAndAfterTheHiddenWorkspaceExists() throws {
+        let first = try decode(DriveChatList.self, """
+        {"workspace":null,"cloud":{"state":"ASLEEP","runner":"Orbit Cloud","online":false,"runnerId":"runner1",
+         "seed":{"engine":"claude","provider":"owner-key","providerBuiltin":false,"model":"sonnet","effort":"high"}}}
+        """)
+        let cloud = try XCTUnwrap(first.cloud)
+        let after = DriveChatList(workspace: DriveChatWorkspace(id: "hidden", name: "Drive Chat"), cloud: cloud,
+                                  chats: [DriveChatRow(sessionId: "queued", working: true, workspaceId: "hidden"),
+                                          DriveChatRow(sessionId: "idle", workspaceId: "hidden"),
+                                          DriveChatRow(sessionId: "legacy", working: true, workspaceId: "mac")])
+        XCTAssertNil(first.workspace)
+        XCTAssertEqual(DriveChatLogic.composerSeed(first.cloud)?.model, "sonnet")
+        XCTAssertEqual(DriveChatLogic.composerSeed(first.cloud)?.effort, "high")
+        XCTAssertEqual(DriveChatLogic.composerSeed(first.cloud), DriveChatLogic.composerSeed(after.cloud))
+        XCTAssertTrue(DriveChatLogic.isWaking(after, sessionID: "queued"))
+        XCTAssertFalse(DriveChatLogic.isWaking(after, sessionID: "idle"))
+        XCTAssertFalse(DriveChatLogic.isWaking(after, sessionID: "legacy"))
+        XCTAssertFalse(DriveChatLogic.isWaking(first, sessionID: "queued"))
+    }
+
+    func testCloudStateChoosesEveryBoardFrame() throws {
+        let reason = DriveChatCloud.Reason(code: "DRIVE_CHAT_CLOUD_FAILED", message: "Startup deadline elapsed.")
+        let frames: [(DriveChatCloud.State, String?, DriveChatLogic.CloudFrame)] = [
+            (.ready, nil, .ready),
+            (.asleep, nil, .asleep),
+            (.off, nil, .blocked(title: "Drive chat is not available on this server")),
+            (.unavailable, nil, .blocked(title: "Drive chat needs Orbit Cloud, which is not available for this account")),
+            (.failed, nil, .blocked(title: "Orbit Cloud failed", detail: reason.message, action: .openCloud)),
+            (.failed, "FENCING", .blocked(title: "Orbit Cloud is waiting for an operator", detail: reason.message, action: .openCloud)),
+            (.unavailable, "DELETING", .blocked(title: "Orbit Cloud is being removed", detail: reason.message)),
+            (.updating, nil, .blocked(title: "Orbit Cloud is updating; try again in a few minutes")),
+            (.noModel, nil, .blocked(title: "Orbit Cloud needs a model",
+                                    detail: "Sign in to an engine or add a model key to chat about your files.", action: .addModel)),
+            (.notProvisioned, nil, .blocked(title: "Drive chat runs on Orbit Cloud",
+                                           detail: "Orbit runs a runner for you on this server.", action: .setUp)),
+        ]
+        for (state, managementState, expected) in frames {
+            let cloud = DriveChatCloud(state: state, runner: nil, online: false, runnerId: nil, reason: reason, seed: nil)
+            XCTAssertEqual(DriveChatLogic.cloudFrame(cloud, managementState: managementState), expected, state.rawValue)
+        }
+        XCTAssertEqual(DriveChatCopy.asleep, "Orbit Cloud is asleep. Sending wakes it.")
+        XCTAssertEqual(DriveChatCopy.waking, "Waking Orbit Cloud…")
+        XCTAssertEqual(DriveChatCopy.queued, "Your message runs once it is up.")
     }
 
     func testTheRoundButtonReadsTheDrivesCheck() {

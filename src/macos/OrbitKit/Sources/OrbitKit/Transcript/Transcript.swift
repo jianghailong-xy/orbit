@@ -70,16 +70,19 @@ public struct MainCheckoutNoticeItem: Equatable, Sendable, Codable, Identifiable
     public let changed: MainCheckoutChangedNotice?
     /// Set for a result line.
     public let result: MainCheckoutActionResult?
+    /// GIT_IDENTITY_MISSING only: the refused action, sent again once set_identity is done.
+    public var retry: MainCheckoutRetry? = nil
     /// The event's `ts`: when the card was written, which decides whether the heartbeat can speak for it.
     public var ts: String? = nil
 
     public init(id: String, seq: Int, notice: String, changed: MainCheckoutChangedNotice? = nil,
-                result: MainCheckoutActionResult? = nil, ts: String? = nil) {
+                result: MainCheckoutActionResult? = nil, retry: MainCheckoutRetry? = nil, ts: String? = nil) {
         self.id = id
         self.seq = seq
         self.notice = notice
         self.changed = changed
         self.result = result
+        self.retry = retry
         self.ts = ts
     }
 }

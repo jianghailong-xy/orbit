@@ -302,6 +302,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   },
   'DELETE /admin/users/:id': { request: (of) => ({ params: { id: of.spare.adminSubjectId } }) },
   'PATCH /admin/users/:id/role': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { role: 'ADMIN' } }) },
+  // Followed from /role and /disabled (same AdminController, same admin-only guard): the subject is an enabled member whose
+  // quota the administrator sets; mode DEFAULT is already what the account has, so it is answered as it is and nothing is written.
+  'PATCH /admin/users/:id/drive-quota': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { mode: 'DEFAULT' } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.
@@ -1171,6 +1174,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the request is read FOR UPDATE by (id, the caller) and nothing else, 404 for another account\'s id, and its runner is then read FOR UPDATE by (the id its change_spec names, the caller), 404 when that finds nothing, before anything is written; the body carries only the value, never a runner (owner-requests/owner-requests.service.ts:897, owner-requests/owner-requests.service.ts:931); owner-request-change.pg.spec.ts (11) sends another account\'s',
   'POST /owner-requests/:id/apply-settings':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:509); the preferences read FOR NO KEY UPDATE and written are the caller\'s own user row, never one the body names (owner-requests/settings-apply.ts:21, owner-requests/settings-apply.ts:39), and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:820)',
+  'POST /owner-requests/:id/git-identity':
+    'read by (id, the caller) first, 404 for another account\'s id (owner-requests/git-identity-requests.service.ts:91); the runner it writes to is read by (the id that row\'s payload names, the caller), 404 when that finds nothing, and the set_identity action is queued under the caller with that row\'s workspace, runner and repository, never ones the body names — the body carries only the name and email — and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/git-identity-requests.service.ts:119)',
   'POST /owner-requests/:id/reopen-project':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:745); the project locked and reopened is the one that row names, by (its project id, the caller), 404 when that finds nothing (owner-requests/owner-requests.service.ts:761), never one the body names, and every card it settles is by (the caller, that project, PENDING) (owner-requests/project-reopen.ts:102)',
   'POST /owner-requests/:id/decline':
@@ -1409,7 +1414,8 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     'PATCH /drive/entries/:id body parentId': {
       request: (of, mine) => ({ params: { id: mine.driveFileId }, body: { parentId: of.driveFolderId } }),
     },
-    // A Drive chat named into another account's workspace: no such workspace for this one (DriveChat.ownedWorkspace).
+    // A Drive chat named into another account's workspace: the body's workspaceId is accepted and ignored (every new chat
+    // runs in the account's own Drive-chat workspace, docs/drive-chat-runs-on-cloud.md S3), so A's is never read or written.
     'POST /drive/chats body workspaceId': {
       request: (of) => ({ params: {}, body: { workspaceId: of.workspaceId, text: 'from the census', clientTurnId: CENSUS_CHAT_TURN } }),
     },
@@ -1514,6 +1520,7 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   'GET /sessions/imported query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   'GET /sessions/compact query parentSessionId': { request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }) },
   'POST /sessions/remove-imported body workspaceId': { request: (of) => ({ params: {}, body: { workspaceId: of.workspaceId } }) },
+  'DELETE /sessions/trash query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   'POST /share-links/turn-off body shareLinkIds[]': { request: (of) => ({ params: {}, body: { shareLinkIds: [of.spare.shareLinkId] } }) },
 
   // ── task lists and tasks ─────────────────────────────────────────────────────────────────────

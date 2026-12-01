@@ -389,6 +389,13 @@ struct AgentPanes: View {
     let rowNavigation: SessionRowNavigation
     @State private var view: SessionView = .open
     @State private var showSettings = false
+    #if os(macOS)
+    /// Rows picked with Shift/⌘-click, when more than one is (docs/mocks/session-multi-select-trash). One
+    /// picked row is simply the open one (`selectedSessionID`); see `listSelection`.
+    @State private var picked: Set<String> = []
+    @State private var confirmPurgePicked = false
+    @State private var confirmEmptyTrash = false
+    #endif
     /// The row whose "Tags…" action was tapped — drives the tag picker sheet. Owned by the list (not
     /// the row's context menu) so the sheet presents reliably.
     @State private var taggingSession: Session?
@@ -619,6 +626,30 @@ struct AgentPanes: View {
         // No window-toolbar items: New session, the view menu (with New Folder… and the workspace's settings)
         // and search are that head's, where the web has them.
         .safeAreaInset(edge: .top, spacing: 0) { macListHeader }
+        // Picked rows act through a picked row's own menu too (`SessionRow`).
+        .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
+        // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them.
+        .onDeleteCommand { if !pickedSessionIDs.isEmpty { runPicked(view == .trash ? .purge : .trash) } }
+        .onExitCommand { picked = [] }
+        .onChange(of: view) { _, _ in picked = [] }
+        .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
+            Button("Delete Permanently", role: .destructive) {
+                let ids = pickedSessionIDs
+                picked = []
+                app.purgeSessions(ids)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("These sessions and their full transcripts will be permanently deleted. This can't be undone.")
+        }
+        .orbitConfirmation("Empty Trash?", isPresented: $confirmEmptyTrash) {
+            Button("Empty Trash", role: .destructive) {
+                app.emptyTrash(workspaceID: agent.id, listed: agents.agentSessions.map(\.id))
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every session in \(agent.name)'s Trash and its full transcript will be permanently deleted. They can't be recovered.")
+        }
         #else
         .toolbar {
             // iPhone keeps scope in this compact menu. Regular iPad exposes scope in the persistent
@@ -871,29 +902,35 @@ struct AgentPanes: View {
             }
             .buttonStyle(.plain)
             .help("Start a new session with \(agent.name)")
-            Button { app.searchOpen = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                    Text("Search sessions")
-                    Spacer(minLength: 8)
-                    Text("⌘K")
-                        .font(.orbitMeta)
-                        .padding(.horizontal, 5)
-                        .frame(height: 18)
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+            // Rows picked with Shift/⌘-click: the field gives way to what can be done to them all, as on web.
+            if pickedSessionIDs.isEmpty {
+                Button { app.searchOpen = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search sessions")
+                        Spacer(minLength: 8)
+                        Text("⌘K")
+                            .font(.orbitMeta)
+                            .padding(.horizontal, 5)
+                            .frame(height: 18)
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                    }
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                        .fill(OrbitTokens.Palette.bgSunken))
+                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.borderSubtle))
+                    .contentShape(Rectangle())
                 }
-                .font(.orbitListTitle)
-                .foregroundStyle(OrbitTokens.Palette.text3)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 34)
-                .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
-                    .fill(OrbitTokens.Palette.bgSunken))
-                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
-                    .strokeBorder(OrbitTokens.Palette.borderSubtle))
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .help("Search every session (⌘K)")
+            } else {
+                pickedBar
             }
-            .buttonStyle(.plain)
-            .help("Search every session (⌘K)")
+            trashLine
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
         .padding(.top, 2)
@@ -947,9 +984,93 @@ struct AgentPanes: View {
     /// What the List's selection is bound to: the projection onto the section's stack in the
     /// three-column shape, nothing at all in the compact one (whose rows carry their own
     /// destinations). Written as its own property so its type is decided here, not at the call site.
+    #if os(macOS)
+    /// The Mac's list selects several rows with Shift/⌘-click, as a Mac list does. A selection of one
+    /// is the open session, as before; a selection of more is `picked`, and leaves the open one be.
+    private var listSelection: Binding<Set<String>>? {
+        guard rowNavigation == .selection else { return nil }
+        return Binding(
+            get: { picked.count > 1 ? picked : Set(selectedSessionID.map { [$0] } ?? []) },
+            set: { next in
+                if next.count > 1 {
+                    picked = next
+                } else {
+                    picked = []
+                    selectedSessionID = next.first
+                }
+            })
+    }
+
+    /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row
+    /// stands for its project, and is left out, as web leaves it).
+    private var pickedSessionIDs: [String] {
+        guard picked.count > 1 else { return [] }
+        return agents.agentSessions
+            .filter { picked.contains($0.id) && $0.projectMembership?.role != .coordinator }
+            .map(\.id)
+    }
+
+    private func runPicked(_ action: SessionPickAction) {
+        let ids = pickedSessionIDs
+        guard !ids.isEmpty else { return }
+        switch action {
+        case .trash:
+            picked = []
+            app.deleteSessions(ids)
+        case .restore:
+            picked = []
+            app.restoreSessions(ids)
+        case .purge:
+            confirmPurgePicked = true
+        }
+    }
+
+    /// What the picked rows can do, over the list in the search field's place on web: Move to Trash in
+    /// Open and Completed; Move to Open and Delete… in Trash.
+    @ViewBuilder private var pickedBar: some View {
+        let count = pickedSessionIDs.count
+        if count > 1 {
+            HStack(spacing: 6) {
+                Text("\(count) selected").fontWeight(.semibold).lineLimit(1)
+                Spacer(minLength: 4)
+                if view == .trash {
+                    Button("Move to Open") { runPicked(.restore) }
+                    Button("Delete…", role: .destructive) { runPicked(.purge) }
+                        .tint(.red)
+                } else {
+                    Button("Move to Trash", role: .destructive) { runPicked(.trash) }
+                        .tint(.red)
+                    Button("Done") { picked = [] }
+                }
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    /// Trash's own line: what it holds, and Empty Trash… behind a confirmation.
+    @ViewBuilder private var trashLine: some View {
+        let count = agents.agentSessions.count
+        if view == .trash, count > 0, pickedSessionIDs.isEmpty {
+            HStack {
+                Text("\(AppModel.sessionCount(count)) in Trash").foregroundStyle(.secondary)
+                Spacer()
+                Button("Empty Trash…") { confirmEmptyTrash = true }
+                    .buttonStyle(.link)
+                    .foregroundStyle(.red)
+            }
+            .font(.callout)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 6)
+        }
+    }
+    #else
     private var listSelection: Binding<String?>? {
         rowNavigation == .selection ? $selectedSessionID : nil
     }
+    #endif
 
     #if os(iOS)
     /// One presentation decision shared by scope chrome and row density. Only an explicit compact
@@ -1581,6 +1702,9 @@ struct NewSessionView: View {
                     retryEnabled: !draft.sending))
             } else if draft.localStatusCards.isEmpty {
                 VStack(spacing: 18) {
+                    #if os(macOS)
+                    if app.projectDraftIntent { projectIntentTitle }
+                    #endif
                     // Which engine runs this session is the hero — the native port of web's
                     // `NewSessionProviderHero`: the vendor's own mark, then the engine's name as the
                     // one tappable identity. Which provider of it the session spends is the
@@ -1718,9 +1842,22 @@ struct NewSessionView: View {
                     }
                     .padding(.bottom, .composerBandGap)
                 }
+                #if os(macOS)
+                if app.projectDraftIntent { projectIntentStrip }
+                #endif
                 ComposerView(console: draft, autoFocus: focusesComposer)
             }
         }
+        #if os(macOS)
+        // The project intent is one-shot: gone once the first message is sent, and when the draft is left (a rebuild of
+        // this same draft keeps it).
+        .onChange(of: draft.draftPendingBubble != nil) { _, sent in
+            if sent { app.projectDraftIntent = false }
+        }
+        .onDisappear {
+            if !app.composingAgentSession { app.projectDraftIntent = false }
+        }
+        #endif
         #if os(iOS)
         // The title names the workspace this draft will run in.
         .toolbar {
@@ -1778,6 +1915,47 @@ struct NewSessionView: View {
                 } })
         }
     }
+
+    #if os(macOS)
+    /// The web's project framing of this same new session (`?intent=project`), in its words: the title and line over
+    /// the engine (`NewSessionProviderHero`), and the strip over the composer (`.composer-project-intent`).
+    private var projectIntentTitle: some View {
+        VStack(spacing: 5) {
+            Text("Start a new project")
+                .font(.orbitHeader)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Text("Describe what you want done — define the goal, acceptance criteria, and task breakdown together.")
+                .font(.orbitNote)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var projectIntentStrip: some View {
+        HStack(spacing: 8) {
+            Text("◧ This will create a new project")
+                .fontWeight(.semibold)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .fixedSize()
+            Text("— Describe the outcome you want; Orbit will read the repository before working out the plan with you")
+                .foregroundStyle(OrbitTokens.Palette.text2)
+            Spacer(minLength: 0)
+            Button { app.projectDraftIntent = false } label: { Text("✕") }
+                .buttonStyle(.plain)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .help("Dismiss project intent")
+                .accessibilityLabel("Dismiss project intent")
+        }
+        .font(.orbitNote)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(OrbitTokens.Palette.brandTint,
+                    in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+            .strokeBorder(OrbitTokens.Palette.brandBorder, lineWidth: 1))
+        .padding(.bottom, 8)
+    }
+    #endif
 
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the

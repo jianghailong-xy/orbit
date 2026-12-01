@@ -78,11 +78,14 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertFalse(menu.contains("ShareLink("),
                        "the signed-in address no longer goes to the system share sheet")
         XCTAssertFalse(menu.contains("\"Share link\""), "nor borrows the public link's word")
-        // One menu for both apps: nothing in it, or around the toolbar item carrying it, is gated.
+        // One menu for both apps: nothing in it is gated. Only where it is drawn differs: the phone's
+        // toolbar item, and on the Mac the page's own head, where the web has it.
         XCTAssertFalse(menu.contains("#if"))
         XCTAssertEqual(try branches(of: "private func menu(", in: view), [])
         XCTAssertEqual(try branches(of: "ToolbarItem(placement: .primaryAction) { menu(store, document) }",
-                                    in: view), [], "iOS and macOS show the same menu")
+                                    in: view), ["os(iOS)"], "the phone carries it in its toolbar")
+        let head = try slice(view, from: "private func macPresses(", to: "private func macDelete(")
+        XCTAssertTrue(head.contains("menu(store, document)"), "the Mac page header draws the same menu")
     }
 
     func testTheShareSheetIsCompiledForMacAsWellAsIOS() throws {

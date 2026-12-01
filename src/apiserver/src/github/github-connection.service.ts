@@ -2,6 +2,7 @@ import { BadGatewayException, BadRequestException, ConflictException, Injectable
 import { Prisma, type GithubConnection } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
 import {
   GithubCallError,
@@ -126,7 +127,7 @@ export class GithubConnectionService {
   ) {}
 
   async view(ownerId: string): Promise<GithubIntegrationView> {
-    const where = { ownerId, githubRepoId: { not: null }, deletedAt: null };
+    const where = { ownerId, githubRepoId: { not: null }, ...VISIBLE_WORKSPACE };
     const [app, row, workspaceCount, workspaces] = await Promise.all([
       this.config.credentials(),
       this.prisma.githubConnection.findUnique({ where: { ownerId } }),

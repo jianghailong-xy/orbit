@@ -78,8 +78,10 @@ const COLORS = [
   ['brand', '--brand', 'links, primary buttons, a selected row\'s text, focus'],
   ['brandStrong', '--brand-strong', ''],
   ['brandTint', '--brand-tint', 'a selected row\'s fill'],
+  ['brandBorder', '--brand-border', 'the edge of a brand-tinted strip'],
   ['brandTintHover', '--brand-tint-hover', ''],
   ['warningSolid', '--warning-solid', 'the sidebar\'s waiting counts'],
+  ['errorSolid', '--error-solid', 'a failed count, a cancelled prerequisite\'s lock'],
   ['successSolid', '--success-solid', 'an online dot'],
   ['canvas', '--canvas', 'the window behind the panel, which the sidebar sits on', canvas],
 ];
@@ -100,6 +102,7 @@ const SCALARS = [
   ['Space', 'paneGutter', '.workspace-split', '--pane-gutter', 0, null],
   ['Space', 'listRowV', '.session-row', 'padding', 0, 'A list row\'s vertical padding.'],
   ['Space', 'listRowH', '.session-row', 'padding', 1, 'A list row\'s side padding.'],
+  ['Space', 'pageSide', '.app-view--doc', 'padding', 1, 'A page\'s side padding (Projects, a project, Tasks).'],
   ['Space', 'sidebarInset', '.tp-section', 'padding', 1, '`.tp-section`: a sidebar block\'s side inset.'],
   ['Space', 'sidebarRowPadding', '.tp-item', 'padding', 1, '`.tp-item`: a sidebar row\'s inner side padding.'],
   ['Space', 'sidebarRowGap', '.tp-item', 'gap', 0, '`.tp-item`: the gap between a row\'s icon and label.'],
