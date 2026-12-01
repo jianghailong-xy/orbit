@@ -400,6 +400,11 @@ var instructionUnits = []instructionUnit{
 	{id: "wiki.search-by-path", owner: "wiki: wiki_search", kind: kindDisposition,
 		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Wiki }, channels: []instructionChannel{channelSystem}, core: orbitWikiPathInstructions,
 		tools: []string{"wiki_search"}, detail: "wiki_search description", guardedBy: []string{"I7-wiki-path-search"}},
+	{id: "sandbox.check", owner: "sandboxes: sandbox_create, sandbox_list, bg_run {sandbox}", kind: kindDisposition,
+		// A nil tool set counts as serving every tool, so the unit asks for the sandbox tools by name: only a session
+		// whose tool list names sandbox_create is told it.
+		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["sandbox_create"] }, channels: []instructionChannel{channelSystem},
+		core: sandboxInstructionLine, tools: []string{"sandbox_create"}, detail: "guide topic sandbox", guardedBy: []string{"I10-sandbox-check"}},
 	{id: "cli.orbit-cli", owner: "the Orbit CLI: guide, --receipt", kind: kindEnvironment,
 		appliesTo: orbitSession, channels: []instructionChannel{channelSystem}, core: orbitCLIUseInstructions,
 		detail: "guide and capabilities --json", guardedBy: []string{"X1-mcp-missing-cli-fallback"}},
@@ -462,11 +467,6 @@ func composeUnits(shape SessionShape, profile EngineProfile, channel instruction
 		if unit.deliveredOn(channel) && unit.appliesTo(shape) && shape.serves(unit.tools) {
 			units = append(units, renderedUnit{id: unit.id, text: renderInstructionUnit(unit.core, shape, profile)})
 		}
-	}
-	// §7.4's line, for a session served the sandbox tools. It is not a registry unit: no eval scenario guards it yet, so
-	// it is delivered only to a shape that names its tools (a nil set would otherwise count as serving every tool).
-	if channel == channelSystem && shape.Tools["sandbox_create"] && orbitSession(shape) && !instructionUnitsLeftOut["sandbox.check"] {
-		units = append(units, renderedUnit{id: "sandbox.check", text: sandboxInstructionLine})
 	}
 	return units
 }

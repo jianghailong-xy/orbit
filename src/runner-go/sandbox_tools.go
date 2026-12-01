@@ -61,7 +61,7 @@ func withoutSandboxTools(tools []map[string]interface{}) []map[string]interface{
 }
 
 // sandboxInstructionLine is §7.4's line in the agent instructions, for every session whose tools include the sandbox
-// ones (composeUnits).
+// ones (the sandbox.check unit of the instruction registry, guarded by I10-sandbox-check).
 const sandboxInstructionLine = "When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there " +
 	"with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was, " +
 	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
