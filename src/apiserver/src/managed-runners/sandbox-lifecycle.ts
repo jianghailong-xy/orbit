@@ -13,6 +13,7 @@ import type {
 
 import { KubeApiError, sandboxPodState, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
+import { sandboxSizes } from './sandbox-sizes';
 import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, sandboxPool, wakeSandbox } from './managed-sandbox-capacity';
 import {
   buildSandboxRunPod,
@@ -148,7 +149,8 @@ export interface SupervisorStatus {
 export class SandboxLifecycle {
   readonly deploymentId: string;
   readonly deadlines: SandboxDeadlines;
-  private readonly sandbox: ManagedRunnerSandboxProfile;
+  /** The profile's sandbox section: its sizes, deadlines and the rest. */
+  readonly sandbox: ManagedRunnerSandboxProfile;
   private readonly now: () => Date;
   private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>;
   private pool?: Promise<string>;
@@ -227,7 +229,7 @@ export class SandboxLifecycle {
       cpuMillis: request.cpuMillis,
       memoryMiB: request.memoryMiB,
       diskGiB: request.diskGiB,
-    });
+    }, sandboxSizes(this.sandbox));
     this.onChange(row.id);
     return row;
   }
@@ -243,7 +245,7 @@ export class SandboxLifecycle {
       cpuMillis: request.cpuMillis,
       memoryMiB: request.memoryMiB,
       ttlMinutes: checkedTtl(request.ttlMinutes),
-    });
+    }, sandboxSizes(this.sandbox));
     this.onChange(row.id);
     return row;
   }

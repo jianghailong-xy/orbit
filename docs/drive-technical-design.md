@@ -688,12 +688,12 @@ allows it), and groups deletes by the per-mount window (§3.4). The refinement, 
   waits for the owner's answer. A mount write that names no session is counted as the chat's when the chat is the
   runner's only live session (not ended, with a turn in flight or a background process running); with another session
   live it stays nobody's, which is why a Cloud Drive chat's guidance has it change the drive only through the drive_*
-  tools and read ~/Files.
+  tools and read ~/Drive.
 
 ### 5.9 The daemon's finish line: shell operations and expected results
 
 Run as uid 10001 inside a managed runner container on Kubernetes (and on Docker if §6.2 is built), with
-`F=/home/orbit/Files`. **`$F` is a symlink**: commands that do not follow a symlink given as their argument (`ls -l`,
+`F=/home/orbit/Drive`. **`$F` is a symlink**: commands that do not follow a symlink given as their argument (`ls -l`,
 `find`, `du`) must be given `$F/`; the rows do, and the guidance says so (§7.3). Each row is a test in
 [Cloud mount daemon](orbit-task:350KSO6FxenOl9slrBQ7i) unless it names another task; starred rows are repeated end to end
 by the walks. "Trash" means the owner's Trash as the owner routes list it.
@@ -786,8 +786,8 @@ by the walks. "Trash" means the owner's Trash as the owner routes list it.
 | 57* | `umount`, `fusermount3 -u`, `mount -o remount,ro` from the agent | Refused (`must be superuser` / `Operation not permitted`), as D-5/K-3 measured. |
 | 58* | A superseded generation's daemon writes | `write` fails `Input/output error`; `errors.log` says the runner instance was replaced; nothing committed (§8.2). |
 | 59* | A Plan-mode session asks its engine to write `$F/x` | The engine refuses (§7); the drive is unchanged. |
-| 60 | A reply containing `/run/orbit-drive/drive/Proj/r.md`, `~/Files/Proj/r.md` and `/home/orbit/Files/Proj/r.md` | All three render as the same drive file. Door task. |
-| 61 | `rm ~/Files` (the symlink) and the runner restarts | The entrypoint makes the link again. |
+| 60 | A reply containing `/run/orbit-drive/drive/Proj/r.md`, `~/Drive/Proj/r.md` and `/home/orbit/Drive/Proj/r.md` | All three render as the same drive file. Door task. |
+| 61 | `rm ~/Drive` (the symlink) and the runner restarts | The entrypoint makes the link again. |
 
 ## 6. Wiring
 
@@ -844,8 +844,8 @@ containers:
         mountPropagation: HostToContainer
 ```
 
-The entrypoint (`orbit run`, as uid 10001) makes `/home/orbit/Files` a symlink to `/run/orbit-drive/drive`; if
-`/home/orbit/Files` already exists and is not that link, it is renamed `Files.local-<date>` first and the rename logged.
+The entrypoint (`orbit run`, as uid 10001) makes `/home/orbit/Drive` a symlink to `/run/orbit-drive/drive`; if
+`/home/orbit/Drive` already exists and is not that link, it is renamed `Drive.local-<time>` first and the rename logged.
 Pod Security `restricted` admits `csi:` inline volumes; the walk
 [mount and Files page on Kubernetes](orbit-task:350KSOBcVlQNbArIDwG2Q) measures it, closing the report's gap.
 
@@ -946,7 +946,7 @@ A sandbox that binds a path into its own mount namespace (Cursor's bwrap, `curso
 restart remounts `drive/` (§5.7, §6.1), such a sandbox would keep the dead mount and answer `ENOTCONN` for the rest of
 the session. A bind of the **parent** `/run/orbit-drive`, a plain directory, receives later mounts below it, exactly as
 the runner container does (the report's parent-directory finding). So every sandbox that binds paths is given
-`/run/orbit-drive`, and every grant that matches paths names `/home/orbit/Files` and `/run/orbit-drive/drive` as well.
+`/run/orbit-drive`, and every grant that matches paths names `/home/orbit/Drive` and `/run/orbit-drive/drive` as well.
 Row 56 tests a remount inside each engine.
 
 The drive is a workspace root, like the uploads folder: writable in every write mode, readable in Plan mode, never a
@@ -954,7 +954,7 @@ reason for an "outside the workspace" card.
 
 | Engine | Where | Change |
 |---|---|---|
-| Claude | `claude_spawn.go:151` | `--add-dir` for `/home/orbit/Files` and `/run/orbit-drive/drive` beside the uploads folder, in every mode. Plan mode (`--permission-mode plan`) does not refuse a write by itself: it asks its permission prompt about every Write, Edit and Bash call, so the runner refuses a drive write there (see below). |
+| Claude | `claude_spawn.go:151` | `--add-dir` for `/home/orbit/Drive` and `/run/orbit-drive/drive` beside the uploads folder, in every mode. Plan mode (`--permission-mode plan`) does not refuse a write by itself: it asks its permission prompt about every Write, Edit and Bash call, so the runner refuses a drive write there (see below). |
 | Codex app-server | `codex_auto_policy.go:22` (`codexAutoApprovalContextFor`), `:31` (`codexRuntimeWorkspaceRoots`), `:48` (`codexSandboxPolicy`) | `/run/orbit-drive` and both drive spellings join `workspaceRoots` (not `tempRoots`) and the Auto sandbox's `writableRoots`. Plan keeps its refusal of every write (`codex_appserver.go:1132`); the read-only subagent's `readOnly` sandbox still reads them. |
 | Codex exec | `codex.go:490` | `--add-dir` for `/run/orbit-drive` beside the uploads folder. |
 | Cursor | `cursor_sandbox.go` (`detectCursorSandbox` roots) | `/run/orbit-drive` (the parent, never the resolved `drive/`) joins the bwrap writable roots outside Plan; Plan's ACP mode refuses edits (`cursor_permissions.go:87`). |
@@ -967,8 +967,8 @@ How Plan keeps the drive read-only. No engine's Plan mode can be relied on to re
 Code's Plan asks its permission prompt about each Write, Edit and Bash call, and an Allow on that card wrote the drive
 (walk [permission modes and container hardening](orbit-task:350KSODTF8PzMHyZ3bSxP), round 3); Kimi's plan mode asks
 about every shell call the same way. So wherever the runner answers an engine's permission request, a Plan-mode call
-that would write under `/home/orbit/Files`, `/run/orbit-drive` or `/run/orbit-drive/drive`, by any spelling (`~`,
-`$HOME`, a relative path or a link), is refused on the spot with "The Files drive is read-only in Plan mode", and no
+that would write under `/home/orbit/Drive`, `/run/orbit-drive` or `/run/orbit-drive/drive`, by any spelling (`~`,
+`$HOME`, a relative path or a link), is refused on the spot with "The Drive is read-only in Plan mode", and no
 card is filed (`plan_drive.go`, `planDriveWrite`). The calls are Write, Edit, MultiEdit and NotebookEdit naming a path
 there, and a shell command that names a path there and is not a read-only command (a known reader such as `ls`, `cat`,
 `grep` or `find` without `-delete`/`-exec`, with no redirection into the drive and no command substitution). Reads are

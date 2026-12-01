@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import type { OwnerCardTranslation } from '@orbit/shared';
+import { GIT_IDENTITY_COPY, gitIdentityValueError, type GitIdentityPayload, type OwnerCardTranslation } from '@orbit/shared';
 import {
   CheckCircleFilled,
   CloseCircleFilled,
@@ -84,7 +84,9 @@ type Ending =
   // WIKI_CREATE's Create wiki: the owner's door that makes the wiki and settles the card (design §3.6).
   | { to: 'create-wiki'; body: Record<string, never> }
   // CHANGE's Apply: the owner's door that writes the runner setting and settles the card.
-  | { to: 'apply'; body: { maxConcurrent: number } };
+  | { to: 'apply'; body: { maxConcurrent: number } }
+  // GIT_IDENTITY's Save and continue: the owner's door that saves the identity to the repository and resumes the writes.
+  | { to: 'git-identity'; body: { name: string; email: string } };
 
 /**
  * A request's agent-written words as the card draws them: translated while it is shown translated
@@ -117,7 +119,36 @@ const PRIMARY: Readonly<Record<AgentRequestKind, string>> = {
   PROJECT_REOPEN: 'Reopen',
   BROWSER_SIGN_IN: BROWSER_SIGN_IN_COPY.openBrowser,
   CHANGE: CHANGE_COPY.primary,
+  GIT_IDENTITY: GIT_IDENTITY_COPY.primary,
 };
+
+/**
+ * GIT_IDENTITY's form: the name and email git commits with in this repository. Saved to the repository's .git/config
+ * only; the server refuses a blank or multi-line value in the same words this shows (`gitIdentityValueError`).
+ */
+function GitIdentityForm({ payload, name, email, onName, onEmail }: {
+  payload: GitIdentityPayload;
+  name: string;
+  email: string;
+  onName: (value: string) => void;
+  onEmail: (value: string) => void;
+}): JSX.Element {
+  const paused = payload.paused?.length ?? 0;
+  return (
+    <div className="owner-request-git-identity">
+      <label className="owner-request-git-identity-field">
+        <span>{GIT_IDENTITY_COPY.nameLabel}</span>
+        <Input aria-label={GIT_IDENTITY_COPY.nameLabel} value={name} autoComplete="name" onChange={(event) => onName(event.target.value)} />
+      </label>
+      <label className="owner-request-git-identity-field">
+        <span>{GIT_IDENTITY_COPY.emailLabel}</span>
+        <Input aria-label={GIT_IDENTITY_COPY.emailLabel} type="email" value={email} autoComplete="email" onChange={(event) => onEmail(event.target.value)} />
+      </label>
+      <p className="owner-request-notice">{GIT_IDENTITY_COPY.where(payload.runnerName, payload.root)}</p>
+      {paused > 0 ? <p className="owner-request-notice">{GIT_IDENTITY_COPY.pausedCount(paused)}</p> : null}
+    </div>
+  );
+}
 
 /** The runner a secret goes to, by the name the owner knows it by. */
 function useRunnerName(runnerId: string | undefined): string {
@@ -495,6 +526,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
   const [reason, setReason] = useState('');
   const [changing, setChanging] = useState(false);
   const [maxValue, setMaxValue] = useState(String(request.changeSpec?.requested ?? ''));
+  const [gitName, setGitName] = useState('');
+  const [gitEmail, setGitEmail] = useState('');
   const runner = useRunnerName(request.secretSpec?.runnerId);
   const end = useMutation({
     mutationFn: ({ to, body }: Ending) =>
@@ -522,7 +555,9 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
       ? chosenOption !== null || trimmed !== ''
       : request.kind === 'CHANGE'
         ? changeNumber(maxValue) !== null
-        : true;
+        : request.kind === 'GIT_IDENTITY'
+          ? gitIdentityValueError('name', gitName) === null && gitIdentityValueError('email', gitEmail) === null
+          : true;
   const expiry = expiryText(request, now);
   const pressPrimary = () => {
     if (request.kind === 'SECRET') {
@@ -535,6 +570,10 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
     }
     if (request.kind === 'CHANGE') {
       end.mutate({ to: 'apply', body: { maxConcurrent: changeNumber(maxValue)! } });
+      return;
+    }
+    if (request.kind === 'GIT_IDENTITY') {
+      end.mutate({ to: 'git-identity', body: { name: gitName.trim(), email: gitEmail.trim() } });
       return;
     }
     const body = request.kind === 'DECISION'
@@ -581,6 +620,15 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         )}
         {request.kind === 'CHANGE' && request.changeSpec ? (
           <ChangeSetting spec={request.changeSpec} value={maxValue} onValue={setMaxValue} />
+        ) : null}
+        {request.kind === 'GIT_IDENTITY' && request.payload ? (
+          <GitIdentityForm
+            payload={request.payload as GitIdentityPayload}
+            name={gitName}
+            email={gitEmail}
+            onName={setGitName}
+            onEmail={setGitEmail}
+          />
         ) : null}
         {request.blocksTaskIds.length > 0 || request.secretSpec ? (
           <dl className="owner-request-facts">
@@ -644,7 +692,7 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
         {failed ? (
           <Alert type="error" title={`The key did not reach ${runner}`} description={grant.removalNote ?? 'Enter it again.'} />
         ) : null}
-        {end.isError && answerRefusedUntranslated(end.error) && end.variables && end.variables.to !== 'create-wiki' && end.variables.to !== 'apply' ? (
+        {end.isError && answerRefusedUntranslated(end.error) && end.variables && end.variables.to !== 'create-wiki' && end.variables.to !== 'apply' && end.variables.to !== 'git-identity' ? (
           <RefusedAnswerFoot
             error={end.error}
             resend={(sendAsWritten) => {
@@ -783,6 +831,9 @@ function outcomeLine(request: OwnerRequest, runner: string): string {
   }
   if (request.kind === 'BROWSER_SIGN_IN') return BROWSER_SIGN_IN_COPY.signedIn(request.browserSite ?? '');
   if (request.kind === 'WIKI_CREATE') return request.answer?.name ? `Created the wiki ${request.answer.name}` : 'Wiki created';
+  if (request.kind === 'GIT_IDENTITY') {
+    return request.answer?.name && request.answer.email ? GIT_IDENTITY_COPY.saved(request.answer.name, request.answer.email) : 'Saved';
+  }
   return request.kind === 'CONFIRM' ? 'Confirmed' : 'Marked done';
 }
 

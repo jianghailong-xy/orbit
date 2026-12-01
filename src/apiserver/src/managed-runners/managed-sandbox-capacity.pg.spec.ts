@@ -9,6 +9,7 @@
  *   (3) a sixth kept one is refused with the stopped ones and their purge dates listed;
  *   (4) one over a ceiling, and one the pool has no room for, are refused, and nothing is written;
  *   (5) twenty concurrent creates for one account never pass either cap, nor do creates, wakes and stops at once;
+ *   (7) a profile's own defaults, ceilings and ephemeral figure are what create and wake reserve and refuse by;
  *   (6) each half of a reservation is released exactly once on each path, and the pool is the sum of the rows.
  *
  * No Kubernetes is involved: the states the lifecycle would set are set by the test. Each case has a pool of its own
@@ -35,6 +36,7 @@ import {
   SANDBOX_SIZE_CEILINGS,
   SANDBOX_SIZE_DEFAULTS,
   sandboxPool,
+  sandboxSizes,
   wakeSandbox,
   type NewSandbox,
 } from './managed-sandbox-capacity';
@@ -413,5 +415,37 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
 
     // Another account's sandbox is not found, rather than woken.
     await assert.rejects(w.wake(await w.account(), rolled.id), /sandbox not found/);
+  });
+
+  await t.test('(7) the profile\'s sizes are what create and wake reserve and refuse by', async () => {
+    const w = await environment();
+    const sizes = sandboxSizes({
+      sizes: { memoryMiB: { default: 2048, ceiling: 3072 }, cpuMillis: { default: 500 }, ephemeralMiB: 512 },
+    });
+    const accountId = await w.account();
+    const create = (over: Partial<NewSandbox> = {}) =>
+      createSandbox(db, w.poolId, {
+        accountId, deploymentId: 'deploy-a', imageRef: 'orbit-sandbox:latest', pvcName: `sandbox-${randomUUID()}`,
+        stateDeadlineAt: new Date(Date.now() + 60_000), ...over,
+      }, sizes);
+    const made = await create();
+    assert.deepEqual([made.reservedCpu, made.reservedMemoryMiB, made.reservedEphemeralMiB, made.reservedDiskGiB], [500, 2048, 512, 10], 'the profile\'s defaults, ephemeral and the rest as before');
+    // 4096 MiB is the built-in default and now over the profile's ceiling of 3072.
+    const over = await refusal(create({ memoryMiB: 4096 }));
+    assert.equal(over.code, 'SANDBOX_SIZE_OVER_CEILING');
+    assert.equal(over.dimension, 'memoryMiB');
+    assert.match(over.message, /from 1 to 3072;/);
+    await create({ memoryMiB: 3072 });
+    assert.equal((await w.counts(accountId)).rows, 2);
+
+    // A wake reserves the profile's ephemeral figure and refuses by its ceiling too.
+    await w.stop(accountId, made.id);
+    const wakeWith = (over: { memoryMiB?: number }) =>
+      wakeSandbox(db, w.poolId, { accountId, sandboxId: made.id, runsForSessionId: null, stateDeadlineAt: new Date(Date.now() + 60_000), ...over }, sizes);
+    assert.equal((await refusal(wakeWith({ memoryMiB: 3073 }))).code, 'SANDBOX_SIZE_OVER_CEILING');
+    const woken = await wakeWith({ memoryMiB: 3072 });
+    assert.deepEqual([woken.reservedMemoryMiB, woken.reservedEphemeralMiB], [3072, 512]);
+    const { pool, rows } = await w.ledger([accountId]);
+    assert.deepEqual(pool, rows, 'the pool holds what the rows do');
   });
 });

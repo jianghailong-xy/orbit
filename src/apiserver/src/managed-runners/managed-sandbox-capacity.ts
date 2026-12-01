@@ -15,6 +15,7 @@ import {
   type StorageAmounts,
 } from './managed-runner-capacity';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_CEILINGS, SANDBOX_SIZE_DEFAULTS, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
  * Orbit Cloud sandbox capacity (docs/sandbox-design.md §5): the sandboxes' share of the environment, what each
@@ -40,26 +41,8 @@ export const SANDBOX_RUNNING_CAP = 2;
 /** At most this many sandboxes of one account hold a volume: running and stopped together. */
 export const SANDBOX_KEPT_CAP = 5;
 
-/** What one sandbox is made with, in the units its row keeps. */
-export interface SandboxSize {
-  cpuMillis: number;
-  memoryMiB: number;
-  diskGiB: number;
-}
-
-/** §4.2 gives the disk's default and ceiling; the design names no CPU or memory figure, so these two are chosen here. */
-export const SANDBOX_SIZE_DEFAULTS: Readonly<SandboxSize> = Object.freeze({ cpuMillis: 1000, memoryMiB: 4096, diskGiB: 10 });
-export const SANDBOX_SIZE_CEILINGS: Readonly<SandboxSize> = Object.freeze({ cpuMillis: 2000, memoryMiB: 8192, diskGiB: 20 });
-
-/** The ephemeral storage a sandbox Pod requests for its base root (§4.3). */
-export const SANDBOX_EPHEMERAL_MIB = 1024;
-
-/**
- * A sandbox Pod's CPU limit, as a multiple of the CPU it reserves. The Pod requests exactly its reservation of every
- * dimension, which is all the pool and the namespace's ResourceQuota count; the CPU limit above it only caps a burst,
- * and is what keeps the Pod out of the Guaranteed class (managed-sandbox-pods.ts, `rowResources`).
- */
-export const SANDBOX_CPU_LIMIT_FACTOR = 2;
+export { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_CEILINGS, SANDBOX_SIZE_DEFAULTS, sandboxSizes };
+export type { SandboxSize, SandboxSizes };
 
 const logger = new Logger('Sandboxes');
 
@@ -127,11 +110,11 @@ export async function inSandboxAccount<T>(
 }
 
 /** What a sandbox of this size holds while it has compute. */
-function computeOfSize(size: Pick<SandboxSize, 'cpuMillis' | 'memoryMiB'>) {
+function computeOfSize(size: Pick<SandboxSize, 'cpuMillis' | 'memoryMiB'>, ephemeralMiB: number) {
   return {
     reservedCpu: size.cpuMillis,
     reservedMemoryMiB: size.memoryMiB,
-    reservedEphemeralMiB: SANDBOX_EPHEMERAL_MIB,
+    reservedEphemeralMiB: ephemeralMiB,
     reservedPods: 1,
     reservedAttachments: 1,
   };
@@ -197,7 +180,7 @@ async function takeFromPool(tx: Prisma.TransactionClient, poolId: string, comput
   refuse(SANDBOX_NO_CAPACITY, `Orbit Cloud has no room for this sandbox right now${what}. Nothing was stopped to make room.`, { short });
 }
 
-function checkCeilings(size: SandboxSize): void {
+function checkCeilings(size: SandboxSize, ceilings: SandboxSize): void {
   const dimensions = [
     ['cpuMillis', 'CPU', 'millicores'],
     ['memoryMiB', 'memory', 'MiB'],
@@ -205,11 +188,11 @@ function checkCeilings(size: SandboxSize): void {
   ] as const;
   for (const [key, name, unit] of dimensions) {
     const asked = size[key];
-    if (Number.isInteger(asked) && asked >= 1 && asked <= SANDBOX_SIZE_CEILINGS[key]) continue;
+    if (Number.isInteger(asked) && asked >= 1 && asked <= ceilings[key]) continue;
     refuse(
       SANDBOX_SIZE_OVER_CEILING,
-      `A sandbox's ${name} is a whole number of ${unit} from 1 to ${SANDBOX_SIZE_CEILINGS[key]}; ${asked} was asked for.`,
-      { dimension: key, ceiling: SANDBOX_SIZE_CEILINGS[key] },
+      `A sandbox's ${name} is a whole number of ${unit} from 1 to ${ceilings[key]}; ${asked} was asked for.`,
+      { dimension: key, ceiling: ceilings[key] },
     );
   }
 }
@@ -225,15 +208,20 @@ export type NewSandbox = Pick<
  * Admit a new sandbox: refuse one over a ceiling, a third running or a sixth kept, or one the pool has no room for;
  * otherwise write its row, RESOLVING, holding compute and disk. `poolId` is `sandboxPool`'s.
  */
-export async function createSandbox(prisma: TransactionRunner<Prisma.TransactionClient>, poolId: string, input: NewSandbox): Promise<ManagedSandbox> {
+export async function createSandbox(
+  prisma: TransactionRunner<Prisma.TransactionClient>,
+  poolId: string,
+  input: NewSandbox,
+  sizes: SandboxSizes = sandboxSizes(undefined),
+): Promise<ManagedSandbox> {
   const { cpuMillis, memoryMiB, diskGiB, ...row } = input;
   const size: SandboxSize = {
-    cpuMillis: cpuMillis ?? SANDBOX_SIZE_DEFAULTS.cpuMillis,
-    memoryMiB: memoryMiB ?? SANDBOX_SIZE_DEFAULTS.memoryMiB,
-    diskGiB: diskGiB ?? SANDBOX_SIZE_DEFAULTS.diskGiB,
+    cpuMillis: cpuMillis ?? sizes.defaults.cpuMillis,
+    memoryMiB: memoryMiB ?? sizes.defaults.memoryMiB,
+    diskGiB: diskGiB ?? sizes.defaults.diskGiB,
   };
   return inSandboxAccount(prisma, row.accountId, async (tx) => {
-    checkCeilings(size);
+    checkCeilings(size, sizes.ceilings);
     await refuseAtRunningCap(tx, row.accountId);
     // One that failed before it first ran is never kept (§6), even while its volume is still being deleted.
     const kept = await listHolding(tx, { accountId: row.accountId, reservedDiskGiB: { gt: 0 }, NOT: { state: 'FAILED', hasRun: false } });
@@ -246,7 +234,7 @@ export async function createSandbox(prisma: TransactionRunner<Prisma.Transaction
         { sandboxes: stopped },
       );
     }
-    const compute = computeOfSize(size);
+    const compute = computeOfSize(size, sizes.ephemeralMiB);
     await takeFromPool(tx, poolId, poolCompute(compute), poolDisk(size.diskGiB));
     return tx.managedSandbox.create({
       data: { ...row, cpu: size.cpuMillis, memoryMiB: size.memoryMiB, diskGiB: size.diskGiB, ...compute, reservedDiskGiB: size.diskGiB },
@@ -277,6 +265,7 @@ export async function wakeSandbox(
   prisma: TransactionRunner<Prisma.TransactionClient>,
   poolId: string,
   wake: SandboxWake,
+  sizes: SandboxSizes = sandboxSizes(undefined),
 ): Promise<ManagedSandbox> {
   return inSandboxAccount(prisma, wake.accountId, async (tx) => {
     const found = await tx.managedSandbox.findFirst({ where: { id: wake.sandboxId, accountId: wake.accountId } });
@@ -287,9 +276,9 @@ export async function wakeSandbox(
     const wakeable = found.reservedDiskGiB > 0 && found.hasRun && (found.state === 'STOPPED' || found.state === 'FAILED');
     if (!wakeable) refuse(SANDBOX_NOT_WAKEABLE, 'This sandbox cannot be woken: only a stopped one can.', { state: found.state });
     const size = { cpuMillis: wake.cpuMillis ?? found.cpu, memoryMiB: wake.memoryMiB ?? found.memoryMiB, diskGiB: found.diskGiB };
-    checkCeilings(size);
+    checkCeilings(size, sizes.ceilings);
     await refuseAtRunningCap(tx, wake.accountId);
-    const compute = computeOfSize(size);
+    const compute = computeOfSize(size, sizes.ephemeralMiB);
     await takeFromPool(tx, poolId, poolCompute(compute), null);
     return tx.managedSandbox.update({
       where: { id: found.id },

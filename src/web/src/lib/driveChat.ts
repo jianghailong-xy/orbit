@@ -9,7 +9,8 @@
  */
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import {
-  DRIVE_CHAT_COPY,
+  DRIVE_CHAT_CLOUD_COPY,
+  type DriveChatCloud,
   type DriveChatCreateAnswer,
   type DriveChatCreateBody,
   type DriveChatList,
@@ -17,6 +18,7 @@ import {
 } from '@orbit/shared';
 import { api } from '../api';
 import { compatibleUuid } from './uuid';
+import { routeId } from './idCodec';
 import {
   WIKI_CHAT_NEW_PARAM,
   wikiChatFab,
@@ -28,7 +30,6 @@ import {
   type WikiChatCreate,
   type WikiChatFabCounts,
   type WikiChatRow,
-  type WikiChatWorkspace,
 } from './wikiChat';
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
@@ -44,8 +45,6 @@ export const DRIVE_CHAT_EXAMPLES = [
 ] as const;
 export const DRIVE_CHAT_HISTORY = 'Drive chats';
 export const DRIVE_CHAT_NO_HISTORY = 'No Drive chats yet';
-export const DRIVE_CHAT_NO_WORKSPACE = 'Add a machine or Orbit Cloud to chat about your files';
-export const DRIVE_CHAT_CHOOSE_WORKSPACE = DRIVE_CHAT_COPY.chooseWorkspace;
 export const DRIVE_CHAT_UPDATED = 'Drive updated';
 /** The folder chip: `Folder · Scans`, `Folder · Drive` at the top level. */
 export const driveChatFolderLabel = (name: string): string => `Folder · ${name}`;
@@ -80,13 +79,14 @@ const hostRow = (row: DriveChatRow): WikiChatRow => ({
 });
 
 /**
- * `GET /api/drive/chats` as the host reads a chats list: the server's default workspace (Runs in, owner Q3 A) is the one
- * a new chat starts on; where else it may run is the owner's workspaces, which the Drive host lists itself.
+ * `GET /api/drive/chats` as the host reads a chats list: every new chat runs on Orbit Cloud, whose state (`cloud`) the
+ * panel draws, and whose workspace (null before the first chat) it never picks from.
  */
 export function driveChatHostList(list: DriveChatList): ChatHostList {
   return {
     workspace: list.workspace ? { ...list.workspace, eligible: true } : null,
     choices: [],
+    cloud: list.cloud,
     fab: { needsYou: list.fab.needsYou, working: list.fab.working, updated: 0 },
     chats: list.chats.map(hostRow),
     more: list.more,
@@ -162,7 +162,6 @@ export const createDriveChat = (
   const sent: DriveChatCreateBody = {
     text: body.content,
     clientTurnId,
-    ...(body.workspaceId ? { workspaceId: body.workspaceId } : {}),
     ...(context ? { folderId: context.folderId, ...(context.entryIds.length ? { entryIds: context.entryIds } : {}) } : { noFolder: true }),
     ...(body.attachmentIds?.length ? { attachmentIds: body.attachmentIds } : {}),
     ...(body.model !== undefined ? { model: body.model } : {}),
@@ -173,11 +172,60 @@ export const createDriveChat = (
   return api<DriveChatCreateAnswer>('/drive/chats', { method: 'POST', body: sent });
 };
 
-/** A workspace as Runs in lists it, its machine's name and whether that is online read from the runners list. */
-export function driveChatWorkspace(
-  workspace: { id: string; name: string; runnerId?: string | null },
-  runners: ReadonlyArray<{ id: string; name: string; displayName?: string | null; online?: boolean }>,
-): WikiChatWorkspace {
-  const runner = runners.find((row) => row.id === workspace.runnerId);
-  return { id: workspace.id, name: workspace.name, runner: runner ? runner.displayName || runner.name : null, online: runner?.online ?? false };
+// ── Where it runs: the frames of cloud.state ────────────────────────────────────────────────────
+
+/** Where a frame's link or button goes: an Orbit Cloud page, whose own flow does the work. */
+export interface DriveChatFrameAction {
+  label: string;
+  /** The route it opens. */
+  to: string;
+  /** A button (setting Orbit Cloud up) rather than a link. */
+  button: boolean;
+}
+
+/**
+ * What a new Drive chat's panel draws for the list's `cloud` (board docs/mocks/drive-chat/02-runs-on-cloud.html b1–b6, c1):
+ * the composer under the read-only "Runs on Orbit Cloud" line (READY, and ASLEEP with its note), or one message with
+ * the one action that can solve it, and no composer. Nothing is offered where nothing helps: OFF, UNAVAILABLE and
+ * UPDATING have no button.
+ */
+export type DriveChatFrame =
+  | { kind: 'composer'; asleep: boolean }
+  | { kind: 'message'; title: string; body: string | null; action: DriveChatFrameAction | null };
+
+/** The sentence the server gave for a FAILED state, which names the cause last: `(CODE: message)`. */
+const failedReason = (message: string): string => /\([A-Z0-9_]+: (.+)\)\.?$/su.exec(message)?.[1] ?? message;
+
+export function driveChatFrame(cloud: Pick<DriveChatCloud, 'state' | 'runnerId' | 'reason'>): DriveChatFrame {
+  const copy = DRIVE_CHAT_CLOUD_COPY;
+  // The Orbit Cloud machine page, where Retry and the engines' sign-in are.
+  const machine = cloud.runnerId ? `/settings/machines/${routeId(cloud.runnerId)}` : null;
+  const open = (label: string): DriveChatFrameAction | null => (machine ? { label, to: machine, button: false } : null);
+  switch (cloud.state) {
+    case 'READY':
+      return { kind: 'composer', asleep: false };
+    case 'ASLEEP':
+      return { kind: 'composer', asleep: true };
+    case 'OFF':
+      return { kind: 'message', title: copy.off, body: null, action: null };
+    case 'UNAVAILABLE':
+      return { kind: 'message', title: copy.unavailable, body: null, action: null };
+    case 'UPDATING':
+      return { kind: 'message', title: copy.updating, body: null, action: null };
+    case 'NO_MODEL':
+      return { kind: 'message', title: copy.noModelTitle, body: copy.noModelBody, action: open(copy.addModel) };
+    case 'NOT_PROVISIONED':
+      return {
+        kind: 'message',
+        title: copy.notProvisionedTitle,
+        body: copy.notProvisionedBody,
+        action: { label: copy.setUp, to: '/settings/machines/managed', button: true },
+      };
+    case 'FAILED': {
+      const message = cloud.reason?.message ?? '';
+      const removed = /Orbit Cloud is DELETING/u.test(message);
+      const title = removed ? copy.deletingTitle : /Orbit Cloud is FENCING/u.test(message) ? copy.fencingTitle : copy.failedTitle;
+      return { kind: 'message', title, body: message ? failedReason(message) : null, action: removed ? null : open(copy.openCloud) };
+    }
+  }
 }

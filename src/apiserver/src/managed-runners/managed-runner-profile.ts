@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path';
 import { MANAGED_RUNNER_BACKENDS } from './managed-runner-backend';
 import { capacityBudget, computeShare, quantityUnits, storageShare } from './managed-runner-capacity';
 import { parseSandboxDeadlines, type SandboxDeadlineProfile } from './sandbox-deadlines';
+import { parseSandboxSizes, type SandboxSizeProfile } from './sandbox-sizes';
 import { parseSandboxDefaultImage, type SandboxDefaultImage } from './sandbox-registry';
 
 /**
@@ -205,6 +206,11 @@ export interface ManagedRunnerSandboxProfile {
    * fields; §6's default applies to the rest.
    */
   deadlines?: SandboxDeadlineProfile;
+  /**
+   * The per-sandbox default and ceiling of CPU, memory and disk, the ephemeral storage and the CPU limit factor
+   * (sandbox-sizes.ts, §4.3, §5), as the operator wrote them: absent, or any of its fields, today's value applies.
+   */
+  sizes?: SandboxSizeProfile;
 }
 
 /**
@@ -547,7 +553,8 @@ function sandboxOf(
     }
   }
   const deadlines = parseSandboxDeadlines(at('sandbox.deadlines'), problems);
-  return deadlines === undefined ? sandbox : { ...sandbox, deadlines };
+  const sizes = parseSandboxSizes(at('sandbox.sizes'), sandbox.budget, problems);
+  return { ...sandbox, ...(deadlines === undefined ? {} : { deadlines }), ...(sizes === undefined ? {} : { sizes }) };
 }
 
 /** The retry backoff of the lifecycle, read first: its two bounds are compared before the rest. */

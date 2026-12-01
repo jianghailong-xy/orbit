@@ -6,9 +6,9 @@ import { isSessionExecuting } from '../common/session-working';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
 import type { SandboxKubeClient } from './kube-client';
-import { SANDBOX_SIZE_CEILINGS } from './managed-sandbox-capacity';
 import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPodOfName } from './managed-sandbox-pods';
 import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
+import { sandboxSizes } from './sandbox-sizes';
 import type { SandboxReadiness } from './sandbox-readiness';
 
 /**
@@ -235,7 +235,7 @@ export class SandboxSweep {
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${row.id} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `
-        + `Wake it with more memory (sandbox_wake memoryGiB, up to ${gib(SANDBOX_SIZE_CEILINGS.memoryMiB)}).`);
+        + `Wake it with more memory (sandbox_wake memoryGiB, up to ${gib(sandboxSizes(this.lifecycle.sandbox).ceilings.memoryMiB)}).`);
     }
   }
 

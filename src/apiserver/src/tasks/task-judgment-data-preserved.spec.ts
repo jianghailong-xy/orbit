@@ -3655,10 +3655,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
       // changes.
       '1900_session_assigned_runner_idx',
+      // 1907 widens main_checkout_request_action_chk to allow 'set_identity' (docs/main-checkout-git-contract.md), added
+      // NOT VALID and then validated; `main_checkout_request` is none of the preserved relations, no trigger, function or
+      // DONE fence changes, and no row is written.
+      '1907_main_checkout_set_identity',
       // 1910 drops session.codex_sandbox_unavailable (added by 1450, unread and unwritten since 75d359526b) after a dependency
       // check, under a retried lock_timeout. Only `session` loses a column; no preserved relation, trigger, function or
       // DONE fence changes, and no row is written.
       '1910_session_codex_sandbox_unavailable_drop',
+      // 1911 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY and builds the partial unique
+      // index owner_request_git_identity_pending_key over no rows. Constraint swaps only: no row written, no trigger,
+      // function, preserved relation or DONE fence changes. Written as 1910, renumbered to 1911 after main took 1910.
+      '1911_owner_request_git_identity',
       // 1913 adds the nullable user.closed_at and user_identity.refresh_token_enc (catalog only, no default, no row
       // rewritten) and widens user_identity_provider_chk to admit 'apple'. Only `user` and `user_identity` are touched;
       // no trigger, function, preserved relation or DONE fence changes.
@@ -3700,6 +3708,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // (docs/sandbox-design.md §10). Two new tables only: no task, preserved relation, trigger, function or DONE fence
       // is named, read or written, and no row is written.
       '2020_managed_sandbox',
+      // 2047 adds the nullable workspace.system_purpose with a CHECK (NULL, or DRIVE_CHAT with a runner) and a partial
+      // unique index on (owner_id, system_purpose) over live rows. Only `workspace` is touched, catalog only (every row
+      // holds NULL): no task, preserved relation, trigger, function or DONE fence changes, and no row is written.
+      '2047_workspace_system_purpose',
       // 2050 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
       // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
       // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken

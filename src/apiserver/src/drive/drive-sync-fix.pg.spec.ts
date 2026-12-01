@@ -14,7 +14,13 @@
  *      handled sync is refused;
  *   4. the session has ended: a Drive chat on the same workspace, its first message the same failure list saying so;
  *   5. no session ran the sync: a Drive chat on a workspace of the machine that ran it; `mode: 'retry'` asks for the
- *      failed files to be synced again and nothing more.
+ *      failed files to be synced again and nothing more;
+ *   7. the machine that ran it has no workspace left: refused 409 DRIVE_SYNC_FIX_NO_WORKSPACE, nothing made, and the
+ *      hand-off is not kept — never a chat on Orbit Cloud, which cannot read the source folder.
+ *
+ * Every new Drive chat runs on Orbit Cloud (docs/drive-chat-runs-on-cloud.md); a failed sync's is the exception the
+ * coordinator ruled (S3): it runs where the sync's source folder is, never in the owner's Drive-chat workspace, and this
+ * server has Orbit Cloud switched off, so nothing here could have put it there.
  *
  * Not destructive: every row belongs to accounts this run creates.
  */
@@ -136,6 +142,8 @@ test('a failed sync handed to an agent: its own session when it can take a turn,
   const turnsOf = async (sessionId: string) =>
     (await sql.query(`SELECT * FROM "conversation_turn" WHERE "session_id" = $1::uuid ORDER BY "seq"`, [sessionId])).rows;
   const code = (reply: Reply) => (reply.json as { code?: string } | null)?.code;
+  const systemPurposeOf = async (workspaceId: string) =>
+    (await sql.query(`SELECT "system_purpose" FROM "workspace" WHERE "id" = $1::uuid`, [workspaceId])).rows[0].system_purpose;
 
   const ranIt = await session(wsLaptop, '同步书格到 Orbit');
   const books = await sync(laptop, 'books-stage', '/Books', failing, ranIt);
@@ -234,6 +242,7 @@ test('a failed sync handed to an agent: its own session when it can take a turn,
     assert.notEqual(chat, ended);
     const made = (await sql.query(`SELECT * FROM "session" WHERE "id" = $1::uuid`, [chat])).rows[0];
     assert.deepEqual([made.owner_id, made.opened_by, made.workspace_id], [owner.id, 'DRIVE_CHAT', wsLaptop], 'a Drive chat on the same workspace');
+    assert.equal(await systemPurposeOf(made.workspace_id), null, 'not the Drive-chat workspace');
     const first = (await turnsOf(chat))[0];
     assert.match(first.content, /^Sync exports → \/Lab evidence · 1 failed/u);
     assert.match(first.content, /The session that ran this sync \(“Export lab evidence”\) has ended/u);
@@ -253,6 +262,7 @@ test('a failed sync handed to an agent: its own session when it can take a turn,
     const chat = toUuid(answer.json.sessionId);
     const made = (await sql.query(`SELECT "workspace_id" FROM "session" WHERE "id" = $1::uuid`, [chat])).rows[0];
     assert.equal(made.workspace_id, wsDesktop, 'the workspace of the machine that ran it');
+    assert.equal(await systemPurposeOf(made.workspace_id), null, 'not the Drive-chat workspace');
     const first = (await turnsOf(chat))[0];
     assert.match(first.content, /No session ran this sync/u);
     assert.match(first.content, /1 file failed in this sync\. Sync those files again; nothing else needs changing:/u);
@@ -289,5 +299,23 @@ test('a failed sync handed to an agent: its own session when it can take a turn,
       const { writeFileSync } = await import('node:fs');
       writeFileSync(capture, `${JSON.stringify(list.json, null, 2)}\n`);
     }
+  });
+  await t.test('7. the machine that ran it has no workspace left: refused, nothing made, the hand-off not kept', async () => {
+    const bare = await register(ownerToken, `bare-${RUN}`);
+    const orphan = await sync(bare, 'camera roll', '/Photos', { status: 'DONE', failed: [FAILED[0]], failedCount: 1 });
+    const chatsBefore = Number((await sql.query(
+      `SELECT count(*)::int AS n FROM "session" WHERE "owner_id" = $1::uuid AND "opened_by" = 'DRIVE_CHAT'`, [owner.id])).rows[0].n);
+    const refused = await fix(orphan);
+    assert.equal(refused.status, 409, refused.text);
+    assert.equal(code(refused), 'DRIVE_SYNC_FIX_NO_WORKSPACE');
+    assert.match(refused.json.message, /only that machine can read the folder this sync copies from/u);
+    const chatsAfter = Number((await sql.query(
+      `SELECT count(*)::int AS n FROM "session" WHERE "owner_id" = $1::uuid AND "opened_by" = 'DRIVE_CHAT'`, [owner.id])).rows[0].n);
+    assert.equal(chatsAfter, chatsBefore, 'no chat was made, on Orbit Cloud or anywhere');
+    const r = await row(orphan);
+    assert.deepEqual([r.fix_requested_at, r.fix_session_id], [null, null], 'the hand-off is not kept: the owner can press again');
+    assert.equal(Number((await sql.query(
+      `SELECT count(*)::int AS n FROM "workspace" WHERE "owner_id" = $1::uuid AND "system_purpose" IS NOT NULL`, [owner.id])).rows[0].n), 0,
+      'and no Drive-chat workspace was made for it');
   });
 });
