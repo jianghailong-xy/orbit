@@ -127,7 +127,7 @@ ol.notes{font-size:13.5px;line-height:1.75;padding-left:22px;max-width:1300px}
 <div class="fh"><span class="n">①</span>今天：没有默认 workspace 时 <span class="tag today">Before · 真实客户端截图</span></div>
 <h3>Web<small>「Choose where Drive chats run」+ 所有机器上的所有 workspace</small></h3>
 <img class="shot" src="02-before/web.png" width="1440">
-<h3>iPhone · iPad · Mac<small>同一个选择列表（面板 / sheet 里）</small></h3>
+<h3>iPhone · Mac<small>同一个选择列表（sheet / 第三栏里）</small></h3>
 <div class="row" id="before-apple"></div>
 <h3>Android<small>没有选择列表（<code>CHOOSE_WORKSPACE</code> 声明了但没有画出来）：只有一句话，发不出任何东西</small></h3>
 <div class="row" id="before-android"></div>
@@ -230,7 +230,7 @@ const padFrame = (what) => `<div class="pad"><div class="psb">${['Projects', 'Ta
   <div class="pchat ios">${head('New chat')}${body(what)}</div></div>`;
 
 const shot = (src, width, cap) => `<figure><img class="shot" src="02-before/${src}" width="${width}"><figcaption>${cap}</figcaption></figure>`;
-put('before-apple', shot('iphone.png', 300, '<b>iPhone</b> 17 Pro 模拟器') + shot('ipad.png', 1080, '<b>iPad</b> Pro 模拟器，第三栏') + shot('mac.png', 1010, '<b>Mac</b> 原生应用'));
+put('before-apple', shot('iphone.png', 300, '<b>iPhone</b> 17 Pro 模拟器') + shot('mac.png', 1010, '<b>Mac</b> 原生应用，聊天在第三栏（iPad 第三栏是同一个视图，这次没拍到）'));
 put('before-android', shot('android.png', 300, '<b>Android</b> 模拟器（Pixel 10 Pro 屏幕）'));
 
 put('a-web', webWindow('a'));
