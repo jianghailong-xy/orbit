@@ -47,12 +47,12 @@ export function SessionSandboxesStrip({
   });
   const refresh = () => client.invalidateQueries({ queryKey: QUERY_KEY });
   const stop = useMutation({
-    mutationFn: stopSandbox,
+    mutationFn: (id: string) => stopSandbox(id),
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
   });
   const remove = useMutation({
-    mutationFn: deleteSandbox,
+    mutationFn: (id: string) => deleteSandbox(id),
     onSuccess: refresh,
     onError: (error: Error) => toast.error(error.message),
   });
