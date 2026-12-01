@@ -9706,8 +9706,10 @@ button.chat-jump-start:hover {
   font-size: 12px;
   color: var(--text-2);
 }
+/* A step smaller than "Running" and nearly flat, as on the board (docs/mocks/queued-run-now, frame 2). */
 .chat-over-limit {
-  padding: 2px 6px;
+  padding: 1px 6px;
+  font-size: 11px;
   border: 1px solid var(--warning-border);
   border-radius: 5px;
   background: var(--warning-bg);
