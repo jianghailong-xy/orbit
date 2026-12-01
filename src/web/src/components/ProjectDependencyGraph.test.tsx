@@ -11,6 +11,7 @@ import {
   NODE_TYPES,
   planProjectGraphViewport,
   planStripHeight,
+  START_STRIP_CEILING,
   startPlanGraphFits,
   type ProjectFlowNode,
 } from './ProjectDependencyGraph';
@@ -627,6 +628,22 @@ describe('the start card’s plan as a graph', () => {
     expect(startPlanGraphFits({ ...wikiPlan(), truncated: true }, 688)).toBe(false);
     expect(startPlanGraphFits(wikiPlan(), 0)).toBe(false);
     expect(startPlanGraphFits({ ...chain(0, 0) }, 688)).toBe(false);
+  });
+
+  it('lets only the width decide on the start card, however tall the plan', () => {
+    // One task fanning into three, then a long chain: three cards wide, and very tall.
+    const tall = chain(30, 0);
+    tall.edges.push({ sourceMarkId: 't0', targetMarkId: 'x1' }, { sourceMarkId: 't0', targetMarkId: 'x2' });
+    tall.marks.push(
+      { kind: 'TASK', id: 'x1', taskId: 'x1', title: 'Side 1', status: 'OPEN', parentTaskId: null },
+      { kind: 'TASK', id: 'x2', taskId: 'x2', title: 'Side 2', status: 'OPEN', parentTaskId: null },
+    );
+    const { width } = overviewOf(tall, 'TB').bounds;
+    // The width at which the widest level fits at `scale`, inside the canvas's padding.
+    const cardAt = (scale: number) => Math.ceil(scale * width * 1.12) + 2;
+    expect(startPlanGraphFits(tall, cardAt(0.71) - 2, START_STRIP_CEILING)).toBe(true);
+    expect(startPlanGraphFits(tall, cardAt(0.69) - 2, START_STRIP_CEILING)).toBe(false);
+    expect(startPlanGraphFits(tall, cardAt(0.71) - 2)).toBe(false);
   });
 
   it('decides by the same fit the canvas then draws, so a drawn plan is never the frontier reading', () => {

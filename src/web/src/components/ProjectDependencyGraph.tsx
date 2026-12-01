@@ -835,7 +835,9 @@ export function planProjectGraphViewport(
  * rather than eyeballing at one window size.
  *
  * An `embedded` picture takes a higher ceiling (`EMBEDDED_STRIP_CEILING`): it is drawn top to
- * bottom, so it is tall rather than wide, and there is no task list under it to push away.
+ * bottom, so it is tall rather than wide, and there is no task list under it to push away. With no
+ * ceiling at all (`START_STRIP_CEILING`) it is as tall as the width's own fit needs, padding
+ * included, so that the height never takes the fit below what the width allows.
  */
 export function planStripHeight(
   bounds: { width: number; height: number },
@@ -843,6 +845,10 @@ export function planStripHeight(
   ceiling = 520,
 ): number | undefined {
   if (canvasWidth <= 0 || bounds.width <= 0) return undefined;
+  if (ceiling === Number.POSITIVE_INFINITY) {
+    const fit = Math.min(1, canvasWidth / (bounds.width * (1 + STRIP_PADDING)));
+    return Math.max(240, Math.ceil(bounds.height * fit * (1 + STRIP_PADDING)));
+  }
   const zoom = Math.min(1, (canvasWidth * 0.88) / bounds.width);
   return Math.round(Math.min(ceiling, Math.max(240, bounds.height * zoom + 48)));
 }
