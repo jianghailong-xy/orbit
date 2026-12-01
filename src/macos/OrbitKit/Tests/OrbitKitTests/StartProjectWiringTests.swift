@@ -178,60 +178,60 @@ final class StartProjectWiringTests: XCTestCase {
                       "the standing is re-derived from the console's reads on every render")
         let startForm = try section(file, from: "struct StartProjectCard: View",
                                     to: "private struct CriteriaChangeCardView: View")
-        XCTAssertTrue(startForm.contains("ApprovalReviewLayout(title: StartProject.title"))
+        // docs/design/start-card-system.md, 1.1 and 1.2: the conversation draws the preview, and
+        // every other door — the review it opens, the project page's sheets — the one surface.
+        XCTAssertTrue(startForm.contains("if !inReview, let target {") && startForm.contains("preview(target)"))
+        XCTAssertTrue(startForm.contains("StartProject.previewSummary(projectTitle, criteria: criteria.count, tasks: plan.count)"))
+        XCTAssertTrue(startForm.contains("Text(stale == nil ? StartProject.viewDetailsAndAct : StartProject.viewDetails)"),
+                      "a preview whose request no longer stands opens the review only to look")
         XCTAssertTrue(startForm.contains("dimmed: !StartProject.isOpen(standing)"),
                       "the confirmation card's surface, dimmed once its request no longer stands")
+        XCTAssertTrue(startForm.contains("Text(StartProject.provenance)"), "one heading, with FROM ORBIT beside it")
+        XCTAssertTrue(startForm.contains(".safeAreaInset(edge: .bottom, spacing: 0) { footer }"),
+                      "the footer is pinned under the scrolling zones")
         XCTAssertTrue(start.contains(".disabled(starting || standing != .live || !draft.complete)"),
                       "Start is dead unless the request stands and the settings are ones the door "
                           + "takes")
         XCTAssertTrue(start.contains("StartProject.staleExplanation(standing)"),
                       "and a dead Start says why")
-        // How it runs: the four settings, each with the platform's own control.
-        XCTAssertTrue(start.contains("Menu {"), "Tasks land on is picked from a menu")
-        XCTAssertTrue(start.contains("Toggle(isOn: lineBinding(.projectBranch, draft))"))
-        XCTAssertTrue(start.contains("Toggle(isOn: lineBinding(.main, draft))"))
-        XCTAssertTrue(start.contains("Text(RunSettings.lineMain(draft.main))"),
+        // How it runs (docs/design/start-card-system.md, section 5): one row per setting, as
+        // OrbitKit lists them, each opening its editor in place, one at a time.
+        XCTAssertTrue(start.contains("ForEach(StartProject.settingRows(draft)) { row in"))
+        XCTAssertTrue(start.contains("withAnimation(.easeInOut(duration: 0.15)) { openSetting = open ? nil : row.key }"))
+        XCTAssertTrue(start.contains("chooseLine(.projectBranch)") && start.contains("chooseLine(.main)"),
+                      "Tasks land on is chosen in its editor")
+        XCTAssertTrue(start.contains("choice(RunSettings.lineMain(draft.main), hint: RunSettings.lineMainHint(draft.main),"),
                       "Directly into the main branch on the card")
-        // Main branch (board ① ② ⑥ ⑦): under the line, only with a branch to name, picked on the
-        // shared sheet, saying where its branch came from while it is the repository's last choice.
-        XCTAssertTrue(start.contains("if let upstream = draft.upstream {"))
-        XCTAssertTrue(start.contains("mainBranchRow(upstream, editable: editable)"))
+        // Main branch (board ① ② ⑥ ⑦): only with a branch to name, picked in place, saying where its
+        // branch came from while it is the repository's last choice.
+        XCTAssertTrue(start.contains("mainBranchEditor(editable: editable)"))
         XCTAssertTrue(start.contains("RunSettings.lastChoiceNote(upstream: upstream, lastMainBranch: lastMainBranch)"))
-        XCTAssertTrue(start.contains("MainBranchPicker(current: upstream, branches: branches,"))
+        XCTAssertTrue(start.contains("RunSettings.branchChoices(branches: branches, remembered: lastMainBranch?.branch,"))
+        XCTAssertFalse(start.contains("MainBranchPicker("), "no separate screen for a setting")
         XCTAssertTrue(start.contains("update { $0.upstream = name }"))
         XCTAssertTrue(start.contains("branches: console.startIntegration?.branches,"),
                       "the conversation's card offers the branches the integration read reported")
         XCTAssertTrue(start.contains("lastMainBranch: console.startIntegration?.lastMainBranch,"))
-        XCTAssertTrue(start.contains("Text(draft.automaticSays)"),
-                      "the Automatic sentence follows the switch, the line and the delivery chosen, and "
-                          + "names the main branch on the card (`StartSettingsDraft.automaticSays`)")
+        XCTAssertFalse(start.contains("Text(draft.automaticSays)"),
+                       "nothing is written under the switch but its consequence, Comes to you (section 5)")
         XCTAssertTrue(start.contains("escalationSeconds: escalationSeconds, main: draft.main,"),
                       "and so does what still comes to the owner")
         XCTAssertTrue(start.contains("deliveryMode: draft.agentPushes ? .agentPush : .platform,"),
                       "which has no merge into main in it while the agent pushes (§10.5 O-L2)")
-        // Delivery (§10.5 O-L1, A-Q21): a row only where the read offers the choice, the agent's way
-        // only on a main line, and a line moved off main takes the delivery back to Orbit's.
-        XCTAssertTrue(start.contains("if draft.deliveryMode != nil {") && start.contains("deliveryRow(editable: editable)"))
-        XCTAssertTrue(start.contains("Toggle(isOn: deliveryBinding(.platform, draft))")
-                      && start.contains("Toggle(isOn: deliveryBinding(.agentPush, draft))"))
-        XCTAssertTrue(start.contains(".disabled(!editable || draft.line != .main)"))
-        XCTAssertTrue(start.contains("Text(draft.deliveryHint)"), "with what it means, or why it is not offered")
+        // Delivery (§10.5 O-L1, A-Q21): a row only on a main line where the read offers the choice
+        // (`StartProject.settingRows`), and a line moved off main takes the delivery back to Orbit's.
+        XCTAssertTrue(start.contains("update { $0.deliveryMode = .platform }")
+                      && start.contains("update { $0.deliveryMode = .agentPush }"))
+        XCTAssertTrue(start.contains("editorHint(draft.deliveryHint)"), "with what it means")
         XCTAssertTrue(start.contains("update { $0.chooseLine(line) }"))
-        XCTAssertTrue(start.contains("Text(draft.mergeCheckHint)"),
-                      "the merge check's hint follows the delivery chosen (`StartSettingsDraft.mergeCheckHint`)")
-        let rows = ["lineRow(editable: editable)", "deliveryRow(editable: editable)", "mainBranchRow(upstream, editable: editable)"]
-            .map { start.range(of: $0)?.lowerBound }
-        XCTAssertFalse(rows.contains(nil))
-        XCTAssertEqual(rows.compactMap { $0 }, rows.compactMap { $0 }.sorted(),
-                       "Delivery sits directly under the line, before Main branch (owner decision 2026-11-10)")
+        XCTAssertTrue(start.contains("editorHint(draft.hasMergeCheck ? draft.mergeCheckHint : RunSettings.mergeCheckNoneSays)"),
+                      "the merge check's hint follows the delivery chosen, in its editor (`StartSettingsDraft.mergeCheckHint`)")
         XCTAssertTrue(start.contains("let items = StartProject.comesToYou(automatic: draft.automatic, line: draft.line,"),
                       "what still comes to the owner is listed under the switch, off the same draft")
         XCTAssertTrue(start.contains("private var opensCoordinator: Bool { draft.automatic && !hasCoordinator }"),
                       "a start with Automatic on says it opens the coordinator the project has not got")
         XCTAssertTrue(start.contains("in: 1...StartProject.maxConcurrentTasks)"),
                       "At most is a stepper bounded where the door bounds it")
-        XCTAssertTrue(start.contains("Text(draft.hasMergeCheck ? RunSettings.mergeCheckSet : RunSettings.mergeCheckNone)"),
-                      "an empty merge check is a value like any other, folded to Set or None")
         XCTAssertFalse(start.contains("mergeCheckMissing"),
                        "and nothing the owner is warned about (the owner, 2026-10-07)")
         XCTAssertFalse(start.contains("request.warnings"),
@@ -243,8 +243,11 @@ final class StartProjectWiringTests: XCTestCase {
         XCTAssertTrue(start.contains("if whyOpen || whyCut {"), "More only while the coordinator's words are cut")
         XCTAssertTrue(start.contains("if criteriaOpen || !cutCriteria.isEmpty {"),
                       "Read all only while a criterion is cut")
-        XCTAssertTrue(start.contains("let drawn = StartProject.planGraph(graph, availableWidth: Double(planWidth))"),
-                      "the plan is drawn as the task graph by OrbitKit's rule")
+        XCTAssertTrue(start.contains("let outcome = StartProject.planOutcome(graph, planWidth: Double(planWidth), layout: reviewLayout)"),
+                      "the plan is drawn by OrbitKit's rule")
+        XCTAssertTrue(start.contains("planArea(drawing, height: CGFloat(StartProject.planPreviewHeight), interactive: false)"),
+                      "a plan that does not fit one column is a fixed-height preview, not pannable inside")
+        XCTAssertTrue(start.contains("Text(StartProject.tapToOpenGraph)"), "which says a press opens the whole graph")
         XCTAssertTrue(start.contains("ProjectGraphFullScreen(graph: graph, expanded: $graphExpanded, onOpenTask: openTask)"),
                       "and a plan listed by level opens the project page's task graph full screen")
         XCTAssertTrue(start.contains("graph: console.projectGraph,"),
@@ -255,8 +258,13 @@ final class StartProjectWiringTests: XCTestCase {
                       "the conversation's card says the project's own escalation window")
         XCTAssertTrue(start.contains("console.startPlanChangeReply(criteriaDigest: request.criteriaDigest, question: .start)"),
                       "Chat about this talks about the criteria the coordinator asked to start on")
-        XCTAssertTrue(start.contains("Text(Approvals.chatAction).approvalActionLabel()"),
-                      "in the word the other composer handoffs share")
+        XCTAssertTrue(start.contains("Text(Approvals.chatAction).frame(maxWidth: compact ? .infinity : nil)"),
+                      "in the word the other composer handoffs share, as wide as Start on a phone")
+        let buttons = ["if let onChatAbout { chatButton(onChatAbout) }", "startButton"]
+            .map { start.range(of: "\($0)\n")?.lowerBound }
+        XCTAssertFalse(buttons.contains(nil))
+        XCTAssertLessThan(buttons[0]!, buttons[1]!, "Chat about this left, Start the project rightmost (section 6)")
+        XCTAssertTrue(start.contains(".keyboardShortcut(.defaultAction)"), "Return starts it while the review is open")
         XCTAssertTrue(start.contains("console.openCreatedTasks()"),
                       "View tasks opens the list the plan's tasks are in")
 
