@@ -1,0 +1,258 @@
+<!-- DESIGN MOCK (2026-12-01). Every new Drive chat runs on Orbit Cloud: no workspace picker, and the panel says why when
+     Cloud cannot take the chat. Plan docs/drive-chat-runs-on-cloud.md, section C0 (rule 3). Follows 01-board.html (web) and
+     02-native.html (iPad, Mac, iPhone, Android). The "Before" pictures in 02-before/ are the real clients on fixture data.
+     File names, workspaces and machines are demo data. Frames are drawn by the script at the foot from one table of states.
+     Render: node render.mjs "$PWD/02-runs-on-cloud.html" "$PWD/02-runs-on-cloud.png" -->
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Drive chat · runs on Orbit Cloud</title>
+<style>
+:root{--canvas:#efeff1;--bg:#fff;--t1:#1d1d1f;--t2:#6e6e73;--t3:#a1a1a6;--line:#e6e6ea;--sub:#f5f5f7;--brand:#3b5bdb;--tint:#edf1ff;--amb:#e8590c;--ok:#2b8a3e;--okt:#ebfbee}
+*{box-sizing:border-box}
+body{margin:0;background:#dcdce0;font:13px/1.45 -apple-system,BlinkMacSystemFont,Inter,'Noto Sans SC',sans-serif;color:var(--t1)}
+.board{width:1560px;padding:40px 60px 60px;background:#fafafa}
+h1{font-size:26px;margin:0 0 6px}
+.lede{color:var(--t2);font-size:14px;max-width:1300px;margin:0 0 20px}
+code{font-family:'JetBrains Mono',monospace;font-size:12px;background:rgba(0,0,0,.05);padding:0 4px;border-radius:4px}
+.fh{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;margin:46px 0 6px;padding-top:26px;border-top:1px solid #d9d9de}
+.fh .n{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--t1);color:#fff;font-size:14px}
+.fh .tag{font-size:12px;font-weight:500;padding:2px 8px;border-radius:10px;background:var(--okt);color:var(--ok)}
+.fh .tag.today{background:#e9e9ec;color:var(--t2)}
+h3{font-size:14px;margin:22px 0 10px}
+h3 small{font-weight:400;color:var(--t2);margin-left:8px;font-size:12.5px}
+.sub{color:var(--t2);font-size:13.5px;line-height:1.7;margin:6px 0 0;max-width:1300px}
+.row{display:flex;gap:30px;align-items:flex-start;flex-wrap:wrap}
+figure{margin:0}
+figcaption{font-size:12.5px;color:var(--t2);margin:8px 0 0}
+figcaption b{color:var(--t1);font-weight:600}
+.cap{font-size:12.5px;margin:0 0 8px;display:flex;gap:8px;align-items:center}
+.cap b{font-weight:600}
+.shot{display:block;border:1px solid #d0d0d6;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.08);background:#fff}
+
+/* ---------- web ---------- */
+.win{position:relative;width:1440px;height:720px;background:var(--canvas);border-radius:12px;border:1px solid #d0d0d6;display:flex;gap:8px;padding:8px 8px 8px 0;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.08)}
+.sb{width:250px;flex:none;padding:10px 12px}
+.sb .logo{font-size:18px;font-weight:600;padding:4px 6px 14px}
+.sb .r{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:7px;font-size:14px}
+.sb .r i{width:15px;height:13px;border:1.6px solid #555;border-radius:3px}
+.sb .r.on{background:var(--tint);color:#2c46b8}.sb .r.on i{border-color:#2c46b8}
+.sb .gh{color:var(--t2);font-size:13px;padding:14px 8px 4px}
+.panel{background:var(--bg);border-radius:12px;border:1px solid var(--line);overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.drive{flex:1}
+.dhd{display:flex;align-items:center;gap:8px;padding:14px 18px}
+.dhd h2{margin:0 8px 0 0;font-size:19px;font-weight:600}
+.inp{border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--t3);width:230px;margin-right:auto}
+.btn{border:1px solid var(--line);border-radius:8px;padding:6px 11px;font-size:12.5px;white-space:nowrap;background:#fff}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+.lr{display:grid;grid-template-columns:minmax(0,1fr) 80px 80px;align-items:center;height:42px;margin:0 22px;border-bottom:1px solid #f0f0f2;font-size:13.5px}
+.lr span{color:var(--t2);font-size:12px;text-align:right}
+.lr .nm{text-align:left;color:var(--t1);font-size:13.5px;display:flex;gap:10px;align-items:center}
+.fold{width:16px;height:12px;border:1.6px solid var(--brand);border-radius:3px;flex:none}
+.fi{width:12px;height:15px;border:1.4px solid #888;border-radius:2px;flex:none;margin:0 2px}
+.chat{width:400px;flex:none}
+.cpanel{width:400px;height:540px;box-shadow:0 8px 24px rgba(0,0,0,.08)}
+.ch{display:flex;align-items:center;gap:14px;height:48px;padding:0 14px;border-bottom:1px solid var(--line);flex:none}
+.ch .t{font-weight:600;font-size:14px;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ch .t:after{content:' ▾';color:var(--t3);font-size:10px}
+.ch .x{color:var(--t2);font-size:16px}
+.runs{padding:8px 14px;font-size:12.5px;color:var(--t2);flex:none}
+.body{flex:1;display:flex;flex-direction:column;min-height:0;font-size:13.5px}
+.empty{margin:34px 24px 0;text-align:center;color:var(--t2);line-height:1.7}
+.ex{margin:14px 0 0;display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.state{margin:auto 34px;text-align:center;color:var(--t2);line-height:1.65;display:flex;flex-direction:column;gap:8px;align-items:center}
+.state .h{color:var(--t1);font-weight:600;font-size:14.5px;line-height:1.45}
+.state .go{color:var(--brand)}
+.state .act{margin-top:6px;background:var(--brand);color:#fff;border-radius:8px;padding:8px 16px;font-weight:500}
+.u{align-self:flex-end;max-width:82%;background:#f1f3f5;border-radius:14px 14px 4px 14px;padding:8px 12px;margin:14px 14px 0}
+.wake{display:flex;flex-direction:column;gap:3px;margin:16px 16px 0;font-size:12.5px;color:var(--t2)}
+.wake b{color:var(--t1);font-weight:600;display:flex;gap:8px;align-items:center;font-size:13px}
+.dots{display:inline-flex;gap:3px}.dots i{width:5px;height:5px;border-radius:50%;background:var(--t3)}
+.asleep{margin:12px 14px 6px;font-size:12px;color:var(--t2);flex:none}
+.comp{margin:0 12px 12px;border:1px solid var(--line);border-radius:16px;padding:9px 11px;box-shadow:0 1px 4px rgba(0,0,0,.04);flex:none}
+.chip{display:inline-block;font-size:11.5px;border:1px solid var(--line);background:var(--sub);border-radius:6px;padding:2px 8px;margin-bottom:6px}
+.ph{color:var(--t3);padding:3px 2px 10px;font-size:13.5px}
+.ph.typed{color:var(--t1)}
+.tb{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--t2)}
+.tb b{color:var(--t1);font-weight:600}
+.send{margin-left:auto;width:27px;height:27px;border-radius:50%;background:#d9d9de;color:#fff;display:grid;place-items:center;font-weight:700}
+.send.on{background:var(--brand)}
+.send.busy{background:#fff;border:2.5px solid var(--line);border-top-color:var(--brand)}
+
+/* ---------- iPhone / Android sheets ---------- */
+.dev{width:360px;height:660px;border:8px solid #1b1b1f;border-radius:44px;overflow:hidden;position:relative;background:#f2f2f7;box-sizing:content-box;box-shadow:0 14px 34px rgba(0,0,0,.16);font-size:14px}
+.dev.droid{border-radius:34px;background:#fff}
+.sbar{display:flex;justify-content:space-between;padding:12px 24px 4px;font-weight:600;font-size:13px}
+.behind{padding:4px 16px}
+.behind .big{font-size:26px;font-weight:700;padding:6px 0}
+.droid .behind .big{font-size:20px;font-weight:500}
+.behind .it{display:flex;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid #e3e3e8}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:560px;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -4px 22px rgba(0,0,0,.14);display:flex;flex-direction:column}
+.droid .sheet{border-radius:28px 28px 0 0}
+.grab{width:36px;height:5px;border-radius:3px;background:#c7c7cc;margin:7px auto 0;flex:none}
+.sheet .ch{border-bottom:1px solid var(--line);height:46px}
+.sheet .ch .t{font-size:15.5px}
+.hb{flex:none;width:30px;height:30px;border-radius:50%;background:rgba(120,120,128,.12);color:var(--t2);display:grid;place-items:center;font-size:14px}
+.droid .hb{background:none;color:#444;font-size:18px}
+.sheet .state{margin:auto 30px;font-size:14px}
+.sheet .state .h{font-size:15.5px}
+.droid .state .act{border-radius:20px;background:#0b5cad}
+.droid .state .go,.droid .send.on{color:#0b5cad}
+.droid .send.on{background:#0b5cad;color:#fff}
+.ios .state .go{color:#007aff}
+.ios .state .act{border-radius:12px;background:#007aff;padding:11px 20px;font-weight:600}
+.ios .send.on{background:#007aff}
+.ios .u{background:var(--brand);color:#fff;border-radius:17px}
+.sheet .u{font-size:14px}
+
+/* ---------- iPad third column ---------- */
+.pad{width:1180px;height:600px;border:9px solid #1b1b1f;border-radius:26px;overflow:hidden;display:flex;background:#fff;box-sizing:content-box;box-shadow:0 14px 34px rgba(0,0,0,.16)}
+.pad .psb{width:230px;flex:none;background:#f4f4f7;border-right:1px solid var(--line);padding:30px 10px}
+.pad .psb div{height:38px;display:flex;align-items:center;padding:0 12px;border-radius:10px;font-size:15px}
+.pad .psb div.on{background:var(--tint);color:#2546b8;font-weight:600}
+.pad .col{width:480px;flex:none;border-right:1px solid var(--line);padding:30px 18px;background:#f2f2f7}
+.pad .col .big{font-size:28px;font-weight:700;padding-bottom:8px}
+.pad .col .it{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #e3e3e8;font-size:15px}
+.pad .pchat{flex:1;display:flex;flex-direction:column;padding-top:24px;min-width:0}
+
+table{border-collapse:collapse;width:100%;font-size:13px;margin-top:10px;background:#fff}
+th,td{border:1px solid #e2e2e6;padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f3f3f5;font-weight:600}
+.q{background:#fff;border:1px solid #e2e2e6;border-left:4px solid var(--amb);border-radius:8px;padding:12px 16px;margin:10px 0;font-size:13.5px;line-height:1.7}
+.q h4{margin:0 0 4px}.q .rec{color:var(--ok);font-weight:600}
+ol.notes{font-size:13.5px;line-height:1.75;padding-left:22px;max-width:1300px}
+</style>
+<body><div class="board">
+<h1>Drive 聊天跑在 Orbit Cloud 上（设计图 02）</h1>
+<p class="lede">新的 Drive 聊天一律跑在 Orbit Cloud 的隐藏系统 workspace（<code>/home/orbit/Drive</code>）上：不再选 workspace，也不记上次的。接不了时面板直接说原因，不退回到别的机器。已有的聊天照旧。界面上的字都是英文；标注用中文。</p>
+
+<div class="fh"><span class="n">①</span>今天：没有默认 workspace 时 <span class="tag today">Before · 真实客户端截图</span></div>
+<h3>Web<small>「Choose where Drive chats run」+ 所有机器上的所有 workspace</small></h3>
+<img class="shot" src="02-before/web.png" width="1440">
+<h3>iPhone · iPad · Mac<small>同一个选择列表（面板 / sheet 里）</small></h3>
+<div class="row" id="before-apple"></div>
+<h3>Android<small>没有选择列表（<code>CHOOSE_WORKSPACE</code> 声明了但没有画出来）：只有一句话，发不出任何东西</small></h3>
+<div class="row" id="before-android"></div>
+
+<div class="fh"><span class="n">②</span>(a) 新聊天：一行只读的「Runs on Orbit Cloud」 <span class="tag">Proposal</span></div>
+<p class="sub">原来的 <code>Runs in …▾</code> 换成一行不可点的字，位置不变；发出第一句后收起（同今天）。空状态、例句、<code>Folder · …</code> 芯片都不变。composer 的模型和 effort 读服务器给的 <code>cloud.seed</code>，第一场聊天也有。</p>
+<h3>Web</h3>
+<div id="a-web"></div>
+<h3>iPad / Mac 第三栏<small>Mac 与 iPad 一致</small></h3>
+<div id="a-pad"></div>
+<div class="row" style="margin-top:22px">
+  <div><h3 style="margin-top:0">iPhone sheet</h3><div id="a-ios"></div></div>
+  <div><h3 style="margin-top:0">Android sheet</h3><div id="a-droid"></div></div>
+</div>
+
+<div class="fh"><span class="n">③</span>(b) Cloud 接不了：每个状态一帧 <span class="tag">Proposal</span></div>
+<p class="sub">面板头不变（历史、<code>+</code>、<code>✕</code> 照常，旧聊天打得开）。正文只说原因；<b>不显示</b> Runs on、例句和 composer。状态来自 <code>GET /api/drive/chats</code> 的 <code>cloud.state</code>，恢复后面板自己变回 (a)。</p>
+<h3>Web<small>iPad / Mac 第三栏用同样的字和版式</small></h3>
+<div class="row" id="b-web"></div>
+<h3>iPhone sheet</h3>
+<div class="row" id="b-ios"></div>
+<h3>Android sheet</h3>
+<div class="row" id="b-droid"></div>
+
+<div class="fh"><span class="n">④</span>(c) Cloud 睡着：照常建聊天，第一句排队并叫醒它 <span class="tag">Proposal</span></div>
+<p class="sub">发送前，composer 上方一行平静的提示（不是故障色）。发送后聊天已经建好，消息排着队，下面是 <code>Waking Orbit Cloud…</code>；起来后照常回答。等容量、失败后已排了重试，也走这条（它们自己会回来）。</p>
+<h3>Web<small>iPad / Mac 第三栏一致</small></h3>
+<div class="row" id="c-web"></div>
+<h3>iPhone sheet</h3>
+<div class="row" id="c-ios"></div>
+<h3>Android sheet</h3>
+<div class="row" id="c-droid"></div>
+
+<div class="fh">全部英文文案</div>
+<table id="copy"></table>
+
+<div class="fh">这张图定的事</div>
+<ol class="notes">
+  <li><b>删掉</b> Drive 聊天的 workspace 选择、<code>Runs in ▾</code> 菜单和「Add a machine or Orbit Cloud to chat about your files」。Wiki 聊天保留它自己的选择。</li>
+  <li><b>按钮只在能解决问题时出现。</b>服务器没开、账号没资格：没有按钮。没设置：<code>Set up Orbit Cloud</code>（打开现有的设置流程）。缺模型：链接 <code>Add a model</code>（打开 Machines &amp; models）。</li>
+  <li><b>Failed 带状态</b>：标题是状态（<code>Orbit Cloud failed</code> / <code>Orbit Cloud is waiting for an operator</code> / <code>Orbit Cloud is being removed</code>），下面是服务器给的原因原句。</li>
+  <li><b>Updating</b> 只在 Cloud 在线、但版本还不认识 Drive 挂载时出现；睡着或叫醒中的照 (c) 排队。</li>
+  <li>圆按钮、历史、改动卡、覆盖确认都不变。改完后每个客户端给一张「前 / 后 / web」对比图。</li>
+</ol>
+
+<div class="fh">待你定</div>
+<div class="q"><h4>Q1 · Failed 状态要不要给一个链接</h4>
+A. 给 <code>Open Orbit Cloud</code>，打开这台机器的页面（那里有 Retry）<span class="rec">（推荐，图上画的是 A）</span><br>
+B. 只有状态和原因，不给链接（plan 的字面写法）</div>
+<div class="q"><h4>Q2 · 文案</h4>上表整份 OK，或者指出要改哪几句。</div>
+</div>
+
+<script>
+const el = (id) => document.getElementById(id);
+const put = (id, html) => { el(id).innerHTML = html; };
+
+// The states of rule 3, in its order. Server codes are in the copy table.
+const STATES = [
+  { cap: 'Orbit Cloud 在这台服务器上没开', code: 'DRIVE_CHAT_CLOUD_OFF', h: 'Drive chat is not available on this server' },
+  { cap: '这个账号用不了', code: 'DRIVE_CHAT_CLOUD_UNAVAILABLE', h: 'Drive chat needs Orbit Cloud, which is not available for this account' },
+  { cap: 'Cloud 失败（带状态）', code: 'DRIVE_CHAT_CLOUD_FAILED', h: 'Orbit Cloud failed', p: 'The runner did not report in before its startup deadline. It can be retried.', go: 'Open Orbit Cloud' },
+  { cap: 'Cloud 正在更新', code: 'DRIVE_CHAT_CLOUD_UPDATING', h: 'Orbit Cloud is updating; try again in a few minutes' },
+  { cap: '没有模型', code: 'MODEL_UNAVAILABLE', h: 'Orbit Cloud needs a model', p: 'Sign in to an engine or add a model key to chat about your files.', go: 'Add a model' },
+  { cap: '还没设置', code: '未开通（可设置）', h: 'Drive chat runs on Orbit Cloud', p: 'Orbit runs a runner for you on this server.', act: 'Set up Orbit Cloud' },
+];
+const RUNS = 'Runs on Orbit Cloud';
+const ASLEEP = 'Orbit Cloud is asleep. Sending wakes it (about 10 s).';
+const ASKED = 'What’s taking up the most space?';
+
+const state = (s) => `<div class="state"><div class="h">${s.h}</div>${s.p ? `<div>${s.p}</div>` : ''}${s.go ? `<div class="go">${s.go}</div>` : ''}${s.act ? `<div class="act">${s.act}</div>` : ''}</div>`;
+const empty = `<div class="empty">Ask about your files, or say how to sort them.<br>Every change it makes shows here, and can be undone.
+  <div class="ex"><span>“Sort these receipts into Receipts 2026 by month”</span><span>“What’s taking up the most space?”</span><span>“Find the lease and tell me when the notice period ends”</span></div></div>`;
+const composer = (text, send) => `<div class="comp"><span class="chip">▢ Folder · Drive ✕</span><div class="ph${text ? ' typed' : ''}">${text || 'Ask about your files, or say how to sort them'}</div>
+  <div class="tb"><span style="font-size:17px">+</span><span>Default</span><b>Opus 5.5</b><span>Default</span><span class="send ${send || ''}">${send === 'busy' ? '' : '↑'}</span></div></div>`;
+// The chat body for one frame: 'a', 'c1' (asleep, about to send), 'c2' (sent, waking), or a state of rule 3.
+const body = (what) => {
+  if (what === 'a') return `<div class="runs">${RUNS}</div><div class="body">${empty}</div>${composer('', '')}`;
+  if (what === 'c1') return `<div class="runs">${RUNS}</div><div class="body">${empty.replace(/<div class="ex">.*<\/div>/s, '')}</div><div class="asleep">${ASLEEP}</div>${composer(ASKED, 'on')}`;
+  if (what === 'c2') return `<div class="body"><div class="u">${ASKED}</div><div class="wake"><b><span class="dots"><i></i><i></i><i></i></span>Waking Orbit Cloud…</b>Your message runs once it is up.</div></div>${composer('', '')}`;
+  return `<div class="body">${state(what)}</div>`;
+};
+const C_FRAMES = [['c1', '发送前', 'New chat'], ['c2', '发送后：排队并叫醒', 'What’s taking up the most space?']];
+
+const head = (title) => `<div class="ch"><span class="t">${title}</span><span class="x">+</span><span class="x">→</span><span class="x">☰</span><span class="x">✕</span></div>`;
+const webPanel = (what, title = 'New chat') => `<div class="panel cpanel">${head(title)}${body(what)}</div>`;
+const files = [['fold', 'Documents', '—'], ['fold', 'Receipts 2026', '—'], ['fold', 'Scans', '—'], ['fi', 'lease-2026.pdf', '2.3 MB'], ['fi', 'todo.md', '2 KB']];
+const webWindow = (what) => `<div class="win"><div class="sb"><div class="logo">Orbit</div>
+  ${['Projects', 'Tasks', 'Scheduled', 'Wiki', 'Drive'].map((n) => `<div class="r${n === 'Drive' ? ' on' : ''}"><i></i>${n}</div>`).join('')}
+  <div class="gh">Workspaces 4</div>${['apiserver', 'web', 'orbit-macos', 'notes'].map((n) => `<div class="r"><i></i>${n}</div>`).join('')}</div>
+  <div class="panel drive"><div class="dhd"><h2>Drive</h2><div class="inp">Search Drive</div><span class="btn">New folder</span><span class="btn">Upload</span><span class="btn pri">Agents</span></div>
+  ${files.map(([k, n, s]) => `<div class="lr"><span class="nm"><i class="${k}"></i>${n}</span><span>${s}</span><span>19:32</span></div>`).join('')}</div>
+  <div class="panel chat">${head('New chat')}${body(what)}</div></div>`;
+
+const behind = (droid) => `<div class="sbar"><span>9:41</span><span>▮▮▮</span></div><div class="behind"><div class="big">${droid ? '← Drive' : 'Drive'}</div>
+  ${files.slice(0, 3).map(([k, n]) => `<div class="it"><i class="${k}"></i>${n}</div>`).join('')}</div>`;
+const device = (kind, what, title = 'New chat') => `<div class="dev ${kind}">${behind(kind === 'droid')}<div class="sheet"><div class="grab"></div>
+  <div class="ch"><span class="t">${title}</span><span class="hb">→</span><span class="hb">✕</span></div>${body(what)}</div></div>`;
+const padFrame = (what) => `<div class="pad"><div class="psb">${['Projects', 'Tasks', 'Scheduled', 'Wiki', 'Drive'].map((n) => `<div class="${n === 'Drive' ? 'on' : ''}">${n}</div>`).join('')}</div>
+  <div class="col"><div class="big">Drive</div>${files.map(([k, n]) => `<div class="it"><i class="${k}"></i>${n}</div>`).join('')}</div>
+  <div class="pchat ios">${head('New chat')}${body(what)}</div></div>`;
+
+const shot = (src, width, cap) => `<figure><img class="shot" src="02-before/${src}" width="${width}"><figcaption>${cap}</figcaption></figure>`;
+put('before-apple', shot('iphone.png', 300, '<b>iPhone</b> 17 Pro 模拟器') + shot('ipad.png', 1080, '<b>iPad</b> Pro 模拟器，第三栏') + shot('mac.png', 1010, '<b>Mac</b> 原生应用'));
+put('before-android', shot('android.png', 300, '<b>Android</b> 模拟器（Pixel 10 Pro 屏幕）'));
+
+put('a-web', webWindow('a'));
+put('a-pad', padFrame('a'));
+put('a-ios', device('ios', 'a'));
+put('a-droid', device('droid', 'a'));
+const numbered = (s, i, frame) => `<figure><div class="cap"><b>b${i + 1}</b>${s.cap}</div>${frame}</figure>`;
+put('b-web', STATES.map((s, i) => numbered(s, i, webPanel(s))).join(''));
+put('b-ios', STATES.map((s, i) => numbered(s, i, device('ios', s))).join(''));
+put('b-droid', STATES.map((s, i) => numbered(s, i, device('droid', s))).join(''));
+const cframe = ([what, cap, title], i, frame) => `<figure><div class="cap"><b>c${i + 1}</b>${cap}</div>${frame(what, title)}</figure>`;
+put('c-web', C_FRAMES.map((c, i) => cframe(c, i, webPanel)).join(''));
+put('c-ios', C_FRAMES.map((c, i) => cframe(c, i, (w, t) => device('ios', w, t))).join(''));
+put('c-droid', C_FRAMES.map((c, i) => cframe(c, i, (w, t) => device('droid', w, t))).join(''));
+
+const rows = [['帧', '状态 / 服务器 code', '标题 / 句子', '说明行', '链接 / 按钮'],
+  ['(a)', '可以开始', RUNS, '', ''],
+  ...STATES.map((s, i) => [`b${i + 1}`, `<code>${s.code}</code>`, s.h, s.p || '', s.go || s.act || '无']),
+  ['b3 变体', '<code>FENCING</code>', 'Orbit Cloud is waiting for an operator', '服务器的原因原句', 'Open Orbit Cloud'],
+  ['b3 变体', '<code>DELETING</code>', 'Orbit Cloud is being removed', '服务器的原因原句', '无'],
+  ['c1', '睡着', ASLEEP, '', ''],
+  ['c2', '叫醒中', 'Waking Orbit Cloud…', 'Your message runs once it is up.', '']];
+put('copy', rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${c}</td>` : `<th>${c}</th>`)).join('')}</tr>`).join(''));
+</script>
+</body></html>
