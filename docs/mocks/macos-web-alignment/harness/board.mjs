@@ -13,36 +13,43 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const BOARD = join(HERE, '..');
 const require = createRequire(join(HERE, '../../../../src/web/package.json'));
 const { chromium } = require('playwright');
-const { DIFFERENCES, FOUNDATION, OPEN_DECISIONS, RUN, INTRO } = await import(pathToFileURL(join(BOARD, 'differences.mjs')).href);
+const { DIFFERENCES, FOUNDATION, OPEN_DECISIONS, RUN, INTRO, AFTER_RUN } = await import(pathToFileURL(join(BOARD, 'differences.mjs')).href);
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // `code` in the data is written with backticks; everything else is plain text.
 const fmt = (s) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 const files = (list) => list.map((f) => `<code>${esc(f)}</code>`).join('<br>');
 
+// A row's `after` is what the task that took it on left: the column shows only on a table where a row has one.
 function table(rows) {
+  const after = rows.some((r) => r.after);
   return `<table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac now</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th>${after ? '<th>After</th>' : ''}</tr></thead>
   <tbody>${rows.map((r, i) => `
     <tr><td>${i + 1}</td><td>${esc(r.area)}</td><td>${fmt(r.web)}</td><td>${fmt(r.mac)}</td><td>${fmt(r.change)}</td>
-      <td>${files(r.files)}</td><td><span class="scope scope-${r.scope === 'foundation' ? 'f' : 'p'}">${r.scope === 'foundation' ? 'shared foundation' : 'page-specific'}</span></td></tr>`).join('')}
+      <td>${files(r.files)}</td><td><span class="scope scope-${r.scope === 'foundation' ? 'f' : 'p'}">${r.scope === 'foundation' ? 'shared foundation' : 'page-specific'}</span></td>${after ? `<td class="after">${r.after ? fmt(r.after) : ''}</td>` : ''}</tr>`).join('')}
   </tbody></table>`;
 }
 
 function shot(page, size, client) {
   const file = `shots/${page.key}-${size.key}-${client}.png`;
+  const who = client === 'web' ? 'web' : client === 'mac-after' ? 'Mac after the foundation task' : 'Mac';
   return existsSync(join(BOARD, file))
-    ? `<a href="${file}"><img src="${file}" alt="${esc(page.title)} on the ${client === 'web' ? 'web' : 'Mac'} at ${size.key}" loading="lazy"></a>`
+    ? `<a href="${file}"><img src="${file}" alt="${esc(page.title)} on the ${who} at ${size.key}" loading="lazy"></a>`
     : `<div class="missing">no ${client} shot</div>`;
 }
+
+// The Mac's after-shots, where a run of the shared-foundation task (or a later one) put them beside the first ones.
+const hasAfter = (page, size) => existsSync(join(BOARD, `shots/${page.key}-${size.key}-mac-after.png`));
 
 const sections = PAGES.map((page) => `
 <section class="page" id="${page.key}">
   <h2>${esc(page.title)} <span class="key">${page.key}</span></h2>
   ${SIZES.map((size) => `
-  <div class="pair">
+  <div class="pair${hasAfter(page, size) ? ' three' : ''}">
     <div><h3>Web · ${size.key}</h3>${shot(page, size, 'web')}</div>
-    <div><h3>Mac · ${size.key}</h3>${shot(page, size, 'mac')}</div>
+    <div><h3>Mac${hasAfter(page, size) ? ' before' : ''} · ${size.key}</h3>${shot(page, size, 'mac')}</div>
+    ${hasAfter(page, size) ? `<div><h3>Mac after the shared foundation · ${size.key}</h3>${shot(page, size, 'mac-after')}</div>` : ''}
   </div>`).join('')}
   <h3 class="diff-h">Differences</h3>
   ${table(DIFFERENCES[page.key] ?? [])}
@@ -58,6 +65,8 @@ const html = `<!doctype html>
   h1 { font-size: 24px; margin: 0 0 6px; } h2 { font-size: 20px; margin: 0 0 12px; } h3 { font-size: 13px; color: var(--m); margin: 0 0 6px; font-weight: 600; }
   .key { font: 12px ui-monospace, Menlo, monospace; color: var(--m); background: #f1f1f4; padding: 2px 6px; border-radius: 4px; vertical-align: middle; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 18px; }
+  .pair.three { grid-template-columns: 1fr 1fr 1fr; }
+  .after { background: #f3f9f4; }
   .pair img { width: 100%; border: 1px solid var(--b); border-radius: 6px; display: block; }
   .missing { border: 1px dashed var(--b); border-radius: 6px; padding: 60px; text-align: center; color: var(--m); }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -76,6 +85,7 @@ const html = `<!doctype html>
   <h1>Mac vs web: gap inventory board</h1>
   ${INTRO}
   <p class="run">${RUN}</p>
+  ${AFTER_RUN ? `<p class="run">${AFTER_RUN}</p>` : ''}
   <nav>${PAGES.map((p) => `<a href="#${p.key}">${esc(p.title)}</a>`).join('')}<a href="#foundation">Shared foundation</a><a href="#decisions">Open decisions</a></nav>
 </header>
 <div class="block" id="foundation">
