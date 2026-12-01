@@ -702,6 +702,20 @@ public enum StartProject {
     /// frontier (docs/mocks/start-card-web-width, board 02, approved 2026-10-09).
     public static let planGraphMinFit = 0.7
 
+    // The start card's other shared numbers (docs/design/start-card-system.md, section 7), in pt, with
+    // the fit scale above; `StartCardSystemParityTests` pins all six across the clients.
+
+    /// The review's layout is compact below this surface width, and regular from it.
+    public static let reviewCompactBelow = 720.0
+    /// The review's layout is wide from this surface width, and regular below it.
+    public static let reviewWideFrom = 1100.0
+    /// The plan column in the wide layout.
+    public static let reviewPlanColumn = 680.0
+    /// The scale the pannable plan graph opens at.
+    public static let planGraphReadableScale = 0.75
+    /// The fixed height of the one-column plan preview.
+    public static let planPreviewHeight = 260.0
+
     /// The plan as the project page's task graph, laid out top to bottom for a card
     /// `availableWidth` points wide — or nil, and the card lists the plan by level with the graph
     /// one press away, when the whole of it would have to shrink below `planGraphMinFit`, or the
