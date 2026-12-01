@@ -543,7 +543,8 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     @Optional() @Inject(SANDBOX_RUNTIME) runtime: SandboxRuntime | null,
     @Optional() private readonly disabled?: DisabledAccounts,
   ) {
-    this.deps = runtime ? { prisma, runtime, log: this.log, now: () => new Date() } : null;
+    // The runtime exists with the switch off too, for the sweep's stops and purges (sandbox-worker.ts): off is `enabled`.
+    this.deps = runtime?.enabled ? { prisma, runtime, log: this.log, now: () => new Date() } : null;
   }
 
   onApplicationBootstrap(): void {

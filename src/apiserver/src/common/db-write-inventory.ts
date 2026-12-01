@@ -4253,7 +4253,6 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
-  { at: 'managed-runners/sandbox-control.ts#extend', class: 'ONE_ROW_CAS', statements: 1, note: "sandbox_extend (docs/sandbox-design.md §6, task T12): one UPDATE of the sandbox by id while its state and stops_at are what the route read, writing the new stops_at and ttl_minutes. A sandbox that moved meanwhile matches nothing and is answered 409, to be asked again." },
   { at: 'managed-runners/sandbox-exec-records.ts#nameExec', class: 'ONE_ROW_CAS', statements: 1, note: "The supervisor's `started` for a new command (docs/sandbox-design.md §8): one UPDATE of its managed_sandbox_exec row by id while command_id is NULL." },
   { at: 'managed-runners/sandbox-exec-records.ts#beatExec', class: 'ONE_ROW_CAS', statements: 2, note: "An attached relay's beat every 30 s: one UPDATE of its exec row's heartbeat_at by id while it holds an attachment, then one UPDATE of the sandbox's last_exec_at by id. Not atomic with each other, and need not be: each is a time that only moves forward." },
   { at: 'managed-runners/sandbox-exec-records.ts#detachExec', class: 'ONE_ROW_CAS', statements: 2, note: "A client gone or a relay ended: one UPDATE decrementing its exec row's attached_count by id while it is above 0, then one UPDATE of the sandbox's last_exec_at by id." },
