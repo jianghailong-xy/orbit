@@ -265,8 +265,8 @@ class DriveShellTest {
         await { exists("drive-storage-row") }
         compose.onNodeWithTag("drive-storage-row").performClick()
         await { exists("drive-storage-total") }
-        compose.onNodeWithText("18.4 GB").assertExists()
-        compose.onNodeWithText("Drive 10.9 GB").assertExists()
+        compose.onNodeWithText("18.4 GiB").assertExists()
+        compose.onNodeWithText("Files 10.9 GiB").assertExists()
         compose.onNodeWithText("Week of Nov 16").assertExists()
     }
 

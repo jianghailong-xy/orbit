@@ -120,6 +120,20 @@ abstract class SubagentsShots {
         shot("d-model-tier-menu")
     }
 
+    /** One row per model (as web's Model routing) with its runs, closed at first; Claude Sonnet 5.5 opened to its three accounts. */
+    @Test fun modelRowsAndAnOpenModel() {
+        fixture.subagentTiers = SubagentFixtures.ROUTING
+        fixture.routingReport = SubagentFixtures.ROUTING_REPORT
+        val api = api()
+        page { ModelRoutingPage(api, 0) }
+        await("Claude Sonnet 5.5")
+        compose.onNodeWithTag("model:claude:claude-sonnet-5-5", useUnmergedTree = true).performScrollTo()
+        shot("i-model-rows")
+        compose.onNodeWithTag("model:claude:claude-sonnet-5-5", useUnmergedTree = true).performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("account:antigravity:claude-sonnet-5-5", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("j-model-rows-open")
+    }
+
     @Test fun olderModelTiers() {
         fixture.subagentTiers = SubagentFixtures.OLDER
         val api = api()

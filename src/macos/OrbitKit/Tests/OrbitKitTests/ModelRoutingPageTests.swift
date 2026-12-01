@@ -51,8 +51,8 @@ final class ModelRoutingPageTests: XCTestCase {
         XCTAssertEqual(ModelRouting.nothingRan(.all), "No SubAgents ran yet.")
     }
 
-    /// Every tiered model, and every model routed at a tier, under Routed by tier — most runs first, then the tier
-    /// list's order; named and unrouted runs in sections of their own; a model with no tier and no runs folded away.
+    /// Every tiered model, and every model routed at a tier, under Routed by tier — by name, as web's blocks are;
+    /// named and unrouted runs in sections of their own; a model with no tier and no runs folded away.
     func testTheSectionsAreTheWebs() {
         let sections = ModelRouting.sections(providers, [
             group("L", "claude", "claude-opus-5-5", runs: 2, ended: 2, done: 1, cost: 1.5),
@@ -64,7 +64,7 @@ final class ModelRoutingPageTests: XCTestCase {
             group("M", "gone", "removed-model", runs: 1),
         ])
         XCTAssertEqual(sections.tiered.map(\.modelLabel),
-                       ["claude-opus-5-5", "deepseek-flash", "removed-model", "claude-sonnet-5-5"])
+                       ["claude-opus-5-5", "claude-sonnet-5-5", "deepseek-flash", "removed-model"])
         XCTAssertEqual(sections.named.map(\.modelLabel), ["claude-haiku-5-5"])
         XCTAssertEqual(sections.notRouted.map(\.modelLabel), ["claude-sonnet-5-5"])
         XCTAssertEqual(sections.idle.map(\.modelLabel), ["deepseek-pro"], "haiku ran by name, so it is not idle")
@@ -79,16 +79,18 @@ final class ModelRoutingPageTests: XCTestCase {
         XCTAssertEqual(ModelRouting.doneText(opus.figures), "67%")
         XCTAssertEqual(ModelRouting.rowCostText(opus.figures), "$2.00")
 
-        let flash = sections.tiered[1]
+        let flash = sections.tiered[2]
         XCTAssertEqual(ModelRouting.flag(flash), "No tier set, but routed 2 times")
-        XCTAssertEqual(flash.providerLabel, "DeepSeek", "the tier list's name for the provider")
+        XCTAssertEqual(ModelRouting.accountsText(flash), "DeepSeek", "the tier list's name for the provider")
 
-        let removed = sections.tiered[2]
-        XCTAssertNil(removed.model)
+        let removed = sections.tiered[3]
+        XCTAssertNil(removed.single?.model)
         XCTAssertEqual(removed.outsideRuns, 0, "a model the list no longer has is not outside its tier")
         XCTAssertNil(ModelRouting.flag(removed))
+        XCTAssertEqual(ModelRouting.blockTierText(removed), "—")
+        XCTAssertEqual(ModelRouting.blockPriceText(removed), "—")
 
-        let sonnet = sections.tiered[3]
+        let sonnet = sections.tiered[1]
         XCTAssertEqual(ModelRouting.ranAtText(sonnet), "No runs")
         XCTAssertEqual(ModelRouting.doneText(sonnet.figures), "—")
         XCTAssertEqual(ModelRouting.rowCostText(sonnet.figures), "—")
@@ -96,9 +98,9 @@ final class ModelRoutingPageTests: XCTestCase {
         XCTAssertEqual(ModelRouting.noTierNoRuns(3, open: true), "▾ No tier, no runs · 3 models")
     }
 
-    /// One model on several providers is one block, as Model tiers drew it: its rows together, in the order its first
-    /// came, the first naming it by its vendor name and pooling its Quality over the others; a row with no identity is
-    /// a block of its own.
+    /// One model on several providers is one block (web `blocks`): named by its vendor name, its accounts most runs
+    /// first, their runs summed; it reads "N accounts", and the flag says how many runs went outside, each account its
+    /// own when opened. A report row the tier list no longer has joins its model by the id's rule key.
     func testOneModelOnSeveralProvidersIsOneBlock() {
         let opus = ModelIdentity(key: "claude-opus-5-5", name: "Opus 5.5")
         let listed = [
@@ -113,15 +115,91 @@ final class ModelRoutingPageTests: XCTestCase {
             ]),
         ]
         let sections = ModelRouting.sections(listed, [
-            group("L", "claude", "claude-opus-5-5", runs: 9),
+            group("L", "pool", "claude-opus-5-5", runs: 2, ended: 2, done: 2, cost: 0.5),
+            group("XL", "pool", "claude-opus-5-5", runs: 1, ended: 1, done: 0, cost: 0.25),
+            group("L", "claude", "claude-opus-5-5", runs: 9, ended: 8, done: 6, cost: 1),
             group("M", "codex", "gpt-6.2-sol", runs: 5),
-            group("L", "pool", "claude-opus-5-5", runs: 2),
+            group("M", "old-key", "GPT-6.2-Sol", runs: 1),
         ])
-        XCTAssertEqual(sections.tiered.map(\.key), ["claude\nclaude-opus-5-5", "pool\nclaude-opus-5-5", "codex\ngpt-6.2-sol"])
-        XCTAssertEqual(sections.tiered.map(\.modelLabel), ["Opus 5.5", "Opus 5.5", "gpt-6.2-sol"])
-        XCTAssertEqual(sections.tiered.map(\.continues), [false, true, false])
-        XCTAssertEqual(sections.tiered.map(\.continued), [true, false, false])
-        XCTAssertEqual(sections.tiered.map(\.pooledWith), [["Claude Pool"], ["Claude Code"], []])
+        XCTAssertEqual(sections.tiered.map(\.modelLabel), ["gpt-6.2-sol", "Opus 5.5"])
+        let block = sections.tiered[1]
+        XCTAssertEqual(block.key, "claude\nclaude-opus-5-5", "its first account's: the one with most runs")
+        XCTAssertEqual(block.accounts.map(\.key), ["claude\nclaude-opus-5-5", "pool\nclaude-opus-5-5"])
+        XCTAssertNil(block.single)
+        XCTAssertEqual(ModelRouting.accountsText(block), "2 accounts")
+        XCTAssertEqual(block.figures.runs, 12)
+        XCTAssertEqual(ModelRouting.doneText(block.figures), "73%", "8 of 11 ended")
+        XCTAssertEqual(ModelRouting.rowCostText(block.figures), "$1.75")
+        XCTAssertEqual(ModelRouting.ranAtText(block), "L 11 · XL 1")
+        XCTAssertEqual(block.tiers.map(\.outside), [false, true], "XL is outside on Claude Pool, set to L")
+        XCTAssertEqual(ModelRouting.flag(block), "1 run outside its tier")
+        XCTAssertNil(ModelRouting.flag(block.accounts[0]))
+        XCTAssertEqual(ModelRouting.flag(block.accounts[1]), "1 run at XL, outside L")
+        XCTAssertEqual(ModelRouting.blockTierText(block), "Varies", "L · XL on Claude Code, L on the pool")
+        XCTAssertEqual(ModelRouting.blockPriceText(block), "Subscription")
+        // An old key's row the tier list does not have: still GPT-6.2 Sol's, by its rule key.
+        let sol = sections.tiered[0]
+        XCTAssertEqual(sol.accounts.map(\.key), ["codex\ngpt-6.2-sol", "old-key\nGPT-6.2-Sol"])
+        XCTAssertEqual(ModelRouting.blockTierText(sol), "Varies", "M, and — for the account the list no longer has")
+    }
+
+    /// Moved from Model tiers (`a12d59ff51`): one row per model by name, numbers as numbers, each with the accounts
+    /// listing it; a model the server names none of (an older server) is its provider's own. Tier and Price are the
+    /// accounts' when they agree, else Varies.
+    func testModelsAreByNameWithTheirAccounts() throws {
+        let json = """
+        {"providers":[
+          {"slug":"kimi","label":"Kimi Code","kind":"builtin","providerId":null,"billing":"subscription",
+           "models":[{"model":"kimi-code/k3","levels":["S","M"],"identity":{"key":"k3","name":"Kimi K3"}},
+                     {"model":"gpt-6.2-sol","levels":["S"],"identity":{"key":"gpt-6-2-sol","name":"GPT-6.2 Sol"}}]},
+          {"slug":"codex","label":"Codex","kind":"builtin","providerId":null,"billing":"subscription",
+           "models":[{"model":"gpt-6.1-sol","levels":["S"],"identity":{"key":"gpt-6-1-sol","name":"GPT-6.1 Sol"}},
+                     {"model":"gpt-5.6-sol","levels":["S"],"identity":{"key":"gpt-5-6-sol","name":"GPT-5.6 Sol"}}]},
+          {"slug":"moonshot","label":"Kimi (Moonshot)","kind":"key","providerId":"p3","billing":"key",
+           "models":[{"model":"kimi-k3","levels":["S"],"outputPricePerMTok":15,"identity":{"key":"k3","name":"Kimi K3"}},
+                     {"model":"old-model","levels":[]}]}
+        ]}
+        """
+        let providers = try JSONDecoder().decode(SubagentTiersResponse.self, from: Data(json.utf8)).providers
+        let sections = ModelRouting.sections(providers, [])
+        XCTAssertEqual(sections.tiered.map(\.modelLabel), ["GPT-5.6 Sol", "GPT-6.1 Sol", "GPT-6.2 Sol", "Kimi K3"])
+        let k3 = sections.tiered[3]
+        XCTAssertEqual(k3.accounts.compactMap(\.provider?.slug), ["kimi", "moonshot"])
+        XCTAssertNil(k3.single)
+        XCTAssertEqual(ModelRouting.accountsText(k3), "2 accounts")
+        XCTAssertEqual(ModelRouting.blockTierText(k3), "Varies", "S · M on Kimi Code, S on Moonshot")
+        XCTAssertEqual(ModelRouting.blockPriceText(k3), "Varies", "a subscription and $15.00")
+        XCTAssertEqual(ModelRouting.accountsText(sections.tiered[1]), "Codex")
+        XCTAssertEqual(ModelRouting.blockTierText(sections.tiered[1]), "S")
+        XCTAssertEqual(sections.idle.map(\.key), ["moonshot\nold-model"], "an older server sends no identity: its provider's own")
+    }
+
+    /// An account with no tier and no runs, of a model another account has a tier for, is one of that model's
+    /// accounts under Routed by tier, not a model folded away (web: "listed with it here rather than folded away").
+    func testAnIdleAccountOfATieredModelJoinsItsBlock() {
+        let k3 = ModelIdentity(key: "k3", name: "Kimi K3")
+        let listed = [
+            ProviderTierRow(slug: "kimi", label: "Kimi Code", kind: "builtin", billing: "subscription", models: [
+                ProviderModelTier(model: "kimi-code/k3", levels: ["S"], identity: k3),
+            ]),
+            ProviderTierRow(slug: "moonshot", label: "Moonshot", providerId: "p1", models: [
+                ProviderModelTier(model: "kimi-k3", levels: [], editable: true, identity: k3),
+                ProviderModelTier(model: "moonshot-v2", levels: [], editable: true),
+            ]),
+        ]
+        let sections = ModelRouting.sections(listed, [])
+        XCTAssertEqual(sections.tiered.map(\.modelLabel), ["Kimi K3"])
+        XCTAssertEqual(sections.tiered[0].accounts.map(\.key), ["kimi\nkimi-code/k3", "moonshot\nkimi-k3"])
+        XCTAssertEqual(ModelRouting.blockTierText(sections.tiered[0]), "Varies", "S, and Not set")
+        XCTAssertEqual(sections.idle.map(\.modelLabel), ["moonshot-v2"])
+    }
+
+    func testTheRuleKeyIsTheServers() {
+        XCTAssertEqual(ModelRouting.modelRuleKey("gpt-6.2-sol"), "gpt-6-2-sol")
+        XCTAssertEqual(ModelRouting.modelRuleKey("kimi-code/K3"), "k3")
+        XCTAssertEqual(ModelRouting.modelRuleKey("claude-opus-5-5[1m]"), "claude-opus-5-5")
+        XCTAssertEqual(ModelRouting.modelRuleKey(#"["openai","gpt-6.1-sol"]"#), "gpt-6-1-sol")
+        XCTAssertEqual(ModelRouting.modelRuleKey("qwen3.7-max"), "qwen3-7-max")
     }
 
     func testNothingListedAndNothingRanIsEmpty() {
@@ -203,13 +281,20 @@ final class ModelRoutingPageTests: XCTestCase {
         // The foot is several literals joined with `+`; joined back up, it is the native sentence byte for byte.
         let joined = logic.replacingOccurrences(of: "' + '", with: "").replacingOccurrences(of: "\" + '", with: "")
             .replacingOccurrences(of: "' + \"", with: "")
-        // The web's foot says one sentence more: its blocks open to their accounts, which a native block shows already.
-        let webFoot = ModelRouting.subagentsFoot.replacingOccurrences(
-            of: "applied. Preset", with: "applied. A model on several accounts opens to each. Preset")
-        assertSays(joined, "SUBAGENTS_FOOT = '\(webFoot)';", in: logicPath)
+        // A model on several accounts opens to each here too, so the foot is the web's whole.
+        assertSays(joined, "SUBAGENTS_FOOT = '\(ModelRouting.subagentsFoot)';", in: logicPath)
         assertSays(logic, "if (tier === 'named') return 'Named';", in: logicPath)
         assertSays(logic, "if (tier === 'not-routed') return 'Not routed';", in: logicPath)
         assertSays(logic, "modelLabel: entry?.model.identity?.name ?? first?.modelLabel ?? entry?.model.model ?? 'No model'", in: logicPath)
+        assertSays(logic, "return id.replace(/(\\d)\\.(?=\\d)/g, '$1-') || model;", in: logicPath)
+        assertSays(logic, "byName = new Intl.Collator('en', { numeric: true", in: logicPath)
+        // A model's own Tier and Price, and its accounts, in the web block's words.
+        assertSays(page, "const varies = <span className=\"model-tiers-muted\">\(SubagentSettings.varies)</span>;", in: pagePath)
+        assertSays(page, "{single ? single.providerLabel : plural(block.accounts.length, 'account')}", in: pagePath)
+        assertSays(page, "<th>\(SubagentSettings.columnModel)</th>", in: pagePath)
+        assertSays(page, "<th>\(SubagentSettings.columnTier)</th>", in: pagePath)
+        assertSays(page, "<th>\(SubagentSettings.columnQuality)</th>", in: pagePath)
+        assertSays(page, "<th>\(SubagentSettings.columnPrice)</th>", in: pagePath)
 
         let index = try web("src/web/src/pages/settings/settingsIndex.ts")
         assertSays(index, "label: '\(SettingsPage.modelRouting.title)'", in: "settingsIndex.ts")

@@ -144,90 +144,36 @@ struct SubagentProvidersSheet: View {
 
 // MARK: - Quality
 
-/// A model's Quality cell (docs/subagent-design.md §7.1, board docs/mocks/model-quality/01-board.png, owner's
-/// A1·B1·C1): a SubAgents line and a Tasks line, each its figure or why there is none, or "No runs yet". Who rated
-/// is the SubAgents line's tooltip on the Mac, and a popover a tap opens on the phone.
+/// A model's Quality cell (docs/subagent-design.md §7.1), on one line as web draws it (SubagentSettings.qualitySummary):
+/// the figures there are, "Not enough data" or "No runs yet". Both lines in full and who rated are its tooltip on the
+/// Mac and a popover a tap opens on the phone.
 struct ModelQualityCell: View {
     let quality: ModelQuality
-    /// The other providers listing the same model: its figures count their runs too.
-    var pooledWith: [String] = []
-    @State private var showsRaters = false
-    @State private var showsPooled = false
-
-    #if os(iOS)
-    private static let sourceWidth: CGFloat = 80
-    #else
-    private static let sourceWidth: CGFloat = 70
-    #endif
+    @State private var showsDetail = false
 
     var body: some View {
-        let lines = SubagentSettings.qualityLines(quality)
-        if lines.empty {
-            Text(SubagentSettings.noRunsYet).foregroundStyle(.secondary)
-        } else {
-            VStack(alignment: .leading, spacing: 1) {
-                raters(line(SubagentSettings.qualitySubagents, lines.subagents), lines.raters)
-                line(SubagentSettings.qualityTasks, lines.tasks)
-                if let pooled = SubagentSettings.pooledText(lines, pooledWith: pooledWith) {
-                    pooledLine(pooled, SubagentSettings.pooledTip(pooledWith))
-                }
-            }
-        }
-    }
-
-    private func line(_ source: String, _ line: QualityLine) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            // One line, never "Sub-/Agents": as wide as the source word at the phone's larger label size.
-            Text(source)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-                .frame(width: Self.sourceWidth, alignment: .leading)
-            Text(line.text)
-                .monospacedDigit()
-                .foregroundStyle(line.muted ? .secondary : .primary)
-                .lineLimit(1)
-        }
-    }
-
-    /// "Pooled across N providers", the providers named in its tooltip on the Mac and a popover a tap opens on the phone.
-    @ViewBuilder private func pooledLine(_ text: String, _ tip: String) -> some View {
-        let content = Text(text).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
-        #if os(iOS)
-        content
-            .contentShape(Rectangle())
-            .onTapGesture { showsPooled.toggle() }
-            .accessibilityHint(tip)
-            .popover(isPresented: $showsPooled) {
-                Text(tip)
-                    .font(.orbitListSubtitle)
-                    .padding(10)
-                    .presentationCompactAdaptation(.popover)
-            }
-        #else
-        content.help(tip)
-        #endif
-    }
-
-    @ViewBuilder private func raters(_ content: some View, _ raters: String?) -> some View {
-        if let raters {
+        let summary = SubagentSettings.qualitySummary(quality)
+        let text = Text(summary.text)
+            .monospacedDigit()
+            .foregroundStyle(summary.muted ? .secondary : .primary)
+            .lineLimit(1)
+        if let detail = summary.detail {
             #if os(iOS)
-            content
+            text
                 .contentShape(Rectangle())
-                .onTapGesture { showsRaters.toggle() }
-                .accessibilityHint(raters)
-                .popover(isPresented: $showsRaters) {
-                    Text(raters)
+                .onTapGesture { showsDetail.toggle() }
+                .accessibilityHint(detail)
+                .popover(isPresented: $showsDetail) {
+                    Text(detail)
                         .font(.orbitListSubtitle)
                         .padding(10)
                         .presentationCompactAdaptation(.popover)
                 }
             #else
-            content.help(raters)
+            text.help(detail)
             #endif
         } else {
-            content
+            text
         }
     }
 }

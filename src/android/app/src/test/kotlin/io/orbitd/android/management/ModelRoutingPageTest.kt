@@ -137,6 +137,64 @@ class ModelRoutingPageTest {
         listOf(ModelRouting.SUBAGENTS_FOOT, Subagents.QUALITY_FOOTER).forEach { assertEquals(it, 1, count(it)) }
     }
 
+    /** Moved from Model tiers (d462b3f916): one row per model by name, numbers as numbers, with the accounts listing it; Tier and
+     *  Price theirs when they agree, else Varies. Closed at first; a tap on the name opens a row per account, each with its own tier,
+     *  and another closes them. */
+    @Test fun aModelOnSeveralAccountsIsOneRowThatOpensToEach() {
+        fixture.subagentTiers = SubagentFixtures.BLOCKS
+        val providers = Subagents.decode(Json.parseToJsonElement(SubagentFixtures.BLOCKS))
+        val models = ModelRouting.sections(providers, emptyList()).tiered
+        assertEquals(listOf("GPT-5.6 Sol", "GPT-6.1 Sol", "GPT-6.2 Sol", "Kimi K3"), models.map { it.modelLabel })
+        val k3 = models.last()
+        assertEquals(listOf("kimi", "moonshot"), k3.accounts.map { it.provider!!.slug })
+        assertEquals("2 accounts", ModelRouting.accountsText(k3))
+        assertEquals(Subagents.VARIES, ModelRouting.blockTierText(k3))
+        assertEquals(Subagents.VARIES, ModelRouting.blockPriceText(k3))
+        assertEquals("Codex", ModelRouting.accountsText(models[1]))
+
+        open()
+        await("Kimi K3")
+        assertEquals(0, compose.onAllNodesWithTag("account:moonshot:kimi-k3", useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNodeWithTag("model:kimi:kimi-code/k3", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("account:moonshot:kimi-k3", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, compose.onAllNodesWithTag("account:kimi:kimi-code/k3", useUnmergedTree = true).fetchSemanticsNodes().size)
+        // Each account its own tier, the owner's to set where it may.
+        assertEquals(1, compose.onAllNodesWithTag("tier:kimi:kimi-code/k3", useUnmergedTree = true).fetchSemanticsNodes().size)
+        compose.onNodeWithTag("model:kimi:kimi-code/k3", useUnmergedTree = true).performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("account:moonshot:kimi-k3", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** A model's row carries its accounts' runs summed (web ModelBlock): Ran at, Runs, Done, Cost, and how many runs went outside its
+     *  tier; opened, each account shows its own, and its own flag in the web's words. */
+    @Test fun aModelsRowSumsItsAccountsRunsAndEachAccountShowsItsOwn() {
+        fixture.subagentTiers = SubagentFixtures.ROUTING
+        fixture.routingReport = SubagentFixtures.ROUTING_REPORT
+        open()
+        await("Claude Sonnet 5.5")
+        compose.onNodeWithTag("routing-figures:claude:claude-sonnet-5-5", useUnmergedTree = true)
+            .assertTextEquals("Ran at S 5 · M 9 · L 1 ⚑   Runs 15   Done 87%   Cost $0.20")
+        compose.onNodeWithTag("routing-flag:claude:claude-sonnet-5-5", useUnmergedTree = true).assertTextEquals("1 run outside its tier")
+        assertTrue(count("3 accounts") >= 1)
+        assertTrue(count(Subagents.VARIES) >= 1)
+        assertEquals(0, compose.onAllNodesWithTag("routing-account-figures:anthropic:claude-sonnet-5-5", useUnmergedTree = true)
+            .fetchSemanticsNodes().size)
+        compose.onNodeWithTag("model:claude:claude-sonnet-5-5", useUnmergedTree = true).performScrollTo().performClick()
+        compose.waitUntil(60_000) {
+            compose.onAllNodesWithTag("routing-account-figures:anthropic:claude-sonnet-5-5", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("routing-account-figures:claude:claude-sonnet-5-5", useUnmergedTree = true)
+            .assertTextEquals("Ran at M 9   Runs 9   Done 89%   Cost $0.00")
+        compose.onNodeWithTag("routing-account-figures:antigravity:claude-sonnet-5-5", useUnmergedTree = true)
+            .assertTextEquals("Ran at S 5   Runs 5   Done 80%   Cost $0.00")
+        compose.onNodeWithTag("routing-account-figures:anthropic:claude-sonnet-5-5", useUnmergedTree = true)
+            .assertTextEquals("Ran at L 1 ⚑   Runs 1   Done 100%   Cost $0.20")
+        compose.onNodeWithTag("routing-account-flag:anthropic:claude-sonnet-5-5", useUnmergedTree = true)
+            .assertTextEquals("1 run at L, outside S · M")
+        assertEquals(0, compose.onAllNodesWithTag("routing-account-flag:claude:claude-sonnet-5-5", useUnmergedTree = true).fetchSemanticsNodes().size)
+        // Each account's own tier and price; the model's row says Varies for a price its accounts do not share.
+        listOf("Claude Code", "Antigravity CLI", "Personal@Claude", "$10.00").forEach { assertTrue("$it is drawn", count(it) >= 1) }
+    }
+
     @Test fun theModelsWithNoTierAndNoRunsAreFolded() {
         open()
         await("deepseek-chat")

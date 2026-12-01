@@ -305,7 +305,7 @@ final class SettingsStackWiringTests: XCTestCase {
     /// Machines & models on a Mac and an iPad (in the detail pane), and the Mac's Settings form points at it.
     func testModelRoutingHoldsTheRoutingSwitchesAndTheModels() throws {
         let page = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
-                                  from: "struct ModelRoutingPage: View {", to: "struct ModelRoutingRow: View {"))
+                                  from: "struct ModelRoutingPage: View {", to: "private enum ModelRoutingColumns {"))
         for line in [
             "Toggle(SettingsCopy.smartModelSelection, isOn: $modelRouting)", ".settingRow(\"modelRouting\")",
             "SettingChangedLineView(key: \"modelRouting\")", "Text(SettingsCopy.smartModelSelectionHint)",
@@ -321,12 +321,22 @@ final class SettingsStackWiringTests: XCTestCase {
             ".task(id: period) { await loadReport() }",
             "RunnerSectionHeader(ModelRouting.routedByTier)", "RunnerSectionHeader(ModelRouting.calledByName)",
             "RunnerSectionHeader(ModelRouting.notRouted)", "ModelRouting.noTierNoRuns(rows.idle.count, open: showsIdle)",
+            // One row per model, as Model tiers drew it (a12d59ff51); several accounts open, closed at first, to a row each.
+            "ModelRoutingBlockRow(agents: agents, block: block, kind: kind, isOpen: isOpen)",
+            "if block.single == nil, isOpen {", "ForEach(block.accounts) { ModelRoutingAccountRow(",
         ] {
             XCTAssertTrue(page.contains(line), "the Model routing page lost \(line)")
         }
         let row = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
-                                 from: "struct ModelRoutingRow: View {", to: "struct ModelTierCell: View {"))
-        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(row) {"), "a run outside its tier is flagged")
+                                 from: "struct ModelRoutingBlockRow: View {", to: "struct ModelTierCell: View {"))
+        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(block) {"), "a run outside its tier is flagged")
+        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(account) {"), "and on each account")
+        XCTAssertTrue(row.contains("ModelRoutingFigures(runs: block, kind: kind)"), "a model's runs, summed over its accounts")
+        XCTAssertTrue(row.contains("ModelRoutingFigures(runs: account, kind: kind)"), "an account's own runs")
+        for cell in ["Text(ModelRouting.accountsText(block))", "ModelRouting.blockTierText(block)", "ModelRouting.blockPriceText(block)",
+                     "ModelQualityCell(quality: quality)"] {
+            XCTAssertTrue(row.contains(cell), "a model's row lost \(cell)")
+        }
         XCTAssertTrue(row.contains(".foregroundStyle(tier.outside ? Color.orange : Color.primary)"))
 
         let pages = code(try slice(try appSource("Views/SettingsSheet.swift"),

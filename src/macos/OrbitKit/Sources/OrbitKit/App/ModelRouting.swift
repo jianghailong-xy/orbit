@@ -121,6 +121,16 @@ public struct RoutingRunFigures: Equatable, Sendable {
 
     public init() {}
 
+    static func sum(_ figures: [RoutingRunFigures]) -> RoutingRunFigures {
+        figures.reduce(into: RoutingRunFigures()) { total, part in
+            total.runs += part.runs
+            total.ended += part.ended
+            total.done += part.done
+            total.costUsd += part.costUsd
+            total.movedOn += part.movedOn
+        }
+    }
+
     static func sum(_ groups: [SubagentReportGroup]) -> RoutingRunFigures {
         groups.reduce(into: RoutingRunFigures()) { total, group in
             total.runs += group.runs
@@ -132,6 +142,15 @@ public struct RoutingRunFigures: Equatable, Sendable {
     }
 }
 
+/// What a model's or an account's run figures are read from: Ran at, Runs, Done, Cost and the outside-tier flag.
+public protocol RoutingRuns {
+    var figures: RoutingRunFigures { get }
+    /// The tiers its runs were routed at, S to XL; empty for named or unrouted runs.
+    var tiers: [RoutingTierRuns] { get }
+    /// Of its runs, those routed at a tier it is not set to now.
+    var outsideRuns: Int { get }
+}
+
 /// One tier a model was routed at: its runs there, and whether that tier is one the model is set to now.
 public struct RoutingTierRuns: Equatable, Sendable, Identifiable {
     public let tier: String
@@ -140,9 +159,9 @@ public struct RoutingTierRuns: Equatable, Sendable, Identifiable {
     public var id: String { tier }
 }
 
-/// One row of the Models list: a model as the tier list names it (nil when the list no longer has it, as for a removed
-/// key), with the runs routing gave it in the period.
-public struct RoutingModelRow: Equatable, Sendable, Identifiable {
+/// One account of a model in the Models list (web `RoutingModelRow`): a provider's model as the tier list names it (nil
+/// when the list no longer has it, as for a removed key), with the runs routing gave it in the period.
+public struct RoutingModelRow: Equatable, Sendable, Identifiable, RoutingRuns {
     public let key: String
     public let provider: ProviderTierRow?
     public let model: ProviderModelTier?
@@ -153,25 +172,41 @@ public struct RoutingModelRow: Equatable, Sendable, Identifiable {
     public let tiers: [RoutingTierRuns]
     /// Of its runs, those routed at a tier it is not set to now (all of them for a model with no tier).
     public let outsideRuns: Int
-    /// The row above is the same model on another provider: this row names only its provider (`ModelRouting.blocked`).
-    public var continues = false
-    /// The row below is the same model.
-    public var continued = false
-    /// The other providers listing the same model, whose runs its Quality counts too.
-    public var pooledWith: [String] = []
     public var id: String { key }
 }
 
-/// The Models list's rows, in its sections.
+/// One model in a section (web `RoutingModelBlock`): its accounts, the providers listing it by the tier list's
+/// `identity`, and their runs summed. One account's model draws as a single row; several open, closed at first, to a
+/// row per account.
+public struct RoutingModelBlock: Equatable, Sendable, Identifiable, RoutingRuns {
+    /// Its first account's key.
+    public let key: String
+    /// The vendor's name where an account has one, else its first account's label.
+    public let modelLabel: String
+    /// Most runs first, then the tier list's order.
+    public let accounts: [RoutingModelRow]
+    public let figures: RoutingRunFigures
+    /// The accounts' runs by tier, S to XL; a tier is outside when any account ran there outside its own tiers.
+    public let tiers: [RoutingTierRuns]
+    public let outsideRuns: Int
+    public var id: String { key }
+    /// The account, when there is only one.
+    public var single: RoutingModelRow? { accounts.count == 1 ? accounts[0] : nil }
+    /// The Quality the model shows: its first listed account's, pooled by the server over every account.
+    public var quality: ModelQuality? { accounts.lazy.compactMap(\.model).first?.quality }
+}
+
+/// The Models list's models, in its sections.
 public struct RoutingSections: Equatable, Sendable {
-    /// Every model with a tier, and every model routed at one: most runs first, then the tier list's order.
-    public let tiered: [RoutingModelRow]
+    /// Every model with a tier, and every model routed at one, by name. A model's accounts with no tier and no runs
+    /// are listed with it here rather than folded away.
+    public let tiered: [RoutingModelBlock]
     /// Runs that named their model, so routing picked no tier.
-    public let named: [RoutingModelRow]
+    public let named: [RoutingModelBlock]
     /// Runs routing left alone.
-    public let notRouted: [RoutingModelRow]
+    public let notRouted: [RoutingModelBlock]
     /// Models with no tier that ran nothing in the period, folded away.
-    public let idle: [RoutingModelRow]
+    public let idle: [RoutingModelBlock]
 
     public var isEmpty: Bool { tiered.isEmpty && named.isEmpty && notRouted.isEmpty && idle.isEmpty }
 }
@@ -210,8 +245,8 @@ public enum ModelRouting {
     public static let subagentsFoot =
         "Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they " +
         "were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the " +
-        "next model. No size: the call gave no size, so its type's default tier applied. Preset tiers and prices follow " +
-        "the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits."
+        "next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens " +
+        "to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits."
 
     /// What Settings' row to the page says of it, as the web's account menu does: Off while Route by tier is off, else
     /// the Optimize For it routes by (Balance for an account that never chose).
@@ -231,6 +266,25 @@ public enum ModelRouting {
         whole > 0 ? Int((Double(part) / Double(whole) * 100).rounded(.toNearestOrAwayFromZero)) : nil
     }
 
+    /// Beside a model's name: its provider when it has one account, else how many.
+    public static func accountsText(_ block: RoutingModelBlock) -> String {
+        block.single.map { $0.providerLabel ?? "—" } ?? plural(block.accounts.count, "account")
+    }
+
+    /// A model's Tier, its accounts' when they all agree, else "Varies"; `—` for an account the list no longer has.
+    public static func blockTierText(_ block: RoutingModelBlock) -> String {
+        let texts = Set(block.accounts.map { $0.model.map(SubagentSettings.modelTierText) ?? "—" })
+        return texts.count == 1 ? texts.first! : SubagentSettings.varies
+    }
+
+    /// A model's Price, its accounts' when they all agree, else "Varies"; `—` for an account the list no longer has.
+    public static func blockPriceText(_ block: RoutingModelBlock) -> String {
+        let texts = Set(block.accounts.map { account in
+            account.provider.flatMap { provider in account.model.map { SubagentSettings.priceText($0, billing: provider.billing) } } ?? "—"
+        })
+        return texts.count == 1 ? texts.first! : SubagentSettings.varies
+    }
+
     /// The Done figure: `75%`, or `—` while none of its runs has ended.
     public static func doneText(_ figures: RoutingRunFigures) -> String {
         percent(figures.done, figures.ended).map { "\($0)%" } ?? "—"
@@ -241,12 +295,21 @@ public enum ModelRouting {
         figures.runs == 0 ? "—" : costText(figures.costUsd)
     }
 
-    /// A routed row's Ran at: the tiers its runs were routed at with their counts (`S 3 · L 1`), or `No runs`.
-    public static func ranAtText(_ row: RoutingModelRow) -> String {
-        row.figures.runs == 0 || row.tiers.isEmpty ? noRuns : row.tiers.map { "\($0.tier) \($0.figures.runs)" }.joined(separator: " · ")
+    /// A routed model's or account's Ran at: the tiers its runs were routed at with their counts (`S 3 · L 1`), or
+    /// `No runs`.
+    public static func ranAtText(_ runs: some RoutingRuns) -> String {
+        runs.figures.runs == 0 || runs.tiers.isEmpty ? noRuns : runs.tiers.map { "\($0.tier) \($0.figures.runs)" }.joined(separator: " · ")
     }
 
-    /// The warning under a routed model whose runs went to a tier it is not set to now; nil when none did.
+    /// The warning under a routed model whose runs went to a tier it is not set to now; nil when none did. One
+    /// account's model says what its account does; several say how many runs, each account its own when opened.
+    public static func flag(_ block: RoutingModelBlock) -> String? {
+        guard block.outsideRuns > 0 else { return nil }
+        if let single = block.single { return flag(single) }
+        return "\(plural(block.outsideRuns, "run")) \(outsideItsTier)"
+    }
+
+    /// The warning under a routed account whose runs went to a tier it is not set to now; nil when none did.
     public static func flag(_ row: RoutingModelRow) -> String? {
         guard row.outsideRuns > 0 else { return nil }
         if let model = row.model, model.levels.isEmpty {
@@ -260,8 +323,25 @@ public enum ModelRouting {
 
     private static func rowKey(_ provider: String?, _ model: String?) -> String { "\(provider ?? "")\n\(model ?? "")" }
 
+    /// A model id with an engine's wrapping taken off, as the server's modelRuleKey (apiserver model-identity.ts) and the
+    /// web's spell it: lower case, a `["vendor", "model"]` token read as its model, a `[variant]` dropped, a `vendor/`
+    /// prefix dropped, a dot between digits written as a dash. For a report row the tier list does not have, so has no
+    /// identity: `gpt-6.2-sol` there is still GPT-6.2 Sol's `gpt-6-2-sol`.
+    public static func modelRuleKey(_ model: String) -> String {
+        var id = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if id.hasPrefix("["), let data = id.data(using: .utf8),
+           let parts = try? JSONSerialization.jsonObject(with: data) as? [Any], let last = parts.last as? String {
+            id = last
+        }
+        id = id.lowercased().replacingOccurrences(of: "\\[.*\\]$", with: "", options: .regularExpression)
+        if let slash = id.lastIndex(of: "/") { id = String(id[id.index(after: slash)...]) }
+        id = id.replacingOccurrences(of: "(\\d)\\.(?=\\d)", with: "$1-", options: .regularExpression)
+        return id.isEmpty ? model : id
+    }
+
     /// The tier list and the report, joined on provider slug and model id (web `routingSections`): a report row names
-    /// the provider and model routing picked, which are the tier list's slug and model.
+    /// the provider and model routing picked, which are the tier list's slug and model. Each section's accounts are
+    /// then gathered into one block per model, by the tier list's identity.
     public static func sections(_ providers: [ProviderTierRow], _ groups: [SubagentReportGroup]) -> RoutingSections {
         var listed: [String: (provider: ProviderTierRow, model: ProviderModelTier, order: Int)] = [:]
         var listedOrder: [String] = []
@@ -272,6 +352,13 @@ public enum ModelRouting {
                 listed[key] = (provider, model, listedOrder.count)
                 listedOrder.append(key)
             }
+        }
+        // Which model a row is: the tier list's identity, so one model's accounts on every provider are one block. A row
+        // the tier list does not have falls back to its id's rule key, so it still joins its model.
+        func identityOf(_ key: String) -> String {
+            if let identity = listed[key]?.model.identity?.key { return identity }
+            let model = key.firstIndex(of: "\n").map { String(key[key.index(after: $0)...]) } ?? key
+            return modelRuleKey(model)
         }
 
         var routed: [String: [SubagentReportGroup]] = [:], routedOrder: [String] = []
@@ -311,12 +398,39 @@ public enum ModelRouting {
                 outsideRuns: tiers.reduce(0) { $0 + ($1.outside ? $1.figures.runs : 0) })
         }
         func order(_ key: String) -> Int { listed[key]?.order ?? Int.max }
-        // Stable, as the web's Array.sort is: most runs first, then the tier list's order.
-        func byRuns(_ rows: [RoutingModelRow]) -> [RoutingModelRow] {
-            rows.enumerated().sorted { a, b in
+        // A section's accounts as one block per model: the accounts most runs first, then the tier list's order (stable,
+        // as the web's Array.sort is); the first names the block, the accounts' runs are summed; the models by name.
+        func blocks(_ rows: [RoutingModelRow]) -> [RoutingModelBlock] {
+            let sorted = rows.enumerated().sorted { a, b in
                 if a.element.figures.runs != b.element.figures.runs { return a.element.figures.runs > b.element.figures.runs }
                 let oa = order(a.element.key), ob = order(b.element.key)
                 return oa != ob ? oa < ob : a.offset < b.offset
+            }.map(\.element)
+            var modelOrder: [String] = []
+            var byModel: [String: [RoutingModelRow]] = [:]
+            for row in sorted {
+                let identity = identityOf(row.key)
+                if byModel[identity] == nil { modelOrder.append(identity) }
+                byModel[identity, default: []].append(row)
+            }
+            let built = modelOrder.map { identity -> RoutingModelBlock in
+                let accounts = byModel[identity] ?? []
+                let tiers: [RoutingTierRuns] = SubagentSettings.tiers.compactMap { tier in
+                    let at = accounts.flatMap { $0.tiers.filter { $0.tier == tier } }
+                    return at.isEmpty ? nil : RoutingTierRuns(tier: tier, figures: .sum(at.map(\.figures)),
+                                                               outside: at.contains(where: \.outside))
+                }
+                return RoutingModelBlock(
+                    key: accounts[0].key,
+                    // The vendor's name where an account has one, so an unlisted account's id does not name the model.
+                    modelLabel: accounts.lazy.compactMap { $0.model?.identity?.name }.first ?? accounts[0].modelLabel,
+                    accounts: accounts, figures: .sum(accounts.map(\.figures)), tiers: tiers,
+                    outsideRuns: accounts.reduce(0) { $0 + $1.outsideRuns })
+            }
+            // Model names in reading order, the numbers in them as numbers: GPT-5.6 Sol, GPT-6.1 Sol, GPT-6.2 Sol.
+            return built.enumerated().sorted { a, b in
+                let order = a.element.modelLabel.localizedStandardCompare(b.element.modelLabel)
+                return order != .orderedSame ? order == .orderedAscending : a.offset < b.offset
             }.map(\.element)
         }
 
@@ -329,37 +443,12 @@ public enum ModelRouting {
             else if !ranAtAll { idle.append(row(key, [])) }
         }
         for key in routedOrder { tiered.append(row(key, routed[key] ?? [])) }
+        // An idle account of a model that has a tiered block is one of that model's accounts, not a model of its own.
+        let tieredModels = Set(tiered.map { identityOf($0.key) })
         return RoutingSections(
-            tiered: blocked(byRuns(tiered)),
-            named: blocked(byRuns(namedOrder.map { row($0, named[$0] ?? []) })),
-            notRouted: blocked(byRuns(notRoutedOrder.map { row($0, notRouted[$0] ?? []) })),
-            idle: blocked(idle))
-    }
-
-    /// A section's rows as one block per model, as Model tiers drew them (`SubagentSettings.tableRows`) and web's Model
-    /// routing does: each model's rows on every provider right after its first, in the order the first came. The first
-    /// names the model and carries its Quality, pooled across the block's providers; the rest name only their provider.
-    /// A row the tier list gives no identity (an older server, a removed key) is a block of its own.
-    static func blocked(_ rows: [RoutingModelRow]) -> [RoutingModelRow] {
-        var order: [String] = []
-        var blocks: [String: [RoutingModelRow]] = [:]
-        for row in rows {
-            let key = row.model?.identity?.key ?? row.key
-            if blocks[key] == nil { order.append(key) }
-            blocks[key, default: []].append(row)
-        }
-        return order.flatMap { key -> [RoutingModelRow] in
-            let block = blocks[key] ?? []
-            var labels: [String] = []
-            for row in block { if let label = row.providerLabel, !labels.contains(label) { labels.append(label) } }
-            return block.enumerated().map { index, original in
-                var row = original
-                let own = original.providerLabel
-                row.continues = index > 0
-                row.continued = index < block.count - 1
-                row.pooledWith = labels.filter { $0 != own }
-                return row
-            }
-        }
+            tiered: blocks(tiered + idle.filter { tieredModels.contains(identityOf($0.key)) }),
+            named: blocks(namedOrder.map { row($0, named[$0] ?? []) }),
+            notRouted: blocks(notRoutedOrder.map { row($0, notRouted[$0] ?? []) }),
+            idle: blocks(idle.filter { !tieredModels.contains(identityOf($0.key)) }))
     }
 }

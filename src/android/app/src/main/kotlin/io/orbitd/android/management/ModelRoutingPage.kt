@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.cards.SettingChangedLine
@@ -142,6 +144,9 @@ private fun ModelsList(providers: List<SubagentProvider>, groups: List<SubagentR
         return
     }
     var showIdle by remember { mutableStateOf(false) }
+    // The models whose accounts are open, by section; every model starts closed.
+    var open by remember { mutableStateOf(emptySet<String>()) }
+    val toggle: (String) -> Unit = { key -> open = if (key in open) open - key else open + key }
     val (totals, outside) = ModelRouting.totals(groups, sections, period)
     Text(buildAnnotatedString {
         append(totals)
@@ -151,22 +156,19 @@ private fun ModelsList(providers: List<SubagentProvider>, groups: List<SubagentR
     BoxWithConstraints {
         val wide = maxWidth >= 520.dp
         Column {
-            TierRow(wide, header = true, provider = { Text(if (wide) "Provider" else "Provider / Model", style = it) },
-                model = { Text("Model", style = it) },
-                tier = { Text("Tier", style = it) }, quality = { Text(Subagents.QUALITY, style = it) },
-                price = { Text("Price / M out", style = it) })
+            TierHeader(wide)
             if (sections.tiered.isNotEmpty()) SectionRow(ModelRouting.ROUTED_BY_TIER)
-            sections.tiered.forEach { ModelRow(wide, it, RanAt.TIERS, setTier) }
+            ModelBlocks(wide, sections.tiered, RanAt.TIERS, "tiered", open, toggle, setTier)
             if (sections.named.isNotEmpty()) SectionRow(ModelRouting.CALLED_BY_NAME, ModelRouting.CALLED_BY_NAME_NOTE)
-            sections.named.forEach { ModelRow(wide, it, RanAt.NAMED, setTier) }
+            ModelBlocks(wide, sections.named, RanAt.NAMED, "named", open, toggle, setTier)
             if (sections.notRouted.isNotEmpty()) SectionRow(ModelRouting.NOT_ROUTED)
-            sections.notRouted.forEach { ModelRow(wide, it, RanAt.NOT_ROUTED, setTier) }
+            ModelBlocks(wide, sections.notRouted, RanAt.NOT_ROUTED, "not-routed", open, toggle, setTier)
             if (sections.idle.isNotEmpty()) {
                 HorizontalDivider()
                 Text(ModelRouting.idleFold(sections.idle.size, showIdle),
                     Modifier.fillMaxWidth().clickable(role = Role.Button) { showIdle = !showIdle }.padding(vertical = 10.dp).testTag("model-routing-idle"),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Ink.muted)
-                if (showIdle) sections.idle.forEach { ModelRow(wide, it, RanAt.TIERS, setTier) }
+                if (showIdle) ModelBlocks(wide, sections.idle, RanAt.TIERS, "idle", open, toggle, setTier)
             }
         }
     }
@@ -183,37 +185,159 @@ private fun SectionRow(title: String, note: String? = null) {
     }
 }
 
-/** One model: the tier list's row (its tier menu, Yours, Quality and price, as Subagents draws them), the flag under its name when
- *  routing took it outside its tiers, and its figures — Ran at, Runs, Done, Cost — under the row. */
+/** A section's models, one row each (web ModelBlock); a model on several accounts opens, closed at first, to a row per account. */
 @Composable
-private fun ModelRow(wide: Boolean, row: RoutingModelRow, ranAt: RanAt, setTier: (String, String, String?) -> Unit) {
-    val provider = row.provider
-    val model = row.model
-    val tag = row.key.replace('\n', ':')
-    HorizontalDivider()
-    TierRow(wide, header = false,
-        provider = { Text(row.providerLabel ?: "—", style = it, maxLines = 1) },
-        model = { Text(row.modelLabel, style = it.copy(fontFamily = FontFamily.Monospace), maxLines = 1) },
-        tier = { style ->
-            if (provider != null && model != null) TierCell(provider, model, style) { path, tier -> setTier(path, model.model, tier) }
-            else Text("—", style = style, color = Ink.muted)
-        },
-        quality = { style -> if (provider != null && model != null) QualityCell(provider, model, style) else Text("—", style = style, color = Ink.muted) },
-        price = { style ->
-            if (provider != null && model != null) Text(Subagents.priceText(model, provider.billing), style = style, maxLines = 1,
-                color = if (model.outputPricePerMTok == null) Ink.muted else MaterialTheme.colorScheme.onSurface)
-            else Text("—", style = style, color = Ink.muted)
-        },
-        flag = (if (ranAt == RanAt.TIERS) ModelRouting.flag(row) else null)?.let { flag ->
-            @Composable { Text(flag, Modifier.testTag("routing-flag:$tag"), style = MaterialTheme.typography.bodySmall, color = Ink.amber) }
-        },
-        figures = { Figures(row, ranAt, tag) })
+private fun ModelBlocks(wide: Boolean, blocks: List<RoutingModelBlock>, ranAt: RanAt, section: String, open: Set<String>,
+                        toggle: (String) -> Unit, setTier: (String, String, String?) -> Unit) {
+    blocks.forEach { block ->
+        val key = "$section:${block.key}"
+        val isOpen = key in open
+        HorizontalDivider()
+        ModelRow(wide, block, ranAt, isOpen, onToggle = { toggle(key) }, setTier)
+        if (block.single == null && isOpen) block.accounts.forEach { AccountRow(wide, it, ranAt, setTier) }
+    }
 }
 
-/** "Ran at S 3 · L 1 ⚑   Runs 4   Done 75%   Cost $0.42": the web's four columns, a phone's width allowing, on one line. A tier the
- *  model is not set to now is in the flag colour and carries the flag mark. */
+/** The room the open/closed arrow takes; a model that does not open keeps it, so every name lines up. */
+private val ARROW = 16.dp
+
 @Composable
-private fun Figures(row: RoutingModelRow, ranAt: RanAt, tag: String) {
+private fun TierHeader(wide: Boolean) {
+    val style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, color = Ink.muted)
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Model", Modifier.weight(if (wide) 2.15f else 1f), style = style)
+        Text("Tier", if (wide) Modifier.weight(1.1f) else Modifier.width(112.dp), style = style)
+        if (wide) Text(Subagents.QUALITY, Modifier.weight(2.1f), style = style)
+        Text("Price / M out", if (wide) Modifier.weight(0.75f) else Modifier.width(96.dp), style = style, textAlign = TextAlign.End)
+    }
+}
+
+/** A model (web ModelBlock, as Model tiers drew it in d462b3f916): the arrow (kept, unseen, where it does not open), its name and
+ *  provider or account count, Tier, Quality and Price; then the flag when routing took it outside its tiers, and its runs summed over
+ *  its accounts — Ran at, Runs, Done, Cost. With one account its tier is that account's; with several, Tier and Price are theirs when
+ *  they agree, else Varies. */
+@Composable
+private fun ModelRow(wide: Boolean, block: RoutingModelBlock, ranAt: RanAt, isOpen: Boolean, onToggle: () -> Unit,
+                     setTier: (String, String, String?) -> Unit) {
+    val body = MaterialTheme.typography.bodyMedium
+    val small = if (wide) body else MaterialTheme.typography.bodySmall
+    val tag = block.key.replace('\n', ':')
+    val name = @Composable {
+        Row(if (block.single == null) Modifier.clickable(role = Role.Button, onClick = onToggle).testTag("model:$tag") else Modifier,
+            verticalAlignment = Alignment.Top) {
+            Text(if (isOpen) "▾" else "▸", Modifier.width(ARROW).alpha(if (block.single == null) 1f else 0f), style = small, color = Ink.muted)
+            // The name and, on a wide screen, its provider or account count as one text that wraps rather than cuts a word off.
+            Text(buildAnnotatedString {
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)) { append(block.modelLabel) }
+                if (wide) withStyle(SpanStyle(color = Ink.muted)) { append("  " + ModelRouting.accountsText(block)) }
+            }, style = body, maxLines = if (wide) 2 else Int.MAX_VALUE)
+        }
+    }
+    val tier = @Composable {
+        val single = block.single
+        val provider = single?.provider
+        val model = single?.model
+        if (provider != null && model != null) TierCell(provider, model, body) { path, t -> setTier(path, model.model, t) }
+        else ModelRouting.blockTierText(block).let {
+            Text(it, style = body, color = if (it == Subagents.VARIES || it == "—") Ink.muted else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        }
+    }
+    val price = @Composable {
+        val model = block.single?.model
+        val text = ModelRouting.blockPriceText(block)
+        val muted = text == Subagents.VARIES || text == "—" || (block.single != null && model?.outputPricePerMTok == null)
+        Text(text, style = body, maxLines = 1, color = if (muted) Ink.muted else MaterialTheme.colorScheme.onSurface)
+    }
+    val quality = @Composable {
+        val q = block.quality
+        if (q != null) QualityCell(block.key, q, small) else Text("—", style = small, color = Ink.muted)
+    }
+    val flag = @Composable {
+        (if (ranAt == RanAt.TIERS) ModelRouting.flag(block) else null)?.let {
+            Text(it, Modifier.padding(start = ARROW).testTag("routing-flag:$tag"), style = MaterialTheme.typography.bodySmall, color = Ink.amber)
+        }
+    }
+    if (wide) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(2.15f)) { name(); flag() }
+            Box(Modifier.weight(1.1f)) { tier() }
+            Box(Modifier.weight(2.1f)) { quality() }
+            Box(Modifier.weight(0.75f), contentAlignment = Alignment.CenterEnd) { price() }
+        }
+        Figures(block, ranAt, "routing-figures:$tag", Modifier.padding(start = ARROW))
+    } else Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // A phone, as iOS: the name on its own line; under it the provider or account count, Tier and Price, the flag, the Quality line,
+        // then the runs.
+        name()
+        Row(Modifier.fillMaxWidth().padding(start = ARROW), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(ModelRouting.accountsText(block), Modifier.weight(1f), style = small, color = Ink.muted, maxLines = 2)
+            Box(Modifier.width(112.dp)) { tier() }
+            Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) { price() }
+        }
+        flag()
+        Box(Modifier.padding(start = ARROW)) { quality() }
+        Figures(block, ranAt, "routing-figures:$tag", Modifier.padding(start = ARROW))
+    }
+}
+
+/** One account of an open model: its provider, indented under the name, its own tier (a menu where the owner may set it) and price,
+ *  its flag, and its own runs. */
+@Composable
+private fun AccountRow(wide: Boolean, account: RoutingModelRow, ranAt: RanAt, setTier: (String, String, String?) -> Unit) {
+    val body = MaterialTheme.typography.bodyMedium
+    val provider = account.provider
+    val model = account.model
+    val tag = account.key.replace('\n', ':')
+    val indent = ARROW + 16.dp
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("account:$tag"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(account.providerLabel ?: "—", (if (wide) Modifier.weight(2.15f) else Modifier.weight(1f)).padding(start = indent),
+                style = body, color = Ink.muted, maxLines = 2)
+            Box(if (wide) Modifier.weight(1.1f) else Modifier.width(112.dp)) {
+                if (provider != null && model != null) TierCell(provider, model, body) { path, t -> setTier(path, model.model, t) }
+                else Text("—", style = body, color = Ink.muted)
+            }
+            if (wide) Spacer(Modifier.weight(2.1f))
+            Box(if (wide) Modifier.weight(0.75f) else Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
+                if (provider != null && model != null) Text(Subagents.priceText(model, provider.billing), style = body, maxLines = 1,
+                    color = if (model.outputPricePerMTok == null) Ink.muted else MaterialTheme.colorScheme.onSurface)
+                else Text("—", style = body, color = Ink.muted)
+            }
+        }
+        (if (ranAt == RanAt.TIERS) ModelRouting.flag(account) else null)?.let {
+            Text(it, Modifier.padding(start = indent).testTag("routing-account-flag:$tag"), style = MaterialTheme.typography.bodySmall,
+                color = Ink.amber)
+        }
+        Figures(account, ranAt, "routing-account-figures:$tag", Modifier.padding(start = indent))
+    }
+}
+
+/** A model's Quality on one line (docs/subagent-design.md §7.1, Subagents.qualitySummary); a tap shows both lines in full and who
+ *  rated, as the iOS popover does. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QualityCell(key: String, quality: SubagentQuality, style: androidx.compose.ui.text.TextStyle) {
+    val summary = Subagents.qualitySummary(quality)
+    val text = @Composable { modifier: Modifier ->
+        Text(summary.text, modifier.testTag("quality:$key"), style = style, maxLines = 2,
+            color = if (summary.muted) Ink.muted else MaterialTheme.colorScheme.onSurface)
+    }
+    val detail = summary.detail
+    if (detail == null) { text(Modifier); return }
+    val state = rememberTooltipState(isPersistent = true)
+    val scope = rememberCoroutineScope()
+    TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above), tooltip = { PlainTooltip { Text(detail) } },
+        state = state) {
+        text(Modifier.clickable { scope.launch { if (state.isVisible) state.dismiss() else state.show() } }
+            .semantics { contentDescription = detail })
+    }
+}
+
+/** "Ran at S 3 · L 1 ⚑   Runs 4   Done 75%   Cost $0.42": the web's four columns, a phone's width allowing, on one line, of a model or
+ *  one of its accounts. A tier the model is not set to now is in the flag colour and carries the flag mark. */
+@Composable
+private fun Figures(row: RoutingRuns, ranAt: RanAt, tag: String, modifier: Modifier = Modifier) {
     val muted = Ink.muted
     val amber = Ink.amber
     val on = MaterialTheme.colorScheme.onSurface
@@ -233,6 +357,6 @@ private fun Figures(row: RoutingModelRow, ranAt: RanAt, tag: String) {
         val cost = ModelRouting.costCell(row)
         withStyle(SpanStyle(color = if (cost == "—") muted else on)) { append(cost) }
     }
-    Text(text, Modifier.padding(top = 2.dp).testTag("routing-figures:$tag").semantics { contentDescription = ModelRouting.figuresDescription(row, ranAt) },
+    Text(text, modifier.padding(top = 2.dp).testTag(tag).semantics { contentDescription = ModelRouting.figuresDescription(row, ranAt) },
         style = MaterialTheme.typography.bodySmall)
 }
