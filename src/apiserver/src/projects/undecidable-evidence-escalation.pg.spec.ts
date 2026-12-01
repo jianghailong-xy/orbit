@@ -27,6 +27,7 @@ import { EVIDENCE_UNDECIDED_KIND, evidenceUndecidedDedupeKey, evidenceUndecidedD
 import { ORPHAN_SETTLE_MS, readPendingAddressees } from './pending-addressees';
 import { openItemTurnId } from './project-open-item';
 import { ProjectOrphanSweepService } from './project-orphan-sweep.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * EVIDENCE NOBODY CAN DECIDE IS REPORTED, THEN ESCALATED
@@ -210,9 +211,7 @@ async function declaredTask(db: PrismaClient, w: World, title: string): Promise<
 
 async function submit(stack: Stack, w: World, taskId: string, run: string): Promise<string> {
   const cited = `toolu_escalation_${randomUUID().slice(0, 8)}`;
-  await stack.db.toolCall.create({
-    data: { sessionId: run, name: 'Bash', toolUseId: cited, input: { command: 'swift test' }, isError: false },
-  });
+  await seedToolCalls(stack.db, { sessionId: run, name: 'Bash', toolUseId: cited, input: { command: 'swift test' }, isError: false });
   const receipt = await stack.evidence.submit(
     w.ownerId,
     taskId,
@@ -355,7 +354,7 @@ test('M2: a revision quoting the task id on a task with criterionKey, hidden beh
       {
         sourceSessionId: run,
         idempotencyKey: `${task}-rev-2`,
-        evidence: { claim: 'Revision 2, against the declared criterion.', checks: [{ kind: 'TOOL_CALL', ref: (await stack.db.toolCall.findFirstOrThrow({ where: { sessionId: run } })).toolUseId }], gaps: [] },
+        evidence: { claim: 'Revision 2, against the declared criterion.', checks: [{ kind: 'TOOL_CALL', ref: ((await stack.db.runEvent.findFirstOrThrow({ where: { sessionId: run, type: 'tool_use' } })).payload as { id: string }).id }], gaps: [] },
       } as never,
     );
     assert.notEqual(next.id, evidenceId);

@@ -12,6 +12,7 @@ import {
   type WikiSourceKind,
 } from '@orbit/shared';
 import { sha256 } from '../common/crypto.util';
+import { listToolCalls, toolCallsInSession, toolUseIdsSharedWithOtherSessions } from '../common/run-event-tool-calls';
 import { redactSecrets } from '../common/secret-redaction';
 import { isOrbitAuthoredTurn } from '../sessions/orbit-authored-turn';
 import { legacySessionStatusSql } from '../sessions/session-legacy-words';
@@ -198,10 +199,12 @@ export interface DossierRecords {
   approvals: DossierApprovalRow[];
   events: DossierEventRow[];
   /**
-   * tool_use id → tool_call id, for the tool lines to cite the row that holds the call and its result
-   * together — the record a quote of either is found in (`toolCallText`).
+   * tool_use id → the ref a tool line cites its call by, a `tool_call` source: the call and its result together, the
+   * record a quote of either is found in (`toolCallText`). The ref is the tool_use id itself, and only an id no other
+   * session of the owner's carries is here: a `tool_call` source names its call by that id alone, so a shared one would
+   * not resolve, and its line cites its tool_use event instead.
    */
-  toolCallIds: Map<string, string>;
+  toolCallRefs: Map<string, string>;
   task: DossierTaskRow | null;
   comments: DossierCommentRow[];
   receipts: DossierReceiptRow[];
@@ -350,16 +353,14 @@ export async function loadDossierRecords(reader: DossierReader, ownerId: string,
        AND e."type" IN ('assistant', 'thinking', 'tool_use', 'tool_result', 'user', 'background_task', 'error', 'turn_end')
      ORDER BY e."seq"`;
 
-  const calls = await reader.$queryRaw<Array<{ id: string; toolUseId: string; name: string }>>`
-    SELECT c."id"::text AS "id", c."tool_use_id" AS "toolUseId", c."name"
-      FROM "tool_call" c
-     WHERE c."session_id" = ${sessionId}::uuid
-     ORDER BY c."id"`;
-  const toolCallIds = new Map<string, string>();
+  // The session's calls are its tool_use events, read above (common/run-event-tool-calls.ts pairs them the same way).
+  const shared = await toolUseIdsSharedWithOtherSessions(reader, sessionId, ownerId);
+  const toolCallRefs = new Map<string, string>();
   let tainted = false;
-  for (const call of calls) {
-    if (call.toolUseId && !toolCallIds.has(call.toolUseId)) toolCallIds.set(call.toolUseId, call.id);
-    if (call.name === 'WebFetch' || call.name === 'WebSearch' || call.name === 'webSearch') tainted = true;
+  for (const event of events) {
+    if (event.type !== 'tool_use') continue;
+    if (event.toolUseId && !shared.has(event.toolUseId)) toolCallRefs.set(event.toolUseId, event.toolUseId);
+    if (event.toolName === 'WebFetch' || event.toolName === 'WebSearch' || event.toolName === 'webSearch') tainted = true;
   }
 
   let task: DossierTaskRow | null = null;
@@ -426,7 +427,7 @@ export async function loadDossierRecords(reader: DossierReader, ownerId: string,
      WHERE n."session_id" = ${sessionId}::uuid AND n."owner_id" = ${ownerId}::uuid
      ORDER BY n."created_at", n."id"`;
 
-  return { session, turns, approvals, events, toolCallIds, task, comments, receipts, blockers, tainted, wikiNotes };
+  return { session, turns, approvals, events, toolCallRefs, task, comments, receipts, blockers, tainted, wikiNotes };
 }
 
 /** The owner's own workspace.env values: redacted literally wherever they appear (design §10.2). */
@@ -925,7 +926,7 @@ function timeline(records: DossierRecords, redact: (text: string) => string, cla
         const named = claims && event.createdAt.getTime() <= claims.lastAt ? claims.resultLines.get(event.toolUseId ?? '') : undefined;
         const line = toolLine(event, results.get(event.toolUseId ?? ''), redact, named);
         if (!line) break;
-        const callId = event.toolUseId ? records.toolCallIds.get(event.toolUseId) : undefined;
+        const callId = event.toolUseId ? records.toolCallRefs.get(event.toolUseId) : undefined;
         add(event.createdAt, 5, 'tool', line.words, callId ? { kind: 'tool_call', id: callId } : source,
           { evidence: line.evidence, layout: null }, { tool: line.tool });
         break;
@@ -1370,7 +1371,7 @@ function importedClaims(records: DossierRecords, notes: readonly DossierImported
 /**
  * For the calls whose result names a code word of a note, the line of the result that names most of them, cut
  * around the word: a dossier line shows a result's first and last line and no read's at all, and what bears on a
- * note is as often in the middle. Read here from the row a line's words are placed in (`toolRecords`), and only
+ * note is as often in the middle. Read here from the call a line's words are placed in (`toolRecords`), and only
  * for the sessions with notes.
  */
 async function claimResultLines(
@@ -1381,17 +1382,17 @@ async function claimResultLines(
 ): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   if (words.length === 0) return found;
-  const rows = await reader.$queryRaw<Array<{ toolUseId: string; output: unknown }>>`
-    SELECT c."tool_use_id" AS "toolUseId", c."output"
-      FROM "tool_call" c
-     WHERE c."session_id" = ${sessionId}::uuid AND c."name" <> ALL(${MEMORY_WRITE_TOOLS}::text[])
-       AND pg_column_size(c."output") <= ${TOOL_OUTPUT_READ_MAX_BYTES}::int
-       AND EXISTS (SELECT 1 FROM unnest(${[...words]}::text[]) AS w("word") WHERE position(w."word" IN c."output"::text) > 0)
-     ORDER BY c."id" DESC
-     LIMIT ${WIKI_DOSSIER_CLAIMS.resultsReadMax}::int`;
+  const rows = await listToolCalls(reader, [sessionId], {
+    exceptNames: MEMORY_WRITE_TOOLS,
+    outputAtMostBytes: TOOL_OUTPUT_READ_MAX_BYTES,
+    outputContainsAny: words,
+    output: true,
+    newestFirst: true,
+    limit: WIKI_DOSSIER_CLAIMS.resultsReadMax,
+  });
   for (const row of rows) {
     const text = toolOutputText(row.output);
-    if (text === null || found.has(row.toolUseId)) continue;
+    if (text === null || row.toolUseId === null || found.has(row.toolUseId)) continue;
     const line = lineNaming(text, words, redact);
     if (line !== null) found.set(row.toolUseId, line);
   }
@@ -1780,7 +1781,7 @@ function cutToTokens(text: string, budget: number): string {
 const TOOL_OUTPUT_READ_MAX_BYTES = 262_144;
 
 /**
- * The tool calls — and the tool_use events of calls with no row — the carried tool lines cite, read whole:
+ * The tool calls (by tool_use id) — and the tool_use events of calls cited as events — the carried tool lines cite, read whole:
  * a tool call's text is its name, its input and its output (`toolCallParts`), and an event's is its
  * payload's (`runEventParts`). Only the lines a dossier carries are read, so a session of a thousand calls
  * costs the reads of the few dozen it shows.
@@ -1793,12 +1794,9 @@ async function toolRecords(
 ): Promise<{ calls: Map<string, RecordPart[]>; events: Map<string, RecordPart[]> }> {
   const out = { calls: new Map<string, RecordPart[]>(), events: new Map<string, RecordPart[]>() };
   if (calls.length > 0) {
-    const rows = await reader.$queryRaw<Array<{ id: string; name: string; input: unknown; output: unknown }>>`
-      SELECT c."id"::text AS "id", c."name", c."input",
-             CASE WHEN pg_column_size(c."output") <= ${TOOL_OUTPUT_READ_MAX_BYTES}::int THEN c."output" END AS "output"
-        FROM "tool_call" c
-       WHERE c."session_id" = ${sessionId}::uuid AND c."id" = ANY(${[...calls]}::uuid[])`;
-    for (const row of rows) out.calls.set(row.id, toolCallParts(row));
+    const rows = await toolCallsInSession(reader, sessionId, calls, { output: { maxBytes: TOOL_OUTPUT_READ_MAX_BYTES } });
+    // An id the session used twice is one call, read from its first tool_use, as a `tool_call` source reads it.
+    for (const row of rows) if (row.toolUseId !== null && !out.calls.has(row.toolUseId)) out.calls.set(row.toolUseId, toolCallParts(row));
   }
   if (events.length > 0) {
     const rows = await reader.$queryRaw<Array<{ id: string; payload: unknown }>>`

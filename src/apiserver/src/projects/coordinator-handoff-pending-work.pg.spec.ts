@@ -46,6 +46,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { readSessionCoordinatorHandoffs } from './coordinator-handoff';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
 import { ProjectsService } from './projects.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 process.env.PROVIDER_SECRET_KEY ??= 'coordinator-handoff-pending-work-spec';
@@ -468,12 +469,10 @@ test('pending-waits lists each kind with its label, oldest first, and movedWaits
   // A run that owes no wake (a foreground call still waiting for it) is not listed.
   await f.db.subagentRun.update({ where: { id: await subagentRun(f, f.first) }, data: { wakeOwed: false } });
   const jobId = `bgj_${randomUUID().slice(0, 12)}`;
-  await f.db.toolCall.create({
-    data: {
+  await seedToolCalls(f.db, {
       sessionId: f.first, name: 'Bash', toolUseId: jobId, startedAt: new Date(),
       input: { command: 'bash scripts/upgrade.sh --deploy 55a189aa3', description: 'Deploy 55a189aa3 to production', run_in_background: true },
-    },
-  });
+    });
   await f.db.session.update({ where: { id: f.first }, data: { runningBgJobs: [jobId], runningBgShells: [jobId] } });
   const wakeupId = await oneShotWakeup(f, f.first);
   const { loopId, tickId } = await loopWithTick(f, f.first);

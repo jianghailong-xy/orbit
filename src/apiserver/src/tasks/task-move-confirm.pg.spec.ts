@@ -33,6 +33,7 @@ import { TaskCompletionEvidenceService } from './task-completion-evidence.servic
 import { TaskProgressService } from './task-progress.service';
 import { TasksService } from './tasks.service';
 import { wordSql } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -627,9 +628,7 @@ test('unit L4: the account owner confirms a move, and the task moves', { skip, c
 
     // Its evidence, judged against the standard of the project it is in now.
     const toolUseId = `toolu_${uuidToBase62(w.work)}`;
-    await prisma.toolCall.create({
-      data: { sessionId: w.worker, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false },
-    });
+    await seedToolCalls(prisma, { sessionId: w.worker, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
     const submitted = await evidence.submit(
       w.ownerId, w.work, { type: CreatorType.AGENT, id: w.workspaceId },
       {

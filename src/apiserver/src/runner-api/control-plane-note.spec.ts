@@ -99,10 +99,6 @@ async function ingest(
         return { count: args.data.length };
       },
     },
-    toolCall: {
-      createMany: async () => ({ count: 0 }),
-      updateMany: async () => ({ count: 0 }),
-    },
     sessionRequest: noSessionRequests(),
     conversationTurn: {
       // The columns ingest reads off the turn it is storing an echo for: the person's words, and the

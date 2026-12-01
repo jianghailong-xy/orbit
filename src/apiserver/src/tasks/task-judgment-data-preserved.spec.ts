@@ -3663,10 +3663,30 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // rewritten) and widens user_identity_provider_chk to admit 'apple'. Only `user` and `user_identity` are touched;
       // no trigger, function, preserved relation or DONE fence changes.
       '1913_account_closure_apple_sign_in',
+      // 1943 builds three partial indexes on run_event CONCURRENTLY (a tool call by session and tool_use id, its result
+      // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
+      // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
+      '1943_run_event_tool_call_lookup_idx',
+      // 1947 builds the partial index run_event_tool_error_session_idx on run_event CONCURRENTLY (a session's error
+      // results), catalog only, no row written. Only `run_event` gains an index; no column, trigger, function, preserved
+      // relation or DONE fence changes.
+      '1947_run_event_tool_error_idx',
       // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
       // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
       // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
       '1951_account_purge',
+      // 1963 sets two autovacuum storage parameters on `run_event` (insert threshold 50000, insert scale factor 0),
+      // catalog only. No column, index, trigger, function, preserved relation or DONE fence changes, and no row is
+      // read or written.
+      '1963_run_event_autovacuum_insert',
+      // 1970 adds user.drive_quota_bytes (nullable) and user.drive_quota_unlimited (default false) with a CHECK over
+      // the two. Only `user` is touched: no task, preserved relation, trigger, function or DONE fence changes.
+      '1970_user_drive_quota',
+      // 1971 rewrites the wiki's citations of a tool_call row (wiki_source rows, changeset op payload sources, doc footnotes
+      // and kept section versions' footnotes) to the run_event of the call's result or tool_use, and drops the never-written
+      // wiki_entry_revision.author_tool_call_id and wiki_changeset.tool_call_id. Wiki tables only: no task, preserved
+      // relation, trigger, function or DONE fence is named, read or written.
+      '1971_wiki_tool_call_citations_to_events',
       // 2000 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
       // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
       // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written. Written as 1930,
