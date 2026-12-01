@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -208,14 +207,14 @@ func checkoutBytes(path string) uint64 {
 		if err != nil || info.Size() <= 0 {
 			return nil
 		}
-		st, ok := info.Sys().(*syscall.Stat_t)
+		st, ok := unixStatOf(info)
 		if !ok {
 			return nil
 		}
-		if st.Nlink > 1 {
-			key := inode{uint64(st.Dev), uint64(st.Ino)}
+		if st.nlink > 1 {
+			key := inode{st.dev, st.ino}
 			linksSeen[key]++
-			if linksSeen[key] != uint64(st.Nlink) {
+			if linksSeen[key] != st.nlink {
 				return nil
 			}
 		}

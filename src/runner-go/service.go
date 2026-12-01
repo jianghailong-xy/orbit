@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -887,8 +886,8 @@ func ensureOwnedByUser(dir string) {
 	if err != nil {
 		return
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok || int(st.Uid) == os.Getuid() {
+	st, ok := unixStatOf(fi)
+	if !ok || int(st.uid) == os.Getuid() {
 		return
 	}
 	u, err := user.Current()
