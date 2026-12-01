@@ -856,7 +856,6 @@ struct AgentPanes: View {
                 scopeMenu
             }
             .frame(height: 24)
-            .padding(.top, 2)
             .padding(.bottom, 6)
             Button { app.startComposingSession() } label: {
                 Label("New session", systemImage: "plus")
@@ -897,7 +896,7 @@ struct AgentPanes: View {
             .help("Search every session (⌘K)")
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, 4)
+        .padding(.top, 2)
         .padding(.bottom, 8)
     }
 

@@ -814,7 +814,12 @@ struct TurnHeadRowView: View {
 
     private func label(at now: Date) -> some View {
         Text(TurnHead.label(line, running: true, now: now) ?? "")
-            .font(.orbitLabel).monospacedDigit().foregroundStyle(.secondary)
+            .font(.orbitLabel).monospacedDigit()
+            #if os(macOS)
+            .foregroundStyle(OrbitTokens.Palette.text3)   // web `.chat-turn-head`: 12 in --text-3
+            #else
+            .foregroundStyle(.secondary)
+            #endif
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

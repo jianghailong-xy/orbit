@@ -128,7 +128,6 @@ struct MarkdownView: View, Equatable {
         // leading than Latin, so it runs looser than macOS's 14pt. Propagates to all prose Text;
         // code blocks tighten it back down to stay dense.
         .lineSpacing(ProseLayout.lineSpacing)
-        .proseChips()
         #endif
         content
             .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
@@ -413,6 +412,7 @@ private struct MarkdownBlockView: View {
 
         case .paragraph(let text):
             (inlineMarkdown(text) + tailText)
+                .proseChipped()
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: proseWidth, alignment: .leading)
 
@@ -422,6 +422,7 @@ private struct MarkdownBlockView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         marker(items[i]).foregroundStyle(.secondary)
                         (inlineMarkdown(items[i].text) + (i == items.count - 1 ? tailText : Text("")))
+                            .proseChipped()
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: proseWidth, alignment: .leading)
                     }
@@ -1185,6 +1186,29 @@ struct MarkdownTail: Equatable {
             action.swiftUI.foregroundColor = .clear
         }
         return Text(lead + action).font(.orbitMeta)
+    }
+}
+
+extension Text {
+    /// macOS 15: the prose chips (`ProseChips`) — inline code's and an Orbit link's — drawn under these words by an
+    /// unselectable copy of them laid out at the same size (`ProseChipUnderlay`): the selectable text the transcript
+    /// draws takes no custom renderer. The words themselves stay selectable. As it was elsewhere.
+    @ViewBuilder func proseChipped() -> some View {
+        #if os(macOS)
+        if #available(macOS 15, *) {
+            self.background(alignment: .topLeading) {
+                self.textRenderer(ProseChipUnderlay())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.disabled)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }
 

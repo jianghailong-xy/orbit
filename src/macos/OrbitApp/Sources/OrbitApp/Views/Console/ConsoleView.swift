@@ -257,10 +257,12 @@ struct ConsoleView: View {
                 }
             }
         }
-        .frame(height: 32)
+        // Level with the list head's name beside it; the window's own band above holds the traffic lights.
+        .frame(height: 24)
         .padding(.leading, OrbitTokens.Space.paneGutter)
         .padding(.trailing, OrbitTokens.Space.paneGutter - 6)
-        .padding(.bottom, 8)
+        .padding(.top, 2)
+        .padding(.bottom, 10)
     }
     #endif
 

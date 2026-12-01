@@ -9,7 +9,7 @@ import OrbitKit
 ///   ring and 6pt corners (`.md-reference`).
 ///
 /// SwiftUI can neither pad nor round a run's background, so the runs are marked (`ProseChip`) and a text renderer
-/// (`ProseChipRenderer`, macOS 15) draws the chip behind each marked run before the text. The chip's side padding is
+/// (`ProseChipUnderlay`, macOS 15) draws each marked run's chip under the words (`Text.proseChipped()`). The chip's side padding is
 /// made room for by kerning: the character before the run and the run's last character are kerned by the padding.
 /// Before macOS 15 the code keeps the flat tint it had.
 enum ProseChips {
@@ -90,9 +90,11 @@ struct ProseChip: TextAttribute {
     let kind: ProseChipKind
 }
 
-/// Draws each marked run's chip, then the text over it.
+/// Draws each marked run's chip and nothing else: the underlay `proseChipped()` lays under the words. A text the reader
+/// can select is drawn by SwiftUI's own selectable text, which takes no custom renderer, so the chips come from an
+/// unselectable copy of the same text, laid out at the same size, under it.
 @available(macOS 15, *)
-struct ProseChipRenderer: TextRenderer {
+struct ProseChipUnderlay: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
             for run in line {
@@ -106,18 +108,6 @@ struct ProseChipRenderer: TextRenderer {
                 context.fill(shape, with: .color(chip.kind.fill))
                 context.stroke(shape, with: .color(chip.kind.ring), lineWidth: 1)
             }
-        }
-        for line in layout { context.draw(line) }
-    }
-}
-
-extension View {
-    /// Draws the prose chips (`ProseChips`) of every text inside: macOS 15 and later.
-    @ViewBuilder func proseChips() -> some View {
-        if #available(macOS 15, *) {
-            textRenderer(ProseChipRenderer())
-        } else {
-            self
         }
     }
 }
