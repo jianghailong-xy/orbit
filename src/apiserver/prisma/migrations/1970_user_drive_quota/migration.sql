@@ -1,4 +1,4 @@
--- 1940: an account's own Drive quota (docs/mocks/drive-account-quota, owner OK 2026-12-01: D1 B, D2 A).
+-- 1970: an account's own Drive quota (docs/mocks/drive-account-quota, owner OK 2026-12-01: D1 B, D2 A).
 --
 -- An administrator sets it on Admin → Users. Neither column set: the account follows the instance default,
 -- ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES, or has no limit when that is unset. drive_quota_bytes set: that many bytes.
