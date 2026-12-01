@@ -344,7 +344,7 @@ export function noProviderMessage(
 }
 
 /** How much of a SubAgent's result `subagent_run.result_summary` keeps. */
-export const SUBAGENT_RESULT_SUMMARY_MAX = 20_000;
+export const SUBAGENT_RESULT_SUMMARY_MAX = 40_960;
 
 /**
  * The router's decision as `subagent_run.decision` stores it now routing applies (§8 P3): the SubAgent runs on
@@ -502,6 +502,17 @@ export function subagentRunView(
 
 export function truncateResultSummary(summary: string | undefined): string | undefined {
   if (summary === undefined) return undefined;
-  const clean = stripNul(summary);
-  return clean.length > SUBAGENT_RESULT_SUMMARY_MAX ? clean.slice(0, SUBAGENT_RESULT_SUMMARY_MAX) : clean;
+  return clipResult(stripNul(summary), SUBAGENT_RESULT_SUMMARY_MAX);
+}
+
+/**
+ * `text` cut to at most `max` characters. A cut one ends in a line giving the full length, so whoever reads it
+ * knows how much is missing and can ask the SubAgent for the rest by resuming it.
+ */
+export function clipResult(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const note = (kept: number) =>
+    `…\n\n[Result cut: the first ${kept.toLocaleString('en-US')} of ${text.length.toLocaleString('en-US')} characters are shown.]`;
+  const kept = max - note(max).length;
+  return text.slice(0, kept) + note(kept);
 }

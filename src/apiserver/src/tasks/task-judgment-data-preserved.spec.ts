@@ -3677,7 +3677,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '1951_account_purge',
       // 1970 adds user.drive_quota_bytes (nullable) and user.drive_quota_unlimited (default false) with a CHECK over
       // the two. Only `user` is touched: no task, preserved relation, trigger, function or DONE fence changes.
-      '1970_user_drive_quota'],
+      '1970_user_drive_quota',
+      // 2000 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
+      // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
+      // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written. Written as 1930,
+      // renumbered to 2000 after main took 1951-1970 and other branches took up to 1990.
+      '2000_open_list_bump_cost',
+      // 2010 sets fastupdate = on and gin_pending_list_limit = 256 on run_event's trigram index (1220 had turned
+      // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
+      // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
+      '2010_run_event_text_trgm_small_pending_list'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
