@@ -536,6 +536,10 @@ struct AssistantBubbleView: View {
     /// "Agents work in": the language the agent wrote the reply in.
     private var agentLanguage: TranslationLanguage { translationActions?.agentLanguage ?? .agentDefault }
     @Environment(\.openURL) private var openURL
+    #if os(macOS)
+    /// When each finished turn ended, by the id of its last reply (`TurnFoot.feet`).
+    @Environment(\.turnFeet) private var turnFeet
+    #endif
 
     /// The in-app link the tail's "Show original" / "Show translation" opens.
     private static let flipURL = URL(string: "orbit-translation:flip")!
@@ -608,6 +612,14 @@ struct AssistantBubbleView: View {
                     }
                 }
             }
+            #if os(macOS)
+            // The foot of a finished turn under its last reply: copy, and the time it ended (web `TurnFoot`).
+            if bubble.isFinalized, let ended = turnFeet[bubble.id].flatMap({ ThinkingSummary.date($0) }) {
+                TurnFootView(reply: SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,
+                                                                      flipped: flipped && !bilingual),
+                             endedAt: ended)
+            }
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -828,3 +840,82 @@ extension EnvironmentValues {
         set { self[NotSentActionsKey.self] = newValue }
     }
 }
+
+#if os(macOS)
+/// The foot of a finished turn (board docs/mocks/macos-web-alignment, session row "Timestamps and copy"; web
+/// `TurnFoot`): under the turn's last reply, a copy button that hands back that reply as written, and the time the
+/// turn ended — a clock time today, the day before it otherwise. Drawn at rest, as the web's is: it is also what
+/// marks where one turn ends.
+struct TurnFootView: View {
+    let reply: String
+    let endedAt: Date
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button {
+                PlatformPasteboard.copyString(reply)
+                copied = true
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_600_000_000)
+                    copied = false
+                }
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.orbitMeta)
+                    .frame(width: 20, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(copied ? "Copied" : "Copy reply")
+            .accessibilityLabel(copied ? "Copied" : "Copy reply")
+            Text(Self.clock(endedAt))
+                .font(.orbitMeta)
+        }
+        .foregroundStyle(OrbitTokens.Palette.text3)
+        .padding(.leading, -4)
+        .padding(.top, 2)
+        .padding(.bottom, 16)
+    }
+
+    /// "3:51 AM" today; "Mon, Nov 30, 3:51 AM" before (web `formatClock`).
+    static func clock(_ at: Date, now: Date = Date()) -> String {
+        let time = at.formatted(date: .omitted, time: .shortened)
+        guard !Calendar.current.isDate(at, inSameDayAs: now) else { return time }
+        return "\(at.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())), \(time)"
+    }
+}
+
+/// When each finished turn ended, keyed by the id of the turn's last reply: the reply a turn foot hangs under.
+enum TurnFoot {
+    /// Each `turn_end` with a time is given to the last finalized reply between it and the turn end before it.
+    static func feet(_ items: [TranscriptItem], ends: [TurnEndMark]) -> [String: String] {
+        let replies: [(id: String, seq: Int)] = items.compactMap { item in
+            guard case .assistant(let bubble) = item, bubble.isFinalized, let seq = bubble.seq else { return nil }
+            return (bubble.id, seq)
+        }.sorted { $0.seq < $1.seq }
+        var feet: [String: String] = [:]
+        var next = 0
+        for end in ends.sorted(by: { $0.seq < $1.seq }) {
+            var last: String?
+            while next < replies.count, replies[next].seq < end.seq {
+                last = replies[next].id
+                next += 1
+            }
+            if let last, let ts = end.ts { feet[last] = ts }
+        }
+        return feet
+    }
+}
+
+private struct TurnFeetKey: EnvironmentKey {
+    static let defaultValue: [String: String] = [:]
+}
+
+extension EnvironmentValues {
+    var turnFeet: [String: String] {
+        get { self[TurnFeetKey.self] }
+        set { self[TurnFeetKey.self] = newValue }
+    }
+}
+#endif
