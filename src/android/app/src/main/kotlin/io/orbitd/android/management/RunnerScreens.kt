@@ -1887,7 +1887,9 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 AgentSetupPromptBox(RunnerPage.origin(api.handle.account.server), Modifier.padding(top = 8.dp))
                 Text(RunnerCopy.RUN_YOURSELF, Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
-                Text(RunnerCopy.ADD_LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp))
+                // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
+                Text(RunnerCopy.ADD_LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
                         SegmentedButton(selected = platform == choice, onClick = { platform = choice },
