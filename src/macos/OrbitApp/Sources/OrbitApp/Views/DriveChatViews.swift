@@ -162,10 +162,20 @@ struct DriveChatColumn: View {
             // The detail column's right edge is the window's: what decides whether details stand beside the chat.
             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { chat.windowWidth = $0 }
             #endif
-            .driveChatLive(chat, sheet: false, shown: shown)
+            .driveChatLive(chat, sheet: foldedUntilOpened(chat), shown: shown)
         } else {
             base
         }
+    }
+
+    /// Where the web keeps the Drive chat closed until its button opens it: a window narrower than 1200
+    /// (`WIKI_CHAT_WIDTH.docked`). The Mac measures the window by this column's right edge; the iPad always docks it.
+    private func foldedUntilOpened(_ chat: WikiChatModel) -> Bool {
+        #if os(macOS)
+        return chat.windowWidth > 0 && chat.windowWidth < 1200
+        #else
+        return false
+        #endif
     }
 
     private func panel(_ chat: WikiChatModel) -> some View {

@@ -146,8 +146,13 @@ struct MainView: View {
 
     /// The wiki chat open as a column beside the Wiki's page — the inspector, not a phone's sheet.
     private var wikiChatColumn: Bool {
+        #if os(macOS)
+        // The web keeps its rail beside the wiki's chat; the Mac's rail stays too.
+        return false
+        #else
         guard model.selectedSection == .wiki, let chat = model.wikiChat else { return false }
         return chat.presented && !chat.asSheet
+        #endif
     }
 
     /// The first column. The iPad seats the phone's drawer here — the same rows, counts, state marks

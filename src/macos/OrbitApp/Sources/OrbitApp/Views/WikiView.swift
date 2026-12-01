@@ -95,6 +95,15 @@ struct WikiHomePage: View {
     /// The categories whose documents not written yet are listed, their folded row opened.
     @State private var unfolded: Set<String> = []
 
+    /// On the Mac the web's column carries Activity, Share and Settings (its row and foot), so the page's bar has none.
+    private var barOnTheColumn: Bool {
+        #if os(macOS)
+        besideContents
+        #else
+        false
+        #endif
+    }
+
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// The bands that ride under the head on the page's own background, the way the web's frame draws them
@@ -140,20 +149,22 @@ struct WikiHomePage: View {
                     }
                     .accessibilityLabel(WikiArticleCopy.contents)
                 }
-                Button(action: actions.openActivity) {
-                    WikiActivityGlyph(waiting: waiting)
+                if !barOnTheColumn {
+                    Button(action: actions.openActivity) {
+                        WikiActivityGlyph(waiting: waiting)
+                    }
+                    .accessibilityLabel(WikiCopy.activity)
+                    .accessibilityValue(waiting > 0 ? WikiCopy.waitingOnYou(waiting) : "")
+                    Button(action: actions.openShare) {
+                        WikiShareGlyph(live: shareLive)
+                    }
+                    .accessibilityLabel(SharePanelCopy.share)
+                    .accessibilityValue(shareLive ? SharePanelCopy.liveLink : "")
+                    Button(action: actions.openSettings) {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel(WikiModeCopy.settings)
                 }
-                .accessibilityLabel(WikiCopy.activity)
-                .accessibilityValue(waiting > 0 ? WikiCopy.waitingOnYou(waiting) : "")
-                Button(action: actions.openShare) {
-                    WikiShareGlyph(live: shareLive)
-                }
-                .accessibilityLabel(SharePanelCopy.share)
-                .accessibilityValue(shareLive ? SharePanelCopy.liveLink : "")
-                Button(action: actions.openSettings) {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel(WikiModeCopy.settings)
             }
         }
         .task(id: query) {
@@ -350,7 +361,57 @@ struct WikiHomePage: View {
     }
 
     /// Before a plan is confirmed: a category of the directory, each topic's article a title a row.
+    @ViewBuilder
     private func topics(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
+        #if os(macOS)
+        if besideContents { topicsCard(group) } else { phoneTopics(group) }
+        #else
+        phoneTopics(group)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The web's home card: a bordered, rounded block whose first line is the category's name at 15 pt semibold and
+    /// whose rows are 42 pt tall, titles 14 pt semibold, a chevron at the right, a hairline between them.
+    private func topicsCard(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
+        Section {
+            VStack(spacing: 0) {
+                Text(group.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18)
+                    .frame(height: 46)
+                ForEach(group.topics) { topic in
+                    Divider().overlay(OrbitTokens.Palette.borderSubtle).padding(.horizontal, 18)
+                    Button { actions.openArticle(topic.slug) } label: {
+                        HStack {
+                            Text(topic.title)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(OrbitTokens.Palette.text1)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(OrbitTokens.Palette.text4)
+                        }
+                        .padding(.horizontal, 18)
+                        .frame(height: 42)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: OrbitTokens.Space.paneGutter, bottom: 6, trailing: OrbitTokens.Space.paneGutter))
+        }
+    }
+    #endif
+
+    private func phoneTopics(_ group: WikiArticleLogic.DirectoryGroup) -> some View {
         Section {
             ForEach(group.topics) { topic in
                 WikiDocRow(mark: nil, title: topic.title) { actions.openArticle(topic.slug) }
