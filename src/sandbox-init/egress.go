@@ -25,7 +25,7 @@ const (
 // parseProbeTargets accepts IP:port pairs only: a name would need DNS, which is itself behind the policy.
 func parseProbeTargets(targets []string) error {
 	if len(targets) == 0 {
-		return fmt.Errorf("no probe targets: the egress proof needs at least one --probe HOST:PORT (sandboxProbeTargets)")
+		return fmt.Errorf("no probe targets: the egress proof needs at least one --probe HOST:PORT or %s (sandboxProbeTargets)", probeTargetsEnv)
 	}
 	for _, t := range targets {
 		host, port, err := net.SplitHostPort(t)

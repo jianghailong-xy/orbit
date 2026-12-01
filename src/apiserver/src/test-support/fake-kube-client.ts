@@ -194,6 +194,7 @@ export class FakeKubeCluster {
       persistentVolumeClaims: base.persistentVolumeClaims,
       pods: base.pods,
       exec: async (pod, execOptions) => this.exec(pod, execOptions),
+      listVolumeAttachments: base.listVolumeAttachments,
     };
   }
 

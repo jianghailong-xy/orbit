@@ -102,6 +102,9 @@ func serveMain(args []string) int {
 			return fatal(2, "CONFIG: unknown argument "+args[i]+"\n"+usage)
 		}
 	}
+	if len(targets) == 0 {
+		targets = probeTargetsFromEnv() // the run Pod's form (pod_argv.go)
+	}
 	if err := parseProbeTargets(targets); err != nil {
 		return fatal(2, "CONFIG: "+err.Error())
 	}

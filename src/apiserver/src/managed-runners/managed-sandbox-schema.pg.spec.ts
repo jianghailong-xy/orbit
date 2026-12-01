@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migration 2020; docs/sandbox-design.md §10), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020 and 2063; docs/sandbox-design.md §10), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -9,7 +9,7 @@
  *   (2) a sandbox and its command are written and read back through the generated client, with the §10 defaults;
  *   (3) a deployment's PVC name is held to one row, and a command goes with its sandbox;
  *   (4) an account with sandboxes cannot be deleted under them (RESTRICT);
- *   (5) the migration's SQL can run a second time and changes nothing.
+ *   (5) the migrations' SQL can run a second time and changes nothing.
  *
  * Not destructive: every row belongs to a user this run creates.
  */
@@ -26,7 +26,8 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATION = path.resolve(__dirname, '../../prisma/migrations/2020_managed_sandbox/migration.sql');
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle']
+  .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
   const url = URL!;
@@ -51,10 +52,10 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_sandbox'), [
       'account_id', 'cpu', 'created_at', 'created_by_runner_id', 'created_by_session_id', 'deployment_id', 'disk_gib', 'disk_measured_at',
-      'disk_used_bytes', 'failure', 'has_run', 'id', 'image_digest', 'image_env', 'image_ref', 'image_working_dir', 'memory_mib', 'pod_name',
-      'purge_at', 'purge_reason', 'purged_at', 'pvc_name', 'reserved_attachments', 'reserved_cpu', 'reserved_disk_gib', 'reserved_ephemeral_mib',
-      'reserved_memory_mib', 'reserved_pods', 'run_started_at', 'runs_for_session_id', 'seed_failure', 'state', 'state_deadline_at', 'stop_reason',
-      'stopped_at', 'stops_at',
+      'disk_used_bytes', 'failure', 'has_run', 'id', 'image_digest', 'image_env', 'image_ref', 'image_size_bytes', 'image_working_dir', 'memory_mib',
+      'pod_name', 'purge_at', 'purge_reason', 'purged_at', 'pvc_name', 'reserved_attachments', 'reserved_cpu', 'reserved_disk_gib',
+      'reserved_ephemeral_mib', 'reserved_memory_mib', 'reserved_pods', 'run_started_at', 'runs_for_session_id', 'seed_failure', 'seed_requested',
+      'state', 'state_deadline_at', 'stop_reason', 'stopped_at', 'stops_at', 'ttl_minutes',
     ].sort());
     assert.deepEqual(of('managed_sandbox_exec'), [
       'attached_count', 'ended_at', 'exit_code', 'heartbeat_at', 'id', 'sandbox_id', 'session_id', 'started_at', 'state', 'tty',
@@ -63,8 +64,10 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       `SELECT t.typname, array_agg(e.enumlabel::text ORDER BY e.enumsortorder) AS labels FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
         WHERE t.typname LIKE 'managed_sandbox%' GROUP BY t.typname`)).rows;
     const labels = (name: string) => enums.find((e) => e.typname === name)?.labels;
-    assert.deepEqual(labels('managed_sandbox_exec_state'), ['RUNNING', 'EXITED', 'KILLED', 'KILLED_UNATTACHED', 'LOST']);
-    assert.deepEqual(labels('managed_sandbox_stop_reason'), ['AGENT', 'OWNER', 'ADMIN', 'SESSION_ENDED', 'TTL', 'IDLE', 'ACCOUNT_DISABLED', 'SWITCHED_OFF', 'LOST']);
+    assert.deepEqual(labels('managed_sandbox_exec_state'), ['RUNNING', 'EXITED', 'KILLED', 'KILLED_UNATTACHED', 'LOST', 'OUT_OF_MEMORY']);
+    assert.deepEqual(labels('managed_sandbox_stop_reason'), [
+      'AGENT', 'OWNER', 'ADMIN', 'SESSION_ENDED', 'TTL', 'IDLE', 'ACCOUNT_DISABLED', 'SWITCHED_OFF', 'LOST', 'OUT_OF_MEMORY',
+    ]);
     assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED']);
     assert.deepEqual(labels('managed_sandbox_state'), [
       'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'STOPPED', 'WAKING', 'FAILED', 'PURGED',
@@ -81,6 +84,9 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.equal(made.stopReason, null);
     assert.equal(made.purgeReason, null);
     assert.equal(made.runsForSessionId, null, 'null: the owner\'s own terminal (S17)');
+    assert.equal(made.imageSizeBytes, null);
+    assert.equal(made.seedRequested, false);
+    assert.equal(made.ttlMinutes, 120, '§6: a run\'s TTL is 120 minutes unless it asks otherwise');
     assert.equal(made.diskUsedBytes, 5_000_000_000n);
     const exec = await db.managedSandboxExec.create({ data: { sandboxId: made.id } });
     assert.equal(exec.state, 'RUNNING');
@@ -107,10 +113,12 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     await assert.rejects(sql.query(`DELETE FROM "user" WHERE id = $1`, [accountId]), /managed_sandbox_account_id_fkey/);
   });
 
-  await t.test('(5) the migration runs a second time and changes nothing', async () => {
-    const before = (await sql.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name LIKE 'managed_sandbox%'`)).rows[0].n;
-    await sql.query(readFileSync(MIGRATION, 'utf8'));
-    const after = (await sql.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name LIKE 'managed_sandbox%'`)).rows[0].n;
-    assert.equal(after, before);
+  await t.test('(5) the migrations run a second time and change nothing', async () => {
+    const shape = async () => (await sql.query(
+      `SELECT (SELECT count(*)::int FROM information_schema.columns WHERE table_name LIKE 'managed_sandbox%') AS columns,
+              (SELECT count(*)::int FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname LIKE 'managed_sandbox%') AS labels`)).rows[0];
+    const before = await shape();
+    for (const migration of MIGRATIONS) await sql.query(readFileSync(migration, 'utf8'));
+    assert.deepEqual(await shape(), before);
   });
 });

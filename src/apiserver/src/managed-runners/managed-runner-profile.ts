@@ -4,6 +4,8 @@ import { isAbsolute } from 'node:path';
 
 import { MANAGED_RUNNER_BACKENDS } from './managed-runner-backend';
 import { capacityBudget, computeShare, quantityUnits, storageShare } from './managed-runner-capacity';
+import { parseSandboxDeadlines, type SandboxDeadlineProfile } from './sandbox-deadlines';
+import { parseSandboxDefaultImage, type SandboxDefaultImage } from './sandbox-registry';
 
 /**
  * The environment a managed runner manager may act in: one authorized test environment, named in a
@@ -65,6 +67,9 @@ export interface ManagedRunnerProfile {
   runner: {
     /** Pinned by digest: `<repository>@sha256:<64 hex>`. */
     image: string;
+    /** The image `image` replaced, pinned the same way: the admission guard also admits a Pod wholly on it, so an
+     *  apiserver that still pins it can create Pods during a deploy. Nothing makes a Pod from it by this profile. */
+    previousImage?: string;
     /** That image's `org.opencontainers.image.revision` label, the source commit it was built from: what the status
      *  names as the current build when a runner runs an older one. Optional: without it the status cannot tell. */
     imageRevision?: string;
@@ -165,6 +170,11 @@ export interface ManagedRunnerSandboxProfile {
    * `/.orbit/init`, shipped with each release (§4.3). The run Pod, the unpack Pod's init container and the canary run it.
    */
   baseImage: string;
+  /**
+   * `orbit-sandbox`, the image of a sandbox_create that names none (§4.5): pinned by digest in the deployment's own
+   * registry, with its Env, WorkingDir and compressed size, so it is never resolved from a registry (sandbox-registry.ts).
+   */
+  defaultImage: SandboxDefaultImage;
   /** Always `sandbox-data-xfs`. */
   storageClass: string;
   /** The sandboxes' share, carved out of the runners' (§5): every dimension the pool counts, and the Ceph bytes kept. */
@@ -183,6 +193,11 @@ export interface ManagedRunnerSandboxProfile {
   sandboxProbeTargets: string[];
   /** The public DNS resolvers a sandbox Pod gets in place of the cluster's (`dnsPolicy: None`; at most three). */
   sandboxResolvers: string[];
+  /**
+   * How long each lifecycle state may last (sandbox-deadlines.ts, §6), as the operator wrote it: absent, or any of its
+   * fields; §6's default applies to the rest.
+   */
+  deadlines?: SandboxDeadlineProfile;
 }
 
 /**
@@ -397,6 +412,9 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, count, https, at, problems) }),
     runner: {
       image: text('runner.image', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
+      ...(at('runner.previousImage') !== undefined
+        ? { previousImage: text('runner.previousImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)') }
+        : {}),
       ...(at('runner.imageRevision') !== undefined
         ? { imageRevision: text('runner.imageRevision', SOURCE_REVISION, 'must be a git commit SHA (7 to 40 lowercase hex)') }
         : {}),
@@ -491,6 +509,7 @@ function sandboxOf(
     },
     runtimeClass: text('sandbox.runtimeClass', DNS_SUBDOMAIN, 'must be a DNS subdomain'),
     baseImage: text('sandbox.baseImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
+    defaultImage: parseSandboxDefaultImage(at('sandbox.defaultImage'), problems),
     storageClass: text('sandbox.storageClass', new RegExp(`^${SANDBOX_STORAGE_CLASS}$`), `must be ${SANDBOX_STORAGE_CLASS}`),
     budget: {
       cpu: text('sandbox.budget.cpu', QUANTITY, 'is not a quantity'),
@@ -511,7 +530,8 @@ function sandboxOf(
     }),
     sandboxResolvers: list('sandbox.sandboxResolvers', 1, 3, (entry) => (publicIpv4(entry) ? null : 'is not a public IPv4 address')),
   };
-  return sandbox;
+  const deadlines = parseSandboxDeadlines(at('sandbox.deadlines'), problems);
+  return deadlines === undefined ? sandbox : { ...sandbox, deadlines };
 }
 
 /** The retry backoff of the lifecycle, read first: its two bounds are compared before the rest. */

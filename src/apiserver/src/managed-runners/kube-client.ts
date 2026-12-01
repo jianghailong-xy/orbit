@@ -73,9 +73,11 @@ export interface Secret {
 export interface PodContainerStatus {
   name: string;
   state?: {
-    waiting?: { reason?: string };
+    /** `message` is the kubelet's, as for an image it cannot pull. */
+    waiting?: { reason?: string; message?: string };
     running?: { startedAt?: string };
-    terminated?: { exitCode?: number; reason?: string; finishedAt?: string };
+    /** `message` is the container's termination message (what it wrote to /dev/termination-log). */
+    terminated?: { exitCode?: number; reason?: string; message?: string; startedAt?: string; finishedAt?: string };
   };
 }
 
@@ -232,7 +234,9 @@ export interface KubeExec {
 /**
  * The surface the sandbox manager uses, in the sandbox namespace alone: PVCs (create, get, list,
  * delete), Pods (create, get, list, watch, delete) and `pods/exec`. Its Role needs `pods/exec` with
- * both `get` and `create` for a WebSocket exec (docs/sandbox-design.md §14 T1, Q7).
+ * both `get` and `create` for a WebSocket exec (docs/sandbox-design.md §14 T1, Q7). Beside them one
+ * cluster-scoped read its ClusterRole grants (deploy/managed-runner/sandbox/manager-rbac.json): the
+ * VolumeAttachments, which a wake waits on until the volume's previous attachment is gone (§4.2).
  */
 export interface SandboxKubeClient {
   readonly namespace: string;
@@ -240,6 +244,8 @@ export interface SandboxKubeClient {
   readonly pods: Pick<KubeResource<Pod>, 'create' | 'get' | 'list' | 'watch' | 'delete'>;
   /** Resolves once the stream is open. Rejects as `KubeApiError` when the API refuses it (403, 404, a Pod not running). */
   exec(pod: string, options: KubeExecOptions): Promise<KubeExec>;
+  /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */
+  listVolumeAttachments(): Promise<VolumeAttachment[]>;
 }
 
 /**

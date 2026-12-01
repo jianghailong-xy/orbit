@@ -49,7 +49,10 @@ the runner manager's.
 - **ResourceQuota.** `__BUDGET_CPU__`, `__BUDGET_MEMORY__`, `__BUDGET_EPHEMERAL_STORAGE__`, `__BUDGET_STORAGE__` and
   `__BUDGET_PODS__` are the profile's `sandbox.budget` values. `__BUDGET_PVCS__` is the most volumes the namespace may
   hold: the storage budget in GiB (a sandbox's disk is at least 1 GiB), or a smaller bound the operator chooses. Every
-  sandbox Pod states requests equal to limits on every container, the canary included, so the quota counts them all.
+  sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all. A
+  sandbox's Pods request exactly the reservation it holds, with memory and ephemeral limits equal to it and a CPU
+  limit of twice it, on purpose (Burstable, never Guaranteed: `managed-sandbox-pods.ts`). So the quota bounds CPU
+  requests and has no `limits.cpu`: with one equal to the budget, a full budget of requests would be refused.
 - **StorageClass.** The `${…}` tokens are the runner class's (`deploy/managed-runner/storage`): same Ceph-CSI build,
   pool, secrets, XFS, `rbd-nbd` and mount options. It has no `reflink` parameter (the patched Ceph-CSI then keeps
   upstream's `reflink=0`), and `reclaimPolicy: Delete`, so a purge that deletes the claim deletes the RBD image.

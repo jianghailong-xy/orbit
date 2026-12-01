@@ -59,7 +59,7 @@ function recording(body: unknown = {}) {
   return { sent, transport };
 }
 
-test('the sandbox client acts in the sandbox context and namespace: PVCs and Pods, with the sandbox credential', async () => {
+test('the sandbox client acts in the sandbox context and namespace: PVCs and Pods, with the sandbox credential, and reads attachments', async () => {
   const { sent, transport } = recording({ items: [] });
   const kube = sandboxKubeClientFromProfile(PROFILE, { readFile: readProfileFiles, transport });
   assert.equal(kube.namespace, 'orbit-cloud-sandboxes');
@@ -74,6 +74,7 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
   await kube.pods.list();
   await kube.pods.watch({ resourceVersion: '7' }, () => undefined).done;
   await kube.pods.delete('sandbox-a', { gracePeriodSeconds: 0 });
+  await kube.listVolumeAttachments();
   const claims = '/api/v1/namespaces/orbit-cloud-sandboxes/persistentvolumeclaims';
   const pods = '/api/v1/namespaces/orbit-cloud-sandboxes/pods';
   assert.deepEqual(
@@ -88,10 +89,11 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
       `GET ${pods}`,
       `GET ${pods}?watch=true&allowWatchBookmarks=true&resourceVersion=7`,
       `DELETE ${pods}/sandbox-a`,
+      'GET /apis/storage.k8s.io/v1/volumeattachments',
     ],
   );
   assert.ok(sent.every((r) => r.headers.authorization === 'Bearer sandbox-token' && r.url.origin === SANDBOX.apiServer));
-  assert.deepEqual(Object.keys(kube).sort(), ['exec', 'namespace', 'persistentVolumeClaims', 'pods']);
+  assert.deepEqual(Object.keys(kube).sort(), ['exec', 'listVolumeAttachments', 'namespace', 'persistentVolumeClaims', 'pods']);
   await assert.rejects(
     kube.pods.create({ ...pod, metadata: { name: 'p', namespace: PROFILE.kubernetes.namespace } }),
     /outside namespace orbit-cloud-sandboxes/,

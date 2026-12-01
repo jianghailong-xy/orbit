@@ -3,13 +3,15 @@
 # the default image (deploy/managed-runner/sandbox-image/Dockerfile), and orbit-sandbox-base, the run Pod's image that
 # holds only the supervisor at /.orbit/init (deploy/managed-runner/sandbox-base/Dockerfile). Both are built from the
 # tag's commit and pushed to ORBIT_REGISTRY as <name>:<version>; the manager profile names them by digest
-# (sandbox.baseImage, and the default image of sandbox_create). /release runs it on the build host right after
-# publish-managed-runner.sh, since the registry is reached only over WireGuard.
+# (sandbox.baseImage, and sandbox.defaultImage for a sandbox_create that names no image). /release runs it on the build
+# host right after publish-managed-runner.sh, since the registry is reached only over WireGuard.
 #
 #   ORBIT_REGISTRY=<host:port> publish-sandbox-images.sh <vX.Y.Z[-beta.N]> [--no-cache]
 #
 # An image of this tag that is in the registry already is left as it is, so running this again is safe. The build reads
-# the tag's commit through git archive, never the working tree. Ends with one line per image, <repository>@sha256:<digest>.
+# the tag's commit through git archive, never the working tree. Ends with one line per image, <repository>@sha256:<digest>,
+# and the profile's two fields as JSON (python3 reads the registry for it): sandbox.baseImage, and sandbox.defaultImage
+# with the image's Env, WorkingDir and compressed size, which the manager reads instead of asking the registry.
 set -euo pipefail
 
 TAG=""
@@ -63,10 +65,35 @@ done
 
 SANDBOX_IMAGE="$REGISTRY/orbit-sandbox:$VERSION"
 BASE_IMAGE="$REGISTRY/orbit-sandbox-base:$VERSION"
+
+# The manager profile's sandbox.baseImage and sandbox.defaultImage (managed-runner-profile.ts), read from the registry:
+# the default image by digest, with its configuration's Env and WorkingDir and its compressed layers' size, which RESOLVING
+# takes from the profile so that no registry is asked about it (sandbox-lifecycle.ts).
+print_profile_fields() {
+  if ! command -v python3 >/dev/null; then
+    echo "  python3 is needed to describe the default image for sandbox.defaultImage; the digests are above." >&2
+    return 0
+  fi
+  echo "  The manager profile's sandbox fields:"
+  python3 - "$(registry_digest "$BASE_IMAGE")" "$(registry_digest "$SANDBOX_IMAGE")" "$REGISTRY" <<'PY'
+import json, subprocess, sys, urllib.request
+base, image, registry = sys.argv[1:4]
+inspected = json.loads(subprocess.run(['docker', 'manifest', 'inspect', '-v', '--insecure', image], check=True, capture_output=True, text=True).stdout)
+manifest = inspected.get('SchemaV2Manifest') or inspected['OCIManifest']
+repository = image.split('@')[0].split('/', 1)[1]
+with urllib.request.urlopen(f"http://{registry}/v2/{repository}/blobs/{manifest['config']['digest']}", timeout=30) as answer:
+    config = json.load(answer).get('config') or {}
+print(json.dumps({'baseImage': base, 'defaultImage': {
+    'image': image, 'env': config.get('Env') or [], 'workingDir': config.get('WorkingDir') or None,
+    'sizeBytes': sum(layer['size'] for layer in manifest['layers'])}}, indent=2))
+PY
+}
+
 echo "==> The sandboxes' images of $TAG, from $COMMIT: $SANDBOX_IMAGE and $BASE_IMAGE"
 if in_registry "$SANDBOX_IMAGE" && in_registry "$BASE_IMAGE"; then
   echo "✓ $SANDBOX_IMAGE is in $REGISTRY already ($(registry_digest "$SANDBOX_IMAGE")); nothing was built"
   echo "✓ $BASE_IMAGE is in $REGISTRY already ($(registry_digest "$BASE_IMAGE")); nothing was built"
+  print_profile_fields
   exit 0
 fi
 push_preflight
@@ -112,4 +139,4 @@ if ! in_registry "$BASE_IMAGE"; then
 fi
 echo "✓ $SANDBOX_IMAGE is in $REGISTRY ($(registry_digest "$SANDBOX_IMAGE"))"
 echo "✓ $BASE_IMAGE is in $REGISTRY ($(registry_digest "$BASE_IMAGE"))"
-echo "  The manager profile names them by these digests (sandbox.baseImage, and the default image)."
+print_profile_fields

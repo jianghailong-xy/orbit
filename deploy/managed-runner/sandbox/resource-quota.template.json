@@ -11,7 +11,6 @@
   "spec": {
     "hard": {
       "requests.cpu": "__BUDGET_CPU__",
-      "limits.cpu": "__BUDGET_CPU__",
       "requests.memory": "__BUDGET_MEMORY__",
       "limits.memory": "__BUDGET_MEMORY__",
       "requests.ephemeral-storage": "__BUDGET_EPHEMERAL_STORAGE__",
