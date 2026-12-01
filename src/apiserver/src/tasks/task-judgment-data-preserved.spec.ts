@@ -3700,15 +3700,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // (docs/sandbox-design.md §10). Two new tables only: no task, preserved relation, trigger, function or DONE fence
       // is named, read or written, and no row is written.
       '2020_managed_sandbox',
-      // 2047 widens managed_sandbox_stop_reason and managed_sandbox_exec_state with OUT_OF_MEMORY and adds
-      // managed_sandbox.image_size_bytes, seed_requested and ttl_minutes. The sandbox tables only: no task, preserved
-      // relation, trigger, function or DONE fence changes, and no row is rewritten.
-      '2047_managed_sandbox_lifecycle',
       // 2050 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
       // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
       // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
       // on other branches when it was written.
-      '2050_apiserver_process_runner_image'],
+      '2050_apiserver_process_runner_image',
+      // 2063 widens managed_sandbox_stop_reason and managed_sandbox_exec_state with OUT_OF_MEMORY and adds
+      // managed_sandbox.image_size_bytes, seed_requested and ttl_minutes. The sandbox tables only: no task, preserved
+      // relation, trigger, function or DONE fence changes, and no row is rewritten. Written as 2047, renumbered to
+      // 2063 after main took 2050 and project/drive-chat-runs-on-orbit-cloud-in-home its own 2047.
+      '2063_managed_sandbox_lifecycle'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

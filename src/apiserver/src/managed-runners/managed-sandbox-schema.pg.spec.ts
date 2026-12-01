@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020 and 2047; docs/sandbox-design.md §10), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020 and 2063; docs/sandbox-design.md §10), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -26,7 +26,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2047_managed_sandbox_lifecycle']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {

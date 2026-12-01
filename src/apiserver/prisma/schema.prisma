@@ -11646,7 +11646,7 @@ model ManagedSandbox {
   imageEnv              Json?                      @map("image_env")
   imageWorkingDir       String?                    @map("image_working_dir")
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
-  /// UNPACKING deadline scales with (migration 2047).
+  /// UNPACKING deadline scales with (migration 2063).
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
   pvcName               String                     @map("pvc_name")
   podName               String?                    @map("pod_name")
@@ -11668,10 +11668,10 @@ model ManagedSandbox {
   /// Set when its supervisor first accepts a command, at the end of STARTING; §6's failure rule reads it.
   hasRun                Boolean                    @default(false) @map("has_run")
   seedFailure           String?                    @map("seed_failure")
-  /// sandbox_create asked for `seed: checkout`: STARTING ends in SEEDING rather than RUNNING (§6, §7.1; migration 2047).
+  /// sandbox_create asked for `seed: checkout`: STARTING ends in SEEDING rather than RUNNING (§6, §7.1; migration 2063).
   seedRequested         Boolean                    @default(false) @map("seed_requested")
   /// The TTL the current run asked for (sandbox_create's or sandbox_wake's `ttlMinutes`), counted from the run's start
-  /// into `stopsAt` (§6; migration 2047).
+  /// into `stopsAt` (§6; migration 2063).
   ttlMinutes            Int                        @default(120) @map("ttl_minutes")
   diskUsedBytes         BigInt?                    @map("disk_used_bytes")
   diskMeasuredAt        DateTime?                  @map("disk_measured_at") @db.Timestamptz(3)

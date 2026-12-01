@@ -1,4 +1,4 @@
--- 2047 — what the sandbox lifecycle keeps on its row (docs/sandbox-design.md §4.5, §6; task T10 of the sandboxes
+-- 2063 — what the sandbox lifecycle keeps on its row (docs/sandbox-design.md §4.5, §6; task T10 of the sandboxes
 -- project).
 --
 --   * `managed_sandbox_stop_reason` and `managed_sandbox_exec_state` gain OUT_OF_MEMORY. T1b measured on .3 that a
@@ -13,7 +13,9 @@
 -- Both enums are widened, one nullable column and two with defaults are added; no row is rewritten and no other
 -- table, constraint or trigger is touched. Every statement can run twice.
 --
--- 2047: the highest number on origin/main was 2010, on every origin/project/* 2030, on 2026-12-02.
+-- Written as 2047, renumbered to 2063 on 2026-12-02 when this line absorbed main: main had taken 2050, and
+-- project/drive-chat-runs-on-orbit-cloud-in-home has its own 2047_workspace_system_purpose. Nothing on main, any
+-- origin/project/* or any task branch on the host used 2051-2099 then.
 
 -- AlterEnum
 ALTER TYPE "managed_sandbox_stop_reason" ADD VALUE IF NOT EXISTS 'OUT_OF_MEMORY';
