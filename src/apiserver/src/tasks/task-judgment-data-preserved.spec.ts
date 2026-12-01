@@ -3666,7 +3666,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
       // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
       // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
-      '1951_account_purge'],
+      '1951_account_purge',
+      // 1930 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
+      // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
+      // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written.
+      '1930_open_list_bump_cost'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

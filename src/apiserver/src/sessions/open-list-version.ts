@@ -238,6 +238,17 @@ export const OPEN_LIST_UNDRAWN_SESSION_COLUMNS = [
   'retry_attempts', 'retry_claimed_at',
 ] as const;
 
+/**
+ * Drawn `session` columns the runner link's event ingest moves on nearly every write (writeCallSessions; `phase` is
+ * what `session_zz_phase` derives from them). Migration 1930's `open_list_bump_session` compares these before it
+ * turns a row into jsonb: a row moved in one of them moved in a drawn column, so the jsonb compare is needed only for
+ * the rest. Each is text, boolean or timestamp, which differ as jsonb exactly when they differ as themselves, and none
+ * may be in OPEN_LIST_UNDRAWN_SESSION_COLUMNS (`open-list-bump-cost.spec.ts`).
+ */
+export const OPEN_LIST_INGEST_DRAWN_SESSION_COLUMNS = [
+  'phase', 'engine_phase', 'engine_turn_active', 'last_tool_use', 'last_turn_at', 'last_assistant_text',
+] as const;
+
 /** The `conversation_turn` columns no Open list reads, as OPEN_LIST_UNDRAWN_SESSION_COLUMNS (`open_list_bump_via_session`). */
 export const OPEN_LIST_UNDRAWN_TURN_COLUMNS = [
   'delivery_status', 'delivery_failure_code', 'delivery_failure_reason', 'delivery_terminal_at', 'delivery_acknowledged_at',
