@@ -402,7 +402,7 @@ A `guide` topic, `sandbox`, and one line in the agent instructions, for every se
 > `bg_run {sandbox}`. Keep your work under `/work`. Stop it when you are done; it is kept for 30 days and
 > `sandbox_wake` brings it back as it was, but you must start its services again. On your own machine, its Docker is usually faster when it has one.
 
-## 8. The exec and archive paths
+## 8. The exec path
 
 **Exec:** `GET /api/sandboxes/:id/exec` is a WebSocket. Its query holds the command (absent: a login shell), `tty`,
 the starting size and, to reattach, a command id and an output offset.
