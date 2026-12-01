@@ -60,6 +60,21 @@ class AddRunnerDialogTest {
     }
     private fun decisions() = fixture.calls.filter { it.startsWith("POST runners/device/") }
 
+    /** The agent already on that machine first (docs/mocks/add-runner-with-agent): its prompt with Copy prompt, then the command. */
+    @Test fun theAgentsPromptComesBeforeTheCommand() {
+        val session = fixture.session()
+        runBlocking { fixture.signIn(session) }
+        val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
+        compose.setContent { AddRunnerDialog(api, {}, {}) }
+        val prompt = io.orbitd.android.composer.WelcomeCopy.welcomeAgentPrompt(RunnerPage.origin(api.handle.account.server))
+        await(prompt)
+        fun top(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().single().boundsInRoot.top
+        assertTrue(top(RunnerCopy.ASK_AGENT) < top(prompt))
+        assertTrue(top(prompt) < top(RunnerCopy.RUN_YOURSELF))
+        assertTrue(top(RunnerCopy.RUN_YOURSELF) < top(RunnerCopy.ADD_LEAD))
+        assertEquals(1, presses(io.orbitd.android.composer.WelcomeCopy.WELCOME_COPY_PROMPT))
+    }
+
     @Test fun aPendingRequestOffersDenyBesideApproveAndDenyingSaysNothingWasAdded() {
         lookUp()
         compose.onNode(press(RunnerCopy.APPROVE)).assertIsEnabled()

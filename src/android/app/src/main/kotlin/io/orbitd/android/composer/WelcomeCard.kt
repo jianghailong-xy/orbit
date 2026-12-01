@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.management.Ink
 import io.orbitd.android.management.ManagementApi
+import io.orbitd.android.management.AgentSetupPromptBox
 import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.copyText
@@ -242,8 +243,8 @@ internal fun WelcomeHead(name: String?) {
 private fun StepTitle(text: String) = Text(text, fontWeight = FontWeight.SemiBold)
 
 @Composable
-private fun StepHelp(text: String) =
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun StepHelp(text: String, modifier: Modifier = Modifier) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 
 /** A step that opens later: its one quiet line. */
 @Composable
@@ -323,7 +324,8 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
     val context = LocalContext.current
     var platform by rememberSaveable { mutableStateOf("macOS") }
     var copied by remember { mutableStateOf(false) }
-    val command = RunnerPage.installCommand(platform, RunnerPage.origin(api.handle.account.server))
+    val origin = RunnerPage.origin(api.handle.account.server)
+    val command = RunnerPage.installCommand(platform, origin)
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
     // No push says a runner came online, so the list is read until one does.
     LaunchedEffect(api) {
@@ -339,6 +341,9 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
         SetupStepRow(number = 1, done = false) {
             StepTitle(WelcomeCopy.WELCOME_COMPUTER)
             StepHelp(WelcomeCopy.WELCOME_COMPUTER_OWN)
+            // The agent already on that computer does the setup (docs/mocks/add-runner-with-agent, welcome-card): copy, or share it there.
+            AgentSetupPromptBox(origin, Modifier.padding(top = 8.dp))
+            StepHelp(WelcomeCopy.WELCOME_RUN_YOURSELF, Modifier.padding(top = 12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
                     SegmentedButton(selected = platform == choice, onClick = { platform = choice },
@@ -355,6 +360,8 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
             }
             Text(WelcomeCopy.WELCOME_WAITING_CONNECT, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            // The Add Runner sheet has the code entry for a machine with no browser, and the way to tell what went wrong.
+            LinkText(WelcomeCopy.WELCOME_NO_BROWSER, onTrouble)
             LinkText(WelcomeCopy.WELCOME_HAVING_TROUBLE, onTrouble)
         }
         HorizontalDivider()

@@ -25,7 +25,7 @@ Enter your **Email** and **Password** and click **Sign In**, or **Continue with 
 
 ## Running agents on this Mac too
 
-To let agents work on this Mac, add it as a machine: in **Settings**, open **Register a machine** and run the command in Terminal. The runner is a separate service from the app, so agents keep working when the app is closed. See [Add a machine](orbit:/help/machines-and-engines/add-a-machine).
+To let agents work on this Mac, add it as a machine: in **Settings**, open **Add a machine** and run the command in Terminal. The runner is a separate service from the app, so agents keep working when the app is closed. See [Add a machine](orbit:/help/machines-and-engines/add-a-machine).
 
 ::: platform macos
 The runner on a Mac is a launchd service named `com.orbit.runner`; its log is `~/.orbit/runner.log`.

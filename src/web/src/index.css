@@ -7417,28 +7417,100 @@ button.toast--pill:focus-visible {
   border-color: var(--success-solid);
 }
 
-/* live status bar: waiting (blue) ↔ connected (green) */
-.runner-status {
+.runner-copy.primary {
+  color: #fff;
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.runner-copy.primary:hover {
+  color: #fff;
+  opacity: 0.9;
+}
+.runner-copy.primary.copied {
+  background: var(--success-solid);
+  border-color: var(--success-solid);
+}
+
+/* the two ways in: the agent's prompt (first, brand-edged) and today's command */
+.runner-way {
+  padding: 16px 16px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 12px;
+}
+.runner-way-agent {
+  border-color: rgba(51, 112, 255, 0.35);
+  background: rgba(51, 112, 255, 0.03);
+}
+.runner-way-title {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 20px;
-  padding: 16px 18px;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.runner-way-spark {
+  color: var(--brand);
+}
+.runner-way-help {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.runner-way .runner-os.orbit-segmented {
+  margin-bottom: 10px;
+}
+.runner-prompt {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 10px 11px 14px;
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.runner-prompt-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* the four steps that replace the waiting bar */
+.runner-steps {
+  margin-top: 18px;
+  padding: 4px 16px;
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
 }
-.runner-status.waiting {
-  background: rgba(51, 112, 255, 0.07);
-  border: 1px solid rgba(51, 112, 255, 0.18);
+.runner-step {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
 }
-.runner-status.connected {
-  background: rgba(46, 161, 33, 0.09);
-  border: 1px solid rgba(46, 161, 33, 0.22);
+.runner-step + .runner-step {
+  border-top: 1px solid var(--border-subtle);
 }
-.runner-spinner {
+.runner-step-dot {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 22px;
   height: 22px;
+  margin-top: 1px;
   border-radius: 50%;
+  border: 1.5px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.runner-step.waiting .runner-step-dot {
   border: 2.5px solid rgba(51, 112, 255, 0.22);
   border-top-color: var(--brand);
   animation: runner-spin 0.7s linear infinite;
@@ -7448,37 +7520,145 @@ button.toast--pill:focus-visible {
     transform: rotate(360deg);
   }
 }
-.runner-status-icon {
-  display: flex;
-  flex: none;
-  font-size: 24px;
-  color: var(--success-solid);
+.runner-step.current .runner-step-dot {
+  border-color: var(--brand);
+  color: var(--brand);
 }
-.runner-status-text {
+.runner-step.done .runner-step-dot {
+  border-color: var(--success-solid);
+  background: var(--success-solid);
+  color: #fff;
+}
+.runner-step.warn .runner-step-dot {
+  border-color: var(--warning);
+  background: var(--warning);
+  color: #fff;
+}
+.runner-step-body {
   flex: 1;
   min-width: 0;
 }
-.runner-status-title {
+.runner-step-title {
   font-size: 14px;
   font-weight: 600;
   color: var(--text-1);
 }
-.runner-status.connected .runner-status-title {
-  color: var(--success-solid);
+.runner-step.later .runner-step-title {
+  font-weight: 500;
+  color: var(--text-3);
 }
-.runner-status-sub {
+.runner-step-sub {
   margin-top: 2px;
   font-size: 13px;
   color: var(--text-2);
 }
-.runner-help-link {
+.runner-step-aside {
   flex: none;
+  align-self: center;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+.runner-link {
+  padding: 0;
+  margin-top: 6px;
+  font: inherit;
   font-size: 13px;
   color: var(--brand);
+  background: none;
+  border: none;
   cursor: pointer;
 }
-.runner-help-link:hover {
+.runner-link:hover {
   text-decoration: underline;
+}
+.runner-code-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 9px;
+}
+.runner-code-row .runner-code-input {
+  flex: 0 0 200px;
+  width: 200px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+.runner-code-note {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.runner-code-note.error {
+  color: var(--error);
+}
+.runner-request {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-raised);
+}
+.runner-request .enroll-facts {
+  margin: 8px 0 0;
+}
+.runner-request-conflict {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--warning);
+}
+.runner-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.runner-request-warning {
+  flex: 1 1 200px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.runner-engines {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 5px 24px;
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.runner-engines > div {
+  display: contents;
+}
+.runner-engines dt {
+  color: var(--text-1);
+}
+.runner-engines dd {
+  margin: 0;
+  color: var(--text-2);
+}
+.runner-engines dd.ok {
+  color: var(--success-solid);
+}
+.runner-done-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.runner-trouble-entry {
+  margin-top: 10px;
+}
+.runner-trouble {
+  margin-top: 10px;
+}
+.runner-trouble .runner-prompt {
+  margin-top: 8px;
+}
+.runner-trouble.warn {
+  padding: 12px 14px;
+  border: 1px solid rgba(222, 120, 2, 0.22);
+  border-radius: 8px;
+  background: rgba(222, 120, 2, 0.07);
+}
+.runner-trouble.warn .runner-prompt {
+  background: var(--bg-raised);
 }
 .runner-done-btn {
   flex: none;

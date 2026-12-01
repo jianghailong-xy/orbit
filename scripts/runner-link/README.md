@@ -865,7 +865,7 @@ lists every option.
   latencies.
 - **The runners**, the shards added up: heartbeats and events acknowledged a second; HeartbeatAck and EventAck latency
   from their histograms added up bucket by bucket (`-histograms`); errors and refusals by kind; whether every heartbeat
-  and every event was answered (over the whole level: sent equals acknowledged, and nothing unacknowledged at the end).
+  and every event was answered (over the whole level: sent equals acknowledged, beats still in flight when a shard stopped aside, and nothing unacknowledged at the end).
 - **The kernel**: ListenOverflows and ListenDrops, conntrack entries against `nf_conntrack_max` and its drops, TCP
   sockets in use and in TIME_WAIT, socket memory against `tcp_mem`, NET_RX and NET_TX softirqs a second, the host's
   softirq cores, and softnet drops.

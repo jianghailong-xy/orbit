@@ -310,7 +310,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
 
         <NavGroup
           title="Machines"
-          add={{ label: 'Register a machine', onClick: () => navigate('/settings/machines/new') }}
+          add={{ label: 'Add a machine', onClick: () => navigate('/settings/machines/new') }}
           empty={runners.length === 0 && !managed?.display.ensure}
         >
           {managed?.display.ensure && (
@@ -323,7 +323,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           )}
           {runners.length === 0 ? (
             // With no machine at all, the group is the one way to register one, as Providers does.
-            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label="Register a machine" />
+            <NavRow to="/settings/machines/new" icon={<PlusOutlined />} label="Add a machine" />
           ) : (
             <MachineRows
               runners={runners}
