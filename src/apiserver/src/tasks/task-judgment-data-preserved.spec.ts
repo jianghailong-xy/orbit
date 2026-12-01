@@ -3659,10 +3659,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // NOT VALID and then validated; `main_checkout_request` is none of the preserved relations, no trigger, function or
       // DONE fence changes, and no row is written.
       '1907_main_checkout_set_identity',
-      // 1910 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY and builds the partial unique
+      // 1910 drops session.codex_sandbox_unavailable (added by 1450, unread and unwritten since 75d359526b) after a dependency
+      // check, under a retried lock_timeout. Only `session` loses a column; no preserved relation, trigger, function or
+      // DONE fence changes, and no row is written.
+      '1910_session_codex_sandbox_unavailable_drop',
+      // 1911 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY and builds the partial unique
       // index owner_request_git_identity_pending_key over no rows. Constraint swaps only: no row written, no trigger,
-      // function, preserved relation or DONE fence changes.
-      '1910_owner_request_git_identity'],
+      // function, preserved relation or DONE fence changes. Written as 1910, renumbered to 1911 after main took 1910.
+      '1911_owner_request_git_identity'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
