@@ -93,6 +93,7 @@ import type { ProjectDependencyGraphResponse, ProjectGraphOverview } from '../li
 import { PublicLinkResolverCtx, publicDestination } from '../lib/publicLinks';
 import { ProjectTaskLink } from './ProjectTaskLink';
 import { projectDependencyGraphQuery } from '../lib/queries';
+import { PLAN_GRAPH_MIN_FIT, PLAN_GRAPH_READABLE_ZOOM } from '../lib/startCardSystem';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import {
   getTaskDependencyVisualState,
@@ -759,10 +760,10 @@ const MIN_ZOOM = 0.05;
  * fitted can still be read: below this the view opens on the frontier instead and the whole shape
  * stays one fit-view button away, which is the reading that was always meant to be one press off.
  */
-const MIN_FIT_ZOOM = 0.7;
+const MIN_FIT_ZOOM = PLAN_GRAPH_MIN_FIT;
 
 /** What a 168px card needs for its title to survive. */
-const READABLE_ZOOM = 0.75;
+const READABLE_ZOOM = PLAN_GRAPH_READABLE_ZOOM;
 
 /** How far below the canvas's top edge a frontier opened at the top sits: clear of its summary. */
 const FRONTIER_TOP_INSET = 56;
