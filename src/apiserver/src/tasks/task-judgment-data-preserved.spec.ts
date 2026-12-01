@@ -3696,11 +3696,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
       // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
       '2010_run_event_text_trgm_small_pending_list',
-      // 2030 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
+      // 2050 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
       // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
       // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
       // on other branches when it was written.
-      '2030_apiserver_process_runner_image'],
+      '2050_apiserver_process_runner_image'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
