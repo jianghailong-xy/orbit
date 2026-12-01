@@ -141,7 +141,7 @@ code { font: 12.5px "JetBrains Mono", monospace; background: #e3e3ea; border-rad
 <h1>Add a runner: the agent already on that machine does the setup</h1>
 <p class="lede">The machine you add almost always has Claude Code, Codex or Kimi on it already, since that is what a runner runs.
 So the page gives that agent the work (install, background service, checks, fixing what goes wrong) and keeps one step for you: <b>approving the machine</b>.
-Approval stays human; nothing in the copied text is a credential. The curl command is still there for people who prefer it.
+Approval stays human; nothing in the copied text is a credential. Today's way of registering stays on the page unchanged, beside the new one.
 All names, codes and addresses below are made up.</p>
 
 <!-- ============ TODAY ============ -->
@@ -172,11 +172,11 @@ All names, codes and addresses below are made up.</p>
 </div>
 
 <!-- ============ PROPOSAL ============ -->
-<div class="section"><span class="sec after">② Proposal</span><span class="sec-sub">The same page, same place in Settings. Frames A → D are one setup from start to finish; E is the failure path, F the manual path.</span></div>
+<div class="section"><span class="sec after">② Proposal</span><span class="sec-sub">The same page, same place in Settings. Frames A → D are one setup through the agent; E is its failure path; F is today's command path, kept as it is.</span></div>
 <div class="grid2">
 
   <figure class="tile">
-    <div class="tile-title"><span class="num">A</span>Opening the page: a prompt to copy comes first</div>
+    <div class="tile-title"><span class="num">A</span>Opening the page: two ways in, both in full</div>
     <div class="ui"><div class="pane">
       <h2 class="page-title">Add a runner</h2>
       <p class="runner-sub">A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.</p>
@@ -186,20 +186,24 @@ All names, codes and addresses below are made up.</p>
         <div class="prompt"><div class="prompt-text">Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and bring me the approval code when it's ready.</div>
           <span class="runner-copy pri">⧉ Copy prompt</span></div>
       </div>
-      <div class="manual"><span class="chev">▶</span><b>Or run it yourself</b><span class="hint">· one command for macOS, Linux or Windows</span></div>
+      <div class="ask" style="margin-top:12px; border-color:var(--border); background:#fff">
+        <div class="ask-h">Or run the command yourself</div>
+        <div class="ask-help">Run this on the machine you want to add. It installs the orbit CLI, then opens your browser to confirm the machine belongs to you.</div>
+        <div class="seg" style="margin-bottom:10px"><span class="on">macOS</span><span>Linux</span><span>Windows</span></div>
+        <div class="runner-cmd"><span class="runner-cmd-text"><span class="runner-cmd-prompt">$</span>curl -fsSL https://orbit.example.com/install.sh | bash</span><span class="runner-copy">⧉ Copy</span></div>
+      </div>
       <div class="steps">
-        <div class="st"><span class="dot spin"></span><div class="st-b"><div class="st-t">Set up on the machine</div><div class="st-s">Your agent installs Orbit and asks to join your account.</div></div></div>
-        <div class="st"><span class="dot cur">2</span><div class="st-b"><div class="st-t">Approve it</div><div class="st-s">Enter the code your agent gives you.</div>
+        <div class="st"><span class="dot spin"></span><div class="st-b"><div class="st-t">Set up on the machine</div><div class="st-s">Your agent, or the command, installs Orbit and asks to join your account.</div></div></div>
+        <div class="st"><span class="dot cur">2</span><div class="st-b"><div class="st-t">Approve it</div><div class="st-s">Enter the code your agent gives you, or approve in the browser tab the command opens.</div>
           <div class="code-row"><span class="code-in">XXXXX-XXXXX</span><span class="btn dis">Check code</span></div></div></div>
         <div class="st later"><span class="dot">3</span><div class="st-b"><div class="st-t">Online</div></div></div>
         <div class="st later"><span class="dot">4</span><div class="st-b"><div class="st-t">Engines checked</div></div></div>
       </div>
     </div>
-    <div class="ring" style="left:42px; top:150px; width:calc(100% - 84px); height:186px;"></div>
     </div>
     <ul class="notes">
-      <li><span class="num">1</span><span>The prompt is short and the same everywhere: the agent works out the OS itself, so the OS tabs leave this path. The detailed steps live in <code>runner-setup.md</code>, served from this deployment like <code>install.sh</code> is, so they always match the current runner (see ③).</span></li>
-      <li><span class="num">2</span><span>The spinner becomes four steps. The code box is always there: a request isn't tied to your account until approved, so the page can't spot it by itself (see ④). Today's <code>/enroll</code> link still works too.</span></li>
+      <li><span class="num">1</span><span>Today's command stays on the page, always visible, with its OS tabs and its wording; nothing about it is folded or changed. The prompt sits above it. It is short and the same on every OS, because the agent works out the OS itself. The detailed steps live in <code>runner-setup.md</code>, served from this deployment like <code>install.sh</code> is, so they always match the current runner (see ③).</span></li>
+      <li><span class="num">2</span><span>The spinner becomes four steps. The code box is for the agent path: a request isn't tied to your account until approved, so the page can't spot it by itself (see ④). The command path doesn't need it; it approves in the browser tab as today (F).</span></li>
     </ul>
   </figure>
 
@@ -254,7 +258,7 @@ All names, codes and addresses below are made up.</p>
     </div>
     <ul class="notes">
       <li><span class="num">5</span><span>These are the same details and the same Approve and Deny that <code>/enroll</code> shows today (<code>EnrollmentDetails</code> in <code>EnrollPage.tsx</code>), through the routes it already uses (<code>GET</code> and <code>POST /runners/device/:code</code>), which are rate-limited per user. No new server route.</span></li>
-      <li><span class="num">6</span><span>Once you enter the code, the prompt and the manual path fold away: from here on the page is about this one machine.</span></li>
+      <li><span class="num">6</span><span>Once you enter the code, both ways in fold away: from here on the page is about this one machine.</span></li>
     </ul>
   </figure>
 
@@ -298,23 +302,20 @@ All names, codes and addresses below are made up.</p>
   </figure>
 
   <figure class="tile">
-    <div class="tile-title"><span class="num">F</span>“Or run it yourself” opened: today's command, unchanged</div>
+    <div class="tile-title"><span class="num">F</span>The command path, as today: approve in the browser, this page follows</div>
     <div class="ui"><div class="pane">
       <h2 class="page-title">Add a runner</h2>
-      <p class="runner-sub" style="margin-bottom:14px">A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.</p>
-      <div class="ask" style="opacity:.55"><div class="ask-h"><span class="spark">✦</span>Ask the agent on that machine</div>
-        <div class="ask-help" style="margin-bottom:0">Paste this into Claude Code, Codex, or Kimi on the computer you want to add…</div></div>
-      <div class="manual"><span class="chev">▼</span><b>Or run it yourself</b></div>
-      <div class="manual-body">
-        <div class="st-s" style="margin:0 0 10px">Run this on the machine you want to add. It installs the orbit CLI, then gives you a code to approve below.</div>
-        <div class="seg"><span class="on">macOS</span><span>Linux</span><span>Windows</span></div>
-        <div class="runner-cmd"><span class="runner-cmd-text"><span class="runner-cmd-prompt">$</span>curl -fsSL https://orbit.example.com/install.sh | bash</span><span class="runner-copy">⧉ Copy</span></div>
+      <div class="steps" style="margin-top:6px">
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Set up on the machine</div><div class="st-s">You ran the command on wikova.</div></div></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Approved</div><div class="st-s">In the browser tab the command opened.</div></div><span class="st-r">just now</span></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">“wikova” is online</div></div><span class="st-r">9 s ago</span></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Engines checked</div>
+          <div class="eng"><span>Claude Code</span><span class="s ok">Signed in</span><span>Codex</span><span class="s">Not signed in</span><span>Kimi</span><span class="s">Not installed</span></div>
+          <div class="done-row"><span class="btn dark">Start a session</span><span class="btn">Machine settings</span></div></div></div>
       </div>
-      <div class="steps"><div class="st"><span class="dot spin"></span><div class="st-b"><div class="st-t">Set up on the machine</div></div></div>
-        <div class="st"><span class="dot cur">2</span><div class="st-b"><div class="st-t">Approve it</div><div class="st-s">Enter the code from your terminal, or open the link it opened for you.</div></div></div></div>
     </div></div>
     <ul class="notes">
-      <li><span class="num">11</span><span>The manual path uses the same steps: one approval flow, two ways in. The OS tabs only appear here.</span></li>
+      <li><span class="num">11</span><span>Nothing changes for someone who runs the command: <code>install.sh</code> still hands off to <code>orbit register</code>, which opens <code>/enroll</code>, and they approve there. This page needs no code from them: it notices the new runner coming online the way it does today (<code>RunnerRegisterGuide.tsx:98</code>) and moves on through the same steps.</span></li>
     </ul>
   </figure>
 </div>
@@ -349,10 +350,10 @@ All names, codes and addresses below are made up.</p>
 <div class="tile">
 <table class="cmp">
   <tr><th>Where</th><th>Change</th></tr>
-  <tr><td>web · settings page</td><td><code>RunnerRegisterGuide.tsx</code>: the prompt card, manual path folded, four steps, code box that reuses <code>EnrollmentDetails</code> and the existing approve/deny calls, watching the approved <code>runnerId</code>, the amber not-online state, and <b>Having trouble?</b> as a prompt. Copy goes in one module, like <code>machineSetupCopy.ts</code>.</td></tr>
+  <tr><td>web · settings page</td><td><code>RunnerRegisterGuide.tsx</code>: the prompt card above today's command block (kept as is), four steps, code box that reuses <code>EnrollmentDetails</code> and the existing approve/deny calls, watching the approved <code>runnerId</code>, the amber not-online state, and <b>Having trouble?</b> as a prompt. Copy goes in one module, like <code>machineSetupCopy.ts</code>.</td></tr>
   <tr><td>web · static</td><td>New <code>public/runner-setup.md</code>; <code>Dockerfile</code> rewrites its origin the way it does for <code>install.sh</code>.</td></tr>
   <tr><td>apiserver · runner</td><td>Nothing. Why the page uses a code box: a request made by <code>orbit register</code> isn't tied to any account until someone approves it, and only its code links it. Listing "your" pending requests would need a pairing secret in the copied prompt, which lands in the model provider's transcript and can't safely do more than the code already does.</td></tr>
-  <tr><td>found on the way</td><td>Today's <b>Windows</b> tab offers <code>irm …/install.ps1 | iex</code>, but no <code>install.ps1</code> is in the repository and <code>scripts/build-binaries.sh</code> builds no Windows runner, so that command fails. This is separate from this design; F keeps the tab only until that is settled.</td></tr>
+  <tr><td>found on the way</td><td>Today's <b>Windows</b> tab offers <code>irm …/install.ps1 | iex</code>, but no <code>install.ps1</code> is in the repository and <code>scripts/build-binaries.sh</code> builds no Windows runner, so that command fails. This is separate from this design; the tab stays as it is until that is settled.</td></tr>
   <tr><td>later · welcome card</td><td>Step 1 of the new-account welcome card (<code>welcomeCopy.ts</code>, plus <code>WelcomeCopy.swift</code> and <code>WelcomeCopy.kt</code>, which are kept the same by tests) gets the same prompt in a second step, on all three clients.</td></tr>
 </table>
 </div>
