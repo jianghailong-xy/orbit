@@ -19,6 +19,10 @@ import (
 // run and attach print the command's output and exit with its code (128+N for signal N). With --frames they speak
 // the frames of protocol.go on stdin and stdout instead, which is what the apiserver relays (§8); a frames client's
 // stdin ending means the client is gone, and the command is left running for a later attach.
+//
+// Without --frames, a client whose transport dies is noticed only when its output can no longer be written: a quiet
+// command under a client with no stdin keeps that ctl attached, so the unattached kill never comes. Clients that may
+// vanish (the apiserver's relay) use --frames with stdin attached.
 
 const (
 	exitRefused = 125 // the supervisor refused or failed to start the command
