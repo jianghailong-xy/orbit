@@ -49,6 +49,12 @@ func setupMounts(rootfs string) error {
 			return fmt.Errorf("mounting %s on %s: %w", m.source, dst, err)
 		}
 	}
+	// The recursive /dev bind brings the kubelet's termination-log with it, where a command could write the reason
+	// the manager reads when the supervisor exits. Only the supervisor writes it.
+	if err := unix.Unmount(filepath.Join(rootfs, "dev/termination-log"), unix.MNT_DETACH); err != nil &&
+		err != unix.EINVAL && err != unix.ENOENT {
+		return fmt.Errorf("hiding the termination log from commands: %w", err)
+	}
 	return nil
 }
 
