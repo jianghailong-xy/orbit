@@ -84,8 +84,15 @@ final class StartCardShotTests: XCTestCase {
         shot(app, "06a-live-preview-before")
         addTaskToTheStaleProject()
         settle(2)
-        press(element(app, "View details & act"))
-        guard waitFor(app, "FROM ORBIT", 30, "stale-review") else { return }
+        // The card can be redrawn under the press as the console hears the plan moved (run 46651557992
+        // pressed it mid-redraw and no sheet came up): press again until the review is up.
+        var opened = false
+        for attempt in 1...4 where !opened {
+            press(buttons(app, beginning: "Start this project").first ?? element(app, "View details"))
+            opened = element(app, "FROM ORBIT").waitForExistence(timeout: 10)
+            note("stale-review: press \(attempt) -> \(opened ? "open" : "not open")")
+        }
+        guard waitFor(app, "FROM ORBIT", 20, "stale-review") else { return }
         if !waitFor(app, "The plan changed after the coordinator asked", 30, "stale-reason") {
             write(app.debugDescription, "missing-stale-reason.txt")
         }
