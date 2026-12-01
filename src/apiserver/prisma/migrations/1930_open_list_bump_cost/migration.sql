@@ -45,10 +45,14 @@
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 
 -- Every (owner, key) of the two arrays bumped once, as open_list_bump bumps one. Duplicates count once. Arrays from
--- array_agg over no rows are NULL, which bump nothing.
+-- array_agg over no rows are NULL, which bump nothing and return before the statement: a heartbeat's worktree
+-- snapshot moves no drawn column, and planning the statement for nothing cost it 0.43 ms.
 CREATE OR REPLACE FUNCTION open_list_bump_keys(owners uuid[], keys text[]) RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF owners IS NULL THEN
+    RETURN;
+  END IF;
   WITH wanted AS (
          SELECT DISTINCT w.o, w.k FROM unnest(owners, keys) AS w(o, k)),
        picked AS MATERIALIZED (
