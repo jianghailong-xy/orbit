@@ -2279,6 +2279,9 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'GitHub\'s return: the flow is taken by its state\'s hash with one DELETE … RETURNING and must match the browser '
     + 'cookie /integrations/github/start set; it writes only the connection of the account that started that flow. '
     + 'Without a state it only redirects — github-connection.service.ts:151',
+  'POST /auth/apple':
+    'it reaches only the account the Apple identity token names, and that token must be signed by Apple for this app '
+    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:88',
   'POST /auth/google/exchange':
     'the ticket is found by its hash and must come with the code verifier of the flow that made it — '
     + 'google-login.service.ts:455',
