@@ -1,9 +1,8 @@
 package io.orbitd.android.projects
 
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import io.orbitd.android.MainActivity
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.*
@@ -61,7 +61,7 @@ class StartProjectCardTest {
                 val opened = StartProjectCopy.Draft.of(request.settings)
                 mutableStateOf(maxConcurrent?.let { opened.copy(maxConcurrentTasks = it) } ?: opened)
             }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxSize()) {
                 StartProjectCard(project, "Runner 页整页改版", asked, if (asked) "56m ago" else null, request, criteria,
                     graph?.let { StartProjectCopy.planView(it, it.taskCount) } ?: plan, hasCoordinator, 7_200, draft,
                     { draft = it }, standing, enabled = true, starting = false, error = null, tag = tag, startTag = "$tag-confirm",
@@ -71,7 +71,11 @@ class StartProjectCardTest {
         compose.waitForIdle()
     }
 
-    private fun shows(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+    private fun shows(text: String) = compose.onNodeWithText(text).into().assertIsDisplayed()
+    /** Scrolled into view where it is in the review's scroll; the heading, zone A and the pinned footer are always in view. */
+    private fun SemanticsNodeInteraction.into(): SemanticsNodeInteraction = try { performScrollTo() } catch (_: AssertionError) { this }
+    /** A setting's editor, opened unless it already is: a second setContent reuses the composition, and what was open with it. */
+    private fun openRow(row: String) { if (compose.onAllNodesWithTag("$row-editor").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag(row).performScrollTo().performClick() }
     private fun texts(): List<String> = compose.onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
         .flatMap { node -> if (SemanticsProperties.Text in node.config) node.config[SemanticsProperties.Text].map { it.text } else emptyList() }
 
@@ -80,11 +84,10 @@ class StartProjectCardTest {
         shows("Runner 页整页改版"); shows(StartProjectCopy.askedLine("56m ago"))
         // The coordinator's words in full within three lines: no More, which would open nothing (iOS d91a0dd48); nor Read all for two
         // criteria shown whole. StartProjectCardClampTest measures the cut ones.
-        shows(StartProjectCopy.coordinator); shows(request().why)
+        shows(StartProjectCopy.coordinator.uppercase()); shows(request().why)
         compose.onNodeWithTag("$tag-why").assertDoesNotExist(); compose.onNodeWithTag("$tag-criteria").assertDoesNotExist()
         // Automatic opens on whatever was suggested, and the note says the coordinator suggested off.
         compose.onNodeWithTag("$tag-automatic").assertIsOn()
-        shows(RunSettings.automaticOnChecked)
         shows(StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true))
         shows("COMES TO YOU"); shows("E · 上线 · you confirm it"); shows(StartProjectCopy.criteriaChanges); shows("Problems it can’t resolve within 2 h")
         // The plan by level: what starts now, what runs side by side, what needs the owner.
@@ -94,7 +97,7 @@ class StartProjectCardTest {
         compose.onNodeWithTag("$tag-level:4").assertTextContains("E").assertTextContains("上线").assertTextContains(StartProjectCopy.you)
         shows("Starts A now · confirms these 2 criteria · seal c2b4e16c4b59")
         shows(CardVerb.CHAT.label)
-        compose.onNodeWithTag("$tag-confirm").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("$tag-confirm").into().assertIsEnabled().performClick()
         assertEquals(1, started)
         // None of the card's old lines: no meta line, no "asked by the coordinator", no order line, no ready check.
         texts().forEach { text ->
@@ -106,19 +109,42 @@ class StartProjectCardTest {
     @Test fun turningAutomaticOffListsEveryDecisionTheCoordinatorWouldHaveMade() {
         card(request(), asked = true)
         compose.onNodeWithTag("$tag-automatic").performScrollTo().performClick().assertIsOff()
-        shows(RunSettings.automaticOff)
         shows("Whether each task is done · 4 reviews"); shows("Problems along the way · conflicts, failed checks"); shows(StartProjectCopy.mergingIntoMain)
         compose.onNodeWithText("Problems it can’t resolve within 2 h").assertDoesNotExist()
     }
 
-    @Test fun theLineIsPickedFromTheMenuAndTheSentenceAndTheListFollowIt() {
+    /** The line is one row: its value, and a press that opens its two options where the row is — each saying what it means — and
+     * picking one closes it; what still comes to the owner follows. */
+    @Test fun theLineIsPickedInItsRowAndTheListFollowsIt() {
         card(request(), asked = true)
+        compose.onNodeWithTag("$tag-line-value", useUnmergedTree = true).performScrollTo().assertTextEquals(RunSettings.lineProjectBranch)
+        compose.onNodeWithText("project/$project — ${RunSettings.lineProjectBranchHint}").assertDoesNotExist()
         compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
-        compose.onNodeWithText("project/$project — ${RunSettings.lineProjectBranchHint}").assertIsDisplayed()
-        compose.onNodeWithTag("$tag-line:MAIN").performClick()
-        shows("${RunSettings.lineMain} ▾"); shows(RunSettings.automaticOnMain); shows(StartProjectCopy.eachMergeIntoMain)
-        compose.onNodeWithTag("$tag-automatic").performScrollTo().performClick()
-        shows(RunSettings.automaticOffMain)
+        compose.onNodeWithText("project/$project — ${RunSettings.lineProjectBranchHint}").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("$tag-line:PROJECT_BRANCH").assert(hasText("✓ ${RunSettings.lineProjectBranch}"))
+        compose.onNodeWithTag("$tag-line:MAIN").performScrollTo().performClick()
+        compose.onNodeWithTag("$tag-line-editor").assertDoesNotExist()
+        compose.onNodeWithTag("$tag-line-value", useUnmergedTree = true).assertTextEquals(RunSettings.lineMain)
+        shows(StartProjectCopy.eachMergeIntoMain)
+    }
+
+    /** How it runs is one row per setting, nothing written under a row, and one editor open at a time (section 5). */
+    @Test fun eachSettingIsOneRowAndOneEditorOpensAtATime() {
+        card(request(check = null), asked = true)
+        val rows = listOf(RunSettings.tasksLandOn to RunSettings.lineProjectBranch, LandingCheckCopy.label to LandingCheckCopy.inherits,
+            RunSettings.mergeCheck to RunSettings.mergeCheckNone)
+        rows.forEach { (name, _) -> shows(name) }
+        compose.onNodeWithTag("$tag-at-most", useUnmergedTree = true).performScrollTo().assertTextEquals("3 tasks at a time")
+        // The hints live in the editors: nothing under a closed row.
+        for (hint in listOf(RunSettings.mergeCheckNoneSays, RunSettings.mergeCheckHint, LandingCheckCopy.hint, RunSettings.lineProjectBranchHint,
+                RunSettings.automaticOnUnchecked)) compose.onAllNodes(hasText(hint, substring = true)).assertCountEquals(0)
+        compose.onNodeWithTag("$tag-merge-check").performScrollTo().performClick()
+        compose.onNodeWithTag("$tag-merge-check-editor").assertExists(); shows(RunSettings.mergeCheckHint)
+        compose.onNodeWithTag("$tag-landing-check").performScrollTo().performClick()
+        compose.onNodeWithTag("$tag-landing-check-editor").assertExists(); shows(LandingCheckCopy.hint)
+        compose.onNodeWithTag("$tag-merge-check-editor").assertDoesNotExist()
+        compose.onNodeWithTag("$tag-landing-check").performScrollTo().performClick()
+        compose.onNodeWithTag("$tag-landing-check-editor").assertDoesNotExist()
     }
 
     private fun coordinatorRequest(extra: String) = StartProjectCopy.request(kotlinx.serialization.json.Json.parseToJsonElement(
@@ -128,41 +154,43 @@ class StartProjectCardTest {
     @Test fun theLineMenuNamesTheServersDefaultBranchWhenTheRequestNamesNone() {
         card(coordinatorRequest(""","defaultProjectBranchName":"refs/heads/project/runner-ios-macos-web-34WvwUS8""""), asked = true)
         compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
-        compose.onNodeWithText("project/runner-ios-macos-web-34WvwUS8 — ${RunSettings.lineProjectBranchHint}").assertIsDisplayed()
+        compose.onNodeWithText("project/runner-ios-macos-web-34WvwUS8 — ${RunSettings.lineProjectBranchHint}").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun theLineMenuFallsBackToTheProjectIdForAnOlderServer() {
         card(coordinatorRequest(""), asked = true)
         compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
-        compose.onNodeWithText("project/$project — ${RunSettings.lineProjectBranchHint}").assertIsDisplayed()
+        compose.onNodeWithText("project/$project — ${RunSettings.lineProjectBranchHint}").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun theOwnersOwnCardNamesTheIntegrationReadsDefaultBranch() {
         card(StartProjectCopy.ownerRequest(StartProjectCopy.Settings("PROJECT_BRANCH", null, true, 2, null), seal, "refs/heads/project/runner-ios-macos-web-34WvwUS8"),
             asked = false, hasCoordinator = false)
         compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
-        compose.onNodeWithText("project/runner-ios-macos-web-34WvwUS8 — ${RunSettings.lineProjectBranchHint}").assertIsDisplayed()
+        compose.onNodeWithText("project/runner-ios-macos-web-34WvwUS8 — ${RunSettings.lineProjectBranchHint}").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun anEmptyMergeCheckIsNoneAndNothingIsWarnedAbout() {
         card(request(check = null), asked = true)
         compose.onNodeWithTag("$tag-merge-check-value", useUnmergedTree = true).performScrollTo().assertTextEquals(RunSettings.mergeCheckNone)
-        shows(RunSettings.mergeCheckNoneSays); shows(RunSettings.automaticOnUnchecked)
         compose.onNodeWithText(RunSettings.noMergeCheckWarning).assertDoesNotExist()
         compose.onNodeWithTag("$tag-merge-check").performScrollTo().performClick()
+        shows(RunSettings.mergeCheckNoneSays)
         compose.onNodeWithTag("$tag-merge-check-command").performScrollTo().performTextInput("make check")
         compose.onNodeWithTag("$tag-merge-check-value", useUnmergedTree = true).assertTextEquals(RunSettings.mergeCheckSet)
-        shows(RunSettings.mergeCheckHint); shows(RunSettings.automaticOnChecked)
+        shows(RunSettings.mergeCheckHint)
     }
 
     @Test fun atMostIsBoundedWhereTheDoorBoundsIt() {
         card(request(), asked = true, maxConcurrent = StartProjectCopy.maxConcurrentTasks)
+        openRow("$tag-at-most-row")
         compose.onNodeWithTag("$tag-at-most-plus").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("$tag-at-most-minus").assertIsEnabled().performClick()
-        compose.onNodeWithTag("$tag-at-most").assertTextEquals("99 tasks at a time")
+        compose.onNodeWithTag("$tag-at-most", useUnmergedTree = true).assertTextEquals("99 tasks at a time")
         card(request(), asked = true, maxConcurrent = 1)
+        openRow("$tag-at-most-row")
         compose.onNodeWithTag("$tag-at-most-minus").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("$tag-at-most").assertTextEquals("1 task at a time")
+        compose.onNodeWithTag("$tag-at-most", useUnmergedTree = true).assertTextEquals("1 task at a time")
     }
 
     @Test fun theOwnersOwnCardQuotesNobodyAndSaysWhenItOpensACoordinator() {
@@ -171,7 +199,7 @@ class StartProjectCardTest {
         shows(StartProjectCopy.opensCoordinator)
         shows(StartProjectCopy.howItRunsNote(asked = false, suggestedOff = false))
         shows("Opens a coordinator · starts A now · confirms these 2 criteria")
-        compose.onNodeWithText(StartProjectCopy.coordinator).assertDoesNotExist()
+        compose.onNodeWithText(StartProjectCopy.coordinator.uppercase()).assertDoesNotExist()
         compose.onNodeWithText(CardVerb.CHAT.label).assertDoesNotExist()
         // With Automatic off nothing is opened, and the seal is back in the caption.
         compose.onNodeWithTag("$tag-automatic").performScrollTo().performClick()
@@ -186,28 +214,26 @@ class StartProjectCardTest {
         val request = request(check = null)
         card(request.copy(settings = request.settings.copy(line = null)), asked = true)
         shows(LandingMeasuredCopy.landsWhenATaskCommits)
-        shows(RunSettings.automaticSays(true, null, true))
         for (row in listOf(RunSettings.tasksLandOn, RunSettings.mainBranch, RunSettings.delivery, LandingCheckCopy.label)) {
             compose.onNodeWithText(row).assertDoesNotExist()
         }
         compose.onNodeWithTag("$tag-automatic").performScrollTo().performClick()
-        shows(RunSettings.automaticSays(false, null, true))
         compose.onNodeWithText(StartProjectCopy.mergingIntoMain).assertDoesNotExist()
-        compose.onNodeWithTag("$tag-confirm").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("$tag-confirm").into().assertIsEnabled().performClick()
         assertEquals(1, started)
     }
 
     @Test fun aRequestThatNoLongerStandsIsDimmedWithStartDeadAndSaysWhy() {
         card(request(), asked = true, standing = StartProjectCopy.Standing.GONE)
         shows(StartProjectCopy.requestGone)
-        compose.onNodeWithTag("$tag-confirm").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("$tag-confirm").into().assertIsNotEnabled()
         compose.onNodeWithTag("$tag-automatic").assertIsNotEnabled()
         card(request(), asked = true, standing = StartProjectCopy.Standing.UNREAD)
         shows(StartProjectCopy.unreadSeal)
-        compose.onNodeWithTag("$tag-confirm").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("$tag-confirm").into().assertIsNotEnabled()
         card(request(), asked = true)
         compose.onNodeWithTag("$tag-stale").assertDoesNotExist()
-        compose.onNodeWithTag("$tag-confirm").performScrollTo().assertIsEnabled()
+        compose.onNodeWithTag("$tag-confirm").into().assertIsEnabled()
     }
 
     /** The conversation's card: drawn from the open request the session read carries, and pressed through the card actions
@@ -222,7 +248,7 @@ class StartProjectCardTest {
         val card = CardCatalog.project("s1", project, reads).single { it.family == CardFamily.START }
         val sent = mutableListOf<Pair<CardVerb, CardInput>>()
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxSize()) {
                 CoordinatorStartCard(card, reads, fresh = true, result = CardActionState(), open = {}, discuss = {}) { verb, input -> sent += verb to input }
             }
         } } }
@@ -230,11 +256,11 @@ class StartProjectCardTest {
         compose.onNodeWithTag("start:item-1").assertExists()
         shows("Aurora"); shows(StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true)); shows("Problems it can’t resolve within 30 min")
         shows(CardVerb.CHAT.label)
-        compose.onNodeWithTag("start:item-1:START").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("start:item-1:START").into().assertIsEnabled().performClick()
         assertEquals(listOf(CardVerb.START to ProjectStartSettings("PROJECT_BRANCH", true, 3, "", "refs/heads/project/p1")), sent.map { it.first to it.second.settings })
         // A refusal stays on the card in the door's words.
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxSize()) {
                 CoordinatorStartCard(card, reads, fresh = true, result = CardActionState(message = "This card changed, expired, or was handled elsewhere."),
                     open = {}, discuss = {}) { _, _ -> }
             }
@@ -244,13 +270,13 @@ class StartProjectCardTest {
         // Once the request is gone from the read, the card stays and says why.
         val gone = reads + ("openItems" to j("""{"needsYou":[],"withCoordinator":[]}"""))
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxSize()) {
                 CoordinatorStartCard(card.copy(actions = emptyList()), gone, fresh = true, result = CardActionState(), open = {}, discuss = {}) { _, _ -> }
             }
         } } }
         compose.waitForIdle()
         shows(StartProjectCopy.requestGone)
-        compose.onNodeWithTag("start:item-1:START").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("start:item-1:START").into().assertIsNotEnabled()
     }
 
     // MARK: the plan as the task graph (iOS d91a0dd48, docs/mocks/start-card-web-width board 02)
@@ -269,15 +295,26 @@ class StartProjectCardTest {
         assertEquals(1, viewed)
     }
 
-    /** Three tasks side by side need 556 dp: at 360 dp that is 0.60, under the line, so the card keeps its levels and offers the task
-     * graph full screen beside View tasks — what most plans get on a phone. */
+    /** Three tasks side by side need 556 dp: at 360 dp that is 0.60, under the line, so one column draws the fixed-height preview —
+     * 260 dp, opened at its frontier, not pannable — and a press anywhere on it opens the whole graph (section 4, rule 3). */
     @Config(qualifiers = "w360dp-h800dp")
-    @Test fun aPlanTooWideForTheCardIsListedByLevelWithTheTaskGraphAPressAway() {
+    @Test fun aPlanTooWideForOneColumnIsTheFixedHeightPreviewThatOpensTheWholeGraph() {
         card(request(), asked = true, graph = wideGraph)
-        shows("PLAN · 4 TASKS IN 2 LEVELS")
-        compose.onNodeWithTag("$tag-level:2").assertTextContains("B · C · D").assertTextContains("3 in parallel")
-        compose.onNodeWithTag("$tag-plan-graph").assertDoesNotExist()
-        compose.onNodeWithTag("$tag-task-graph").performScrollTo().assertTextEquals(StartProjectCopy.taskGraph).performClick()
+        shows("PLAN · 4 TASKS")
+        compose.onNodeWithTag("$tag-plan-preview").performScrollTo().assertIsDisplayed().assertHeightIsEqualTo(StartProjectCopy.planPreviewHeight.dp)
+        shows(StartProjectCopy.tapToOpenGraph)
+        compose.onNodeWithTag("$tag-level:1").assertDoesNotExist(); compose.onNodeWithTag("$tag-task-graph").assertDoesNotExist()
+        compose.onNodeWithTag("$tag-plan-preview").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("project-graph-fullscreen").assertExists()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        assertEquals("the preview opens the graph, not the tasks", 0, viewed)
+        // A read cut short has no graph to draw: no picture, and the task graph a press away.
+        card(request(), asked = true, graph = wideGraph.copy(truncated = true))
+        shows("PLAN · 4 TASKS")
+        compose.onNodeWithTag("$tag-plan-graph").assertDoesNotExist(); compose.onNodeWithTag("$tag-plan-preview").assertDoesNotExist()
+        compose.onNodeWithTag("$tag-task-graph").performScrollTo().assertTextEquals("${StartProjectCopy.taskGraph} ${StartProjectCopy.openGraph}").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("project-graph-fullscreen").assertExists()
         compose.onNodeWithTag("graph-mark:d", useUnmergedTree = true).assertExists()
@@ -301,7 +338,7 @@ class StartProjectCardTest {
         val card = CardCatalog.project("s1", project, reads).single { it.family == CardFamily.START }
         fun draw(graph: String) {
             compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Box(Modifier.fillMaxSize()) {
                     CoordinatorStartCard(card.copy(context = JsonObject(card.context + ("plan" to j(graph)))), reads, fresh = true, result = CardActionState(),
                         open = {}, discuss = {}) { _, _ -> }
                 }
@@ -312,8 +349,90 @@ class StartProjectCardTest {
         compose.onNodeWithTag("start:item-1-plan-graph").performScrollTo().assertIsDisplayed()
         shows("PLAN · 2 TASKS")
         draw(graphJson(listOf("a" to "A", "b" to "B", "c" to "C", "d" to "D"), listOf("a" to "b", "a" to "c", "a" to "d")))
-        compose.onNodeWithTag("start:item-1-task-graph").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("start:item-1-plan-graph").assertDoesNotExist()
+        compose.onNodeWithTag("start:item-1-plan-preview").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("start:item-1-plan-fitted").assertDoesNotExist()
+    }
+
+    // MARK: the layouts and the footer (docs/design/start-card-system.md, sections 3 and 6)
+
+    private fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).getUnclippedBoundsInRoot()
+    private fun top(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top
+
+    /** A phone's sheet is compact: one column in the order Done when, How it runs, then the plan; one heading with FROM ORBIT and
+     * Close; and the two buttons side by side, Chat first, equal in width. */
+    @Config(qualifiers = "w411dp-h891dp")
+    @Test fun aPhoneSheetIsOneColumnWithTheButtonsSideBySideAndEqual() {
+        var closed = 0
+        compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) { Box(Modifier.fillMaxSize()) {
+            StartProjectCard(project, "Runner 页整页改版", true, "56m ago", request(), criteria, StartProjectCopy.planView(mockGraph, 5), true, 7_200,
+                StartProjectCopy.Draft.of(request().settings), {}, StartProjectCopy.Standing.LIVE, enabled = true, starting = false, error = null, tag = tag,
+                startTag = "$tag-confirm", onStart = {}, onViewTasks = {}, onChatAbout = {}, graph = mockGraph, close = { closed++ })
+        } } } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag-layout:compact").assertExists()
+        compose.onNodeWithTag("start-review-title").assertTextEquals(StartProjectCopy.title)
+        compose.onNodeWithTag("start-review-badge").assertTextEquals("FROM ORBIT")
+        compose.onAllNodes(hasText(StartProjectCopy.title)).assertCountEquals(1)
+        assertTrue(top(StartProjectCopy.doneWhenHead(2).uppercase()) < top(StartProjectCopy.howItRuns.uppercase()))
+        assertTrue(top(StartProjectCopy.howItRuns.uppercase()) < top("PLAN · 5 TASKS"))
+        val chat = bounds("$tag-chat"); val start = bounds("$tag-confirm")
+        assertTrue("Chat is left of Start", chat.right <= start.left)
+        assertEquals("equal width", (chat.right - chat.left).value, (start.right - start.left).value, 1f)
+        assertEquals("level", chat.top.value, start.top.value, 1f)
+        // The footer is pinned: it sits at the bottom of the sheet whatever the content's scroll.
+        val footer = bounds("$tag-footer")
+        assertTrue("at the sheet's foot: ${footer.bottom}", footer.bottom.value > 830f)
+        compose.onNodeWithTag("$tag-close").assertTextEquals("Close").performClick()
+        assertEquals(1, closed)
+    }
+
+    /** A tablet's sheet in portrait is regular: still one column in the same order, the buttons right-aligned at their own width. */
+    @Config(qualifiers = "w800dp-h1280dp")
+    @Test fun aRegularSheetKeepsOneColumnAndRightAlignsTheButtons() {
+        card(request(), asked = true, chat = {}, graph = mockGraph)
+        compose.onNodeWithTag("$tag-layout:regular").assertExists()
+        assertTrue(top(StartProjectCopy.howItRuns.uppercase()) < top("PLAN · 5 TASKS"))
+        val chat = bounds("$tag-chat"); val start = bounds("$tag-confirm")
+        assertTrue(chat.right <= start.left)
+        assertEquals("right-aligned", 800f - 16f, start.right.value, 1f)
+        assertTrue("natural width, not stretched", (start.right - start.left).value < 300f)
+    }
+
+    /** A sheet 1100 dp or wider is wide: A across the top, then the plan on the left, exactly 680 dp, and the decision on the right. */
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test fun aSheetElevenHundredWideIsTwoColumnsWithThePlanOnTheLeft() {
+        card(request(), asked = true, chat = {}, graph = mockGraph)
+        compose.onNodeWithTag("$tag-layout:wide").assertExists()
+        val plan = bounds("$tag-plan-column"); val decision = bounds("$tag-decision-column")
+        assertEquals(StartProjectCopy.reviewPlanColumn.toFloat(), (plan.right - plan.left).value, 0.5f)
+        assertTrue("the plan is left of the decision", plan.right <= decision.left)
+        assertTrue("A is above both", bounds("$tag-asked").bottom <= plan.top)
+        compose.onNode(hasTestTag("$tag-plan-fitted") and hasAnyAncestor(hasTestTag("$tag-plan-column"))).assertExists()
+        compose.onNode(hasTestTag("$tag-automatic") and hasAnyAncestor(hasTestTag("$tag-decision-column"))).assertExists()
+        assertTrue(bounds("$tag-chat").right <= bounds("$tag-confirm").left)
+    }
+
+    /** A plan too wide even for the 680 dp column: pannable there, opened at its frontier, with its chip, ⤢ and the zoom controls. */
+    @Config(qualifiers = "w1280dp-h800dp-land")
+    @Test fun aPlanTooWideForTheWideColumnIsPannableThere() {
+        val eight = DependencyGraph((listOf("a" to "A · 起点") + (1..8).map { "b$it" to "B$it · 一" }).map { (id, title) ->
+            GraphMark(MarkKind.TASK, id, title, status = "OPEN", workState = if (id == "a") "READY" else "BLOCKED", completionCriterion = "EVIDENCE_JUDGMENT",
+                autoRunWhenReady = true) }, (1..8).map { GraphEdge("a", "b$it") }, 9, false, null)
+        card(request(), asked = true, graph = eight)
+        compose.onNodeWithTag("$tag-plan-pannable").assertIsDisplayed()
+        compose.onNodeWithTag("$tag-plan-chip", useUnmergedTree = true).assertTextEquals("9 tasks · 1 ready to run · ${StartProjectCopy.zoomOutForWholePlan}")
+        compose.onNodeWithTag("$tag-plan-open").assertExists(); compose.onNodeWithTag("$tag-plan-zoom:0").assertExists()
+        compose.onNodeWithTag("graph-mark:a", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("$tag-plan-preview").assertDoesNotExist()
+    }
+
+    /** Stale: the reason above the buttons in the footer, Start dead, Chat still there, everything still readable. */
+    @Test fun aStaleReviewSaysWhyAboveTheButtons() {
+        card(request(), asked = true, chat = {}, standing = StartProjectCopy.Standing.GONE)
+        assertTrue(bounds("$tag-stale").bottom <= bounds("$tag-confirm").top)
+        compose.onNode(hasTestTag("$tag-stale") and hasAnyAncestor(hasTestTag("$tag-footer"))).assertTextEquals(StartProjectCopy.requestGone)
+        compose.onNodeWithTag("$tag-confirm").assertIsNotEnabled()
+        compose.onNodeWithTag("$tag-chat").assertIsEnabled()
     }
 
     /** The mock's plan as the graph read serves it. */

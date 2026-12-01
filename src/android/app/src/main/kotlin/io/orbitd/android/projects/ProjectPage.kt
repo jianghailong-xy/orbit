@@ -1139,8 +1139,8 @@ object StartProjectCopy {
         }
         return levels.filter { it.isNotEmpty() }
     }
-    /** The shrink below which the card lists the plan by level rather than drawing it (iOS `planGraphMinFit`, the browser's
-     * `MIN_FIT_ZOOM`; docs/mocks/start-card-web-width, board 02). */
+    /** The shrink down to which the plan is drawn whole (iOS `planGraphMinFit`, the browser's `MIN_FIT_ZOOM`); below it the plan is
+     * the wide column's pannable graph or one column's fixed-height preview ([planOutcome]). */
     const val planGraphMinFit = 0.7
     // The start card's other shared numbers (docs/design/start-card-system.md, section 7), in dp, with the fit scale above;
     // StartCardSystemParityTest pins all six across the clients.
@@ -1156,17 +1156,93 @@ object StartProjectCopy {
     const val planPreviewHeight = 260.0
     /** The plan drawn as the project page's task graph: its layout, the edges it routes and the shrink it is drawn at. */
     data class PlanGraph(val layout: ProjectGraphLayout.Layout, val edges: List<GraphEdge>, val scale: Double)
-    /** The plan as the task graph, top to bottom, for a card [availableWidth] dp wide (iOS `planGraph`) — or null, and the card lists
-     * the plan by level with the graph one press away, when the whole of it would have to shrink below [planGraphMinFit], or the read
-     * folded or cut the plan short: those marks stand for more tasks than a picture shows. */
-    fun planGraph(graph: DependencyGraph?, availableWidth: Double): PlanGraph? {
-        if (graph == null || availableWidth <= 0 || graph.truncated || graph.marks.any { it.kind != MarkKind.TASK }) return null
-        val (marks, edges) = ProjectGraphLayout.prepare(graph, emptySet())
-        if (marks.isEmpty()) return null
-        val layout = ProjectGraphLayout.layout(marks, edges, ProjectGraphLayout.Direction.TOP_TO_BOTTOM, availableWidth)
-        val scale = layout.fit(availableWidth)
-        return if (scale >= planGraphMinFit) PlanGraph(layout, edges, scale) else null
+
+    // The review surface (docs/design/start-card-system.md, sections 3 to 6).
+    /** Under the review's title, as web's dialog and the iOS sheet carry it. */
+    const val fromOrbit = ProjectDone.provenanceBadge
+    /** At the foot of the one-column plan preview: a press anywhere on it opens the whole graph. */
+    const val tapToOpenGraph = "Tap to open the whole graph ⤢"
+    /** The pannable graph's chip ends with this, after the graph's own tally. */
+    const val zoomOutForWholePlan = "zoom out for the whole plan"
+    /** The control that opens the full-screen graph, and what it says to a screen reader. */
+    const val openGraph = "⤢"
+    const val openGraphLabel = "Open the whole graph"
+    /** The key hint the primary button carries where the buttons are not stretched (Enter starts while the review is open). */
+    const val enterHint = "⏎"
+
+    /** The three layouts, chosen by the review surface's own width (section 3): 720 belongs to regular, 1100 to wide. */
+    enum class ReviewLayout { COMPACT, REGULAR, WIDE }
+    fun reviewLayout(surfaceWidth: Double): ReviewLayout = when {
+        surfaceWidth < reviewCompactBelow -> ReviewLayout.COMPACT
+        surfaceWidth < reviewWideFrom -> ReviewLayout.REGULAR
+        else -> ReviewLayout.WIDE
     }
+
+    /** How zone C draws (section 4): the whole graph fitted, the pannable graph of the wide column, the fixed-height preview of one
+     * column, or the levels — only when there is no graph to draw. [pan] is where the graph opens: its frontier near the top. */
+    sealed interface PlanOutcome {
+        data class Fitted(val graph: PlanGraph) : PlanOutcome
+        data class Pannable(val layout: ProjectGraphLayout.Layout, val edges: List<GraphEdge>, val pan: ProjectGraphLayout.Point) : PlanOutcome
+        data class Preview(val layout: ProjectGraphLayout.Layout, val edges: List<GraphEdge>, val pan: ProjectGraphLayout.Point) : PlanOutcome
+        data object Levels : PlanOutcome
+    }
+    /** The rule's one decision, for a plan area [planWidth] dp wide (the column less its padding) in [layout]. A graph that did not
+     * come, came cut short or folded, or lays out empty is no graph to draw; anything else is drawn, whatever its size. */
+    fun planOutcome(graph: DependencyGraph?, planWidth: Double, layout: ReviewLayout): PlanOutcome {
+        if (graph == null || planWidth <= 0 || graph.truncated || graph.marks.any { it.kind != MarkKind.TASK }) return PlanOutcome.Levels
+        val (marks, edges) = ProjectGraphLayout.prepare(graph, emptySet())
+        if (marks.isEmpty()) return PlanOutcome.Levels
+        val drawn = ProjectGraphLayout.layout(marks, edges, ProjectGraphLayout.Direction.TOP_TO_BOTTOM, planWidth)
+        val scale = drawn.fit(planWidth)
+        if (scale >= planGraphMinFit) return PlanOutcome.Fitted(PlanGraph(drawn, edges, scale))
+        val pan = frontierPan(drawn, planGraphReadableScale, planWidth)
+        return if (layout == ReviewLayout.WIDE) PlanOutcome.Pannable(drawn, edges, pan) else PlanOutcome.Preview(drawn, edges, pan)
+    }
+    /** The offset (dp) that opens [layout] at [scale] in a view [viewWidth] wide on its frontier — the tasks ready to run, else the
+     * first rank — with their top [top] dp down and their middle in the middle, never past the graph's own sides. */
+    fun frontierPan(layout: ProjectGraphLayout.Layout, scale: Double, viewWidth: Double, top: Double = 16.0): ProjectGraphLayout.Point {
+        val ready = layout.placements.filter { ProjectGraphLayout.tone(it.mark) == ProjectGraphLayout.Tone.READY }
+        val first = ready.ifEmpty { layout.placements.minByOrNull { it.box.y }?.let { lead -> layout.placements.filter { it.box.y == lead.box.y } }.orEmpty() }
+        if (first.isEmpty()) return ProjectGraphLayout.Point(0.0, 0.0)
+        val y = first.minOf { it.box.y }
+        val middle = (first.minOf { it.box.x } + first.maxOf { it.box.maxX }) / 2
+        val width = layout.width * scale
+        val x = if (width <= viewWidth) (viewWidth - width) / 2 else (viewWidth / 2 - middle * scale).coerceIn(viewWidth - width, 0.0)
+        return ProjectGraphLayout.Point(x, top - y * scale)
+    }
+
+    /** One row of How it runs (section 5), in the order they are drawn. */
+    enum class SettingRow { AUTOMATIC, NO_LINE, LINE, DELIVERY, MAIN_BRANCH, LANDING_CHECK, MERGE_CHECK, AT_MOST }
+    /** The rows a draft draws: a request with no line has its one sentence in place of the line, its delivery, its main branch and
+     * the landing check (ruling D1); Delivery is there only on a main line, and Main branch only for a project with a repository. */
+    fun settingRows(draft: Draft): List<SettingRow> = buildList {
+        add(SettingRow.AUTOMATIC)
+        if (draft.line == null) add(SettingRow.NO_LINE) else {
+            add(SettingRow.LINE)
+            if (draft.line == "MAIN" && draft.deliveryMode != null) add(SettingRow.DELIVERY)
+            if (draft.upstream != null) add(SettingRow.MAIN_BRANCH)
+            add(SettingRow.LANDING_CHECK)
+        }
+        add(SettingRow.MERGE_CHECK)
+        add(SettingRow.AT_MOST)
+    }
+    /** A row's name and its current value, as the row shows them — null for the two rows that are not a name and a value. */
+    fun settingRow(row: SettingRow, draft: Draft): Pair<String, String>? = when (row) {
+        SettingRow.AUTOMATIC, SettingRow.NO_LINE -> null
+        SettingRow.LINE -> RunSettings.tasksLandOn to (if (draft.line == "MAIN") RunSettings.lineMain(draft.main) else RunSettings.lineProjectBranch)
+        SettingRow.DELIVERY -> RunSettings.delivery to (if (draft.agentPushes) RunSettings.deliveryAgentPush else RunSettings.deliveryPlatform)
+        SettingRow.MAIN_BRANCH -> RunSettings.mainBranch to draft.main
+        // Nothing lands on a project branch on a main line, so nothing runs there: None, its editor saying why.
+        SettingRow.LANDING_CHECK -> LandingCheckCopy.label to when {
+            draft.line == "MAIN" -> RunSettings.mergeCheckNone
+            draft.landingCheckCommand.isBlank() -> LandingCheckCopy.inherits
+            else -> RunSettings.mergeCheckSet
+        }
+        SettingRow.MERGE_CHECK -> RunSettings.mergeCheck to (if (draft.hasMergeCheck) RunSettings.mergeCheckSet else RunSettings.mergeCheckNone)
+        SettingRow.AT_MOST -> RunSettings.atMost to "${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}"
+    }
+    /** The value's mark: › closed, ⌄ while its editor is open in place. */
+    fun rowChevron(open: Boolean) = if (open) "⌄" else "›"
     /** The plan as the card reads it: `levels` null when the graph came back folded (a plan too big to list). */
     data class PlanView(val count: Int, val levels: List<List<LevelTask>>?, val ownerConfirmed: List<NamedTask> = emptyList(),
         val evidenceJudged: Int = 0, val startsNow: List<String> = emptyList())
