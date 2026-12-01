@@ -82,7 +82,7 @@ class StartProjectCardCopyTest {
         val card = File(root, "src/web/src/components/StartProjectCard.tsx").readText()
         listOf("line: settings.line ?? null,", "...(draft.line ? { line: draft.line } : {}),",
             "...(draft.line === 'PROJECT_BRANCH' ? {", "{draft.line === null ? (",
-            "{START_NO_LINE}", "{draft.line !== null && draft.deliveryMode !== null ? (",
+            "{START_NO_LINE}", "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (",
             "{draft.line !== null ? <div className=\"start-card-row\" data-landing-check=\"true\">").forEach {
             assertTrue("StartProjectCard.tsx no longer says $it", card.contains(it))
         }

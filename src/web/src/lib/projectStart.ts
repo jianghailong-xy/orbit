@@ -315,6 +315,8 @@ export const RUN_MERGE_CHECK_TIMEOUT_HINT =
 /** The merge check's row on the start card, folded to its value, and what an empty one means. */
 export const RUN_MERGE_CHECK_SET = 'Set';
 export const RUN_MERGE_CHECK_NONE = 'None';
+/** The landing check row's value on a main line, which has no landing step; its editor says why. */
+export const RUN_LANDING_CHECK_NOT_USED = 'Not used';
 export const RUN_MERGE_CHECK_NONE_SAYS = 'Work lands once it rebases cleanly.';
 /** Said under an empty merge check while Automatic would merge the branch into main unchecked. */
 export const RUN_NO_MERGE_CHECK_WARNING =

@@ -168,7 +168,7 @@ final class StartProjectCardCopyParityTests: XCTestCase {
             "...(draft.line === 'PROJECT_BRANCH' ? {",
             "{draft.line === null ? (",
             "<div className=\"start-card-hint\">{START_NO_LINE}</div>",
-            "{draft.line !== null && draft.deliveryMode !== null ? (",
+            "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (",
             "{draft.line !== null ? <div className=\"start-card-row\" data-landing-check=\"true\">",
         ] {
             XCTAssertTrue(card.contains(literal), "\(Self.card) no longer says \(literal)")
