@@ -36,6 +36,10 @@ type fakeSyncDrive struct {
 	failChunkTimes int
 	// onChunk runs at each chunk PUT, before it is answered.
 	onChunk func()
+	// failEnd answers the report that ends the sync with this status, failEndTimes times (-1: always).
+	failEnd      int
+	failEndTimes int
+	endTries     int
 
 	// legacy is a server without the held question and the batch route: they answer 404.
 	legacy bool
@@ -242,7 +246,17 @@ func (d *fakeSyncDrive) serve(w http.ResponseWriter, r *http.Request) {
 		d.opened = driveTestBody(d.t, r)
 		fmt.Fprint(w, `{"id":"sync-1"}`)
 	case r.Method == "PATCH" && route == "/syncs/sync-1":
-		d.reports = append(d.reports, driveTestBody(d.t, r))
+		body := driveTestBody(d.t, r)
+		if status := body["status"]; status != "CHECKING" && status != "UPLOADING" {
+			d.endTries++
+			if d.failEnd != 0 && d.failEndTimes != 0 {
+				d.failEndTimes--
+				w.WriteHeader(d.failEnd)
+				fmt.Fprint(w, `{"message":"not now"}`)
+				return
+			}
+		}
+		d.reports = append(d.reports, body)
 		fmt.Fprint(w, `{"ok":true}`)
 	default:
 		d.t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
@@ -690,5 +704,46 @@ func TestDriveSyncCallEndsTheRecordWhenTheJobDoesNotStart(t *testing.T) {
 	}
 	if len(d.reports) != 1 || d.reports[0]["status"] != "FAILED" || !strings.Contains(d.reports[0]["error"].(string), "Plan mode") {
 		t.Errorf("reports = %v", d.reports)
+	}
+}
+
+func TestDriveSyncTriesTheEndingReportAgainUntilTheServerHasIt(t *testing.T) {
+	out := syncTestTree(t)
+	d, tr := newFakeSyncDrive(t)
+	d.failEnd, d.failEndTimes = http.StatusServiceUnavailable, 2
+	real, _ := driveSyncSource(fileTestSession, out)
+	if _, err := runDriveSync(context.Background(), tr, driveSyncOptions{sessionID: fileTestSession, source: real, dest: "/R"}); err != nil {
+		t.Fatal(err)
+	}
+	if d.endTries != 3 {
+		t.Errorf("the ending report was sent %d times, want 3", d.endTries)
+	}
+	if last := d.reports[len(d.reports)-1]; last["status"] != "DONE" {
+		t.Errorf("the server never had the ending report: last = %v", last)
+	}
+}
+
+func TestDriveSyncEndingReportStopsOnARefusalAndAtItsDeadline(t *testing.T) {
+	d, tr := newFakeSyncDrive(t)
+	d.failEnd, d.failEndTimes = http.StatusConflict, -1
+	if err := endDriveSyncReport(context.Background(), tr, "sync-1", map[string]interface{}{"status": "DONE"}); err == nil {
+		t.Fatal("a refused report answered no error")
+	}
+	if d.endTries != 1 {
+		t.Errorf("a refusal was sent %d times, want 1", d.endTries)
+	}
+
+	d.failEnd, d.failEndTimes, d.endTries = http.StatusBadGateway, -1, 0
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := endDriveSyncReport(ctx, tr, "sync-1", map[string]interface{}{"status": "DONE"}); err == nil {
+		t.Fatal("a report the server never took answered no error")
+	}
+	if took := time.Since(started); took > 4*time.Second {
+		t.Errorf("tried for %v past a 2.5 s deadline", took)
+	}
+	if d.endTries < 2 || d.endTries > 3 {
+		t.Errorf("sent %d times in 2.5 s, want 2 or 3 (waits of 1 s, then 2 s)", d.endTries)
 	}
 }
