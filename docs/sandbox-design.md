@@ -1,9 +1,9 @@
 # Orbit Cloud sandboxes: design (v1)
 
-**Status:** **decided** (owner, 2026-12-01): S1 = A; S2–S7 as recommended. Nothing built. No board yet.
+**Status:** **decided** (owner, 2026-12-01): S1 = A; S2–S7 as recommended; S8 as stated. Nothing built. No board yet.
 
 An agent on an Orbit Cloud runner (the account's managed runner) asks for a **sandbox**: a short-lived container of
-an image it chooses, where it is root. It opens a shell there with `orbit ssh`, copies its checkout in, starts the
+an image it chooses, where it is root. It opens a shell there with `orbit sandbox exec`, copies its checkout in, starts the
 services its tests need and runs them, and cites the result as it cites any `bg_run` job. The owner sees every live
 sandbox on the session, can open a terminal into it, and can stop it.
 
@@ -22,6 +22,7 @@ purpose, and so "run the integration tests" ends at "I could not start the datab
 | S5 | Images | Any public image up to a size ceiling, resolved and recorded by digest, plus a default `orbit-sandbox` image with common toolchains and services. |
 | S6 | Network | Public internet and DNS only, like a runner, and not even Orbit's gateway. No sandbox reaches another sandbox or any runner. |
 | S7 | Where | Orbit Cloud only, behind its own switch, off by default. On a self-hosted runner the tools refuse and point at that machine's Docker. |
+| S8 | CLI | Every command is under `orbit sandbox`; there is no `orbit ssh`. A shell is `orbit sandbox exec`. |
 
 ## 1. Today
 
@@ -56,9 +57,9 @@ agent on the managed runner
   │                                                                              │ admission (pool, quota)
   │                                                                              ▼
   │                                                        Docker channel / Kubernetes ──▶ sandbox (runsc)
-  ├─ orbit ssh <id> [-- cmd]        ── WebSocket via the gateway port ──▶ apiserver ──▶ backend exec ──▶ sandbox
+  ├─ orbit sandbox exec <id> [-- cmd] ── WebSocket via the gateway port ──▶ apiserver ──▶ backend exec ──▶ sandbox
   ├─ orbit sandbox cp …             ── HTTP via the gateway port ──────▶ apiserver ──▶ backend archive ──▶ sandbox
-  └─ bg_run {sandbox: <id>, …}      = a runner job whose process is `orbit ssh <id> -- …`
+  └─ bg_run {sandbox: <id>, …}      = a runner job whose process is `orbit sandbox exec <id> -- …`
 
 owner (web) ── session panel: Sandboxes ── Open terminal (same WebSocket) · Stop
 ```
@@ -211,7 +212,7 @@ A sandbox belongs to the session that created it (S2). Its states:
 - **Elsewhere they refuse** with: "Sandboxes are an Orbit Cloud feature. This runner is your own machine: use its
   Docker."
 - **Gate:** `sandbox_create` is refused in Plan and Don't Ask, with what to do instead. It needs no card in any other
-  mode (S4): making a sandbox runs nothing. What runs in it is gated where it runs: `orbit ssh` is a shell command
+  mode (S4): making a sandbox runs nothing. What runs in it is gated where it runs: `orbit sandbox exec` is a shell command
   under the engine's own permission rules, and `bg_run` under its gate.
 - **Who can use a sandbox:** only its session and the owner. Another session of the same account sees it in
   `sandbox_list` but cannot exec into it, end it or extend it.
@@ -227,17 +228,17 @@ The tool's description warns that whatever the checkout holds (a `.env` included
 
 | Command | What it does |
 | --- | --- |
-| `orbit ssh <id>` | An interactive shell (a pty) in the sandbox, in `/work` when seeded. |
-| `orbit ssh <id> -- <cmd…>` | One command, no pty unless `-t`. stdin is forwarded; the exit code is the command's. |
+| `orbit sandbox exec <id>` | An interactive shell (a pty) in the sandbox, in `/work` when seeded. |
+| `orbit sandbox exec <id> -- <cmd…>` | One command, no pty unless `-t`. stdin is forwarded; the exit code is the command's. |
 | `orbit sandbox cp <path> <id>:<path>` / `orbit sandbox cp <id>:<path> <path>` | Copy files or a directory in or out (a tar), at most 2 GiB. |
-| `orbit sandbox list` / `orbit sandbox end <id>` | As the tools. |
+| `orbit sandbox create` / `list` / `extend <id>` / `end <id>` | As the tools in §7.1, with the same inputs as flags. |
 
 It authenticates as the session it runs in, with the runner credential and session id the runner already gives
 every engine.
 
 ### 7.3 `bg_run` in a sandbox
 
-`bg_run` gains `sandbox: <id>`. The job is an ordinary runner job whose process is `orbit ssh <id> -- <command>`:
+`bg_run` gains `sandbox: <id>`. The job is an ordinary runner job whose process is `orbit sandbox exec <id> -- <command>`:
 
 - its output file, its exit status, `bg_output`, wakes and the TOOL_CALL citation are unchanged;
 - its card, when the mode asks for one, says which sandbox it runs in.
@@ -319,7 +320,7 @@ switch on:
 
 1. A Cloud session creates a sandbox with the default image and `seed: checkout`, starts Postgres in it, and runs the
    apiserver's pg specs with `bg_run {sandbox}`. The job is cited as a TOOL_CALL.
-2. `orbit ssh <id> -- false` exits 1, and `orbit ssh <id>` gives an interactive shell.
+2. `orbit sandbox exec <id> -- false` exits 1, and `orbit sandbox exec <id>` gives an interactive shell.
 3. Each end in §6's table removes the container and records its reason: session end, TTL, idle, `sandbox_end`, Stop
    and switch off.
 4. A third sandbox, and one over a ceiling, are refused with the reasons in §5.
@@ -330,7 +331,7 @@ switch on:
 
 **v1.1:** the Kubernetes backend on production (.3), and the owner's terminal and Stop on every client.
 
-**v2:** microVM sandboxes (Kata or Firecracker) with nested Docker and `docker compose`; `orbit ssh --proxy` as an
+**v2:** microVM sandboxes (Kata or Firecracker) with nested Docker and `docker compose`; `orbit sandbox proxy <id>` as an
 SSH `ProxyCommand` for scp, rsync and VS Code Remote; private registries; a sandbox port previewed in the Cloud
 browser.
 
