@@ -272,7 +272,7 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	case "owner_wait":
 		return s.startOwnerWait(args)
 
-	case "subagent_start", "subagent_wait", "subagent_detach":
+	case "subagent_start", "subagent_wait", "subagent_detach", "subagent_send":
 		return s.handleSubagent(req.Op, args)
 	case "workflow_start":
 		return s.handleWorkflow(req.Op, args)

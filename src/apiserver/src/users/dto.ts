@@ -1,6 +1,6 @@
 import {
   ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength,
-  ValidateBy,
+  ValidateBy, ValidateIf,
 } from 'class-validator';
 import { PermissionMode, TRANSLATION_LANGUAGES, type TranslationLanguage } from '@orbit/shared';
 
@@ -238,6 +238,21 @@ export class UpdateRoleDto {
 export class SetDisabledDto {
   @IsBoolean()
   disabled!: boolean;
+}
+
+/**
+ * An account's Drive quota (admin area, docs/mocks/drive-account-quota): the instance default, its own number of bytes
+ * (`bytes`, required then and only then), or no limit.
+ */
+export class SetDriveQuotaDto {
+  @IsIn(['DEFAULT', 'CUSTOM', 'UNLIMITED'])
+  mode!: 'DEFAULT' | 'CUSTOM' | 'UNLIMITED';
+
+  @ValidateIf((dto: SetDriveQuotaDto) => dto.mode === 'CUSTOM' || dto.bytes !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  bytes?: number;
 }
 
 /** View Orbit as another account, read-only (admin area): why, recorded with it. Trimmed server-side, where a blank one is refused. */

@@ -162,7 +162,7 @@ func handOffUnderSudo(args []string) bool {
 	// not be read may still be able to.
 	if can, err := accountCanRun(account, exe); err == nil && !can {
 		return fail(fmt.Sprintf("%s cannot run %s", account.Username, exe),
-			fmt.Sprintf("Install orbit as %s, with the command under Add a runner, then run it there: orbit %s", account.Username, args[0]))
+			fmt.Sprintf("Install orbit as %s, with the command under Add a machine, then run it there: orbit %s", account.Username, args[0]))
 	}
 	where := ""
 	if home := os.Getenv("ORBIT_HOME"); home != "" {

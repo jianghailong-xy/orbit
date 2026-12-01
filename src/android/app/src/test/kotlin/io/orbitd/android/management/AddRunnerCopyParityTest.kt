@@ -50,6 +50,15 @@ class AddRunnerCopyParityTest {
         for ((name, said) in android) assertEquals(name, web[name], said)
     }
 
+    @Test fun theAgentSectionSaysTheWebsWords() {
+        val android = mapOf(
+            "RUNNER_ASK_AGENT" to RunnerCopy.ASK_AGENT,
+            "RUNNER_ASK_AGENT_HELP" to RunnerCopy.ASK_AGENT_HELP,
+            "RUNNER_RUN_YOURSELF" to RunnerCopy.RUN_YOURSELF,
+            "RUNNER_ADD_LEAD" to RunnerCopy.ADD_LEAD)
+        for ((name, said) in android) assertEquals(name, constants[name], said)
+    }
+
     /** The page's notice: "Last online 3d ago. " only when the server says when that runner last checked in, then the rest. */
     @Test fun theSameNamesNoticeSaysWhenThatRunnerWasLastOnlineOnlyWhenTheServerSays() {
         val nowMs = Instant.parse("2026-10-28T12:00:00Z").toEpochMilli()

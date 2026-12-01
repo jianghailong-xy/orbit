@@ -109,7 +109,8 @@ func TestFactsCarryTheDigestOfTheirOwnBytes(t *testing.T) {
 // frame for raiseTo; ackDelay holds each acknowledgement back. With drainAfterBeats, a connection is told to drain once
 // it has had that many heartbeats. Its link tokens last tokenLife, 1.5s unless set; mints counts them. With
 // processFacts, Welcome says the gateway keeps facts for the process; wantFactsConn answers that connection's first beat
-// with want_facts. firstBeatWhole is, connection by connection, whether its first beat carried its parts whole.
+// with want_facts. firstBeatWhole is, connection by connection, whether its first beat carried its parts whole. beatDelay
+// holds each HeartbeatAck back, and renewalDelay the Welcome of a connection that takes over from one of its process.
 type fakeGateway struct {
 	t               *testing.T
 	failEvery       int
@@ -124,6 +125,8 @@ type fakeGateway struct {
 	tokenLife       time.Duration
 	processFacts    bool
 	wantFactsConn   int
+	beatDelay       time.Duration
+	renewalDelay    time.Duration
 
 	mu       sync.Mutex
 	stored   map[string][]uint64
@@ -201,6 +204,9 @@ func (f *fakeGateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 			_ = old.Close(websocket.StatusNormalClosure, "superseded")
 		}
 	}
+	if old != nil {
+		time.Sleep(f.renewalDelay)
+	}
 	if f.supersedeFirst {
 		supersede()
 		time.Sleep(50 * time.Millisecond)
@@ -249,8 +255,13 @@ func (f *fakeGateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			f.mu.Unlock()
-			_ = write(&linkpb.Frame{Body: &linkpb.Frame_HeartbeatAck{HeartbeatAck: &linkpb.HeartbeatAck{Mode: linkpb.Mode_MODE_LINK,
-				ReconcileJson: []byte(`{"cancelSessionIds":[],"leaseLostSessionIds":[]}`), WantFacts: want}}})
+			beatAck := &linkpb.Frame{Body: &linkpb.Frame_HeartbeatAck{HeartbeatAck: &linkpb.HeartbeatAck{Mode: linkpb.Mode_MODE_LINK,
+				ReconcileJson: []byte(`{"cancelSessionIds":[],"leaseLostSessionIds":[]}`), WantFacts: want}}}
+			if f.beatDelay > 0 {
+				time.AfterFunc(f.beatDelay, func() { _ = write(beatAck) })
+			} else {
+				_ = write(beatAck)
+			}
 			if beats++; f.drainAfterBeats > 0 && beats == f.drainAfterBeats {
 				f.mu.Lock()
 				f.drains++
@@ -468,6 +479,37 @@ func TestADrainedConnectionIsReplacedWithTheTokenInHandWhileItIsGood(t *testing.
 				t.Errorf("produced %d, acknowledged %d, stored %d, unacknowledged %d", w.EventsProduced, w.EventsAcked, stored, sum.Unacknowledged)
 			}
 		})
+	}
+}
+
+// A renewal's new connection takes a while to be welcomed, and the gateway then closes the old one, cutting off the call
+// of a beat it has not answered: the runner must send none on the old connection meanwhile.
+func TestNoHeartbeatIsLostToARenewal(t *testing.T) {
+	fg := &fakeGateway{t: t, beat: 100 * time.Millisecond, beatDelay: 300 * time.Millisecond, renewalDelay: 200 * time.Millisecond,
+		stored: map[string][]uint64{}, byProc: map[string]*websocket.Conn{}}
+	sum, _ := runFleet(t, fg, nil)
+	w := sum.Whole.Counters
+	if w.Renewals < 3 {
+		t.Fatalf("%d renewals: too few to tell", w.Renewals)
+	}
+	if w.HeartbeatsSent != w.HeartbeatAcks {
+		t.Errorf("%d heartbeats sent, %d acknowledged over %d renewals", w.HeartbeatsSent, w.HeartbeatAcks, w.Renewals)
+	}
+}
+
+// A beat a runner stops waiting for, as the drain timeout or a signal makes it, is counted as in flight, so that the
+// report can tell it from one that went unanswered while the runner was running.
+func TestAHeartbeatOutWhenARunnerStopsIsCountedInFlight(t *testing.T) {
+	fg := &fakeGateway{t: t, beat: 100 * time.Millisecond, beatDelay: 2 * time.Second, tokenLife: time.Hour,
+		stored: map[string][]uint64{}, byProc: map[string]*websocket.Conn{}}
+	sum, _ := runFleet(t, fg, func(o *options) { o.drainTimeout = 50 * time.Millisecond })
+	w := sum.Whole.Counters
+	if w.HeartbeatsInFlight != 3 || w.HeartbeatsSent != w.HeartbeatAcks+w.HeartbeatsInFlight {
+		t.Errorf("%d sent, %d acknowledged, %d in flight at the stop; want one in flight for each of the 3 runners",
+			w.HeartbeatsSent, w.HeartbeatAcks, w.HeartbeatsInFlight)
+	}
+	if n := sum.Steady.Counters.HeartbeatsInFlight; n != 0 {
+		t.Errorf("the steady window counts %d beats in flight at the stop", n)
 	}
 }
 

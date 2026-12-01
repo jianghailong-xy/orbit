@@ -530,3 +530,136 @@ test('the cap of 8 references still holds with anchored URLs', () => {
   assert.equal(refs.length, 8);
   assert.equal(refs[0].at, RECORD_ID);
 });
+
+// ── Workspaces and machines, as the owner's @ names them (board docs/mocks/at-workspace-machine) ──
+
+const WORKSPACE_ID = '0198b0a1-7c3e-7d2a-9b11-5f2e8c4d6a06';
+const WORKSPACE_PUBLIC_ID = uuidToBase62(WORKSPACE_ID);
+const HPC_PUBLIC_ID = uuidToBase62(HPC_RUNNER);
+/** A heartbeat a moment ago: what makes an ONLINE row read online. */
+const BEAT = new Date(Date.now() - 5_000);
+
+function makeInfraService(opts: { offline?: boolean } = {}) {
+  const asked: any[] = [];
+  const prisma = {
+    workspace: {
+      findFirst: async ({ where }: any) =>
+        where.ownerId === OWNER && where.id === WORKSPACE_ID && where.deletedAt === null
+          ? {
+              id: WORKSPACE_ID,
+              name: 'orbit-ws01',
+              workDir: '/root/orbit',
+              workDirExists: true,
+              workDirIsGit: true,
+              workDirFreeBytes: 112_400_000_000n,
+              enableWorktree: true,
+              model: 'claude-opus-5-5',
+              effort: 'high',
+              maxConcurrentTasks: 3,
+              runnerId: HPC_RUNNER,
+              runner: { name: 'hpc', displayName: null, status: opts.offline ? 'OFFLINE' : 'ONLINE', lastHeartbeatAt: new Date(), presence: null },
+              // What the block must never carry, were the select ever widened.
+              env: { SECRET_TOKEN: 'sk-live-123' },
+            }
+          : null,
+    },
+    runner: {
+      findFirst: async ({ where }: any) =>
+        where.ownerId === OWNER && where.id === HPC_RUNNER
+          ? {
+              id: HPC_RUNNER,
+              name: 'hpc',
+              displayName: null,
+              hostname: 'hpc-01',
+              status: opts.offline ? 'OFFLINE' : 'ONLINE',
+              version: '0.1.261',
+              lastHeartbeatAt: opts.offline ? new Date('2026-12-01T08:00:00.000Z') : BEAT,
+              presence: null,
+              maxConcurrent: 8,
+              burstConcurrent: 10,
+              capabilities: ['provider:claude', 'os:linux'],
+              engines: [{ engine: 'claude', version: '2.4.1', auth: 'yes' }, { engine: 'codex', version: '0.98', auth: 'no' }],
+              workspaces: [{ name: 'orbit-data' }, { name: 'orbit-ws01' }],
+            }
+          : null,
+    },
+    session: {
+      groupBy: async (args: any) => {
+        asked.push(args.where);
+        return [{ phase: 'RUNNING', _count: { _all: 4 } }, { phase: 'PENDING', _count: { _all: 2 } }];
+      },
+      count: async ({ where }: any) => (where.approvals ? 1 : where.turnState === 'IN_FLIGHT' ? 5 : 2),
+      findFirst: async () => ({
+        id: SESSION_ID,
+        title: 'AI First design',
+        phase: 'RUNNING',
+        lastTurnAt: new Date('2026-12-01T07:59:00.000Z'),
+        createdAt: new Date('2026-12-01T07:00:00.000Z'),
+      }),
+    },
+  } as never;
+  return { service: new ReferenceExpansionService(prisma), asked };
+}
+
+test('an @workspace chip on the owner\'s message appends where it runs and what its sessions are doing', async () => {
+  const { service, asked } = makeInfraService();
+  const typed = `why is [@orbit-ws01](orbit-workspace:${WORKSPACE_PUBLIC_ID}) slow`;
+
+  const out = (await service.expand(OWNER, typed, { ...OWNER_OPTS, runnerId: HPC_RUNNER }))!;
+
+  assert.ok(out.startsWith(`${typed}\n\n<referenced-workspace id="${WORKSPACE_PUBLIC_ID}">`), out);
+  assert.match(out, /Name {8}orbit-ws01/);
+  assert.match(out, /Machine {5}hpc · online \(this runner\)/);
+  assert.match(out, /Directory {3}\/root\/orbit · git · worktrees on · 112 GB free/);
+  assert.match(out, /Defaults {4}model claude-opus-5-5 · effort high · 3 concurrent tasks/);
+  assert.match(out, /Sessions {4}4 running, 2 queued, 1 waiting on the owner/);
+  assert.match(out, new RegExp(`Latest {6}"AI First design" \\(id ${SESSION_PUBLIC_ID}\\) RUNNING`));
+  assert.equal(out.includes('sk-live'), false, 'workspace env reached the agent');
+  assert.equal(out.includes(WORKSPACE_ID), false, 'the raw uuid reached the agent');
+  // Counted among its live sessions only.
+  assert.deepEqual(asked[0].workspaceId, WORKSPACE_ID);
+  assert.equal(asked[0].finishedAt, null);
+});
+
+test('an @machine chip appends whether it can take work', async () => {
+  const { service } = makeInfraService();
+  const typed = `is [@hpc](orbit-machine:${HPC_PUBLIC_ID}) full?`;
+
+  const out = (await service.expand(OWNER, typed, OWNER_OPTS))!;
+
+  assert.ok(out.includes(`<referenced-machine id="${HPC_PUBLIC_ID}">`), out);
+  assert.match(out, /Name {8}hpc \(hostname hpc-01\) · linux · not this runner/);
+  assert.match(out, new RegExp(`State {7}online · last heartbeat ${BEAT.toISOString()} · runner 0.1.261`));
+  assert.match(out, /Slots {7}5 of 8 busy \(burst 10\) · 2 queued/);
+  assert.match(out, /Workspaces {2}2: orbit-data, orbit-ws01/);
+  assert.match(out, /Engines {5}claude 2.4.1, codex 0.98 \(signed out\)/);
+});
+
+test('a machine whose heartbeat went quiet reads offline, as every client draws it', async () => {
+  const { service } = makeInfraService();
+  const r = await (service as any).prisma.runner.findFirst({ where: { ownerId: OWNER, id: HPC_RUNNER } });
+  (service as any).prisma.runner.findFirst = async () => ({ ...r, lastHeartbeatAt: new Date('2026-11-01T08:00:00.000Z') });
+
+  const out = (await service.expand(OWNER, `[@hpc](orbit-machine:${HPC_PUBLIC_ID})`, OWNER_OPTS))!;
+
+  assert.match(out, /State {7}offline since 2026-11-01T08:00:00.000Z/);
+});
+
+test('an offline machine says since when, and has no slots line', async () => {
+  const { service } = makeInfraService({ offline: true });
+
+  const out = (await service.expand(OWNER, `[@hpc](orbit-machine:${HPC_PUBLIC_ID})`, OWNER_OPTS))!;
+
+  assert.match(out, /State {7}offline since 2026-12-01T08:00:00.000Z/);
+  assert.equal(/Slots/.test(out), false, out);
+});
+
+test('a workspace or machine the sender does not own, or an agent\'s link to one, expands to nothing', async () => {
+  const { service } = makeInfraService();
+  const stranger = uuidToBase62('0198b0a1-7c3e-7d2a-9b11-5f2e8c4d6aff');
+  const typed = `[@x](orbit-workspace:${stranger}) [@y](orbit-machine:${stranger})`;
+  assert.equal(await service.expand(OWNER, typed, OWNER_OPTS), typed);
+
+  const agent = `[@orbit-ws01](orbit-workspace:${WORKSPACE_PUBLIC_ID})`;
+  assert.equal(await service.expand(OWNER, agent, { sessionId: OTHER_SESSION }), agent);
+});

@@ -38,6 +38,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import type { PendingEvidenceJudgment } from './pending-evidence-judgments';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * The three states in which a submitted completion evidence revision used to have NO ADDRESSEE, and
@@ -301,15 +302,13 @@ async function task(
 
 /** The row an envelope cites, recorded under the run that submits it. */
 async function citedToolCall(db: PrismaClient, sessionId: string, ref: string): Promise<void> {
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId,
       name: 'Bash',
       toolUseId: ref,
       input: { command: 'npm test', description: 'the command this evidence is about' },
       isError: false,
-    },
-  });
+    });
 }
 
 /** The four-field envelope, quoting one live standard and citing one row of this task's own. */

@@ -363,4 +363,18 @@ describe('the composer offers the engine’s suggested next message', () => {
     await waitForUi(() => expect(mounted().textContent).toContain('the retry now waits for the socket'));
     expect(offered()).toBeNull();
   });
+
+  // A message sent into Completed brings the conversation back to Open, so the box still takes one.
+  it('offers it in a Completed session', async () => {
+    session = { ...PARKED, lifecycleState: 'COMPLETED', completedAt: '2026-10-08T03:06:00Z' };
+    await mount();
+    await waitForUi(() => expect(offered()).toBe(SUGGESTION));
+  });
+
+  it('offers nothing in the Trash', async () => {
+    session = { ...PARKED, lifecycleState: 'TRASH', deletedAt: '2026-10-08T03:06:00Z' };
+    await mount();
+    await waitForUi(() => expect(mounted().textContent).toContain('the retry now waits for the socket'));
+    expect(offered()).toBeNull();
+  });
 });

@@ -28,7 +28,7 @@ final class SettingsHomeTests: XCTestCase {
         XCTAssertEqual(SettingsHome.githubValue(GithubIntegration(available: true, connected: true, login: "ada")), "@ada")
         XCTAssertEqual(SettingsHome.githubValue(GithubIntegration(available: true, connected: false)), nil)
         XCTAssertEqual(SettingsHome.rows(.machines), [], "the view lists the machines themselves, then Add machine")
-        XCTAssertEqual(MachinesAndModels.addMachine, "Add machine")
+        XCTAssertEqual(MachinesAndModels.addMachine, "Add a machine")
         XCTAssertEqual(SettingsHome.rows(.providers), [.providers])
     }
 

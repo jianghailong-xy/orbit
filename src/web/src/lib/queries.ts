@@ -280,8 +280,6 @@ export const meQuery = () =>
 export interface StorageUsage {
   totalBytes: number;
   fileCount: number;
-  /** Set on an instance that limits what one account keeps. */
-  quotaBytes: number | null;
   projects: { projectId: string; title: string; bytes: number; fileCount: number }[];
   tasks: { taskId: string; title: string; bytes: number; fileCount: number }[];
   /** Oldest first, ending with this week; `weekStart` is that week's Monday, YYYY-MM-DD. */
@@ -1982,6 +1980,8 @@ export interface DriveUsage {
   storeUsedBytes?: number;
   storeQuotaBytes?: number;
   nearQuota?: boolean;
+  /** The account's Drive quota, which `driveBytes` counts against; absent when it has none. */
+  quotaBytes?: number;
 }
 
 export const driveUsageQuery = () =>

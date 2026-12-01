@@ -177,7 +177,7 @@ class A13dStackDeviceTest {
         val before = keep("server-runners-before", "runners").objects()
         click(hasText("Machines & models") and hasClickAction()); await("a13d-spare")
         // The machines sit under what needs you and what each engine runs on: bring them on screen.
-        compose.onNode(hasText("Add Runner") and hasClickAction()).performScrollTo()
+        compose.onNode(hasText(RunnerCopy.ADD) and hasClickAction()).performScrollTo()
         capture("stack-runners")
         val names = before.map { it.s("displayName")?.takeIf(String::isNotEmpty) ?: it.s("name").orEmpty() }
         val firstId = before.first().s("id")!!

@@ -82,7 +82,7 @@ const lengthOf = (value: string): number => [...value].length;
 
 /** The principal an import writes as: the calling session, origin `import` (contract `import.propose.origin`). */
 export function wikiImportPrincipal(ownerId: string, sessionId: string): WikiPrincipal {
-  return { origin: 'import', ownerId, userId: null, sessionId, toolCallId: null };
+  return { origin: 'import', ownerId, userId: null, sessionId };
 }
 
 /**

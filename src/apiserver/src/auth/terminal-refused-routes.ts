@@ -63,6 +63,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'DELETE /tasks/:id/dependencies/:dependsOnTaskId',
   'DELETE /tasks/:id/share',
   'DELETE /terminals/:id',
+  'DELETE /users/me',
   'DELETE /users/me/avatar',
   'DELETE /wiki/spaces/:id',
   'DELETE /wiki/spaces/:id/purge',

@@ -217,9 +217,11 @@ object ObjectId {
 
 object OrbitLinks {
     private val references = mapOf("session" to Destination.SESSION, "task" to Destination.TASK,
-        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, "list" to Destination.LIST)
+        "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, "list" to Destination.LIST,
+        // What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): the workspace's page, the machine's.
+        "workspace" to Destination.WORKSPACE, "machine" to Destination.RUNNER)
     // `orbit://project/<id>` is a merge push's (A11-9): the project's sessions page. Like `orbit://wiki/<space>`, no iOS DeepLink host.
-    private val deepLinks = references.filterKeys { it !in setOf("project", "wiki") } +
+    private val deepLinks = references.filterKeys { it !in setOf("project", "wiki", "workspace", "machine") } +
         mapOf("watch" to Destination.WATCH, "runner" to Destination.RUNNER, "wiki" to Destination.WIKI, "project" to Destination.PROJECT_SESSIONS,
             // `orbit://schedule/<id>`: a scheduled task's push that names no run session opens the Scheduled page, its detail sheet open.
             "schedule" to Destination.SCHEDULED)
@@ -291,7 +293,8 @@ object OrbitLinks {
             val query = uri.rawQuery ?: if (uri.isOpaque) uri.rawSchemeSpecificPart.substringAfter('?', "") else null
             val record = if (kind == Destination.SESSION) query?.split('&')?.firstOrNull { it.startsWith("at=") }
                 ?.substringAfter('=')?.let { URLDecoder.decode(it, "UTF-8") }?.let(ObjectId::canonical) else null
-            OrbitRoute(kind, canonical, recordId = record, origin = origin)
+            // A workspace's page is its own root: the workspace it is entered over is itself, as the drawer opens it.
+            OrbitRoute(kind, canonical, workspaceId = canonical.takeIf { kind == Destination.WORKSPACE }, recordId = record, origin = origin)
         }
     } catch (_: Exception) { null } }
 }

@@ -8,7 +8,7 @@ summary: 让 Orbit 指向你某台机器上的文件夹，这样 Agent 就有地
 ## 创建
 
 1. 打开 **Settings**。在 **Workspaces** 下按 **New workspace**（**+** 按钮）。
-2. 选择机器。只有 **Online** 的机器才能创建新工作区。还没有机器时，你会看到 **No machines yet** 和一个 **Register a machine** 按钮。
+2. 选择机器。只有 **Online** 的机器才能创建新工作区。还没有机器时，你会看到 **No machines yet** 和一个 **Add a machine** 按钮。
 3. 填写 **Location**：
    - **Name**：列表里显示的短名称，例如 `tea-cli builder`。
    - **Working directory**：那台机器上的绝对路径，例如 `/home/mia/code/site`。它必须存在，并且 Runner 使用的用户账户必须能写入。

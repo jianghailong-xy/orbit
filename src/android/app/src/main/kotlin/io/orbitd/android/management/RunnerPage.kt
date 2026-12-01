@@ -92,7 +92,7 @@ internal object RunnerCopy {
     fun locationViaProxy(place: String) = "📍 $place (via proxy)"
     fun versionTag(version: String) = "v$version"
     fun runningOf(active: Int, max: Int) = "$active of $max running"
-    const val ADD = "Add Runner"
+    const val ADD = "Add a machine"
     const val ADD_FOOTER = "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
     const val NEEDS_ATTENTION = "Needs Attention"
     const val CAPACITY = "Capacity"
@@ -189,6 +189,11 @@ internal object RunnerCopy {
         "~/.orbit/config.json and it restarts."
     const val REMOVE = "Remove Runner"
     const val REMOVE_FOOTER = "Removes it and its workspaces from your account. Register the machine again to add it back."
+    /** The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and Copy prompt are WelcomeCopy's. */
+    const val ASK_AGENT = "Ask the agent on that machine"
+    const val ASK_AGENT_HELP =
+        "Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you."
+    const val RUN_YOURSELF = "Or run the command yourself"
     const val ADD_LEAD = "Run this on the machine you want to add. It installs Orbit, then asks you to confirm the machine is yours."
     const val COPY = "Copy"
     const val SHARE = "Share"

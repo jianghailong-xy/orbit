@@ -987,6 +987,7 @@ func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSessio
 	if len(pendingShellCtx) > 0 {
 		text = strings.Join(pendingShellCtx, "\n") + "\n\n" + text
 	}
+	text = leadWithReplyFileCorrection(job.SessionID, resp, text)
 	if len(paths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(paths), strings.Join(paths, ", "))

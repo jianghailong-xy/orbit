@@ -75,6 +75,8 @@ struct ConsoleView: View {
     /// read the address from a second state built an empty sheet on its first press.
     @State private var projectSheet: ProjectSheetTarget?
     @State private var afterProjectSheet: (() -> Void)?
+    /// The sheet opens at full height every time (owner 2026-12-01); a drag can still take it to medium.
+    @State private var projectSheetDetent: PresentationDetent = .large
     #endif
 
     var body: some View {
@@ -711,7 +713,7 @@ struct ConsoleView: View {
                 })
             }
             .environment(appModel)
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large], selection: $projectSheetDetent)
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $taggingSession) { session in
@@ -843,11 +845,12 @@ struct ConsoleView: View {
     /// The project glyph and the project's session count ("⊞ 11"); while anything the sheet shows is
     /// active the glyph gives its place to the session rows' spinner, in the accent (owner
     /// 2026-11-17, docs/mocks/project-sessions-button-running, option C). A press puts the
-    /// project's sessions page up as a sheet, opening at medium height.
+    /// project's sessions page up as a sheet, opening at full height.
     private func projectSessionsButton(_ projectID: String) -> some View {
         let count = appModel.projectSessionCount(projectID)
         let active = appModel.projectActive(projectID)
         return Button {
+            projectSheetDetent = .large
             projectSheet = ProjectSheetTarget(
                 address: appModel.projectSheetAddress(projectID, session: appModel.session(id: sessionID)))
         } label: {
@@ -1250,6 +1253,8 @@ struct TranscriptView: View {
         // Held by its runner's update (board 5 of docs/mocks/runner-update-drain): the foot row of
         // the reader's last message says so, or, before there is one, the queued page does.
         .environment(\.runnerUpdatingFoot, runnerUpdatingFoot)
+        // A turn its owner started over the runner's limit: `Running  over limit · 17/16` under its message.
+        .environment(\.runningOverLimitFoot, runningOverLimitFoot)
         // …and where that message is one no runner has taken, Cancel beside the tag (`HeldCancel`).
         .environment(\.heldCancel, { [console] bubble in Task { await console.cancelHeld(bubble) } })
         // A `Not sent` message's Retry and Put back; Retry waits while another send is on its way.
@@ -1282,6 +1287,14 @@ struct TranscriptView: View {
         guard let session = runnerUpdatingSession, !runnerUpdatingTailHeld,
               let id = RunnerUpdating.footBubbleID(console.state.items, accepted: console.state.accepted) else { return nil }
         return RunnerUpdatingFoot(bubbleID: id, session: session, machine: console.runnerName, runnerID: console.runnerID)
+    }
+
+    /// The message whose turn runs over its runner's limit (web `overflowSeq`), while the session runs.
+    private var runningOverLimitFoot: RunningOverLimitFoot? {
+        guard let session = app.session(id: console.sessionID), session.effectiveRunState == .running,
+              let overflow = session.runningOverLimit,
+              let id = QueuedCapacity.overLimitBubbleID(console.state.items) else { return nil }
+        return RunningOverLimitFoot(bubbleID: id, overflow: overflow)
     }
 
     /// The tag a queued-tail turn the update holds reads in place of `Queued`.

@@ -17,7 +17,7 @@ orbit doctor    # 引擎、登录状态、服务的 PATH
 ## 注册无法完成
 
 - 在机器上检查服务器有响应：`curl -fsS https://your-orbit-server/healthz` 应打印 `ok`。
-- 在登录正确账户的状态下，于过期前批准浏览器页面。页面过期时，从 **Register a machine** 复制一条新命令。
+- 在登录正确账户的状态下，于过期前批准浏览器页面。页面过期时，从 **Add a machine** 复制一条新命令。
 - 如果 `orbit status` 显示 "no runner registered"，再次运行安装命令。
 
 ## 已注册，但显示 Offline

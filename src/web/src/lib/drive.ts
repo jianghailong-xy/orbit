@@ -267,6 +267,34 @@ export function formatSize(bytes: number): string {
   return `${value < 10 ? value.toFixed(1).replace(/\.0$/, '') : Math.round(value)} ${UNITS[unit]}`;
 }
 
+const BINARY_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+
+/**
+ * "52.1 GiB", "50 GiB", "1 TiB": binary units, one decimal under 100, none above — how a Drive quota reads wherever it is
+ * shown or set, so that the 50 GiB an administrator set reads back as 50 GiB (formatSize would say 54 GB).
+ */
+export function formatBinarySize(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < BINARY_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  if (unit === 0) return `${value} B`;
+  return `${value < 100 ? Math.round(value * 10) / 10 : Math.round(value)} ${BINARY_UNITS[unit]}`;
+}
+
+/** The code of a Drive write refused because the account's Drive is at its quota (507). */
+export const DRIVE_STORAGE_FULL = 'DRIVE_STORAGE_FULL';
+
+/** What an upload refused for a full Drive says, from the refusal's used and quota bytes. */
+export function driveFullMessage(refusal: { usedBytes?: number; quotaBytes?: number }, name: string, size: number): string {
+  const used = refusal.usedBytes !== undefined && refusal.quotaBytes !== undefined
+    ? `${formatBinarySize(refusal.usedBytes)} of ${formatBinarySize(refusal.quotaBytes)} in use, so `
+    : '';
+  return `Drive is full: ${used}“${name}” (${formatBinarySize(size)}) was not uploaded. Empty Trash or delete files to make room, or ask your administrator for a larger quota.`;
+}
+
 /** "14:02" today, "Yesterday", "Nov 16" this year, "Nov 16, 2025" before. */
 export function formatWhen(iso: string, now = new Date()): string {
   const at = new Date(iso);

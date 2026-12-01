@@ -42,6 +42,8 @@ type fakeDoor struct {
 	delay func(r *http.Request) time.Duration
 	// loseCommitAnswers commits are applied and then answered 502, as when the answer is lost on the way.
 	loseCommitAnswers int
+	// usage is what /usage answers; nil answers no drive bytes and no quota.
+	usage *door.Usage
 }
 
 type fakeEntry struct {
@@ -344,6 +346,10 @@ func (f *fakeDoor) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(door.Changes{Changes: out, Cursor: fmt.Sprintf("%d:0", f.seq)})
 	case route == "/usage":
+		if f.usage != nil {
+			reply(f.usage)
+			return
+		}
 		reply(map[string]int64{"driveBytes": 0})
 	default:
 		refuse(w, 404, "NO_ROUTE", nil)
