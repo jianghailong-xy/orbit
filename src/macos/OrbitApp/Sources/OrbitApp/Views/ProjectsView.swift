@@ -2881,6 +2881,7 @@ struct OwnerStartProjectSheet: View {
                 .toolbar { ApprovalReviewCloseButton { dismiss() } }
         }
         .task { await store.loadStartCard() }
+        .startReviewSheetSizing()
     }
 
     /// Drawn once the three reads it is set from have answered — the document, the seal, and the

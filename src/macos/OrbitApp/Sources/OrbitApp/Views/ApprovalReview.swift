@@ -1,5 +1,8 @@
 import SwiftUI
 import OrbitKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// Stores an address, so the review continues to read live state after its transcript row moves.
 enum ApprovalReviewTarget: Identifiable {
@@ -372,8 +375,119 @@ struct ApprovalReviewSheet: View {
         #else
         .frame(minWidth: 520, minHeight: 560)
         #endif
+        .startReviewSheetSizing(isStartReview)
+    }
+
+    /// Whether the sheet holds "Start this project?", whose layout its width chooses.
+    private var isStartReview: Bool {
+        if case .delivered(let card) = target, case .startProject = card.kind { return true }
+        return false
     }
 }
+
+extension View {
+    /// iPadOS: the start review's sheet sized over the window it is presented in
+    /// (`StartProject.reviewSheetSize`) — page-style where that reaches the wide layout, an iPad in
+    /// landscape; form-style otherwise — so that the layout the review takes is its own measured
+    /// width's to say (docs/design/start-card-system.md, sections 3 and 8). A window without regular
+    /// room both ways (a phone, a narrow split) keeps the system's sheet; so does macOS, whose sheet
+    /// is sized where it is presented.
+    @ViewBuilder
+    func startReviewSheetSizing(_ applies: Bool = true) -> some View {
+        #if os(iOS)
+        if applies { modifier(StartReviewSheetSizing()) } else { self }
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct StartReviewSheetSizing: ViewModifier {
+    /// The window as the sheet last saw it; until then, the key window's.
+    @State private var window: WindowRoom?
+
+    func body(content: Content) -> some View {
+        let room = window ?? WindowRoom.key
+        sized(content, room)
+            .background(WindowRoomReader { window = $0 })
+    }
+
+    @ViewBuilder
+    private func sized(_ content: Content, _ room: WindowRoom) -> some View {
+        if #available(iOS 18.0, *), room.regular,
+           let size = StartProject.reviewSheetSize(windowWidth: Double(room.size.width),
+                                                   windowHeight: Double(room.size.height)) {
+            // Its ideal size, which a fitted sheet takes and the review then fills.
+            content
+                .frame(idealWidth: CGFloat(size.width), idealHeight: CGFloat(size.height))
+                .presentationSizing(.fitted)
+        } else {
+            content
+        }
+    }
+}
+
+/// A window's size, and whether it is regular both ways (an iPad's, or a wide enough split of one).
+private struct WindowRoom: Equatable {
+    var size: CGSize
+    var regular: Bool
+
+    init(_ window: UIWindow?) {
+        size = window?.bounds.size ?? .zero
+        regular = window?.traitCollection.horizontalSizeClass == .regular
+            && window?.traitCollection.verticalSizeClass == .regular
+    }
+
+    @MainActor static var key: WindowRoom {
+        WindowRoom(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow))
+    }
+}
+
+/// Says the window the sheet is in each time it lays out, which a turn of the device or a resized
+/// window makes it do.
+private struct WindowRoomReader: UIViewRepresentable {
+    let onChange: (WindowRoom) -> Void
+
+    func makeUIView(context: Context) -> Reader {
+        let view = Reader()
+        view.isUserInteractionEnabled = false
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ view: Reader, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class Reader: UIView {
+        var onChange: ((WindowRoom) -> Void)?
+        private var last: WindowRoom?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        private func report() {
+            guard let window else { return }
+            let room = WindowRoom(window)
+            guard room != last else { return }
+            last = room
+            let onChange = onChange
+            DispatchQueue.main.async { onChange?(room) }
+        }
+    }
+}
+#endif
 
 extension ConsoleModel.AnsweredApproval {
     /// The record the review draws this approval as: the sheet's title, and the line where its
