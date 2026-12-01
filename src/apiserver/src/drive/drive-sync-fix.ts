@@ -166,16 +166,18 @@ export class DriveSyncFix {
           select: { id: true },
         });
     const workspaceId = ran?.workspaceId ?? onRunner?.id;
+    // Not the body's workspaceId, which a Drive chat's create ignores (every new chat runs on Orbit Cloud): this chat
+    // has to run where the sync's source folder is, so it names the workspace through the internal option.
     const created = await this.chats.create(
       ownerId,
       {
         text: driveSyncFixMessage(sync, mode, 'NEW_CHAT'),
         clientTurnId: randomUUID(),
-        ...(workspaceId ? { workspaceId } : {}),
         noFolder: true,
       },
       null,
       credential,
+      workspaceId ? { onWorkspace: workspaceId } : {},
     );
     return { via: 'NEW_CHAT' as const, sessionId: created.sessionId };
   }

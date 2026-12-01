@@ -12,6 +12,7 @@ import {
   credentialEngines,
   credentialIsAnthropicBound,
   fastModeAvailable,
+  DRIVE_CHAT_CWD_V1,
   HELP_ASK_V1,
   OVER_CAPACITY_V1,
   openCodeKeyOf,
@@ -20,6 +21,7 @@ import {
   type RunnerModelCatalog,
 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { isSystemWorkspace } from '../workspaces/visible-workspace';
 import { runtimeCatalogModels } from '../common/runtime-model';
 import { sessionHeldSql } from '../common/session-release';
 import { turnStateFilter, turnStateOf } from '../sessions/session-turn-state';
@@ -704,6 +706,20 @@ export class QueueService {
                   AND ${HELP_ASK_V1} = ANY(r.capabilities)
               )
             )
+            -- A session of the owner's Drive-chat workspace (migration 2047, docs/drive-chat-runs-on-cloud.md S7e) only to
+            -- a runner whose heartbeat declares drive-chat-cwd/v1, as the Ask is gated: an older one would make the
+            -- drive's mount point when the drive is not mounted, and load engine project config from the drive. It
+            -- waits, queued, for the runner's next report of a newer image.
+            AND (
+              s."workspace_id" IS NULL
+              OR NOT EXISTS (
+                SELECT 1 FROM "workspace" dw WHERE dw.id = s."workspace_id" AND dw."system_purpose" IS NOT NULL
+              )
+              OR EXISTS (
+                SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
+                  AND ${DRIVE_CHAT_CWD_V1} = ANY(r.capabilities)
+              )
+            )
             -- Legacy runners treat an unknown provider as Claude. Require a positive OpenCode
             -- capability advertisement so an upgraded server can never dispatch one of these
             -- rows to a pre-0.1.82 process during a rolling release: a session recorded on
@@ -1329,6 +1345,9 @@ export class QueueService {
       // workDir before the engine starts when it is missing (docs/first-workspace-contract.md §4). Only when true, so
       // every other claim keeps the shape it had.
       ...(workspace?.autoCreateWorkDir ? { createWorkDir: true } : {}),
+      // The owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7a-S7d): its workDir is the mounted drive,
+      // which the runner never makes and loads no engine project config from. Only when set, as above.
+      ...(isSystemWorkspace(workspace) ? { driveChat: true } : {}),
       // The branch this session merges into — its own recorded target, a code task's project
       // integration line, else the workspace's remembered default. Lets the runner judge
       // "already merged" against that branch instead of main.
