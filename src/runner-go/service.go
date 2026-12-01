@@ -37,7 +37,8 @@ var (
 
 // setupService installs + starts a background service that runs `orbit run` (with
 // ORBIT_HOME=orbitHome) and restarts on failure, and returns the service it started, for
-// `orbit register` to wait on. Linux uses systemd; macOS uses a launchd LaunchAgent.
+// `orbit register` to wait on. Linux uses systemd; macOS uses a launchd LaunchAgent; Windows uses a
+// scheduled task started at the account's sign-in (service_windows_task.go).
 // Returns an error instead of exiting, so `orbit register` can call it best-effort. The
 // runner authenticates through the machine's local Claude Code login, so no API key is
 // involved here.
@@ -57,8 +58,10 @@ func setupService(orbitHome string, proxyVars []envVar) (*runnerService, error) 
 		})
 	case "darwin":
 		return installLaunchd(exe, orbitHome, launchdLabel, proxyVars)
+	case "windows":
+		return installWindowsTask(exe, orbitHome, proxyVars)
 	default:
-		return nil, errors.New("background service is only supported on Linux (systemd) and macOS (launchd); run `orbit run` under your own supervisor")
+		return nil, errors.New("background service is only supported on Linux (systemd), macOS (launchd) and Windows (a logon task); run `orbit run` under your own supervisor")
 	}
 }
 
@@ -103,6 +106,8 @@ func uninstallService() {
 			}
 		}
 		uninstallLaunchd(home, launchdLabel)
+	case "windows":
+		uninstallWindowsTask()
 	}
 }
 
