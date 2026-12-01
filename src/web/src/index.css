@@ -14420,8 +14420,10 @@ button.chat-jump-start:hover {
   height: auto;
   margin: -10px -12px;
   padding: 0;
+  border-width: 0;
   border-radius: 0;
   font-size: 13.5px;
+  line-height: inherit;
 }
 .start-card-setting-select .orbit-select-trigger {
   padding: 10px 12px;

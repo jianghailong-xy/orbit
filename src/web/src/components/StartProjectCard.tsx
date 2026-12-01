@@ -705,10 +705,12 @@ export function StartProjectCard({
                     onChange={(event) => set({ landingCheckCommand: event.target.value })} />
                   <div className="start-card-hint">{LANDING_CHECK_COPY.HINT}</div>
                   {!draft.landingCheckCommand && <div className="start-card-hint">{inheritedLandingCommand(draft.mergeCheckCommand || null)}</div>}
-                  <NumberInput className="project-check-timeout start-card-budget" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
-                    aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
-                    placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
-                    onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
+                  <div className="start-card-budget">
+                    <NumberInput className="project-check-timeout" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
+                      aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
+                      placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
+                      onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
+                  </div>
                   <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
                   {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
                 </>}
