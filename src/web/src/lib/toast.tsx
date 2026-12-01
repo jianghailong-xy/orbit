@@ -163,6 +163,14 @@ const TOAST = {
   },
   destroy: clearToasts,
   sessionNotice,
+  // A result about several sessions at once (rows picked in the list, Empty Trash): no one session to go
+  // back to, so no subtitle; keyed by `event`, so the next such result takes its place.
+  sessionsNotice: ({ event, headline, detail, tone = 'neutral', icon, action }: Omit<SessionNoticeOptions, 'sessionId' | 'sessionTitle'>): void => {
+    const toastTone: ToastTone = tone === 'danger' ? 'neutral' : tone;
+    const line = detailOf(headline, detail);
+    announce(headline, toastTone === 'error' || toastTone === 'warning', line);
+    showToast({ message: headline, detail: line, tone: toastTone, icon, action, key: `sessions-${event}` });
+  },
   // Complete/Trash are the two reversible session results. Keep the convenience method
   // so their Undo behavior stays identical while sharing the generic result-card surface.
   sessionAction: ({ sessionId, sessionTitle, action, onUndo }: SessionActionToastOptions): void => {

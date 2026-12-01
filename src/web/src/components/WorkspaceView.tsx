@@ -373,6 +373,7 @@ import {
   createInteractiveSession,
   createSessionFolder,
   deleteSession,
+  emptySessionTrash,
   deleteSessionFolder,
   cleanUpWorkspaceRepo,
   enableWorkspaceIsolation,
@@ -1166,6 +1167,21 @@ function ContextWindowIndicator({
     </Popover>
   );
 }
+
+/** Copy for rows picked with Shift/⌘-click and for emptying Trash (docs/mocks/session-multi-select-trash). */
+const PICKED_COPY = {
+  count: (n: number) => `${n} selected`,
+  sessions: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
+  menu: (action: 'delete' | 'restore' | 'purge', n: number) =>
+    action === 'delete' ? `Move ${n} to Trash` : action === 'restore' ? `Move ${n} to Open` : `Delete ${n} Permanently…`,
+  purgeTitle: (n: number) => `Delete ${n === 1 ? '1 session' : `${n} sessions`} permanently?`,
+  purgeBody: (n: number) =>
+    `${n === 1 ? 'This session and its' : `These ${n} sessions and their`} full transcripts will be permanently deleted. This cannot be undone.`,
+  emptyTitle: 'Empty Trash?',
+  emptyBody: (workspace: string | null) =>
+    `Every session in ${workspace ? `${workspace}'s` : 'this'} Trash and its full transcript will be permanently deleted. They cannot be recovered.`,
+  inTrash: (n: number | null) => (n == null ? 'In Trash' : `${n === 1 ? '1 session' : `${n} sessions`} in Trash`),
+} as const;
 
 // The slices of the session list, in menu order. Open is the overwhelmingly common
 // one, so the other two live in the header's scope menu rather than a permanent tab row.
@@ -1984,6 +2000,12 @@ interface SessionListActions {
   renamed: (id: string, title: string | null) => void;
   /** A session row's click, Enter or Space; `page` for a row of a project's page. */
   openSession: (session: any, page: boolean) => void;
+  /** A Shift-click (`range`) or ⌘/Ctrl-click on a row of the workspace's list: picks it (pickedSessions). */
+  pick: (id: string, range: boolean) => void;
+  /** A plain click on a row of the workspace's list: lets go of the picked rows, and starts the next run there. */
+  unpick: (id: string) => void;
+  /** The picked rows' action from a picked row's menu: to Trash, back to Open, or deleted for good. */
+  picked: (action: 'delete' | 'restore' | 'purge') => void;
   projectSessions: (projectId: string, openId?: string | null) => void;
   openProject: (projectId: string) => void;
   /** A project row's menu's Open Session: the session its line is about. */
@@ -2040,6 +2062,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   recaps,
   machine,
   hoverTipOpen,
+  picked,
   rows,
   actions,
 }: {
@@ -2063,6 +2086,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
   recaps: boolean;
   machine: string | null;
   hoverTipOpen: boolean | undefined;
+  /** How many rows are picked when this is one of them, else 0. */
+  picked: number;
   rows: SessionRowController;
   actions: RefObject<SessionListActions>;
 }) {
@@ -2136,8 +2161,23 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // Rename… opens a field rather than acting, so it is no swipe action (as on iOS) and
   // sits with the other … items. A trashed session's title isn't edited (the header's
   // isn't either). Built only when a menu opens (SessionListRow).
+  // A picked row's menu acts on every picked row: the actions that make sense for several at once.
+  const pickedItem = (action: 'delete' | 'restore' | 'purge', close: () => void): MenuItem => ({
+    key: `picked-${action}`,
+    icon: swipeButtons[action].icon,
+    danger: action !== 'restore',
+    label: PICKED_COPY.menu(action, picked),
+    onSelect: () => {
+      close();
+      actions.current.picked(action);
+    },
+  });
   const menuItems = (close: () => void, kebab?: () => HTMLElement | null): MenuItem[] =>
-    memberView === 'trash'
+    picked > 1
+      ? memberView === 'trash'
+        ? [pickedItem('restore', close), { key: 'divider', type: 'separator' }, pickedItem('purge', close)]
+        : [pickedItem('delete', close)]
+      : memberView === 'trash'
       ? [menuItem('restore', close), { key: 'divider', type: 'separator' }, menuItem('purge', close, kebab)]
       : [
           ...swipeActions.leading.map((action) => menuItem(action, close, kebab)),
@@ -2173,7 +2213,10 @@ const SessionEntryRow = memo(function SessionEntryRow({
       pressAt={pressAt}
       swipeAt={swipeAt}
       dragging={dragging}
+      picked={picked > 0}
+      onPick={page || rows.touch ? undefined : (range) => actions.current.pick(s.id, range)}
       onOpen={() => {
+        if (!page) actions.current.unpick(s.id);
         if (!openable) return;
         actions.current.openSession(actionSession, page);
       }}
@@ -4852,6 +4895,25 @@ export function WorkspaceView({
     [openProjectId, pageCoordinator, projectMembers, landingsSummary],
   );
   const sections = listProjectId ? projectSections : workspaceSections;
+  // Rows picked with Shift-click (a run from the anchor) or ⌘/Ctrl-click (one row), to act on together
+  // (docs/mocks/session-multi-select-trash). Only the workspace's own list, and never a project row: what is
+  // picked is what `pickableIds` still shows, in its order, so a row that leaves the list leaves the pick.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const pickAnchor = useRef<string | null>(null);
+  const pickableIds = useMemo(
+    () => listProjectId ? [] : sections.flatMap((sec) => sec.sessions.flatMap((e) => (e.kind === 'project' ? [] : [e.id]))),
+    [sections, listProjectId],
+  );
+  const pickedIds = useMemo(() => pickableIds.filter((id) => picked.has(id)), [pickableIds, picked]);
+  const pickedSet = useMemo(() => new Set(pickedIds), [pickedIds]);
+  const clearPicked = useCallback(() => {
+    setPicked((prev) => (prev.size ? new Set() : prev));
+  }, []);
+  // Another view, workspace, folder or project page is another list: nothing stays picked across.
+  useEffect(() => {
+    clearPicked();
+    pickAnchor.current = null;
+  }, [effectiveView, scopeWorkspaceId, folderParam, listProjectId, clearPicked]);
   // What the session column draws, in its order, as one list the window mounts a part of
   // (SessionListWindow): the top block (a terminal's Needs you row, a project page's cards, the empty
   // note), the Scheduled runs row, the folder rows with an open name field in its place, then each
@@ -8313,6 +8375,145 @@ export function WorkspaceView({
       returnFocus,
     });
   };
+  // ── Picked rows and Empty Trash (docs/mocks/session-multi-select-trash) ─────────────────────────
+  // Each picked row goes through the route one row's action uses, side by side; the rows leave the list
+  // at once, and one toast reports them all. A row whose request failed comes back with the next read.
+  const pickedRows = (): any[] => pickedIds.map((id) => orderedSessions.find((s: any) => s.id === id)).filter(Boolean);
+  const leavePicked = (ids: readonly string[]): void => {
+    // The open conversation among them: on to the nearest row that stays, as leaveIfOpen does for one.
+    if (selectedId && ids.includes(selectedId)) {
+      const idx = orderedSessions.findIndex((s: any) => s.id === selectedId);
+      const stays = (s: any) => !ids.includes(s.id);
+      const next = orderedSessions.slice(idx + 1).find(stays) ?? orderedSessions.slice(0, Math.max(idx, 0)).reverse().find(stays);
+      const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
+      navigate(next ? sessionPath(next.id)
+        : a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`);
+    }
+    for (const id of ids) dropFromLists(id);
+    clearPicked();
+  };
+  const settlePicked = async (
+    rows: any[],
+    run: (id: string) => Promise<unknown>,
+  ): Promise<{ done: any[]; failed: number; error: string | null }> => {
+    const results = await Promise.allSettled(rows.map((s) => run(s.id)));
+    refreshSessionLists();
+    const failure = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    return {
+      done: rows.filter((_, i) => results[i].status === 'fulfilled'),
+      failed: results.length - results.filter((r) => r.status === 'fulfilled').length,
+      error: failure ? (failure.reason as Error)?.message ?? null : null,
+    };
+  };
+  const trashPicked = (): void => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    const go = async (): Promise<void> => {
+      leavePicked(rows.map((s) => s.id));
+      const { done, failed, error } = await settlePicked(rows, deleteSession);
+      if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Trash`, error);
+      if (!done.length) return;
+      message.sessionsNotice({
+        event: 'trash',
+        headline: `${PICKED_COPY.sessions(done.length)} moved to Trash`,
+        icon: 'trash',
+        action: {
+          label: 'Undo',
+          ariaLabel: `Undo moving ${PICKED_COPY.sessions(done.length)} to Trash`,
+          onClick: () => {
+            void Promise.allSettled(done.map((s) => restoreSession(s.id))).then(() => refreshSessionLists());
+          },
+        },
+      });
+    };
+    // As for one row (requestTrash): Trash pauses a public link, which is said before the move.
+    const shared = rows.filter((s) => (s.id === selectedId ? selectedShared : s.shared === true)).length;
+    if (!shared) {
+      void go();
+      return;
+    }
+    void confirm({
+      title: `Move ${PICKED_COPY.sessions(rows.length)} to Trash?`,
+      description: `${shared === 1 ? 'One of them has a public link' : `${shared} of them have public links`}, paused while in Trash. Restoring a session turns its link back on.`,
+      confirmText: 'Move to Trash',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: () => void go(),
+    });
+  };
+  const restorePicked = async (): Promise<void> => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    leavePicked(rows.map((s) => s.id));
+    const { done, failed, error } = await settlePicked(rows, restoreSession);
+    if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Open`, error);
+    if (done.length) message.sessionsNotice({ event: 'restore', headline: `${PICKED_COPY.sessions(done.length)} moved to Open`, tone: 'success', icon: 'check' });
+  };
+  const purgePicked = (): void => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    void confirm({
+      title: PICKED_COPY.purgeTitle(rows.length),
+      description: PICKED_COPY.purgeBody(rows.length),
+      confirmText: 'Delete permanently',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        leavePicked(rows.map((s) => s.id));
+        const { done, failed, error } = await settlePicked(rows, purgeSession);
+        if (failed) message.error(`Couldn't delete ${failed} of ${rows.length} permanently`, error);
+        if (done.length) message.sessionsNotice({ event: 'purge', headline: `${PICKED_COPY.sessions(done.length)} permanently deleted`, tone: 'danger', icon: 'trash' });
+      },
+    });
+  };
+  const runPicked = (action: 'delete' | 'restore' | 'purge'): void => {
+    setMenuOpenId(null);
+    if (action === 'delete') trashPicked();
+    else if (action === 'restore') void restorePicked();
+    else purgePicked();
+  };
+  // Empty Trash: everything this workspace's Trash lists, gone for good, in one request
+  // (DELETE /sessions/trash). The rows leave at once; the server may take a while over many.
+  const emptyTrash = (): void => {
+    const workspaceId = scopeWorkspaceId;
+    if (!workspaceId) return;
+    const workspace = workspacesForRunner.find((a) => a.id === workspaceId);
+    void confirm({
+      title: PICKED_COPY.emptyTitle,
+      description: PICKED_COPY.emptyBody(workspace?.name ?? null),
+      confirmText: 'Empty Trash',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        leavePicked(pickableIds);
+        try {
+          const { purged } = await emptySessionTrash(workspaceId);
+          message.sessionsNotice({ event: 'empty-trash', headline: 'Trash emptied', detail: `${PICKED_COPY.sessions(purged)} permanently deleted`, tone: 'danger', icon: 'trash' });
+        } catch (e) {
+          message.error("Couldn't empty Trash", (e as Error).message);
+        } finally {
+          refreshSessionLists();
+        }
+      },
+    });
+  };
+  // Esc lets go of the picked rows; Delete or Backspace runs the bar's red button on them.
+  useEffect(() => {
+    if (!pickedIds.length) return;
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        clearPicked();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        runPicked(effectiveView === 'trash' ? 'purge' : 'delete');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   // The settings' Name field (or Rename… on a row's ⋯) renames. Optimistically patch the title into
   // every cached session list (the header reads `selected.title` off that list, not the detail
   // query) — a project's sessions page included, where a row can be renamed too — so the new name
@@ -11737,6 +11938,28 @@ export function WorkspaceView({
       setRenamingId(null);
       if (title) renameMut.mutate({ id, title });
     },
+    pick: (id, range) => {
+      const anchor = pickAnchor.current ?? selectedId;
+      const from = anchor ? pickableIds.indexOf(anchor) : -1;
+      const to = pickableIds.indexOf(id);
+      if (to < 0) return;
+      if (range && from >= 0) {
+        setPicked(new Set(pickableIds.slice(Math.min(from, to), Math.max(from, to) + 1)));
+        pickAnchor.current = anchor;
+        return;
+      }
+      setPicked((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+      pickAnchor.current = id;
+    },
+    unpick: (id) => {
+      clearPicked();
+      pickAnchor.current = id;
+    },
+    picked: runPicked,
     openSession: (session, page) => {
       // Picked in the phone's sheet: the sheet closes and the conversation turns into the member,
       // in the open conversation's place, so ← still returns to the list behind it (board 5).
@@ -11843,6 +12066,7 @@ export function WorkspaceView({
         recaps={recapsEnabled}
         machine={runnerShownName}
         hoverTipOpen={hoverTipOpen}
+        picked={!pageProjectId && pickedSet.has(entry.id) ? pickedIds.length : 0}
         rows={rowController}
         actions={listActions}
       />
@@ -12087,7 +12311,24 @@ export function WorkspaceView({
             the header. ⌘K stays the primary way in; this is the only one on a touch device, where
             there's no keyboard to press it with and a `title` tooltip never shows — so the label
             and the target size have to carry it. */}
-        {!listProjectId && <div
+        {/* Rows picked with Shift/⌘-click: the field gives way to what can be done to them all. */}
+        {!listProjectId && pickedIds.length > 0 && (
+          <div className="session-picked-bar" role="toolbar" aria-label="Selected sessions">
+            <span className="session-picked-count">{PICKED_COPY.count(pickedIds.length)}</span>
+            {effectiveView === 'trash' ? (
+              <>
+                <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
+                <Button size="small" variant="primary" danger onClick={() => runPicked('purge')}>Delete…</Button>
+              </>
+            ) : (
+              <>
+                <Button size="small" variant="primary" danger onClick={() => runPicked('delete')}>Move to Trash</Button>
+                <Button size="small" onClick={clearPicked}>Done</Button>
+              </>
+            )}
+          </div>
+        )}
+        {!listProjectId && pickedIds.length === 0 && <div
           className="session-search"
           role="button"
           tabIndex={0}
@@ -12103,6 +12344,13 @@ export function WorkspaceView({
           <span className="session-search-label">{openFolder ? FOLDER_COPY.searchIn(openFolder.name) : 'Search sessions'}</span>
           {!isMobile && <kbd className="session-search-kbd">{SEARCH_HINT}</kbd>}
         </div>}
+        {/* Trash says what it holds and offers to empty it, behind a confirmation. */}
+        {!listProjectId && effectiveView === 'trash' && !listEmpty && !loadingSessions && (
+          <div className="session-trash-line">
+            <span>{PICKED_COPY.inTrash(hasMoreSessions ? null : listedSessions.length)}</span>
+            <button type="button" className="session-trash-empty" onClick={emptyTrash}>Empty Trash…</button>
+          </div>
+        )}
         {/* A folder's page names its tag filter under the field too, with one click to clear it: the
             page's narrow head has no room to spell the tag out in the trigger. */}
         {(openFolder || onScheduledRuns) && activeTag && (
@@ -12122,7 +12370,7 @@ export function WorkspaceView({
           </div>
         )}
         <div
-          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}`}
+          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}`}
           ref={listRef}
           {...listDragProps}
         >
