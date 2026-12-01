@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ func secretTestHome(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
+	setTestUserHome(t, home)
 	t.Setenv("ORBIT_HOME", filepath.Join(home, ".orbit"))
 	if err := os.MkdirAll(filepath.Join(home, ".orbit"), 0o700); err != nil {
 		t.Fatal(err)
@@ -75,6 +76,18 @@ func TestSecretFilePathRefusesEachRule(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	outsideHome := "/etc/orbit-secret-test"
+	if runtime.GOOS == "windows" {
+		outsideHome = filepath.VolumeName(home) + `\orbit-secret-test`
+		// A junction is a link too, and the one a standard Windows account can make without a privilege.
+		mustMkdir(filepath.Join(home, "real2"))
+		if err := createJunction(filepath.Join(home, "real2"), filepath.Join(home, "junction")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := checkSecretFilePath("~/junction/key", nil); secretPathCode(err) != secretPathCodeLink {
+			t.Fatalf("a path through a junction: %v", err)
+		}
+	}
 	for _, tc := range []struct {
 		name, path, code, says string
 	}{
@@ -83,7 +96,7 @@ func TestSecretFilePathRefusesEachRule(t *testing.T) {
 		{"dot dot", "~/keys/../.bashrc", secretPathCodeShape, ".. segment"},
 		{"NUL", "~/keys/a\x00b", secretPathCodeShape, "NUL"},
 		{"too long", "~/" + strings.Repeat("a", secretFilePathMax), secretPathCodeShape, "longer than"},
-		{"outside the home", "/etc/orbit-secret-test", secretPathCodeRefused, "under the runner user's home"},
+		{"outside the home", outsideHome, secretPathCodeRefused, "under the runner user's home"},
 		{"the home itself", home, secretPathCodeRefused, "under the runner user's home"},
 		{"Orbit's directory", "~/.orbit/runs/key", secretPathCodeRefused, "Orbit's own directory"},
 		{"a workspace", filepath.Join(workspace, "key"), secretPathCodeRefused, "workspace's working directory"},
@@ -168,14 +181,9 @@ func TestWriteSecretFileCreatesPrivateFileAndParents(t *testing.T) {
 	if strings.Join(recorded, "|") != filepath.Join(home, "keys")+"|"+filepath.Join(home, "keys", "deep") {
 		t.Fatalf("recorded parents %v", recorded)
 	}
-	info, err := os.Stat(target.path)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("file mode %v, %v", info, err)
-	}
+	checkPrivateMode(t, target.path, 0o600)
 	for _, dir := range recorded {
-		if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
-			t.Fatalf("%s mode %v, %v", dir, info, err)
-		}
+		checkPrivateMode(t, dir, 0o700)
 	}
 	if state, _ := inspectSecretFile(target.path, dev, ino); state != secretFileOurs {
 		t.Fatalf("state = %v", state)
@@ -251,7 +259,7 @@ func TestSecretFilePathLooksForAGitRepositoryUpToTheHomeOnly(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, ".orbit"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", home)
+	setTestUserHome(t, home)
 	t.Setenv("ORBIT_HOME", filepath.Join(home, ".orbit"))
 	if err := os.Mkdir(filepath.Join(outer, ".git"), 0o700); err != nil {
 		t.Fatal(err)
