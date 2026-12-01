@@ -1,0 +1,156 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Files → Storage with a Drive quota</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1f2329}
+.board{width:2360px;padding:48px;background:#eef0f3}
+h1{font-size:34px;margin:0 0 6px}
+.sub{color:#646a73;font-size:17px;margin-bottom:32px;line-height:1.5}
+.row{display:flex;gap:32px;align-items:flex-start;margin-bottom:32px}
+.frame{background:#fff;border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);padding:22px 24px 26px}
+.ftitle{font-size:15px;font-weight:600;color:#3370ff;margin-bottom:14px}
+.ftitle.today{color:#8f959e}
+.cap{font-size:14px;color:#646a73;margin-top:12px;line-height:1.5}
+img.shot{display:block;border:1px solid #e5e6eb;border-radius:8px}
+/* in-frame: the Storage page */
+.pg{font-size:14px}
+.pg .back{color:#646a73;font-size:13px;margin-bottom:8px}
+.pg h2{font-size:22px;margin:0 0 16px}
+.card{border:1px solid #e5e6eb;border-radius:12px;padding:0 16px;margin-bottom:12px}
+.r{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0}
+.r + .r{border-top:1px solid #eceef1}
+.r .t{font-weight:400}
+.r .d{color:#8f959e;font-size:12.5px;margin-top:2px;line-height:1.45}
+.r .v{color:#646a73;font-size:13px;white-space:nowrap;text-align:right}
+.v b{color:#1f2329;font-weight:500}
+.tag{display:inline-block;font-size:11.5px;padding:1px 6px;border-radius:4px;margin-left:6px;vertical-align:1px}
+.tag.red{background:#fdeceb;color:#cf3b35}.tag.amber{background:#fff4e6;color:#c2710c}
+.bar{height:6px;background:#f1f1f4;border-radius:3px;overflow:hidden;margin:8px 0 6px;width:100%}
+.bar i{display:block;height:100%;border-radius:3px}
+.bar i.blue{background:#3370ff}.bar i.amber{background:#fa8c16}.bar i.red{background:#cf3b35}
+.split{color:#8f959e;font-size:12.5px}
+.warn{font-size:12.5px;margin-top:4px;line-height:1.45}
+.warn.amber{color:#c2710c}.warn.red{color:#cf3b35}
+.drive-block{padding:12px 0}
+.drive-block .top{display:flex;justify-content:space-between;align-items:baseline}
+.new{outline:2px dashed #3370ff;outline-offset:4px;border-radius:6px}
+.phone{width:393px;border:1px solid #e5e6eb;border-radius:28px;padding:24px 16px;background:#fff}
+/* notes */
+.notes{font-size:15px;line-height:1.55}
+.notes h2{font-size:19px;margin:0 0 12px}
+table.rules{border-collapse:collapse;width:100%;font-size:14px}
+table.rules td,table.rules th{border-bottom:1px solid #e5e6eb;padding:8px 10px;text-align:left;vertical-align:top}
+table.rules th{color:#646a73;font-weight:500;background:#f7f8fa}
+code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:#f2f3f5;padding:1px 5px;border-radius:4px}
+.dec{border-left:4px solid #ff8800;background:#fffaf2;border-radius:6px;padding:12px 16px;margin-bottom:14px}
+.dec b.k{color:#d46b08}
+.rec{color:#00a870;font-weight:600}
+.mark{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#3370ff;color:#fff;font-size:13px;font-weight:700;align-items:center;justify-content:center;margin-right:6px;vertical-align:1px}
+</style></head>
+<body><div class="board">
+<h1>Files → Storage with a Drive quota — design board</h1>
+<div class="sub">The review of the built page (12-01) found four problems: GiB beside GB on one page, Full not marked as on Admin → Users, older versions counted but shown nowhere, and Total sitting over a limit it is not measured against.
+The proposal fixes all four. Waiting for your OK on the frames and on D1 before any code.</div>
+
+<div class="row">
+  <div class="frame" style="width:800px">
+    <div class="ftitle today">① TODAY — built on this branch (full Drive)</div>
+    <img class="shot" src="02-today-storage.png" width="750">
+    <div class="cap"><b>1</b> "52.1 GiB of 50 GiB" beside "60.4 GB", "4.8 GB in Trash": the same 1024-based numbers under two names. <b>2</b> Full is an orange sentence; Admin → Users says red <b>Full</b>. <b>3</b> Older versions count toward the quota and appear nowhere. <b>4</b> "Total 60.4" over a 50 limit that only Drive is measured against.</div>
+  </div>
+
+  <div class="frame" style="width:700px">
+    <div class="ftitle">② PROPOSAL — Drive full</div>
+    <div class="pg">
+      <div class="back">‹ Drive</div>
+      <h2>Storage</h2>
+      <div class="card">
+        <div class="r"><div><div class="t">Stored files</div><div class="d">Each file counts once, however many sessions use it. Files agents upload expire after 14 days unless evidence keeps them.</div></div><div class="v">60.0 GiB · 3,120 files</div></div>
+      </div>
+      <div class="card">
+        <div class="drive-block new">
+          <div class="top"><span class="t">Drive</span><span class="v"><b style="color:#cf3b35">52.1 GiB</b> of 50 GiB<span class="tag red">Full</span></span></div>
+          <div class="bar"><i class="red" style="width:100%"></i></div>
+          <div class="split">Files 41.0 GiB · Older versions 6.3 GiB · Trash 4.8 GiB</div>
+          <div class="warn red">New uploads are refused until the Drive is under 50 GiB. Empty Trash or delete files or older versions to make room, or ask your administrator for a larger quota.</div>
+        </div>
+        <div class="r"><div><div class="t">Everything else</div><div class="d">Conversation pictures, attachments, evidence files and earlier file uploads · <span class="new">not limited</span></div></div><div class="v">8.3 GiB</div></div>
+        <div class="r"><div><div class="t">Total</div></div><div class="v">60.4 GiB</div></div>
+      </div>
+    </div>
+    <div class="cap">Drive moves to the top of its card, with its quota, a bar, the three parts the quota counts and the remedy; Total goes last, under what it adds up. Every size on the page in one unit (D1).</div>
+  </div>
+
+  <div class="frame" style="width:700px">
+    <div class="ftitle">② PROPOSAL — the other states of the Drive block</div>
+    <div class="pg">
+      <div class="cap" style="margin:0 0 6px"><b>Under the quota</b> (below 90%)</div>
+      <div class="card"><div class="drive-block">
+        <div class="top"><span class="t">Drive</span><span class="v"><b>12.4 GiB</b> of 50 GiB</span></div>
+        <div class="bar"><i class="blue" style="width:25%"></i></div>
+        <div class="split">Files 10.1 GiB · Older versions 1.5 GiB · Trash 0.8 GiB</div>
+      </div></div>
+      <div class="cap" style="margin:14px 0 6px"><b>Near it</b> (90% and over)</div>
+      <div class="card"><div class="drive-block">
+        <div class="top"><span class="t">Drive</span><span class="v"><b>46 GiB</b> of 50 GiB<span class="tag amber">92%</span></span></div>
+        <div class="bar"><i class="amber" style="width:92%"></i></div>
+        <div class="split">Files 38.2 GiB · Older versions 4.9 GiB · Trash 2.9 GiB</div>
+        <div class="warn amber">Uploads stop at 50 GiB. Emptying Trash makes 2.9 GiB of room.</div>
+      </div></div>
+      <div class="cap" style="margin:14px 0 6px"><b>No quota</b> (no default, or No limit for this account)</div>
+      <div class="card"><div class="drive-block">
+        <div class="top"><span class="t">Drive</span><span class="v"><b>3.2 TiB</b></span></div>
+        <div class="split" style="margin-top:6px">Files 2.9 TiB · Older versions 210 GiB · Trash 96 GiB</div>
+      </div></div>
+    </div>
+    <div class="cap">No bar without a quota: there is nothing to fill. The amber and red states match the Drive gear's dot (amber from 90%, red when full).</div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="frame" style="width:460px">
+    <div class="ftitle">③ Phone (393 pt)</div>
+    <div class="phone pg">
+      <div class="back">‹ Drive</div>
+      <h2>Storage</h2>
+      <div class="card"><div class="drive-block">
+        <div class="top"><span class="t">Drive</span><span class="v"><b style="color:#cf3b35">52.1 GiB</b> of 50 GiB<span class="tag red">Full</span></span></div>
+        <div class="bar"><i class="red" style="width:100%"></i></div>
+        <div class="split">Files 41.0 GiB · Older versions 6.3 GiB<br>Trash 4.8 GiB</div>
+        <div class="warn red">New uploads are refused until the Drive is under 50 GiB. Empty Trash or delete files or older versions to make room, or ask your administrator for a larger quota.</div>
+      </div>
+      <div class="r"><div><div class="t">Everything else</div><div class="d">Pictures, attachments, evidence · not limited</div></div><div class="v">8.3 GiB</div></div>
+      <div class="r"><div class="t">Total</div><div class="v">60.4 GiB</div></div></div>
+    </div>
+    <div class="cap">The parts wrap; the figures stay on the title's line.</div>
+  </div>
+
+  <div class="frame notes" style="width:900px">
+    <h2>Rules</h2>
+    <table class="rules">
+      <tr><th style="width:30%">What</th><th>Behaviour</th></tr>
+      <tr><td>Figures</td><td>Drive's figure is <code>driveBytes</code>, what the quota counts. Files + Older versions + Trash add up to it (each content counted once, under the first it belongs to: a current file, then an older version, then Trash).</td></tr>
+      <tr><td>Bar and tag</td><td>Only with a quota. Blue below 90%, amber with the percent from 90%, red with <b>Full</b> at or past it: the same thresholds as the Drive gear's dot.</td></tr>
+      <tr><td>Sentence</td><td>None below 90%. Amber: where uploads stop, and how much emptying Trash would free. Red: uploads are refused, and the three ways out.</td></tr>
+      <tr><td>Everything else</td><td>Says <i>not limited</i> whenever the account has a Drive quota, so no one reads Total against the limit.</td></tr>
+      <tr><td>Order</td><td>Drive, Everything else, Total. Stored files, the rankings and the weeks are unchanged.</td></tr>
+      <tr><td>Units</td><td>D1.</td></tr>
+    </table>
+    <h2 style="margin-top:18px">Files it would touch</h2>
+    <div style="font-size:14px;line-height:1.7">
+      <code>apiserver/files/files.service.ts</code> <code>driveUsage</code> answers <code>versionsBytes</code> beside <code>trashBytes</code> (one more FILTER in the same query) ·
+      <code>web/pages/drive/StoragePage.tsx</code> the Drive block, order, sentences · <code>web/lib/queries.ts</code> the field ·
+      <code>StoragePage.test.tsx</code> each state · Android / Mac read <code>driveUsage</code> and ignore the new field until they draw it.
+    </div>
+  </div>
+
+  <div class="frame notes" style="width:880px">
+    <h2>Waiting for you</h2>
+    <div class="dec"><b class="k">D1 · One unit for sizes.</b> This page's sizes are 1024-based but labelled GB; the Drive gear's meter and the Drive list use 1000-based GB; the quota (Admin → Users, the dialog, the gear's quota line) says GiB.<br>
+      <b>A.</b> This page in GiB throughout, as drawn: same numbers as today, honest labels, and the quota reads back as set (50 GiB). The gear and file sizes in the list keep their GB.<br>
+      <b>B.</b> This page keeps "GB" on its 1024-based numbers, the Drive row too: "52.1 GB of 50.0 GB". Consistent on the page, but 50 GiB set in the dialog reads here as "50.0 GB".<br>
+      <b>C.</b> GiB everywhere a size is shown (list, gear, Storage, previews): one rule for the whole app, a wider change.<br>
+      <span class="rec">Recommended: A</span> — fixes this page now; C can follow on its own if you want the whole app on one unit.</div>
+  </div>
+</div>
+</div></body></html>
