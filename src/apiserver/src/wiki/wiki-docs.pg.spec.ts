@@ -67,6 +67,7 @@ import type { WikiRollout } from './wiki-rollout';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiController } from './wiki.controller';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -285,12 +286,6 @@ async function event(h: Harness, sessionId: string, type: string, payload: unkno
   return id;
 }
 
-async function toolCall(h: Harness, sessionId: string, name: string, output: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output","started_at") VALUES ($1,$2,$3,$4,now())`, [id, sessionId, name, JSON.stringify(output)]);
-  return id;
-}
-
 async function comment(h: Harness, taskId: string, authorId: string, body: string): Promise<string> {
   const id = randomUUID();
   await h.sql.query(`INSERT INTO "task_comment"("id","task_id","author_type","author_id","body") VALUES ($1,$2,'AGENT'::creator_type,$3,$4)`, [id, taskId, authorId, body]);
@@ -322,7 +317,8 @@ interface Scene {
   /** The server's own principal for the documents (`wikiDocsBuildJobPrincipal`): what its build and maintenance jobs write as. */
   writer: WikiPrincipal;
   ordinary: string;
-  r: { t1: string; e1: string; tc1: string; c1: string; t2: string; taskId: string };
+  /** `tc1` is a call's tool_use id, what a `tool_call` footnote names it by; `tc1Use` its tool_use event, where a link opens. */
+  r: { t1: string; e1: string; tc1: string; tc1Use: string; c1: string; t2: string; taskId: string };
 }
 
 async function scene(h: Harness, title = 'A documented space'): Promise<Scene> {
@@ -343,10 +339,14 @@ async function scene(h: Harness, title = 'A documented space'): Promise<Scene> {
   assert.equal(drafting.rowCount, 1, 'the space\'s first draft is made on the server');
   const ordinary = await session(h, owner.id, ws, machine.id, null, SESSION_TITLE);
   const taskId = await task(h, owner.id, ws, TASK_TITLE);
+  const t1 = await turn(h, ordinary, T1);
+  const e1 = await event(h, ordinary, 'assistant', { text: E1 });
+  const tc1 = await recordToolCall(h.sql, { sessionId: ordinary, name: 'Bash', output: TC1 });
   const r = {
-    t1: await turn(h, ordinary, T1),
-    e1: await event(h, ordinary, 'assistant', { text: E1 }),
-    tc1: await toolCall(h, ordinary, 'Bash', TC1),
+    t1,
+    e1,
+    tc1: tc1.toolUseId!,
+    tc1Use: tc1.useEventId,
     c1: await comment(h, taskId, owner.id, C1),
     t2: await turn(h, ordinary, T2),
     taskId,
@@ -627,7 +627,7 @@ test('with no confirmed plan a write is refused — a draft is not enough — an
   expectStatus(draftOnly, 409, 'a write to a space whose only plan is a draft');
   assert.equal(draftOnly.body.code, 'WIKI_PLAN_UNCONFIRMED');
   // The server's own import is held to the same guard.
-  const importer: WikiPrincipal = { origin: 'import', ownerId: s.owner.id, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  const importer: WikiPrincipal = { origin: 'import', ownerId: s.owner.id, userId: null, sessionId: null, authorKind: 'system' };
   await assert.rejects(h.docs.write(importer, s.spaceId, 'session-runtime', body, AS_MAINTENANCE), (error: unknown) => {
     assert.ok(error instanceof WikiRefusalError, `refused with a wiki code, not ${String(error)}`);
     assert.equal(error.refusal.code, 'WIKI_PLAN_UNCONFIRMED');
@@ -741,7 +741,7 @@ test('a record\'s quote is read again, redacted and checked word for word: a fab
   assert.equal(onEvent.label, 'assistant');
   // A turn, an event and a tool call are read back with their session beside their id: the pair the
   // deep link needs (contract `docs.links.sessionRecord`), since a source keeps a record's id alone.
-  for (const [n, kind, record] of [[1, 'turn', s.r.t1], [2, 'event', s.r.e1], [7, 'tool_call', s.r.tc1]] as const) {
+  for (const [n, kind, record] of [[1, 'turn', s.r.t1], [2, 'event', s.r.e1], [7, 'tool_call', s.r.tc1Use]] as const) {
     const footnote = page.body.footnotes.find((f: { n: number }) => f.n === n);
     assert.equal(footnote.kind, kind);
     assert.equal(toUuid(footnote.recordId as string), record, `${kind}: its record`);
@@ -1245,7 +1245,7 @@ test('another owner reads none of it, and writes none of it: every route is a 40
   // is read or written, and the owner's door has no write.
   const body = writeBody(version, [{ key: 's1', markdown: '一句[1]。', footnotes: [code('x')] }]);
   for (const origin of ['maintenance', 'agent'] as const) {
-    const asSession: WikiPrincipal = { origin, ownerId: s.owner.id, userId: null, sessionId: s.ordinary, toolCallId: null };
+    const asSession: WikiPrincipal = { origin, ownerId: s.owner.id, userId: null, sessionId: s.ordinary };
     await assert.rejects(h.docs.write(asSession, s.spaceId, 'session-runtime', body, AS_MAINTENANCE), /written by the server's own jobs or import/u, `a session writes as ${origin}`);
     await assert.rejects(h.docs.writerState(asSession, s.spaceId), /written by the server's own jobs or import/u, `a session reads what is written as ${origin}`);
   }

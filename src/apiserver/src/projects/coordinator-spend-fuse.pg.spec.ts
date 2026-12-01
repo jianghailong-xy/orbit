@@ -33,6 +33,7 @@ import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * The coordinator's fuse counts what the AGENT spends on its own, and nothing that happened to it.
@@ -536,23 +537,19 @@ test('(b) sessions opened past the limit pause the coordinator; refused, unfinis
       });
 
       const other = await openSession(db, f);
-      await db.toolCall.createMany({
-        data: [
+      await seedToolCalls(db, [
           ...Array.from({ length: limit + 1 }, () => call(f.coordinatorSessionId, 'mcp__orbit__task_start', { isError: true })),
           ...Array.from({ length: limit + 1 }, () => call(f.coordinatorSessionId, 'mcp__orbit__task_start', { finishedAt: null })),
           ...Array.from({ length: limit + 1 }, () => call(f.coordinatorSessionId, 'mcp__orbit__task_get')),
           ...Array.from({ length: limit + 1 }, () => call(f.coordinatorSessionId, 'mcp__elsewhere__task_start')),
           ...Array.from({ length: limit + 1 }, () => call(other, 'mcp__orbit__session_create')),
-        ],
-      });
+        ]);
 
       // Both spellings a runner files these under: Claude's MCP prefix and Codex's.
-      await db.toolCall.createMany({
-        data: Array.from({ length: limit }, (_, i) => call(
+      await seedToolCalls(db, Array.from({ length: limit }, (_, i) => call(
           f.coordinatorSessionId,
           i % 2 === 0 ? 'mcp__orbit__task_start' : 'orbit__session_create',
-        )),
-      });
+        )));
       const atLimit = await assessSpend(convergence, f.projectId);
       assert.equal(atLimit.spend.sessionsOpened, limit);
       assert.equal(atLimit.paused, false, 'reaching the limit is not exceeding it');
@@ -562,7 +559,7 @@ test('(b) sessions opened past the limit pause the coordinator; refused, unfinis
       );
       assert.equal(nextDay.spend.sessionsOpened, 0, 'sessions opened more than a day ago were counted');
 
-      await db.toolCall.create({ data: call(f.coordinatorSessionId, 'orbit__task_start') });
+      await seedToolCalls(db, call(f.coordinatorSessionId, 'orbit__task_start'));
       const over = await assessSpend(convergence, f.projectId);
       assert.equal(over.paused, true);
       assert.equal(over.reason, 'SESSIONS_OPENED');

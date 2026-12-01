@@ -59,6 +59,7 @@ import { WakeDispositionService } from './wake-disposition.service';
 import '../test-support/dequeue-under-lease';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * WHILE AN AUTOMATIC PROJECT'S COORDINATOR IS PAUSED, ITS EVIDENCE WAITS FOR IT.
@@ -284,15 +285,13 @@ async function judgedTask(
   });
   const runSessionId = await conversation(db, ids, `${label}: the run`, { taskId });
   const cited = `toolu_${label.replace(/[^a-z0-9]/gi, '_')}_${taskId.slice(0, 8)}`;
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId: runSessionId,
       name: 'Bash',
       toolUseId: cited,
       input: { command: 'npm test', description: 'the command this evidence is about' },
       isError: false,
-    },
-  });
+    });
   return { taskId, title, runSessionId, cited };
 }
 

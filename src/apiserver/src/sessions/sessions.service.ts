@@ -199,6 +199,7 @@ import { GithubConnectionService } from '../github/github-connection.service';
 import { githubRepoUrl } from '../github/github-workspace.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
+import { returnedToolCalls, toolCallKey, toolUseInputSql } from '../common/run-event-tool-calls';
 import { diskBelowFloor, RUNNER_DISK_BELOW_FLOOR } from '../common/runner-disk-gate';
 import { queuedReasonSql } from './queued-reason-sql';
 import {
@@ -403,6 +404,7 @@ import {
   toPageEvent,
   type TranscriptAnchor,
   transcriptAnchorSql,
+  transcriptRecordOf,
   type TranscriptPage,
   type TranscriptRecordKind,
 } from './transcript-around';
@@ -4958,14 +4960,9 @@ export class SessionsService {
           SELECT max(ct.delivered_at) FROM conversation_turn ct
            WHERE ct.session_id = s.id AND ct.answered_at IS NULL
         ) END AS "turnAt",
-        CASE WHEN cardinality(s.running_subagents) > 0 THEN (
-          SELECT NULLIF(btrim(tc.input->>'description'), '')
-            FROM tool_call tc
-           WHERE tc.session_id = s.id
-             AND tc.tool_use_id = s.running_subagents[cardinality(s.running_subagents)]
-           ORDER BY tc.started_at DESC NULLS LAST
-           LIMIT 1
-        ) END AS "subagentTitle"
+        CASE WHEN cardinality(s.running_subagents) > 0 THEN NULLIF(btrim(
+          ${toolUseInputSql(Prisma.sql`s.id`, Prisma.sql`s.running_subagents[cardinality(s.running_subagents)]`)}->>'description'
+        ), '') END AS "subagentTitle"
       FROM session s
       LEFT JOIN task t ON t.id = s.task_id
       LEFT JOIN task ctx ON ctx.id = s.context_task_id
@@ -5613,15 +5610,11 @@ export class SessionsService {
         -- What the newest of those is doing, as its launch call described it (the Agent tool's and
         -- delegate's \`description\`): the row says "Agent: <this>…" rather than only that one runs.
         -- Launches are appended, so the last id is the newest; an id with no described call is null
-        -- and the row keeps "Running Agent…". One indexed lookup, on the few rows with one in flight.
-        (
-          SELECT NULLIF(btrim(tc.input->>'description'), '')
-          FROM tool_call tc
-          WHERE tc.session_id = s.id
-            AND tc.tool_use_id = s.running_subagents[cardinality(s.running_subagents)]
-          ORDER BY tc.started_at DESC NULLS LAST
-          LIMIT 1
-        ) AS "runningSubagentTitle",
+        -- and the row keeps "Running Agent…". One indexed lookup (the launch's tool_use event, through
+        -- run_event_tool_use_session_call_idx), on the few rows with one in flight.
+        CASE WHEN cardinality(s.running_subagents) > 0 THEN NULLIF(btrim(
+          ${toolUseInputSql(Prisma.sql`s.id`, Prisma.sql`s.running_subagents[cardinality(s.running_subagents)]`)}->>'description'
+        ), '') END AS "runningSubagentTitle",
         s.engine_turn_active AS "engineTurnActive",
         -- What it is doing beyond its status (sessionActivitySql): the one answer to whether a parked
         -- session is still working, so no client has to rebuild it from the columns around it.
@@ -6831,13 +6824,14 @@ export class SessionsService {
     id: string,
     opts: { around: string; limit?: number; maxPayload?: number },
   ): Promise<TranscriptPage & { anchor: TranscriptAnchor }> {
+    const record = transcriptRecordOf(opts.around);
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId: userId },
       select: { id: true },
     });
     if (!session) throw new NotFoundException('session not found');
     const [found] = await this.prisma.$queryRaw<{ kind: TranscriptRecordKind; seq: number | null }[]>(
-      transcriptAnchorSql(id, opts.around),
+      transcriptAnchorSql(id, record),
     );
     if (!found || found.seq === null) throw new NotFoundException('record not found in this session');
     const take = Math.min(Math.max(Math.trunc(opts.limit ?? 200), 1), 500);
@@ -6865,7 +6859,7 @@ export class SessionsService {
     ]);
     const page = pageAround(older, newer, take);
     return {
-      anchor: { kind: found.kind, id: opts.around, seq: found.seq },
+      anchor: { kind: found.kind, id: found.kind === 'tool_call' ? record.toolUseId! : record.id!, seq: found.seq },
       events: page.events.map((e) => toPageEvent(e, opts.maxPayload)),
       hasMore: page.before !== null,
       before: page.before,
@@ -11491,26 +11485,13 @@ export class SessionsService {
     // left alone: this drops a card on evidence that it is over, never on the absence of it. The
     // read is skipped when there is nothing the turn could tell us about — no id to pair against,
     // or a turn that is not running, which leaves its cards over whatever the calls say.
-    const over =
-      raised.length === 0
-        ? new Set<string>()
-        : new Set(
-            (
-              await this.prisma.toolCall.findMany({
-                where: {
-                  sessionId: session.id,
-                  toolUseId: { in: raised },
-                  finishedAt: { not: null },
-                },
-                select: { toolUseId: true },
-              })
-            ).map((call) => call.toolUseId),
-          );
+    const over = await returnedToolCalls(this.prisma, raised.map((toolUseId) => ({ sessionId: session.id, toolUseId })));
+    const returned = (toolUseId: string | null) => toolUseId !== null && over.has(toolCallKey(session.id, toolUseId));
     return approvals.filter((a) =>
       a.subagentRunId
-        ? readByRunningSubagent(a, runningSubagentRuns) && (a.toolUseId === null || !over.has(a.toolUseId))
+        ? readByRunningSubagent(a, runningSubagentRuns) && !returned(a.toolUseId)
         : a.backgroundJobId === null
-          ? generating && (a.toolUseId === null || !over.has(a.toolUseId))
+          ? generating && !returned(a.toolUseId)
           : readByLiveBackgroundJob(a, session.runningBgShells),
     );
   }
