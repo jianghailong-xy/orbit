@@ -17,7 +17,9 @@
 #                            the hosted runners' image by digest, <registry>/orbit-cloud-runner@sha256:<64 hex>, or
 #                            empty for a release without one. Where this host runs managed runners on Kubernetes, their
 #                            profile's runner.image is set to it before the apiserver is replaced, and the apiserver's
-#                            manager moves each runner onto it once that runner is idle (rollPreviousImage)
+#                            manager moves each runner onto it once that runner is idle (rollPreviousImage). A deploy
+#                            that changes runner.image writes the one it replaces to runner.previousImage in the same
+#                            rename, so that the admission guard still admits its Pods; otherwise that field is left alone
 #   ORBIT_MANAGED_RUNNER_REVISION
 #                            the source commit that image was built from (ORBIT_SOURCE_SHA), 40 hex: the commit of the
 #                            release tag it was published for. Written to the profile's runner.imageRevision in the same
@@ -464,16 +466,17 @@ done
 
 # The hosted runners' image. This host runs managed runners on Kubernetes when its .env switches them on and their
 # profile (profile.json in ORBIT_MANAGED_RUNNERS_DIR, which the apiserver reads as it starts) names that backend. The
-# profile names the image in one place, runner.image; a profile that names an image anywhere else is left alone. Beside
+# profile names the image in one place, runner.image; a profile that names an image anywhere else is left alone. While
+# runner.image changes, runner.previousImage takes the one it replaces, which the admission guard still admits. Beside
 # it, runner.imageRevision names the commit that image was built from and runner.imageVersion the release it reports:
 # Kubernetes has no other way to know which build a hosted runner should be on, and offers Update Now only when it knows.
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 MR_PROFILE=""
 MR_FROM=""
-# Each of the two fields beside runner.image: the value the release names (empty leaves it alone), the one the profile
-# has, and whether this deploy changes it.
-declare -A MR_WANT=([imageRevision]="$MR_REV" [imageVersion]="$MR_VER") MR_HAS=() MR_CHANGES=()
-MR_FIELDS=(imageRevision imageVersion)
+# Each of the three fields beside runner.image: the value this deploy gives it (empty leaves it alone), the one the
+# profile has, and whether this deploy changes it. previousImage's is known once the profile is read.
+declare -A MR_WANT=([imageRevision]="$MR_REV" [imageVersion]="$MR_VER" [previousImage]="") MR_HAS=() MR_CHANGES=()
+MR_FIELDS=(imageRevision imageVersion previousImage)
 MR_ANY_CHANGE=0
 if [ -n "$MR_IMAGE" ] && [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]; then
   mr_dir="$(env_value ORBIT_MANAGED_RUNNERS_DIR)"
@@ -490,16 +493,17 @@ if [ -n "$MR_IMAGE" ] && [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]
     fi
     for field in "${MR_FIELDS[@]}"; do
       if [ "$(grep -cE "\"$field\"[[:space:]]*:" "$mr_dir/profile.json")" -gt 1 ]; then
-        refuse "error: $mr_dir/profile.json names an $field in more than one place. Leave one, runner.$field."
+        refuse "error: $mr_dir/profile.json names $field in more than one place. Leave one, runner.$field."
       fi
     done
     MR_PROFILE="$mr_dir/profile.json"
+    MR_FROM="$(sed -nE 's/.*"image"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$MR_PROFILE")"
+    if [ "$MR_FROM" != "$MR_IMAGE" ]; then MR_WANT[previousImage]="$MR_FROM"; fi
     for field in "${MR_FIELDS[@]}"; do
       MR_HAS[$field]="$(sed -nE "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\\1/p" "$MR_PROFILE")"
       MR_CHANGES[$field]=0
       if [ -n "${MR_WANT[$field]}" ] && [ "${MR_HAS[$field]}" != "${MR_WANT[$field]}" ]; then MR_CHANGES[$field]=1; MR_ANY_CHANGE=1; fi
     done
-    MR_FROM="$(sed -nE 's/.*"image"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$MR_PROFILE")"
     echo "==> The hosted runners' image, in $MR_PROFILE"
     if [ "$MR_FROM" = "$MR_IMAGE" ]; then
       echo "    managed-runner   unchanged"
@@ -557,9 +561,10 @@ if [ "$(docker compose config --hash '*' | sort)" != "$HASHES" ]; then
   exit 1
 fi
 
-# The hosted runners' profile names the release's image, the commit it was built from and the version it reports, in one
-# rename, with the one it replaces kept beside it. The apiserver reads it only as it starts: one this release does not
-# replace otherwise is replaced for it, also when only the revision or the version was missing or wrong.
+# The hosted runners' profile names the release's image, the commit it was built from, the version it reports and, where
+# the image changes, the one before it, in one rename, with the profile it replaces kept beside it. The apiserver reads it
+# only as it starts: one this release does not replace otherwise is replaced for it, also when only the revision or the
+# version was missing or wrong.
 if [ -n "$MR_PROFILE" ] && { [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE" = 1 ]; }; then
   backup="$MR_PROFILE.bak-$(date -u +%Y%m%dT%H%M%SZ)-before-${COMMIT:0:12}"
   cp -p "$MR_PROFILE" "$backup"
