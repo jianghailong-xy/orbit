@@ -421,13 +421,15 @@ public enum OwnerRequestLink {
     }
 }
 
-/// The BROWSER_SIGN_IN card's words (web `BROWSER_SIGN_IN_COPY`). Signed in is answered from the runner's browser tab
-/// on the web, not from the card: the card only opens that tab, or says Not now.
+/// The BROWSER_SIGN_IN card's words (web `BROWSER_SIGN_IN_COPY`). The card opens the runner's browser tab on the web,
+/// answers I'm signed in (as the tab's banner does), or says Not now: a command-line login ends on a page that says to
+/// close the window, and the owner comes back to the card.
 public enum BrowserSignInCopy {
     public static let eyebrow = "Sign in needed · Orbit Cloud browser"
     public static func fromSession(_ title: String) -> String { "From session \(title)" }
     public static let note = "You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it."
     public static let openBrowser = "Open browser"
+    public static let imSignedIn = "I’m signed in"
     public static let notNow = "Not now"
     public static func signedIn(_ site: String) -> String { "Signed in to \(site)" }
     /// The push's first action.

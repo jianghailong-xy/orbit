@@ -392,8 +392,9 @@ private fun WikiCreateActions(request: OwnerRequest, store: OwnerRequestStore, t
     }
 }
 
-/** BROWSER_SIGN_IN's two answers: Open browser, the runner's browser tab on the web (the only place it exists), which does not answer
- * the card — Signed in is pressed in that tab once the owner has; and Not now, a decline. */
+/** BROWSER_SIGN_IN's actions: Open browser, the runner's browser tab on the web (the only place it exists), which does not answer
+ * the card; I'm signed in, which answers it as the tab's banner does (a command-line login ends on a page that says to close the
+ * window, and the owner comes back here); and Not now, a decline. */
 @Composable
 private fun BrowserSignInActions(request: OwnerRequest, store: OwnerRequestStore, tag: String, enabled: Boolean, focus: FocusRequester,
     press: (suspend io.orbitd.android.core.cards.OwnerRequestsApi.() -> OwnerRequest) -> Unit) {
@@ -403,6 +404,9 @@ private fun BrowserSignInActions(request: OwnerRequest, store: OwnerRequestStore
         Button(onClick = { runnerId?.let { runCatching { uri.openUri(OwnerRequests.browserTabUrl(store.handle.account.server, it)) } } },
             Modifier.focusRequester(focus).testTag("$tag:primary"), enabled = enabled && runnerId != null) {
             Text(OwnerRequests.primary(request.kind))
+        }
+        OutlinedButton(onClick = { press { done(request.id) } }, Modifier.testTag("$tag:signed-in"), enabled = enabled) {
+            Text(OwnerRequests.imSignedIn)
         }
         OutlinedButton(onClick = { press { decline(request.id, OwnerRequests.notNow) } }, Modifier.testTag("$tag:decline"), enabled = enabled) {
             Text(OwnerRequests.notNow)

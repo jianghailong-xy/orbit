@@ -1639,9 +1639,6 @@ type ClaimedSession struct {
 	// mode without edit tools; every other engine keeps its own read-only setup, and Codex reads this to run in its
 	// read-only sandbox, since its plan mode refuses every command (codexPermissionMode).
 	readonlySubagent bool
-	// codexCloudSandboxUnavailable says Codex's sandbox cannot start on this Orbit Cloud runner, so Auto
-	// runs with it off (codex_cloud_sandbox.go). Set when Codex is launched; false everywhere else.
-	codexCloudSandboxUnavailable bool
 	// readonlyParentMode is the parent session's permission mode as it stands now, on a read-only SubAgent's
 	// child claim on an engine other than Claude (subagentChildJob); nil on every other claim. The child's requests
 	// are answered by it (readonlySubagentAnswer).

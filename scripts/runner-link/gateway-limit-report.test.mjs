@@ -226,6 +226,33 @@ test('a source address with more connections than odd ephemeral ports fails the 
   assert.deepEqual([wide.oddPortsPerSource, wide.sourcesKeptToOddPorts], [32_256, true]);
 });
 
+// The report of the synthetic run with shard 1's whole-level heartbeat counters changed.
+function reportWithBeats(name, counters) {
+  const dir = join(scratch, name);
+  writeRun(dir);
+  const file = join(dir, 'levels/1000/shard-1/summary.json');
+  const summary = JSON.parse(readFileSync(file, 'utf8'));
+  Object.assign(summary.whole.counters, counters);
+  writeFileSync(file, JSON.stringify(summary));
+  const res = spawnSync(process.execPath, [join(here, 'gateway-limit-report.mjs'), dir], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  return { md: res.stdout, runners: JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).levels[0].runners };
+}
+
+test('heartbeats in flight when their shard stopped do not count as unanswered', () => {
+  const { md, runners } = reportWithBeats('in-flight', { heartbeatAcks: 2998, heartbeatsInFlight: 2 });
+  assert.equal(runners.everyHeartbeatAnswered, true);
+  assert.match(md, /\| 6000, 5998 \(2 more in flight when the shards stopped\): every one answered \|/);
+  assert.match(md, /^\| 1000 \|.*\| yes \|$/m);
+});
+
+test('a heartbeat lost while its shard was running reads as not answered, beside those in flight at the stop', () => {
+  const { md, runners } = reportWithBeats('lost', { heartbeatAcks: 2997, heartbeatsInFlight: 2 });
+  assert.equal(runners.everyHeartbeatAnswered, false);
+  assert.match(md, /\| 6000, 5997 \(2 more in flight when the shards stopped\): \*\*not every one answered\*\* \|/);
+  assert.match(md, /^\| 1000 \|.*\| \*\*no\*\* \|$/m);
+});
+
 // gateway.log is read a chunk at a time, as one past V8's longest string must be: lines cut across chunks come out whole.
 test('gateway.log read in chunks gives the same GC cycles as read whole', () => {
   const dir = join(scratch, 'chunks');

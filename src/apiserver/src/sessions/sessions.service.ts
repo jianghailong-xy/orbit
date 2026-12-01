@@ -5405,7 +5405,6 @@ export class SessionsService {
       permissionMode: string | null;
       actualPermissionMode: string | null;
       actualPermissionModeAt: Date | null;
-      codexSandboxUnavailable: boolean;
       effort: string | null;
       fastMode: boolean;
       /** SCHEDULE marks a scheduled run's session, which only a workspace's Scheduled runs folder lists. */
@@ -5542,7 +5541,6 @@ export class SessionsService {
         s.permission_mode AS "permissionMode",
         s.actual_permission_mode AS "actualPermissionMode",
         s.actual_permission_mode_at AS "actualPermissionModeAt",
-        s.codex_sandbox_unavailable AS "codexSandboxUnavailable",
         s.effort,
         s.fast_mode       AS "fastMode",
         s.run_source      AS "runSource",
@@ -5812,7 +5810,6 @@ export class SessionsService {
         // What the engine runs in, beside the intent (actual-permission-mode.ts); null until a claim since 1805.
         actualPermissionMode: r.actualPermissionMode,
         actualPermissionModeAt: r.actualPermissionModeAt,
-        codexSandboxUnavailable: r.codexSandboxUnavailable,
         effort: r.effort,
         fastMode: r.fastMode,
         runSource: r.runSource,

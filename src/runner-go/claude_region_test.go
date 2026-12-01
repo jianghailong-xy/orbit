@@ -45,8 +45,12 @@ func isolateClaudeRegionEnv(t *testing.T) string {
 		t.Fatal(err)
 	}
 	t.Setenv("ORBIT_HOME", orbitHome)
+	// The login keys too, not only the proxy: claudeLoginPresent reads them, and a session that runs the tests from a
+	// runner's own environment carries one (ANTHROPIC_AUTH_TOKEN in Orbit's runs, 2026-12-01), which made every test
+	// here read as "a login stored" and take the blocked path instead of asking the fake CLI.
 	for _, key := range append(append([]string{}, claudeProxyVars...),
-		"no_proxy", "NO_PROXY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX") {
+		"no_proxy", "NO_PROXY", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN") {
 		t.Setenv(key, "")
 	}
 	return dir

@@ -8797,11 +8797,12 @@ export function WorkspaceView({
   };
 
   // Attach images to a live/resumable session (scoped to its id) or while composing a new
-  // one (uploaded unscoped, then scoped to the session the send creates). Either way the
-  // runner must be online to fetch the bytes — the `+` menu still offers both items, and
-  // picking into a state where this is false reports why instead of dropping the file.
+  // one (uploaded unscoped, then scoped to the session the send creates). The bytes wait on the
+  // control plane until the runner reads the message, so attaching asks what sending asks: a runner
+  // that takes work, which an asleep managed runner does (it wakes for the send). The `+` menu still
+  // offers both items, and picking into a state where this is false reports why instead of dropping the file.
   const canAttach =
-    runner.online &&
+    runnerTakesWork &&
     !selectedTrashed &&
     !sameSessionSendBlocked &&
     (selected ? live || resumable : composing);
@@ -10147,10 +10148,8 @@ export function WorkspaceView({
         shownOnOwnModels ? undefined : shownModel,
         runner.runsAsRoot,
         runner.modelCatalog,
-        // The open session's runner reported Codex's sandbox cannot start there: Auto says it is off.
-        selected?.codexSandboxUnavailable === true,
       ),
-    [shownEngine, shownOnOwnModels, shownModel, runner.runsAsRoot, runner.modelCatalog, selected?.codexSandboxUnavailable],
+    [shownEngine, shownOnOwnModels, shownModel, runner.runsAsRoot, runner.modelCatalog],
   );
   // Model, Mode, Effort & Provider can be changed any time on a live session (the runner must be
   // online to act on it), and none of them aborts the running turn. When the change lands is the
@@ -11527,7 +11526,6 @@ export function WorkspaceView({
       sendable:
         !!selectedSession &&
         !selectedTrashed &&
-        !selectedCompleted &&
         !selectedMissing &&
         !loadingSession &&
         !sameSessionSendBlocked &&
@@ -14459,13 +14457,13 @@ export function SessionComposer({
           // A pasted session, project or task link becomes its chip once its title is read.
           const pastedText = typeof e.clipboardData?.getData === 'function' ? e.clipboardData.getData('text/plain') : '';
           if (pastedText) chipPastedUrl(pastedText);
-          if (!canAttach) return;
           const files = Array.from(e.clipboardData?.items ?? [])
             .filter((it) => it.kind === 'file')
             .map((it) => it.getAsFile())
             .filter((f): f is File => !!f);
           if (files.length) {
             e.preventDefault();
+            // addImage refuses with a toast where attaching is not possible, rather than the paste vanishing.
             files.forEach((f) => void addImage(f));
           }
         }}
