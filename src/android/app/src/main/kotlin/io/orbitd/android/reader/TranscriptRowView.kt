@@ -336,7 +336,10 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                         if (words.isNotBlank()) UserTurnCopy { loadFull(copy = true, reveal = false) }
                         time?.let { UserTurnMetaText(it) }
                         // A turn started over its runner's limit ends its message's own line, as on web and iOS, not a line under it.
-                        overLimit?.let { RunningOverLimitFoot(it) }
+                        if (overLimit != null) {
+                            if (time != null) UserTurnMetaText("·")
+                            RunningOverLimitFoot(overLimit)
+                        }
                     }
                 }, foot = if (delivered) foot else null, dotted = time != null)
                 if (!delivered) foot?.invoke()
