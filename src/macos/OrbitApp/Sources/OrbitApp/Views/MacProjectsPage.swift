@@ -1,0 +1,327 @@
+#if os(macOS)
+import SwiftUI
+import OrbitKit
+
+/// The Mac's projects index, drawn as the web's `/projects` page: the title with History and New project, the search
+/// field, All / Running / Ready over the open projects, then the lanes with their rows. Which lane a project sits in
+/// and the order inside it are OrbitKit's (`ProjectAttention`), as on the phone.
+struct MacProjectsPage: View {
+    @Environment(AppModel.self) private var model
+    let store: ProjectsModel
+
+    private enum OpenView: Hashable { case all, running, ready }
+    @State private var query = ""
+    @State private var openView = OpenView.all
+    /// Nil is the open projects; otherwise History's Completed or Cancelled.
+    @State private var history: ProjectStatus?
+    @State private var folded: Set<ProjectAttentionSection> = []
+
+    var body: some View {
+        // "2m ago" and the quiet-work lanes are relative to now: redraw between fetches.
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    toolbar
+                    rows(now: context.date)
+                }
+                .frame(maxWidth: 900)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 32)
+                .padding(.vertical, 24)
+            }
+        }
+        .task { await store.load() }
+    }
+
+    // MARK: header
+
+    private var toolbar: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 4) {
+                Text(AppSection.projects.title)
+                    .font(.orbitPageTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 12)
+                Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
+                    .buttonStyle(MacWebButtonStyle(kind: .text))
+                Button(action: newProject) {
+                    Label("New project", systemImage: "plus")
+                }
+                .buttonStyle(MacWebButtonStyle(kind: .primary))
+            }
+            MacSearchField(prompt: "Search projects and goals", text: $query)
+            HStack(spacing: 12) {
+                Text(history == nil ? "Open projects" : "Project history")
+                    .font(.orbitSidebarGroup)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(minWidth: 88, alignment: .leading)
+                filter
+                    .frame(width: 360)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.bottom, 6)
+    }
+
+    @ViewBuilder private var filter: some View {
+        if let history {
+            MacSegmented(options: [.init(value: ProjectStatus.done, label: "Completed"),
+                                   .init(value: ProjectStatus.cancelled, label: "Cancelled")],
+                         selection: history, equalWidths: true) { self.history = $0 }
+        } else {
+            let open = store.projects.filter { $0.status == .open }
+            let running = open.filter(isWorking).count
+            let ready = open.filter { !isWorking($0) && $0.buckets.ready > 0 }.count
+            MacSegmented(options: [.init(value: OpenView.all, label: "All"),
+                                   .init(value: OpenView.running, label: "Running \(running.formatted())"),
+                                   .init(value: OpenView.ready, label: "Ready \(ready.formatted())")],
+                         selection: openView, equalWidths: true) { openView = $0 }
+        }
+    }
+
+    /// The web's `projectIsWorking`: tasks running, or its coordinator working.
+    private func isWorking(_ project: ProjectSummary) -> Bool {
+        project.buckets.running > 0 || project.coordinatorActivity?.working == true
+    }
+
+    /// The web's New project: a new conversation in the first workspace whose machine is online, else the machines.
+    private func newProject() {
+        let workspace = model.orderedAgents.first { !(model.agents?.runnerIsOffline($0.runnerId) ?? true) }
+        guard let workspace else {
+            model.selectedSection = .runners
+            return
+        }
+        model.selectedSection = .agents
+        model.selectedAgentID = workspace.id
+        model.newSessionInCurrentAgent()
+    }
+
+    // MARK: rows
+
+    private var matches: [ProjectSummary] {
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        return store.projects.filter { project in
+            if let history {
+                guard project.status == history else { return false }
+            } else {
+                guard project.status == .open else { return false }
+                if openView == .running, !isWorking(project) { return false }
+                if openView == .ready, isWorking(project) || project.buckets.ready == 0 { return false }
+            }
+            return needle.isEmpty || project.title.localizedCaseInsensitiveContains(needle)
+                || (project.goal ?? "").localizedCaseInsensitiveContains(needle)
+        }
+    }
+
+    @ViewBuilder private func rows(now: Date) -> some View {
+        let found = matches
+        let groups = ProjectAttention.sections(found, now: now).filter { !$0.projects.isEmpty }
+        if found.isEmpty {
+            placeholder
+                .frame(maxWidth: .infinity)
+                .padding(.top, 48)
+        } else {
+            ForEach(groups) { group in
+                // History's own filter already names the lane: the web draws it as one flat list.
+                if history == nil { head(group) }
+                if history != nil || !folded.contains(group.section) {
+                    ForEach(group.projects) { project in
+                        MacProjectRow(project: project, now: now, showsStatus: history == nil) {
+                            model.openProject(project.id)
+                        }
+                        Divider().overlay(OrbitTokens.Palette.borderSubtle)
+                    }
+                }
+            }
+        }
+    }
+
+    private func head(_ group: ProjectAttentionGroup) -> some View {
+        let isFolded = folded.contains(group.section)
+        return VStack(spacing: 8) {
+            HStack(spacing: 9) {
+                Text(group.section.title)
+                    .font(.orbitNote.weight(.semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                Text(group.projects.count.formatted())
+                    .font(.orbitFine.weight(.semibold))
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 1)
+                    .background(OrbitTokens.Palette.fillMuted, in: Capsule())
+                Text(group.section.note)
+                    .font(.orbitFine)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button {
+                    if isFolded { folded.remove(group.section) } else { folded.insert(group.section) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(isFolded ? "Expand" : "Collapse")
+                        Image(systemName: isFolded ? "chevron.down" : "chevron.up")
+                    }
+                    .font(.orbitFine)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 2)
+            Divider().overlay(OrbitTokens.Palette.borderSubtle)
+        }
+        .padding(.top, 20)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var placeholder: some View {
+        switch LoadFailureLogic.presentation(store.loadState, isEmpty: store.projects.isEmpty) {
+        case .loading:
+            ProgressView()
+        case .failed:
+            VStack(spacing: 10) {
+                Text("Projects couldn't be loaded")
+                Button("Retry") { Task { await store.load() } }
+                    .buttonStyle(MacWebButtonStyle())
+            }
+        case .empty, .content:
+            VStack(spacing: 10) {
+                Text(query.isEmpty ? (history == nil ? "No open projects" : "No projects here") : "No projects match your search")
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                if !query.isEmpty {
+                    Button("Clear search") { query = "" }.buttonStyle(MacWebButtonStyle())
+                }
+            }
+        }
+    }
+}
+
+/// One project, as the web's row: the title with its chip and status, the goal on one line, the meter with its
+/// counts, and when it last moved over how many tasks it holds.
+private struct MacProjectRow: View {
+    let project: ProjectSummary
+    let now: Date
+    let showsStatus: Bool
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 5) {
+                    head
+                    Text(goal)
+                        .font(.orbitNote)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                meter
+                    .frame(width: 196)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(activity)
+                        .font(.orbitLabel)
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                    Text("\(project.taskCount.formatted()) task\(project.taskCount == 1 ? "" : "s")")
+                        .font(.orbitBadge)
+                        .foregroundStyle(OrbitTokens.Palette.text4)
+                }
+                .lineLimit(1)
+                .frame(width: 78, alignment: .trailing)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 11)
+            .background(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+
+    private var head: some View {
+        HStack(spacing: 8) {
+            Text(project.title)
+                .font(.orbitListTitle.weight(.semibold))
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .lineLimit(1)
+            if let chip = ProjectAttention.chip(of: project, now: now) {
+                let warning = chip.tone == .warning
+                badge(chip.text, ink: warning ? ProjectPalette.warningInk : OrbitTokens.Palette.brandStrong,
+                      fill: warning ? Color.orange.opacity(0.14) : OrbitTokens.Palette.brandTint)
+            }
+            if let line = ProjectAttention.integrationChip(of: project) {
+                Label(line.text, systemImage: line.isBranch ? "arrow.triangle.branch" : "arrow.down.to.line")
+                    .labelStyle(.titleAndIcon)
+                    .font(.orbitFine)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .lineLimit(1)
+            }
+            if showsStatus {
+                badge(project.status.rawValue.uppercased(), ink: OrbitTokens.Palette.brandStrong,
+                      fill: OrbitTokens.Palette.brandTint)
+            }
+            if let provenance = project.doneProvenance {
+                Text(provenance)
+                    .font(.orbitFine)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func badge(_ text: String, ink: Color, fill: Color) -> some View {
+        Text(text)
+            .font(.orbitBadge.weight(.semibold))
+            .lineLimit(1)
+            .foregroundStyle(ink)
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .background(fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+
+    private var goal: String {
+        let words = OwnerConfirmations.plainText(project.goal)
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? "No goal set" : words
+    }
+
+    private var activity: String {
+        guard let at = project.lastActivityAt, let elapsed = RelativeTime.elapsed(at, now: now) else {
+            return "No activity"
+        }
+        if let date = RelativeTime.parse(at), now.timeIntervalSince(date) < 10 { return "just now" }
+        return "\(elapsed) ago"
+    }
+
+    private var lanes: [(glyph: ProjectPage.Glyph, value: Int, color: Color)] {
+        let b = project.buckets
+        return [(.disc, b.running, ProjectPalette.running),
+                (.triangle, b.ready, ProjectPalette.ready),
+                (.square, b.blocked + b.awaitingVerification, ProjectPalette.waiting),
+                (.cross, ProjectAttention.failedTaskCount(project), ProjectPalette.failed),
+                (.check, b.done, ProjectPalette.done),
+                (.slash, b.cancelled, ProjectPalette.cancelled)]
+            .filter { $0.value > 0 }
+    }
+
+    private var meter: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ProjectMeter(segments: lanes.map { (value: $0.value, color: $0.color) }, height: 6)
+            HStack(spacing: 11) {
+                ForEach(Array(lanes.enumerated()), id: \.offset) { _, lane in
+                    HStack(spacing: 4) {
+                        ProjectGlyphMark(glyph: lane.glyph, size: 8)
+                        Text(lane.value.formatted()).monospacedDigit()
+                    }
+                }
+            }
+            .font(.orbitFine)
+            .foregroundStyle(OrbitTokens.Palette.text3)
+            .lineLimit(1)
+        }
+    }
+}
+#endif

@@ -786,20 +786,27 @@ struct MacPagePanel: View {
 
     var body: some View {
         let detail = showsDetail
+        // The web's project page is the whole panel, its list hidden; `← Back` returns to it.
+        let pageOnly = detail && section == .projects
+            && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil)
         let range = Self.listWidth(section)
         let width = listWidths[section] ?? range.ideal
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                MacPageHeader(section: section)
-                SectionContent(section: section)
-                    .frame(maxHeight: .infinity)
+            if !pageOnly {
+                VStack(spacing: 0) {
+                    MacPageHeader(section: section)
+                    SectionContent(section: section)
+                        .frame(maxHeight: .infinity)
+                }
+                .frame(width: detail ? width : nil)
+                .frame(maxWidth: detail ? nil : .infinity)
             }
-            .frame(width: detail ? width : nil)
-            .frame(maxWidth: detail ? nil : .infinity)
             if detail {
-                ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
-                                                 set: { listWidths[section] = $0 }),
-                                  range: range.min...range.max)
+                if !pageOnly {
+                    ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
+                                                     set: { listWidths[section] = $0 }),
+                                      range: range.min...range.max)
+                }
                 // The page is kept mounted under the task, so the conversation's scroll position and
                 // its live transcript are exactly what closing returns to.
                 ZStack {
@@ -907,8 +914,9 @@ private struct MacPageHeader: View {
         switch section {
         case .agents:
             return model.selectedAgentID.flatMap { model.agents?.agent($0)?.name }
-        case .projects: return AppSection.projects.title
-        case .tasks: return model.tasks?.scopeTitle
+        // The projects index and the task table head themselves (`MacProjectsPage`, `MacTasksTable`).
+        case .projects: return nil
+        case .tasks: return model.selectedTaskID == nil && model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
         case .following: return AppSection.following.title
         case .settings: return AppSection.settings.title
         case .drive: return model.drive.map { $0.searching ? "Search" : $0.folderTitle }

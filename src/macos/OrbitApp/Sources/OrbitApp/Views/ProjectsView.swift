@@ -129,6 +129,20 @@ struct ProjectsListView: View {
     @State private var showsCompleted = false
 
     var body: some View {
+        #if os(macOS)
+        // The web's `/projects` page, over the whole panel: an open project takes the panel instead (`MacPagePanel`).
+        if let store = model.projects {
+            MacProjectsPage(store: store)
+        } else {
+            ProgressView()
+        }
+        #else
+        index
+        #endif
+    }
+
+    #if os(iOS)
+    @ViewBuilder private var index: some View {
         @Bindable var model = model
         if let store = model.projects {
             // Waits and "no activity" are relative to now: redraw between fetches.
@@ -143,29 +157,21 @@ struct ProjectsListView: View {
                 }
                 .orbitRevealSurface()
                 .orbitListSelectionByRows()
-                #if os(iOS)
                 // Plain, like the sessions list: light section headers over full-width rows, not
                 // boxed inset-grouped cards.
                 .listStyle(.plain)
                 .softTopEdgeEffect()
-                #endif
             }
-            #if os(iOS)
             // The sessions list's arrangement too: the field held under an inline title, where the
             // system lays it out, rather than floating at the bottom of the phone.
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Search projects")
-            #else
-            .searchable(text: $query, prompt: "Search projects")
-            #endif
             .overlay {
                 ProjectsPlaceholder(store: store,
                                     noMatch: !query.isEmpty && filtered(store.projects).isEmpty)
             }
             .navigationTitle("Projects")
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .task { await store.load() }
         } else {
             ProgressView()
@@ -180,6 +186,7 @@ struct ProjectsListView: View {
                 || ($0.goal ?? "").localizedCaseInsensitiveContains(needle)
         }
     }
+    #endif
 }
 
 /// One lane of the projects index: its header and, unless crowded shut, its projects. A child view
@@ -228,10 +235,6 @@ private struct ProjectGroupSection: View {
         switch rowNavigation {
         case .selection:
             row.tag(project.id)
-                #if os(macOS)
-                .orbitListRow(selected: model.selectedProjectID == project.id,
-                              minHeight: OrbitTokens.ListRow.projectHeight)
-                #endif
         case .push:
             // A `Button`, not a `NavigationLink(value:)` — see `AppModel.push`. `Color.primary`, not
             // the hierarchical `.primary`: inside a button that resolves against the button's tint,

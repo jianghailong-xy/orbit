@@ -36,6 +36,8 @@ import SwiftUI
 // orbitGraphMeta   a task-graph mark's status line, fold legend      10.5 (static)         10.5
 // orbitFigure      a machine page Resources tile's reading (`38`)    .title semi  28       28 semi
 // orbitFigureUnit  the `%` beside it                                 .callout med 16       16 med
+// orbitProjectTitle, orbitCardTitle  the project page (macOS only)   —                     33/16 semi
+// orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
 // larger; monospaced content → the mono family; only true glance-metadata may use orbitMeta.
@@ -114,6 +116,17 @@ extension Font {
     static let orbitGraphMeta: Font = .system(size: 10.5)
     static let orbitFigure: Font = .system(size: 28, weight: .semibold)
     static let orbitFigureUnit: Font = .system(size: 16, weight: .medium)
+    // The web's Projects, project and Tasks pages (index.css sizes).
+    /// A project page's title (`.project-detail-identity .page-title`): 33 at the Mac's widths.
+    static let orbitProjectTitle: Font = .system(size: 33, weight: .semibold)
+    /// A card's own title (Work overview, Coordinator, Open items): 16 semibold.
+    static let orbitCardTitle: Font = .system(size: 16, weight: .semibold)
+    /// A row's goal, a scope note, a group head: 12.5.
+    static let orbitNote: Font = .system(size: 12.5)
+    /// A group's note, a meter's figures: 11.5.
+    static let orbitFine: Font = .system(size: 11.5)
+    /// A row's badge and its task count: 11.
+    static let orbitBadge: Font = .system(size: 11)
 
     static func orbitHeading(_ level: Int) -> Font {
         // The pre-token fixed ramp, kept verbatim: a notch above the 14pt macOS prose so an h4
