@@ -1,0 +1,383 @@
+/**
+ * Every tool-call question, answered from `run_event` (project 356v5h8LCV5f0GRibgpOd, "Remove the tool_call table").
+ *
+ * `tool_call` is a copy: ingest (runner-api.controller.ts, `ingestSteps` and `writeToolCalls` / `writeCallToolCalls`)
+ * writes a row for each tool_use event and puts each tool_result's outcome on the rows of its call. This module reads
+ * the same answer out of the events themselves, so that every reader can move off the table before it is dropped. It is
+ * the one place that spells a tool-call read of `run_event`: a reader calls a function here, or interpolates one of the
+ * SQL fragments below, and writes no `payload->>'id'` of its own.
+ *
+ * HOW A CALL IS PAIRED, AS INGEST PAIRS IT
+ * ----------------------------------------
+ *   - A call is a `tool_use` event. Its name is `payload.name` ('unknown' when absent), its input `payload.input`, its
+ *     tool_use id `payload.id` (none when absent or empty), its turn the event's `turn_id`.
+ *   - Its result is a `tool_result` event of the same session whose `payload.toolUseId` is that id. The output is the
+ *     result's `payload.content`, the error flag its `payload.isError` read as JavaScript truthiness (ingest's
+ *     `!!p.isError`, spelled in SQL by `jsonTruthy`), the finish time the result event's time.
+ *   - Of two results of one call, the later one wins: the one with the higher seq. Ingest applies results in the order
+ *     it receives them, which is seq order (a session's events are numbered, and a batch is stored in order), so the
+ *     row ends with the higher seq's outcome. A result may arrive in a later batch than its call: here both are simply
+ *     rows of the session.
+ *   - A tool_use with no id has no result: nothing can name it, and the pairing never matches an empty id.
+ *
+ * WHICH CLOCK REPLACES started_at
+ * -------------------------------
+ * `startedAt` is the tool_use event's `created_at`, and `finishedAt` the result event's. Ingest writes both columns of
+ * both tables from the same value, `new Date(e.ts)`, the runner's own timestamp of the event: `tool_call.started_at`
+ * and the tool_use's `run_event.created_at` are equal on every row, as are `finished_at` and the result's
+ * `created_at`. A count over a time window (coordinator convergence, the project fuse's newest call) therefore counts
+ * exactly the calls it counted before. `ingested_at` (the database's receive time) is not used: it is a different
+ * clock, which would move a call whose batch was delayed (a spool sent after a reconnect) across a window's edge, and
+ * it is null on the rows ingested before migration 0201, so a window over it would lose them.
+ *
+ * WHERE THE ANSWER CAN DIFFER FROM tool_call, AND WHY run_event IS THE RIGHT ONE
+ * -----------------------------------------------------------------------------
+ *   - A batch sent again over HTTPS (before the runner link) inserted its tool_call rows again; `run_event` keeps one
+ *     row per seq. Over the link, the only ingest production takes, a batch is stored once per seq, tool calls included.
+ *   - A tool_result whose batch arrived before its tool_use's batch found no row to update, and the table lost it; here
+ *     it is paired. Ingest's own comment holds that a tool_use is always delivered first.
+ *   - `output` limited by size (`{ maxBytes }`) compares the size of the result's whole stored payload, not of its
+ *     content alone: a few dozen bytes more, so a reader never gets an output larger than its limit.
+ *
+ * WHAT A READ COSTS
+ * -----------------
+ * Each lookup uses an index of migration 1943 (scripts/run-event-tool-call-lookups.sql holds the plans, and
+ * run-event-tool-call-indexes.pg.spec.ts pins them), or 0420's `(session_id, type)` for a count. Reading `output` or
+ * `isError` reads the result's whole payload, out of TOAST when it is large (a screenshot returned by Read), because
+ * jsonb has no partial read: a question that needs only "has the call returned" asks `returnedToolCalls` or
+ * `toolCallReturnedSql`, which read no payload at all.
+ *
+ * run-event-tool-calls.pg.spec.ts (src/runner-api) seeds calls through the real ingest and holds every answer here to
+ * the `tool_call` rows that ingest wrote.
+ */
+import { Prisma } from '@prisma/client';
+
+/** Anything that can run a raw read: the client, or a transaction of it. */
+export type ToolCallReader = Pick<Prisma.TransactionClient, '$queryRaw'>;
+
+/** One tool call: its tool_use event and the result it ended with, the answer a `tool_call` row held. */
+export interface RunEventToolCall {
+  sessionId: string;
+  /** The tool_use id the runtime gave it; null for an old runtime's call, which has no result. */
+  toolUseId: string | null;
+  name: string;
+  input: Prisma.JsonValue;
+  /** The result's content; null with no result, and when the read did not ask for it. */
+  output: Prisma.JsonValue;
+  isError: boolean;
+  /** The tool_use event's created_at: the runner's timestamp of it, the value tool_call.started_at held. */
+  startedAt: Date;
+  /** The result event's created_at; null while the call has not returned. */
+  finishedAt: Date | null;
+  /** The tool_use event's turn. */
+  turnId: string | null;
+  useEventId: string;
+  useSeq: number;
+  resultEventId: string | null;
+  resultSeq: number | null;
+}
+
+/** A call named by its session and tool_use id. */
+export interface ToolCallKey {
+  sessionId: string;
+  toolUseId: string;
+}
+
+export interface ToolCallReadOptions {
+  /**
+   * Read the result's content: true for all of it, `{ maxBytes }` for an output whose stored result is at most that
+   * size (null above it). Not read by default: it can be megabytes.
+   */
+  output?: boolean | { maxBytes: number };
+}
+
+export interface ToolCallFilter {
+  /** Only calls whose name is one of these. */
+  names?: readonly string[];
+  /** Only calls whose name is none of these. */
+  exceptNames?: readonly string[];
+  /** Only calls whose name matches this POSIX regular expression (`~`). */
+  nameMatches?: string;
+  /** true: only calls that returned an error; false: only calls that returned without one. */
+  isError?: boolean;
+  /** Only calls started after this time (exclusive). */
+  startedAfter?: Date;
+  /** Only calls started at or before this time. */
+  startedAtOrBefore?: Date;
+  /** Only calls whose result's content, as JSON text, contains one of these strings. */
+  outputContainsAny?: readonly string[];
+}
+
+export interface ToolCallListOptions extends ToolCallReadOptions, ToolCallFilter {
+  /** Newest first, by start time then seq; oldest first (by seq) otherwise. */
+  newestFirst?: boolean;
+  limit?: number;
+}
+
+/** A key for a call in a Set or a Map: `returnedToolCalls` answers with these. */
+export function toolCallKey(sessionId: string, toolUseId: string): string {
+  return `${sessionId}:${toolUseId}`;
+}
+
+/** JavaScript truthiness of a jsonb value, as ingest's `!!p.isError` reads it; false for SQL NULL (an absent key). */
+function jsonTruthy(value: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(CASE jsonb_typeof(${value})
+    WHEN 'boolean' THEN (${value})::boolean
+    WHEN 'number' THEN (${value})::numeric <> 0
+    WHEN 'string' THEN (${value} #>> '{}') <> ''
+    WHEN 'object' THEN true
+    WHEN 'array' THEN true
+    ELSE false END)`;
+}
+
+const RESULT_IS_ERROR = jsonTruthy(Prisma.sql`r."payload"->'isError'`);
+
+/** The output column of a read, as `ToolCallReadOptions.output` asks for it. */
+function outputColumn(output: ToolCallReadOptions['output']): Prisma.Sql {
+  if (output === true) return Prisma.sql`r."payload"->'content'`;
+  if (output && typeof output === 'object') {
+    return Prisma.sql`CASE WHEN pg_column_size(r."payload") <= ${output.maxBytes}::int THEN r."payload"->'content' END`;
+  }
+  return Prisma.sql`NULL::jsonb`;
+}
+
+/** The conditions of a filter on the call `u` and its result `r`, each to be ANDed. */
+function filterConditions(filter: ToolCallFilter): Prisma.Sql[] {
+  const name = Prisma.sql`coalesce(u."payload"->>'name', 'unknown')`;
+  const conditions: Prisma.Sql[] = [];
+  if (filter.names) conditions.push(Prisma.sql`${name} = ANY(${[...filter.names]}::text[])`);
+  if (filter.exceptNames) conditions.push(Prisma.sql`${name} <> ALL(${[...filter.exceptNames]}::text[])`);
+  if (filter.nameMatches !== undefined) conditions.push(Prisma.sql`${name} ~ ${filter.nameMatches}`);
+  if (filter.isError !== undefined) {
+    conditions.push(filter.isError
+      ? Prisma.sql`r."id" IS NOT NULL AND ${RESULT_IS_ERROR}`
+      : Prisma.sql`r."id" IS NOT NULL AND NOT ${RESULT_IS_ERROR}`);
+  }
+  if (filter.startedAfter) conditions.push(Prisma.sql`u."created_at" > ${filter.startedAfter}`);
+  if (filter.startedAtOrBefore) conditions.push(Prisma.sql`u."created_at" <= ${filter.startedAtOrBefore}`);
+  if (filter.outputContainsAny) {
+    conditions.push(Prisma.sql`EXISTS (SELECT 1 FROM unnest(${[...filter.outputContainsAny]}::text[]) AS w("word")
+                                        WHERE position(w."word" IN (r."payload"->'content')::text) > 0)`);
+  }
+  return conditions;
+}
+
+/** Whether a filter reads the result at all, so that a count without one joins no result. */
+function filterReadsResult(filter: ToolCallFilter): boolean {
+  return filter.isError !== undefined || filter.outputContainsAny !== undefined;
+}
+
+/**
+ * The newest result of the call `u`, as the lateral `r`: by (session, tool_use id), through
+ * run_event_tool_result_session_call_idx. Empty for a call with no id.
+ */
+const LATEST_RESULT = Prisma.sql`LEFT JOIN LATERAL (
+    SELECT r."id", r."seq", r."created_at", r."payload"
+      FROM "run_event" r
+     WHERE r."session_id" = u."session_id" AND r."type" = 'tool_result'
+       AND r."payload"->>'toolUseId' = NULLIF(u."payload"->>'id', '')
+     ORDER BY r."seq" DESC
+     LIMIT 1
+  ) r ON true`;
+
+/** Calls `u` (tool_use events, joined to `join`) that meet `where`, each with its newest result. */
+async function readPaired(
+  db: ToolCallReader,
+  options: { join?: Prisma.Sql; where: Prisma.Sql[]; output?: ToolCallReadOptions['output']; order: Prisma.Sql; limit?: number },
+): Promise<RunEventToolCall[]> {
+  const rows = await db.$queryRaw<RunEventToolCall[]>(Prisma.sql`
+    SELECT u."session_id"::text AS "sessionId",
+           NULLIF(u."payload"->>'id', '') AS "toolUseId",
+           coalesce(u."payload"->>'name', 'unknown') AS "name",
+           u."payload"->'input' AS "input",
+           ${outputColumn(options.output)} AS "output",
+           (r."id" IS NOT NULL AND ${RESULT_IS_ERROR}) AS "isError",
+           u."created_at" AS "startedAt",
+           r."created_at" AS "finishedAt",
+           u."turn_id"::text AS "turnId",
+           u."id"::text AS "useEventId",
+           u."seq" AS "useSeq",
+           r."id"::text AS "resultEventId",
+           r."seq" AS "resultSeq"
+      FROM "run_event" u
+      ${options.join ?? Prisma.empty}
+      ${LATEST_RESULT}
+     WHERE u."type" = 'tool_use' AND ${Prisma.join(options.where, ' AND ')}
+     ORDER BY ${options.order}
+     ${options.limit !== undefined ? Prisma.sql`LIMIT ${options.limit}::int` : Prisma.empty}`);
+  return rows.map((row) => ({ ...row, input: row.input ?? null, output: row.output ?? null }));
+}
+
+const BY_SEQ = Prisma.sql`u."session_id", u."seq"`;
+
+/**
+ * A session's calls with these tool_use ids, oldest first, each with its result: ingest's launch read-back, the
+ * wiki's own-session call. Every call carrying an id comes back, so an id the runtime used twice answers twice.
+ */
+export async function toolCallsInSession(
+  db: ToolCallReader,
+  sessionId: string,
+  toolUseIds: readonly string[],
+  options: ToolCallReadOptions = {},
+): Promise<RunEventToolCall[]> {
+  if (toolUseIds.length === 0) return [];
+  return readPaired(db, {
+    where: [Prisma.sql`u."session_id" = ${sessionId}::uuid`, Prisma.sql`u."payload"->>'id' = ANY(${[...toolUseIds]}::text[])`],
+    output: options.output,
+    order: BY_SEQ,
+  });
+}
+
+/** One call of a session by its tool_use id: the first the session made with it, or null. */
+export async function toolCallInSession(
+  db: ToolCallReader,
+  sessionId: string,
+  toolUseId: string,
+  options: ToolCallReadOptions = {},
+): Promise<RunEventToolCall | null> {
+  return (await toolCallsInSession(db, sessionId, [toolUseId], options))[0] ?? null;
+}
+
+/**
+ * Calls named by (session, tool_use id) pairs of several sessions, in one read: a merged link call's launch read-back,
+ * push's returned calls.
+ */
+export async function toolCallsOfKeys(
+  db: ToolCallReader,
+  keys: readonly ToolCallKey[],
+  options: ToolCallReadOptions = {},
+): Promise<RunEventToolCall[]> {
+  if (keys.length === 0) return [];
+  const calls = await readPaired(db, {
+    join: Prisma.sql`JOIN unnest(${keys.map((k) => k.sessionId)}::uuid[], ${keys.map((k) => k.toolUseId)}::text[])
+                       AS k("session_id", "tool_use_id")
+                       ON u."session_id" = k."session_id" AND u."payload"->>'id' = k."tool_use_id"`,
+    where: [Prisma.sql`true`],
+    output: options.output,
+    order: BY_SEQ,
+  });
+  // One row per tool_use event: a key named twice joins its event twice.
+  const seen = new Set<string>();
+  return calls.filter((call) => !seen.has(call.useEventId) && !!seen.add(call.useEventId));
+}
+
+/**
+ * Which of these calls have returned: the keys (`toolCallKey`) of those with a tool_use and a result. What approval
+ * clean-up and push ask ("tool_call.finished_at IS NOT NULL"), read from the two indexes alone, with no payload.
+ */
+export async function returnedToolCalls(db: ToolCallReader, keys: readonly ToolCallKey[]): Promise<Set<string>> {
+  if (keys.length === 0) return new Set();
+  const rows = await db.$queryRaw<Array<{ sessionId: string; toolUseId: string }>>(Prisma.sql`
+    SELECT DISTINCT k."session_id"::text AS "sessionId", k."tool_use_id" AS "toolUseId"
+      FROM unnest(${keys.map((k) => k.sessionId)}::uuid[], ${keys.map((k) => k.toolUseId)}::text[]) AS k("session_id", "tool_use_id")
+     WHERE ${toolCallReturnedSql(Prisma.sql`k."session_id"`, Prisma.sql`k."tool_use_id"`)}`);
+  return new Set(rows.map((row) => toolCallKey(row.sessionId, row.toolUseId)));
+}
+
+/**
+ * The first call with this tool_use id among an owner's sessions, or, with `taskId`, among the sessions of that task:
+ * a task evidence citation (scoped to the task), and "is it somewhere else of mine" (the owner alone).
+ */
+export async function toolCallOfOwner(
+  db: ToolCallReader,
+  toolUseId: string,
+  scope: { ownerId: string; taskId?: string },
+  options: ToolCallReadOptions = {},
+): Promise<RunEventToolCall | null> {
+  const where = [Prisma.sql`u."payload"->>'id' = ${toolUseId}`, Prisma.sql`s."owner_id" = ${scope.ownerId}::uuid`];
+  if (scope.taskId !== undefined) where.push(Prisma.sql`s."task_id" = ${scope.taskId}::uuid`);
+  const [call] = await readPaired(db, {
+    join: Prisma.sql`JOIN "session" s ON s."id" = u."session_id"`,
+    where,
+    output: options.output,
+    order: Prisma.sql`u."id"`,
+    limit: 1,
+  });
+  return call ?? null;
+}
+
+/**
+ * The owner's sessions that made a call with this tool_use id, in id order, at most `take`; with `storedBefore`, only
+ * calls stored before that uuid(7) row id. The wiki's question of whether one session alone carries a cited id.
+ */
+export async function sessionsWithToolUse(
+  db: ToolCallReader,
+  toolUseId: string,
+  ownerId: string,
+  options: { take: number; storedBefore?: string },
+): Promise<string[]> {
+  const rows = await db.$queryRaw<Array<{ sessionId: string }>>(Prisma.sql`
+    SELECT DISTINCT u."session_id"::text AS "sessionId"
+      FROM "run_event" u JOIN "session" s ON s."id" = u."session_id"
+     WHERE u."type" = 'tool_use' AND u."payload"->>'id' = ${toolUseId} AND s."owner_id" = ${ownerId}::uuid
+       ${options.storedBefore !== undefined ? Prisma.sql`AND u."id" < ${options.storedBefore}::uuid` : Prisma.empty}
+     ORDER BY 1
+     LIMIT ${options.take}::int`);
+  return rows.map((row) => row.sessionId);
+}
+
+/**
+ * The calls of these sessions that meet the filter, each with its result: the wiki dossier's calls, a session's web
+ * reads, its error outputs, the newest call of a coordinator (`newestFirst`, `limit: 1`).
+ */
+export async function listToolCalls(
+  db: ToolCallReader,
+  sessionIds: readonly string[],
+  options: ToolCallListOptions = {},
+): Promise<RunEventToolCall[]> {
+  if (sessionIds.length === 0) return [];
+  return readPaired(db, {
+    where: [Prisma.sql`u."session_id" = ANY(${[...sessionIds]}::uuid[])`, ...filterConditions(options)],
+    output: options.output,
+    order: options.newestFirst ? Prisma.sql`u."created_at" DESC, u."seq" DESC` : BY_SEQ,
+    limit: options.limit,
+  });
+}
+
+/**
+ * How many calls each of these sessions made that meet the filter; a session with none is 0. The attempt budget (no
+ * filter), coordinator convergence (a name, `isError: false` and a window over `startedAt`, the tool_use's created_at).
+ */
+export async function countToolCalls(
+  db: ToolCallReader,
+  sessionIds: readonly string[],
+  filter: ToolCallFilter = {},
+): Promise<Map<string, number>> {
+  const counts = new Map(sessionIds.map((id) => [id, 0]));
+  if (sessionIds.length === 0) return counts;
+  const rows = await db.$queryRaw<Array<{ sessionId: string; calls: number }>>(Prisma.sql`
+    SELECT u."session_id"::text AS "sessionId", count(*)::int AS "calls"
+      FROM "run_event" u
+      ${filterReadsResult(filter) ? LATEST_RESULT : Prisma.empty}
+     WHERE u."type" = 'tool_use' AND u."session_id" = ANY(${[...sessionIds]}::uuid[])
+       ${Prisma.join([Prisma.empty, ...filterConditions(filter)], ' AND ')}
+     GROUP BY u."session_id"`);
+  for (const row of rows) counts.set(row.sessionId, row.calls);
+  return counts;
+}
+
+/**
+ * SQL, true when the call named by `sessionId` and `toolUseId` (expressions of the enclosing query) has a tool_use and
+ * a result: `EXISTS (… tool_call … finished_at IS NOT NULL)` for a reader that asks it row by row inside a larger
+ * statement (link hints). Reads the two indexes, no payload.
+ */
+export function toolCallReturnedSql(sessionId: Prisma.Sql, toolUseId: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(EXISTS (SELECT 1 FROM "run_event" tc_r
+                      WHERE tc_r."session_id" = ${sessionId} AND tc_r."type" = 'tool_result'
+                        AND tc_r."payload"->>'toolUseId' = ${toolUseId})
+                 AND EXISTS (SELECT 1 FROM "run_event" tc_u
+                      WHERE tc_u."session_id" = ${sessionId} AND tc_u."type" = 'tool_use'
+                        AND tc_u."payload"->>'id' = ${toolUseId}))`;
+}
+
+/**
+ * SQL, the input (jsonb) of the newest call named by `sessionId` and `toolUseId` (expressions of the enclosing query),
+ * or NULL: the session list's sub-agent title reads its `description`, row by row.
+ */
+export function toolUseInputSql(sessionId: Prisma.Sql, toolUseId: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(SELECT tc_u."payload"->'input' FROM "run_event" tc_u
+                      WHERE tc_u."session_id" = ${sessionId} AND tc_u."type" = 'tool_use'
+                        AND tc_u."payload"->>'id' = ${toolUseId}
+                      ORDER BY tc_u."created_at" DESC, tc_u."seq" DESC
+                      LIMIT 1)`;
+}
