@@ -517,3 +517,24 @@ func TestMainCheckoutRetryAfterSetIdentityChecksTheFingerprint(t *testing.T) {
 		t.Fatalf("stale retry: %+v %v", res, err)
 	}
 }
+
+// A refusal carries the half of the identity git already has, so the card's form starts with it, and
+// nothing when git has neither: the runner never offers a value git does not hold.
+func TestMainCheckoutIdentityRefusalCarriesWhatGitHas(t *testing.T) {
+	isolatedGitIdentityConfig(t, noIdentityGlobalConfig)
+	repo := realRepo(t)
+	dropRepoIdentity(t, repo)
+	mcWrite(t, repo, "base.txt", "reviewed change\n")
+	deps := mainCheckoutDeps{owns: ownsOnly(repo)}
+	commit := commitCmd(mustScan(t, repo), "Commit the reviewed change", "base.txt")
+	res, err := runMainCheckoutAction(commit, deps)
+	if err != nil || res.Code != mainCheckoutGitIdentityMissing || res.IdentityName != "" || res.IdentityEmail != "" {
+		t.Fatalf("no identity at all: %+v %v", res, err)
+	}
+	mustGit(t, repo, "config", "--local", "user.name", "Ada Lovelace")
+	commit.RequestID = "req-commit-name-only"
+	res, err = runMainCheckoutAction(commit, deps)
+	if err != nil || res.Code != mainCheckoutGitIdentityMissing || res.IdentityName != "Ada Lovelace" || res.IdentityEmail != "" {
+		t.Fatalf("name only: %+v %v", res, err)
+	}
+}

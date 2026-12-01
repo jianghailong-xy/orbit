@@ -8,7 +8,8 @@
     "commit",
     "push",
     "rescue",
-    "discard"
+    "discard",
+    "set_identity"
   ],
   "refusalCodes": [
     "FINGERPRINT_STALE",
@@ -26,6 +27,7 @@
     "PUSH_FAILED",
     "RESCUE_FAILED",
     "ACTION_FAILED",
+    "GIT_IDENTITY_MISSING",
     "ACTION_IN_FLIGHT",
     "CHECKOUT_NOT_REPORTED",
     "RUNNER_OFFLINE",
@@ -310,6 +312,14 @@
         "src/api/retry.ts"
       ],
       "requestId": "req-discard"
+    },
+    {
+      "kind": "set_identity",
+      "root": "/root/orbit",
+      "fingerprint": "mc1:62325fb4a1c0d3e5f6a7b8c9d0e1f2a3b4c5d6e7:27a2714bb42c00aee96da70da7154696ed3f0e90e9fa66183614c6e8fdc54ba8",
+      "name": "Ada Lovelace",
+      "email": "ada@example.com",
+      "requestId": "req-set-identity"
     }
   ],
   "command": {
@@ -855,6 +865,107 @@
       "view": {},
       "lead": "Cancelled:",
       "text": "Cancelled: nothing was changed."
+    },
+    {
+      "name": "GIT_IDENTITY_MISSING move",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "move",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Nothing moved:",
+      "text": "Nothing moved: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. Nothing was changed. Add a name and email to continue."
+    },
+    {
+      "name": "GIT_IDENTITY_MISSING rescue",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "rescue",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Nothing saved:",
+      "text": "Nothing saved: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. Nothing was changed. Add a name and email to continue."
+    },
+    {
+      "name": "GIT_IDENTITY_MISSING discard",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "discard",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Nothing discarded:",
+      "text": "Nothing discarded: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. Nothing was changed. Add a name and email to continue."
+    },
+    {
+      "name": "GIT_IDENTITY_MISSING commit",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "commit",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc",
+        "identityName": "Ada Lovelace"
+      },
+      "view": {},
+      "lead": "Nothing committed:",
+      "text": "Nothing committed: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't commit. Nothing was changed. Add a name and email to continue."
+    },
+    {
+      "name": "set_identity done",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "set_identity",
+        "status": "done",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Saved the git name and email for /root/orbit",
+      "text": "Saved the git name and email for /root/orbit on orbit-hpc to that repository's .git/config only."
+    },
+    {
+      "name": "set_identity ACTION_FAILED",
+      "onBoard": false,
+      "result": {
+        "requestId": "req-1",
+        "root": "/root/orbit",
+        "finishedAt": "2026-11-12T08:00:00.000Z",
+        "kind": "set_identity",
+        "status": "refused",
+        "code": "ACTION_FAILED",
+        "gitMessage": "the git email must be one line",
+        "runnerName": "orbit-hpc"
+      },
+      "view": {},
+      "lead": "Nothing set:",
+      "text": "Nothing set: git couldn't set the name and email (“the git email must be one line”). The main checkout was left as it was."
     }
   ],
   "cardHandled": {

@@ -9,13 +9,15 @@
  * (GET /owner-requests), the body of POST /owner-requests/:id/git-identity, and the words of the card.
  */
 
+import { MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY } from './mainCheckoutGit';
+
 export const GIT_IDENTITY_KIND = 'GIT_IDENTITY';
 
 /** The code a runner reports a write with when git has no name or email for the repository. */
 export const GIT_IDENTITY_MISSING_CODE = 'GIT_IDENTITY_MISSING';
 
 /** Declared by a runner that reports GIT_IDENTITY_MISSING and does the main-checkout set_identity action. */
-export const GIT_IDENTITY_CAPABILITY = 'git-identity/v1';
+export const GIT_IDENTITY_CAPABILITY = MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY;
 
 /** The main-checkout action kind that writes the answer to the repository's .git/config. */
 export const GIT_IDENTITY_SET_ACTION = 'set_identity';

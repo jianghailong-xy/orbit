@@ -3655,10 +3655,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
       // changes.
       '1900_session_assigned_runner_idx',
-      // 1910 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY, builds the partial unique
-      // index owner_request_git_identity_pending_key over no rows, and widens main_checkout_request_action_chk with
-      // set_identity. Constraint swaps only: no row written, no trigger, function, preserved relation or DONE fence
-      // changes.
+      // 1907 widens main_checkout_request_action_chk to allow 'set_identity' (docs/main-checkout-git-contract.md), added
+      // NOT VALID and then validated; `main_checkout_request` is none of the preserved relations, no trigger, function or
+      // DONE fence changes, and no row is written.
+      '1907_main_checkout_set_identity',
+      // 1910 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY and builds the partial unique
+      // index owner_request_git_identity_pending_key over no rows. Constraint swaps only: no row written, no trigger,
+      // function, preserved relation or DONE fence changes.
       '1910_owner_request_git_identity'],
 
     'a later migration exists; re-read it before trusting the assertions above');
