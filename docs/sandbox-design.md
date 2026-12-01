@@ -249,7 +249,10 @@ with `IMAGE_TOO_LARGE`.
 - user 0, the runtime's default capabilities plus `CAP_SYS_ADMIN` (S16). Kubernetes requires
   `allowPrivilegeEscalation` to be true with that capability, and it applies inside gVisor's kernel;
 - `terminationGracePeriodSeconds: 30`;
-- requests and limits from the profile: CPU, memory, and a little ephemeral storage for the base root.
+- requests and limits from the profile: CPU, memory, and a little ephemeral storage for the base root. **Memory
+  request equals limit.** gVisor charges file cache to the Pod's memory, and a 2 GiB sandbox sat pinned at its limit
+  during the repo's `tsc`; the sandbox with no request was the first the node's OOM killer took. The per-sandbox
+  memory default and ceiling (4 GiB and 8 GiB) and the CPU and ephemeral figures are profile values, not constants.
 
 **What the supervisor does at start:**
 1. It mounts, under `/.orbit/vol/rootfs`: `proc`; `sysfs`, read-only; `/dev`, bound from the container; a fresh
@@ -260,7 +263,10 @@ with `IMAGE_TOO_LARGE`.
    (10.66.0.1:5000). A refusal at an address where nothing listens would prove
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
    sandbox's network is not yet confined". If they are not refused within 60 s, the supervisor exits, and the sandbox
-   fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules.
+   fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules. The spike measured that window: a
+   new gVisor Pod reached refused targets for 0.17 to 1.7 s after it started (6 Pods, on a loaded host).
+   The proof covers one moment, so after start the supervisor probes `sandboxProbeTargets` again every 5 minutes and
+   reports any blocked target that connects.
 3. Then it serves commands. Each runs chrooted into `rootfs`, in its working directory, with the row's image
    environment (sent by the manager in the `ctl run` call) and `HOME=/root`. Each has `no_new_privs`, and
    `CAP_SYS_ADMIN` dropped from its bounding set. A `tty` command gets a pty the supervisor allocates inside the
@@ -271,6 +277,9 @@ the volume, and exits.
 
 **The chroot is not a boundary.** Root in a sandbox can leave the chroot for the container's own root. That holds only
 the supervisor and its state, which belong to the same sandbox. gVisor is the boundary (§11).
+
+Whether root can reach the container's own root is not settled. The spike's escape landed on an empty read-only root,
+which is unexplained, so T4 tests `/proc/1/root` and `/proc/1/exe`.
 
 The run Pod never needs the requested image again, so a wake works even if the image left its registry.
 
@@ -351,7 +360,8 @@ start:
     PVC of a sandbox that failed before it first ran (§6).
 - **The node.** Each running sandbox adds a gVisor sandbox process and an `rbd-nbd` daemon on the node. Their memory
   counts against the node. The spike measures both (§12), and the profile's per-sandbox memory
-  request includes them.
+  request includes them. gVisor also charges file cache to the Pod's memory (§4.3), so the request is set equal to the
+  limit.
 - **Per account:**
   - at most **2 running** and **5 kept** (running plus stopped);
   - a create or wake beyond 2 running is refused, and the refusal lists the running ones;
@@ -379,9 +389,9 @@ the failure:
 | --- | --- |
 | `RESOLVING` | 1 min |
 | `PROVISIONING` | 5 min |
-| `UNPACKING` | 10 min (the 5-minute pull included) |
+| `UNPACKING` | scaled with size, to be set from an unloaded measurement (T1b); the 5-minute pull is included |
 | `STARTING` | 5 min (the egress proof included) |
-| `SEEDING` | 15 min, after which the seed fails as above |
+| `SEEDING` | scaled with size, to be set from an unloaded measurement (T1b); the seed then fails as above |
 | `WAKING` | 10 min (the old attachment's release included) |
 | `STOPPING` | 5 min, after which the Pod is deleted with no grace |
 
@@ -390,6 +400,9 @@ the failure:
   first command) has its PVC deleted at once. A half-copied
   image is never kept, never counts toward the 5 kept, and can never be woken.
 - **A sandbox that fails in `WAKING`** has run before, so its PVC is kept as for `STOPPED`, and it can be woken again.
+- **Throughput.** On the loaded lab host the unpack copied about 6 MB/s (1.37 GB took 213 to 250 s), and a seed
+  through `pods/exec` moved under 1 MB/s (34 MB in 37 to 51 s). If the default image's first start stays in minutes
+  when measured unloaded, v2's prepared-PVC clone may move into v1.
 - **A seed that fails** does not fail the sandbox. It goes to `RUNNING` with `SEED_FAILED` recorded and the
   session told, so the agent can retry with `cp` (§7.1).
 
@@ -661,7 +674,8 @@ constraint. Purged rows are kept 30 days, then deleted.
 ## 12. Phases and acceptance
 
 **Spike, in the k3s lab with Ceph-CSI, before v1 is built.**
-- Install `runsc` and its containerd shim under k3s, with a `gvisor` RuntimeClass.
+- Install `runsc` and its containerd shim under k3s, with a `gvisor` RuntimeClass. T19 installs gVisor on .3 from the
+  release tarball, including its `gvisor-bin/` sidecars, with the k3s containerd template the spike's report gives.
 - **Network.** Prove §4.4's policy is enforced under k3s's kube-router for a gVisor Pod. These must be refused: the
   node by its private and its public address, a Ceph monitor's address, the Kubernetes API, the kubelet, a runner Pod,
   a private address, and the cluster DNS service. DNS through the public resolvers and a public address must work.
@@ -735,7 +749,8 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 
 ## 13. Open questions
 
-- **Q2.** Whether .3 can run the gVisor containerd shim under its k3s, and whether k3s's network policy controller is
+- **Q2.** Whether .3 can run the gVisor containerd shim under its k3s (T19 installs it from the release tarball with
+  its `gvisor-bin/` sidecars and the spike's containerd template), and whether k3s's network policy controller is
   on there. These are for the operator to settle before v1 goes to .3.
 - **Q3.** Whether the operator wants a narrower egress allowance for sandboxes (for example, package mirrors only).
   S6 says all public addresses until asked otherwise.
@@ -745,6 +760,8 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
   attachments all running sandboxes may hold. The node has 8 CPU and 62 GiB and runs up to 32 runners. A starting point for
   the owner and operator to correct: 1 TiB of Ceph, 4 CPU and 16 GiB of requests, 8 Pods and 8 attachments. The canary (§3) counts in them, and
   in the namespace's ResourceQuota.
+- **Q10.** Whether the default per-sandbox memory (4 GiB) fits the repo's suites, given that gVisor charges file
+  cache to the Pod. T1b answers it.
 - **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
   finds that their egress is not limited some other way, it is reported as its own task.
 
