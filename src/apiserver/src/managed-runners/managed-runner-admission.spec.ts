@@ -33,7 +33,7 @@ import {
   type PodAdmissionMapping,
   type PodAdmissionRequest,
 } from './managed-runner-admission';
-import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard } from './managed-runner-admission.controller';
+import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard, reviewPodAdmission } from './managed-runner-admission.controller';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { buildManagedPod, managedPodName, managedPvcName, managedSecretName } from './managed-runner-resources';
 
@@ -180,6 +180,34 @@ test('the manager itself is refused for anything but the reserved generation’s
   tampered((pod) => void pod.spec.volumes!.push({ name: 'host', hostPath: { path: '/' } }), 'a host path');
   tampered((pod) => void pod.spec.volumes!.push({ name: 'other', secret: { secretName: managedSecretName(OTHER_RUNNER) } }), 'another runner’s Secret');
   tampered((pod) => void (pod.spec.ephemeralContainers = [{ name: 'debug', image: profile.runner.image }]), 'an ephemeral container');
+});
+
+test('a Pod wholly on runner.image or wholly on runner.previousImage is admitted, and nothing else', async () => {
+  const previous = `registry.invalid/orbit-cloud-runner@sha256:${'b'.repeat(64)}`;
+  const third = `registry.invalid/orbit-cloud-runner@sha256:${'c'.repeat(64)}`;
+  const rolled = structuredClone(profile);
+  Object.assign(rolled.runner, { previousImage: previous });
+  const prisma = { managedRunner: { findMany: async () => [reserved()] } } as never;
+  /** The manager's Pod with every container on `image`, then the runner container on `runner`. */
+  const podOn = (image: string, runner = image) => {
+    const pod = authorizedPod();
+    for (const c of [...(pod.spec.initContainers as Array<{ image: string }>), ...(pod.spec.containers as Array<{ image: string }>)]) c.image = image;
+    (pod.spec.containers as Array<{ image: string }>)[0].image = runner;
+    return pod;
+  };
+  const review = (pod: Pod, using = rolled) => reviewPodAdmission(prisma, using, create(pod));
+  const current = profile.runner.image;
+
+  assert.deepEqual(await review(podOn(current)), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(await review(podOn(previous)), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(await review(podOn(third)), 'NOT_THE_TEMPLATE', 'a third image');
+  assert.ok((authorizedPod().spec.initContainers as unknown[]).length > 0, 'the template has a container to mix with');
+  refusedWith(await review(podOn(current, previous)), 'NOT_THE_TEMPLATE', 'runner on the previous image, init on the current');
+  refusedWith(await review(podOn(previous, current)), 'NOT_THE_TEMPLATE', 'runner on the current image, init on the previous');
+
+  // Without previousImage, only runner.image.
+  assert.deepEqual(await review(podOn(current), profile), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(await review(podOn(previous), profile), 'NOT_THE_TEMPLATE', 'no previousImage');
 });
 
 test('the Drive is the one addition: exactly its CSI volume, mounted only by the runner as designed', () => {

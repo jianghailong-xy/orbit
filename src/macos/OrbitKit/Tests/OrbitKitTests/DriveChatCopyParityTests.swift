@@ -43,7 +43,6 @@ final class DriveChatCopyParityTests: XCTestCase {
 
     func testEveryWebStringIsMirroredWordForWord() throws {
         var web = exportedStrings(try read(Self.chatLib))
-        web.removeValue(forKey: "DRIVE_CHAT_NO_WORKSPACE")
         web.merge(exportedStrings(try read(Self.changesLib))) { a, _ in a }
         XCTAssertFalse(web.isEmpty, "the web libs' strings could not be read")
         for (name, value) in web {
