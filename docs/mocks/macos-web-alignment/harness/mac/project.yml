@@ -41,4 +41,6 @@ targets:
         PRODUCT_NAME: BoardShots
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: YES
+        # The app's accent is the asset catalog's AccentColor, the web's brand blue (build-dmg.sh does the same).
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_HARDENED_RUNTIME: NO
