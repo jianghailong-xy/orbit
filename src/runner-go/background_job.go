@@ -424,7 +424,7 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 	// A child of the tailer's context (the session), never the engine's — and its
 	// own child at that, so one job can be killed without touching the others.
 	jobCtx, cancel := context.WithCancel(b.ctx)
-	cmd := exec.CommandContext(jobCtx, "bash", "-lc", spec.Command)
+	cmd := exec.CommandContext(jobCtx, agentBash(), "-lc", spec.Command)
 	configureSessionProcessTree(cmd)
 	job := &bgJob{
 		id:           jobID,

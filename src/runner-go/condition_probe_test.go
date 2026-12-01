@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,13 +15,6 @@ import (
 func conditionProbeFor(id, command, dir string) ConditionProbe {
 	return ConditionProbe{ID: id, Command: command, CommandHash: conditionProbeCommandHash(command),
 		TimeoutSeconds: 10, IntervalSeconds: 60, WorkDir: dir}
-}
-
-func skipConditionProbeShell(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("probes run with bash")
-	}
 }
 
 // The runner declares condition-probe/v1 on every call, so the control plane knows it may list probes for it.
@@ -128,7 +120,6 @@ func TestConditionProbeIntervalChangedProbeWaitsForOldRun(t *testing.T) {
 // The command runs with the shell in the workspace's directory, with the workspace's environment and no stdin; the
 // number on the last non-empty line is the reading.
 func TestConditionProbeIntervalRunsInWorkspace(t *testing.T) {
-	skipConditionProbeShell(t)
 	dir := t.TempDir()
 	real, _ := filepath.EvalSymlinks(dir)
 	command := `test "$(pwd -P)" = "` + real + `" || exit 3
@@ -164,7 +155,6 @@ echo
 
 // A command whose hash differs from the approved one is refused: an ERROR sample saying so, and nothing run.
 func TestConditionProbeHashMismatchRefused(t *testing.T) {
-	skipConditionProbeShell(t)
 	dir := t.TempDir()
 	approved := "echo 1"
 	p := conditionProbeFor("c1", "touch ran; echo 1", dir)
@@ -192,7 +182,6 @@ func TestConditionProbeHashMismatchRefused(t *testing.T) {
 
 // A command still running at its timeout is killed and read as TIMEOUT, even when a child holds its output open.
 func TestConditionProbeTimeout(t *testing.T) {
-	skipConditionProbeShell(t)
 	dir := t.TempDir()
 	p := conditionProbeFor("c1", "echo started >&2; (sleep 30; touch child-lived) & sleep 30; echo 1", dir)
 	p.TimeoutSeconds = 1
@@ -228,7 +217,6 @@ func TestConditionProbeOutputBound(t *testing.T) {
 		t.Fatalf("kept %d bytes, want 65536 ending in the last line", len(got))
 	}
 
-	skipConditionProbeShell(t)
 	dir := t.TempDir()
 	command := `head -c 5000000 /dev/zero | tr '\0' 'a'; echo; head -c 100000 /dev/zero | tr '\0' 'e' >&2; echo -n END >&2; echo 7`
 	s, ok := runConditionProbe(context.Background(), conditionProbeFor("c1", command, dir))

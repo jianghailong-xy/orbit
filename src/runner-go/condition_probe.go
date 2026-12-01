@@ -245,7 +245,7 @@ func runConditionProbe(ctx context.Context, p ConditionProbe) (ConditionSample, 
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, "bash", "-lc", p.Command)
+	cmd := exec.CommandContext(runCtx, agentBash(), "-lc", p.Command)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = dir
 	cmd.Env = envWithAgent(p.Env)

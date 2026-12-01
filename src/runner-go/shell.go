@@ -223,7 +223,7 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 	})
 	cctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "bash", "-lc", command)
+	cmd := exec.CommandContext(cctx, agentBash(), "-lc", command)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	cmd.Env = envWithAgent(env)

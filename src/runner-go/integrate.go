@@ -1908,7 +1908,7 @@ func (s *integrationFailureScan) section(redactor *integrationOutputRedactor) st
 // that leaves a child holding the output is not a failure).
 func runIntegrationCommand(ctx context.Context, dir, command string, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
 	output := newIntegrationOutput()
-	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
+	cmd := exec.CommandContext(ctx, agentBash(), "-lc", command)
 	cmd.Dir = dir
 	configureSessionProcessTree(cmd)
 	cmd.Stdout = output
