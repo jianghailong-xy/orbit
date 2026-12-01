@@ -8352,6 +8352,8 @@ button.toast--pill:focus-visible {
 .composer-chip--task,
 .composer-chip--drive,
 .composer-chip--session,
+.composer-chip--workspace,
+.composer-chip--machine,
 .composer-chip--project {
   background: color-mix(in srgb, var(--brand) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent);
@@ -8517,6 +8519,29 @@ button.toast--pill:focus-visible {
 .composer-ref-mark--square {
   border-radius: 2px;
 }
+/* A workspace's folder and a machine's screen: green when up, red when down. */
+.composer-ref-icon {
+  width: 13px;
+  height: 13px;
+  margin-left: -2px;
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.4;
+}
+.composer-ref-icon.is-ok {
+  stroke: var(--success-solid);
+}
+.composer-ref-icon.is-fail {
+  stroke: var(--error-solid);
+}
+.composer-ref-group {
+  padding: 8px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
 .composer-ref-mark.is-run {
   background: var(--brand);
   opacity: 1;
@@ -8568,6 +8593,9 @@ button.toast--pill:focus-visible {
 }
 .composer-ref-state.is-run {
   color: var(--brand);
+}
+.composer-ref-state.is-ok {
+  color: var(--success);
 }
 .composer-ref-state.is-fail {
   color: var(--error);
