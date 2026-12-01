@@ -133,7 +133,7 @@ export interface WikiVerifyReport {
  * maintenance run — the wiki job's, with the write marked the server's either way.
  */
 export function wikiVerifyPrincipal(ownerId: string, sessionId: string | null, jobId: string | null = null): WikiPrincipal {
-  return { origin: 'agent', ownerId, userId: null, sessionId, toolCallId: null, authorKind: 'system', jobId };
+  return { origin: 'agent', ownerId, userId: null, sessionId, authorKind: 'system', jobId };
 }
 
 /**

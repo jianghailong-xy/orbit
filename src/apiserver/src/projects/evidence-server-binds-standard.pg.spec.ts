@@ -43,6 +43,7 @@ import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * THE SERVER BINDS THE STANDARD A REVISION IS JUDGED AGAINST.
@@ -282,9 +283,7 @@ async function judgedTask(db: PrismaClient, w: World, label: string, declares: s
     [gate, '/mnt/data/tmp/34vcF5TXYgAVx3dCr6pnS/gradle.sh testDebugUnitTest assembleDebug'],
     [rerun, '/mnt/data/tmp/34vcF5TXYgAVx3dCr6pnS/web-parity.sh'],
   ] as const) {
-    await db.toolCall.create({
-      data: { sessionId: runSessionId, name: 'Bash', toolUseId, input: { command }, isError: false },
-    });
+    await seedToolCalls(db, { sessionId: runSessionId, name: 'Bash', toolUseId, input: { command }, isError: false });
   }
   return { taskId, runSessionId, gate, rerun };
 }

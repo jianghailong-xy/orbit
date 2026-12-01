@@ -92,10 +92,6 @@ async function ingest(opts: {
         return { count: args.data.length };
       },
     },
-    toolCall: {
-      createMany: async () => ({ count: 0 }),
-      updateMany: async () => ({ count: 0 }),
-    },
     sessionRequest: noSessionRequests(),
     conversationTurn: {
       findMany: async () => [{ id: 'turn-1', content: opts.content, clientTurnId: opts.clientTurnId }],

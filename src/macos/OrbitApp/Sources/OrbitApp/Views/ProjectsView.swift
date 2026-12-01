@@ -761,7 +761,7 @@ struct ProjectDetailView: View {
         #else
         MacCard {
             header()
-                .font(.orbitCardTitle)
+                .font(.orbitProjectCardTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
             content()
         }
@@ -777,7 +777,7 @@ struct ProjectDetailView: View {
         #else
         MacCard {
             header()
-                .font(.orbitCardTitle)
+                .font(.orbitProjectCardTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
             content()
             footer()

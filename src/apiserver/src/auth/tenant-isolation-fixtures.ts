@@ -319,7 +319,12 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
     const evidenceSessionId = await session(ownerId, workspaceId, runnerId, `${name} evidence session`);
     await db.session.update({ where: { id: evidenceSessionId }, data: { taskId: evidenceTaskId } });
     const toolUseId = `toolu_census_${name}_${RUN}`;
-    await db.toolCall.create({ data: { sessionId: evidenceSessionId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+    await db.runEvent.createMany({
+      data: [
+        { sessionId: evidenceSessionId, seq: 1, type: 'tool_use', payload: { id: toolUseId, name: 'Bash', input: { command: 'true' } } },
+        { sessionId: evidenceSessionId, seq: 2, type: 'tool_result', payload: { toolUseId, content: 'ok', isError: false } },
+      ],
+    });
     ok(
       await as('POST', `/tasks/${evidenceTaskId}/evidence`, {
         sourceSessionId: evidenceSessionId,

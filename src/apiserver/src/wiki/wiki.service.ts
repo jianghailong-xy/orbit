@@ -70,6 +70,7 @@ import type { AuthCredential } from '../common/current-user.decorator';
 import { sha256 } from '../common/crypto.util';
 import { redactSecrets } from '../common/secret-redaction';
 import { GENERATING_SESSION_FILTER } from '../common/session-generating';
+import { listToolCalls, sessionsWithToolUse, toolCallInSession, toolCallKeysOfEvents, type RunEventToolCall } from '../common/run-event-tool-calls';
 import {
   anchorChallengeReason,
   anchorIdentityMatches,
@@ -179,8 +180,6 @@ export interface WikiPrincipal {
    * proposer to the verification list — this is what names it. Null for every session's write and the owner's.
    */
   jobId?: string | null;
-  /** The tool call this proposal came from, when the door knows it. */
-  toolCallId: string | null;
   /**
    * Who authors the revisions the write makes (contract `authorKinds`), when the origin alone does not
    * say: a one-off import the server runs itself is `system`. Left out, the owner's write is the
@@ -229,7 +228,6 @@ export interface WikiAuthor {
   authorKind: 'owner' | 'agent' | 'maintenance' | 'system';
   authorUserId: string | null;
   authorSessionId: string | null;
-  authorToolCallId: string | null;
   changesetOpId: string | null;
 }
 
@@ -791,7 +789,6 @@ export const CHANGESET_SELECT = {
   spaceId: true,
   origin: true,
   sessionId: true,
-  toolCallId: true,
   rationale: true,
   status: true,
   createdAt: true,
@@ -871,7 +868,8 @@ export function changesetView(row: ChangesetRow, entryTitles?: ReadonlyMap<strin
     spaceId: row.spaceId,
     origin: row.origin,
     sessionId: row.sessionId,
-    toolCallId: row.toolCallId,
+    // No door ever knew the call a proposal came from, and the column was dropped (migration 1971): kept on the wire, null.
+    toolCallId: null,
     rationale: row.rationale,
     status: row.status,
     createdAt: row.createdAt.toISOString(),
@@ -1743,7 +1741,6 @@ export class WikiService {
               origin: principal.origin,
               sessionId: principal.sessionId,
               jobId: principal.jobId ?? null,
-              toolCallId: principal.toolCallId,
               rationale: input.rationale as string,
               idempotencyKey: input.idempotencyKey ?? null,
               requestSha256,
@@ -2120,7 +2117,6 @@ export class WikiService {
       authorKind: principal.authorKind ?? (principal.origin === 'owner' ? 'owner' : 'agent'),
       authorUserId: principal.origin === 'owner' ? principal.userId : null,
       authorSessionId: principal.sessionId,
-      authorToolCallId: principal.toolCallId,
       changesetOpId: opRowId,
     };
     // A revert's amend puts a revision back (`reviewModes.revert`): with the sources that revision
@@ -2311,7 +2307,7 @@ export class WikiService {
       if (entry) trustBefore[entry.id] = entry.trust as WikiTrust;
     }
     const principal: WikiPrincipal = {
-      origin: 'agent', ownerId, userId: null, sessionId: input.chatId, toolCallId: null, chat: 'apply', draftId: input.draftId,
+      origin: 'agent', ownerId, userId: null, sessionId: input.chatId, chat: 'apply', draftId: input.draftId,
     };
     const ops = [...input.ops];
     const idempotencyKey = `wiki-chat:${input.draftId}`;
@@ -2582,7 +2578,7 @@ export class WikiService {
     // And so does what of it still waits for a verdict, so that no verdict can apply it later
     // (`reviewModes.revert`): the op withdrawn, and an add's proposed lineage rejected with it
     // (`states.entry`: proposed -> rejected when its op is withdrawn).
-    const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, authorToolCallId: null, changesetOpId: null };
+    const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, changesetOpId: null };
     for (const op of changeset.ops.filter((row) => row.decision === 'verifying')) {
       if (op.op === 'add' && op.resultEntryId) {
         await this.applyOp(tx, ownerId, changeset.spaceId, {
@@ -2595,7 +2591,7 @@ export class WikiService {
     if (ops.length === 0) {
       return { revertedChangesetId: changeset.id, changesetId: null, replayed: false, ops: [], skipped };
     }
-    const principal: WikiPrincipal = { origin: 'owner', ownerId, userId, sessionId: null, toolCallId: null };
+    const principal: WikiPrincipal = { origin: 'owner', ownerId, userId, sessionId: null };
     const rationale = chat
       ? `Undo of changeset ${uuidToBase62(changeset.id)}: what a chat's Apply wrote, taken back.`
       : `Revert of changeset ${uuidToBase62(changeset.id)}: what its review mode applied at once, taken back.`;
@@ -2665,7 +2661,7 @@ export class WikiService {
           payload: {},
           sources: [],
           tainted: entry.tainted,
-        }, { authorKind: 'owner', authorUserId: userId, authorSessionId: null, authorToolCallId: null, changesetOpId: made.id });
+        }, { authorKind: 'owner', authorUserId: userId, authorSessionId: null, changesetOpId: made.id });
         await this.writeOpDecision(tx, ownerId, made.id, {
           decision: 'rejected',
           decisionReason: reason,
@@ -2720,7 +2716,7 @@ export class WikiService {
               + 'a proposal is accepted in Review, and what the owner wrote or confirmed is theirs already',
           );
         }
-        const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, authorToolCallId: null, changesetOpId: null };
+        const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, changesetOpId: null };
         const current = await tx.wikiEntryRevision.findFirstOrThrow({
           where: { entryId: entry.id, ownerId, revision: entry.currentRevision },
           select: { id: true },
@@ -3001,7 +2997,7 @@ export class WikiService {
     evidence: WikiVerificationEvidence;
     evidenceBeforeRevision4: WikiVerificationEvidence;
   }> {
-    const as: WikiPrincipal = { origin: 'agent', ownerId, userId: null, sessionId, toolCallId: null };
+    const as: WikiPrincipal = { origin: 'agent', ownerId, userId: null, sessionId };
     const sources: WikiVerificationItem['sources'] = [];
     const read: Array<{ text: string | null; evidenceClass: WikiEvidenceClass | null }> = [];
     const before: Array<string | null> = [];
@@ -3289,7 +3285,7 @@ export class WikiService {
         verificationVerdict: true,
         verificationDuplicateOf: true,
         verifiedAt: true,
-        changeset: { select: { sessionId: true, toolCallId: true, jobId: true } },
+        changeset: { select: { sessionId: true, jobId: true } },
       },
     });
     if (adopt && adoptsAsJob(principal)) {
@@ -3354,7 +3350,6 @@ export class WikiService {
       authorKind: principal.authorKind ?? (principal.origin === 'owner' ? 'owner' : 'agent'),
       authorUserId: null,
       authorSessionId: op.changeset.sessionId,
-      authorToolCallId: op.changeset.toolCallId,
       changesetOpId: op.id,
     };
     // What the verifier could read decides how far its verdict reaches, and the server reads it here
@@ -3596,7 +3591,7 @@ export class WikiService {
             for (const { id, revision } of due) {
               const done = await this.applyOp(tx, ownerId, spaceId, {
                 op: 'downgrade', entryId: id, draft: null, changes: null, payload: { revision }, sources: [], tainted: false,
-              }, { authorKind: 'system', authorUserId: null, authorSessionId: null, authorToolCallId: null, changesetOpId: null });
+              }, { authorKind: 'system', authorUserId: null, authorSessionId: null, changesetOpId: null });
               if (done.revision !== null) moved.push(id);
             }
             if (moved.length > 0) {
@@ -3628,7 +3623,7 @@ export class WikiService {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { kind: true, ref: true, locator: true },
     });
-    const as: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null, toolCallId: null };
+    const as: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null };
     const read: Array<{ text: string | null; evidenceClass: WikiEvidenceClass | null }> = [];
     const notes: string[] = [];
     for (const source of cited) {
@@ -3760,7 +3755,7 @@ export class WikiService {
       sources: [],
       tainted: entry.tainted,
       ...(auto ? { trustAfter: 'auto' as const } : {}),
-    }, { authorKind: 'system', authorUserId: null, authorSessionId: null, authorToolCallId: null, changesetOpId: null });
+    }, { authorKind: 'system', authorUserId: null, authorSessionId: null, changesetOpId: null });
     if (written.revision === null) return stale('the entry moved while its check was being recorded: read the anchors list again');
     let challengeOpId: string | null = null;
     if (state === 'changed' || state === 'missing') {
@@ -3768,7 +3763,7 @@ export class WikiService {
       // in Review already, and a second card would only say it twice.
       const open = await tx.wikiChangesetOp.count({ where: { ownerId, entryId: entry.id, op: 'challenge', decision: 'pending' } });
       if (open === 0) {
-        const system: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+        const system: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null, authorKind: 'system' };
         // The first check of an entry learned with no code to read, finding none of its code anchors: another
         // repository's knowledge, said as such (`anchorRules.deferred`).
         const reason = deferredAnchorsAllMissing(anchors, checked) ? WIKI_DEFERRED_NONE_EXIST : anchorChallengeReason(checked, ref, source);
@@ -3975,7 +3970,7 @@ export class WikiService {
     if (op.op === 'add' && op.resultEntryId) {
       await this.applyOp(tx, ownerId, spaceId, {
         op: 'reopen', entryId: op.resultEntryId, draft: null, changes: null, payload: {}, sources: [], tainted: false,
-      }, { authorKind: 'system', authorUserId: null, authorSessionId: null, authorToolCallId: null, changesetOpId: op.id });
+      }, { authorKind: 'system', authorUserId: null, authorSessionId: null, changesetOpId: op.id });
     }
     const now = new Date();
     const earlier: WikiOpVerificationHistory = {
@@ -4095,7 +4090,6 @@ export class WikiService {
       authorKind: 'owner',
       authorUserId: userId,
       authorSessionId: null,
-      authorToolCallId: null,
       changesetOpId: op.id,
     };
     if (decision.action === 'reject') {
@@ -4219,7 +4213,7 @@ export class WikiService {
       // (`trust.onApply.acceptedAddSupersedeOrAmend`); into any other entry, it keeps the trust it found —
       // but a principle a chat's press amended, which is the owner's own write.
       ...(opName === 'amend' && (machineTarget || ownersKind) ? { trustAfter: acceptedTrust } : {}),
-    }, editing ? ownerAuthor : { ...ownerAuthor, authorKind: 'agent', authorUserId: null, authorSessionId: changeset.sessionId, authorToolCallId: changeset.toolCallId });
+    }, editing ? ownerAuthor : { ...ownerAuthor, authorKind: 'agent', authorUserId: null, authorSessionId: changeset.sessionId });
     await this.writeOpDecision(tx, ownerId, op.id, {
       decision: editing ? 'edited' : 'accepted',
       decisionNote: decision.note ?? null,
@@ -4260,7 +4254,6 @@ export class WikiService {
       authorKind: 'owner',
       authorUserId: userId,
       authorSessionId: null,
-      authorToolCallId: null,
       changesetOpId: op.id,
     };
     const proposed = (op.payload ?? {}) as Record<string, unknown>;
@@ -4353,7 +4346,7 @@ export class WikiService {
         WIKI_LIMITS.fieldTextMaxChars,
       );
       const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: changeset.spaceId, ownerId }, select: { id: true, settings: true } });
-      const owner: WikiPrincipal = { origin: 'owner', ownerId, userId, sessionId: null, toolCallId: null };
+      const owner: WikiPrincipal = { origin: 'owner', ownerId, userId, sessionId: null };
       const ops = [{ op: 'retire', entryId: entry.id, baseRevision: entry.currentRevision, reason }];
       const rationale = `Retired in answer to the challenge in changeset ${uuidToBase62(changeset.id)}.`;
       const recorded = await this.recordChangeset(tx, owner, space, ops, { ops, rationale }, null, literals);
@@ -4382,7 +4375,7 @@ export class WikiService {
       const rebaselined = rebaselinedAnchors(storedAnchors(entry.anchors));
       if (rebaselined.changed) changes.anchors = rebaselined.anchors as unknown as WikiAnchorInput[];
     }
-    const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, authorToolCallId: null, changesetOpId: op.id };
+    const owner: WikiAuthor = { authorKind: 'owner', authorUserId: userId, authorSessionId: null, changesetOpId: op.id };
     const machine = WIKI_MACHINE_TRUST.includes(entry.trust as WikiTrust);
     let revision: number | null = null;
     if (Object.keys(changes).length > 0) {
@@ -4851,7 +4844,6 @@ export class WikiService {
         authorKind: author.authorKind,
         authorUserId: author.authorUserId,
         authorSessionId: author.authorSessionId,
-        authorToolCallId: author.authorToolCallId,
         changesetOpId: author.changesetOpId,
       },
       select: { id: true },
@@ -4980,9 +4972,13 @@ export class WikiService {
           }
         }
       }
+      // A tool call that resolved is kept as the event it is stored as (`storedAs`), which names that one call for every
+      // later reader, the ones with no calling session included; one that resolved pending keeps its tool_use_id until
+      // the op's settle resolves it again.
+      const stored = !pending && found.storedAs !== undefined ? found.storedAs : null;
       resolved.push({
-        kind: source.kind,
-        ref: found.ref,
+        kind: stored !== null ? 'event' : source.kind,
+        ref: stored ?? found.ref,
         locator: (source.locator ?? found.locator ?? {}) as Prisma.InputJsonValue,
         quote,
         quoteVerified: verified,
@@ -5044,6 +5040,19 @@ export class WikiService {
      * of `text` read it as ever, so an entry recorded before keeps its source.
      */
     readsWiki?: boolean;
+    /**
+     * A tool call's own facts, for a reader that shows the record (docs material, a footnote's link): its tool, whether
+     * its result was an error, when it started, and its tool_use event, the transcript row a link opens at. A result
+     * event's too, which is read with its call.
+     */
+    call?: { name: string; isError: boolean; startedAt: Date | null; useEventId: string | null };
+    /**
+     * The `event` a `tool_call` source is stored as (`resolveSources`): the run_event of the result its call ended with,
+     * or its tool_use while it has none. The tool_use_id names the call only as seen from the session that cites it — two
+     * sessions of an owner's can carry one id — and the event names it for every later reader, which reads the same
+     * text through it (the event door reads a result with its call).
+     */
+    storedAs?: string;
   } | null> {
     if (!(WIKI_SOURCE_KINDS as readonly string[]).includes(source.kind)) return null;
     const ownerScoped = { session: { ownerId: principal.ownerId } };
@@ -5100,31 +5109,38 @@ export class WikiService {
           select: { id: true, type: true, payload: true, sessionId: true },
         });
         if (!event) return null;
-        const calledBy = await this.calledBy(tx, event);
+        const { call, ...calledBy } = await this.calledBy(tx, event);
         // A background task has no call row, but its payload names the command it ran: one that reads the wiki is covered too.
         const bgCommand = event.type === 'background_task' && event.payload !== null && typeof event.payload === 'object'
           ? (event.payload as { command?: unknown }).command
           : undefined;
+        // A result is read with the call it answers, as a `tool_call` source reads them (`toolCallText`): its tool, its
+        // input and this result's content. A `tool_call` source is stored as the event of its call's result, and the 6,944
+        // that named a tool_call row were rewritten so (migration 1971): each reads here exactly the text it was checked
+        // against. A result whose call was not recorded is read alone.
+        const result = call && (event.payload as { content?: unknown; isError?: unknown } | null);
         return {
           ref: event.id,
           // The one text of the record, for the quote check and the verifier alike (contract
-          // `reviewModes.verification.evidence`): a tool call's name and input, a result, a thinking.
-          text: runEventText(event.type, event.payload),
+          // `reviewModes.verification.evidence`): a tool call's name and input, a result with its call, a thinking.
+          text: call ? toolCallText({ name: call.name, input: call.input, output: result?.content ?? null }) : runEventText(event.type, event.payload),
           eventType: event.type,
           tainted: await this.sessionWasTainted(tx, event.sessionId),
           ownerWords: false,
           sessionId: event.sessionId,
           evidenceClass: wikiEvidenceClass({ kind: 'event', eventType: event.type, ...calledBy }),
           ...(wikiCallReadsWiki(calledBy.toolName, typeof bgCommand === 'string' ? bgCommand : calledBy.command) ? { readsWiki: true } : {}),
+          // ingest's `!!p.isError`, as the helper reads a result's error flag.
+          ...(call ? { call: { name: call.name, isError: Boolean(result?.isError), startedAt: call.startedAt, useEventId: call.useEventId } } : {}),
         };
       }
       case 'tool_call': {
         if (source.ref === undefined) return null;
-        const { call, uncarried, own } = await this.citedToolCall(tx, principal, source.ref, ref, resolving.storedBefore);
+        const { call, uncarried, own } = await this.citedToolCall(tx, principal, source.ref, resolving.storedBefore);
         if (!call) {
           // A tool_use_id no session of this owner's carries, cited by a session at a first sight while the engine is
-          // generating for it: its own call, which the runner has not delivered yet. Never a row's id, which only a stored
-          // row has, and never a session between turns, whose calls are all delivered. It cannot be told from a call no
+          // generating for it: its own call, which the runner has not delivered yet. Never a uuid, a row's id and no
+          // tool_use_id (a tool_call row's id was one until migration 1971 rewrote those sources), and never a session between turns, whose calls are all delivered. It cannot be told from a call no
           // session made, nor from another account's — and must not be, across accounts — so the op's settle tells.
           if (!resolving.pending || !principal.sessionId || ref !== null || !uncarried) return null;
           if (!(await this.generatingFor(tx, principal))) return null;
@@ -5132,10 +5148,10 @@ export class WikiService {
         }
         // The calling session's own call, cited at a first sight while the engine is generating for it, before the runner
         // has delivered its result: the tool_use came in one batch and its result comes in a later one. Never another
-        // session's call, nor a call named by its row id, and never a session between turns, whose results are all in.
+        // session's call, and never a session between turns, whose results are all in.
         const resultPending = resolving.pending === true && own && call.finishedAt === null && (await this.generatingFor(tx, principal));
         return {
-          ref: call.id,
+          ref: call.ref,
           // The call and its result together (`toolCallText`): a quote of the command is as much the
           // record's words as a quote of what it printed.
           text: toolCallText(call),
@@ -5145,6 +5161,8 @@ export class WikiService {
           evidenceClass: wikiEvidenceClass({ kind: 'tool_call', toolName: call.name, command: callCommand(call.input) }),
           ...(resultPending ? { resultPending: true } : {}),
           ...(wikiCallReadsWiki(call.name, callCommand(call.input)) ? { readsWiki: true } : {}),
+          call: { name: call.name, isError: call.isError, startedAt: call.startedAt, useEventId: call.useEventId },
+          storedAs: call.resultEventId ?? call.useEventId,
         };
       }
       case 'task': {
@@ -5268,51 +5286,33 @@ export class WikiService {
   }
 
   /**
-   * The tool call a `tool_call` source names (contract `sourceInput.toolUseId`): the row with that id, or
-   * else the call its engine gave that tool_use_id — the id a session reads in its own transcript, and the
-   * one task_evidence_submit takes. A tool_use_id is the calling session's own call first, and otherwise
-   * the call of the ONE session of this owner's that carries it. A call recorded twice in one session is
-   * still one call, read from its first row; carried by two sessions, it names neither.
+   * The tool call a `tool_call` source names (contract `sourceInput.toolUseId`): the call its engine gave that
+   * tool_use_id — the id a session reads in its own transcript, and the one task_evidence_submit takes — read from
+   * `run_event` (common/run-event-tool-calls.ts), its tool_use and the result it ended with. A tool_use_id is the
+   * calling session's own call first, and otherwise the call of the ONE session of this owner's that carries it. A call
+   * whose id a session used twice is still one call, read from its first tool_use; carried by two sessions, it names
+   * neither. What a source stores is the tool_use_id itself (`ref`).
    *
-   * The calling session's lookup is one probe of (session_id, tool_use_id). The owner-wide one walks the
-   * owner's sessions through that same index, since none has tool_use_id first — 0.14 s over 5.5k
-   * sessions on production on 10-06 — and is only reached for a call the calling session never made.
+   * The calling session's lookup is one probe of run_event_tool_use_session_call_idx (session, tool_use id); the
+   * owner-wide one probes run_event_tool_use_call_idx (tool_use id) and keeps the owner's sessions, and is only reached
+   * for a call the calling session never made.
    *
    * `storedBefore`, when this settles an op, is the id of the row the op was first recorded as: another
-   * session's call counts only if it was stored before that — uuid(7), so the id order is the order the rows
+   * session's call counts only if its tool_use was stored before that — uuid(7), so the id order is the order the rows
    * were written in — since what was cited pending then can only be the calling session's own call. `uncarried`
    * says no session of this owner's carries the tool_use_id, as against two that do; `own`, that the calling
    * session's own lookup found the call.
    */
-  private async citedToolCall(tx: Tx, principal: WikiPrincipal, ref: string, id: string | null, storedBefore?: string) {
-    const select = { id: true, name: true, input: true, output: true, sessionId: true, finishedAt: true } as const;
-    const ownerScoped = { session: { ownerId: principal.ownerId } };
-    if (id) {
-      const call = await tx.toolCall.findFirst({ where: { id, ...ownerScoped }, select });
-      if (call) return { call, uncarried: false, own: false };
-    }
+  private async citedToolCall(tx: Tx, principal: WikiPrincipal, ref: string, storedBefore?: string) {
+    const cited = (call: RunEventToolCall) => ({ ...call, ref: call.toolUseId ?? ref });
     if (principal.sessionId) {
-      const own = await tx.toolCall.findFirst({
-        where: { sessionId: principal.sessionId, toolUseId: ref, ...ownerScoped },
-        orderBy: { id: 'asc' },
-        select,
-      });
-      if (own) return { call: own, uncarried: false, own: true };
+      const own = await toolCallInSession(tx, principal.sessionId, ref, { output: true });
+      if (own) return { call: cited(own), uncarried: false, own: true };
     }
-    const stored = storedBefore ? { id: { lt: storedBefore } } : {};
-    const carriers = await tx.toolCall.groupBy({
-      by: ['sessionId'],
-      where: { toolUseId: ref, ...ownerScoped, ...stored },
-      orderBy: { sessionId: 'asc' },
-      take: 2,
-    });
+    const carriers = await sessionsWithToolUse(tx, ref, principal.ownerId, { take: 2, storedBefore });
     if (carriers.length !== 1) return { call: null, uncarried: carriers.length === 0, own: false };
-    const call = await tx.toolCall.findFirst({
-      where: { sessionId: carriers[0].sessionId, toolUseId: ref, ...stored },
-      orderBy: { id: 'asc' },
-      select,
-    });
-    return { call, uncarried: false, own: false };
+    const call = await toolCallInSession(tx, carriers[0], ref, { output: true });
+    return { call: call && cited(call), uncarried: false, own: false };
   }
 
   /**
@@ -5331,11 +5331,8 @@ export class WikiService {
 
   /** Was this session reading the web? A tool call that fetched or searched is the mark (§4.1 step 9). */
   private async sessionWasTainted(tx: Tx, sessionId: string): Promise<boolean> {
-    const call = await tx.toolCall.findFirst({
-      where: { sessionId, name: { in: ['WebFetch', 'WebSearch', 'webSearch'] } },
-      select: { id: true },
-    });
-    return call !== null;
+    const [call] = await listToolCalls(tx, [sessionId], { names: ['WebFetch', 'WebSearch', 'webSearch'], limit: 1 });
+    return call !== undefined;
   }
 
   /**
@@ -5357,20 +5354,19 @@ export class WikiService {
 
   /**
    * The call a tool_use or a tool_result event is of, as its evidence class reads it: a tool_use says so
-   * itself, and a tool_result names its call, whose row holds the tool. Nothing for any other event, and
-   * for a result whose call was not recorded.
+   * itself, and a tool_result names its call, whose tool_use holds the tool — and, for a result, that call itself, which
+   * the event door reads the result with. Nothing for any other event, and for a result whose call was not recorded.
    */
-  private async calledBy(tx: Tx, event: { type: string; payload: unknown; sessionId: string }): Promise<{ toolName: string | null; command: string | null }> {
-    const none = { toolName: null, command: null };
+  private async calledBy(
+    tx: Tx,
+    event: { type: string; payload: unknown; sessionId: string },
+  ): Promise<{ toolName: string | null; command: string | null; call: RunEventToolCall | null }> {
+    const none = { toolName: null, command: null, call: null };
     const named = eventCall(event.type, event.payload);
-    if (event.type === 'tool_use') return named;
+    if (event.type === 'tool_use') return { toolName: named.toolName, command: named.command, call: null };
     if (event.type !== 'tool_result' || named.toolUseId === null) return none;
-    const call = await tx.toolCall.findFirst({
-      where: { sessionId: event.sessionId, toolUseId: named.toolUseId },
-      orderBy: { id: 'asc' },
-      select: { name: true, input: true },
-    });
-    return call ? { toolName: call.name, command: callCommand(call.input) } : none;
+    const call = await toolCallInSession(tx, event.sessionId, named.toolUseId);
+    return call ? { toolName: call.name, command: callCommand(call.input), call } : none;
   }
 
   /**
@@ -5523,7 +5519,7 @@ export class WikiService {
   ): Promise<ResolvedSource[]> {
     const raw = rawOpSources(payload);
     if (raw.length === 0) return [];
-    const principal: WikiPrincipal = { origin: 'agent', ownerId, userId: null, sessionId, toolCallId: null };
+    const principal: WikiPrincipal = { origin: 'agent', ownerId, userId: null, sessionId };
     const { resolved } = await this.resolveSources(tx, principal, raw, { required: false, settles: opId });
     return resolved;
   }
@@ -5538,11 +5534,15 @@ export class WikiService {
     if (sources.length === 0) return;
     const revision = await tx.wikiEntryRevision.findFirst({ where: { entryId, ownerId, revision: 1 }, select: { id: true } });
     if (!revision) return;
-    const key = (source: { kind: string; ref: string; quote: string | null }) => JSON.stringify([source.kind, source.ref, source.quote]);
-    const held = new Set((await tx.wikiSource.findMany({
-      where: { revisionId: revision.id, ownerId },
-      select: { kind: true, ref: true, quote: true },
-    })).map(key));
+    const kept = await tx.wikiSource.findMany({ where: { revisionId: revision.id, ownerId }, select: { kind: true, ref: true, quote: true } });
+    // A call is one source whichever of its events names it: a quote of its command was stored on its tool_use while its
+    // result had not come, and is the same source when the settle reads it again on the result (`storedAs`).
+    const calls = await toolCallKeysOfEvents(tx, [...kept, ...sources].filter((source) => source.kind === 'event').map((source) => source.ref));
+    const key = (source: { kind: string; ref: string; quote: string | null }) => {
+      const call = source.kind === 'event' ? calls.get(source.ref) : undefined;
+      return JSON.stringify(call === undefined ? [source.kind, source.ref, source.quote] : ['call', call, source.quote]);
+    };
+    const held = new Set(kept.map(key));
     await this.insertSources(tx, ownerId, revision.id, sources.filter((source) => !held.has(key(source))));
   }
 
@@ -5649,12 +5649,12 @@ export class WikiService {
           authorKind: true,
           authorUserId: true,
           authorSessionId: true,
-          authorToolCallId: true,
           changesetOpId: true,
           createdAt: true,
         },
       });
-      view.history = revisions.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
+      // `authorToolCallId` stays on the wire, null: no revision ever named one, and the column was dropped (migration 1971).
+      view.history = revisions.map((row) => ({ ...row, authorToolCallId: null, createdAt: row.createdAt.toISOString() }));
     }
     if (include.exposure) {
       const exposure = await this.prisma.wikiExposure.findMany({

@@ -146,8 +146,13 @@ struct MainView: View {
 
     /// The wiki chat open as a column beside the Wiki's page — the inspector, not a phone's sheet.
     private var wikiChatColumn: Bool {
+        #if os(macOS)
+        // The web keeps its rail beside the wiki's chat; the Mac's rail stays too.
+        return false
+        #else
         guard model.selectedSection == .wiki, let chat = model.wikiChat else { return false }
         return chat.presented && !chat.asSheet
+        #endif
     }
 
     /// The first column. The iPad seats the phone's drawer here — the same rows, counts, state marks
@@ -205,7 +210,8 @@ struct SectionSidebar: View {
                                machineDraftRunnerID: model.machineDraftRunnerID,
                                projectID: selectedProjectID,
                                guestSessionID: model.guestSessionID,
-                               drivePlace: model.drive?.place ?? .drive)
+                               // Trash and Storage have no sidebar rows here: the Drive row stays lit over them.
+                               drivePlace: .drive)
     }
 
     var body: some View {
@@ -224,7 +230,8 @@ struct SectionSidebar: View {
             // Documents under the Wiki, no count (board 03-mac ①), only while the server has it on.
             drive: model.drive?.shown == true)
         // Trash and Storage, the rows under Drive (③): data too, one flat row array.
-        let drivePlaces: [DrivePlace] = model.drive?.shown == true ? [.trash, .storage] : []
+        // The web has no rows for them: Trash and Storage are the Drive page's own gear menu (`DriveListColumn.header`).
+        let drivePlaces: [DrivePlace] = []
         let openProjects = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
         let projects = AgentListLogic.sidebarProjects(openProjects, coordinators: model.projectCoordinators)
         let shortcutIndex = model.agentShortcutIndex   // agentID → ⌘N slot, computed once per render
@@ -798,11 +805,13 @@ struct MacPagePanel: View {
                     SectionContent(section: section)
                         .frame(maxHeight: .infinity)
                 }
-                .frame(width: detail ? width : nil)
-                .frame(maxWidth: detail ? nil : .infinity)
+                .frame(width: detail && fixedDetail == nil ? width : nil)
+                .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
             }
             if detail {
-                if !pageOnly {
+                if let fixedDetail {
+                    if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
+                } else if !pageOnly {
                     ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
                                                      set: { listWidths[section] = $0 }),
                                       range: range.min...range.max)
@@ -814,7 +823,9 @@ struct MacPagePanel: View {
                         .accessibilityHidden(model.taskOverPageID != nil)
                     if model.taskOverPageID != nil { TaskOverPagePanel() }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: fixedDetail, alignment: .leading)
+                .frame(maxWidth: fixedDetail == nil ? .infinity : nil, maxHeight: .infinity)
+                .clipped()
             }
         }
         // The rows scroll under the panel's bottom corners, not past them.
@@ -823,6 +834,16 @@ struct MacPagePanel: View {
         .padding(.trailing, OrbitTokens.Space.panelGap)
         .padding(.bottom, OrbitTokens.Space.panelGap)
         .background { panel }
+    }
+
+    /// Drive's page beside a flexible list, as the web lays it out: the chat is a fixed 400 column (`fixed` in
+    /// `useChatHost`), a selected file's details 280 while the chat is folded, nothing otherwise. The column stays
+    /// mounted at width 0, since it carries the chat's reads and measures the window that decides whether it opens by
+    /// default. Nil on every other page.
+    private var fixedDetail: CGFloat? {
+        guard section == .drive, model.drive?.place == .drive else { return nil }
+        if model.driveChat?.presented == true { return 400 }
+        return model.drive?.selection.count == 1 ? 280 : 0
     }
 
     /// `.app-shell .app-main > .app-view`: white, a 1pt `--border-subtle` edge, 12pt corners, a faint shadow, the
@@ -919,7 +940,10 @@ private struct MacPageHeader: View {
         case .tasks: return model.selectedTaskID == nil && model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
         case .following: return AppSection.following.title
         case .settings: return AppSection.settings.title
-        case .drive: return model.drive.map { $0.searching ? "Search" : $0.folderTitle }
+        // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
+        case .drive:
+            guard let drive = model.drive, drive.place != .drive else { return nil }
+            return drive.folderTitle
         case .admin: return AppSection.admin.title
         case .skills: return AppSection.skills.title
         case .scheduled, .wiki, .runners: return nil

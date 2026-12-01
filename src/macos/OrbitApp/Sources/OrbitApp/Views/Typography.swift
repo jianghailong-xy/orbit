@@ -36,7 +36,7 @@ import SwiftUI
 // orbitGraphMeta   a task-graph mark's status line, fold legend      10.5 (static)         10.5
 // orbitFigure      a machine page Resources tile's reading (`38`)    .title semi  28       28 semi
 // orbitFigureUnit  the `%` beside it                                 .callout med 16       16 med
-// orbitProjectTitle, orbitCardTitle  the project page (macOS only)   —                     33/16 semi
+// orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
 // orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
@@ -102,6 +102,11 @@ extension Font {
     static let orbitSidebarIcon: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
     static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
     static let orbitLabel: Font = .system(size: 12)
+    /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
+    /// trailing chevron.
+    static let orbitCardTitle: Font = .system(size: 15, weight: .semibold)
+    static let orbitChevronFine: Font = .system(size: 9, weight: .semibold)
+    static let orbitChevron: Font = .system(size: 11, weight: .medium)
     static let orbitMono: Font = .system(size: 11.5, design: .monospaced)
     static let orbitDiffLine: Font = .system(size: 11, design: .monospaced)
     static let orbitMonoFine: Font = .system(size: 10, design: .monospaced)
@@ -120,7 +125,7 @@ extension Font {
     /// A project page's title (`.project-detail-identity .page-title`): 33 at the Mac's widths.
     static let orbitProjectTitle: Font = .system(size: 33, weight: .semibold)
     /// A card's own title (Work overview, Coordinator, Open items): 16 semibold.
-    static let orbitCardTitle: Font = .system(size: 16, weight: .semibold)
+    static let orbitProjectCardTitle: Font = .system(size: 16, weight: .semibold)
     /// A row's goal, a scope note, a group head: 12.5.
     static let orbitNote: Font = .system(size: 12.5)
     /// A group's note, a meter's figures: 11.5.
