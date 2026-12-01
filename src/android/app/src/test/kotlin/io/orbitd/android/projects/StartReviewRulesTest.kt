@@ -140,7 +140,7 @@ class StartReviewRulesTest {
         assertEquals(RunSettings.tasksLandOn to "Directly into trunk", StartProjectCopy.settingRow(SettingRow.LINE, main))
         assertEquals(RunSettings.delivery to RunSettings.deliveryAgentPush, StartProjectCopy.settingRow(SettingRow.DELIVERY, main))
         // Nothing lands on a project branch from a main line, so no landing check runs.
-        assertEquals(LandingCheckCopy.label to RunSettings.mergeCheckNone, StartProjectCopy.settingRow(SettingRow.LANDING_CHECK, main))
+        assertEquals(LandingCheckCopy.label to RunSettings.landingCheckNotUsed, StartProjectCopy.settingRow(SettingRow.LANDING_CHECK, main))
         // A read that does not say how work reaches main offers no choice, and a project branch never does.
         assertTrue(SettingRow.DELIVERY !in StartProjectCopy.settingRows(main.copy(deliveryMode = null)))
         assertTrue(SettingRow.DELIVERY !in StartProjectCopy.settingRows(projectBranch))

@@ -302,7 +302,7 @@ class StartProjectCardTest {
         card(request(), asked = true, graph = wideGraph)
         shows("PLAN · 4 TASKS")
         compose.onNodeWithTag("$tag-plan-preview").performScrollTo().assertIsDisplayed().assertHeightIsEqualTo(StartProjectCopy.planPreviewHeight.dp)
-        shows(StartProjectCopy.tapToOpenGraph)
+        shows(StartProjectCopy.openWholeGraph)
         compose.onNodeWithTag("$tag-level:1").assertDoesNotExist(); compose.onNodeWithTag("$tag-task-graph").assertDoesNotExist()
         compose.onNodeWithTag("$tag-plan-preview").performClick()
         compose.waitForIdle()

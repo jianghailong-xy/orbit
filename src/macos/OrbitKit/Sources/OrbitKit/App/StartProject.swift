@@ -359,8 +359,9 @@ public enum StartProject {
     // Android's `StartProjectCopy`, whose parity test holds every one of its words to this file.
     /// Beside the review's one heading.
     public static let fromOrbit = "FROM ORBIT"
-    /// At the foot of the one-column plan preview: a press anywhere on it opens the whole graph.
-    public static let tapToOpenGraph = "Tap to open the whole graph ⤢"
+    /// At the foot of the one-column plan preview: a press anywhere on it opens the whole graph (web
+    /// `START_OPEN_WHOLE_GRAPH`).
+    public static let openWholeGraph = "Tap to open the whole graph ⤢"
     /// The pannable graph's chip ends with this, after the graph's own tally.
     public static let zoomOutForWholePlan = "zoom out for the whole plan"
     /// The control that opens the full-screen graph, and what it says to a screen reader.
@@ -1303,6 +1304,8 @@ public enum RunSettings {
     /// The merge check's row on the start card, folded to its value, and what an empty one means.
     public static let mergeCheckSet = "Set"
     public static let mergeCheckNone = "None"
+    /// The landing check row's value on a main line, which has no landing step (web `RUN_LANDING_CHECK_NOT_USED`).
+    public static let landingCheckNotUsed = "Not used"
     public static let mergeCheckNoneSays = "Work lands once it rebases cleanly."
 
     /// The words after the number: "At most 3 tasks at a time".

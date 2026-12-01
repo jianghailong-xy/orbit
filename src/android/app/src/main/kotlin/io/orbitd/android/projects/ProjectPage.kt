@@ -1160,8 +1160,8 @@ object StartProjectCopy {
     // The review surface (docs/design/start-card-system.md, sections 3 to 6).
     /** Under the review's title, as web's dialog and the iOS sheet carry it. */
     const val fromOrbit = ProjectDone.provenanceBadge
-    /** At the foot of the one-column plan preview: a press anywhere on it opens the whole graph. */
-    const val tapToOpenGraph = "Tap to open the whole graph ⤢"
+    /** At the foot of the one-column plan preview: a press anywhere on it opens the whole graph (web `START_OPEN_WHOLE_GRAPH`). */
+    const val openWholeGraph = "Tap to open the whole graph ⤢"
     /** The pannable graph's chip ends with this, after the graph's own tally. */
     const val zoomOutForWholePlan = "zoom out for the whole plan"
     /** The control that opens the full-screen graph, and what it says to a screen reader. */
@@ -1233,9 +1233,9 @@ object StartProjectCopy {
         SettingRow.LINE -> RunSettings.tasksLandOn to (if (draft.line == "MAIN") RunSettings.lineMain(draft.main) else RunSettings.lineProjectBranch)
         SettingRow.DELIVERY -> RunSettings.delivery to (if (draft.agentPushes) RunSettings.deliveryAgentPush else RunSettings.deliveryPlatform)
         SettingRow.MAIN_BRANCH -> RunSettings.mainBranch to draft.main
-        // Nothing lands on a project branch on a main line, so nothing runs there: None, its editor saying why.
+        // Nothing lands on a project branch on a main line, so nothing runs there: Not used, its editor saying why.
         SettingRow.LANDING_CHECK -> LandingCheckCopy.label to when {
-            draft.line == "MAIN" -> RunSettings.mergeCheckNone
+            draft.line == "MAIN" -> RunSettings.landingCheckNotUsed
             draft.landingCheckCommand.isBlank() -> LandingCheckCopy.inherits
             else -> RunSettings.mergeCheckSet
         }
@@ -1490,6 +1490,8 @@ object RunSettings {
     /** The start card's merge check row, folded to its value, and what an empty one means. */
     const val mergeCheckSet = "Set"
     const val mergeCheckNone = "None"
+    /** The landing check row's value on a main line, which has no landing step; its editor says why (web `RUN_LANDING_CHECK_NOT_USED`). */
+    const val landingCheckNotUsed = "Not used"
     const val mergeCheckNoneSays = "Work lands once it rebases cleanly."
     const val atMost = "At most"
     const val mergeCheck = "Merge check"

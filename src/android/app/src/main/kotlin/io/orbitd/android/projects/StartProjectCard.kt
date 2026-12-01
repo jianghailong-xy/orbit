@@ -234,8 +234,7 @@ private fun ColumnScope.StartDecision(projectId: String, asked: Boolean, request
     criteria.forEachIndexed { index, item -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("${item.ordinal}", Modifier.widthIn(min = 14.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium, color = muted,
             textAlign = TextAlign.End)
-        Text(item.text, Modifier.weight(1f).testTag("$tag-criterion:$index"), style = MaterialTheme.typography.bodyMedium,
-            maxLines = if (criteriaOpen) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+        Text(item.text, Modifier.weight(1f).testTag("$tag-criterion:$index"), maxLines = if (criteriaOpen) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
             onTextLayout = { layout -> cutCriteria = if (layout.didOverflowHeight) cutCriteria + index else cutCriteria - index })
     } }
     if (criteriaOpen || cutCriteria.isNotEmpty()) Text(if (criteriaOpen) StartProjectCopy.showLess else StartProjectCopy.readAll(criteria.size),
@@ -412,7 +411,7 @@ private fun ColumnScope.StartPlan(outcome: StartProjectCopy.PlanOutcome, plan: S
             OpenGraphControl(Modifier.align(Alignment.TopEnd).padding(6.dp), "$tag-plan-open") { graphOpen = true }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(46.dp)
                 .background(Brush.verticalGradient(0f to Color.Transparent, 0.7f to MaterialTheme.colorScheme.surfaceVariant)), contentAlignment = Alignment.BottomCenter) {
-                Text(StartProjectCopy.tapToOpenGraph, Modifier.padding(bottom = 8.dp).testTag("$tag-plan-tap"), style = MaterialTheme.typography.labelLarge,
+                Text(StartProjectCopy.openWholeGraph, Modifier.padding(bottom = 8.dp).testTag("$tag-plan-tap"), style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold, color = accent)
             }
         }
@@ -524,7 +523,8 @@ fun StartPreview(card: InteractionCard, reads: Map<String, JsonElement>, onOpen:
     val started = ProjectDoc.started(card.context)
     val gone = started != true && (request == null || StartProjectCopy.standing(card.objectId, request, reads["openItems"] as? JsonObject,
         reads["acceptanceConfirmation"] as? JsonObject, started) == StartProjectCopy.Standing.GONE)
-    CardPreviewView(card, if (gone) preview.copy(dimmed = true) else preview, reason = if (gone) StartProjectCopy.requestGone else null, onOpen = onOpen)
+    CardPreviewView(card, if (gone) preview.copy(dimmed = true) else preview, reason = if (gone) StartProjectCopy.requestGone else null, mark = "▶",
+        onOpen = onOpen)
 }
 
 /** An edited draft across recreation; none saved while nothing has been edited. */

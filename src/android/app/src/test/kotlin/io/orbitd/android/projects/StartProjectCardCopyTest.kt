@@ -68,6 +68,18 @@ class StartProjectCardCopyTest {
         assertEquals(7_200, StartProjectCopy.defaultEscalationSeconds)
     }
 
+    /** The review's words of docs/design/start-card-system.md that the web declared first: the one-column plan preview's foot and the
+     * landing check row's value on a main line, held to projectStart.ts under their web names (and, by ProjectCopyParityTest, to
+     * OrbitKit's). */
+    @Test fun theReviewsNewWordsAreTheWebsUnderTheirNames() {
+        val words = File(root, "src/web/src/lib/projectStart.ts").readText()
+        listOf("START_OPEN_WHOLE_GRAPH" to StartProjectCopy.openWholeGraph, "RUN_LANDING_CHECK_NOT_USED" to RunSettings.landingCheckNotUsed,
+            "START_VIEW_DETAILS_AND_ACT" to io.orbitd.android.core.cards.CardPreviews.viewDetailsAndAct,
+            "START_VIEW_DETAILS" to io.orbitd.android.core.cards.CardPreviews.viewDetails).forEach { (name, value) ->
+            assertTrue("$name drifted: projectStart.ts no longer declares it as \"$value\"", words.contains("export const $name = '$value';"))
+        }
+    }
+
     @Test fun theNoLineRequestUsesTheWebsCopyAndRules() {
         val words = File(root, "src/web/src/lib/projectStart.ts").readText()
         assertTrue(words.contains("export const START_NO_LINE = '${LandingMeasuredCopy.landsWhenATaskCommits}';"))

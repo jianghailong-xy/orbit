@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -338,19 +339,22 @@ internal fun PreviewTone.color(): Color = when (this) {
  * preview that asks nothing any more is dimmed and says "View details".
  */
 @Composable
-internal fun CardPreviewView(card: InteractionCard, preview: CardPreview, reason: String? = null, onOpen: () -> Unit) =
-    CardPreviewView(card.key, preview, reason, onOpen)
+internal fun CardPreviewView(card: InteractionCard, preview: CardPreview, reason: String? = null, mark: String? = null, onOpen: () -> Unit) =
+    CardPreviewView(card.key, preview, reason, mark, onOpen)
 
 /** The same preview for a card that is not one of the session's interaction cards — the project's closing card (`CoordinatorDoneCard`). */
 @Composable
-internal fun CardPreviewView(key: String, preview: CardPreview, reason: String? = null, onOpen: () -> Unit) {
+internal fun CardPreviewView(key: String, preview: CardPreview, reason: String? = null, mark: String? = null, onOpen: () -> Unit) {
     val tone = preview.tone.color()
     Box(Modifier.testTag(key)) { Column(Modifier.fillMaxWidth().alpha(if (preview.dimmed) 0.72f else 1f)
         .background(tone.copy(alpha = 0.07f), RoundedCornerShape(14.dp)).border(1.dp, tone.copy(alpha = 0.28f), RoundedCornerShape(14.dp))
         .clickable(role = Role.Button, onClick = onOpen).testTag("$key:preview").padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(22.dp).background(tone.copy(alpha = 0.16f), RoundedCornerShape(6.dp)))
+            // The kind's mark in its tinted square, where it has one (the start card's ▶, as iOS draws it).
+            Box(Modifier.size(22.dp).background(tone.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                mark?.let { Text(it, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelMedium, color = tone) }
+            }
             Text(preview.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             preview.badge?.let {
