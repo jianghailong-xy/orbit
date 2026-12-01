@@ -90,8 +90,10 @@ If it exited 1 or the status is not online, go to [Troubleshooting](#troubleshoo
 orbit doctor
 ```
 
-Report each coding CLI (Claude Code, Codex, Kimi Code and the others it lists): installed or not,
-signed in or not. Offer to install or sign in to a missing one, and do it only if the person agrees.
+Report which coding CLIs it lists as installed (Claude Code, Codex, Kimi Code and the others). It does
+not say whether each is signed in: the person sees that on the Add a runner page, under "Engines
+checked", so point them there rather than guessing. Offer to install a missing one, and do it only if
+the person agrees.
 A sign-in is theirs to complete in their browser; never ask them to paste a password or key into
 this conversation.
 
