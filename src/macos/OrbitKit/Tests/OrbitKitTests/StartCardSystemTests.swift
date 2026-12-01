@@ -131,9 +131,13 @@ final class StartCardSystemTests: XCTestCase {
         }
     }
 
+    /// Which outcome is the width's to say, not the task count's: four side by side (736 pt) fit the
+    /// wide layout's 680 pt column whole, and a column too narrow for them pans rather than previews.
     func testTheWideLayoutPansTheBigPlanInsteadOfPreviewingIt() {
-        let outcome = StartProject.planOutcome(Self.twentyOneTasks(),
-                                               planWidth: StartProject.reviewPlanColumn - 28, layout: .wide)
+        let column = StartProject.reviewPlanColumn - 28
+        guard case .fitted = StartProject.planOutcome(Self.twentyOneTasks(), planWidth: column, layout: .wide)
+        else { return XCTFail("four side by side fit the wide plan column at 0.7 or better") }
+        let outcome = StartProject.planOutcome(Self.twentyOneTasks(), planWidth: 480, layout: .wide)
         guard case .pannable(let d) = outcome else { return XCTFail("expected pannable, got \(outcome)") }
         XCTAssertEqual(d.scale, StartProject.planGraphReadableScale)
     }
