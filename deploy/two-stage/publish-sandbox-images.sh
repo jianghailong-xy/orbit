@@ -92,13 +92,15 @@ if ! in_registry "$SANDBOX_IMAGE"; then
   docker push "$SANDBOX_IMAGE"
 fi
 
-# orbit-sandbox-base: scratch plus /.orbit/init, so nothing can be run in it to check; its files are listed instead.
+# orbit-sandbox-base: scratch plus /.orbit/init, so nothing can be run in it to check; its files are listed instead
+# (less the few entries `docker export` adds to any container).
 if ! in_registry "$BASE_IMAGE"; then
   echo "==> Building $BASE_IMAGE"
   docker build ${FLAGS[@]+"${FLAGS[@]}"} --provenance=false "${LABELS[@]}" \
     -f "$CONTEXT/deploy/managed-runner/sandbox-base/Dockerfile" -t "$BASE_IMAGE" "$CONTEXT"
   CID="$(docker create "$BASE_IMAGE")"
-  FILES="$(docker export "$CID" | tar -t | grep -v '/$' | sort | tr '\n' ' ' || true)"
+  FILES="$(docker export "$CID" | tar -t | grep -v '/$' \
+    | grep -vxE '\.dockerenv|dev/console|etc/hostname|etc/hosts|etc/mtab|etc/resolv\.conf' | sort | tr '\n' ' ' || true)"
   docker rm "$CID" >/dev/null
   if [ "$FILES" != ".orbit/init " ]; then
     echo "error: $BASE_IMAGE holds \"$FILES\", not only .orbit/init. Nothing of it was pushed." >&2
