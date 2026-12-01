@@ -17,6 +17,8 @@ import {
   setupStatusQuery,
 } from '../lib/queries';
 import { SCHEDULED_RUNS_FOLDER } from '../lib/sessionFolders';
+import { recordAtOf } from '../lib/transcriptDeepLink';
+import { prefetchSessionSeed } from '../lib/useSessionStream';
 import { workspaceRunnerId, firstOpenableWorkspace } from '../lib/workspaceOrder';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Button } from './ui/Button';
@@ -100,7 +102,8 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  *
  * A /sessions/<id> reload waits for one thing more: the chat's own messages. The chat fetches them
  * itself, so the app mounts behind the splash once the reads above settle, and the splash lifts when
- * the chat reports them on screen (useReportChatOnScreen). The app does not mount any earlier: before
+ * the chat reports them on screen (useReportChatOnScreen). Their read starts with the warm-up
+ * (prefetchSessionSeed) and the chat takes it when it mounts. The app does not mount any earlier: before
  * the session folders and projects are known, the console could read its list in the wrong shape and
  * then read it again.
  *
@@ -143,6 +146,17 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const [chatOnScreen, setChatOnScreen] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
   const reportChat = useRef(() => setChatOnScreen(true)).current;
+
+  // The chat's first read — its newest messages — starts now, beside the warm-up, instead of once the
+  // console mounts after it; the chat takes it when it opens. Not for a link to one record (`?at=`),
+  // which opens on the page around that record instead.
+  useEffect(() => {
+    if (gated && hasToken && deep?.kind === 'session' && !recordAtOf(new URLSearchParams(loc.search))) {
+      prefetchSessionSeed(deep.id);
+    }
+    // On mount only: the deep link is latched, and so is this read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Signed-out: the only thing the splash waits on is whether this is a zero-user system.
   const setupStatus = useQuery({ ...setupStatusQuery(), enabled: needsSetupCheck });

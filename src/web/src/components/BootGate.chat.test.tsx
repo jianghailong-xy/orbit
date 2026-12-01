@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BootGate, useReportChatOnScreen } from './BootGate';
+import * as apiModule from '../api';
 import { routeId } from '../lib/idCodec';
 
 /**
@@ -13,7 +14,12 @@ import { routeId } from '../lib/idCodec';
  * until the chat says its messages are on screen, with the 8 s backstop still in force.
  */
 
-const h = vi.hoisted(() => ({ sessionId: '', workspaceId: '', show: () => {} }));
+const h = vi.hoisted(() => ({ n: 0, sessionId: '', workspaceId: '', show: () => {} }));
+
+vi.mock('../lib/transcriptStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/transcriptStore')>()),
+  loadTranscript: vi.fn(async () => null),
+}));
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api')>()),
@@ -21,6 +27,7 @@ vi.mock('../api', async (importOriginal) => ({
   // Called from inside the api module, so the `api` mock below never sees it.
   getSession: vi.fn(async (id: string) =>
     id === h.sessionId ? { id, assignedRunnerId: 'R1', workspace: { id: h.workspaceId } } : Promise.reject(new Error('404'))),
+  getSessionEventPage: vi.fn(async () => ({ events: [], hasMore: false })),
   api: vi.fn(async (path: string) => {
     if (path === '/workspaces') return [{ id: h.workspaceId, runnerId: 'R1', name: 'orbit' }];
     if (path === '/runners') return [{ id: 'R1', name: 'runner' }];
@@ -70,7 +77,10 @@ async function boot(path: string) {
 beforeEach(() => {
   vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  h.sessionId = routeId('S1') ?? 'S1';
+  // A session of its own per test: the head start's slot is module-wide, and the stand-in chat never
+  // takes it, so a seed one test left would read as already started in the next.
+  h.n += 1;
+  h.sessionId = `S${h.n}`;
   h.workspaceId = routeId('W1') ?? 'W1';
   const boot = document.createElement('div');
   boot.id = 'boot';
@@ -79,6 +89,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.mocked(apiModule.getSessionEventPage).mockClear();
   try {
     if (root) {
       const mounted = root;
@@ -115,8 +126,20 @@ describe('BootGate on a session reload', () => {
     expect(splash()?.classList.contains('hide')).toBe(true);
   });
 
+  it('starts the chat\'s newest messages with the warm-up, before the chat mounts', async () => {
+    // The stand-in chat reads nothing itself, so the one read here is the splash's head start.
+    await boot(`/sessions/${h.sessionId}`);
+    expect(vi.mocked(apiModule.getSessionEventPage).mock.calls).toEqual([[h.sessionId, { tail: 200 }]]);
+  });
+
+  it('starts no tail read for a link to one record, which opens around that record', async () => {
+    await boot(`/sessions/${h.sessionId}?at=${h.sessionId}`);
+    expect(apiModule.getSessionEventPage).not.toHaveBeenCalled();
+  });
+
   it('does not wait for a chat anywhere else', async () => {
     await boot(`/workspaces/${h.workspaceId}`);
     expect(splash()?.classList.contains('hide')).toBe(true);
+    expect(apiModule.getSessionEventPage).not.toHaveBeenCalled();
   });
 });
