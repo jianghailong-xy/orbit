@@ -22,6 +22,7 @@ DATABASE_URL="postgresql://orbit:orbit@127.0.0.1:$PG_PORT/orbit?schema=public"
 
 cleanup() {
   [ -n "${API_PID:-}" ] && kill "$API_PID" 2>/dev/null
+  [ -n "${KEEPER:-}" ] && kill "$KEEPER" 2>/dev/null
   if [ "$PG_MODE" = docker ]; then docker rm -f "$NAME" >/dev/null 2>&1; fi
   if [ "$PG_MODE" = native ] && [ -n "${PGDATA_DIR:-}" ]; then pg_ctl -D "$PGDATA_DIR" stop -m fast >/dev/null 2>&1; fi
 }
@@ -71,5 +72,7 @@ if [ "${SKIP_SEED:-}" != 1 ]; then
     || { echo "seed failed"; exit 1; }
   echo "==> seeded: $OUT/seed.json"
 fi
+DATABASE_URL="$DATABASE_URL" node "$HERE/keep-online.mjs" > "$OUT/keep-online.log" 2>&1 &
+KEEPER=$!
 touch "$OUT/.ready"
 wait "$API_PID"

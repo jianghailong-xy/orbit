@@ -195,6 +195,10 @@ enum Board {
     @MainActor
     static func resize(_ width: CGFloat, _ height: CGFloat) {
         guard let window = mainWindow else { log("no window to resize"); return }
+        // Drawn as the window a person is using: an inactive window greys its sidebar and controls.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         let screen = window.screen ?? NSScreen.main
         let top = screen?.visibleFrame.maxY ?? height
         window.setFrame(NSRect(x: screen?.visibleFrame.minX ?? 0, y: top - height, width: width, height: height), display: true)
@@ -203,6 +207,11 @@ enum Board {
 
     @MainActor
     static func shoot(to path: String) {
+        if let window = mainWindow, !window.isKeyWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            log("window was not key before \(path)")
+        }
         guard let window = mainWindow,
               let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
                                                   [.boundsIgnoreFraming, .bestResolution]) else {
