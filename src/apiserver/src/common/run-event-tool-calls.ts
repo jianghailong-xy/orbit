@@ -188,10 +188,15 @@ const LATEST_RESULT = Prisma.sql`LEFT JOIN LATERAL (
      LIMIT 1
   ) r ON true`;
 
-/** Calls `u` (tool_use events, joined to `join`) that meet `where`, each with its newest result. */
+/**
+ * Calls `u` (tool_use events, joined to `join`) that meet `where`, each with its newest result. `from` replaces
+ * `"run_event" u` with a sub-select of run_event rows named `u`, for a read that has to choose its rows first.
+ */
 async function readPaired(
   db: ToolCallReader,
-  options: { join?: Prisma.Sql; where: Prisma.Sql[]; output?: ToolCallReadOptions['output']; order: Prisma.Sql; limit?: number },
+  options: {
+    from?: Prisma.Sql; join?: Prisma.Sql; where: Prisma.Sql[]; output?: ToolCallReadOptions['output']; order: Prisma.Sql; limit?: number;
+  },
 ): Promise<RunEventToolCall[]> {
   const rows = await db.$queryRaw<RunEventToolCall[]>(Prisma.sql`
     SELECT u."session_id"::text AS "sessionId",
@@ -207,7 +212,7 @@ async function readPaired(
            u."seq" AS "useSeq",
            r."id"::text AS "resultEventId",
            r."seq" AS "resultSeq"
-      FROM "run_event" u
+      FROM ${options.from ?? Prisma.sql`"run_event" u`}
       ${options.join ?? Prisma.empty}
       ${LATEST_RESULT}
      WHERE u."type" = 'tool_use' AND ${Prisma.join(options.where, ' AND ')}
@@ -300,6 +305,14 @@ export async function toolCallKeysOfEvents(db: ToolCallReader, eventIds: readonl
 /**
  * The first call with this tool_use id among an owner's sessions, or, with `taskId`, among the sessions of that task:
  * a task evidence citation (scoped to the task), and "is it somewhere else of mine" (the owner alone).
+ *
+ * The calls with this id are read first, through run_event_tool_use_call_idx, into a MATERIALIZED CTE; then each one's
+ * session is checked, and the first by row id is paired with its result. Written as one join with `ORDER BY u.id
+ * LIMIT 1`, the planner walks run_event_pkey in id order instead, filtering every tool_use it passes until one of the
+ * owner's matches: 10-60 s on production for an owner with 12.6k sessions (2026-12-01). An id names few calls (at most
+ * 22 on production), so reading all of them first costs a few index probes. The session is a sub-select, one
+ * session_pkey probe per call, rather than a join: the planner has no statistics on the index's expression until
+ * run_event is analyzed again and guesses thousands of calls per id, so a join hashes every session of the owner.
  */
 export async function toolCallOfOwner(
   db: ToolCallReader,
@@ -307,14 +320,23 @@ export async function toolCallOfOwner(
   scope: { ownerId: string; taskId?: string },
   options: ToolCallReadOptions = {},
 ): Promise<RunEventToolCall | null> {
-  const where = [Prisma.sql`u."payload"->>'id' = ${toolUseId}`, Prisma.sql`s."owner_id" = ${scope.ownerId}::uuid`];
-  if (scope.taskId !== undefined) where.push(Prisma.sql`s."task_id" = ${scope.taskId}::uuid`);
   const [call] = await readPaired(db, {
-    join: Prisma.sql`JOIN "session" s ON s."id" = u."session_id"`,
-    where,
+    from: Prisma.sql`(
+      WITH "candidate" AS MATERIALIZED (
+        SELECT c."id", c."session_id", c."seq", c."type", c."payload", c."created_at", c."turn_id"
+          FROM "run_event" c
+         WHERE c."type" = 'tool_use' AND c."payload"->>'id' = ${toolUseId}
+      )
+      SELECT c.* FROM "candidate" c
+       WHERE (SELECT s."owner_id" = ${scope.ownerId}::uuid
+                     ${scope.taskId !== undefined ? Prisma.sql`AND s."task_id" = ${scope.taskId}::uuid` : Prisma.empty}
+                FROM "session" s WHERE s."id" = c."session_id")
+       ORDER BY c."id"
+       LIMIT 1
+    ) u`,
+    where: [Prisma.sql`true`],
     output: options.output,
     order: Prisma.sql`u."id"`,
-    limit: 1,
   });
   return call ?? null;
 }
@@ -431,4 +453,18 @@ export function toolUseInputSql(sessionId: Prisma.Sql, toolUseId: Prisma.Sql): P
                         AND tc_u."payload"->>'id' = ${toolUseId}
                       ORDER BY tc_u."created_at" DESC, tc_u."seq" DESC
                       LIMIT 1)`;
+}
+
+/**
+ * SQL, the seq the call named by `sessionId` and `toolUseId` (expressions of the enclosing query) sits at in its
+ * transcript: its first tool_use event, or, for a call whose use is not in the stream, its first result; NULL when the
+ * session has neither. A transcript link to a call (`?around=<tool_use id>`, sessions/transcript-around.ts). Reads the
+ * two indexes, no payload.
+ */
+export function toolCallSeqSql(sessionId: Prisma.Sql, toolUseId: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`coalesce(
+    (SELECT min(tc_u."seq") FROM "run_event" tc_u
+      WHERE tc_u."session_id" = ${sessionId} AND tc_u."type" = 'tool_use' AND tc_u."payload"->>'id' = ${toolUseId}),
+    (SELECT min(tc_r."seq") FROM "run_event" tc_r
+      WHERE tc_r."session_id" = ${sessionId} AND tc_r."type" = 'tool_result' AND tc_r."payload"->>'toolUseId' = ${toolUseId}))`;
 }

@@ -371,7 +371,7 @@ func prepareOpenCodeTurn(ctx context.Context, t *Transport, job *ClaimedSession,
 	if len(pendingShellCtx) > 0 {
 		prompt = strings.Join(pendingShellCtx, "\n") + "\n\n" + prompt
 	}
-	prepared := openCodePreparedTurn{Prompt: prompt}
+	prepared := openCodePreparedTurn{Prompt: leadWithReplyFileCorrection(job.SessionID, resp, prompt)}
 	for _, att := range resp.Attachments {
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {

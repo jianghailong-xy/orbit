@@ -7,7 +7,7 @@ import * as apiModule from '../api';
 import { streamReport } from './listBudget';
 import { sessionQuery } from './queries';
 import { ControlPlaneProvider } from './useControlPlane';
-import { useSessionStream } from './useSessionStream';
+import { prefetchSessionSeed, useSessionStream } from './useSessionStream';
 
 /**
  * What the session page's own stream reads, and how often (project criterion 5H45pvgKd1UpxD5Lg4Oi4Y): one read
@@ -258,5 +258,34 @@ describe('the session detail at a turn end', () => {
     await emit(transcript(), { seq: 201, type: 'turn_end', turnId: 'T1', payload: {} });
     await advance(1_000);
     expect(reads(apiModule.getSession, 'S1')).toBe(before + 1);
+  });
+});
+
+describe("the boot splash's head start", () => {
+  it('is the first tail read when the session opens: no second read of its own', async () => {
+    prefetchSessionSeed('P1');
+    expect(reads(apiModule.getSessionEventPage, 'P1')).toBe(0); // the kept copy is asked first
+    await advance(0);
+    expect(reads(apiModule.getSessionEventPage, 'P1')).toBe(1);
+    await open('P1');
+    expect(reads(apiModule.getSessionEventPage, 'P1')).toBe(1);
+    expect(latest.events.length).toBe(200);
+  });
+
+  it('waits for its own session: another stream opening first reads for itself and leaves it', async () => {
+    prefetchSessionSeed('P2');
+    await open('P3');
+    expect(reads(apiModule.getSessionEventPage, 'P3')).toBe(1);
+    await open('P2');
+    expect(reads(apiModule.getSessionEventPage, 'P2')).toBe(1);
+    expect(latest.events.length).toBe(200);
+  });
+
+  it('is read again when it failed', async () => {
+    vi.mocked(apiModule.getSessionEventPage).mockRejectedValueOnce(new Error('offline'));
+    prefetchSessionSeed('P4');
+    await open('P4');
+    expect(reads(apiModule.getSessionEventPage, 'P4')).toBe(2);
+    expect(latest.events.length).toBe(200);
   });
 });

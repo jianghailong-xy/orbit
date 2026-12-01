@@ -77,6 +77,7 @@ import { ProjectsController } from './projects.controller';
 import { ProjectsService } from './projects.service';
 import { SessionAttemptService } from './session-attempt.service';
 import { TaskCheckpointService } from './task-checkpoint.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 // What `main.ts` installs: the project document this door answers with carries BIGINT columns.
 (BigInt.prototype as unknown as { toJSON: () => string }).toJSON = function toJSON(this: bigint): string {
@@ -334,15 +335,13 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
         isolationStatus: 'worktree',
       },
     });
-    await prisma.toolCall.create({
-      data: {
+    await seedToolCalls(prisma, {
         sessionId: id,
         name: 'Bash',
         toolUseId: `toolu_${id}`,
         input: { command: 'true', description: 'the work this evidence cites' },
         isError: false,
-      },
-    });
+      });
     return id;
   }
 

@@ -536,6 +536,7 @@ var linkDaemonRoutes = []string{
 	"GET /runner/sessions/:id/approvals/:id",
 	"POST /runner/sessions/:id/background-wake",
 	"POST /runner/sessions/:id/notify",
+	"POST /runner/sessions/:id/reply-file-wake",
 	"POST /runner/sessions/:id/scheduled-wakeup",
 	"POST /runner/sessions/:id/naming",
 	"POST /runner/sessions/:id/cursor-key-check",
