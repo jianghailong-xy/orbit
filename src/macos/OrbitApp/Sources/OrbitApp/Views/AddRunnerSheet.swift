@@ -97,7 +97,10 @@ struct AddRunnerSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(RunnerPageCopy.RUNNER_RUN_YOURSELF)
                         .fontWeight(.semibold)
+                    // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
                     Text(RunnerPageCopy.RUNNER_ADD_LEAD)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 16)

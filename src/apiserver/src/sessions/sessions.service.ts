@@ -206,6 +206,7 @@ import {
   BOUNCED_TURN_WHERE,
   RUNNER_UNREACHABLE_BOUNCE_CODE,
   isBouncedTurn,
+  runnerAwayOf,
 } from '../realtime/unreachable-conversation';
 import {
   reprojectAfterSettledChecks,
@@ -5450,6 +5451,8 @@ export class SessionsService {
       runnerName: string | null;
       runnerStatus: string | null;
       runnerLastHeartbeatAt: Date | null;
+      runnerHeartbeatDraining: boolean | null;
+      runnerDrainSelfUpdate: unknown;
       taskId: string | null;
       taskTitle: string | null;
       projectId: string | null;
@@ -5632,6 +5635,10 @@ export class SessionsService {
         r.status AS "runnerStatus",
         -- When it was last present: a beat from either record of it, or heard over the link (runners/runner-presence.ts).
         ${runnerPresenceSql('r')} AS "runnerLastHeartbeatAt",
+        -- What its last beat said of a drain: a runner gone silent after draining for a stop reads "Runner stopped"
+        -- (realtime/unreachable-conversation.ts runnerAwayOf). The update report only beside a drain.
+        r.heartbeat_draining AS "runnerHeartbeatDraining",
+        CASE WHEN r.heartbeat_draining THEN r.self_update END AS "runnerDrainSelfUpdate",
         s.task_id AS "taskId",
         t.title   AS "taskTitle",
         cp.id     AS "projectId",
@@ -5896,19 +5903,27 @@ export class SessionsService {
       rows.map((r) => r.id),
       new Map(rows.map((r) => [r.id, overlays.get(r.id)!.pendingApprovals])),
     );
+    // What each row's runner last said of a drain, for runnerAway below; the row itself does not carry it.
+    const drains = new Map(rows.map((r) => [r.id, { heartbeatDraining: r.runnerHeartbeatDraining, selfUpdate: r.runnerDrainSelfUpdate }]));
     // The tasks each row's session created that are running or queued now: the count beside its title.
     const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((r) => r.id));
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
-    return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) =>
-      ({
+    return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
+      // "Runner unreachable": something executes for the session and its runner is offline by presence
+      // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
+      // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back. `runnerAway` says
+      // why: STOPPED after a clean stop, UNREACHABLE otherwise (runnerAwayOf); `runnerUnreachable` stays true for
+      // both, as older clients read it.
+      const away = phases.get(s.id)?.phase === 'RUNNING' && s.assignedRunner != null
+        ? runnerAwayOf({ ...s.assignedRunner, ...drains.get(s.id) })
+        : null;
+      return {
         ...s, ...overlays.get(s.id)!, ...phases.get(s.id), createdTasksActive: createdTasks.get(s.id) ?? null,
-        // "Runner unreachable": something executes for the session and its runner is offline by presence
-        // (runners/runner-presence.ts). A plain conversation is kept through that silence rather than reaped
-        // (realtime/unreachable-conversation.ts), so this is what it reads until its runner is back.
-        runnerUnreachable: phases.get(s.id)?.phase === 'RUNNING' && s.assignedRunner != null
-          && !runnerIsOnline(s.assignedRunner),
-      }));
+        runnerUnreachable: away !== null,
+        runnerAway: away,
+      };
+    });
   }
 
   /**
@@ -6327,11 +6342,23 @@ export class SessionsService {
       // in) ride along in the spread; here, how the actual mode came to be (actual-permission-mode.ts).
       ...permissionModeChangesOfDetail(permissionModeChanges),
     }, Date.now(), landing);
+    const phaseFields = await readOneSessionPhaseFields(this.prisma, session.id);
+    // Whether its runner is away and why, as the list row says it (listRowsByIds): only while something executes.
+    const runnerAway = phaseFields?.phase === 'RUNNING' && session.assignedRunner
+      ? runnerAwayOf({
+        ...session.assignedRunner,
+        ...await this.prisma.runner.findUnique({
+          where: { id: session.assignedRunner.id }, select: { heartbeatDraining: true, selfUpdate: true },
+        }),
+      })
+      : null;
     return {
       ...detail,
       // phase, released, lastTurnOutcome, waitingOn (sessions/session-phase.ts), as every payload kind carries them.
       // Added after the words: withSessionState takes the stored `phase` off the row, which this read replaces.
-      ...(await readOneSessionPhaseFields(this.prisma, session.id)),
+      ...phaseFields,
+      runnerUnreachable: runnerAway !== null,
+      runnerAway,
       // The Background mark's inputs, activity and runningBgCount, as the list row reads them.
       ...(await readOneSessionBackgroundFields(this.prisma, session.id)),
     };

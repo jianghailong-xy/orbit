@@ -1,6 +1,6 @@
 import Foundation
 
-// SubAgents settings and the Providers page's Model tiers table (docs/subagent-design.md §7, board
+// SubAgents settings and the Model routing page's tier cells (docs/subagent-design.md §7, board
 // docs/mocks/subagent/05.png). The wire shapes mirror src/shared/src/dto.ts `SubagentTiersResponse`;
 // the words and the small rules both clients draw alike live here so they are testable off Apple.
 
@@ -66,27 +66,6 @@ public struct ModelIdentity: Codable, Equatable, Sendable {
         self.key = key
         self.name = name
     }
-}
-
-/// One model of the Model tiers table, as web's Model routing draws it: the accounts (providers) listing it, by the
-/// server's `identity`. One account's model is one row; several open, closed at first, to a row per account.
-public struct ModelTierBlock: Identifiable, Equatable, Sendable {
-    /// One account listing the model: its provider, and the model as that provider lists it (its id and tier).
-    public struct Account: Identifiable, Equatable, Sendable {
-        public let provider: ProviderTierRow
-        public let model: ProviderModelTier
-        public var id: String { provider.slug + "\n" + model.model }
-    }
-
-    public let key: String
-    /// The model's vendor name when known, else its id.
-    public let name: String
-    /// In the order the providers come.
-    public let accounts: [Account]
-
-    public var id: String { key }
-    /// The account, when there is only one.
-    public var single: Account? { accounts.count == 1 ? accounts[0] : nil }
 }
 
 /// A model's Quality on one line (web's qualitySummary): the figures there are, "Not enough data" with neither, "No runs
@@ -252,12 +231,9 @@ public enum SubagentSettings {
     public static let providersLoadFailed = "Couldn't load providers"
     public static let saveBlockedFailed = "Couldn't save blocked providers"
 
-    public static let modelTiers = "Model tiers"
     public static let columnModel = "Model"
     public static let columnTier = "Tier"
     public static let columnPrice = "Price / M out"
-    public static let tiersFooter = "Preset tiers and prices follow the catalogue. A model with no tier still "
-        + "runs SubAgents, after every model whose tier fits."
     public static let notSet = "Not set"
     public static let allLevels = "S–XL by effort"
     public static let subscription = "Subscription"
@@ -316,48 +292,6 @@ public enum SubagentSettings {
     }
 
     // MARK: tiers table
-
-    /// The providers the Model tiers table lists: those with at least one model.
-    public static func tableProviders(_ providers: [ProviderTierRow]) -> [ProviderTierRow] {
-        providers.filter { !$0.models.isEmpty }
-    }
-
-    /// The table's models, one per identity (a model the server names none of, from an older server, is its provider's
-    /// own), by name with the numbers in it as numbers: GPT-5.6 Sol, GPT-6.1 Sol, GPT-6.2 Sol.
-    public static func tableModels(_ providers: [ProviderTierRow]) -> [ModelTierBlock] {
-        var order: [String] = []
-        var accounts: [String: [ModelTierBlock.Account]] = [:]
-        for provider in providers {
-            for model in provider.models {
-                let key = model.identity?.key ?? provider.slug + "\n" + model.model
-                if accounts[key] == nil { order.append(key) }
-                accounts[key, default: []].append(.init(provider: provider, model: model))
-            }
-        }
-        return order.map { key in
-            let listed = accounts[key]!
-            let name = listed.lazy.compactMap { $0.model.identity?.name }.first ?? listed[0].model.model
-            return ModelTierBlock(key: key, name: name, accounts: listed)
-        }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
-    /// Beside a model's name: its provider when it has one account, else how many.
-    public static func accountsText(_ block: ModelTierBlock) -> String {
-        block.single?.provider.label ?? "\(block.accounts.count) accounts"
-    }
-
-    /// A model's Tier, its accounts' when they all agree, else "Varies".
-    public static func blockTierText(_ block: ModelTierBlock) -> String {
-        let texts = Set(block.accounts.map { modelTierText($0.model) })
-        return texts.count == 1 ? texts.first! : varies
-    }
-
-    /// A model's Price, its accounts' when they all agree, else "Varies".
-    public static func blockPriceText(_ block: ModelTierBlock) -> String {
-        let texts = Set(block.accounts.map { priceText($0.model, billing: $0.provider.billing) })
-        return texts.count == 1 ? texts.first! : varies
-    }
 
     /// A model's Quality on one line (web's qualitySummary).
     public static func qualitySummary(_ quality: ModelQuality) -> QualitySummary {

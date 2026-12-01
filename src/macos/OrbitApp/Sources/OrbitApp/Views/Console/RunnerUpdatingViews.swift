@@ -235,7 +235,7 @@ struct RunningOverLimitTagView: View {
             Text(QueuedCapacity.RUNNING_WORD).font(.orbitMeta).foregroundStyle(.secondary)
             Button { open = true } label: {
                 Text(QueuedCapacity.overLimitTag(overflow))
-                    .font(.system(size: tagSize))
+                    .font(.orbitTag(tagSize))
                     .foregroundStyle(Self.ink)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Self.fill, in: RoundedRectangle(cornerRadius: 5))
