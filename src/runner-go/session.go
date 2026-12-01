@@ -2487,42 +2487,69 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 		})
 		defer unregister()
 	}
+	// A Drive chat's drive going away or mounted again under a running turn stops that turn the same way
+	// (drive_chat_cwd.go, S7b): watchDriveUnderTurn looks while a turn runs and sends the S7a sentence here. The
+	// stopped turn is answered FAILED with it (stopDriveTurn), as any failed turn ends the run, and the next message
+	// resumes the conversation in a fresh engine, or is refused while the drive is still gone. Only a Drive chat has
+	// a watcher.
+	driveStops := make(chan string, 1)
 	var regionStopMu sync.Mutex
 	regionStoppedTurn, regionStoppedWith := "", ""
+	stoppedForDrive := false
 	regionStopCtx, endRegionStops := context.WithCancel(procCtx)
 	defer endRegionStops()
 	regionStopDone := make(chan struct{})
+	driveWatchDone := make(chan struct{})
+	if isDriveChat(job) {
+		go func() {
+			defer close(driveWatchDone)
+			watchDriveUnderTurn(regionStopCtx, cmd.Process.Pid, execDir,
+				func() bool { return len(pending) > 0 || engineOwnTurn.Load() },
+				func(sentence string) {
+					select {
+					case driveStops <- sentence:
+					default: // one is on its way already
+					}
+				})
+		}()
+	} else {
+		close(driveWatchDone)
+	}
 	go func() {
 		defer close(regionStopDone)
 		for {
+			var sentence string
+			drive := false
 			select {
 			case <-regionStopCtx.Done():
 				return
-			case sentence := <-regionStops:
-				activeOrbitMu.Lock()
-				turnID := ""
-				select {
-				case turnID = <-pending:
-				default:
-				}
-				if turnID != "" && activeOrbitTurnID == turnID {
-					activeOrbitTurnID = "" // a steer has no turn to join now
-				}
-				activeOrbitMu.Unlock()
-				if turnID == "" && !engineOwnTurn.Load() {
-					continue
-				}
-				regionStopMu.Lock()
-				regionStoppedTurn, regionStoppedWith = turnID, sentence
-				regionStopMu.Unlock()
-				if turnID != "" {
-					logln("stopping turn", turnID, "of", job.SessionID+":", sentence)
-				} else {
-					logln("stopping the turn", job.SessionID, "is running on its own:", sentence)
-				}
-				procCancel()
-				return
+			case sentence = <-regionStops:
+			case sentence = <-driveStops:
+				drive = true
 			}
+			activeOrbitMu.Lock()
+			turnID := ""
+			select {
+			case turnID = <-pending:
+			default:
+			}
+			if turnID != "" && activeOrbitTurnID == turnID {
+				activeOrbitTurnID = "" // a steer has no turn to join now
+			}
+			activeOrbitMu.Unlock()
+			if turnID == "" && !engineOwnTurn.Load() {
+				continue
+			}
+			regionStopMu.Lock()
+			regionStoppedTurn, regionStoppedWith, stoppedForDrive = turnID, sentence, drive
+			regionStopMu.Unlock()
+			if turnID != "" {
+				logln("stopping turn", turnID, "of", job.SessionID+":", sentence)
+			} else {
+				logln("stopping the turn", job.SessionID, "is running on its own:", sentence)
+			}
+			procCancel()
+			return
 		}
 	}()
 
@@ -3427,8 +3454,9 @@ scanLoop:
 	// A region stop still on its way lands before the account below, or not at all.
 	endRegionStops()
 	<-regionStopDone
+	<-driveWatchDone
 	regionStopMu.Lock()
-	stoppedTurn, stoppedWith := regionStoppedTurn, regionStoppedWith
+	stoppedTurn, stoppedWith, forDrive := regionStoppedTurn, regionStoppedWith, stoppedForDrive
 	regionStopMu.Unlock()
 	// Account for the messages this process still owed before anything re-delivers them. The turn a region stop
 	// took is answered by the stop, once, after its message is accounted for like any other.
@@ -3445,7 +3473,9 @@ scanLoop:
 	if stoppedWith != "" {
 		// The sentence goes into the transcript as the refusals' does: a stopped turn has no card of its own.
 		emit(evError, map[string]interface{}{"message": stoppedWith})
-		if stoppedTurn != "" {
+		if stoppedTurn != "" && forDrive {
+			stopDriveTurn(stoppedTurn, job, completeTurn)
+		} else if stoppedTurn != "" {
 			stopRegionTurn(stoppedTurn, stoppedWith, job, completeTurn)
 		}
 	}
@@ -3455,6 +3485,12 @@ scanLoop:
 	procCancel()
 	<-pollDone
 
+	// A drive stop ends the run by its failed turn's report, as the S7a refusal at an engine start does. One that took
+	// no turn of Orbit's, only one the engine ran on its own, leaves the session as an engine that died does: cold, its
+	// next message resuming in a fresh engine.
+	if stoppedWith != "" && forDrive {
+		return stFailed, stoppedTurn != "", false
+	}
 	if stoppedWith != "" {
 		return sessionProcessRegionStopped, true, false
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -26,8 +27,10 @@ import (
 //   - S7b: an engine whose cwd is inside the mount keeps the dead mount after a daemon or plugin restart and gets
 //     ENOTCONN. A warm engine is checked before a turn is handed to it (sessionPool.activatePrepared): its
 //     /proc/<pid>/cwd against the live directory by device and inode (driveEngineCwdStale); a stale one is recycled,
-//     and the cold start that replaces it resumes the conversation in a fresh process. A Drive chat's background
-//     jobs start in its uploads directory, so a remount does not strand them.
+//     and the cold start that replaces it resumes the conversation in a fresh process. A turn in flight when the drive
+//     goes away, is mounted again or answers ENOTCONN is stopped and fails with the S7a sentence (watchDriveUnderTurn,
+//     stopDriveTurn), and the next message resumes as above. A Drive chat's background jobs start in its uploads
+//     directory, so a remount does not strand them.
 //   - S7c: Claude Code is started with `--setting-sources user` (claude_spawn.go): nothing the drive holds is its
 //     project configuration. The control plane runs a Drive chat on no other engine.
 //   - S7d: the git and statfs probes and the repository and slash-command scans skip a workDir on the drive (onDrive):
@@ -171,4 +174,51 @@ func driveEngineCwdStale(pid int, execDir string) bool {
 		return true
 	}
 	return !os.SameFile(cwd, live)
+}
+
+// driveWatchInterval is how often a Drive chat's running turn looks at the drive under its engine (watchDriveUnderTurn).
+var driveWatchInterval = 2 * time.Second
+
+// driveGoneUnderEngine reports whether the drive the engine pid works in is gone or changed: not in mountinfo, or the
+// engine's cwd no longer the drive named by execDir now (driveEngineCwdStale: a remount, ENOTCONN, no answer). A var
+// so a test can count the looks.
+var driveGoneUnderEngine = func(pid int, execDir string) bool {
+	return !driveMounted() || driveEngineCwdStale(pid, execDir)
+}
+
+// watchDriveUnderTurn is a Drive chat engine's watch on its drive (S7b): every driveWatchInterval while running() says
+// a turn is in flight, it looks (driveGoneUnderEngine), and calls stop with the S7a sentence when the drive is gone or
+// changed under the engine; the caller stops the turn, and a stop with no turn left to take changes nothing. An idle
+// engine is not looked at: the next claim checks it (sessionPool.activatePrepared). Each look is bounded by
+// driveStatTimeout and taken on this goroutine, so a hung mount costs one look in flight, never a pile of them.
+// Returns when ctx ends.
+func watchDriveUnderTurn(ctx context.Context, pid int, execDir string, running func() bool, stop func(string)) {
+	ticker := time.NewTicker(driveWatchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if !running() || !driveGoneUnderEngine(pid, execDir) || ctx.Err() != nil {
+			continue
+		}
+		stop(driveNotMountedMessage)
+	}
+}
+
+// stopDriveTurn settles a running Drive-chat turn the drive went away under (S7b): FAILED with the S7a sentence, which
+// ends the run as any failed turn does. The turn ran, so what it left goes with it, as with any turn's end.
+func stopDriveTurn(turnID string, job *ClaimedSession, completeTurn turnCompleter) {
+	if err := completeTurn(TurnCompleteRequest{
+		TurnID:           turnID,
+		Status:           stFailed,
+		Result:           driveNotMountedMessage,
+		Error:            driveNotMountedMessage,
+		RuntimeSessionID: currentRuntimeSessionID(job),
+		IsolationStatus:  job.IsolationStatus,
+	}); err != nil {
+		logln("drive stop turn-complete failed for", job.SessionID+":", err)
+	}
 }
