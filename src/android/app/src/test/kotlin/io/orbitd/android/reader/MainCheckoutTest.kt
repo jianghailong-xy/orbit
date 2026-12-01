@@ -293,6 +293,41 @@ class MainCheckoutTest {
         assertNull(MainCheckout.retryOf(buildJsonObject { put("result", case["result"]!!) }))
     }
 
+    /** The notice the apiserver itself wrote (`identityNotice.payload`, asserted equal to the service's stored line by
+     *  main-checkout.pg.spec.ts), read through the session rows; the bodies the form then sends, field by field. */
+    @Test fun theApiserversIdentityNoticeDecodesAndDrivesSetIdentityThenRetry() {
+        val fx = fixture["identityNotice"]!!.jsonObject
+        val payload = fx["payload"]!!.jsonObject
+        val row = transcriptRows(listOf(event(11, "system", payload))).single()
+        assertEquals(MainCheckout.ROW_RESULT, row.event.type)
+        val result = MainCheckout.resultNotice(row.event.fields)!!
+        assertEquals("GIT_IDENTITY_MISSING", result.code)
+        assertEquals("orbit-hpc", result.runnerName)
+        assertEquals("Ada Lovelace", result.identityName)
+        assertEquals("ada@old.example", result.identityEmail)
+        assertEquals(payload["notice"]!!.jsonPrimitive.content, MainCheckout.resultLine(result).text)
+        val retry = MainCheckout.retryOf(row.event.fields)!!
+        val expected = payload["retry"]!!.jsonObject
+        assertEquals(expected["kind"]!!.jsonPrimitive.content, retry.kind)
+        assertEquals(expected["root"]!!.jsonPrimitive.content, retry.root)
+        assertEquals(expected["fingerprint"]!!.jsonPrimitive.content, retry.fingerprint)
+        assertEquals(expected["files"]!!.jsonArray.map { it.jsonPrimitive.content }, retry.files)
+        assertEquals(expected["message"]!!.jsonPrimitive.content, retry.message)
+        assertNull(retry.targetSessionId)
+
+        val submit = fx["submit"]!!.jsonObject
+        val session = fx["sessionId"]!!.jsonPrimitive.content
+        val identity = MainCheckout.setIdentity(retry.root, retry.fingerprint, submit["name"]!!.jsonPrimitive.content,
+            submit["email"]!!.jsonPrimitive.content, fx["setIdentityRequestId"]!!.jsonPrimitive.content, session)
+        assertEquals(fx["setIdentityBody"]!!.jsonObject, MainCheckout.encode(identity))
+        assertEquals(fx["setIdentityBody"]!!.jsonObject.toString(), MainCheckout.encode(identity).toString())
+        val again = MainCheckout.retrying(retry, fx["retryRequestId"]!!.jsonPrimitive.content, session)
+        assertEquals(fx["retryBody"]!!.jsonObject, MainCheckout.encode(again))
+        assertEquals(fx["retryBody"]!!.jsonObject.toString(), MainCheckout.encode(again).toString())
+        assertNotEquals(identity.requestId, again.requestId)
+        assertEquals(identity.fingerprint, again.fingerprint)
+    }
+
     @Test fun openInANewSessionAsksAboutTheRescueBranchInTheMacOSClientsWords() {
         assertEquals("The main checkout's uncommitted changes were saved to orbit/rescue-8c9454aa. " +
             "Look at what that branch holds compared with its parent and tell me what it contains.",
