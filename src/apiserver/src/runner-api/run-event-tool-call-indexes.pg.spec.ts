@@ -28,6 +28,29 @@ function planNodes(node: PlanNode): PlanNode[] {
   return [node, ...(node.Plans ?? []).flatMap(planNodes)];
 }
 
+/**
+ * The error read (readErrored) reads the error results alone and asks no row its error flag, and probes the newest
+ * result and the call once per error, so no result that is not an error is visited. The seeded sessions it is asked
+ * about hold 180 results, of which three are errors. The planner may read the error index as a plain index scan or as
+ * a bitmap (a Bitmap Heap Scan over it, of those three rows); either way no filter on the rows reads isError.
+ */
+function assertReadsErrorsOnly(plan: PlanNode[], who: string): void {
+  const onRunEvent = plan.filter((node) => node['Relation Name'] === 'run_event' || (node['Index Name'] ?? '').startsWith('run_event'));
+  const shown = JSON.stringify(onRunEvent.map((node) => [node['Node Type'], node['Index Name'] ?? null, node['Actual Loops'] ?? null]));
+  const errors = onRunEvent.filter((node) => node['Index Name'] === 'run_event_tool_error_session_idx');
+  assert.equal(errors.length, 1, `${who} reads the error results through run_event_tool_error_session_idx (${shown})`);
+  assert.equal(errors[0]['Actual Rows'], 3, `${who} reads the three error results and no other result (${shown})`);
+  const heap = onRunEvent.find((node) => node['Node Type'] === 'Bitmap Heap Scan' && (node.Plans ?? []).includes(errors[0]));
+  for (const node of [errors[0], ...(heap ? [heap] : [])]) {
+    assert.ok(!(node.Filter ?? '').includes('isError'), `${who} asks no row its error flag: the index predicate holds it (${node.Filter})`);
+  }
+  if (heap) assert.equal(heap['Actual Rows'], 3, `${who}'s bitmap heap scan reads the three error rows (${shown})`);
+  for (const node of onRunEvent.filter((n) => n !== errors[0] && n !== heap)) {
+    assert.ok(['Index Scan', 'Index Only Scan'].includes(node['Node Type']) && (node['Actual Loops'] ?? 0) <= 3,
+      `${who}: every other read of run_event is an index probe, once per error at most (${shown})`);
+  }
+}
+
 interface Lookup { name: string; indexes: string[]; prepare: string }
 
 /** Every `-- lookup:` block of scripts/run-event-tool-call-lookups.sql: its name, the index it names, its PREPARE. */
@@ -221,18 +244,7 @@ test('each tool-call lookup of scripts/run-event-tool-call-lookups.sql reaches r
         assert.ok(scans.length > 0, `${lookup.name}: run_event is read through an index (${shown})`);
         assert.deepEqual(scans.filter((node) => !lookup.indexes.includes(node['Index Name'] ?? '')), [],
           `${lookup.name}: every index scan of run_event is on ${lookup.indexes.join(' or ')} (${shown})`);
-        if (lookup.name === 'tool_errors_in_sessions') {
-          // The read starts from the error results alone, and asks their flag of no payload (the index's predicate
-          // holds it); the newest result and the call are probed once per error, so no other result is visited. The
-          // three sessions hold 180 results, of which three are errors.
-          const errors = scans.filter((node) => node['Index Name'] === 'run_event_tool_error_session_idx');
-          assert.equal(errors.length, 1, `the error results are read through run_event_tool_error_session_idx (${shown})`);
-          assert.equal(errors[0].Filter, undefined, 'the error flag is the index predicate, not a filter on each row');
-          assert.equal(errors[0]['Actual Rows'], 3, 'the three error results, and no other result');
-          for (const probe of scans.filter((node) => node !== errors[0])) {
-            assert.ok((probe['Actual Loops'] ?? 0) <= 3, `${probe['Index Name']} is probed once per error at most (${probe['Actual Loops']})`);
-          }
-        }
+        if (lookup.name === 'tool_errors_in_sessions') assertReadsErrorsOnly(plan, lookup.name);
       } finally {
         await sql.query('ROLLBACK');
         await sql.query(`DEALLOCATE ${lookup.name}`);
@@ -251,17 +263,7 @@ test('each tool-call lookup of scripts/run-event-tool-call-lookups.sql reaches r
     try {
       await sql.query('SET LOCAL jit = off');
       const { rows } = await sql.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${rendered.text}`, rendered.values);
-      const plan = planNodes(rows[0]['QUERY PLAN'][0].Plan as PlanNode);
-      const scans = plan.filter((node) => (node['Index Name'] ?? '').startsWith('run_event') || node['Relation Name'] === 'run_event');
-      const shown = JSON.stringify(scans.map((node) => [node['Node Type'], node['Index Name'] ?? null, node['Actual Loops'] ?? null]));
-      const errors = scans.filter((node) => node['Index Name'] === 'run_event_tool_error_session_idx');
-      assert.equal(errors.length, 1, `the helper reads the error results through run_event_tool_error_session_idx (${shown})`);
-      assert.equal(errors[0].Filter, undefined, 'the helper asks no row its error flag: the index predicate holds it');
-      assert.equal(errors[0]['Actual Rows'], 3, 'the helper reads the three error results and no other result');
-      for (const node of scans.filter((n) => n !== errors[0])) {
-        assert.ok(['Index Scan', 'Index Only Scan'].includes(node['Node Type']) && (node['Actual Loops'] ?? 0) <= 3,
-          `every other read of run_event is an index probe per error (${shown})`);
-      }
+      assertReadsErrorsOnly(planNodes(rows[0]['QUERY PLAN'][0].Plan as PlanNode), 'listToolCalls({ isError: true })');
     } finally {
       await sql.query('ROLLBACK');
     }
