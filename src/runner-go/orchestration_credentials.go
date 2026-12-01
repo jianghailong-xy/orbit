@@ -57,7 +57,7 @@ func ensureOrchestrationCredentialsDir() error {
 	}
 	if err == nil && runtime.GOOS != "windows" {
 		// Make the intended mode independent of the process umask.
-		if err := os.Chmod(dir, orchestrationCredentialDirPerm); err != nil {
+		if err := chmodPrivate(dir, orchestrationCredentialDirPerm); err != nil {
 			return err
 		}
 	}
@@ -176,7 +176,7 @@ func storeOrchestrationCredential(sessionID, token string) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmp.Chmod(orchestrationCredentialFilePerm); err != nil {
+	if err := fchmodPrivate(tmp, orchestrationCredentialFilePerm); err != nil {
 		return err
 	}
 	if _, err := io.WriteString(tmp, token); err != nil {

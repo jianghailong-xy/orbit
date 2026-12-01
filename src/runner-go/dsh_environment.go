@@ -501,7 +501,7 @@ func privateDshDir(dir string) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("invalid session directory")
 	}
-	return os.Chmod(dir, machineHomePerm)
+	return chmodPrivate(dir, machineHomePerm)
 }
 
 func writeDshConfigFile(path string, data []byte) error {

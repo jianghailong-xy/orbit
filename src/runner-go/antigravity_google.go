@@ -71,11 +71,11 @@ func antigravityGoogleCommand(ctx context.Context, binPath string, env []string,
 		if err := os.MkdirAll(path, machineHomePerm); err != nil {
 			return nil, nil, err
 		}
-		if err := os.Chmod(path, machineHomePerm); err != nil {
+		if err := chmodPrivate(path, machineHomePerm); err != nil {
 			return nil, nil, err
 		}
 	}
-	if err := os.Chmod(antigravityTokenFile(dir), 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := chmodPrivate(antigravityTokenFile(dir), 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
 	}
 	settingsPath := filepath.Join(configDir, "settings.json")
