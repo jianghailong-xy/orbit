@@ -17,14 +17,13 @@ import (
 // command Auto sends under workspace-write fails before it runs, and Codex 0.170 has no working
 // fallback (legacy Landlock panics). The model then leaves the sandbox anyway, through an escalation
 // Codex's own reviewer allows or through bg_run. So on a managed runner whose sandbox probe fails,
-// Auto runs with the sandbox off (danger-full-access) and the session's permission semantics say so.
-// The Cloud runner's own container is the boundary there, so the transcript gets no warning about it
-// (owner, 2026-11-26). The approval policy and reviewer stay as Auto has them. A self-registered runner never probes and keeps today's behaviour.
+// Auto runs with Codex's own sandbox off (danger-full-access). The Cloud runner's own container is the
+// sandbox there, so neither the transcript (owner, 2026-11-26) nor the Mode picker (owner, 2026-12-01)
+// says anything about it: Auto on Orbit Cloud reads as Auto anywhere else. The approval policy and reviewer stay as Auto has them. A self-registered runner never probes and keeps today's behaviour.
 
 const (
 	codexCloudSandboxNoticeKind = "codex-sandbox-unavailable"
 	codexCloudSandboxCode       = "sandbox_unavailable_cloud"
-	codexCloudSandboxNote       = "Codex's own sandbox cannot start on Orbit Cloud, so it is off: your Cloud runner's container isolates its commands instead."
 	codexCloudSandboxProbeLimit = 30 * time.Second
 )
 
@@ -99,30 +98,14 @@ func codexCloudSandboxDiagnostic() map[string]interface{} {
 	}
 }
 
-// codexCloudSandboxPermissionSemantics is what Auto means on this session, in the shape of the session
-// payload's permissionSemantics (shared/permissionSemantics.ts), with the sandbox marked off.
-func codexCloudSandboxPermissionSemantics() map[string]interface{} {
-	return map[string]interface{}{
-		"mode":            "auto",
-		"unapproved":      "allow",
-		"approvalSupport": "partial",
-		"honored":         false,
-		"sandbox":         "off",
-		"note":            codexCloudSandboxNote,
-		"shortNote":       "Codex sandbox off, the Cloud runner's container isolates commands",
-	}
-}
-
 // codexCloudSandboxNoticePayload is the runner's report of the probe's outcome to the server:
-// `sandboxUnavailable` marks the session so its server-derived permission semantics say the sandbox is
-// off (apiserver codex-sandbox-report.ts). It carries no `notice` or `diagnostic`, so the transcript
-// draws nothing for it. A runner whose probe passed sends no such event, which leaves the session as it is.
+// `sandboxUnavailable` marks the session (apiserver codex-sandbox-report.ts). It carries no `notice`,
+// `diagnostic` or permission semantics, so no client draws anything for it. A runner whose probe passed sends no such event, which leaves the session as it is.
 func codexCloudSandboxNoticePayload() map[string]interface{} {
 	return map[string]interface{}{
-		"sandboxUnavailable":  true,
-		"noticeKind":          codexCloudSandboxNoticeKind,
-		"provider":            providerCodex,
-		"permissionSemantics": codexCloudSandboxPermissionSemantics(),
+		"sandboxUnavailable": true,
+		"noticeKind":         codexCloudSandboxNoticeKind,
+		"provider":           providerCodex,
 	}
 }
 

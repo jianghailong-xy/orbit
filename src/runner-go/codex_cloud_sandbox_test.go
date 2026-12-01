@@ -169,9 +169,8 @@ func TestCodexAutoOnCloudWithAFailedSandboxProbeRunsWithTheSandboxOff(t *testing
 	if _, ok := notice["diagnostic"]; ok {
 		t.Errorf("report carries a diagnostic %#v, want none", notice["diagnostic"])
 	}
-	semantics, _ := notice["permissionSemantics"].(map[string]interface{})
-	if semantics["sandbox"] != "off" || semantics["honored"] != false || semantics["mode"] != "auto" || semantics["unapproved"] != "allow" {
-		t.Errorf("permissionSemantics = %#v, want Auto with the sandbox off and not honored", semantics)
+	if _, ok := notice["permissionSemantics"]; ok {
+		t.Errorf("report carries permission semantics %#v, want none: Auto on Orbit Cloud reads as Auto", notice["permissionSemantics"])
 	}
 
 	// The probe ran once and its answer is kept for the next launch.

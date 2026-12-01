@@ -6,10 +6,10 @@ import { withSessionCapabilities } from './session-state';
 import { reportsCodexSandboxUnavailable } from '../runner-api/codex-sandbox-report';
 
 /**
- * Codex Auto on an Orbit Cloud runner whose sandbox probe failed runs with the sandbox off
- * (runner-go codex_cloud_sandbox.go). The runner's notice reports it; the session row keeps it as
- * codexSandboxUnavailable, and the session's server-derived permissionSemantics stop claiming a
- * workspace-write sandbox. Every other session reads exactly as before.
+ * Codex Auto on an Orbit Cloud runner whose sandbox probe failed runs with Codex's own sandbox off
+ * (runner-go codex_cloud_sandbox.go). The runner's notice reports it and the session row keeps it as
+ * codexSandboxUnavailable, but the Cloud runner's container is the sandbox there, so the session's
+ * permissionSemantics read exactly as anywhere else: no "sandbox off" (owner, 2026-12-01).
  */
 
 const NOW = new Date('2026-11-23T12:00:00.000Z');
@@ -45,33 +45,9 @@ const MODES = [
   PermissionMode.BYPASS,
 ];
 
-test('a Codex Auto session whose runner reported the sandbox unavailable is told the sandbox is off', () => {
-  const semantics = withSessionCapabilities(session(AgentProvider.CODEX, PermissionMode.AUTO, true), NOW.getTime())
-    .permissionSemantics;
-  assert.deepEqual(semantics, {
-    mode: PermissionMode.AUTO,
-    unapproved: 'allow',
-    approvalSupport: 'partial',
-    honored: false,
-    sandbox: 'off',
-    note: "Codex's own sandbox cannot start on Orbit Cloud, so it is off: your Cloud runner's container isolates its commands instead.",
-    shortNote: "Codex sandbox off, the Cloud runner's container isolates commands",
-  });
-  assert.doesNotMatch(JSON.stringify(semantics), /workspace-write/);
-});
-
-test('a Codex Auto session without the report keeps its current semantics', () => {
-  for (const flag of [undefined, false]) {
-    const semantics = withSessionCapabilities(session(AgentProvider.CODEX, PermissionMode.AUTO, flag), NOW.getTime())
-      .permissionSemantics;
-    assert.deepEqual(semantics, { mode: PermissionMode.AUTO, unapproved: 'allow', approvalSupport: 'partial', honored: true });
-  }
-});
-
-test('every other engine and mode keeps its current semantics, reported or not', () => {
+test('every engine and mode, Codex Auto included, keeps its semantics, reported or not', () => {
   for (const provider of Object.values(AgentProvider)) {
     for (const mode of MODES) {
-      if (provider === AgentProvider.CODEX && mode === PermissionMode.AUTO) continue;
       const before = derivePermissionSemantics(provider, mode);
       for (const flag of [undefined, false, true]) {
         assert.deepEqual(

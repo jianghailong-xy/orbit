@@ -1143,7 +1143,7 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
     }
   });
 
-  await t.test('(14) a Codex sandbox notice persists sandbox-off semantics through merged and standalone ingest', async () => {
+  await t.test('(14) a Codex sandbox notice through merged and standalone ingest leaves Auto reading as Auto', async () => {
     const single = await liveSession(a, 'Codex Auto, standalone');
     const grouped = await liveSession(a, 'Codex Auto, merged');
     const control = await liveSession(a, 'Codex Auto, no sandbox report');
@@ -1154,7 +1154,6 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
     const semantics = async (sessionId: string) => (await door.sessions.get(a.ownerId, sessionId)).permissionSemantics;
     const before = await semantics(control.sessionId);
     assert.equal(before?.mode, PermissionMode.AUTO);
-    assert.equal(before?.sandbox, undefined);
     assert.deepEqual(await semantics(single.sessionId), before);
     assert.deepEqual(await semantics(grouped.sessionId), before);
 
@@ -1172,10 +1171,8 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
     assert.deepEqual(answersOf(call), Array.from({ length: 2 }, () => ({ ok: true, durableSeq: 1, rejected: [] })));
 
     for (const { sessionId } of [single, grouped]) {
-      const actual = await semantics(sessionId);
-      assert.equal(actual?.sandbox, 'off');
-      assert.match(actual?.note ?? '', /your Cloud runner's container isolates its commands/);
-      assert.doesNotMatch(JSON.stringify(actual), /workspace-write/);
+      // The Cloud runner's container is the sandbox: Auto there reads as Auto anywhere else.
+      assert.deepEqual(await semantics(sessionId), before);
       await until('the session refresh notification', () => notesOf(sessionId).some((n) => n.u === 1));
     }
     assert.deepEqual(await semantics(control.sessionId), before);
