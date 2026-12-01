@@ -532,7 +532,7 @@ func TestClaudeSpawnInstallsTheBackgroundGuardHook(t *testing.T) {
 		}
 		matchers[entry.Matcher] = entry.Hooks[0].Command
 	}
-	if got := matchers["Bash"]; got != "/usr/local/bin/orbit hook bg-guard" {
+	if got := matchers["Bash"]; got != orbitHookCommandWord("/usr/local/bin/orbit")+" hook bg-guard" {
 		t.Fatalf("Bash matcher runs %q", got)
 	}
 	if _, ok := matchers["BashOutput|KillShell|TaskOutput|TaskStop"]; !ok {
