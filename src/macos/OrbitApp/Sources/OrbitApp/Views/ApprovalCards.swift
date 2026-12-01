@@ -4072,6 +4072,8 @@ struct StartProjectCard: View {
             editorHint(draft.deliveryHint)
         case .mainBranch:
             mainBranchEditor(editable: editable)
+        case .landingCheck where draft.line == .main:
+            editorHint(LandingCheckCopy.main)
         case .landingCheck:
             TextField(LandingCheckCopy.commandPlaceholder, text: Binding(
                 get: { draft.landingCheckCommand }, set: { value in update { $0.landingCheckCommand = value } }), axis: .vertical)

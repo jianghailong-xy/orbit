@@ -788,8 +788,8 @@ public enum StartProject {
     /// The rows under Automatic, in order, each with the value it shows at its right. A request with
     /// no line draws `landsWhenCommits` in place of the line, its delivery, its main branch and its
     /// landing check; Delivery is a row only on a main line, where the read offers the choice;
-    /// Main branch only for a project with a branch to name; Landing check only where tasks land
-    /// on a project branch — directly on main it is not run.
+    /// Main branch only for a project with a branch to name; the landing check reads Not used
+    /// directly on main, where it is not run, and its editor says why (web's `landingValue`).
     public static func settingRows(_ draft: StartSettingsDraft) -> [StartSettingRow] {
         var rows: [StartSettingRow] = []
         if !draft.linePending {
@@ -803,11 +803,10 @@ public enum StartProject {
             if let upstream = draft.upstream {
                 rows.append(StartSettingRow(key: .mainBranch, name: RunSettings.mainBranch, value: upstream))
             }
-            if draft.line != .main {
-                let command = draft.landingCheckCommand.trimmingCharacters(in: .whitespacesAndNewlines)
-                rows.append(StartSettingRow(key: .landingCheck, name: LandingCheckCopy.label,
-                                            value: command.isEmpty ? LandingCheckCopy.inherits : command))
-            }
+            let command = draft.landingCheckCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+            rows.append(StartSettingRow(key: .landingCheck, name: LandingCheckCopy.label,
+                                        value: draft.line == .main ? RunSettings.landingCheckNotUsed
+                                            : command.isEmpty ? LandingCheckCopy.inherits : RunSettings.mergeCheckSet))
         }
         rows.append(StartSettingRow(key: .mergeCheck, name: RunSettings.mergeCheck,
                                     value: draft.hasMergeCheck ? RunSettings.mergeCheckSet : RunSettings.mergeCheckNone))
@@ -1422,6 +1421,8 @@ public enum RunSettings {
 
     /// The merge check's row on the start card, folded to its value, and what an empty one means.
     public static let mergeCheckSet = "Set"
+    /// The landing check row's value on a main line, which has no landing step; its editor says why.
+    public static let landingCheckNotUsed = "Not used"
     public static let mergeCheckNone = "None"
     public static let mergeCheckNoneSays = "Work lands once it rebases cleanly."
 

@@ -184,13 +184,14 @@ final class StartCardSystemTests: XCTestCase {
         XCTAssertEqual(rows.map(\.name), ["Tasks land on", "Main branch", "Landing check", "Merge check", "At most"])
         XCTAssertEqual(rows.map(\.value), ["A project branch", "main", "Uses merge check", "None", "3 tasks at a time"])
         let set = StartProject.settingRows(draft(landing: "  make fast ", merge: "bash scripts/merge-check.sh", count: 1))
-        XCTAssertEqual(set.map(\.value), ["A project branch", "main", "make fast", "Set", "1 task at a time"])
+        XCTAssertEqual(set.map(\.value), ["A project branch", "main", "Set", "Set", "1 task at a time"])
     }
 
-    func testDeliveryIsARowOnlyOnAMainLineAndTheLandingCheckIsNot() {
+    func testDeliveryIsARowOnlyOnAMainLineWhereTheLandingCheckIsNotUsed() {
         let main = StartProject.settingRows(draft(line: .main, upstream: "trunk", delivery: .platform))
-        XCTAssertEqual(main.map(\.key), [.line, .delivery, .mainBranch, .mergeCheck, .atMost])
-        XCTAssertEqual(main.map(\.value), ["Directly into trunk", "Orbit lands it", "trunk", "None", "3 tasks at a time"])
+        XCTAssertEqual(main.map(\.key), [.line, .delivery, .mainBranch, .landingCheck, .mergeCheck, .atMost])
+        XCTAssertEqual(main.map(\.value), ["Directly into trunk", "Orbit lands it", "trunk", "Not used", "None",
+                                            "3 tasks at a time"])
         XCTAssertEqual(StartProject.settingRows(draft(line: .main, delivery: .agentPush))[1].value, "The agent pushes it")
         // On a project branch the choice is not offered, so there is no row for it.
         XCTAssertFalse(StartProject.settingRows(draft(delivery: .platform)).contains { $0.key == .delivery })
