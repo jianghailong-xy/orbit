@@ -161,6 +161,7 @@ func init() {
 		codelessCheckoutCapabilityV1,
 		machineResourcesCapabilityV1,
 		helpAskCapabilityV1,
+		driveChatCwdCapabilityV1,
 		subagentRemoteResumeCapabilityV1,
 		subagentRemoteInPlaceCapabilityV1,
 		bgOwnerStopCapabilityV1,

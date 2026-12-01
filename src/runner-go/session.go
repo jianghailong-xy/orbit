@@ -2126,6 +2126,16 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 		emit(evError, map[string]interface{}{"message": r.Code + ": " + reason})
 		return stFailed, true, false
 	}
+	// A Drive chat's engine starts only in the drive as it is mounted now (drive_chat_cwd.go, S7a): no link, a dangling
+	// one, a mount point whose daemon is gone or a connection that died fail the turn, and nothing is made in its place.
+	// Asked at every engine start, never kept: the next message finds the drive back.
+	if isDriveChat(job) {
+		if refusal := driveChatCwdRefusal(execDir); refusal != "" {
+			emit(evError, map[string]interface{}{"message": refusal})
+			return stFailed, true, false
+		}
+		ensureDriveChatUploadsDir(job.SessionID)
+	}
 	provider := runtimeProvider(job)
 	// An engine this runner knows but has no session driver for gets no engine either: nothing is
 	// installed or started for a session it cannot run. The control plane hands a Cursor CLI session
