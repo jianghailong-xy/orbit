@@ -152,52 +152,6 @@ private struct NoMachineWelcomePage: View {
     }
 }
 
-/// The sentence for the agent already on that computer (docs/mocks/add-runner-with-agent, welcome-card): it
-/// installs Orbit, registers in the background and brings the person the approval. Copy, or Share to the
-/// computer from a phone.
-private struct WelcomeAgentPromptBox: View {
-    @Environment(AppModel.self) private var model
-    @State private var copied = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(prompt)
-                .font(.orbitLabel)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Button(action: copyPrompt) {
-                    Label(copied ? "Copied" : WelcomeCopy.WELCOME_COPY_PROMPT,
-                          systemImage: copied ? "checkmark" : "doc.on.doc")
-                }
-                .buttonStyle(.borderedProminent)
-                SwiftUI.ShareLink(item: prompt) {
-                    Label(RunnerPageCopy.RUNNER_SHARE, systemImage: "square.and.arrow.up")
-                }
-                .buttonStyle(.bordered)
-            }
-            .controlSize(.small)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private var prompt: String {
-        WelcomeCopy.welcomeAgentPrompt(origin: model.baseURL.map(RunnerPageFormat.origin) ?? "")
-    }
-
-    private func copyPrompt() {
-        PlatformPasteboard.copyString(prompt)
-        PlatformHaptics.success()
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.6))
-            copied = false
-        }
-    }
-}
-
 /// Step 1 is connecting a computer — the agent's prompt, then the install command as Add Runner gives it — and steps 2–3 open
 /// after it. The machine list is read every 5 s, as the web's guide reads it, until one comes online.
 private struct NoMachineWelcomeCard: View {
@@ -212,7 +166,7 @@ private struct NoMachineWelcomeCard: View {
             Divider().padding(.top, 12)
             SetupStepRow(number: 1, done: false) {
                 WelcomeStepHead(title: WelcomeCopy.WELCOME_COMPUTER, help: WelcomeCopy.WELCOME_COMPUTER_OWN)
-                WelcomeAgentPromptBox()
+                AgentSetupPromptBox()
                     .padding(.top, 8)
                 Text(WelcomeCopy.WELCOME_RUN_YOURSELF)
                     .font(.orbitLabel)

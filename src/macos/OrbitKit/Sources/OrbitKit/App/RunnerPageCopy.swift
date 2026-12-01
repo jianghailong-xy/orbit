@@ -310,6 +310,12 @@ public enum RunnerPageCopy {
     public static let RUNNER_REMOVE_FOOTER =
         "Removes it and its workspaces from your account. Register the machine again to add it back."
 
+    /// The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and
+    /// Copy prompt are `WelcomeCopy`'s.
+    public static let RUNNER_ASK_AGENT = "Ask the agent on that machine"
+    public static let RUNNER_ASK_AGENT_HELP =
+        "Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you."
+    public static let RUNNER_RUN_YOURSELF = "Or run the command yourself"
     public static let RUNNER_ADD_LEAD =
         "Run this on the machine you want to add. It installs Orbit, then asks you to confirm the "
         + "machine is yours."

@@ -1,6 +1,5 @@
 package io.orbitd.android.composer
 
-import android.content.Intent
 import io.orbitd.android.core.net.ApiError
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -30,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.management.Ink
 import io.orbitd.android.management.ManagementApi
+import io.orbitd.android.management.AgentSetupPromptBox
 import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.copyText
@@ -324,12 +324,9 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
     val context = LocalContext.current
     var platform by rememberSaveable { mutableStateOf("macOS") }
     var copied by remember { mutableStateOf(false) }
-    var promptCopied by remember { mutableStateOf(false) }
     val origin = RunnerPage.origin(api.handle.account.server)
     val command = RunnerPage.installCommand(platform, origin)
-    val prompt = WelcomeCopy.welcomeAgentPrompt(origin)
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
-    LaunchedEffect(promptCopied) { if (promptCopied) { delay(1_600); promptCopied = false } }
     // No push says a runner came online, so the list is read until one does.
     LaunchedEffect(api) {
         while (true) {
@@ -345,18 +342,7 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
             StepTitle(WelcomeCopy.WELCOME_COMPUTER)
             StepHelp(WelcomeCopy.WELCOME_COMPUTER_OWN)
             // The agent already on that computer does the setup (docs/mocks/add-runner-with-agent, welcome-card): copy, or share it there.
-            Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectionContainer { Text(prompt, style = MaterialTheme.typography.bodySmall) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { copyText(context, "Agent prompt", prompt); promptCopied = true }) {
-                        Text(if (promptCopied) "Copied" else WelcomeCopy.WELCOME_COPY_PROMPT)
-                    }
-                    FilledTonalButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, prompt), null)) }) { Text(RunnerCopy.SHARE) }
-                }
-            }
+            AgentSetupPromptBox(origin, Modifier.padding(top = 8.dp))
             StepHelp(WelcomeCopy.WELCOME_RUN_YOURSELF, Modifier.padding(top = 12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->

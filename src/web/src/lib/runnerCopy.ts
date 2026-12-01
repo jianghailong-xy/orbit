@@ -332,6 +332,13 @@ export const RUNNER_REMOVE_FOOTER =
 
 // MARK: the Add Runner sheet
 
+// The agent already on that machine does the setup (docs/mocks/add-runner-with-agent): the sheet's first section, and
+// the web's Add a machine page. Its prompt and Copy prompt are welcomeCopy.ts's.
+export const RUNNER_ASK_AGENT = 'Ask the agent on that machine';
+export const RUNNER_ASK_AGENT_HELP =
+  'Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the ' +
+  'background, and opens your browser to confirm the machine belongs to you.';
+export const RUNNER_RUN_YOURSELF = 'Or run the command yourself';
 export const RUNNER_ADD_LEAD =
   'Run this on the machine you want to add. It installs Orbit, then asks you to confirm the ' +
   'machine is yours.';
