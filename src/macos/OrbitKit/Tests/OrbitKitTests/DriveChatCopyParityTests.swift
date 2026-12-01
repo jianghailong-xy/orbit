@@ -63,10 +63,9 @@ final class DriveChatCopyParityTests: XCTestCase {
                        DriveChatCopy.examples.count, "the web has a different number of examples")
         XCTAssertTrue(chat.contains("`Folder · ${name}`"))
         let shared = try read(Self.shared)
-        for (key, value) in DriveChatCopy.shared where key != "runsIn" {
+        for (key, value) in DriveChatCopy.shared {
             XCTAssertTrue(shared.contains("\(key): '\(value)'"), "DRIVE_CHAT_COPY.\(key) is not \(value)")
         }
-        XCTAssertTrue(shared.contains("runsIn: 'Runs in'"))
     }
 
     func testTheSentencesTheLibsAndTheCardsBuild() throws {

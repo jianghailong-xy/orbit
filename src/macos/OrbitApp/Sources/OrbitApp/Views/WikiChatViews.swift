@@ -320,7 +320,11 @@ struct WikiChatPanel: View {
             } else if let asking = chat.asking {
                 WikiChatAskSheet(request: asking, chat: chat)
             } else if chat.chat == WikiChatLogic.newChat {
-                WikiChatNewBody(chat: chat, scope: scope)
+                if chat.origin == .drive {
+                    DriveChatNewBody(chat: chat, scope: scope)
+                } else {
+                    WikiChatNewBody(chat: chat, scope: scope)
+                }
             } else {
                 WikiChatRunningBody(chat: chat, sessionID: chat.chat)
                     .id(chat.chat)
@@ -689,7 +693,7 @@ private struct WikiChatNewBody: View {
                 VStack(spacing: 16) {
                     switch runsIn {
                     case .noWorktree?:
-                        Text(chat.copy.noWorkspace)
+                        Text(WikiChatCopy.noWorktree)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                     case .choose(let choices, _)?:
@@ -699,11 +703,7 @@ private struct WikiChatNewBody: View {
                             .multilineTextAlignment(.center)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("wiki-chat-empty")
-                        // Examples while the box is empty: a press fills it and sends nothing (board drive-chat 02 ①).
-                        if case .chosen? = runsIn, !chat.copy.examples.isEmpty,
-                           chat.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            examples
-                        }
+
                     }
                 }
                 .font(.orbitSubtext)
@@ -750,7 +750,7 @@ private struct WikiChatNewBody: View {
 
     private func choose(_ choices: [WikiChatWorkspace]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(chat.copy.chooseWorkspace)
+            Text(WikiChatCopy.chooseWorkspace)
                 .font(.orbitSubtext.weight(.semibold))
             ForEach(choices) { choice in
                 Button {
@@ -770,29 +770,6 @@ private struct WikiChatNewBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The origin's examples, one outlined line each, centred (board drive-chat 02 ① ⑥).
-    private var examples: some View {
-        VStack(spacing: 8) {
-            ForEach(chat.copy.examples, id: \.self) { example in
-                Button {
-                    chat.fillDraft(example)
-                } label: {
-                    Text(example)
-                        .font(.orbitLabel)
-                        .foregroundStyle(Color.primary.opacity(0.75))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.3)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("chat-example")
-            }
-        }
-        .padding(.top, 2)
     }
 
     private func note(_ text: String) -> some View {
@@ -815,7 +792,7 @@ private struct WikiChatRunningBody: View {
     var body: some View {
         let console = model.consoleRegistry?.peek(sessionID)
         VStack(spacing: 0) {
-            if let machine = offlineMachine {
+            if !waking, let machine = offlineMachine {
                 Text(WikiChatCopy.offline(machine))
                     .font(.orbitLabel)
                     .foregroundStyle(.orange)
@@ -827,6 +804,21 @@ private struct WikiChatRunningBody: View {
                 WikiChatConversation(console: console, registry: model.consoleRegistry)
                     // Drive's change cards and overwrite questions, each after its turn (board drive-chat 02 ② ③).
                     .environment(\.transcriptChatCards, chat.origin == .drive ? driveCards : nil)
+                if waking {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(DriveChatCopy.waking).fontWeight(.semibold)
+                        }
+                        Text(DriveChatCopy.queued).foregroundStyle(.secondary)
+                    }
+                    .font(.orbitSubtext)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(.tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                }
                 if let ended = endedLine(console) {
                     WikiChatEndedLine(text: ended) { chat.newChat() }
                 } else {
@@ -844,6 +836,10 @@ private struct WikiChatRunningBody: View {
     }
 
     private var session: Session? { model.session(id: sessionID) }
+
+    private var waking: Bool {
+        chat.origin == .drive && DriveChatLogic.isWaking(chat.driveRead, sessionID: sessionID)
+    }
 
     private var driveCards: TranscriptChatCards {
         let chat = chat
@@ -933,7 +929,7 @@ struct WikiChatComposer: View {
     let chat: WikiChatModel
     let console: ConsoleModel
     /// A new chat's: the space and the workspace its first message makes the chat in (contract `chat.create`).
-    var creates: (spaceID: String, workspaceID: String)? = nil
+    var creates: (spaceID: String, workspaceID: String?)? = nil
 
     var body: some View {
         let shown = WikiChatLogic.shown(chat.attachments)
@@ -971,15 +967,16 @@ struct WikiChatComposer: View {
 
 /// A new chat's composer: a draft console for the workspace Runs in names, made once it is known, holding the words
 /// typed so far (`WikiChatModel.draftText`) across the panel folding away.
-private struct WikiChatNewComposer: View {
+struct WikiChatNewComposer: View {
     @Environment(AppModel.self) private var model
     let chat: WikiChatModel
     let spaceID: String
-    let workspaceID: String
+    let workspaceID: String?
     @State private var draft: ConsoleModel?
 
     private var agent: Agent? {
-        model.agents?.items.first { PublicID.storageKey($0.id) == PublicID.storageKey(workspaceID) }
+        guard let workspaceID else { return nil }
+        return model.agents?.items.first { PublicID.storageKey($0.id) == PublicID.storageKey(workspaceID) }
     }
 
     var body: some View {
@@ -991,15 +988,23 @@ private struct WikiChatNewComposer: View {
                 Color.clear.frame(height: 1)
             }
         }
-        .task(id: agent?.id) {
-            guard draft == nil, let agent, let registry = model.consoleRegistry, let agents = model.agents else { return }
-            let made = registry.draftModel(
-                for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
-                configuredProviders: agents.configuredProviders,
-                configuredProvidersLoaded: agents.configuredProvidersLoaded,
-                providerPools: agents.providerPools, sharedPools: agents.sharedPools,
-                modelCatalog: agents.modelCatalog(for: agent.runnerId),
-                accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
+        .task(id: chat.origin == .drive ? chat.driveRead?.cloud?.runnerId : agent?.id) {
+            guard draft == nil, let registry = model.consoleRegistry else { return }
+            let made: ConsoleModel
+            if chat.origin == .drive {
+                guard let cloud = chat.driveRead?.cloud, let seed = DriveChatLogic.composerSeed(cloud) else { return }
+                made = registry.driveDraftModel(seed: seed, runnerID: cloud.runnerId, agents: model.agents,
+                                                accountDefaultEffort: model.user?.preferences?.defaultEffort)
+            } else {
+                guard let agent, let agents = model.agents else { return }
+                made = registry.draftModel(
+                    for: agent, defaultModel: agents.effectiveDefaultModel(for: agent),
+                    configuredProviders: agents.configuredProviders,
+                    configuredProvidersLoaded: agents.configuredProvidersLoaded,
+                    providerPools: agents.providerPools, sharedPools: agents.sharedPools,
+                    modelCatalog: agents.modelCatalog(for: agent.runnerId),
+                    accountDefaultEffort: model.user?.preferences?.defaultEffort) { _ in }
+            }
             made.composerText = chat.draftText
             draft = made
             await made.prepareDraft()

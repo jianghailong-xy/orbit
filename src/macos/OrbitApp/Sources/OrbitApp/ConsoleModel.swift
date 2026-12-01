@@ -117,6 +117,9 @@ final class ConsoleModel {
     /// runs no stream, and `send()` calls `createSession` for this agent instead of POSTing a turn
     /// (see `createDraftSession`). A live console leaves this nil.
     private let draftAgent: Agent?
+    /// A Drive draft has no workspace before its first message. Its provider and engine come from the server.
+    private let driveDraftSeed: DriveChatCloud.Seed?
+    var isDriveDraft: Bool { driveDraftSeed != nil }
     /// Draft only: the folder whose page opened this draft (a folder page's ✎), whose sessions the
     /// session it creates is filed in — the create request carries it as `folderId`
     /// (docs/session-folders-move-design.md §3.3). Nil for a draft opened from a list.
@@ -469,7 +472,7 @@ final class ConsoleModel {
     var composerRunConflict: TaskRunHandoff.Conflict? {
         autoRetryTakenOver == nil ? runConflict : nil
     }
-    var isDraft: Bool { draftAgent != nil }
+    var isDraft: Bool { draftAgent != nil || isDriveDraft }
     /// Draft only: fired with the freshly created session so the caller can open its live console.
     var onSessionCreated: ((Session) -> Void)?
     /// Set while a wiki chat's panel draws this console's composer (board 43): what its messages carry beside the
@@ -1401,6 +1404,7 @@ final class ConsoleModel {
         self.unsentStore = unsentSends ?? UnsentSendDefaultsStore(baseURL: baseURL)
         self.agentID = agentID
         self.draftAgent = nil
+        self.driveDraftSeed = nil
         self.draftFolderID = nil
         self.attachments = attachments
         let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
@@ -1426,7 +1430,8 @@ final class ConsoleModel {
     /// to `onSessionCreated`, after which the caller opens its live console. The model pill is
     /// seeded from the account's remembered choice or the owning runner's Runtime heartbeat;
     /// permission and effort remain agent/account settings.
-    init(draftFor agent: Agent, defaultModel: String,
+    init(draftFor agent: Agent?, defaultModel: String,
+         driveSeed: DriveChatCloud.Seed? = nil, driveRunnerID: String? = nil,
          configuredProviders: [ConfiguredProvider] = [],
          configuredProvidersLoaded: Bool = false,
          providerPools: [ProviderPool] = [],
@@ -1437,8 +1442,10 @@ final class ConsoleModel {
          attachments: AttachmentImageStore, session: URLSession = .orbitREST) {
         self.sessionID = ""
         self.unsentStore = UnsentSendMemoryStore()
-        self.agentID = agent.id
+        self.agentID = agent?.id
         self.draftAgent = agent
+        self.driveDraftSeed = driveSeed
+        self.runnerID = driveRunnerID
         self.draftFolderID = folderID
         self.attachments = attachments
         let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
@@ -1452,11 +1459,11 @@ final class ConsoleModel {
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
         self.stream = URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })
-        self.agentName = agent.name
+        self.agentName = agent?.name
         // What this workspace last ran on: the engine as well as the credential — a DeepSeek key it ran
         // on DeepSeek Harness opens on Harness, not on the key's own Claude Code.
-        self.provider = agent.defaultProvider
-        self.recordedEngine = agent.lastEngine
+        self.provider = driveSeed?.provider ?? agent?.defaultProvider ?? "claude"
+        self.recordedEngine = driveSeed != nil ? "claude" : agent?.lastEngine
         // The parent's pools too, so a workspace that runs on one opens on its tile and badge rather
         // than waiting for this draft's own read.
         self.providerPools = providerPools
@@ -1474,7 +1481,7 @@ final class ConsoleModel {
         // workspace default retained for accounts that have never written that preference. `??` in
         // the resolver deliberately preserves an explicit account "" (Default).
         self.effort = AgentDefaults.newSessionEffort(
-            accountDefault: accountDefaultEffort, legacyWorkspaceDefault: agent.effort,
+            accountDefault: driveSeed?.effort ?? accountDefaultEffort, legacyWorkspaceDefault: agent?.effort,
             for: engine, provider: provider, model: defaultModel, catalog: modelCatalog,
             configured: configuredProviders)
         wireWorktree()
@@ -3312,7 +3319,8 @@ final class ConsoleModel {
     /// The model a draft starts on: its workspace's `lastModel` while it is on that workspace's
     /// `lastEngine`/`lastProvider`, else `fallback`.
     private func draftModelSeed(_ fallback: String, runtimeDefaults: [String: String]? = nil) -> String {
-        AgentDefaults.newSessionModel(
+        if let model = driveDraftSeed?.model { return model }
+        return AgentDefaults.newSessionModel(
             engine: engine, provider: provider, workspace: draftAgent, fallback: fallback,
             catalog: modelCatalog, configured: configuredProviders,
             runtimeDefaults: runtimeDefaults ?? runtimeDefaultModels)
@@ -4264,8 +4272,7 @@ final class ConsoleModel {
     /// attachments (uploaded session-less) ride along via `attachmentIds`. On success the caller
     /// opens the live console; the pills already carry the agent's seeded config.
     private func createDraftSession() async {
-        guard let agent = draftAgent else { return }
-        // A new wiki chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
+        // A new Wiki or Drive chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
         // the files staged here and what the toolbar shows. Words go first: files ride with them, never alone.
         if let create = wikiChat?.create {
             guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -4273,7 +4280,8 @@ final class ConsoleModel {
             defer { sending = false }
             let made = await create(WikiChatLogic.FirstMessage(
                 words: composerText, attachmentIds: pendingAttachments.compactMap(\.remoteID),
-                model: providerCapabilitiesResolved ? modelID : nil, permissionMode: permissionMode.rawValue,
+                model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
+                permissionMode: permissionMode.rawValue,
                 effort: effort.rawValue, fastMode: fastMode))
             guard made else { return }
             composerText = ""
@@ -4281,6 +4289,7 @@ final class ConsoleModel {
             if permissionModeWasEdited { rememberDefaultPermissionMode(permissionMode.rawValue) }
             return
         }
+        guard let agent = draftAgent else { return }
         let (text, shell) = ComposerLogic.parseShell(composerText)
         guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
             if shell { composerText = "" }
@@ -4441,7 +4450,7 @@ final class ConsoleModel {
         var runtimeDefaults: [String: String]?
         var runnerSnapshotLoaded = false
         var agentRunner: Runner?
-        if let rid = draftAgent?.runnerId {
+        if let rid = draftAgent?.runnerId ?? runnerID {
             if let rows = await fetchRunners() {
                 fleetKnowsCursor = rows.contains(where: CursorRuntime.runnerKnows)
                 if let r = rows.first(where: { $0.id == rid }) {
@@ -4466,7 +4475,7 @@ final class ConsoleModel {
         }
         // AgentsModel resolves the seed from its cached runner snapshot so the composer is correct
         // immediately. Re-resolve only while no explicit picker action has ever occurred.
-        if draftAgent != nil, modelSelectionRevision.isPristine {
+        if isDraft, modelSelectionRevision.isPristine {
             let fallback = AgentDefaults.refreshedDefaultModel(
                 currentModel: modelID, engine: engine, provider: provider, catalog: modelCatalog,
                 configured: configuredProviders, runtimeDefaults: runtimeDefaults,
