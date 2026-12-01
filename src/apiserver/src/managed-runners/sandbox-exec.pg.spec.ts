@@ -570,7 +570,7 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     const byLogin = await openExec(B, sbx.spelled, [...q, ['access_token', ownerB]]);
     assert.ok(!byLogin.ok && byLogin.status === 404, "another account's web login");
     assert.equal(await status(asRunner(r1, sOther)), 403, 'a session header naming a session on another runner');
-    assert.equal(await status(asRunner(r1), `${sbx.spelled.slice(0, -2)}zz`), 404, 'a sandbox that does not exist');
+    assert.equal(await status(asRunner(r1), uuidToBase62(randomUUID())), 404, 'a sandbox that does not exist');
     const stopped = await runningSandbox();
     await sql.query(`UPDATE managed_sandbox SET state = 'STOPPED' WHERE id = $1`, [stopped.id]);
     assert.equal(await status(asRunner(r1), stopped.spelled), 409, 'a stopped sandbox');
@@ -705,6 +705,7 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
   });
 
   await t.test('9. copies: tar-in then tar-out of the same bytes; a missing path ends with the helper\'s code', async () => {
+    const since = new Date();
     const bytes = Buffer.from(`a tar stand-in ${RUN} ${'y'.repeat(5000)}`);
     const up = opened(await openExec(A, sbx.spelled, [['v', '1'], ['op', 'tar-in'], ['path', '/work']], asRunner(r1, s1)));
     up.send(0, bytes.subarray(0, 100));
@@ -724,11 +725,11 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     // Each copy is a row, ended just after its client was told.
     let copies: Array<Record<string, unknown>> = [];
     for (let i = 0; i < 100; i++) {
-      copies = (await execRows(sbx.id)).filter((r) => r.command_id === null);
-      if (copies.length >= 3 && copies.every((r) => r.state === 'EXITED')) break;
+      copies = (await execRows(sbx.id)).filter((r) => r.command_id === null && (r.started_at as Date) >= since);
+      if (copies.length === 3 && copies.every((r) => r.state === 'EXITED')) break;
       await new Promise((r) => setTimeout(r, 50));
     }
-    assert.ok(copies.length >= 3 && copies.every((r) => r.state === 'EXITED'), JSON.stringify(copies.map((r) => r.state)));
+    assert.ok(copies.length === 3 && copies.every((r) => r.state === 'EXITED'), JSON.stringify(copies.map((r) => r.state)));
     assert.deepEqual(copies.map((r) => r.exit_code).sort(), [0, 0, 1]);
   });
 
