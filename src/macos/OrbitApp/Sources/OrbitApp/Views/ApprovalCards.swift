@@ -3732,20 +3732,14 @@ struct StartProjectCard: View {
     /// One heading with its badge, zone A pinned under it, zones B and C scrolling, and the footer
     /// pinned to the bottom — never a framed card inside the sheet.
     private var review: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
-                content
-            }
-            .opacity(record?.dimsContent == true ? 0.6 : 1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal).padding(.bottom)
-        }
-        .scrollDismissesKeyboard(.interactively)
+        reviewBody
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 titleBar
                 header
                     .padding(.horizontal).padding(.top, 10).padding(.bottom, 8)
+                // Wide: zone A across the top, its bottom divider over the two columns.
+                if reviewLayout == .wide { Divider() }
             }
             .background(Color.orbitSurface)
         }
@@ -3765,6 +3759,72 @@ struct StartProjectCard: View {
         #else
         .sheet(isPresented: $graphOpen) { graphFullScreen.frame(minWidth: 720, minHeight: 520) }
         #endif
+    }
+
+    /// Under zone A: one column, B then C, scrolling as one in compact and regular; in wide (the
+    /// surface `StartProject.reviewWideFrom` or wider, as its own measured width says), C on the left
+    /// `StartProject.reviewPlanColumn` wide and B on the right, a divider between, each column
+    /// scrolling on its own (docs/design/start-card-system.md, section 3).
+    @ViewBuilder
+    private var reviewBody: some View {
+        if reviewLayout == .wide {
+            HStack(alignment: .top, spacing: 0) {
+                planColumn
+                    .frame(width: CGFloat(StartProject.reviewPlanColumn))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                        decision
+                        failure
+                    }
+                    .opacity(record?.dimsContent == true ? 0.6 : 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                    content
+                }
+                .opacity(record?.dimsContent == true ? 0.6 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal).padding(.bottom)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    /// The wide layout's left column: a plan that pans fills it, its own drag and pinch being the
+    /// column's only movement; any other plan scrolls in it.
+    @ViewBuilder
+    private var planColumn: some View {
+        if planPans {
+            VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                planSection
+            }
+            .opacity(record?.dimsContent == true ? 0.6 : 1)
+            .padding()
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) {
+                    planSection
+                }
+                .opacity(record?.dimsContent == true ? 0.6 : 1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+        }
+    }
+
+    /// Whether the plan is the wide layout's pannable graph (`StartProject.planOutcome`).
+    private var planPans: Bool {
+        if case .pannable = StartProject.planOutcome(graph, planWidth: Double(planWidth), layout: reviewLayout) {
+            return true
+        }
+        return false
     }
 
     /// The surface's own heading: `Start this project?` with `FROM ORBIT` beside it, and on a phone
@@ -3832,8 +3892,17 @@ struct StartProjectCard: View {
         .background(.bar)
     }
 
+    /// One column: zone B, then zone C, then what a press the door did not take said.
     @ViewBuilder
     private var content: some View {
+        decision
+        planSection
+        failure
+    }
+
+    /// Zone B: the coordinator's words, what done means, and how it runs.
+    @ViewBuilder
+    private var decision: some View {
         let editable = standing == .live && !starting && record == nil
         if asked, !request.why.isEmpty { coordinatorQuote }
 
@@ -3855,7 +3924,10 @@ struct StartProjectCard: View {
         } else {
             howItRunsSection(editable: editable)
         }
-        planSection
+    }
+
+    @ViewBuilder
+    private var failure: some View {
         if record == nil, let error {
             Text(error)
                 .font(.orbitLabel).foregroundStyle(Color.red)
@@ -4202,9 +4274,10 @@ struct StartProjectCard: View {
     // MARK: the plan (docs/design/start-card-system.md, section 4)
 
     /// The plan by OrbitKit's rule: the whole task graph while it fits the plan area at
-    /// `StartProject.planGraphMinFit` or better; otherwise, in one column, a fixed-height preview
-    /// opened at the frontier that a press anywhere on opens full screen; and the level list only
-    /// when there is no graph to draw.
+    /// `StartProject.planGraphMinFit` or better; otherwise, in the wide layout's column, the graph
+    /// panned and zoomed in place, and in one column a fixed-height preview opened at the frontier
+    /// that a press anywhere on opens full screen; and the level list only when there is no graph
+    /// to draw.
     @ViewBuilder
     private var planSection: some View {
         let outcome = StartProject.planOutcome(graph, planWidth: Double(planWidth), layout: reviewLayout)
@@ -4214,9 +4287,14 @@ struct StartProjectCard: View {
             case .fitted(let drawing):
                 planArea(drawing, height: CGFloat(drawing.layout.height * drawing.scale), interactive: true)
                     .overlay(alignment: .topTrailing) { fullScreenControl }
-            case .preview(let drawing), .pannable(let drawing):
-                // The wide layout's pannable column is the regular and wide clients' (iPadOS, macOS);
-                // until they draw it, a wide surface previews as one column does.
+            case .pannable(let drawing):
+                StartPannablePlan(drawing: drawing,
+                                  summary: ProjectGraph.summary(taskCount: plan.count,
+                                                                marks: drawing.layout.placements.map(\.mark)),
+                                  onOpenTask: openTask,
+                                  onFullScreen: { graphOpen = true })
+                    .frame(maxHeight: .infinity)
+            case .preview(let drawing):
                 Button {
                     PlatformHaptics.tap()
                     graphOpen = true
@@ -4394,6 +4472,129 @@ struct StartProjectCard: View {
         .buttonStyle(.bordered)
         .controlSize(.large)
         .disabled(criteria.isEmpty)
+    }
+}
+
+/// The wide layout's plan when it does not fit its column (docs/design/start-card-system.md, section
+/// 4, rule 2): the graph at `StartProject.planGraphReadableScale`, opened with its frontier near the
+/// top and across the middle (the drawing's own origin), filling the column's height; dragged to pan,
+/// pinched or pressed `+` `−` to zoom, and fit to see the whole of it — never above natural size. Its
+/// chip says what it holds and, until it is zoomed out, how to see it whole; `⤢` opens it full screen.
+private struct StartPannablePlan: View {
+    let drawing: StartPlanDrawing
+    let summary: String
+    let onOpenTask: (String) -> Void
+    let onFullScreen: () -> Void
+
+    /// The zoom the reader chose; nil until they choose one, which is the drawing's own scale.
+    @State private var zoom: CGFloat?
+    @GestureState private var pinch: CGFloat = 1
+
+    /// Room above the drawing for the chip, so the frontier opens under it rather than behind it.
+    private static let chipRoom: CGFloat = 36
+    private static let minZoom: CGFloat = 0.2
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = clamp((zoom ?? CGFloat(drawing.scale)) * pinch)
+            let width = CGFloat(drawing.layout.width) * scale
+            let height = CGFloat(drawing.layout.height) * scale
+            ScrollView([.horizontal, .vertical]) {
+                ProjectGraphCanvas(layout: drawing.layout, edges: drawing.edges) { mark in
+                    if mark.kind == .task { onOpenTask(mark.taskId ?? mark.id) }
+                }
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: width, height: height, alignment: .topLeading)
+                .padding(.top, Self.chipRoom)
+                // At least the area itself, the drawing at its top: a scroll view centres content
+                // smaller than itself, which would open a short plan's frontier mid-column.
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .top)
+            }
+            .defaultScrollAnchor(opening(in: geo.size, width: width, height: height + Self.chipRoom))
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .updating($pinch) { value, state, _ in state = value.magnification }
+                    .onEnded { value in zoom = clamp((zoom ?? CGFloat(drawing.scale)) * value.magnification) }
+            )
+            .overlay(alignment: .topLeading) { chip(scale) }
+            .overlay(alignment: .topTrailing) { fullScreen }
+            .overlay(alignment: .bottomTrailing) { controls(scale, fit: fit(geo.size)) }
+        }
+        .background(Color.secondary.opacity(0.07))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func clamp(_ value: CGFloat) -> CGFloat { min(1, max(Self.minZoom, value)) }
+
+    /// Where the scroll view opens: the offset the drawing's origin asks for, as a share of how far
+    /// the content can scroll each way.
+    private func opening(in area: CGSize, width: CGFloat, height: CGFloat) -> UnitPoint {
+        func share(_ offset: CGFloat, _ room: CGFloat) -> CGFloat { room > 0 ? min(1, max(0, offset / room)) : 0 }
+        return UnitPoint(x: share(-CGFloat(drawing.origin.x), width - area.width),
+                         y: share(-CGFloat(drawing.origin.y), height - area.height))
+    }
+
+    /// The scale at which the whole plan fits the area.
+    private func fit(_ area: CGSize) -> CGFloat {
+        guard drawing.layout.width > 0, drawing.layout.height > 0 else { return 1 }
+        return clamp(min(area.width / CGFloat(drawing.layout.width),
+                         (area.height - Self.chipRoom) / CGFloat(drawing.layout.height)))
+    }
+
+    private func chip(_ scale: CGFloat) -> some View {
+        Text(StartProject.pannableChip(summary, zoom: Double(scale)))
+            .font(.orbitMeta).foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Color.orbitSurface.opacity(0.92), in: RoundedRectangle(cornerRadius: 6))
+            .padding(8)
+            .padding(.trailing, 36)
+    }
+
+    private var fullScreen: some View {
+        Button {
+            PlatformHaptics.tap()
+            onFullScreen()
+        } label: {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.orbitMeta.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 26, height: 26)
+                .background(Color.orbitSurface, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.15)))
+                .padding(8)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(StartProject.taskGraph)
+    }
+
+    /// `+`, `−` and fit.
+    private func controls(_ scale: CGFloat, fit: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            control("plus", "Zoom in") { zoom = clamp(scale * 1.25) }
+            Divider().frame(height: 18)
+            control("minus", "Zoom out") { zoom = clamp(scale / 1.25) }
+            Divider().frame(height: 18)
+            control("arrow.down.right.and.arrow.up.left", "Fit the whole plan") { zoom = fit }
+        }
+        .background(Color.orbitSurface, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.15)))
+        .padding(8)
+    }
+
+    private func control(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button {
+            PlatformHaptics.tap()
+            withAnimation(.easeInOut(duration: 0.15)) { action() }
+        } label: {
+            Image(systemName: symbol)
+                .font(.orbitMeta.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 30, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 

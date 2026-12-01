@@ -1488,6 +1488,7 @@ private struct RequestedStartProjectSheet: View {
                 .toolbar { ApprovalReviewCloseButton { dismiss() } }
         }
         .task { await store.loadStartCard() }
+        .startReviewSheetSizing()
     }
 
     @ViewBuilder
