@@ -13,8 +13,7 @@ import OrbitKit
 
 // MARK: - what every Drive host does
 
-/// Reads the Drive chats and keeps them fresh, follows the folder and the file into the composer's chips, offers the
-/// owner's workspaces to Runs in, and opens the panel by default where it is a column. Hung on whichever view hosts the
+/// Reads the Drive chats and keeps them fresh, follows the folder and the file into the composer's chips, and opens the panel by default where it is a column. Hung on whichever view hosts the
 /// panel: the iPad's and the Mac's detail column, the iPhone's Drive stack.
 private struct DriveChatLive: ViewModifier {
     @Environment(AppModel.self) private var app
@@ -28,7 +27,6 @@ private struct DriveChatLive: ViewModifier {
         content
             .task(id: app.user?.id) {
                 chat.signedIn(app.user?.id)
-                chat.setWorkspaceChoices(choices)
                 await chat.load(spaceID: DriveChatLogic.scope)
                 chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
             }
@@ -41,7 +39,6 @@ private struct DriveChatLive: ViewModifier {
                     await chat.load(spaceID: DriveChatLogic.scope)
                 }
             }
-            .onChange(of: choices) { _, choices in chat.setWorkspaceChoices(choices) }
             .onChange(of: sheet, initial: true) { _, sheet in
                 chat.asSheet = sheet
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
@@ -53,15 +50,6 @@ private struct DriveChatLive: ViewModifier {
             .onChange(of: chat.focusedSessionID) { _, _ in app.syncConsoleFocus() }
             .onAppear { app.syncConsoleFocus() }
             .onDisappear { app.syncConsoleFocus() }
-    }
-
-    /// The owner's workspaces, as Runs in lists them (`driveChatWorkspace`).
-    private var choices: [WikiChatWorkspace] {
-        guard let agents = app.agents else { return [] }
-        return agents.items.map { agent in
-            WikiChatWorkspace(id: agent.id, name: agent.name, runner: agent.runnerId.flatMap { agents.runnerNames[$0] },
-                              online: agent.runnerId.flatMap { agents.runnerOnline[$0] } ?? false)
-        }
     }
 
     /// What the chips follow, as one value to watch.
@@ -241,6 +229,129 @@ extension View {
     func driveChatSheetHost() -> some View { modifier(DriveChatSheetHost()) }
 }
 #endif
+
+// MARK: - New Drive chat
+
+struct DriveChatNewBody: View {
+    @Environment(AppModel.self) private var model
+    let chat: WikiChatModel
+    let scope: String
+
+    var body: some View {
+        let cloud = chat.driveRead?.cloud
+        let managed = model.managedRunner?.status
+        let managementState = cloud?.runnerId == managed?.runnerId ? managed?.managementState : nil
+        switch DriveChatLogic.cloudFrame(cloud, managementState: managementState) {
+        case .ready, .asleep:
+            VStack(spacing: 0) {
+                Text(DriveChatCopy.runsOnCloud)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                Divider()
+                ScrollView {
+                    VStack(spacing: 16) {
+                        (Text(DriveChatCopy.emptyHint) + Text("\n") + Text(DriveChatCopy.emptyNote))
+                            .foregroundStyle(.secondary)
+                        if chat.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            examples
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .font(.orbitSubtext)
+                    .padding(22)
+                    .frame(maxWidth: .infinity)
+                }
+                if cloud?.state == .asleep {
+                    Text(DriveChatCopy.asleep)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+                WikiChatNewComposer(chat: chat, spaceID: scope, workspaceID: nil)
+                    .id(cloud?.seed)
+            }
+        case .blocked(let title, let detail, let action):
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 10) {
+                        Text(title).font(.orbitSubtext.weight(.semibold))
+                        if let detail {
+                            Text(detail).font(.orbitSubtext).foregroundStyle(.secondary)
+                        }
+                        if action == .setUp {
+                            Button(DriveChatLogic.CloudAction.setUp.rawValue) { perform(.setUp, runnerID: nil) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(model.managedRunner?.acting == true)
+                            if let error = model.managedRunner?.errorText {
+                                Text(error).font(.orbitLabel).foregroundStyle(.secondary)
+                            }
+                        } else if let action {
+                            Button(action.rawValue) { perform(action, runnerID: cloud?.runnerId) }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                }
+            }
+        }
+    }
+
+    private func perform(_ action: DriveChatLogic.CloudAction, runnerID: String?) {
+        switch action {
+        case .openCloud:
+            if let runnerID { navigate { model.route(to: .runner(runnerID)) } }
+        case .addModel:
+            navigate { model.openProviders() }
+        case .setUp:
+            Task {
+                guard let managed = model.managedRunner else { return }
+                await managed.load()
+                await managed.ensure()
+                await chat.load(spaceID: scope)
+            }
+        }
+    }
+
+    private func navigate(_ action: @escaping @MainActor () -> Void) {
+        let folded = chat.foldForSheet()
+        Task { @MainActor in
+            if folded { try? await Task.sleep(nanoseconds: 350_000_000) }
+            action()
+        }
+    }
+
+    /// The origin's examples, one outlined line each, centred (board drive-chat 02 ① ⑥).
+    private var examples: some View {
+        VStack(spacing: 8) {
+            ForEach(DriveChatCopy.examples, id: \.self) { example in
+                Button {
+                    chat.fillDraft(example)
+                } label: {
+                    Text(example)
+                        .font(.orbitLabel)
+                        .foregroundStyle(Color.primary.opacity(0.75))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.3)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chat-example")
+            }
+        }
+        .padding(.top, 2)
+    }
+
+}
 
 // MARK: - the cards (frames 2, 3, 7, 8)
 

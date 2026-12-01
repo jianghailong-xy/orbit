@@ -2478,6 +2478,17 @@ final class AppModel {
         #endif
     }
 
+    func openProviders() {
+        #if os(iOS)
+        nav.openSettings(at: .providers)
+        #else
+        settingsPresented = false
+        selectedSection = .runners
+        selectedRunnerID = nil
+        nav.popRunnerPages()
+        #endif
+    }
+
     /// Model routing, where the web has it, under Providers: on iOS the Settings sheet's Providers page with Model
     /// routing pushed over it, so back lands on Providers; on the Mac the Machines & models section with the page in
     /// its detail pane, as a selected machine's record would be.
@@ -4898,13 +4909,7 @@ final class AppModel {
             openTerminalRequests(requestID)
         case .openProviders:
             // The key's or pool's row is on Providers: Settings' page on iOS, Machines & models on the Mac.
-            #if os(iOS)
-            nav.openSettings(at: .providers)
-            #else
-            settingsPresented = false
-            selectedSection = .runners
-            selectedRunnerID = nil
-            #endif
+            openProviders()
         case .openShare(let entryID):
             requestShareClaim(entryID: entryID)
         case let .openSchedule(scheduleID, sessionID):

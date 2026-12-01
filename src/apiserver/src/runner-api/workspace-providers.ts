@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { subagentCandidateRefusal, subagentPairVerdicts } from '../tasks/model-routing';
 import { agentProviderSeed } from '../workspaces/workspace-provider';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
 
 /** One provider × engine as a workspace's runner stands toward it. */
@@ -36,8 +37,9 @@ function refusal(status: HttpStatus, code: string, message: string): HttpExcepti
 /** The owner's workspace `named` names: by name first, as delegate's `workspace` does, else by its id. */
 async function ownWorkspace(db: Prisma.TransactionClient, ownerId: string, named: string) {
   const select = { id: true, name: true, runnerId: true } as const;
+  // Never the owner's Drive-chat workspace, by name or by id (visible-workspace.ts).
   const byName = await db.workspace.findFirst({
-    where: { ownerId, name: named, deletedAt: null },
+    where: { ownerId, name: named, ...VISIBLE_WORKSPACE },
     orderBy: [{ enabled: 'desc' }, { createdAt: 'asc' }],
     select,
   });
@@ -48,7 +50,7 @@ async function ownWorkspace(db: Prisma.TransactionClient, ownerId: string, named
   } catch {
     id = null;
   }
-  return id ? db.workspace.findFirst({ where: { id, ownerId, deletedAt: null }, select }) : null;
+  return id ? db.workspace.findFirst({ where: { id, ownerId, ...VISIBLE_WORKSPACE }, select }) : null;
 }
 
 /**
