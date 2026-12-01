@@ -1367,17 +1367,32 @@ live deltas too. What the table gives as measured comes from those two hours, th
 evidence 23). [The load test's README](../scripts/runner-link/README.md#re-testing-at-cell-scale-task-c2b) gives the
 runs, the arithmetic, and how to repeat both.
 
+On 2026-12-01 the criterion's hour was run again at a newer code base (task 356ufaRkBDYN9f33iep3p), on the same kind
+of machine and the cell's size, with two gateway nodes behind a balancer, migration 1900's index, and migrations 2000
+and 2010 (below, "The database's share"). The database's 10-second peak was 57.5% of 11 cores (6.32 cores; 4.99 on
+average), the EventAck p99 411 ms, and no caller saw an error. The live deltas' hour was not repeated.
+
 | Part | For a cell | Measured | Projected, at the peak |
 | --- | --- | --- | --- |
 | Link gateway | 3 nodes, each 2 cores and 4 GB, behind a TCP (layer 4) load balancer | One node carried all 15,000 connections: 0.8 cores on average (1.5 with the live deltas) and 2.2 GiB | 5,000 connections a node, 7,500 with one node down (1.1 GiB of them); 1.5 cores across the cell |
-| apiservers | 6 processes, each 2 GB | With the live deltas, each process's main thread was at most 49–52% busy over 10 seconds; without them, 33–37%. Each process used under 600 MiB | Each main thread 52% busy, 62% with one process down. The first one also takes people's other requests |
-| Database | 11 cores, 32 GB of memory, its own fast disk | 5.85 cores at its 10-second peak, 53.2% of its cores, during an autovacuum (43.4% outside one); 50.3% with the live deltas | 4.2 cores on average, 6.3 at its 10-second peak |
+| apiservers | 6 processes, each 2 GB | With the live deltas, each process's main thread was at most 49–52% busy over 10 seconds; without them, 33–37%. Each process used under 600 MiB. On 2026-12-01, without them, each process's whole CPU peaked at 0.44–0.46 cores over 10 seconds, the first one's at 0.63, and used under 1 GiB | Each main thread 52% busy, 62% with one process down. The first one also takes people's other requests |
+| Database | 11 cores, 32 GB of memory, its own fast disk | 5.85 cores at its 10-second peak, 53.2% of its cores, during an autovacuum (43.4% outside one); 50.3% with the live deltas. On 2026-12-01: 6.32 cores, 57.5% | 4.2 cores on average, 6.3 at its 10-second peak |
 | NATS | 1 node, 1 core | 0.34 cores with the live deltas | 0.3 cores |
 
 - **Why six and 11.** The cell was first sized at four apiservers and 8 database cores, from a fifth of its load. On
   the same machine, four apiservers carrying the live deltas ran their main threads 63–64% busy at the 10-second peak,
   and the database's peak measured above would be 73.1% of 8 cores (C2b evidence 23, 26). Six and 11 are the
   projection from the costs measured there; the two hours above then measured a cell of that size.
+- **The database's share, December 2026.** Between C2b and the rerun, an event's database cost had grown from 1.032 ms
+  to 1.91 ms, and the cell's peak to 74% of 11 cores. Two changes made since did it: the trigram index over events' text
+  had been set to take every entry inside the insert (migration 1220), which a merged link call's insert of about 100
+  events pays for all at once; and the Open list's counters (migrations 0484 to 1464) compared every changed session row
+  as JSON and bumped each owner's counter one statement at a time. Migration 2010 lets that index queue its entries
+  again, in a pending list of 256 kB, and 2000 compares the columns the ingest writes first and bumps every counter in
+  one statement. After them an event costs the database 1.226 ms and a heartbeat 5.07 ms (3.35 at C2b; 5.91 before
+  them). The headroom is thinner than C2b's: projected from these costs with the live deltas and the peak taken as 1.5
+  times the mean, as `cell-inputs.json` does, the cell would need 14 database cores and 7 apiservers; the hour measured
+  above, without the live deltas, ran at 1.27 times its mean.
 - **The apiservers' limit is the main thread.** It does nine tenths of a process's work, so a process carries about one
   core. The count leaves room for one process to fail: five carry the peak at 62% (projected).
 - **Losing a gateway node.** Its 5,000 runners reconnect to the other two, which let in 200 handshakes a second each,
@@ -1387,7 +1402,8 @@ runs, the arithmetic, and how to repeat both.
   runners came back at 200 a second over about 110 seconds, and the database's busiest 5 seconds took 6.5 cores (with
   four apiservers and 8 cores then; C2b evidence 20).
 - **Commands and changes.** On the test's machine a heartbeat cost the database 3.35 ms on average, 11.4% of them
-  reconciled in full (C2b evidence 17, 23); the two kinds were not measured apart there. On another host (task O1) a heartbeat cost the
+  reconciled in full (C2b evidence 17, 23), and 5.07 ms in the 2026-12-01 rerun; the two kinds were not measured apart
+  there. On another host (task O1) a heartbeat cost the
   database 0.63 ms, or 6.37 ms when it was reconciled in full: when something it delivers changed (a merge, a commit, a
   sign-in, a cancellation), and at least every five minutes. Each percent of beats reconciled in full added about
   0.03 database cores there.

@@ -1,4 +1,4 @@
--- 1990 — apiserver_process.runner_image: the runner image each apiserver process pins
+-- 2020 — apiserver_process.runner_image: the runner image each apiserver process pins
 -- (managed-runners/apiserver-runner-image.ts, runners/runner-presence.ts; docs/managed-runner-image-skew-design.md).
 --
 -- During a deploy two apiserver processes run side by side, each with the runner image it read from the

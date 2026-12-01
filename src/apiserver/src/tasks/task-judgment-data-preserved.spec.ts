@@ -3672,11 +3672,20 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // fills existing rows without a rewrite we depend on, and no row is otherwise written. No trigger, function,
       // preserved relation or DONE fence changes.
       '1970_user_drive_quota',
-      // 1990 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
+      // 2000 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
+      // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
+      // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written. Written as 1930,
+      // renumbered to 2000 after main took 1951-1970 and other branches took up to 1990.
+      '2000_open_list_bump_cost',
+      // 2010 sets fastupdate = on and gin_pending_list_limit = 256 on run_event's trigram index (1220 had turned
+      // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
+      // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
+      '2010_run_event_text_trgm_small_pending_list',
+      // 2020 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
       // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
-      // touched; no trigger, function, preserved relation or DONE fence changes. 1860 and 1890 were taken on other
-      // branches when it was written.
-      '1990_apiserver_process_runner_image'],
+      // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
+      // on other branches when it was written.
+      '2020_apiserver_process_runner_image'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
