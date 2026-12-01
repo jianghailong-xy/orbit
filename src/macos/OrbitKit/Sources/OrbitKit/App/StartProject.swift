@@ -355,6 +355,16 @@ public enum StartProject {
     public static let viewTasks = "View tasks ›"
     /// Beside it, while the plan is drawn as levels: the project page's task graph, full screen.
     public static let taskGraph = "Task graph"
+    // The review's words (docs/design/start-card-system.md, sections 4 and 6), declared here with
+    // Android's `StartProjectCopy`, whose parity test holds every one of its words to this file. Its
+    // badge and the plan preview's foot are `provenance` and `tapToOpenGraph` below.
+    /// The pannable graph's chip ends with this, after the graph's own tally.
+    public static let zoomOutForWholePlan = "zoom out for the whole plan"
+    /// The control that opens the full-screen graph, and what it says to a screen reader.
+    public static let openGraph = "⤢"
+    public static let openGraphLabel = "Open the whole graph"
+    /// The key hint the primary button carries where the buttons are not stretched.
+    public static let enterHint = "⏎"
     public static let action = "Start the project"
     /// What the armed composer asks for, once "Chat about this" has handed the reply to it.
     public static let chatPlaceholder = "What should change before it starts?"

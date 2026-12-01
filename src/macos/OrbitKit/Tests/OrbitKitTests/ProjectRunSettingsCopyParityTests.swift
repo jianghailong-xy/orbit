@@ -149,7 +149,17 @@ final class ProjectRunSettingsCopyParityTests: XCTestCase {
         assertSays(card, "{startHowItRunsNote(asked, asked && request.settings.automatic === false)}",
                    in: Self.card)
         assertSays(card, "{asked && request.why ? (", in: Self.card)
-        assertSays(card, "const chatButton = onChatAbout ? (", in: Self.card)
+        // Chat is drawn only where the card was handed somewhere to send it: the whole gated button,
+        // and no second one outside that gate.
+        assertSays(card, """
+                   {onChatAbout ? (
+                               <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
+                                 {OWNER_SEND_BACK_ACTION}
+                               </CardActionButton>
+                             ) : null}
+                   """, in: Self.card)
+        XCTAssertEqual(card.components(separatedBy: "{OWNER_SEND_BACK_ACTION}").count - 1, 1,
+                       "\(Self.card) draws Chat somewhere besides the button gated on onChatAbout")
     }
 
     // MARK: How it runs
