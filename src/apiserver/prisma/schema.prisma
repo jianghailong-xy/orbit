@@ -1491,7 +1491,8 @@ model RunnerLinkRevocation {
   /// `runnerLinkCredential(token_hash)` (runner-api/runner-link-token.ts) of the credential that stopped.
   credential String
   runnerId   String   @map("runner_id") @db.Uuid
-  ownerId    String   @map("owner_id") @db.Uuid
+  /// The runner's account; NULL once that account was purged (1951, users/account-purge.ts).
+  ownerId    String?  @map("owner_id") @db.Uuid
   /// `RUNNER_DELETED` | `CREDENTIAL_REPLACED` (a CHECK in 0443).
   reason     String
   revokedAt  DateTime @default(now()) @map("revoked_at") @db.Timestamptz(3)

@@ -1172,6 +1172,29 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "None inside. After commit: DisabledAccounts.reload, and each kept Apple refresh token revoked at Apple's endpoint; a failure there is logged and the closure stands.",
     answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person can ask again.",
   },
+  // Erasing a closed account a week after it was closed (users/account-purge.ts, migration 1951).
+  {
+    at: 'users/account-purge.ts#purge',
+    shape: 'TX_RETRIED',
+    locks: "Before the transaction, an unlocked read of the sha256 the account's attachment and drive chunk rows name. Inside (`eraseRows`): the `user` row FOR UPDATE first (the owner graph mutex, rank 10, as account-closure.ts takes it), then the account's rows pre-locked FOR UPDATE in rank order, one statement each sorted by id: workspace (15), task_list (20), session_folder (25), session (30, by owner or creator), project (40), task (50). Then DELETEs children before parents — managed_runner, session (cascading to its events, turns, tool calls, approvals, guests and attachments), task, project, task_list, session_merge_receipt, task_legacy_evidence_import (by importer), attachment, drive_entry, drive_version, drive_trash_group, agent, workspace, runner (its trigger writes a runner_link_revocation), enrollment_token — each over rows already held or reachable only from them, then the `user` row, whose ON DELETE CASCADE takes every remaining row of the account. Then the rows no foreign key reaches: activity by actor or payload, open_list_epoch and project_rollup_candidate (which the deletes' triggers wrote), device_enrollment by approver, a NULL written over the account's id in PERSON_COLUMNS (other accounts' approvals and guest attachments, the server's settings, runner_link_revocation), and one `activity` INSERT. Every lock past the `user` row belongs to an account disabled for a week: a writer of another account can meet one only through a row of this account it names, which it waits out and then finds gone. The task_verification_finding guard lets its rows go because the transaction set `orbit.account_purge` (1951).",
+    identity: "The account's id, and `closed_at` re-read under the `user` row's lock: an account not closed, closed too recently, or already gone is answered null with nothing written.",
+    isolation: '',
+    attempts: 4,
+    replay: "Every decision is read inside the closure under the `user` row's lock, and every statement deletes whatever the account still has at that moment, so a re-run after a rolled-back attempt does the same work once. The sha256 read before it only says which bytes to ask about afterwards; `deleteBytes` asks again under each blob's lock.",
+    effects: "None inside. After commit, `deleteBytes` once per blob the account named, each its own unit.",
+    answer: "The sweep logs it and tries that account again in an hour, with nothing written; the other accounts due go on.",
+  },
+  {
+    at: 'users/account-purge.ts#deleteBytes',
+    shape: 'TX_RETRIED',
+    locks: "One file_blob row FOR UPDATE, as files/file-retention-sweep.ts#deleteBytes takes it, then unlocked reads of the attachment, drive_version_chunk and drive_staging_chunk rows naming it on a snapshot newer than that lock, and an UPDATE of the same file_blob row. Nothing else.",
+    identity: "The blob's sha256 and the conditions re-read under the lock: bytes not deleted yet, not stamped by an upload within the last hour, and no attachment or drive chunk row of any account holding them. A blob that fails any answers false and writes nothing.",
+    isolation: '',
+    attempts: 4,
+    replay: "Every attempt takes the lock and asks again. The store's delete treats bytes already gone as done.",
+    effects: "The store's bytes are removed inside the closure, on purpose and as the retention sweep does: the row lock is what stops an upload of the same content from finding them present while they go. Removed before the row says so; a process killed between leaves a row whose bytes are gone, which an upload keeps again.",
+    answer: "The purge logs it and leaves those bytes to the retention sweep, which deletes bytes no row holds once its grace period has passed.",
+  },
   {
     at: 'providers/pool-login-gateway.service.ts#rotate',
     shape: 'TX_BARE',
@@ -3572,6 +3595,7 @@ export interface TransactionParticipant {
  * silently.
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
+  { at: 'users/account-purge.ts#eraseRows', under: "users/account-purge.ts#purge, whose transaction it is: everything that unit's `locks` describe after the read of the sha256, in that order" },
   { at: 'sessions/withdrawn-turn-attachments.ts#deleteTurnsKeepingAttachments', under: "sessions.interrupt and sessions.cancelQueuedTurn, each after its session row FOR UPDATE (rank 30), and runnerApi.turnComplete's rank-30 Session transaction through steer-withdraw.ts#settleSteerWithdrawal: a read of the turns `where` names, one attachment UPDATE detaching their files (turn_id NULL), the conversation_turn DELETE (rank 60) by that same `where`, and for a matched turn still there afterwards (a runner took it in between) one attachment UPDATE giving it its files back. No lock beyond the rows it writes, and nothing after commit" },
   { at: 'github/pull-request-door.service.ts#oweMergeAfterFixTurn', under: "sessions.createTurn's send transaction, as its participateSendTransaction hook for the D5 fix turn (docs/design/protected-branch-landing.md §4.6, `pull-request-fix:v1:`), under the Session lock createTurn holds (rank 30): one UPDATE of that session row writing merge_after_turn_at and merge_after_turn_target, so the turn and the merge it owes commit or roll back together" },
   { at: 'projects/pull-request-landing.ts#recordPullRequestResult', under: "runnerApi.integrationJobResult through runner-api/integration-job-relay.ts#applyIntegrationJobResult, after its claim fence (docs/design/protected-branch-landing.md §4.2 J-T14): the subject's OPENING or OPEN github_pull_request row taken FOR UPDATE by landing_id (rank 60), then its UPDATE with the new head or the INSERT of a new OPENING row (its owner foreign key takes `user` FOR KEY SHARE), then one UPDATE of the job row the result transaction holds (rank 60) to PULL_REQUEST with its lease cleared, and its timeline fact through appendIntegrationJobEvent" },
