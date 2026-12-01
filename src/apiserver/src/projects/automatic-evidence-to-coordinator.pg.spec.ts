@@ -56,6 +56,7 @@ import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
 import { fixtureFacts, wordOf, WORD_SELECT } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * AN AUTOMATIC PROJECT'S COORDINATOR DECIDES THE EVIDENCE; THE OWNER'S CARD IS THE FALLBACK.
@@ -278,15 +279,13 @@ async function judgedTask(
   });
   const runSessionId = await conversation(db, ids, `${label} 执行会话`, { taskId });
   const cited = `toolu_${label}_${taskId.slice(0, 8)}`;
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId: runSessionId,
       name: 'Bash',
       toolUseId: cited,
       input: { command: 'npm test', description: 'the command this evidence is about' },
       isError: false,
-    },
-  });
+    });
   return { taskId, title, runSessionId, cited };
 }
 
