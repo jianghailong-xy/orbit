@@ -80,6 +80,8 @@ export async function bootDriveChatApp(options: {
     CODEX_HOME: path.join(home, '.codex'),
     CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
     ORBIT_DRIVE_DIR: path.join(dir, 'drive'),
+    // Drive is off unless switched on (drive/drive-switch.ts); on here, as startApiserver's servers have it.
+    ORBIT_DRIVE_ENABLED: 'true',
     DATABASE_URL: options.url,
     JWT_SECRET,
     PROVIDER_SECRET_KEY: randomBytes(32).toString('hex'),
