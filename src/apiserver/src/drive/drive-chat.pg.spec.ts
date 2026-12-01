@@ -142,10 +142,14 @@ test('the Drive chat: made as a session of the Drive-chat workspace on Orbit Clo
       },
     });
     const cloud = { runnerId, token, podUid };
-    const reply = await api('POST', '/api/runner/heartbeat', token,
+    await cloudBeat(cloud);
+    return cloud;
+  };
+  /** The Cloud runner's heartbeat: online, by the runners list's rule, for the next 90 seconds. */
+  const cloudBeat = async (cloud: Cloud) => {
+    const reply = await api('POST', '/api/runner/heartbeat', cloud.token,
       { status: 'ONLINE', engines: ENGINES, version: '0.1.0', managedWorkload: IDLE }, cloudHeaders(cloud));
     assert.equal(reply.status < 300, true, reply.text);
-    return cloud;
   };
   const cloudHeaders = (cloud: Cloud) => ({
     'x-orbit-runner-capabilities': [MANAGED_RUNNER_INSTANCE_CAPABILITY, 'session-terminal-handoff-v1', CAPABILITIES, DRIVE_CHAT_CWD_V1].join(','),
@@ -412,6 +416,7 @@ test('the Drive chat: made as a session of the Drive-chat workspace on Orbit Clo
     assert.equal(await driveWorkspaceOf(newcomer.id), undefined, 'and no workspace');
 
     // The Orbit Cloud account, with no Drive chat yet: GET names no workspace but the runner a chat starts on.
+    await cloudBeat(cloudedCloud);
     const first = await list('', clouded.token);
     assert.deepEqual([first.json.workspace, first.json.workspaceFrom, first.json.cloud.state, first.json.cloud.runner],
       [null, null, 'READY', `cloud-${RUN}`], 'no Drive chat yet: no workspace, and nothing written by reading');
