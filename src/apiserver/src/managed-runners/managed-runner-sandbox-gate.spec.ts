@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Module, type LoggerService } from '@nestjs/common';
+import { Global, Module, type LoggerService } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 
@@ -103,6 +103,8 @@ async function effective(
   env: Record<string, string | undefined>,
   runtime: ManagedRunnerRuntime | null,
 ): Promise<{ gate: ManagedRunnerSandboxGate; warnings: string[] }> {
+  // Global, as ManagedRunnerModule is.
+  @Global()
   @Module({
     providers: [{ provide: MANAGED_RUNNER_RUNTIME, useValue: runtime }],
     exports: [MANAGED_RUNNER_RUNTIME],
