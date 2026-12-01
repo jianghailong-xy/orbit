@@ -3658,7 +3658,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1910 drops session.codex_sandbox_unavailable (added by 1450, unread and unwritten since 75d359526b) after a dependency
       // check, under a retried lock_timeout. Only `session` loses a column; no preserved relation, trigger, function or
       // DONE fence changes, and no row is written.
-      '1910_session_codex_sandbox_unavailable_drop'],
+      '1910_session_codex_sandbox_unavailable_drop',
+      // 1930 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
+      // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
+      // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written.
+      '1930_open_list_bump_cost'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
