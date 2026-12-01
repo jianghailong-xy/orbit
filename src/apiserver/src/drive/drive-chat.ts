@@ -44,7 +44,7 @@ import type { CreateSessionDto } from '../sessions/dto';
 import { legacySessionStatus, LEGACY_STATUS_SELECT } from '../sessions/session-legacy-words';
 import { turnStateOf } from '../sessions/session-turn-state';
 import { SessionsService } from '../sessions/sessions.service';
-import { DRIVE_CHAT_PURPOSE } from '../workspaces/visible-workspace';
+import { DRIVE_CHAT_PURPOSE, VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { managedRunnerSeed } from '../workspaces/workspace-provider';
 import { readDriveChatContext } from './drive-chat-context';
 
@@ -136,8 +136,8 @@ function refuseActingSession(actingSessionId: string | null, what: string): void
 export interface DriveChatCreateOptions {
   /**
    * A failed sync handed to a new chat (drive-sync-fix.ts) runs on the machine that ran the sync, the only one that can
-   * read its source folder: on this workspace of the owner's, unless it is the Drive-chat workspace itself, which takes
-   * the chat as any new one does.
+   * read its source folder: on this workspace of the owner's, as a Drive chat made before Drive chats had a workspace of
+   * their own does (Rule 5). Never the Drive-chat workspace, which is read as not there.
    */
   onWorkspace?: string;
 }
@@ -206,13 +206,12 @@ export class DriveChat {
           ...(input.entryIds !== undefined ? { entryIds: input.entryIds } : {}),
         });
     const named = typeof input.engine === 'string' && input.engine !== '' ? input.engine : null;
-    // The machine a failed sync ran on (drive-sync-fix.ts), unless that is the Drive-chat workspace: the chat runs
-    // there as a Drive chat on another workspace does, outside every rule of the Drive-chat workspace.
-    const elsewhere = options.onWorkspace ? await this.ownedWorkspace(ownerId, options.onWorkspace) : null;
     let workspace: WorkspaceRow;
     let engine: Pick<CreateSessionDto, 'engine' | 'provider'> = named ? { engine: named } : {};
-    if (elsewhere && elsewhere.systemPurpose === null) {
-      workspace = elsewhere;
+    if (options.onWorkspace) {
+      // The machine a failed sync ran on (drive-sync-fix.ts): the chat runs there as a Drive chat on another workspace
+      // does, outside every rule of the Drive-chat workspace.
+      workspace = await this.ownedWorkspace(ownerId, options.onWorkspace);
     } else {
       const cloud = await this.readCloud(ownerId);
       if (!TAKES_A_CHAT.has(cloud.state) || !cloud.mapping) throw cloudRefusal(cloud);
@@ -416,12 +415,12 @@ export class DriveChat {
     }
   }
 
-  /** A workspace an internal door named: the owner's and not deleted, or the plain 404. */
-  private async ownedWorkspace(ownerId: string, workspaceId: string): Promise<WorkspaceRow & { systemPurpose: string | null }> {
+  /** A workspace an internal door named: the owner's, not deleted and not the Drive-chat workspace, or the plain 404. */
+  private async ownedWorkspace(ownerId: string, workspaceId: string): Promise<WorkspaceRow> {
     const row = UUID.test(workspaceId)
       ? await this.prisma.workspace.findFirst({
-          where: { id: workspaceId, ownerId, deletedAt: null },
-          select: { ...WORKSPACE_SELECT, systemPurpose: true },
+          where: { id: workspaceId, ownerId, ...VISIBLE_WORKSPACE },
+          select: WORKSPACE_SELECT,
         })
       : null;
     if (!row) throw new NotFoundException('no such workspace');

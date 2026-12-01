@@ -6,6 +6,7 @@ import { RealtimeService } from '../realtime/realtime.service';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { DriveChat } from './drive-chat';
 import { DriveSyncsService, type DriveSyncView } from './drive-syncs.service';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * A failed sync handed to an agent (board drive-web 01 frame 6, `POST /api/drive/syncs/:id/fix`). The failures go to the
@@ -149,25 +150,37 @@ export class DriveSyncFix {
     return { via: 'SESSION' as const, sessionId };
   }
 
-  /** A Drive chat on the workspace of the session that ran the sync, else one on the machine that ran it. */
+  /**
+   * A Drive chat on the workspace of the session that ran the sync, else one on the machine that ran it: the only
+   * machine that can read the sync's source folder. So it is the one exception to a new Drive chat running on Orbit
+   * Cloud (docs/drive-chat-runs-on-cloud.md S3): it names its workspace through DriveChat's internal option, never the
+   * owner's Drive-chat workspace, and runs as a Drive chat on any other workspace does. With no workspace of the owner's
+   * left on that machine it is refused, never started somewhere that cannot read the folder.
+   */
   private async toNewChat(ownerId: string, sync: DriveSyncView, mode: DriveSyncFixMode, credential?: AuthCredential) {
     const row = await this.prisma.driveSync.findFirstOrThrow({ where: { id: sync.id, ownerId }, select: { sessionId: true, runnerId: true } });
     const ran = row.sessionId
       ? await this.prisma.session.findFirst({
-          where: { id: row.sessionId, ownerId, workspace: { is: { ownerId, deletedAt: null } } },
+          where: { id: row.sessionId, ownerId, workspace: { is: { ownerId, ...VISIBLE_WORKSPACE } } },
           select: { workspaceId: true },
         })
       : null;
     const onRunner = ran?.workspaceId
       ? null
       : await this.prisma.workspace.findFirst({
-          where: { ownerId, runnerId: row.runnerId, deletedAt: null },
+          where: { ownerId, runnerId: row.runnerId, ...VISIBLE_WORKSPACE },
           orderBy: { createdAt: 'desc' },
           select: { id: true },
         });
     const workspaceId = ran?.workspaceId ?? onRunner?.id;
-    // Not the body's workspaceId, which a Drive chat's create ignores (every new chat runs on Orbit Cloud): this chat
-    // has to run where the sync's source folder is, so it names the workspace through the internal option.
+    if (!workspaceId) {
+      throw refusal(
+        HttpStatus.CONFLICT,
+        'DRIVE_SYNC_FIX_NO_WORKSPACE',
+        'No chat was started: the machine that ran this sync has no workspace left to run one in, and only that machine '
+          + 'can read the folder this sync copies from. Add a workspace on it, then try again.',
+      );
+    }
     const created = await this.chats.create(
       ownerId,
       {
@@ -177,7 +190,7 @@ export class DriveSyncFix {
       },
       null,
       credential,
-      workspaceId ? { onWorkspace: workspaceId } : {},
+      { onWorkspace: workspaceId },
     );
     return { via: 'NEW_CHAT' as const, sessionId: created.sessionId };
   }

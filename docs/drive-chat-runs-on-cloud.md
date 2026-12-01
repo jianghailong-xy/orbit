@@ -65,6 +65,13 @@ S2. `DriveChatService.cloudWorkspace(ownerId)`: read the managed mapping and map
 S3. `create` **accepts and ignores** `workspaceId`: every shipped client sends it on every create
     (`WikiChatPanel.tsx:1021`, Android `DriveChat.kt:200`, `WikiChatModel.swift:643`). Drop `defaultWorkspace`,
     `LAST_CHAT`, the `chooseWorkspace` 400 and its copy.
+    One exception (the project coordinator's ruling, 2026-12-01): a failed sync handed to a new chat
+    (`drive-sync-fix.ts`, "Fix in a new chat") runs on the machine that ran the sync, the only one that can read the
+    folder it copies from; on Orbit Cloud the chat could not reach it. It names that machine's workspace through an
+    internal option of `DriveChat.create`, never the request body, never uses or makes the Drive-chat workspace, and
+    runs as an older chat does (Rule 5): its guidance follows its runner, S7a-S7e do not apply, and the Drive-chat
+    change rules (groups, Undo, no overwrite, the 200 hold) apply as they always have. With no workspace left on that
+    machine it is refused (`DRIVE_SYNC_FIX_NO_WORKSPACE`), never started on Orbit Cloud instead.
 S4. `GET /api/drive/chats` never writes. `workspace` is the system workspace's view when it exists, else null;
     a new `cloud: { state, runner, online, runnerId, reason?, seed }` is always present and says whether a chat can
     start and why not. `seed` is the provider/model/effort the composer needs (`WikiChatPanel.tsx:970-976`),
