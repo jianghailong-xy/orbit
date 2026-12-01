@@ -376,7 +376,6 @@ struct ModelRoutingAccountRow: View {
             .padding(.leading, ModelRoutingColumns.account)
         }
         .padding(.vertical, 1)
-        .accessibilityIdentifier("account.\(account.key)")
     }
 }
 
