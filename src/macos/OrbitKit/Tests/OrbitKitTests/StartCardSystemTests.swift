@@ -9,8 +9,9 @@ final class StartCardSystemTests: XCTestCase {
 
     // MARK: fixtures
 
-    /// The board's small plan: T1 and T6 ready, T7 last.
-    static func sevenTasks() -> ProjectDependencyGraph {
+    /// The board's small plan: T1 and T6 ready, two side by side on four levels, T7 last.
+    static func sevenTasks(edges: [(String, String)] = [("t1", "t2"), ("t1", "t3"), ("t6", "t3"), ("t2", "t4"),
+                                                         ("t3", "t5"), ("t4", "t7"), ("t5", "t7")]) -> ProjectDependencyGraph {
         let titles = [("t1", "T1 · Pin today's reap-then-reconnect behaviour"),
                       ("t6", "T6 · Document why managed runners keep reclaim"),
                       ("t2", "T2 · Keep the spool on a revived session"),
@@ -23,9 +24,7 @@ final class StartCardSystemTests: XCTestCase {
             marks: titles.map { .task(id: $0.0, title: $0.1, status: "OPEN",
                                       workState: ready.contains($0.0) ? "READY" : "BLOCKED",
                                       completionCriterion: "EVIDENCE_JUDGMENT", autoRunWhenReady: true) },
-            edges: [("t1", "t2"), ("t1", "t3"), ("t2", "t4"), ("t3", "t4"), ("t1", "t5"),
-                    ("t4", "t7"), ("t5", "t7"), ("t6", "t7")]
-                .map { ProjectGraphEdge(sourceMarkId: $0.0, targetMarkId: $0.1) })
+            edges: edges.map { ProjectGraphEdge(sourceMarkId: $0.0, targetMarkId: $0.1) })
     }
 
     /// The board's big plan: T0 first, then up to four side by side, eleven levels deep.
@@ -90,6 +89,18 @@ final class StartCardSystemTests: XCTestCase {
         guard case .fitted(let natural) = StartProject.planOutcome(Self.sevenTasks(), planWidth: 2000, layout: .wide)
         else { return XCTFail("a wide area fits it too") }
         XCTAssertEqual(natural.scale, 1)
+    }
+
+    /// The same seven tasks three side by side (T5 after T1 alone, T6 straight to T7) need more than
+    /// a phone's plan area at the fit scale: at 172 pt a card, three of them shrink below 0.7 — the
+    /// rule previews it rather than drawing titles too small to read.
+    func testThreeSideBySideIsTooWideForAPhoneAndIsPreviewed() {
+        let wide = Self.sevenTasks(edges: [("t1", "t2"), ("t1", "t3"), ("t2", "t4"), ("t3", "t4"), ("t1", "t5"),
+                                           ("t4", "t7"), ("t5", "t7"), ("t6", "t7")])
+        guard case .preview = StartProject.planOutcome(wide, planWidth: Self.phonePlanWidth, layout: .compact)
+        else { return XCTFail("three side by side does not fit a phone at 0.7") }
+        guard case .fitted = StartProject.planOutcome(wide, planWidth: 900 - 2 * 16, layout: .regular)
+        else { return XCTFail("and is drawn whole at regular width") }
     }
 
     func testATwentyOneTaskPlanIsAFixedHeightPreviewAtItsFrontierInOneColumn() throws {

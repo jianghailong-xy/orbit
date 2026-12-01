@@ -4032,7 +4032,7 @@ struct StartProjectCard: View {
                     Text(row.name).font(.orbitProse).foregroundStyle(.primary)
                     Spacer(minLength: 8)
                     Text(row.value)
-                        .font(row.key == .mainBranch ? .orbitProse.monospaced() : .orbitProse)
+                        .font(row.key == .mainBranch ? Font.orbitProse.monospaced() : Font.orbitProse)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -4169,7 +4169,7 @@ struct StartProjectCard: View {
             } label: {
                 HStack(spacing: 8) {
                     Text(option.label)
-                        .font(option.typed ? .orbitProse : .orbitProse.monospaced())
+                        .font(option.typed ? Font.orbitProse : Font.orbitProse.monospaced())
                         .lineLimit(1).truncationMode(.middle)
                     if option.lastChosen {
                         Text(RunSettings.lastChosen).font(.orbitLabel).foregroundStyle(.secondary)
