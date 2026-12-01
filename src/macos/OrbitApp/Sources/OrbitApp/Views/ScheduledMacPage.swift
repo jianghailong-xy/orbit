@@ -118,11 +118,11 @@ struct ScheduledMacPage: View {
     private func header(_ scheduled: ScheduledModel) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(SC.Page.title)
-                .font(.system(size: 30, weight: .bold))
+                .font(.orbitDisplayTitle)
                 .foregroundStyle(OrbitTokens.Palette.brand)
             Spacer()
             Text("\(scheduled.shownSchedules.count + scheduled.shownWaitingTasks.count)")
-                .font(.system(size: 30, weight: .bold))
+                .font(.orbitDisplayTitle)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
@@ -163,7 +163,7 @@ struct ScheduledMacPage: View {
     private func groupHeader(_ group: ScheduleDisplay.TimelineGroup) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(group.title)
-                .font(.system(size: 17, weight: .bold))
+                .font(.orbitHeader)
                 .foregroundStyle(group.key == .paused ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
             if let subtitle = group.subtitle {
                 Text(subtitle).font(.orbitSubtext).foregroundStyle(.secondary)

@@ -99,6 +99,14 @@ extension Font {
     static let orbitBrandLogo: Font = .system(size: OrbitTokens.TypeSize.brandLogo)
     static let orbitSidebarIcon: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
     static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
+    /// A page's large head inside the panel (Scheduled's title and count): 30 bold.
+    static let orbitDisplayTitle: Font = .system(size: 30, weight: .bold)
+    /// A machine's name on its page: 24 semibold.
+    static let orbitMachineName: Font = .system(size: 24, weight: .semibold)
+    /// A card's small caps label (Following's WATCHING, PROGRESS): 11 semibold.
+    static let orbitCaps: Font = .system(size: 11, weight: .semibold)
+    /// A card's small badge (a target's kind): 10 medium.
+    static let orbitBadge: Font = .system(size: 10, weight: .medium)
     static let orbitLabel: Font = .system(size: 12)
     static let orbitMono: Font = .system(size: 11.5, design: .monospaced)
     static let orbitDiffLine: Font = .system(size: 11, design: .monospaced)

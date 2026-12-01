@@ -792,7 +792,7 @@ struct RunnerDetailContent: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
                     Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
-                        .font(.system(size: 24, weight: .semibold))
+                        .font(.orbitMachineName)
                         .lineLimit(2)
                     HStack(spacing: 6) {
                         RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)
@@ -812,6 +812,8 @@ struct RunnerDetailContent: View {
                 }
             }
             .padding(.horizontal, 4)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             #else
             HStack(spacing: 14) {
                 RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))
@@ -837,9 +839,9 @@ struct RunnerDetailContent: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 4)
-            #endif
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            #endif
         }
     }
 

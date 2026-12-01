@@ -80,7 +80,7 @@ struct FollowingMacPage: View {
                 let count = WatchGroup.allCases.filter { item.holds($0) }.map { grouped[$0]?.count ?? 0 }.reduce(0, +)
                 Button { tab = item } label: {
                     HStack(spacing: 6) {
-                        Text(item.label).font(.orbitLabel)
+                        Text(item.label).font(.orbitListTitle)
                         Text("\(count)")
                             .font(.orbitMeta)
                             .foregroundStyle(item == .attention && count > 0 ? Color.orange : OrbitTokens.Palette.text3)
@@ -120,16 +120,16 @@ private struct WatchCardMac: View {
                     row("Watching") { target(watch.targets[index]) }
                 }
                 row("Progress") {
-                    Text(WatchProjection.progress(for: watch)).font(.orbitLabel)
+                    Text(WatchProjection.progress(for: watch)).font(.orbitListTitle)
                 }
                 row("Updated") {
-                    Text(updated).font(.orbitLabel)
+                    Text(updated).font(.orbitListTitle)
                 }
                 row("Then") {
-                    Text(WatchProjection.action(for: watch, observerTitle: observerTitle)).font(.orbitLabel)
+                    Text(WatchProjection.action(for: watch, observerTitle: observerTitle)).font(.orbitListTitle)
                 }
                 if let expires = WatchProjection.expiresIn(for: watch, now: now) {
-                    row("Expires") { Text(expires).font(.orbitLabel) }
+                    row("Expires") { Text(expires).font(.orbitListTitle) }
                 }
                 ForEach(WatchProjection.attention(for: watch, now: now).indices, id: \.self) { index in
                     Text(WatchProjection.attention(for: watch, now: now)[index].text)
@@ -160,7 +160,7 @@ private struct WatchCardMac: View {
                 .padding(.horizontal, 8).padding(.vertical, 2)
                 .background(WatchStateMachine.isLive(watch.state) ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.fillMuted,
                             in: Capsule())
-            Text(title).font(.orbitLabel.weight(.semibold)).lineLimit(1)
+            Text(title).font(.orbitListTitle.weight(.semibold)).lineLimit(1)
             Spacer(minLength: 8)
             if let created = RelativeTime.format(watch.createdAt, now: now) {
                 Text("created \(created)").font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text3)
@@ -190,7 +190,7 @@ private struct WatchCardMac: View {
     private func row<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(label.uppercased())
-                .font(.system(size: 11, weight: .semibold))
+                .font(.orbitCaps)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .frame(width: 104, alignment: .leading)
             content()
@@ -203,17 +203,17 @@ private struct WatchCardMac: View {
                                                name: target.targetTitle ?? fallbackName(target))
         return HStack(spacing: 6) {
             Text(target.targetKind == .session ? "Session" : "Task")
-                .font(.system(size: 10, weight: .medium))
+                .font(.orbitBadge)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .overlay(RoundedRectangle(cornerRadius: 3).stroke(OrbitTokens.Palette.border))
             if let route = route(target) {
                 Button { model.route(to: route) } label: {
-                    Text(name).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.brand).lineLimit(1)
+                    Text(name).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.brand).lineLimit(1)
                 }
                 .buttonStyle(.plain)
             } else {
-                Text(name).font(.orbitLabel).lineLimit(1)
+                Text(name).font(.orbitListTitle).lineLimit(1)
             }
             Text(WatchProjection.targetStateWord(target.state).lowercased())
                 .font(.orbitMeta).foregroundStyle(OrbitTokens.Palette.text3)

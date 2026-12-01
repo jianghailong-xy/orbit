@@ -778,16 +778,16 @@ struct SettingsMacNav: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(["Personal", "Integrations", "Machines"], id: \.self) { group in
                     Text(group)
-                        .font(.system(size: OrbitTokens.TypeSize.sidebarGroup, weight: .semibold))
+                        .font(.orbitSidebarGroup)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
                     ForEach(SettingsMacPage.allCases.filter { $0.group == group }) { item in
                         Button { page = item } label: {
                             HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
                                 Image(systemName: item.symbol)
-                                    .font(.system(size: OrbitTokens.TypeSize.sidebarIcon - 2))
+                                    .font(.orbitSidebarIcon)
                                     .frame(width: 18)
-                                Text(item.title).font(.system(size: OrbitTokens.TypeSize.sidebarLabel))
+                                Text(item.title).font(.orbitSidebarLabel)
                                 Spacer(minLength: 0)
                             }
                             .foregroundStyle(page == item ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
