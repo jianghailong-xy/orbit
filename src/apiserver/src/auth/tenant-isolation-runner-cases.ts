@@ -822,6 +822,15 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
 
 /** Runner-gate routes the census cannot stand up, each with why and the reading that proves it. */
 export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
+  'POST /runner/sandboxes/:id/wake':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'POST /runner/sandboxes/:id/extend':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:244 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'POST /runner/sandboxes/:id/stop':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
+  'DELETE /runner/sandboxes/:id':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, with another account's runner credential, and reads the rows unchanged",
   // Revision 42 (§12.7): a task's own work session reading its task's landing. The census's runner fixture has no
   // landing subject with a work session of its task, so A's own request could not be answered by the route here.
   'GET /runner/landings/:id':
@@ -1671,6 +1680,18 @@ const planUsageReadings = Object.fromEntries(
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /runner/sandboxes header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'GET /runner/sandboxes header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'POST /runner/sandboxes/:id/wake header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'POST /runner/sandboxes/:id/extend header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'POST /runner/sandboxes/:id/stop header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
+  'DELETE /runner/sandboxes/:id header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SANDBOX_SESSION_REFUSED, before anything is read or written (managed-runners/sandbox-control.ts:165, callingSession); sandbox-control.pg.spec.ts sends another account's session and another runner's session to every route",
   // ── the reclaim snapshot's pages ────────────────────────────────────────────────────────────────
   'GET /runner/sessions/reclaim query after':
     "a cursor, not an address: it only narrows a read already held to the calling runner's own open sessions (assignedRunnerId "

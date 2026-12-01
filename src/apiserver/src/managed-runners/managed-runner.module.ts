@@ -25,6 +25,8 @@ import { ManagedRunnerController } from './managed-runner.controller';
 import { ManagedRunnerService } from './managed-runner.service';
 import type { SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { SandboxControl } from './sandbox-control';
+import { OwnerSandboxController, RunnerSandboxController, SandboxesAvailableGuard } from './sandbox.controller';
 import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, SandboxWorkerHost } from './sandbox-worker';
 
 /**
@@ -46,7 +48,7 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
  */
 @Global()
 @Module({
-  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController],
+  controllers: [ManagedRunnerController, ManagedRunnerAdmissionController, ManagedRunnerAdminController, RunnerSandboxController, OwnerSandboxController],
   providers: [
     ManagedRunnerEnabledGuard,
     ManagedRunnerAdmissionGuard,
@@ -93,6 +95,8 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
         createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, runtime, prisma, kubeClient }),
     },
     SandboxWorkerHost,
+    SandboxControl,
+    SandboxesAvailableGuard,
   ],
   exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, APISERVER_RUNNER_IMAGE],
 })

@@ -1,0 +1,157 @@
+import {
+  Body,
+  CanActivate,
+  Controller,
+  Delete,
+  ExecutionContext,
+  Get,
+  Headers,
+  HttpCode,
+  Injectable,
+  NotFoundException,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import type { Runner } from '@prisma/client';
+
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { PatForbidden } from '../auth/pat-scope.decorator';
+import { PublicIdPipe } from '../common/public-id';
+import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { CurrentRunner } from '../runner-api/current-runner.decorator';
+import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
+import { SandboxControl, SandboxCreateDto, SandboxExtendDto, SandboxWakeDto, type SandboxCaller, type SandboxView } from './sandbox-control';
+
+/**
+ * Answers 404 while sandboxes are off or unavailable in this process (docs/sandbox-design.md §3), as for a path the
+ * apiserver does not have, before any credential is read.
+ */
+@Injectable()
+export class SandboxesAvailableGuard implements CanActivate {
+  constructor(private readonly control: SandboxControl) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    if (this.control.available) return true;
+    const req = context.switchToHttp().getRequest<{ method?: string; url?: string }>();
+    throw new NotFoundException(`Cannot ${req.method ?? 'GET'} ${(req.url ?? '').split('?')[0]}`);
+  }
+}
+
+/**
+ * The sandbox tools' and `orbit sandbox`'s door (§7.1, §7.2): the calling runner's credential, a managed runner's
+ * instance headers included (RunnerAuthGuard). `X-Orbit-Session-Id`, when present, must name a live session of the
+ * account that this runner hosts; absent, the call is the owner's own terminal (S17). The rules are SandboxControl's.
+ *
+ *   POST   /runner/sandboxes            create: { image?, cpu?, memoryGiB?, diskGiB?, ttlMinutes?, seed? }, 202
+ *   POST   /runner/sandboxes/:id/wake   wake: { ttlMinutes?, cpu?, memoryGiB? }, 202
+ *   GET    /runner/sandboxes            list
+ *   POST   /runner/sandboxes/:id/extend extend: { minutes }
+ *   POST   /runner/sandboxes/:id/stop   stop, 202
+ *   DELETE /runner/sandboxes/:id        delete, 202
+ */
+@UseGuards(SandboxesAvailableGuard, RunnerAuthGuard)
+@Controller('runner/sandboxes')
+export class RunnerSandboxController {
+  constructor(private readonly control: SandboxControl) {}
+
+  private caller(runner: Runner, sessionHeader: string | undefined): SandboxCaller {
+    return { accountId: runner.ownerId, runnerId: runner.id, sessionHeader };
+  }
+
+  @Post()
+  @HttpCode(202)
+  create(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Body() dto: SandboxCreateDto): Promise<SandboxView> {
+    return this.control.create(this.caller(runner, session), dto);
+  }
+
+  @Get()
+  list(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined): Promise<SandboxView[]> {
+    return this.control.list(this.caller(runner, session));
+  }
+
+  @Post(':id/wake')
+  @HttpCode(202)
+  wake(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: SandboxWakeDto,
+  ): Promise<SandboxView> {
+    return this.control.wake(this.caller(runner, session), id, dto);
+  }
+
+  @Post(':id/extend')
+  @HttpCode(200)
+  extend(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: SandboxExtendDto,
+  ): Promise<SandboxView> {
+    return this.control.extend(this.caller(runner, session), id, dto);
+  }
+
+  @Post(':id/stop')
+  @HttpCode(202)
+  stop(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
+    return this.control.stop(this.caller(runner, session), id);
+  }
+
+  @Delete(':id')
+  @HttpCode(202)
+  delete(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
+    return this.control.delete(this.caller(runner, session), id);
+  }
+}
+
+/**
+ * The same routes at the owner's web login (JwtAuthGuard): the owner's own hand, so no session is named and none is
+ * read. A personal access token is refused (RUNNER_CONTROL, as for every runner write) and a terminal credential 403s
+ * (terminal-refused-routes.ts); another account's sandbox is 404.
+ */
+@UseGuards(SandboxesAvailableGuard, JwtAuthGuard)
+@PatForbidden('RUNNER_CONTROL')
+@Controller('sandboxes')
+export class OwnerSandboxController {
+  constructor(private readonly control: SandboxControl) {}
+
+  private caller(user: AuthUser): SandboxCaller {
+    return { accountId: user.userId, runnerId: null };
+  }
+
+  @Post()
+  @HttpCode(202)
+  create(@CurrentUser() user: AuthUser, @Body() dto: SandboxCreateDto): Promise<SandboxView> {
+    return this.control.create(this.caller(user), dto);
+  }
+
+  @Get()
+  list(@CurrentUser() user: AuthUser): Promise<SandboxView[]> {
+    return this.control.list(this.caller(user));
+  }
+
+  @Post(':id/wake')
+  @HttpCode(202)
+  wake(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxWakeDto): Promise<SandboxView> {
+    return this.control.wake(this.caller(user), id, dto);
+  }
+
+  @Post(':id/extend')
+  @HttpCode(200)
+  extend(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExtendDto): Promise<SandboxView> {
+    return this.control.extend(this.caller(user), id, dto);
+  }
+
+  @Post(':id/stop')
+  @HttpCode(202)
+  stop(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
+    return this.control.stop(this.caller(user), id);
+  }
+
+  @Delete(':id')
+  @HttpCode(202)
+  delete(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
+    return this.control.delete(this.caller(user), id);
+  }
+}
