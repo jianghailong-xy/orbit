@@ -87,8 +87,10 @@ export const SANDBOX_TTL_MAX_MINUTES = 480;
 
 export const SANDBOX_IMAGE_INVALID = 'SANDBOX_IMAGE_INVALID';
 export const SANDBOX_TTL_INVALID = 'SANDBOX_TTL_INVALID';
-/** sandbox_extend past 8 hours from the run's start, or of a sandbox that is not running (§6, §7.1). */
-export const SANDBOX_EXTEND_REFUSED = 'SANDBOX_EXTEND_REFUSED';
+/** sandbox_extend of a sandbox that is not running (§7.1). */
+export const SANDBOX_NOT_RUNNING = 'SANDBOX_NOT_RUNNING';
+/** sandbox_extend past 8 hours from the run's start (§6): refused, not clamped. */
+export const SANDBOX_TTL_OVER_MAX = 'SANDBOX_TTL_OVER_MAX';
 /** A create or a wake while the switch is off (§3): the sweep still stops and purges, nothing starts. */
 export const SANDBOXES_OFF = 'SANDBOXES_OFF';
 
@@ -273,27 +275,29 @@ export class SandboxLifecycle {
 
   /**
    * sandbox_extend (§7.1): `minutes` more for the running sandbox's TTL, refused past 8 hours from this run's start
-   * (§6). The new stop time.
+   * (§6), not clamped. The one place that rule lives: the control routes (sandbox-control.ts) call it. The row with its
+   * new stop time.
    */
   async extend(accountId: string, sandboxId: string, minutes: number): Promise<ManagedSandbox> {
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > SANDBOX_TTL_MAX_MINUTES) {
-      throw new BadRequestException({ code: SANDBOX_TTL_INVALID, message: `An extension is a whole number of minutes from 1 to ${SANDBOX_TTL_MAX_MINUTES}; ${String(minutes)} was asked for.` });
+    if (!Number.isInteger(minutes) || minutes < 1) {
+      throw new BadRequestException({ code: SANDBOX_TTL_INVALID, message: `An extension is a whole number of minutes, at least 1; ${String(minutes)} was asked for.` });
     }
     return inSandboxAccount(this.prisma, accountId, async (tx) => {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!found) throw new NotFoundException('sandbox not found');
       if ((found.state !== 'RUNNING' && found.state !== 'SEEDING') || !found.stopsAt || !found.runStartedAt) {
-        throw new ConflictException({ code: SANDBOX_EXTEND_REFUSED, message: `Sandbox ${found.id} is ${found.state}, not running: only a running sandbox can be extended.` });
+        throw new ConflictException({ code: SANDBOX_NOT_RUNNING, message: 'Only a running sandbox can be extended.', state: found.state });
       }
-      const cap = new Date(found.runStartedAt.getTime() + SANDBOX_TTL_MAX_MINUTES * 60_000);
+      const latest = new Date(found.runStartedAt.getTime() + SANDBOX_TTL_MAX_MINUTES * 60_000);
       const stopsAt = new Date(found.stopsAt.getTime() + minutes * 60_000);
-      if (stopsAt > cap) {
+      if (stopsAt > latest) {
         throw new ConflictException({
-          code: SANDBOX_EXTEND_REFUSED,
-          message: `Sandbox ${found.id} can run at most ${SANDBOX_TTL_MAX_MINUTES / 60} hours per run, until ${cap.toISOString()}; it stops at ${found.stopsAt.toISOString()}, and ${minutes} more minutes would pass that. Stop it and wake it for a new run.`,
+          code: SANDBOX_TTL_OVER_MAX,
+          message: `A run lasts at most ${SANDBOX_TTL_MAX_MINUTES / 60} hours from its start. This one can be extended until ${latest.toISOString()}.`,
+          latest: latest.toISOString(),
         });
       }
-      await this.move(tx, found, { stopsAt });
+      await this.move(tx, found, { stopsAt, ttlMinutes: found.ttlMinutes + minutes });
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
   }

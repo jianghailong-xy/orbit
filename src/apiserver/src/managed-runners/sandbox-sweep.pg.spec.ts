@@ -41,7 +41,7 @@ import { parkedSandboxSession, sandboxWorld, type SandboxWorld } from '../test-s
 import type { PersistentVolumeClaim, Pod } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
 import { managedRunnerWaitingWork, managedRunnerWork, sleepingRunnersWithDemand } from './managed-runner-work';
-import { SANDBOX_EXTEND_REFUSED, SANDBOX_KEEP_DAYS, SANDBOXES_OFF } from './sandbox-lifecycle';
+import { SANDBOX_KEEP_DAYS, SANDBOX_TTL_OVER_MAX, SANDBOXES_OFF } from './sandbox-lifecycle';
 import { SANDBOX_NETWORK_UNPROVEN, SANDBOX_RUNTIME_MISSING, SANDBOX_STORAGE_MISSING } from './sandbox-readiness';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -297,7 +297,7 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.equal(w.told.filter((n) => n.key === ttlNotice.key).length, 1, 'once');
     const extended = await w.lifecycle.extend(accountId, ttl.id, 360);
     assert.equal(extended.stopsAt!.getTime(), ttl.runStartedAt!.getTime() + 420 * MINUTE);
-    await refused(w.lifecycle.extend(accountId, ttl.id, 61), 409, SANDBOX_EXTEND_REFUSED, /at most 8 hours per run/);
+    await refused(w.lifecycle.extend(accountId, ttl.id, 61), 409, SANDBOX_TTL_OVER_MAX, /at most 8 hours from its start/);
     const capped = await w.lifecycle.extend(accountId, ttl.id, 60);
     assert.equal(capped.stopsAt!.getTime(), ttl.runStartedAt!.getTime() + 480 * MINUTE, 'up to 8 hours exactly');
     w.later(420 * MINUTE);
