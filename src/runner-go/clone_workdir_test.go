@@ -67,7 +67,7 @@ func newGithubFixture(t *testing.T) *githubFixture {
 		_ = os.Unsetenv(name)
 	}
 	fx.store = filepath.Join(fx.dir, "machine-credentials")
-	mustRun(t, fx.dir, "git", "config", "--file", config, "credential.helper", "store --file="+fx.store)
+	mustRun(t, fx.dir, "git", "config", "--file", config, "credential.helper", "store --file="+filepath.ToSlash(fx.store))
 
 	// The upstream: three commits on main, in a bare repository the server serves and takes pushes into.
 	fx.srv = filepath.Join(fx.dir, "srv")
