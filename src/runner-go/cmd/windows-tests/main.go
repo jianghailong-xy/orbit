@@ -432,17 +432,30 @@ func report(names []string, results map[string]*result) error {
 	return nil
 }
 
-// firstFailure is the first line of a test's output that says what went wrong, for a skip-list reason.
+// firstFailure is the line of a test's output that says what went wrong, for a skip-list reason: the first
+// line a t.Error, t.Fatal or t.Skip wrote (it starts with the test file's name), else the first line at all.
 func firstFailure(output []string) string {
+	first := ""
 	for _, line := range output {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "=== ") || strings.HasPrefix(line, "--- ") {
 			continue
 		}
-		if len(line) > 160 {
-			line = line[:160]
+		if testLine.MatchString(line) {
+			first = line
+			break
 		}
-		return line
+		if first == "" {
+			first = line
+		}
 	}
-	return "no output"
+	if first == "" {
+		return "no output"
+	}
+	if len(first) > 160 {
+		first = first[:160]
+	}
+	return first
 }
+
+var testLine = regexp.MustCompile(`^\w+_test\.go:\d+: `)
