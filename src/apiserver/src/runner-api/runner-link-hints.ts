@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { sessionHeldSql } from '../common/session-release';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
+import { toolCallReturnedSql } from '../common/run-event-tool-calls';
 
 /**
  * What a heartbeat the link gateway forwarded is answered with beside today's HeartbeatResponse
@@ -129,10 +130,7 @@ export function runnerLinkHintsSql(runnerId: string): Prisma.Sql {
                 AND (a."turn_id" IS NULL OR EXISTS (
                   SELECT 1 FROM "conversation_turn" t WHERE t.id = a."turn_id" AND t.status <> 'ANSWERED'
                 ))
-                AND (a."tool_use_id" IS NULL OR NOT EXISTS (
-                  SELECT 1 FROM "tool_call" c
-                  WHERE c."session_id" = a."session_id" AND c."tool_use_id" = a."tool_use_id" AND c."finished_at" IS NOT NULL
-                ))
+                AND (a."tool_use_id" IS NULL OR NOT ${toolCallReturnedSql(Prisma.sql`a."session_id"`, Prisma.sql`a."tool_use_id"`)})
             END
           ORDER BY a.id
           LIMIT ${MAX_DECIDED_APPROVALS}

@@ -68,6 +68,7 @@ import { LET_GO_RETENTION_MS, UPLOAD_RETENTION_MS, citedFileExpiry, fileGraceMs 
 import { FileRetentionSweep } from './file-retention-sweep';
 import { filesConfigFrom, writeHashedTempFile, type FileStore } from './file-store';
 import { FilesService } from './files.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -342,7 +343,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     const cited = await kept(plain.runId);
     await cite(plain, cited.publicId);
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId: plain.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+    await seedToolCalls(db, { sessionId: plain.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false });
     const reply = await call(api, 'POST', `/api/runner/tasks/${b62(plain.taskId)}/evidence`, owner.token, {
       evidence: { claim: 'no file', criterion: { key: b62(plain.taskId), text: STANDARD }, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },
     }, asRun(plain));
@@ -1041,7 +1042,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     assert.ok(date, 'there is a date under the pin');
     const uncited = await kept(work.runId);
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId: work.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+    await seedToolCalls(db, { sessionId: work.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false });
     await toTrash(work.runId);
 
     const pastAll = later(decidedAt, LET_GO_RETENTION_MS + 1);
@@ -1050,7 +1051,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     await purgeTrash();
     assert.equal(await sessionStays(work.runId), true, 'the session waits for the pin');
     assert.ok((await row(file.id)).pinnedAt);
-    assert.equal(await db.toolCall.count({ where: { sessionId: work.runId, toolUseId } }), 1, 'with what else is in it');
+    assert.equal(await db.runEvent.count({ where: { sessionId: work.runId, type: 'tool_use', payload: { path: ['id'], equals: toolUseId } } }), 1, 'with what else is in it');
 
     await sweepAt(later(pastAll, 2 * GRACE));
     assert.ok(onDisk(file.sha256), 'and the bytes stay, past any grace period');
@@ -1132,7 +1133,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
       // By a version citing no file, so that nothing else in this session holds it.
       ['replaced', async (work) => {
         const toolUseId = `toolu_${randomUUID()}`;
-        await db.toolCall.create({ data: { sessionId: work.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+        await seedToolCalls(db, { sessionId: work.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false });
         const reply = await call(api, 'POST', `/api/runner/tasks/${b62(work.taskId)}/evidence`, owner.token, {
           evidence: { claim: 'no file', criterion: { key: b62(work.taskId), text: STANDARD }, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },
         }, asRun(work));
@@ -1249,7 +1250,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     await decide(withFile, version.revision, 'SEND_BACK');
     const withoutFile = await workOf('its evidence cites a tool call');
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId: withoutFile.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+    await seedToolCalls(db, { sessionId: withoutFile.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false });
     const submitted = await call(api, 'POST', `/api/runner/tasks/${b62(withoutFile.taskId)}/evidence`, owner.token, {
       evidence: { claim: 'ran', criterion: { key: b62(withoutFile.taskId), text: STANDARD }, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },
     }, asRun(withoutFile));
