@@ -70,6 +70,14 @@ func copyIntoSandbox(ctx context.Context, c *sandboxExecClient, src, dir string)
 	if _, err := os.Lstat(src); err != nil {
 		return err
 	}
+	return streamIntoSandbox(ctx, c, dir, func(w io.Writer) error {
+		return sandboxtar.Write(w, src, sandboxtar.MaxBytes, c.stderr)
+	})
+}
+
+// streamIntoSandbox sends the tar that write produces into the sandbox's directory dir (op=tar-in), extracted there
+// by the supervisor.
+func streamIntoSandbox(ctx context.Context, c *sandboxExecClient, dir string, write func(io.Writer) error) error {
 	conn, err := c.dial(ctx, url.Values{"v": {sandboxExecProtocol}, "op": {"tar-in"}, "path": {dir}}, nil)
 	if err != nil {
 		return errors.New(c.refusalMessage(ctx, err, false))
@@ -79,8 +87,7 @@ func copyIntoSandbox(ctx context.Context, c *sandboxExecClient, src, dir string)
 	defer cancel()
 	sent := make(chan error, 1)
 	go func() {
-		w := &sandboxMessageWriter{ctx: cctx, conn: conn}
-		err := sandboxtar.Write(w, src, sandboxtar.MaxBytes, c.stderr)
+		err := write(&sandboxMessageWriter{ctx: cctx, conn: conn})
 		if err == nil {
 			err = conn.Write(cctx, websocket.MessageBinary, []byte{sandboxKindStdin})
 		}

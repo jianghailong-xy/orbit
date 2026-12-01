@@ -3986,7 +3986,15 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				},
 				"env": map[string]interface{}{
 					"type":        "object",
-					"description": "Extra environment variables, layered over the agent's own.",
+					"description": "Extra environment variables, layered over the agent's own. Not taken with sandbox.",
+				},
+				"sandbox": map[string]interface{}{
+					"type": "string",
+					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
+						" on this machine: under bash -lc there (sh -c in an image without bash), in /work, with none of this" +
+						" machine's environment, so cwd and env are not taken with it. The output, exit code, bg_output, wakes and" +
+						" the job id you cite are as for any job, and bg_kill kills the command in the sandbox too. The owner's" +
+						" card, when this session's mode asks, shows this command and the sandbox.",
 				},
 			}, "command", "kind"),
 		},
