@@ -1,5 +1,5 @@
 {
- "source": "AdmissionReview requests k3s v1.36.5+k3s1 sent to the repository's sandbox webhook configurations for the Pods managed-sandbox-pods.ts built from testSandboxProfile() (managedFields removed). Captured 2026-12-01 by task T8.",
+ "source": "AdmissionReview requests k3s v1.36.5+k3s1 sent to the repository's sandbox webhook configurations for the Pods managed-sandbox-pods.ts built from testSandboxProfile() (managedFields removed). Captured 2026-12-01 by task T8. On 2026-12-02 task T10 raised the unpack and run containers' limits.cpu from 1 to 2 by hand (managed-sandbox-pods.ts: a CPU limit of twice the reservation keeps sandbox Pods Burstable), and those Pods' status.qosClass from Guaranteed to Burstable with it; nothing else was changed.",
  "reviews": {
   "unpackDryRun": {
    "kind": "AdmissionReview",
@@ -79,7 +79,7 @@
         ],
         "resources": {
          "limits": {
-          "cpu": "1",
+          "cpu": "2",
           "ephemeral-storage": "1Gi",
           "memory": "4Gi"
          },
@@ -119,7 +119,7 @@
         ],
         "resources": {
          "limits": {
-          "cpu": "1",
+          "cpu": "2",
           "ephemeral-storage": "1Gi",
           "memory": "4Gi"
          },
@@ -186,7 +186,7 @@
      },
      "status": {
       "phase": "Pending",
-      "qosClass": "Guaranteed"
+      "qosClass": "Burstable"
      }
     },
     "oldObject": null,
@@ -280,7 +280,7 @@
         ],
         "resources": {
          "limits": {
-          "cpu": "1",
+          "cpu": "2",
           "ephemeral-storage": "1Gi",
           "memory": "4Gi"
          },
@@ -320,7 +320,7 @@
         ],
         "resources": {
          "limits": {
-          "cpu": "1",
+          "cpu": "2",
           "ephemeral-storage": "1Gi",
           "memory": "4Gi"
          },
@@ -387,7 +387,7 @@
      },
      "status": {
       "phase": "Pending",
-      "qosClass": "Guaranteed"
+      "qosClass": "Burstable"
      }
     },
     "oldObject": null,
@@ -477,7 +477,7 @@
         ],
         "resources": {
          "limits": {
-          "cpu": "1",
+          "cpu": "2",
           "ephemeral-storage": "1Gi",
           "memory": "4Gi"
          },
@@ -545,7 +545,7 @@
      },
      "status": {
       "phase": "Pending",
-      "qosClass": "Guaranteed"
+      "qosClass": "Burstable"
      }
     },
     "oldObject": null,
@@ -787,7 +787,7 @@
         ],
         "resources": {
          "limits": {
-          "cpu": "1",
+          "cpu": "2",
           "ephemeral-storage": "1Gi",
           "memory": "4Gi"
          },
@@ -855,7 +855,7 @@
      },
      "status": {
       "phase": "Pending",
-      "qosClass": "Guaranteed"
+      "qosClass": "Burstable"
      }
     },
     "oldObject": null,

@@ -408,9 +408,12 @@ test('the NetworkPolicy: no ingress, public IPv4 only, every private, shared, li
 test('the quota, the StorageClass and the RuntimeClass are the ones the profile and the Pods name', () => {
   const quota = json(`${SANDBOX_DIR}/resource-quota.template.json`);
   assert.equal(quota.metadata.namespace, NS);
-  for (const key of ['requests.cpu', 'limits.cpu', 'requests.memory', 'limits.memory', 'requests.ephemeral-storage', 'requests.storage', 'pods', 'persistentvolumeclaims']) {
+  for (const key of ['requests.cpu', 'requests.memory', 'limits.memory', 'requests.ephemeral-storage', 'requests.storage', 'pods', 'persistentvolumeclaims']) {
     assert.ok(quota.spec.hard[key], `the quota bounds ${key}`);
   }
+  // A sandbox Pod's CPU limit is twice its request (Burstable, managed-sandbox-pods.ts): a CPU limit bound equal to the
+  // budget would refuse Pods before their requests filled it.
+  assert.equal(quota.spec.hard['limits.cpu'], undefined, 'the quota bounds CPU requests, not CPU limits');
   const sc = json(`${SANDBOX_DIR}/storageclass.template.json`);
   const runners = json('deploy/managed-runner/storage/storageclass.template.json');
   assert.equal(sc.metadata.name, sandbox.storageClass);

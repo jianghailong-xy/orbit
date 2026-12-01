@@ -54,6 +54,13 @@ export const SANDBOX_SIZE_CEILINGS: Readonly<SandboxSize> = Object.freeze({ cpuM
 /** The ephemeral storage a sandbox Pod requests for its base root (§4.3). */
 export const SANDBOX_EPHEMERAL_MIB = 1024;
 
+/**
+ * A sandbox Pod's CPU limit, as a multiple of the CPU it reserves. The Pod requests exactly its reservation of every
+ * dimension, which is all the pool and the namespace's ResourceQuota count; the CPU limit above it only caps a burst,
+ * and is what keeps the Pod out of the Guaranteed class (managed-sandbox-pods.ts, `rowResources`).
+ */
+export const SANDBOX_CPU_LIMIT_FACTOR = 2;
+
 const logger = new Logger('Sandboxes');
 
 const MIB = 2 ** 20;

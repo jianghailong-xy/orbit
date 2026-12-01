@@ -1,5 +1,6 @@
 import type { Pod } from './kube-client';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
+import { SANDBOX_CPU_LIMIT_FACTOR } from './managed-sandbox-capacity';
 
 /**
  * The three Pod shapes of `orbit-cloud-sandboxes` (docs/sandbox-design.md §3, §4.1, §4.3), built from a
@@ -13,10 +14,11 @@ import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './manage
  *   Pod     sandbox-canary-<uuid>   the readiness canary (§3): no volume, no capability, a short deadline
  *
  * What every shape has (§4.1): the profile's gVisor RuntimeClass; `restartPolicy: Never`; no service-account token;
- * `enableServiceLinks: false`; `dnsPolicy: None` with the profile's public resolvers; requests equal to limits for
- * CPU, memory and ephemeral storage, on every container (init containers included), so the namespace's
- * ResourceQuota admits it and gVisor's file cache is charged where the reservation says (§4.3, §5). None has a host
- * path, a host namespace, a privileged container, an ephemeral container, an annotation, a finalizer or an owner.
+ * `enableServiceLinks: false`; `dnsPolicy: None` with the profile's public resolvers; requests and limits on every
+ * container (init containers included), so the namespace's ResourceQuota admits it. A sandbox's unpack and run Pods
+ * request exactly the row's reservation, with memory and ephemeral limits equal to it and a CPU limit above it
+ * (`rowResources`). None has a host path, a host namespace, a privileged container, an ephemeral container, an
+ * annotation, a finalizer or an owner.
  *
  * `orbit-sandbox-init` (T4) is the one program these Pods run, under these argv:
  *   /.orbit/init install /orbit-bin/init                 the unpack Pod's init container: copy itself to the emptyDir
@@ -104,6 +106,7 @@ export interface SandboxPodRow {
 }
 
 type Resources = Record<'cpu' | 'memory' | 'ephemeral-storage', string>;
+type RequestsAndLimits = { requests: Resources; limits: Resources };
 
 /**
  * Quantities as the API server writes them back (k3s v1.36.5 shows `1000m` as `1` and `4096Mi` as `4Gi` to
@@ -123,8 +126,32 @@ export function canonicalMiB(mib: number): string {
   return `${value}${units[unit]}`;
 }
 
-function rowResources(row: SandboxPodRow): Resources {
-  return { cpu: canonicalCpu(row.reservedCpu), memory: canonicalMiB(row.reservedMemoryMiB), 'ephemeral-storage': canonicalMiB(row.reservedEphemeralMiB) };
+/**
+ * A sandbox Pod's resources, from the reservation its row holds and nothing else: `createSandbox` and `wakeSandbox`
+ * (managed-sandbox-capacity.ts) write that reservation from the per-sandbox defaults and ceilings there, so a Pod
+ * never requests more than was reserved for it.
+ *
+ *   requests   exactly the reservation: CPU, memory, ephemeral storage
+ *   memory     limit = request. gVisor charges the sandbox's file cache to the Pod's memory, so the Pod sits at its
+ *              limit under I/O; and in the spike the sandbox with no request was the first the node's OOM killer took
+ *              (§4.3). At the limit the cgroup's OOM kill takes gVisor's sentry and the whole sandbox with it (T1b):
+ *              the manager records that as OUT_OF_MEMORY (sandbox-lifecycle.ts).
+ *   CPU        limit = SANDBOX_CPU_LIMIT_FACTOR × request, above it on purpose: it makes the Pod Burstable, never
+ *              Guaranteed, so a sandbox never gets Guaranteed's oom_score_adj (-997), and node-pressure eviction never
+ *              ranks it beside a Guaranteed runner. It does not by itself make a sandbox go before a Burstable runner:
+ *              eviction takes first the Pods whose memory use exceeds their request, which a sandbox's never does,
+ *              and the kernel's OOM adjustment falls as the memory request grows (.3's runners request 1 GiB of a
+ *              4 GiB limit). Which goes first between the two is decided by their requests, not by this limit.
+ *   ephemeral  limit = request: the base root's little, and in the unpack Pod what containerd copies of the image's
+ *              VOLUME content onto the node's disk (§4.3).
+ */
+function rowResources(row: SandboxPodRow): RequestsAndLimits {
+  const memory = canonicalMiB(row.reservedMemoryMiB);
+  const ephemeral = canonicalMiB(row.reservedEphemeralMiB);
+  return {
+    requests: { cpu: canonicalCpu(row.reservedCpu), memory, 'ephemeral-storage': ephemeral },
+    limits: { cpu: canonicalCpu(row.reservedCpu * SANDBOX_CPU_LIMIT_FACTOR), memory, 'ephemeral-storage': ephemeral },
+  };
 }
 
 /**
@@ -160,14 +187,14 @@ function commonSpec(sandbox: ManagedRunnerSandboxProfile) {
   };
 }
 
-function container(name: string, image: string, command: readonly string[], resources: Resources, extra: Record<string, unknown>) {
+function container(name: string, image: string, command: readonly string[], resources: RequestsAndLimits, extra: Record<string, unknown>) {
   return {
     name,
     image,
     imagePullPolicy: 'IfNotPresent',
     command: [...command],
     ...extra,
-    resources: { requests: { ...resources }, limits: { ...resources } },
+    resources: { requests: { ...resources.requests }, limits: { ...resources.limits } },
   };
 }
 
@@ -227,7 +254,7 @@ export function buildSandboxCanaryPod(canaryId: string, deploymentId: string, sa
   return pod(sandboxCanaryPodName(canaryId), sandbox.context.namespace, labels(deploymentId, 'canary'), {
     ...commonSpec(sandbox),
     activeDeadlineSeconds: SANDBOX_CANARY_DEADLINE_SECONDS,
-    containers: [container('canary', sandbox.baseImage, SANDBOX_CANARY_COMMAND, { ...SANDBOX_CANARY_RESOURCES }, {
+    containers: [container('canary', sandbox.baseImage, SANDBOX_CANARY_COMMAND, { requests: { ...SANDBOX_CANARY_RESOURCES }, limits: { ...SANDBOX_CANARY_RESOURCES } }, {
       env: [
         { name: SANDBOX_PROBE_TARGETS_ENV, value: sandbox.sandboxProbeTargets.join(',') },
         { name: SANDBOX_RESOLVERS_ENV, value: sandbox.sandboxResolvers.join(',') },
