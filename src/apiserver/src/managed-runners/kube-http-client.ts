@@ -450,6 +450,8 @@ export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNam
     persistentVolumeClaims: { create: claims.create, get: claims.get, list: claims.list, delete: claims.delete },
     pods: { create: pods.create, get: pods.get, list: pods.list, watch: pods.watch, delete: pods.delete },
     exec: (pod, execOptions) => openExec(options, pod, execOptions),
+    getPersistentVolume: (name) => base.getPersistentVolume(name),
+    listVolumeAttachments: () => base.listVolumeAttachments(),
   };
 }
 
