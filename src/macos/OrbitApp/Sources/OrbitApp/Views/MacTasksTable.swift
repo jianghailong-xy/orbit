@@ -40,6 +40,7 @@ struct MacTasksTable<Banners: View>: View {
         .orbitConfirmation({ title($0) }, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                            presenting: asking) { action in
             buttons(action)
+            Button("Cancel", role: .cancel) { asking = nil }
         } message: { action in
             Text(message(action))
         }
@@ -465,7 +466,6 @@ struct MacTasksTable<Banners: View>: View {
         case .delete:
             Button(TaskListCopy.delete, role: .destructive) { finish { await tasks.batchDelete(ids) } }
         }
-        Button("Cancel", role: .cancel) { asking = nil }
     }
 
     private func finish(_ operation: @escaping () async -> Bool) {

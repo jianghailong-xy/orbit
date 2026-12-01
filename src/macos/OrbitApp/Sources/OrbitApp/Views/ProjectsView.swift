@@ -668,6 +668,38 @@ struct ProjectDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private func pageBlock(_ row: ProjectPageListRow, _ store: ProjectDetailModel, _ document: ProjectDocument,
+                           now: Date) -> some View {
+        switch row {
+        case .header:
+            #if os(iOS)
+            Section {
+                projectReopenRows(document)
+                header(store, document, now: now)
+                    .onAppear { headerOnScreen = true }
+                    .onDisappear { headerOnScreen = false }
+            }
+            .listRowBackground(Color.clear)
+            #else
+            projectReopenRows(document)
+            macHeader(store, document, now: now)
+            #endif
+        case .openItems:      openItemsPageSection(store, document, now: now)
+        case .overview:       overviewSection(store, document)
+        case .coordinator:    coordinatorSection(store, document, now: now)
+        case .runSettings:    runSettingsSection(store, document, now: now)
+        case .goal:           goalSection(document)
+        case .graph:          graphSection(store)
+        case .blockers:       blockersSection(store, document, now: now)
+        case .runQueue:       runQueueSection(store)
+        case .criteria:       criteriaSection(store, document)
+        case .instructions:   instructionsSection(document)
+        case .tasks:          tasksSection(store, document)
+        case .crossings:      crossingsSection(store)
+        }
+    }
+
     /// The page's blocks in `ProjectPageListLogic`'s order: the phone's inset list, and on the Mac the web page's
     /// column of cards.
     @ViewBuilder
@@ -710,38 +742,6 @@ struct ProjectDetailView: View {
             .padding(.vertical, 24)
         }
         #endif
-    }
-
-    @ViewBuilder
-    private func pageBlock(_ row: ProjectPageListRow, _ store: ProjectDetailModel, _ document: ProjectDocument,
-                           now: Date) -> some View {
-        switch row {
-        case .header:
-            #if os(iOS)
-            Section {
-                projectReopenRows(document)
-                header(store, document, now: now)
-                    .onAppear { headerOnScreen = true }
-                    .onDisappear { headerOnScreen = false }
-            }
-            .listRowBackground(Color.clear)
-            #else
-            projectReopenRows(document)
-            macHeader(store, document, now: now)
-            #endif
-        case .openItems:      openItemsPageSection(store, document, now: now)
-        case .overview:       overviewSection(store, document)
-        case .coordinator:    coordinatorSection(store, document, now: now)
-        case .runSettings:    runSettingsSection(store, document, now: now)
-        case .goal:           goalSection(document)
-        case .graph:          graphSection(store)
-        case .blockers:       blockersSection(store, document, now: now)
-        case .runQueue:       runQueueSection(store)
-        case .criteria:       criteriaSection(store, document)
-        case .instructions:   instructionsSection(document)
-        case .tasks:          tasksSection(store, document)
-        case .crossings:      crossingsSection(store)
-        }
     }
 
     /// One block of the page: a list section on the phone, a card on the Mac.
