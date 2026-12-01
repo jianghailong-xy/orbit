@@ -7,7 +7,7 @@ import test from 'node:test';
 import type { Prisma } from '@prisma/client';
 import { Client, escapeLiteral } from 'pg';
 
-import { listToolCalls, type ToolCallReader } from '../common/run-event-tool-calls';
+import { countToolCalls, listToolCalls, newestToolCallEventId, type ToolCallReader } from '../common/run-event-tool-calls';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -18,6 +18,7 @@ interface PlanNode {
   'Node Type': string;
   'Relation Name'?: string;
   'Index Name'?: string;
+  'Index Cond'?: string;
   'Actual Rows'?: number;
   'Actual Loops'?: number;
   'Rows Removed by Filter'?: number;
@@ -271,5 +272,73 @@ test('each tool-call lookup of scripts/run-event-tool-call-lookups.sql reaches r
       assertReadsErrorsOnly(planNodes(rows[0]['QUERY PLAN'][0].Plan as PlanNode), 'listToolCalls({ isError: true })');
     } finally {
       await sql.query('ROLLBACK');
+    }
+
+    /** The helper's statement for `read`, run with its own parameters: its rows, and its plan's run_event nodes. */
+    const runRendered = async (read: (db: ToolCallReader) => Promise<unknown>) => {
+      let statement: Prisma.Sql | undefined;
+      await read({ $queryRaw: (async (query: Prisma.Sql) => { statement = query; return []; }) as unknown as ToolCallReader['$queryRaw'] });
+      assert.ok(statement, 'the read issued one statement');
+      await sql.query('BEGIN');
+      try {
+        await sql.query('SET LOCAL jit = off');
+        const answer = (await sql.query(statement.text, statement.values)).rows;
+        const { rows: explained } = await sql.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${statement.text}`, statement.values);
+        const plan = planNodes(explained[0]['QUERY PLAN'][0].Plan as PlanNode)
+          .filter((node) => node['Relation Name'] === 'run_event' || (node['Index Name'] ?? '').startsWith('run_event'));
+        return { answer, plan, shown: JSON.stringify(plan.map((node) => [node['Node Type'], node['Index Name'] ?? null, node.Filter ?? null])) };
+      } finally {
+        await sql.query('ROLLBACK');
+      }
+    };
+
+    // Coordinator convergence (coordinator-convergence.service.ts assessSpend): the calls of a name that returned without
+    // an error, in a window. Counted as the returned calls less the errored ones, it asks no result its error flag but
+    // through the error index: the only node that reads an error is that index, whose predicate holds the flag, and
+    // whose rows are the sessions' error results (my task session's superseding error, and others[0]'s 9 and 13).
+    const asOf = new Date(Date.now() + 60_000);
+    const since = new Date(asOf.getTime() - 24 * 3_600_000);
+    const convergence = { nameMatches: '^(Bash|Agent)$', isError: false, startedAfter: since, startedAtOrBefore: asOf } as const;
+    const counted = await runRendered((db) => countToolCalls(db, [taskSession, others[0], theirs], convergence));
+    assert.deepEqual(
+      Object.fromEntries(counted.answer.map((row) => [row.sessionId, row.calls])),
+      { [taskSession]: 59, [others[0]]: 59, [theirs]: 60 },
+      'of 60 returned calls each, my task session\'s call 41 and others[0]\'s call 13 ended in an error (9 was answered again '
+        + 'without one); their session\'s call with my id has no result there',
+    );
+    assert.deepEqual(counted.plan.filter((node) => node['Node Type'] === 'Seq Scan'), [], `no sequential scan of run_event (${counted.shown})`);
+    for (const node of counted.plan) {
+      assert.ok(!(node.Filter ?? '').includes('isError') && !(node['Index Cond'] ?? '').includes('isError'),
+        `countToolCalls({ isError: false }) asks no row its error flag (${counted.shown})`);
+    }
+    const errorScans = counted.plan.filter((node) => node['Index Name'] === 'run_event_tool_error_session_idx');
+    assert.equal(errorScans.length, 1, `the errored calls are read from the error index (${counted.shown})`);
+    assert.equal(errorScans[0]['Actual Rows'], 3, `the three error results and no other (${counted.shown})`);
+    // The same answer as the read it replaces, on every session and on one with no calls: each call that meets the
+    // filter paired with its newest result, which is asked its error flag (listToolCalls with no isError).
+    const pgReader: ToolCallReader = {
+      $queryRaw: ((query: Prisma.Sql) => sql.query(query.text, query.values).then((r) => r.rows)) as unknown as ToolCallReader['$queryRaw'],
+    };
+    const never = randomUUID();
+    const paired = await listToolCalls(pgReader, [...sessions, never], { ...convergence, isError: undefined });
+    const expected = new Map([...sessions, never].map((id) => [id, 0]));
+    for (const call of paired) {
+      if (call.resultEventId !== null && !call.isError) expected.set(call.sessionId, expected.get(call.sessionId)! + 1);
+    }
+    assert.deepEqual(Object.fromEntries(await countToolCalls(pgReader, [...sessions, never], convergence)), Object.fromEntries(expected),
+      'returned less errored is the count of calls whose newest result is not an error');
+
+    // Project fuse (project-fuse.service.ts afterCoordinatorSpend): the newest call's tool_use event, the row
+    // listToolCalls answers with newestFirst and limit 1, read with no result at all.
+    for (const sessionId of [taskSession, others[0], theirs]) {
+      const newest = await runRendered((db) => newestToolCallEventId(db, sessionId));
+      const [listed] = await listToolCalls(pgReader, [sessionId], { newestFirst: true, limit: 1 });
+      assert.deepEqual(newest.answer, [{ id: listed.useEventId }], `the newest call of ${sessionId}`);
+      for (const node of newest.plan) {
+        assert.ok(!(node['Index Name'] ?? '').startsWith('run_event_tool_result') && !(node['Index Name'] ?? '').startsWith('run_event_tool_error'),
+          `the newest call reads no result (${newest.shown})`);
+        assert.ok(!(node.Filter ?? '').includes('tool_result'), `the newest call reads no result (${newest.shown})`);
+      }
+      assert.deepEqual(newest.plan.filter((node) => node['Node Type'] === 'Seq Scan'), [], `no sequential scan of run_event (${newest.shown})`);
     }
   });

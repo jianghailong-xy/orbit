@@ -46,7 +46,9 @@
  * `isError` reads the result's whole payload, out of TOAST when it is large (a screenshot returned by Read), because
  * jsonb has no partial read: a question that needs only "has the call returned" asks `returnedToolCalls` or
  * `toolCallReturnedSql`, which read no payload at all, and `listToolCalls` with `isError: true` starts from 1947's
- * index of error results (`readErrored`), so it reads the payloads of errors and of nothing else.
+ * index of error results (`readErrored`), so it reads the payloads of errors and of nothing else. `countToolCalls` with
+ * `isError: false` counts the returned calls less the errored ones, from those two indexes, and the newest call of a
+ * session (`newestToolCallEventId`) reads no result.
  *
  * run-event-tool-calls.pg.spec.ts (src/runner-api) seeds calls through the real ingest and holds every answer here to
  * the `tool_call` rows that ingest wrote.
@@ -225,6 +227,29 @@ async function readPaired(
 const BY_SEQ = Prisma.sql`u."session_id", u."seq"`;
 
 /**
+ * FROM and WHERE of the errored calls of these sessions that meet the filter (its `isError` set to true here): each
+ * error result `r` that is its call's newest result, joined to the call or calls `u` that carry its id. readErrored
+ * reads them, and countToolCalls counts them; why it is written this way is said at readErrored.
+ */
+function erroredCalls(sessionIds: readonly string[], filter: ToolCallFilter): Prisma.Sql {
+  return Prisma.sql`FROM "run_event" r
+      CROSS JOIN LATERAL (
+        SELECT u."id", u."session_id", u."seq", u."created_at", u."turn_id", u."payload"
+          FROM "run_event" u
+         WHERE u."session_id" = r."session_id" AND u."type" = 'tool_use'
+           AND u."payload"->>'id' = NULLIF(r."payload"->>'toolUseId', '')
+        OFFSET 0
+      ) u
+     WHERE r."type" = 'tool_result' AND r."session_id" = ANY(${[...sessionIds]}::uuid[])
+       AND r."seq" = (SELECT n."seq" FROM "run_event" n
+                       WHERE n."session_id" = r."session_id" AND n."type" = 'tool_result'
+                         AND n."payload"->>'toolUseId' = r."payload"->>'toolUseId'
+                       ORDER BY n."seq" DESC
+                       LIMIT 1)
+       AND ${Prisma.join(filterConditions({ ...filter, isError: true }), ' AND ')}`;
+}
+
+/**
  * The calls of these sessions whose result is an error (`listToolCalls` with `isError: true`: the wiki's error clusters
  * and batch errors), read from the error results rather than from the calls, so that no other result's payload is read.
  *
@@ -254,21 +279,7 @@ async function readErrored(db: ToolCallReader, sessionIds: readonly string[], op
            u."seq" AS "useSeq",
            r."id"::text AS "resultEventId",
            r."seq" AS "resultSeq"
-      FROM "run_event" r
-      CROSS JOIN LATERAL (
-        SELECT u."id", u."session_id", u."seq", u."created_at", u."turn_id", u."payload"
-          FROM "run_event" u
-         WHERE u."session_id" = r."session_id" AND u."type" = 'tool_use'
-           AND u."payload"->>'id' = NULLIF(r."payload"->>'toolUseId', '')
-        OFFSET 0
-      ) u
-     WHERE r."type" = 'tool_result' AND r."session_id" = ANY(${[...sessionIds]}::uuid[])
-       AND r."seq" = (SELECT n."seq" FROM "run_event" n
-                       WHERE n."session_id" = r."session_id" AND n."type" = 'tool_result'
-                         AND n."payload"->>'toolUseId' = r."payload"->>'toolUseId'
-                       ORDER BY n."seq" DESC
-                       LIMIT 1)
-       AND ${Prisma.join(filterConditions(options), ' AND ')}
+      ${erroredCalls(sessionIds, options)}
      ORDER BY ${options.newestFirst ? Prisma.sql`u."created_at" DESC, u."seq" DESC` : BY_SEQ}
      ${options.limit !== undefined ? Prisma.sql`LIMIT ${options.limit}::int` : Prisma.empty}`);
   return rows.map((row) => ({ ...row, input: row.input ?? null, output: row.output ?? null }));
@@ -448,8 +459,31 @@ export async function listToolCalls(
 }
 
 /**
+ * The newest call of a session, as its tool_use event's id, or null: the project fuse's crossing fact. The call
+ * listToolCalls answers with `newestFirst` and `limit: 1`, read from the tool_use events alone: that read pairs each
+ * call with its result and asks the result its error flag, which reads the newest result's whole payload, and the fuse
+ * needs neither.
+ */
+export async function newestToolCallEventId(db: ToolCallReader, sessionId: string): Promise<string | null> {
+  const [row] = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT u."id"::text AS "id"
+      FROM "run_event" u
+     WHERE u."type" = 'tool_use' AND u."session_id" = ${sessionId}::uuid
+     ORDER BY u."created_at" DESC, u."seq" DESC
+     LIMIT 1`);
+  return row?.id ?? null;
+}
+
+/**
  * How many calls each of these sessions made that meet the filter; a session with none is 0. The attempt budget (no
  * filter), coordinator convergence (a name, `isError: false` and a window over `startedAt`, the tool_use's created_at).
+ *
+ * `isError: false` (with no filter on the output) is counted as the calls that returned less the calls that returned an
+ * error, so that no result's payload is read but an error's: asking each returned call's newest result its flag reads
+ * that whole payload, out of TOAST when it is large. The calls that returned are found by their results' index alone
+ * (run_event_tool_result_session_call_idx: does the call have a result), and the errored ones from 1947's index of
+ * error results, as listToolCalls reads them (erroredCalls). A call's newest result is an error or it is not, so the
+ * difference is the calls whose newest result is not an error: the same count, read in one statement, one snapshot.
  */
 export async function countToolCalls(
   db: ToolCallReader,
@@ -458,6 +492,28 @@ export async function countToolCalls(
 ): Promise<Map<string, number>> {
   const counts = new Map(sessionIds.map((id) => [id, 0]));
   if (sessionIds.length === 0) return counts;
+  if (filter.isError === false && filter.outputContainsAny === undefined && filter.outputAtMostBytes === undefined) {
+    const callFilter = { ...filter, isError: undefined };
+    const rows = await db.$queryRaw<Array<{ sessionId: string; calls: number }>>(Prisma.sql`
+      WITH "returned" AS (
+        SELECT u."session_id", count(*) AS "calls"
+          FROM "run_event" u
+         WHERE u."type" = 'tool_use' AND u."session_id" = ANY(${[...sessionIds]}::uuid[])
+           ${Prisma.join([Prisma.empty, ...filterConditions(callFilter)], ' AND ')}
+           AND EXISTS (SELECT 1 FROM "run_event" r
+                        WHERE r."session_id" = u."session_id" AND r."type" = 'tool_result'
+                          AND r."payload"->>'toolUseId' = NULLIF(u."payload"->>'id', ''))
+         GROUP BY u."session_id"
+      ), "errored" AS (
+        SELECT u."session_id", count(*) AS "calls"
+          ${erroredCalls(sessionIds, callFilter)}
+         GROUP BY u."session_id"
+      )
+      SELECT t."session_id"::text AS "sessionId", (t."calls" - coalesce(e."calls", 0))::int AS "calls"
+        FROM "returned" t LEFT JOIN "errored" e ON e."session_id" = t."session_id"`);
+    for (const row of rows) counts.set(row.sessionId, row.calls);
+    return counts;
+  }
   const rows = await db.$queryRaw<Array<{ sessionId: string; calls: number }>>(Prisma.sql`
     SELECT u."session_id"::text AS "sessionId", count(*)::int AS "calls"
       FROM "run_event" u

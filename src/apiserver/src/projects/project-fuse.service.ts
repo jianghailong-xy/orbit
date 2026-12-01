@@ -9,7 +9,7 @@ import {
 import { RunEventType } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 
-import { listToolCalls } from '../common/run-event-tool-calls';
+import { newestToolCallEventId } from '../common/run-event-tool-calls';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -229,7 +229,7 @@ export class ProjectFuseService {
             SELECT "id" FROM "run_event"
              WHERE "session_id" = ${sessionId}::uuid AND "type" = 'turn_end' AND "turn_id" IS NULL
              ORDER BY "ingested_at" DESC LIMIT 1`))[0]?.id
-        : (await listToolCalls(this.prisma, [sessionId], { newestFirst: true, limit: 1 }))[0]?.useEventId;
+        : await newestToolCallEventId(this.prisma, sessionId);
       if (!id) return;
       await this.evaluate(project.id, { table: 'run_event', id });
     });
