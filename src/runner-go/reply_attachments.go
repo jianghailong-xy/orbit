@@ -66,7 +66,12 @@ func attachLocalReplyFiles(ctx context.Context, t *Transport, sessionID string, 
 			continue
 		}
 		rewritten, outside, missing := rewriteLocalMarkdownLinks(ctx, text, roots, upload, resolveDrive)
-		memo.remember(events[i].TurnID, roots, outside, missing)
+		// A SubAgent's text rides the parent's stream (rewriteSubagentEvent) under the parent's turn, but the parent
+		// did not write it: telling the parent to fix it would wake it for a link it never made. Its files are
+		// still attached above, and its line still says what was not.
+		if _, child := events[i].Payload["subagentRunId"]; !child {
+			memo.remember(events[i].TurnID, roots, outside, missing)
+		}
 		// A failed flush restores the batch it already rewrote, so a retry sees the note it added.
 		if note := outsideReplyFilesNote(outside) + missingReplyFilesNote(missing); note != "" && !strings.HasSuffix(rewritten, note) {
 			rewritten += note
