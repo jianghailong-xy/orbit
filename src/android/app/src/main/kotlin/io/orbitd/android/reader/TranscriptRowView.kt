@@ -44,6 +44,7 @@ import io.orbitd.android.core.cards.OrbitEvent
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.cards.OrbitEventLine
 import io.orbitd.android.cards.LocalSteerDeliveries
+import io.orbitd.android.directory.RunningOverLimit
 import io.orbitd.android.cards.TranscriptCardView
 import io.orbitd.android.cards.isOrbitTurnCard
 import io.orbitd.android.cards.conversationCard
@@ -80,7 +81,7 @@ private val WAKE_LINE_KEYS = listOf(":workflow", ":subagent", ":wake", ":watch")
 
 @Composable
 internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Transcript?, open: (String) -> Unit, highlighted: Boolean = false,
-    detailOnly: Boolean = false, target: Long? = null) {
+    detailOnly: Boolean = false, target: Long? = null, overLimit: RunningOverLimit? = null) {
     // The turns Orbit opened, folded with their answers (ExchangeFold): [target] opens the way down to a record a link landed on.
     if (row.exchanges.isNotEmpty()) {
         ExchangeFoldView(row, target) { folded -> TranscriptRowView(folded, model, live, open, folded.contains(target ?: -1), target = target) }
@@ -330,10 +331,15 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
                 if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
-                if (words.isNotBlank() || time != null || (delivered && foot != null)) UserTurnMetaLine(lead = {
+                if (words.isNotBlank() || time != null || (delivered && foot != null) || overLimit != null) UserTurnMetaLine(lead = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (words.isNotBlank()) UserTurnCopy { loadFull(copy = true, reveal = false) }
                         time?.let { UserTurnMetaText(it) }
+                        // A turn started over its runner's limit ends its message's own line, as on web and iOS, not a line under it.
+                        if (overLimit != null) {
+                            if (time != null) UserTurnMetaText("·")
+                            RunningOverLimitFoot(overLimit)
+                        }
                     }
                 }, foot = if (delivered) foot else null, dotted = time != null)
                 if (!delivered) foot?.invoke()

@@ -291,6 +291,14 @@ model User {
   // §5.5, migration 0396). A disabled account cannot sign in, refresh or use any credential it holds,
   // and nothing it owns is deleted: enabling it again lets it back in.
   disabledAt            DateTime? @map("disabled_at")
+  // The account's own Drive quota, set by an administrator (migration 1970). Neither set: the instance default,
+  // ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (no limit when unset). Bytes: that limit. Unlimited: no limit. Never both.
+  driveQuotaBytes       BigInt?   @map("drive_quota_bytes")
+  driveQuotaUnlimited   Boolean   @default(false) @map("drive_quota_unlimited")
+  // When the account's owner deleted it (migration 1913, users/account-closure.ts); null while it is
+  // open. A closed account is also disabled, holds no credential or identity, and has its email, name
+  // and photo replaced; what it owns waits for the purge that erases it within 30 days.
+  closedAt              DateTime? @map("closed_at")
   // DEPRECATED, unread: a Claude subscription token (`claude setup-token`) the control plane used
   // to hold and inject on every runner. Claude now authenticates per runner — a session that finds
   // no local login surfaces the sign-in card (RunnerSignIn) — so nothing writes or reads these.
@@ -697,9 +705,9 @@ model UserIdentity {
   id           String    @id @default(uuid(7)) @db.Uuid
   userId       String    @map("user_id") @db.Uuid
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// `google`.
+  /// `google` or `apple`.
   provider     String
-  /// Google's `sub`.
+  /// The provider's `sub`.
   subject      String
   /// The email Google gave at the last sign-in.
   email        String
@@ -707,6 +715,9 @@ model UserIdentity {
   hostedDomain String?   @map("hosted_domain")
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   lastSignInAt DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
+  /// Apple only: the refresh token Apple issued, encrypted (provider-crypto), kept so deleting the
+  /// account can revoke it at Apple (migration 1913). Null without a Sign in with Apple key.
+  refreshTokenEnc String? @map("refresh_token_enc")
 
   @@unique([provider, subject])
   @@unique([userId, provider])
@@ -1484,7 +1495,8 @@ model RunnerLinkRevocation {
   /// `runnerLinkCredential(token_hash)` (runner-api/runner-link-token.ts) of the credential that stopped.
   credential String
   runnerId   String   @map("runner_id") @db.Uuid
-  ownerId    String   @map("owner_id") @db.Uuid
+  /// The runner's account; NULL once that account was purged (1951, users/account-purge.ts).
+  ownerId    String?  @map("owner_id") @db.Uuid
   /// `RUNNER_DELETED` | `CREDENTIAL_REPLACED` (a CHECK in 0443).
   reason     String
   revokedAt  DateTime @default(now()) @map("revoked_at") @db.Timestamptz(3)

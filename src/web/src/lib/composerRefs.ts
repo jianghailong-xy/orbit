@@ -1,6 +1,7 @@
 /**
- * `#`- and `@`-references in the composer: `@` names one of your sessions, `#` a project, a task,
- * a list or a Drive file (docs/composer-references-design.md, revision 3).
+ * `#`- and `@`-references in the composer: `@` names one of your sessions, workspaces or machines,
+ * `#` a project, a task, a list or a Drive file (docs/composer-references-design.md, revision 3;
+ * docs/mocks/at-workspace-machine).
  *
  * The composer is a real `<textarea>`, so a chip cannot live inside it. What renders the chip is
  * a mirror layer painted underneath with identical metrics — which constrains this design more
@@ -18,7 +19,7 @@
  * unchanged; only what the person looks at is.
  */
 
-export type ReferenceKind = 'list' | 'task' | 'drive' | 'session' | 'project';
+export type ReferenceKind = 'list' | 'task' | 'drive' | 'session' | 'project' | 'workspace' | 'machine';
 
 export interface PickedReference {
   kind: ReferenceKind;
@@ -33,9 +34,11 @@ export type ReferenceMap = Readonly<Record<string, PickedReference>>;
 /** Escape a token for use inside a RegExp. */
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The symbol a kind is typed with: a session is who did the work, everything else what it is about. */
+/** The symbol a kind is typed with: `@` names who or where — a session, a workspace, a machine —
+ *  and `#` what the message is about. */
 export type ReferenceSigil = '#' | '@';
-export const sigilOf = (kind: ReferenceKind): ReferenceSigil => (kind === 'session' ? '@' : '#');
+export const sigilOf = (kind: ReferenceKind): ReferenceSigil =>
+  kind === 'session' || kind === 'workspace' || kind === 'machine' ? '@' : '#';
 
 /**
  * A matcher for the recorded tokens, longest first.

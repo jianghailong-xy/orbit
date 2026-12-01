@@ -762,10 +762,10 @@ describe('when the card is drawn', () => {
     // Nothing of the form is drawn in the conversation itself.
     expect(node.querySelector('.start-card')).toBeNull();
     await act(async () => preview.click());
-    await until(() => document.querySelector('.review-card-dialog[data-open] .start-card') !== null, 'the whole card');
-    // The review lays the decision and the plan side by side on a wide screen (`.start-review-dialog`).
-    const review = document.querySelector('.review-card-dialog[data-open]')!;
-    expect(review.classList.contains('start-review-dialog')).toBe(true);
+    // The one start dialog every way in opens (`StartDialog`), which lays the decision and the plan
+    // side by side on a wide screen.
+    await until(() => document.querySelector('.start-card-dialog[data-open] .start-card') !== null, 'the whole card');
+    const review = document.querySelector('.start-card-dialog[data-open]')!;
     expect(review.querySelector('.start-card-main .settlement-card-criteria')).not.toBeNull();
     expect(review.querySelector('.start-card-side .start-card-plan')).not.toBeNull();
     // The project's name and who asks are a row of their own, which the wide review lays across the top.
@@ -1192,10 +1192,10 @@ describe('the compact project preview', () => {
     expect(bodies).toEqual([]);
     await act(async () => { expect(revealSettlementCard()).toBe(true); });
     expect(preview.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'instant' });
-    expect(document.querySelector('.review-card-dialog[data-open]')).not.toBeNull();
+    expect(document.querySelector('.start-card-sheet[data-open]')).not.toBeNull();
     expect(bodies).toEqual([]);
     await type(await mergeCheckBox(cardIn(node)!), 'npm run my-check');
-    await act(async () => { document.querySelector<HTMLButtonElement>('.review-card-dialog [aria-label="Close"]')!.click(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>('.start-card-sheet [aria-label="Close"]')!.click(); });
     await key();
     expect(bodies).toEqual([]);
     await act(async () => { node.querySelector<HTMLButtonElement>('.review-card-preview')!.click(); });

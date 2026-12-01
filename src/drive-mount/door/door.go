@@ -207,9 +207,12 @@ type Changes struct {
 	Resync  bool     `json:"resync"`
 }
 
-// Usage is the account's drive bytes, what statfs reports as used (§5.6).
+// Usage is the account's drive bytes, what statfs reports as used (§5.6). With a Drive quota the server also sends the
+// quota and what it counts (versions and Trash too), and statfs reports those as the size and use instead.
 type Usage struct {
-	DriveBytes int64 `json:"driveBytes"`
+	DriveBytes     int64 `json:"driveBytes"`
+	QuotaBytes     int64 `json:"quotaBytes,omitempty"`
+	QuotaUsedBytes int64 `json:"quotaUsedBytes,omitempty"`
 }
 
 // ErrOffline is what a request answers while the client is offline (§5.7): it was not sent.

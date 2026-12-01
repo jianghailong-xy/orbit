@@ -309,6 +309,12 @@ function claimedLongAgo(now: number) {
 }
 
 /**
+ * How many held sessions the sweep reads in one page (`heldSessions`): a page's runner presence binds at most this many
+ * runner ids plus one, well under the 32,766 values Prisma lets one PostgreSQL statement bind.
+ */
+const SWEEP_PAGE = 5_000;
+
+/**
  * Background sweeper for interactive sessions (Route B). Without it, a session
  * whose runner dies mid-turn would sit RUNNING forever, leaking an active-turn slot.
  * An AWAITING_INPUT session is intentionally independent of runner liveness. One apiserver process
@@ -551,48 +557,67 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.runnerMassDisconnect.deleteMany({ where: { lostTo: { lt: cutoff } } });
   }
 
+  /**
+   * Every held session the sweep judges, a page of SWEEP_PAGE at a time: their ids in one statement, then each page's rows
+   * with their task and runner. Prisma lets one PostgreSQL statement bind 32,766 values (P2029) and does not split every
+   * relation load to fit: read in one, a runner's presence was a statement binding every distinct assigned runner, so past
+   * ~32,765 of them every sweep failed and nothing was reaped (the 2026-11-30 runner-link load test;
+   * reaper-sweep-scale.pg.spec.ts). A page binds its ids, and each relation load at most a few times its size.
+   *
+   * Each row is judged by the same rules against the sweep's one `now`, as the single read's rows were; a page is only
+   * read later. A session released before its page is read is not held any more and is not read, as the next sweep's read
+   * would not read it; one whose task a page before it changed is judged on that task as it now stands.
+   */
+  private async *heldSessions() {
+    // A LANDING row is platform-driven and has no runner: it must never read as a dropped run,
+    // be force-finalized or be armed for a retry (§2.9 LS6).
+    const where = { ...heldFilter(), sessionKind: 'CONVERSATION' };
+    const ids = (await this.prisma.session.findMany({ where, select: { id: true } })).map((s) => s.id);
+    for (let i = 0; i < ids.length; i += SWEEP_PAGE) {
+      yield* await this.prisma.session.findMany({
+        where: { ...where, id: { in: ids.slice(i, i + SWEEP_PAGE) } },
+        select: {
+          id: true,
+          taskId: true,
+          assignedRunnerId: true,
+          // Where the turn stands for the runner (sessions/session-turn-state.ts).
+          ...TURN_STATE_SELECT,
+          provider: true,
+          providerBuiltin: true,
+          engine: true,
+          ownerId: true,
+          runtimeSessionId: true,
+          lastTurnAt: true,
+          // The claim of the current run: presence as much as a heartbeat (runnerLooksOffline).
+          runClaimedAt: true,
+          cancelRequestedAt: true,
+          endReason: true,
+          // The failure a held session's last turn reported under the new runner protocol, whose release never came:
+          // the cancel-grace branch keeps it (SESSION_RELEASE_V1).
+          lastTurnOutcome: true,
+          // And, for that hold, what its task is told: the failure's words, and whether a retry was armed for it.
+          error: true,
+          retryAt: true,
+          // §13.6 SU6: whether this run is DOING the task's work or looking at it. Only the first
+          // follows the task's lifecycle; see `shouldEndTerminalTask`.
+          startsTaskWork: true,
+          // `autoRunWhenReady` is read for the offline branch of `sweep`: it is the column every
+          // auto-run candidate scan requires, so it is the column that says whether the retry
+          // this reaper stands aside for exists at all.
+          task: { select: { status: true, autoRunWhenReady: true } },
+          assignedRunner: { select: RUNNER_LIVENESS },
+          // What is executing outside a turn, for an idle-looking session whose runner is lost (settleLostWork).
+          engineTurnActive: true,
+          runningSubagents: true,
+          runningBgJobs: true,
+        },
+      });
+    }
+  }
+
   private async sweep(): Promise<void> {
     const now = Date.now();
-    const sessions = await this.prisma.session.findMany({
-      // A LANDING row is platform-driven and has no runner: it must never read as a dropped run,
-      // be force-finalized or be armed for a retry (§2.9 LS6).
-      where: { ...heldFilter(), sessionKind: 'CONVERSATION' },
-      select: {
-        id: true,
-        taskId: true,
-        assignedRunnerId: true,
-        // Where the turn stands for the runner (sessions/session-turn-state.ts).
-        ...TURN_STATE_SELECT,
-        provider: true,
-        providerBuiltin: true,
-        engine: true,
-        ownerId: true,
-        runtimeSessionId: true,
-        lastTurnAt: true,
-        // The claim of the current run: presence as much as a heartbeat (runnerLooksOffline).
-        runClaimedAt: true,
-        cancelRequestedAt: true,
-        endReason: true,
-        // The failure a held session's last turn reported under the new runner protocol, whose release never came:
-        // the cancel-grace branch keeps it (SESSION_RELEASE_V1).
-        lastTurnOutcome: true,
-        // And, for that hold, what its task is told: the failure's words, and whether a retry was armed for it.
-        error: true,
-        retryAt: true,
-        // §13.6 SU6: whether this run is DOING the task's work or looking at it. Only the first
-        // follows the task's lifecycle; see `shouldEndTerminalTask`.
-        startsTaskWork: true,
-        // `autoRunWhenReady` is read for the offline branch below: it is the column every
-        // auto-run candidate scan requires, so it is the column that says whether the retry
-        // this reaper stands aside for exists at all.
-        task: { select: { status: true, autoRunWhenReady: true } },
-        assignedRunner: { select: RUNNER_LIVENESS },
-        // What is executing outside a turn, for an idle-looking session whose runner is lost (settleLostWork).
-        engineTurnActive: true,
-        runningSubagents: true,
-        runningBgJobs: true,
-      },
-    });
+    const sessions = this.heldSessions();
     // Whether THIS sweep has watched the database refuse a unit of work; see the field above for
     // why the answer outlives the sweep. Read together with it, so a refusal fences the rest of
     // this sweep as well as the next one.
@@ -623,7 +648,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }));
     // The sessions not reaped for their runner's silence, by why: logged once for the sweep, below.
     const held = new Map<string, string[]>();
-    for (const s of sessions) {
+    for await (const s of sessions) {
       try {
         const turn = turnStateOf(s);
         const offline = runnerLooksOffline(s.assignedRunner, now, s.runClaimedAt);

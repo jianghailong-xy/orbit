@@ -364,6 +364,7 @@ func prepareCodexTurn(ctx context.Context, t *Transport, job *ClaimedSession, re
 	if len(pendingShellCtx) > 0 {
 		feedText = strings.Join(pendingShellCtx, "\n") + "\n\n" + resp.Content
 	}
+	feedText = leadWithReplyFileCorrection(job.SessionID, resp, feedText)
 	prepared := codexPreparedTurn{}
 	var writtenPaths []string
 	for _, att := range resp.Attachments {

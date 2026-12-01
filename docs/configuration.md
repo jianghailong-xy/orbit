@@ -63,6 +63,11 @@ output into a public report: expanded values can contain secrets.
 | `APNS_PRODUCTION_KEY_ID` | `string` | Required with `APNS_PRODUCTION_KEY`; otherwise empty | Production signing key identifier. A partial override disables this environment rather than mixing credentials. | No; redact in public diagnostics | Recreate API |
 | `APNS_TEAM_ID` | `string` | Required when APNs is enabled; otherwise empty | Apple developer team identifier. | No; redact in public diagnostics | Recreate API |
 | `APNS_BUNDLE_ID` | `string` | Optional; `io.orbitd.app` | APNs topic matching the iOS application's bundle ID. | No | Recreate API |
+| `APPLE_SIGN_IN_CLIENT_IDS` | `string` | Optional; empty turns Sign in with Apple off | Comma-separated bundle IDs an Apple identity token may be issued to, such as `io.orbitd.app`. Set, the iOS and macOS apps offer Sign in with Apple. | No | Recreate API |
+| `APPLE_SIGN_IN_SIGNUP` | `string` | Optional; empty | `open` lets an Apple ID with no Orbit account open one at its first sign-in. Anything else signs in only existing accounts. | No | Recreate API |
+| `APPLE_SIGN_IN_TEAM_ID` | `string` | Optional; empty | Apple developer team identifier for the Sign in with Apple key. | No; redact in public diagnostics | Recreate API |
+| `APPLE_SIGN_IN_KEY_ID` | `string` | Optional; empty | Identifier of the Sign in with Apple key. | No; redact in public diagnostics | Recreate API |
+| `APPLE_SIGN_IN_KEY` | `secret` (base64) | Optional; empty | Base64 of the Sign in with Apple `AuthKey_XXXX.p8`. With the team and key IDs, the server revokes an account's Apple sign-in when the account is deleted, as Apple requires. | Yes | Recreate API |
 | `FCM_PROJECT_ID` | `string` | Optional; empty disables Android push | Target Firebase project with Cloud Messaging HTTP v1 enabled, independent of the APNs values. | No; redact in public diagnostics | Recreate API |
 | `FCM_CLIENT_EMAIL` | `string` | Required when FCM is enabled; otherwise empty | Service-account `client_email` authorized for that project. | No; redact in public diagnostics | Recreate API |
 | `FCM_PRIVATE_KEY` | `secret` (base64) | Required when FCM is enabled; otherwise empty | Base64 of the service account's PEM `private_key`, not of the whole JSON file. | Yes | Recreate API |
@@ -124,6 +129,18 @@ Two deployment values matter to it:
 
 See [Google sign-in](self-hosting.md#google-sign-in) for the Google Cloud console steps and who can sign in.
 
+### Sign in with Apple
+
+The iOS and macOS apps offer Sign in with Apple when `APPLE_SIGN_IN_CLIENT_IDS` names their bundle ID
+(`io.orbitd.app`). Nothing turns it on by default. An Apple ID signs in to the account it is linked to. At its first
+sign-in it links to the account with its email when Apple vouches for that address (an `icloud.com`, `me.com`,
+`mac.com` or Hide My Email address); otherwise, with `APPLE_SIGN_IN_SIGNUP=open`, it opens a new account.
+
+App Store builds need the Sign in with Apple key as well (`APPLE_SIGN_IN_TEAM_ID`, `APPLE_SIGN_IN_KEY_ID`,
+`APPLE_SIGN_IN_KEY`): when a person deletes their account, the server uses it to revoke the app's access at Apple.
+Create the key under **Certificates, Identifiers & Profiles → Keys** with Sign in with Apple enabled for the
+`io.orbitd.app` App ID. `PROVIDER_SECRET_KEY` encrypts the token kept for that.
+
 ### Drive storage
 
 Attachment bytes live outside PostgreSQL: one copy per content, named by its sha256 ([design](drive-design.md)).
@@ -146,7 +163,7 @@ upgrade, and can rename the line at its own pace.
 | `ORBIT_DRIVE_S3_ACCESS_KEY_ID` | `secret` | Required with `s3`; otherwise empty | Access key ID for the bucket. | Yes | Recreate API |
 | `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` | `secret` | Required with `s3`; otherwise empty | Secret access key for the bucket. | Yes | Recreate API |
 | `ORBIT_DRIVE_S3_MIRROR` | `0` or `1` | Optional; `0` | Set to `1` to copy the bucket's `files/` prefix to `<ORBIT_BACKUP_SYNC_TARGET>-bucket` and schedule S3 mirror pruning. The sidecar uses the same S3 endpoint, bucket, region and key pair listed above. | No | Recreate `pgbackup` and `apiserver` |
-| `ORBIT_DRIVE_QUOTA_BYTES` | `integer` (bytes) | Optional; empty means no limit | The most one account may keep, each content counted once. Past it an upload is refused with `413` and the code `FILE_QUOTA_EXCEEDED`. For a hosted instance; a self-hosted deployment needs none. | No | Recreate API |
+| `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` | `integer` (bytes) | Optional; empty means no limit | The most one account's Drive may keep — current files, older versions, Trash and uploads in progress, each content counted once — unless an administrator set the account's own quota on Admin → Users. Past it a Drive upload or mount write is refused with `507` and the code `DRIVE_STORAGE_FULL`. Attachments are never limited. A self-hosted deployment needs none. | No | Recreate API |
 | `ORBIT_DRIVE_STORE_QUOTA_BYTES` | `integer` (bytes) | Optional with `s3` | The S3 store's configured capacity across all accounts. Drive → Storage warns at 80% based on S3 blob bytes recorded by Orbit, cached for three minutes. The storage backend enforces its own limit. | No | Recreate API |
 | `ORBIT_DOCUMENTS_BACKEND` | as `ORBIT_DRIVE_BACKEND` | Deprecated; read only while `ORBIT_DRIVE_BACKEND` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_BACKEND`. | As `ORBIT_DRIVE_BACKEND` | As `ORBIT_DRIVE_BACKEND` |
 | `ORBIT_DOCUMENTS_S3_ENDPOINT` | as `ORBIT_DRIVE_S3_ENDPOINT` | Deprecated; read only while `ORBIT_DRIVE_S3_ENDPOINT` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_S3_ENDPOINT`. | As `ORBIT_DRIVE_S3_ENDPOINT` | As `ORBIT_DRIVE_S3_ENDPOINT` |
@@ -155,7 +172,6 @@ upgrade, and can rename the line at its own pace.
 | `ORBIT_DOCUMENTS_S3_ACCESS_KEY_ID` | as `ORBIT_DRIVE_S3_ACCESS_KEY_ID` | Deprecated; read only while `ORBIT_DRIVE_S3_ACCESS_KEY_ID` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_S3_ACCESS_KEY_ID`. | Yes | As `ORBIT_DRIVE_S3_ACCESS_KEY_ID` |
 | `ORBIT_DOCUMENTS_S3_SECRET_ACCESS_KEY` | as `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` | Deprecated; read only while `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY`. | Yes | As `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` |
 | `ORBIT_DOCUMENTS_S3_MIRROR` | as `ORBIT_DRIVE_S3_MIRROR` | Deprecated; read only while `ORBIT_DRIVE_S3_MIRROR` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_S3_MIRROR`. | As `ORBIT_DRIVE_S3_MIRROR` | As `ORBIT_DRIVE_S3_MIRROR` |
-| `ORBIT_DOCUMENTS_QUOTA_BYTES` | as `ORBIT_DRIVE_QUOTA_BYTES` | Deprecated; read only while `ORBIT_DRIVE_QUOTA_BYTES` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_QUOTA_BYTES`. | As `ORBIT_DRIVE_QUOTA_BYTES` | As `ORBIT_DRIVE_QUOTA_BYTES` |
 | `ORBIT_DOCUMENTS_STORE_QUOTA_BYTES` | as `ORBIT_DRIVE_STORE_QUOTA_BYTES` | Deprecated; read only while `ORBIT_DRIVE_STORE_QUOTA_BYTES` is unset or empty | The name while the drive was called Documents. Use `ORBIT_DRIVE_STORE_QUOTA_BYTES`. | As `ORBIT_DRIVE_STORE_QUOTA_BYTES` | As `ORBIT_DRIVE_STORE_QUOTA_BYTES` |
 | `ORBIT_FILES_BACKEND` | as `ORBIT_DRIVE_BACKEND` | Deprecated; read only while `ORBIT_DRIVE_BACKEND` and `ORBIT_DOCUMENTS_BACKEND` are unset or empty | The oldest name. Use `ORBIT_DRIVE_BACKEND`. | As `ORBIT_DRIVE_BACKEND` | As `ORBIT_DRIVE_BACKEND` |
 | `ORBIT_FILES_S3_ENDPOINT` | as `ORBIT_DRIVE_S3_ENDPOINT` | Deprecated; read only while `ORBIT_DRIVE_S3_ENDPOINT` and `ORBIT_DOCUMENTS_S3_ENDPOINT` are unset or empty | The oldest name. Use `ORBIT_DRIVE_S3_ENDPOINT`. | As `ORBIT_DRIVE_S3_ENDPOINT` | As `ORBIT_DRIVE_S3_ENDPOINT` |
@@ -164,7 +180,6 @@ upgrade, and can rename the line at its own pace.
 | `ORBIT_FILES_S3_ACCESS_KEY_ID` | as `ORBIT_DRIVE_S3_ACCESS_KEY_ID` | Deprecated; read only while `ORBIT_DRIVE_S3_ACCESS_KEY_ID` and `ORBIT_DOCUMENTS_S3_ACCESS_KEY_ID` are unset or empty | The oldest name. Use `ORBIT_DRIVE_S3_ACCESS_KEY_ID`. | Yes | As `ORBIT_DRIVE_S3_ACCESS_KEY_ID` |
 | `ORBIT_FILES_S3_SECRET_ACCESS_KEY` | as `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` | Deprecated; read only while `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` and `ORBIT_DOCUMENTS_S3_SECRET_ACCESS_KEY` are unset or empty | The oldest name. Use `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY`. | Yes | As `ORBIT_DRIVE_S3_SECRET_ACCESS_KEY` |
 | `ORBIT_FILES_S3_MIRROR` | as `ORBIT_DRIVE_S3_MIRROR` | Deprecated; read only while `ORBIT_DRIVE_S3_MIRROR` and `ORBIT_DOCUMENTS_S3_MIRROR` are unset or empty | The oldest name. Use `ORBIT_DRIVE_S3_MIRROR`. | As `ORBIT_DRIVE_S3_MIRROR` | As `ORBIT_DRIVE_S3_MIRROR` |
-| `ORBIT_FILES_QUOTA_BYTES` | as `ORBIT_DRIVE_QUOTA_BYTES` | Deprecated; read only while `ORBIT_DRIVE_QUOTA_BYTES` and `ORBIT_DOCUMENTS_QUOTA_BYTES` are unset or empty | The oldest name. Use `ORBIT_DRIVE_QUOTA_BYTES`. | As `ORBIT_DRIVE_QUOTA_BYTES` | As `ORBIT_DRIVE_QUOTA_BYTES` |
 | `ORBIT_FILES_STORE_QUOTA_BYTES` | as `ORBIT_DRIVE_STORE_QUOTA_BYTES` | Deprecated; read only while `ORBIT_DRIVE_STORE_QUOTA_BYTES` and `ORBIT_DOCUMENTS_STORE_QUOTA_BYTES` are unset or empty | The oldest name. Use `ORBIT_DRIVE_STORE_QUOTA_BYTES`. | As `ORBIT_DRIVE_STORE_QUOTA_BYTES` | As `ORBIT_DRIVE_STORE_QUOTA_BYTES` |
 
 With `local`, `./data/files` is the only copy of those bytes: it is not in PostgreSQL or in any local backup. The
@@ -382,7 +397,7 @@ What the stack keeps, and for how long. Durations are fixed unless a variable is
 | Data | Retained | Set by |
 | --- | --- | --- |
 | Base backups and their WAL | `ORBIT_BASE_BACKUP_KEEP` backups, one every `ORBIT_BASE_BACKUP_INTERVAL` seconds; an expired file's bytes are freed no sooner than max(7 days, interval × (keep + 1)) after its tombstone. | `ORBIT_BASE_BACKUP_KEEP`, `ORBIT_BASE_BACKUP_INTERVAL` |
-| Attachment bytes | Per [File retention and quota](self-hosting.md#file-retention-and-quota): agent uploads expire 14 to 30 days after upload unless evidence cites them; a pinned file never expires. | Fixed, plus `ORBIT_DRIVE_QUOTA_BYTES` for the per-account cap |
+| Attachment bytes | Per [File retention and quota](self-hosting.md#file-retention-and-quota): agent uploads expire 14 to 30 days after upload unless evidence cites them; a pinned file never expires. | Fixed |
 | A session in Trash | 30 days, after which an hourly purge deletes it and its events, turns, tool calls, usage, approvals and diff. A file that is pinned or still cited by evidence keeps the session in Trash past the 30 days. Emptying Trash by hand deletes at once. | Fixed (`TRASH_RETENTION_DAYS`) |
 | A wiki space's Trash | 365 days; a restore brings entries back. | Fixed |
 | User access tokens | `ACCESS_TOKEN_TTL` (default 7 days); a refresh token lasts 30 days. | `ACCESS_TOKEN_TTL` |
