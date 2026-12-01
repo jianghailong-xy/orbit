@@ -46,7 +46,8 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
  * sandbox lifecycle and its sweep, built while managed runners are on with a sandbox section, the sandbox
  * switch on or off (SANDBOX_RUNTIME, sandbox-worker.ts; `enabled` is the switch).
  * A fifth, the runner image this process pins (APISERVER_RUNNER_IMAGE, apiserver-runner-image.ts), is what
- * RunnerPresenceService writes in this process's apiserver_process row.
+ * RunnerPresenceService writes in this process's apiserver_process row. A sixth, the sandbox routes' rule set
+ * (SandboxControl), is what the exec WebSocket (sandbox-exec.ts) checks a calling session with.
  */
 @Global()
 @Module({
@@ -101,6 +102,6 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
     SandboxControl,
     SandboxesAvailableGuard,
   ],
-  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, APISERVER_RUNNER_IMAGE],
+  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME, APISERVER_RUNNER_IMAGE, SandboxControl],
 })
 export class ManagedRunnerModule {}

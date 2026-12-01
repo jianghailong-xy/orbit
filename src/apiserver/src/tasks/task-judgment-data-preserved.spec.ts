@@ -3725,7 +3725,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2071 widens managed_sandbox_stop_reason with NETWORK_UNCONFINED and adds the nullable managed_sandbox.last_active_at
       // and network_breach_at (the sandbox sweep's idle clock and re-probe breach). The sandbox tables only: no task,
       // preserved relation, trigger, function or DONE fence changes, and no row is rewritten.
-      '2071_managed_sandbox_sweep'],
+      '2071_managed_sandbox_sweep',
+      // 2074 adds managed_sandbox_exec.command_id with a unique index on (sandbox_id, command_id), and
+      // managed_sandbox.last_exec_at. The sandbox tables only: no task, preserved relation, trigger, function or DONE
+      // fence changes, and no row is rewritten.
+      '2074_managed_sandbox_exec_relay'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

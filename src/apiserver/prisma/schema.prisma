@@ -11698,6 +11698,9 @@ model ManagedSandbox {
   stoppedAt             DateTime?                  @map("stopped_at") @db.Timestamptz(3)
   purgeAt               DateTime?                  @map("purge_at") @db.Timestamptz(3)
   purgedAt              DateTime?                  @map("purged_at") @db.Timestamptz(3)
+  /// When a command last started, a client last attached or left, or an attached relay last beat, on any apiserver
+  /// (§8; migration 2074).
+  lastExecAt            DateTime?                  @map("last_exec_at") @db.Timestamptz(3)
   execs                 ManagedSandboxExec[]
 
   @@unique([deploymentId, pvcName], map: "managed_sandbox_pvc_key")
@@ -11716,6 +11719,9 @@ model ManagedSandboxExec {
   sandbox       ManagedSandbox          @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
   sessionId     String?                 @map("session_id") @db.Uuid
   session       Session?                @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  /// The supervisor's id of the command (`ctl run`'s `started`), by which a client reattaches and bg_kill kills.
+  /// Null for a copy (`ctl tar-in`/`tar-out`) and for a run not yet started (migration 2074).
+  commandId     String?                 @map("command_id")
   tty           Boolean                 @default(false)
   state         ManagedSandboxExecState @default(RUNNING)
   attachedCount Int                     @default(0) @map("attached_count")
@@ -11724,6 +11730,7 @@ model ManagedSandboxExec {
   startedAt     DateTime                @default(now()) @map("started_at") @db.Timestamptz(3)
   endedAt       DateTime?               @map("ended_at") @db.Timestamptz(3)
 
+  @@unique([sandboxId, commandId], map: "managed_sandbox_exec_command_key")
   @@index([sandboxId, state])
   @@index([sessionId])
   @@map("managed_sandbox_exec")

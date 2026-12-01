@@ -168,7 +168,8 @@ export class SandboxLifecycle {
 
   constructor(
     private readonly prisma: PrismaClient,
-    private readonly kube: SandboxKubeClient,
+    /** The sandbox namespace's client; the exec relay (sandbox-exec.ts) opens its `pods/exec` through it too. */
+    readonly kube: SandboxKubeClient,
     private readonly profile: ManagedRunnerProfile,
     private readonly images: SandboxImageResolver,
     options: {

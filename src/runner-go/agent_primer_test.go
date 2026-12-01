@@ -609,6 +609,7 @@ func TestOrbitMCPHelpMatchesTheRuntimesAndTheCatalogue(t *testing.T) {
 		t.Errorf("the browser is off and the help names it")
 	}
 	t.Setenv(envBrowser, "on")
+	t.Setenv(envSandbox, "on")
 	help := mcpHelp()
 	for _, argv := range [][]string{{"mcp", "help"}, {"mcp", "--help"}, {"mcp", "-h"}, {"help", "mcp"}} {
 		var out, errW bytes.Buffer

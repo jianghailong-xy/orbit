@@ -1,0 +1,757 @@
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
+
+import {
+  HttpException,
+  Inject,
+  Injectable,
+  Logger,
+  Module,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
+import { toUuid } from '@orbit/shared';
+import type { ManagedSandbox } from '@prisma/client';
+import { Subject } from 'rxjs';
+
+import { AuthModule } from '../auth/auth.module';
+import { DisabledAccounts } from '../auth/disabled-accounts';
+import { PAT_PREFIX } from '../auth/pat.service';
+import { TERMINAL_PREFIX } from '../auth/terminal-credentials';
+import { sha256 } from '../common/crypto.util';
+import { untilStopping } from '../common/graceful-stop';
+import { answerUpgrade, routeUpgrades } from '../common/upgrade-routes';
+import { isDriveMountToken } from '../drive/drive-mount-credential';
+import { PrismaService } from '../prisma/prisma.service';
+import { admitRunner, RUNNER_OWNER_STATE } from '../runner-api/runner-auth.guard';
+import type { KubeExec } from './kube-client';
+import { authorizeManagedRunnerInstance } from './managed-runner-instance';
+import { SANDBOX_INIT } from './managed-sandbox-pods';
+import { SandboxControl } from './sandbox-control';
+import {
+  attachExec,
+  beatExec,
+  detachExec,
+  dropExec,
+  endExec,
+  EXEC_HEARTBEAT_MS,
+  EXEC_SANDBOX_STATES,
+  ExecAttachRefused,
+  execEndOf,
+  nameExec,
+  settleExec,
+  unheldExecs,
+  type ExecAttachment,
+  type SupervisorCommand,
+  type SupervisorEnd,
+} from './sandbox-exec-records';
+import {
+  controlMessage,
+  ctlCommand,
+  endMessage,
+  ExecQueryRefused,
+  encodeFrame,
+  FrameReader,
+  KIND_CONTROL,
+  KIND_STDERR,
+  KIND_STDIN,
+  KIND_STDOUT,
+  MAX_FRAME,
+  message,
+  parseExecQuery,
+  SANDBOX_COPY_MAX_BYTES,
+  type ExecRequest,
+} from './sandbox-exec-protocol';
+import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
+
+/**
+ * The sandbox exec relay (docs/sandbox-design.md §8; task T13): `GET /api/sandboxes/:id/exec`, a WebSocket that
+ * speaks sandbox-exec-protocol.ts to the client and relays it to a `pods/exec` in the sandbox's run Pod, which runs the
+ * supervisor's `ctl` (never the command itself).
+ *
+ *   - Present only while sandboxes are on in this process (SANDBOX_RUNTIME); off, the path is one the apiserver lacks.
+ *   - Who: the calling runner's credential (`Authorization: Bearer` or `X-Runner-Token`, a managed runner's instance
+ *     headers included), with `X-Orbit-Session-Id` naming a live session of the account that runner hosts, or none for
+ *     the owner's own terminal (S17); or the owner's web login as `?access_token=`. A personal access token, a terminal
+ *     credential and a Drive mount credential are refused. Another account's sandbox, and a purged one, are 404.
+ *   - run and attach go through `ctl run|attach --frames` with stdin attached, so a client that vanishes is noticed at
+ *     once by the supervisor, which keeps the command and kills it after 10 minutes with no client (T5). Copies are
+ *     `ctl tar-in|tar-out` with the tar as the exec's own stdin or stdout, at most 2 GiB. kill is `ctl kill`.
+ *   - Each command or copy is a managed_sandbox_exec row (sandbox-exec-records.ts): at most 8 attached clients per
+ *     sandbox across every apiserver, a heartbeat every 30 s with the client's ping, `last_exec_at`, and how it ended.
+ *     No byte of a command, and not its command line, is logged or stored.
+ *   - A stopping apiserver (a deploy) closes its sockets with 1012 and leaves the commands running; their clients
+ *     reattach elsewhere. A stopped sandbox closes them with SANDBOX_STOPPED.
+ *   - Every SETTLE_MS each apiserver brings the rows no relay holds in line with `ctl status`, so a command that ended
+ *     or was killed with no client attached is recorded too.
+ */
+
+const ROUTE = /^\/api\/sandboxes\/([^/]+)\/exec\/?$/;
+/** The largest message a client may send: a stdin frame the supervisor takes whole. */
+const MAX_CLIENT_MESSAGE = MAX_FRAME + 1;
+/** Output waiting for a slow client past this pauses the sandbox's side until it falls below RESUME_BELOW. */
+const PAUSE_ABOVE = 4 << 20;
+const RESUME_BELOW = 1 << 20;
+/** Stdin waiting for the sandbox past this pauses the client. */
+const STDIN_PAUSE_ABOVE = 4 << 20;
+/** How often the rows no relay holds are settled against the supervisor. */
+export const SETTLE_MS = 60_000;
+/** How long `ctl status` and `ctl kill` may take. */
+const CTL_QUERY_TIMEOUT_MS = 30_000;
+/** How long a stopping apiserver waits for its relays' last row writes. */
+const DRAIN_WRITES_MS = 5_000;
+
+// The `ws` package, as far as this file uses it (it ships no types of its own).
+interface WsSocket {
+  readonly readyState: number;
+  on(event: 'message', listener: (data: Buffer | ArrayBuffer | Buffer[], isBinary: boolean) => void): this;
+  on(event: 'close', listener: (code: number, reason: Buffer) => void): this;
+  on(event: 'error', listener: (error: Error) => void): this;
+  on(event: 'pong', listener: () => void): this;
+  send(data: Uint8Array | string, options: { binary: boolean }, cb?: (error?: Error) => void): void;
+  close(code?: number, reason?: string): void;
+  ping(): void;
+  pause(): void;
+  resume(): void;
+  terminate(): void;
+}
+interface WsServer {
+  handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, done: (ws: WsSocket) => void): void;
+  close(): void;
+}
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { WebSocketServer } = require('ws') as {
+  WebSocketServer: new (options: { noServer: true; maxPayload: number; perMessageDeflate: boolean; clientTracking: boolean }) => WsServer;
+};
+const WS_OPEN = 1;
+
+/** A refusal answered on the upgrade request, before any WebSocket. */
+class Refusal extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: string | Record<string, unknown>,
+  ) {
+    super(typeof body === 'string' ? body : String(body.message ?? ''));
+  }
+}
+
+function asBuffer(data: Buffer | ArrayBuffer | Buffer[]): Buffer {
+  if (Buffer.isBuffer(data)) return data;
+  if (Array.isArray(data)) return Buffer.concat(data);
+  return Buffer.from(data);
+}
+
+/** Who is asking: the account, the session (null: the owner), and how. */
+interface ExecCaller {
+  accountId: string;
+  sessionId: string | null;
+  via: 'runner' | 'web';
+}
+
+export interface SandboxExecDeps {
+  prisma: PrismaService;
+  runtime: SandboxRuntime;
+  log: Pick<Logger, 'log' | 'warn' | 'error'>;
+  now: () => Date;
+}
+
+/** One client's socket and its `pods/exec`, from the upgrade to the close. */
+class ExecRelay {
+  private ws: WsSocket | null = null;
+  private exec: KubeExec | null = null;
+  private ended = false;
+  private alive = true;
+  private timer?: ReturnType<typeof setInterval>;
+  private readonly reader = new FrameReader();
+  private commandId: string | null = null;
+  /** The supervisor's exit came through: the end is told, whatever the exec does next. */
+  private exited = false;
+  private unsent = 0;
+  private sandboxPaused = false;
+  private stdinQueued = 0;
+  /** Settles once the `pods/exec` is open, or will never be: stdin that came before it waits for it, in order. */
+  private markOpened!: () => void;
+  private readonly opened = new Promise<void>((resolve) => (this.markOpened = resolve));
+  private stdinChain: Promise<void> = this.opened;
+  private clientPaused = false;
+  private copied = 0;
+  private stderrTail = '';
+  private readonly began = Date.now();
+  /** Row writes still in flight, awaited by a stopping apiserver. */
+  readonly writes = new Set<Promise<unknown>>();
+
+  constructor(
+    private readonly deps: SandboxExecDeps,
+    readonly sandbox: Pick<ManagedSandbox, 'id' | 'accountId' | 'podName' | 'imageEnv' | 'imageWorkingDir'>,
+    private readonly request: ExecRequest,
+    private readonly attachment: ExecAttachment | null,
+    private readonly onEnd: (relay: ExecRelay) => void,
+  ) {}
+
+  private record(work: () => Promise<unknown>): void {
+    const p = work().catch((error: unknown) => this.deps.log.warn(`sandbox ${this.sandbox.id}: an exec row write failed: ${(error as Error).message}`));
+    this.writes.add(p);
+    void p.finally(() => this.writes.delete(p));
+  }
+
+  /** The WebSocket is open: start the `ctl` in the run Pod and relay both ways. */
+  async start(ws: WsSocket): Promise<void> {
+    this.ws = ws;
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) this.fromClient(asBuffer(data));
+    });
+    ws.on('close', () => this.end('client', 'the client closed the socket'));
+    ws.on('error', () => this.end('client', "the client's connection failed"));
+    ws.on('pong', () => {
+      this.alive = true;
+    });
+    this.timer = setInterval(() => this.beat(), EXEC_HEARTBEAT_MS);
+    this.timer.unref?.();
+
+    const op = this.request.op;
+    const frames = op === 'run' || op === 'attach';
+    const env = Array.isArray(this.sandbox.imageEnv) ? (this.sandbox.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
+    const command = ctlCommand(this.request, { env, workingDir: this.sandbox.imageWorkingDir });
+    const query = op === 'kill';
+    const out: Buffer[] = [];
+    let exec: KubeExec;
+    try {
+      exec = await this.deps.runtime.lifecycle.kube.exec(this.sandbox.podName!, {
+        command,
+        stdin: frames || op === 'tar-in',
+        onStdout: (chunk) => {
+          if (frames) this.fromCtl(chunk);
+          else if (query) out.push(chunk);
+          else this.copyOut(chunk);
+        },
+        onStderr: (chunk) => {
+          if (op === 'tar-in' || op === 'tar-out') this.send(message(KIND_STDERR, chunk));
+          else this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-2000);
+        },
+      });
+    } catch (error) {
+      this.fail(`The sandbox could not be reached: ${(error as Error).message}`, 1011);
+      return;
+    }
+    if (this.ended) {
+      exec.close();
+      return;
+    }
+    this.exec = exec;
+    this.markOpened();
+    try {
+      const { exitCode } = await exec.done;
+      if (frames) {
+        if (!this.exited) this.lost(exitCode);
+      } else if (query) {
+        this.answerKill(Buffer.concat(out), exitCode);
+      } else if (!this.ended) {
+        if (this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'EXITED', exitCode, this.deps.now()));
+        this.send(controlMessage({ type: 'exit', code: exitCode }));
+        this.end('sandbox', `the copy ended with ${exitCode}`, 1000);
+      }
+    } catch (error) {
+      if (frames && this.exited) return;
+      if (!frames && !query && this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'LOST', null, this.deps.now()));
+      this.lost(null, (error as Error).message);
+    }
+  }
+
+  /**
+   * The connection to the sandbox ended with no end from the supervisor. A sandbox that is stopping took the command
+   * with it, which the client is told; otherwise the client reattaches, if it can.
+   */
+  private lost(exitCode: number | null, why?: string): void {
+    if (this.ended) return;
+    const said = this.stderrTail.trim() || why || (exitCode === null ? 'no status' : `ctl exited ${exitCode}`);
+    const reattach = this.request.op === 'run' || this.request.op === 'attach';
+    const lostIt = () => {
+      if (this.ended) return;
+      this.send(controlMessage({ type: 'error', message: `connection to the sandbox lost; the command's state is unknown (${said.slice(0, 300)})` }));
+      this.end('sandbox', 'the connection to the sandbox was lost', reattach ? 1011 : 1000);
+    };
+    if (!reattach) return lostIt();
+    void this.deps.prisma.managedSandbox
+      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true } })
+      .then((row) => {
+        if (this.ended) return;
+        if (row && (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)) return lostIt();
+        this.stopped(row?.stopReason ?? null);
+      })
+      .catch(lostIt);
+  }
+
+  /** The sandbox stopped under the command (§8, "close on stop"). */
+  private stopped(stopReason: string | null): void {
+    if (this.request.op === 'run' || this.request.op === 'attach') {
+      this.send(controlMessage({ ...endMessage({ killed: 'SANDBOX_STOPPED' }), ...(stopReason ? { stopReason } : {}) }));
+    } else {
+      this.send(controlMessage({ type: 'error', message: 'The sandbox stopped during the copy.' }));
+    }
+    this.end('sandbox', 'the sandbox stopped', 1000);
+  }
+
+  private fail(text: string, code = 1000): void {
+    if (this.request.op === 'run' && this.attachment && this.commandId === null) this.record(() => dropExec(this.deps.prisma, this.attachment!.execId));
+    this.send(controlMessage({ type: 'error', message: text }));
+    this.end('sandbox', text, code);
+  }
+
+  // ---- run and attach: the supervisor's frames ---------------------------------------------------------------------
+
+  private fromCtl(chunk: Buffer): void {
+    if (this.ended) return;
+    let frames: Array<{ kind: number; payload: Buffer }>;
+    try {
+      frames = this.reader.push(chunk);
+    } catch (error) {
+      this.fail(`The sandbox's supervisor answered something else: ${(error as Error).message}`, 1011);
+      return;
+    }
+    for (const { kind, payload } of frames) {
+      if (kind === KIND_STDOUT || kind === KIND_STDERR) {
+        this.send(message(kind, payload));
+        continue;
+      }
+      if (kind !== KIND_CONTROL) continue;
+      let control: { started?: { id?: string; offset?: number }; exit?: SupervisorEnd; error?: string };
+      try {
+        control = JSON.parse(payload.toString('utf8'));
+      } catch {
+        continue;
+      }
+      if (control.error) {
+        this.fail(control.error);
+        return;
+      }
+      if (control.started && typeof control.started.id === 'string') {
+        const id = control.started.id;
+        if (this.request.op === 'run' && this.commandId === null && this.attachment) {
+          this.record(() => nameExec(this.deps.prisma, this.attachment!.execId, id));
+        }
+        this.commandId = id;
+        this.send(controlMessage({ type: 'started', id, offset: control.started.offset ?? 0 }));
+      }
+      if (control.exit) {
+        this.exited = true;
+        const end = control.exit;
+        if (this.attachment) {
+          const { state, exitCode } = execEndOf(end);
+          this.record(() => endExec(this.deps.prisma, this.attachment!.execId, state, exitCode, this.deps.now()));
+        }
+        this.send(controlMessage(endMessage(end)));
+        this.end('sandbox', 'the command ended', 1000);
+        return;
+      }
+    }
+  }
+
+  // ---- the client's side -------------------------------------------------------------------------------------------
+
+  private fromClient(data: Buffer): void {
+    if (this.ended || data.length === 0) return;
+    const kind = data[0];
+    const payload = data.subarray(1);
+    const op = this.request.op;
+    if (op === 'run' || op === 'attach') {
+      if (kind === KIND_STDIN) this.toSandbox(encodeFrame(KIND_STDIN, payload));
+      else if (kind === KIND_CONTROL) {
+        let control: { type?: unknown; rows?: unknown; cols?: unknown };
+        try {
+          control = JSON.parse(payload.toString('utf8'));
+        } catch {
+          return;
+        }
+        const ok = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 65535;
+        if (control?.type === 'resize' && ok(control.rows) && ok(control.cols)) {
+          this.toSandbox(encodeFrame(KIND_CONTROL, Buffer.from(JSON.stringify({ resize: { rows: control.rows, cols: control.cols } }))));
+        }
+      }
+      return;
+    }
+    if (op !== 'tar-in' || kind !== KIND_STDIN) return;
+    if (payload.length === 0) {
+      this.stdinChain = this.stdinChain.then(() => {
+        if (!this.ended) this.exec?.closeStdin();
+      });
+      return;
+    }
+    this.copied += payload.length;
+    if (this.copied > SANDBOX_COPY_MAX_BYTES) {
+      if (this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'KILLED', null, this.deps.now()));
+      this.send(controlMessage({ type: 'error', message: `A copy is at most ${SANDBOX_COPY_MAX_BYTES / 1024 ** 3} GiB; this one was stopped there.` }));
+      this.end('server', 'the copy went over its cap', 1000);
+      return;
+    }
+    this.toSandbox(Buffer.from(payload));
+  }
+
+  /** Stdin to the sandbox in order, the client paused while too much waits. */
+  private toSandbox(bytes: Buffer): void {
+    this.stdinQueued += bytes.length;
+    if (!this.clientPaused && this.stdinQueued > STDIN_PAUSE_ABOVE) {
+      this.clientPaused = true;
+      this.ws?.pause();
+    }
+    this.stdinChain = this.stdinChain
+      .then(async () => {
+        if (this.ended || !this.exec) return;
+        await this.exec.write(bytes);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.stdinQueued -= bytes.length;
+        if (this.clientPaused && this.stdinQueued <= RESUME_BELOW) {
+          this.clientPaused = false;
+          this.ws?.resume();
+        }
+      });
+  }
+
+  // ---- copies and kill ---------------------------------------------------------------------------------------------
+
+  private copyOut(chunk: Buffer): void {
+    if (this.ended) return;
+    this.copied += chunk.length;
+    if (this.copied > SANDBOX_COPY_MAX_BYTES) {
+      if (this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'KILLED', null, this.deps.now()));
+      this.send(controlMessage({ type: 'error', message: `A copy is at most ${SANDBOX_COPY_MAX_BYTES / 1024 ** 3} GiB; this one was stopped there.` }));
+      this.end('server', 'the copy went over its cap', 1000);
+      return;
+    }
+    this.send(message(KIND_STDOUT, chunk));
+  }
+
+  private answerKill(out: Buffer, exitCode: number): void {
+    if (this.ended) return;
+    if (exitCode !== 0 && exitCode !== 1) {
+      this.fail(this.stderrTail.trim().replace(/^orbit-sandbox-init: /, '') || `ctl kill exited ${exitCode}`);
+      return;
+    }
+    let answer: { processes?: number; left?: number } = {};
+    try {
+      answer = JSON.parse(out.toString('utf8'));
+    } catch {
+      // answered below with what there is
+    }
+    this.send(controlMessage({ type: 'kill', processes: answer.processes ?? 0, left: answer.left ?? 0 }));
+    this.send(controlMessage({ type: 'exit', code: exitCode }));
+    this.end('sandbox', 'the kill was answered', 1000);
+  }
+
+  // ---- both ways ---------------------------------------------------------------------------------------------------
+
+  /** To the client, the sandbox's side paused while too much waits for a slow client. */
+  private send(data: Buffer): void {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WS_OPEN) return;
+    this.unsent += data.length;
+    if (!this.sandboxPaused && this.unsent > PAUSE_ABOVE && this.exec) {
+      this.sandboxPaused = true;
+      this.exec.pause();
+    }
+    ws.send(data, { binary: true }, () => {
+      this.unsent -= data.length;
+      if (this.sandboxPaused && this.unsent <= RESUME_BELOW) {
+        this.sandboxPaused = false;
+        this.exec?.resume();
+      }
+    });
+  }
+
+  /** Every EXEC_HEARTBEAT_MS: the client's ping, the row's beat, and whether the sandbox still runs. */
+  private beat(): void {
+    if (this.ended || !this.ws) return;
+    if (!this.alive) {
+      this.ws.terminate();
+      return;
+    }
+    this.alive = false;
+    this.ws.ping();
+    if (this.attachment) this.record(() => beatExec(this.deps.prisma, this.attachment!, this.deps.now()));
+    void this.deps.prisma.managedSandbox
+      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true } })
+      .then((row) => {
+        if (this.ended || (row && (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state))) return;
+        // Close on stop (§8): the supervisor ends every command as its Pod goes.
+        this.stopped(row?.stopReason ?? null);
+      })
+      .catch(() => undefined);
+  }
+
+  /**
+   * Ends the relay, once. The `pods/exec` is closed with its stdin first, so the supervisor detaches this client at
+   * once and keeps the command for a later attach; the socket is closed with `wsCode` unless the client closed it.
+   */
+  end(by: 'client' | 'sandbox' | 'server', why: string, wsCode = 1000, reason?: string): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.markOpened();
+    if (this.timer) clearInterval(this.timer);
+    const exec = this.exec;
+    if (exec) {
+      // Run and attach: the supervisor reads the end of its stdin as this client leaving. A copy's stdin is never
+      // closed here: a tar cut short must not read as a whole one.
+      if ((this.request.op === 'run' || this.request.op === 'attach') && !this.exited) {
+        try {
+          exec.closeStdin();
+        } catch {
+          // opened without stdin
+        }
+      }
+      exec.resume();
+      exec.close();
+    }
+    if (this.attachment) {
+      const at = this.attachment;
+      // A copy the client abandoned ends with it: its helper reads EOF or a closed pipe.
+      if (by !== 'sandbox' && (this.request.op === 'tar-in' || this.request.op === 'tar-out')) {
+        this.record(() => endExec(this.deps.prisma, at.execId, 'LOST', null, this.deps.now()));
+      }
+      this.record(() => detachExec(this.deps.prisma, at, this.deps.now()));
+    }
+    const ws = this.ws;
+    if (ws && ws.readyState === WS_OPEN) ws.close(wsCode, (reason ?? why).slice(0, 120));
+    this.onEnd(this);
+    this.deps.log.log(
+      `sandbox ${this.sandbox.id}: ${this.request.op}${this.commandId ? ` of command ${this.commandId}` : ''} ended by the ${by} ` +
+        `after ${Math.round((Date.now() - this.began) / 1000)} s: ${why}`,
+    );
+  }
+}
+
+@Injectable()
+export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly log = new Logger('SandboxExec');
+  private readonly relays = new Set<ExecRelay>();
+  private wss: WsServer | null = null;
+  private unroute: (() => void) | null = null;
+  private settleTimer?: ReturnType<typeof setInterval>;
+  private settling = false;
+  private stopping = false;
+  private readonly deps: SandboxExecDeps | null;
+
+  constructor(
+    private readonly adapterHost: HttpAdapterHost,
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly control: SandboxControl,
+    @Optional() @Inject(SANDBOX_RUNTIME) runtime: SandboxRuntime | null,
+    @Optional() private readonly disabled?: DisabledAccounts,
+  ) {
+    this.deps = runtime ? { prisma, runtime, log: this.log, now: () => new Date() } : null;
+  }
+
+  onApplicationBootstrap(): void {
+    // Off means absent (§3): no route, so an upgrade on this path is one the apiserver does not have.
+    if (!this.deps) return;
+    const server = this.adapterHost.httpAdapter?.getHttpServer() as Server | undefined;
+    if (!server) return;
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE, perMessageDeflate: false, clientTracking: false });
+    this.unroute = routeUpgrades(server, (pathname) => ROUTE.test(pathname), this.onUpgrade);
+    // A deploy: every socket closes with 1012 and its command runs on; the client reattaches on another apiserver.
+    new Subject<void>().pipe(untilStopping()).subscribe({ complete: () => this.endAll() });
+    this.settleTimer = setInterval(() => void this.settle(), SETTLE_MS);
+    this.settleTimer.unref?.();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.endAll();
+    if (this.settleTimer) clearInterval(this.settleTimer);
+    this.unroute?.();
+    this.wss?.close();
+  }
+
+  /** How many relays this process holds, for the specs. */
+  openCount(): number {
+    return this.relays.size;
+  }
+
+  /** Closes every socket with 1012, leaving the commands running, and waits a little for the rows' last writes. */
+  private endAll(): Promise<void> {
+    this.stopping = true;
+    const writes: Promise<unknown>[] = [];
+    for (const relay of [...this.relays]) {
+      relay.end('server', 'the apiserver is stopping', 1012, 'The apiserver is stopping: reattach');
+      writes.push(...relay.writes);
+    }
+    const all = Promise.allSettled(writes).then(() => undefined);
+    return Promise.race([all, new Promise<void>((resolve) => setTimeout(resolve, DRAIN_WRITES_MS).unref())]);
+  }
+
+  private readonly onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
+    const url = new URL(req.url ?? '/', 'http://apiserver');
+    const route = ROUTE.exec(url.pathname);
+    if (!route) {
+      answerUpgrade(socket, 404, `Cannot upgrade ${url.pathname}`);
+      return;
+    }
+    this.open(req, socket, head, route[1], url).catch((error: unknown) => {
+      if (error instanceof Refusal) return answerUpgrade(socket, error.status, error.body);
+      if (error instanceof HttpException) {
+        const body = error.getResponse();
+        return answerUpgrade(socket, error.getStatus(), typeof body === 'string' ? body : (body as Record<string, unknown>));
+      }
+      this.log.error(`a sandbox exec could not be opened: ${(error as Error)?.message ?? error}`);
+      answerUpgrade(socket, 500, 'The sandbox exec could not be opened');
+    });
+  };
+
+  private async open(req: IncomingMessage, socket: Duplex, head: Buffer, rawId: string, url: URL): Promise<void> {
+    const deps = this.deps!;
+    if (this.stopping) throw new Refusal(503, 'The apiserver is stopping: try again');
+    if ((req.method ?? 'GET') !== 'GET') throw new Refusal(405, 'A sandbox exec is opened with GET');
+    let request: ExecRequest;
+    try {
+      request = parseExecQuery(url.searchParams);
+    } catch (error) {
+      if (error instanceof ExecQueryRefused) throw new Refusal(400, { code: error.code, message: error.message });
+      throw error;
+    }
+    const caller = await this.authenticate(req, url);
+    let sandboxId: string;
+    try {
+      sandboxId = toUuid(decodeURIComponent(rawId));
+    } catch {
+      throw new Refusal(404, 'sandbox not found');
+    }
+    const sandbox = await this.prisma.managedSandbox.findFirst({
+      where: { id: sandboxId, accountId: caller.accountId, deploymentId: deps.runtime.lifecycle.deploymentId, state: { not: 'PURGED' } },
+    });
+    if (!sandbox) throw new Refusal(404, 'sandbox not found');
+    if (!(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state) || !sandbox.podName) {
+      throw new Refusal(409, { code: 'SANDBOX_NOT_RUNNING', message: `The sandbox is ${sandbox.state}: only a running sandbox takes commands.`, state: sandbox.state });
+    }
+
+    // A kill is a query, not an attachment: it neither counts against the cap nor makes a row.
+    let attachment: ExecAttachment | null = null;
+    if (request.op !== 'kill') {
+      try {
+        attachment = await attachExec(
+          this.prisma,
+          {
+            accountId: caller.accountId,
+            sandboxId,
+            sessionId: caller.sessionId,
+            tty: request.op === 'run' ? request.tty : false,
+            ...(request.op === 'attach' ? { commandId: request.commandId } : {}),
+          },
+          deps.now(),
+        );
+      } catch (error) {
+        if (error instanceof ExecAttachRefused) throw new Refusal(error.status, { code: error.code, message: error.message });
+        throw error;
+      }
+    }
+    const relay = new ExecRelay(deps, sandbox, request, attachment, (r) => this.relays.delete(r));
+    if (!socket.writable || this.stopping) {
+      relay.end('client', 'the client left before the socket opened');
+      socket.destroy();
+      return;
+    }
+    this.relays.add(relay);
+    this.wss!.handleUpgrade(req, socket, head, (ws) => void relay.start(ws));
+  }
+
+  /** The caller: a runner credential with its session rule, or the owner's web login. */
+  private async authenticate(req: IncomingMessage, url: URL): Promise<ExecCaller> {
+    const webToken = url.searchParams.get('access_token');
+    if (webToken !== null) return { accountId: await this.webLogin(webToken), sessionId: null, via: 'web' };
+    const header = req.headers['authorization'];
+    const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : req.headers['x-runner-token'];
+    if (typeof token !== 'string' || token === '') throw new UnauthorizedException('missing runner token');
+    if (token.startsWith(PAT_PREFIX) || token.startsWith(TERMINAL_PREFIX) || isDriveMountToken(token)) {
+      throw new UnauthorizedException('A sandbox exec needs a runner credential or your web login');
+    }
+    const found = await this.prisma.runner.findFirst({ where: { tokenHash: sha256(token) }, include: RUNNER_OWNER_STATE });
+    if (!found) throw new UnauthorizedException('invalid runner token');
+    const runner = admitRunner(found);
+    await authorizeManagedRunnerInstance(this.prisma, runner.id, req.headers);
+    const sessionHeader = req.headers['x-orbit-session-id'];
+    const session = await this.control.callingSession({
+      accountId: runner.ownerId,
+      runnerId: runner.id,
+      sessionHeader: typeof sessionHeader === 'string' ? sessionHeader : undefined,
+    });
+    return { accountId: runner.ownerId, sessionId: session?.id ?? null, via: 'runner' };
+  }
+
+  /** The owner's account, from a web login's access token, as the browser viewer takes it. */
+  private async webLogin(token: string): Promise<string> {
+    const refuse = () => new Refusal(401, 'A sandbox exec needs a runner credential or your web login');
+    if (!token || token.startsWith(PAT_PREFIX) || token.startsWith(TERMINAL_PREFIX)) throw refuse();
+    let payload: { sub?: unknown };
+    try {
+      payload = await this.jwt.verifyAsync(token);
+    } catch {
+      throw refuse();
+    }
+    if (typeof payload.sub !== 'string') throw refuse();
+    if (this.disabled?.has(payload.sub)) throw new Refusal(401, 'account disabled');
+    return payload.sub;
+  }
+
+  /**
+   * The settle pass: the rows of running sandboxes that no live relay holds, against each sandbox's `ctl status`.
+   * Every write matches only a row still unheld, so two apiservers' passes, or a client reattaching meanwhile, agree.
+   */
+  async settle(): Promise<void> {
+    const deps = this.deps;
+    if (!deps || this.settling || this.stopping) return;
+    this.settling = true;
+    try {
+      const now = deps.now();
+      const rows = await unheldExecs(this.prisma, deps.runtime.lifecycle.deploymentId, now);
+      const bySandbox = new Map<string, typeof rows>();
+      for (const row of rows) bySandbox.set(row.sandboxId, [...(bySandbox.get(row.sandboxId) ?? []), row]);
+      for (const [sandboxId, held] of bySandbox) {
+        const pod = held[0].sandbox.podName;
+        if (!pod) continue;
+        const commands = await this.supervisorCommands(pod);
+        if (!commands) continue;
+        for (const row of held) {
+          const outcome = await settleExec(this.prisma, row, commands, now);
+          if (outcome !== 'unchanged') this.log.log(`sandbox ${sandboxId}: exec row ${row.id} settled (${outcome})`);
+        }
+      }
+    } catch (error) {
+      this.log.warn(`the sandbox exec settle pass failed: ${(error as Error).message}`);
+    } finally {
+      this.settling = false;
+    }
+  }
+
+  /** The supervisor's commands, by id, from `ctl status`; null when it cannot be asked now. */
+  private async supervisorCommands(pod: string): Promise<Map<string, SupervisorCommand> | null> {
+    const out: Buffer[] = [];
+    let exec: KubeExec;
+    try {
+      exec = await this.deps!.runtime.lifecycle.kube.exec(pod, { command: [SANDBOX_INIT, 'ctl', 'status'], onStdout: (chunk) => out.push(chunk) });
+    } catch {
+      return null;
+    }
+    const timer = setTimeout(() => exec.close(), CTL_QUERY_TIMEOUT_MS);
+    timer.unref?.();
+    try {
+      const { exitCode } = await exec.done;
+      if (exitCode !== 0) return null;
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { commands?: SupervisorCommand[] };
+      return new Map((status.commands ?? []).map((c) => [c.id, c]));
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/** The exec WebSocket's route; it listens only while sandboxes are on. */
+@Module({
+  imports: [AuthModule],
+  providers: [SandboxExecService],
+})
+export class SandboxExecModule {}
