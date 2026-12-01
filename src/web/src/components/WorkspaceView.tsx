@@ -65,6 +65,7 @@ import {
 } from '@ant-design/icons';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AgentToolsDrawer, agentToolsMenuStatus } from './AgentToolsDrawer';
+import { useReportChatOnScreen } from './BootGate';
 import {
   applyReferencePick,
   chipDeletionRange,
@@ -5841,6 +5842,8 @@ export function WorkspaceView({
     detachedNow,
     backToLatest: streamBackToLatest,
   } = stream;
+  // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
+  useReportChatOnScreen(!!selectedId && eventsSessionId === selectedId && !seeding);
   // The top pill: what is loading above, or the way back up once the reader has left the tail. It is
   // drawn in the header row — centred in it on a wide window, on a line of its own on a phone.
   // A page that lands within LOADING_OLDER_SHOW_AFTER_MS says nothing: only a slow one is announced.

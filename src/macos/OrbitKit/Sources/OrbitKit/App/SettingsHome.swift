@@ -405,4 +405,16 @@ public enum SettingsCopy {
     /// business rather than the person's — ChatGPT's own log out names the account, and this screen
     /// already shows that one row up, so the question would only repeat it.
     public static let signOutTitle = "Sign out?"
+
+    // MARK: Delete account (App Store Review Guideline 5.1.1(v))
+
+    public static let deleteAccount = "Delete Account"
+    public static let deleteAccountTitle = "Delete your account?"
+    /// What deleting does, said before it is done: at once, everywhere, and for good.
+    public static let deleteAccountMessage =
+        "You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. "
+        + "Your sessions, tasks, projects and files are erased within 30 days. This can't be undone."
+    public static let deleteAccountConfirm = "Delete Account"
+    public static let deletingAccount = "Deleting account…"
+    public static let deleteAccountFailed = "Couldn't delete your account"
 }

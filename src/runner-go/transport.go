@@ -1830,6 +1830,22 @@ func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWak
 	return receipt, err
 }
 
+// replyFileWakeReceipt is what the control plane did with a reply-file wake: queued a turn of the session, whose id
+// it names (ENQUEUED), or nothing (DROPPED) — the session has ended, or the reply was itself a correction's.
+type replyFileWakeReceipt struct {
+	Outcome string `json:"outcome"`
+	TurnID  string `json:"turnId,omitempty"`
+}
+
+// replyFileWake asks the control plane to queue a turn telling the agent which files turnID's reply linked that
+// could not be attached (requestReplyFileSelfFix).
+func (t *Transport) replyFileWake(sessionID, turnID, message string) (replyFileWakeReceipt, error) {
+	var receipt replyFileWakeReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/reply-file-wake",
+		map[string]string{"turnId": turnID, "message": message}, &receipt, 15*time.Second)
+	return receipt, err
+}
+
 // scheduledWakeupReceipt is what the control plane did with a schedule_wakeup call: holds a wakeup for
 // the session until dueAt, or a loop whose first tick is due then (SCHEDULED), or cancelled what was
 // waiting (CANCELLED). The shapes are docs/long-running-loop-contract.md §1.1's.

@@ -3659,10 +3659,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // check, under a retried lock_timeout. Only `session` loses a column; no preserved relation, trigger, function or
       // DONE fence changes, and no row is written.
       '1910_session_codex_sandbox_unavailable_drop',
+      // 1913 adds the nullable user.closed_at and user_identity.refresh_token_enc (catalog only, no default, no row
+      // rewritten) and widens user_identity_provider_chk to admit 'apple'. Only `user` and `user_identity` are touched;
+      // no trigger, function, preserved relation or DONE fence changes.
+      '1913_account_closure_apple_sign_in',
       // 1943 builds three partial indexes on run_event CONCURRENTLY (a tool call by session and tool_use id, its result
       // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
       // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
       '1943_run_event_tool_call_lookup_idx',
+      // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
+      // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
+      // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
+      '1951_account_purge',
       // 1963 sets two autovacuum storage parameters on `run_event` (insert threshold 50000, insert scale factor 0),
       // catalog only. No column, index, trigger, function, preserved relation or DONE fence changes, and no row is
       // read or written.

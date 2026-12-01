@@ -38,6 +38,8 @@ final class AppModel {
     var busy = false
     /// Continue with Google is under way: its sheet is up, or its ticket is being traded.
     var googleBusy = false
+    /// Sign in with Apple is under way: Apple's answer is being sent to the server.
+    var appleBusy = false
     /// What the login page's server offers besides a password (`GET /auth/methods`,
     /// docs/google-sign-in-design.md §6), read when the page appears and again when the server
     /// changes. Password only until the server answers, and for a server that can't say.
@@ -937,6 +939,64 @@ final class AppModel {
         } catch {
             errorText = LoginFailure.googleMessage(for: error)
         }
+    }
+
+    /// Sign in with Apple (iOS): Apple's answer to the request `SignInWithAppleButton` made with the
+    /// hash of `rawNonce`, sent to the server (`POST /auth/apple`) and then kept the way `login` keeps
+    /// a session. Cancelling Apple's sheet is not a failure.
+    func loginWithApple(_ result: Result<ASAuthorization, Error>, rawNonce: String) async {
+        guard !busy, !googleBusy, !appleBusy else { return }
+        errorText = nil
+        let authorization: ASAuthorization
+        switch result {
+        case .success(let value):
+            authorization = value
+        case .failure(let error):
+            if (error as? ASAuthorizationError)?.code == .canceled { return }
+            errorText = LoginFailure.appleFailed
+            return
+        }
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let tokenData = credential.identityToken,
+              let identityToken = String(data: tokenData, encoding: .utf8) else {
+            errorText = LoginFailure.appleFailed
+            return
+        }
+        guard let url = ServerURL.normalize(instanceField) else {
+            errorText = "Enter a valid instance URL"
+            return
+        }
+        configure(url)
+
+        appleBusy = true
+        defer { appleBusy = false }
+        let request = AppleSignInRequest(
+            identityToken: identityToken,
+            nonce: rawNonce,
+            authorizationCode: credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) },
+            name: AppleSignIn.displayName(given: credential.fullName?.givenName, family: credential.fullName?.familyName))
+        do {
+            _ = try await api!.signInWithApple(request)
+            UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)
+            user = try? await api!.me()
+            password = ""
+            signedIn = true
+        } catch {
+            errorText = LoginFailure.appleMessage(for: error)
+        }
+    }
+
+    /// Delete the account signed in (`DELETE /users/me`), then sign out here: the server has already
+    /// signed it out everywhere. Answers why it failed, or nil once it is deleted.
+    func deleteAccount() async -> String? {
+        guard let api else { return SettingsCopy.deleteAccountFailed }
+        do {
+            _ = try await api.deleteAccount()
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        logout()
+        return nil
     }
 
     /// The window Continue with Google's sheet is presented over, which macOS has to be told: the
