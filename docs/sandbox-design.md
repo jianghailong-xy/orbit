@@ -3,9 +3,11 @@
 **Status:** **decided** (owner, 2026-12-01): S1 = A; S2–S7 as recommended; S8; after the first review, S9–S13; then
 S14 and S15; after the second review, S16–S18. Nothing built. No board yet.
 
-**Reviews.** Claude Fable 5.2 reviewed this design twice on 2026-12-01:
+**Reviews.** Claude Fable 5.2 reviewed this design three times on 2026-12-01:
 - the first draft, against the code at `bf86ae839c` (findings F1–F15);
-- the Ceph and Kubernetes draft, at `a98caeb7e8` (findings N1–N9).
+- the Ceph and Kubernetes draft, at `a98caeb7e8` (findings N1–N9);
+- the result, at `0f388e0e78`: no blocking problems. Its seven notes are applied, or placed in the spike or the task
+  that meets them, and its build plan is §14.
 
 Every finding is folded in below.
 
@@ -137,9 +139,9 @@ deletes the Pod; the PVC, and with it every file the agent installed or wrote an
 - **Runtime readiness** is a live fact, and what it checks is behaviour, not only the objects being there.
   - Every minute, the manager checks that the profile's `RuntimeClass` and the sandbox StorageClass exist.
   - Every 10 minutes, and after every apiserver start, it runs a **canary Pod** in the sandbox namespace, under the
-    same runtime class and NetworkPolicy. The canary must be refused at every address in the profile's
-    `sandboxBlockedCidrs` (§4.4), at a private address and at the cluster's DNS service, and must reach a public
-    address and the profile's resolvers.
+    same runtime class and NetworkPolicy. The canary must be refused at every target in the profile's
+    `sandboxProbeTargets` (§4.4) and at the cluster's DNS service, and must reach a public address and the profile's
+    resolvers.
 
   While any check fails, `sandbox_create` and `sandbox_wake` are refused with `SANDBOX_RUNTIME_MISSING`,
   `SANDBOX_STORAGE_MISSING` or `SANDBOX_NETWORK_UNPROVEN`. The switch itself is unchanged.
@@ -161,8 +163,8 @@ deletes the Pod; the PVC, and with it every file the agent installed or wrote an
     row expects, and only in one of two exact shapes (§4.3).
     - **An unpack Pod** has the row's digest, the unpack command, the row's claim and one `emptyDir`, and no added
       capability.
-    - **A run Pod** has the base image, the row's claim, `CAP_SYS_ADMIN` as its only added capability, and nothing
-      else added.
+    - **A run Pod** has the base image, a read-only root filesystem, the row's claim, `CAP_SYS_ADMIN` as its only
+      added capability, and nothing else added.
     - **Both** must have:
       - the gVisor runtime class;
       - `automountServiceAccountToken: false` and `enableServiceLinks: false`;
@@ -226,6 +228,8 @@ with `IMAGE_TOO_LARGE`.
 - image `orbit-sandbox-base`: `scratch` plus `orbit-sandbox-init` at `/.orbit/init`, shipped with each release and
   never pulled from a user's registry;
 - the PVC mounted whole at `/.orbit/vol`;
+- `readOnlyRootFilesystem: true`, so a command that leaves the chroot cannot replace `/.orbit/init`, which the next
+  `pods/exec` would run with `CAP_SYS_ADMIN`;
 - user 0, the runtime's default capabilities plus `CAP_SYS_ADMIN` (S16). Kubernetes requires
   `allowPrivilegeEscalation` to be true with that capability, and it applies inside gVisor's kernel;
 - `terminationGracePeriodSeconds: 30`;
@@ -234,13 +238,16 @@ with `IMAGE_TOO_LARGE`.
 **What the supervisor does at start:**
 1. It mounts, under `/.orbit/vol/rootfs`: `proc`; `sysfs`, read-only; `/dev`, bound from the container; a fresh
    `tmpfs` on `/run`; and the container's `/etc/resolv.conf` and `/etc/hosts`, bound over the image's.
-2. **It proves its egress before it accepts any command.** A connection to the first address of each
-   `sandboxBlockedCidrs` entry, and to a private address, must be refused. Until they are, `ctl run` answers "the
+2. **It proves its egress before it accepts any command.** A connection to every target in `sandboxProbeTargets`
+   must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
+   (6443) on the node's private and public addresses. A refusal at an address where nothing listens would prove
+   nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
    sandbox's network is not yet confined". If they are not refused within 60 s, the supervisor exits, and the sandbox
    fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules.
 3. Then it serves commands. Each runs chrooted into `rootfs`, in its working directory, with the row's image
    environment (sent by the manager in the `ctl run` call) and `HOME=/root`. Each has `no_new_privs`, and
-   `CAP_SYS_ADMIN` dropped from its bounding set.
+   `CAP_SYS_ADMIN` dropped from its bounding set. A `tty` command gets a pty the supervisor allocates inside the
+   sandbox.
 
 **What the supervisor does at stop:** on SIGTERM it signals every process group, waits 20 s, kills what is left, syncs
 the volume, and exits.
@@ -264,6 +271,8 @@ The run Pod never needs the requested image again, so a wake works even if the i
 
   That refuses the node by any address, the Ceph monitors and OSDs, the Kubernetes API, the kubelet, every runner Pod
   and every other sandbox.
+- **Probe targets.** The profile's `sandboxProbeTargets` lists `host:port` pairs inside the refused ranges that are
+  known to listen (§3, §4.3). The operator keeps it beside `sandboxBlockedCidrs`.
 - **No cluster DNS.** Pods use `dnsPolicy: None` with the profile's public resolvers (`sandboxResolvers`), so a sandbox
   cannot resolve or reach cluster names.
 - **Enforcement is proven, not assumed.** k3s's embedded policy controller (kube-router) must be on. The canary (§3)
@@ -355,15 +364,17 @@ the failure:
 | `PROVISIONING` | 5 min |
 | `UNPACKING` | 10 min (the 5-minute pull included) |
 | `STARTING` | 5 min (the egress proof included) |
-| `SEEDING` | 15 min |
+| `SEEDING` | 15 min, after which the seed fails as above |
 | `WAKING` | 10 min (the old attachment's release included) |
 | `STOPPING` | 5 min, after which the Pod is deleted with no grace |
 
 **Failures.**
-- **A sandbox that fails before it first ran** (`RESOLVING` to `STARTING`) has its PVC deleted at once. A half-copied
+- **A sandbox that fails before it first ran** (`RESOLVING` to `STARTING`, until its supervisor has accepted its
+  first command) has its PVC deleted at once. A half-copied
   image is never kept, never counts toward the 5 kept, and can never be woken.
-- **A sandbox that fails in `SEEDING` or `WAKING`** has run before, so its PVC is kept as for `STOPPED`, and it can be
-  woken again.
+- **A sandbox that fails in `WAKING`** has run before, so its PVC is kept as for `STOPPED`, and it can be woken again.
+- **A seed that fails** does not fail the sandbox. It goes to `RUNNING` with `SEED_FAILED` recorded and the
+  session told, so the agent can retry with `cp` (§7.1).
 
 **Whom it runs for.** A sandbox runs **for** the session that created it or last woke it. One the owner made or woke
 from their own terminal (S17) runs for no session.
@@ -583,7 +594,8 @@ secret.
   `reservedEphemeralMiB`, `reservedPods`, `reservedAttachments`, `reservedDiskGiB`;
 - `state`, `stateDeadlineAt`, `stopReason`, `purgeReason`, `failure` (in English, as Kubernetes or the supervisor
   reported it);
-- `hasRun` (set at its first `RUNNING`; §6's failure rule reads it);
+- `hasRun` (set when its supervisor first accepts a command, at the end of `STARTING`; §6's failure rule reads it);
+- `seedFailure` (the reason a seed failed, if it did);
 - `diskUsedBytes`, `diskMeasuredAt`;
 - `createdAt`, `runStartedAt`, `stopsAt`, `stoppedAt`, `purgeAt`, `purgedAt`.
 
@@ -636,7 +648,8 @@ constraint. Purged rows are kept 30 days, then deleted.
   a private address, and the cluster DNS service. DNS through the public resolvers and a public address must work.
   Measure how long after a Pod starts its rules take effect.
 - **Copy.** Unpack `orbit-sandbox`, `postgres:17`, `ubuntu:24.04` and `alpine` onto an XFS PVC on `rbd-nbd`, through
-  gVisor's file proxy. Check that hard links, extended attributes and file capabilities survive.
+  gVisor's file proxy. Check that hard links, extended attributes and file capabilities survive, and whether
+  containerd mounts an image's `VOLUME` paths as separate filesystems, which "one filesystem only" would skip.
 - **Chroot.** Run them under the supervisor with `CAP_SYS_ADMIN` inside gVisor:
   - mounting `proc`, `sysfs`, `/dev`, `/run` and the bound files works;
   - a command cannot mount once the capability is dropped from its bounding set;
@@ -648,7 +661,7 @@ constraint. Purged rows are kept 30 days, then deleted.
 - **Wake.** Stop, wake, and check that the files and Postgres data are there.
 
 **v1 (Kubernetes backend, lab then .3):** §3–§8, §10, and §9's v1 row. Before .3: Q2 settled, k3s's policy controller
-confirmed on, `sandboxBlockedCidrs` written, the kubelet's image GC thresholds set, and Q8's numbers in the profile.
+confirmed on, `sandboxBlockedCidrs` and `sandboxProbeTargets` written, the kubelet's image GC thresholds set, and Q8's numbers in the profile.
 Accepted when:
 
 1. **Basic flow.** A Cloud session creates a sandbox with the default image and `seed: checkout`. It starts Postgres,
@@ -712,7 +725,8 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 - **Q7.** Which RBAC verb a WebSocket `pods/exec` needs on k3s v1.37.
 - **Q8.** The sandbox budget on .3: how much of the 10 TiB usable goes to sandboxes, and the CPU, memory, Pods and
   attachments all running sandboxes may hold. The node has 8 CPU and 62 GiB and also runs Ceph. A starting point for
-  the owner and operator to correct: 1 TiB of Ceph, 4 CPU and 16 GiB of requests, 8 Pods and 8 attachments.
+  the owner and operator to correct: 1 TiB of Ceph, 4 CPU and 16 GiB of requests, 8 Pods and 8 attachments. The canary (§3) counts in them, and
+  in the namespace's ResourceQuota.
 - **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
   finds that their egress is not limited some other way, it is reported as its own task.
 
@@ -720,3 +734,41 @@ Closed questions:
 - Q1, Q4 and Q6 of earlier drafts were closed by S14: storage is the PVC, Kubernetes is the backend, and the Docker
   channel topology no longer applies.
 - The `subPath` questions of the Kubernetes draft were closed by S16.
+
+## 14. Build plan (v1)
+
+Drafted by Claude Fable 5.2 in its third review. Sizes: S under a day, M 1–2 days, L 3–4 days, XL about a week.
+**CP** marks the critical path.
+
+| # | Task | Delivers | Depends | Acceptance | Size |
+| --- | --- | --- | --- | --- | --- |
+| T1 **CP** | Spike in the k3s lab | gVisor and RuntimeClass on lab k3s; every §12 spike bullet; Q7 answered; probe-target and rule-delay results | none | every spike bullet has a measured result or a recorded difference | L |
+| T2 | Operator and owner inputs | Q2, Q5, Q8, `sandboxBlockedCidrs`, `sandboxProbeTargets`, resolvers, kubelet image GC, written into the deployment record | none (T1 informs Q8) | each value recorded | S |
+| T3 | Schema, switch, profile | `ManagedSandbox`, `ManagedSandboxExec` and migration; the sandbox gate; profile fields; the claim field that offers the tools | none | gate and profile specs; switch half of §12.13 | M |
+| T4 **CP** | Supervisor A | `orbit-sandbox-init`: unpack, PID 1, mounts, egress proof, stop sequence | T1 | unit tests; in a lab Pod a top-level file and directory survive; an unconfined Pod accepts no command | L |
+| T5 **CP** | Supervisor B | `ctl run/attach/kill/status/tar-in/tar-out/df`, output offsets, unattached kill, pty, capability drop | T4 | reattach replays from offset; a kill leaves no process; a command cannot mount | L |
+| T6 | Images and release | `orbit-sandbox` and `orbit-sandbox-base` built and pushed with each release | T4 | both images by digest; Postgres, Node and Go present | M |
+| T7 | Kubernetes client | sandbox-namespace client; PVC and Pod calls; WebSocket `pods/exec` transport | T1, T3 | transport specs; a lab exec round trip | M |
+| T8 | Cluster manifests and admission | namespace, ServiceAccount, Role, NetworkPolicy, ResourceQuota, StorageClass; row-driven Pod whitelist; `pods/exec` CONNECT rule | T1, T3 | §12.9's webhook, manager-exec and Orbit-down bullets, in the lab | L |
+| T9 | Capacity and caps | sandbox pool row, per-sandbox reservation, account caps under the advisory lock | T3 | §12.7's twenty concurrent creates | M |
+| T10 **CP** | Manager lifecycle | registry digest, configuration and size; create, unpack, start, wake, stop, delete, purge; deadlines and failure rules | T3, T4, T7, T9 | §12.4, §12.6; §12.3 without a seed, in the lab | XL |
+| T11 | Sweep, readiness, idle | sweep, `LOST`, orphan Pods, PVC report, canary, TTL and idle, notices, `SANDBOX` work reason, switch-off stops | T10 | §12.5, §12.12, §12.14; the canary bullet of §12.9 | L |
+| T12 | Control routes and auth | create, wake, list, extend, stop and delete routes; the session rule; the mode gate; owner login; 404 for other accounts | T10 | §12.11; §12.9's first two bullets | M |
+| T13 **CP** | Exec relay and gateway | the exec WebSocket, `v=1` frames, exec rows and heartbeat, cap of 8, pings; nginx locations | T5, T7, T12 | §12.2 with a test client; a handover keeps the command alive | L |
+| T14 **CP** | CLI | `orbit sandbox` commands; exec client with reattach and exit 255; `cp` with the extraction rules on three OSes | T12, T13 | §12.2, §12.10 | L |
+| T15 | MCP tools and guidance | six tools, the `guide` topic, the instruction line, the catalog doc | T12 | tool contract tests; absent when the claim field is off | M |
+| T16 **CP** | `bg_run {sandbox}` and seed | argv build, card text and rules, kill by command id, the `SEEDING` step | T14 | §12.8; the seed half of §12.1 | L |
+| T17 | Web panel row | the Sandboxes row with Stop and Delete | T12 | the Stop bullet of §12.5, with payloads from a real apiserver | M |
+| T18 **CP** | Lab acceptance | all of §12.1–14 in the lab, with a registered Mac and Windows machine, and the fixes they need | T1–T17 | every criterion has evidence | L |
+| T19 **CP** | .3 rollout | gVisor on .3, manifests, profile, switch on; §12.1, §12.3 and §12.9 repeated on .3; the operator runbook and the self-hosting section | T18, T2 | §12.9's egress on .3, the node's public address included; the owner's sign-off | L |
+
+- **Critical path:** T1 → T4 → T5 → T10 → T13 → T14 → T16 → T18 → T19.
+- **Waves:**
+  - first: T1, T2 and T3;
+  - after T1 and T3: T4, T7, T8 and T9, then T6;
+  - after T10: T11 and T12, then T13, T15 and T17;
+  - last: T14, T16, T18 and T19, in that order.
+- **Needs the owner or the .3 operator:** all of T2; T1's answers on Q7 and on how long the policy takes to apply;
+  and T19's install, policy-controller check, kubelet GC and budget cut.
+- **Hold point:** if T1 finds that mounts or extended attributes do not work under gVisor as S16 assumes, T4 and T10
+  change shape. They wait for T1's report.
