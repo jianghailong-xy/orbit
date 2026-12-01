@@ -50,6 +50,8 @@ struct UserBubbleView: View {
     @Environment(\.sessionImagePreview) private var sessionPreview
     /// Set while the session is held by its runner's update, naming the bubble whose foot row says so.
     @Environment(\.runnerUpdatingFoot) private var runnerUpdatingFoot
+    /// Set while a turn its owner started over the runner's limit runs, naming the message that opened it.
+    @Environment(\.runningOverLimitFoot) private var runningOverLimitFoot
     /// The held tag's Cancel, offered where `HeldCancel.offers` says this message can still be taken back.
     @Environment(\.heldCancel) private var heldCancel
     /// A `Not sent` bubble's Retry and Put back, set by the console's transcript.
@@ -63,6 +65,12 @@ struct UserBubbleView: View {
         guard let foot = runnerUpdatingFoot, foot.bubbleID == bubble.id,
               !bubble.pending || (!bubble.queued && !bubble.steer && !bubble.undelivered) else { return nil }
         return foot
+    }
+
+    /// This bubble's `Running  over limit · 17/16`, where its turn is the one over the limit.
+    private var overLimit: RunningOverLimit? {
+        guard let foot = runningOverLimitFoot, foot.bubbleID == bubble.id else { return nil }
+        return foot.overflow
     }
 
     private var images: [TurnAttachment] { bubble.attachments.filter(\.isImage) }
@@ -271,7 +279,7 @@ struct UserBubbleView: View {
     // (empty text) has nothing to copy, so the row is suppressed unless it has a state to show.
     @ViewBuilder
     private var meta: some View {
-        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil {
+        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil {
             if delivered {
                 // A phone's column is too narrow for copy, time and "Sent to the agent in English ·
                 // Hide original" together: rather than wrap the foot into two lines beside the time,
@@ -386,6 +394,11 @@ struct UserBubbleView: View {
             // What holds this message (web `QueuedFootCtx`): always shown, unlike the time.
             if let heldFoot {
                 RunnerUpdatingTagView(foot: heldFoot, onCancel: heldCancelPress)
+            }
+            // A turn started over the runner's limit, at the end of its message's own row (web parity), not
+            // on a row of its own under it.
+            if let overLimit {
+                RunningOverLimitTagView(overflow: overLimit)
             }
         }
         // Reserve at least one line for the meta row.

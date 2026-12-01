@@ -487,6 +487,28 @@ class ComposerDeviceTest {
         SystemClock.sleep(1500)
         shot("sent")
     }
+    /**
+     * Files → Storage with a full Drive (docs/mocks/drive-account-quota/02-storage): 52.1 GiB of a 50 GiB Drive quota, 8.3 GiB of
+     * everything else. The attachments read still carries the 50 GiB attachment quota production had before the Drive quota, so
+     * one capture serves before (the page drew that) and after (the page draws the Drive's).
+     */
+    @Test fun driveStorageQuota() = journey("drive-storage") {
+        val gib = 1024L * 1024 * 1024
+        login("""{"driveUsage":{"totalBytes":${(60.4 * gib).toLong()},"driveBytes":${(52.1 * gib).toLong()},"trashBytes":${(4.8 * gib).toLong()},
+            "otherBytes":${(8.3 * gib).toLong()},"quotaBytes":${50 * gib}},
+            "storageUsage":{"totalBytes":${(8.3 * gib).toLong()},"fileCount":3120,"quotaBytes":${50 * gib},"projects":[],"tasks":[],
+            "weeks":[{"weekStart":"2026-11-23","bytes":${2 * gib}},{"weekStart":"2026-11-30","bytes":${5 * gib}}]}}""")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Open navigation").performClick()
+        val driveTab = hasText("Drive") and SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)
+        compose.waitUntil(15000) { compose.onAllNodes(driveTab).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(driveTab).performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-row").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drive-storage-row").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-total").fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(1200)
+        capture("drive-storage-full")
+    }
     private fun login(setup: String? = null) {
         compose.waitUntil(10000) { app.session.state.value !is AuthState.Restoring }
         runBlocking { app.session.logout() }; control("""{"reset":true}""")
