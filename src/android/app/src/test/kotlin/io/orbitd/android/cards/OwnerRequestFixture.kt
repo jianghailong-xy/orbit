@@ -29,6 +29,8 @@ internal class OwnerRequestFixture {
     @Volatile var staleApply = false
     /** CHANGE: the apply door's reply, verbatim, when a test holds one from a real server. */
     @Volatile var applyReply: String? = null
+    /** GIT_IDENTITY: the git-identity door's status and body, verbatim, as a real server answered. */
+    @Volatile var gitIdentityReply: Pair<Int, String>? = null
     @Volatile var me: JsonObject = buildJsonObject { put("id", "u"); put("email", "u@example.test"); put("name", "U") }
 
     private val server = MockWebServer().apply {
@@ -66,6 +68,10 @@ internal class OwnerRequestFixture {
                         val door = parts.drop(2).joinToString("/")
                         if (refuseUntranslated && door in setOf("done", "decline") && body["sendAsWritten"] != JsonPrimitive(true))
                             return json(422, """{"code":"TRANSLATION_FAILED","message":"The answer could not be translated, so nothing was recorded."}""")
+                        if (door == "git-identity") return gitIdentityReply?.let { (status, reply) ->
+                            if (status == 200) held[id] = Json.parseToJsonElement(reply).jsonObject
+                            json(status, reply)
+                        } ?: json(404, "{}")
                         val next = when (door) {
                             "done" -> ended("DONE") { put("answer", body) }
                             "apply-settings" -> if (staleApply) return json(409, """{"code":"SETTINGS_STALE","message":"SETTINGS_STALE"}""")

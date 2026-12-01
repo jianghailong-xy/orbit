@@ -5385,7 +5385,8 @@ export class WikiService {
    * a quote may repeat one without ever looking like a credential.
    */
   async envLiterals(reader: Pick<PrismaService, 'workspace'>, ownerId: string): Promise<string[]> {
-    const workspaces = await reader.workspace.findMany({ where: { ownerId }, select: { env: true } });
+    // The owner's own workspaces: the Drive-chat workspace holds no env of theirs (visible-workspace.ts).
+    const workspaces = await reader.workspace.findMany({ where: { ownerId, systemPurpose: null }, select: { env: true } });
     const literals: string[] = [];
     for (const workspace of workspaces) {
       const env = workspace.env;

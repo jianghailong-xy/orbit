@@ -1130,6 +1130,15 @@ public final class APIClient: @unchecked Sendable {
         try await post("owner-requests/\(id)/apply", body: body)
     }
 
+    /// A GIT_IDENTITY card's Save and continue: the server saves the name and email to the repository's .git/config on its
+    /// runner, resumes the paused writes and settles the card DONE. 400 for a blank or multi-line value, nothing sent.
+    public func answerOwnerRequestGitIdentity(_ id: String, _ body: OwnerRequestGitIdentityBody) async throws -> OwnerRequest {
+        var request = try makeRequest("owner-requests/\(id)/git-identity", method: "POST", body: body)
+        // The server waits up to a minute for the runner to save it before answering, so this waits longer than that.
+        request.timeoutInterval = 75
+        return try decoder.decode(OwnerRequest.self, from: try await send(request))
+    }
+
     /// A SETTINGS_CHANGE card's Save changes (design §5.2): writes the proposed values and settles the card DONE. A value
     /// that moved since is refused 409 SETTINGS_STALE and nothing is written.
     public func applyOwnerRequestSettings(_ id: String) async throws -> OwnerRequest {

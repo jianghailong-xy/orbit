@@ -12,6 +12,7 @@ import {
 import { workspaceCloneReason } from '../common/workspace-clone-gate';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors } from '../workspaces/start-anchor';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { PushService } from '../push/push.service';
 import { ProjectOrphanSweepService } from '../projects/project-orphan-sweep.service';
 import {
@@ -2978,8 +2979,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    */
   private async assertOwnedWorkspace(ownerId: string, workspaceId?: string | null): Promise<void> {
     if (!workspaceId) return;
+    // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
     const workspace = await this.prisma.workspace.findFirst({
-      where: { id: workspaceId, ownerId, deletedAt: null },
+      where: { id: workspaceId, ownerId, ...VISIBLE_WORKSPACE },
       select: { id: true },
     });
     if (!workspace) throw new ForbiddenException('workspace not found');
@@ -7737,7 +7739,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         : Promise.resolve([]),
       assigneeIds.length
         ? this.prisma.workspace.findMany({
-            where: { id: { in: assigneeIds }, ownerId, deletedAt: null },
+            where: { id: { in: assigneeIds }, ownerId, ...VISIBLE_WORKSPACE },
             select: { id: true, runnerId: true },
           })
         : Promise.resolve([]),
@@ -8007,7 +8009,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     }
     if (snapshot.workspaceIds.length) {
       const rows = await tx.workspace.findMany({
-        where: { id: { in: snapshot.workspaceIds }, ownerId, deletedAt: null },
+        where: { id: { in: snapshot.workspaceIds }, ownerId, ...VISIBLE_WORKSPACE },
         select: { id: true },
       });
       if (rows.length !== snapshot.workspaceIds.length) drift('an assignee workspace');
@@ -14610,7 +14612,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (!ids?.length) return [];
     const unique = [...new Set(ids)];
     return this.prisma.workspace.findMany({
-      where: { id: { in: unique }, ownerId },
+      // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
+      where: { id: { in: unique }, ownerId, systemPurpose: null },
       select: { id: true, runnerId: true },
     });
   }

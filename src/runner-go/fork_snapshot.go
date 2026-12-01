@@ -170,13 +170,14 @@ func snapshotCheckout(dir, message string) (sha, head string, err error) {
 	if tree == headTree {
 		return head, head, nil
 	}
-	commitEnv := env
-	if email, _ := git(dir, "config", "user.email"); email == "" {
-		commitEnv = append(commitEnv,
-			"GIT_AUTHOR_NAME=Orbit", "GIT_AUTHOR_EMAIL=orbit@localhost",
-			"GIT_COMMITTER_NAME=Orbit", "GIT_COMMITTER_EMAIL=orbit@localhost")
+	// The snapshot is the user's commit, under their own git identity: none is invented.
+	if err := requireGitIdentity(dir); err != nil {
+		return "", "", fmt.Errorf("forkFromSession: %w", err)
 	}
-	sha, err = gitEnv(dir, commitEnv, "commit-tree", tree, "-p", head, "-m", message)
+	sha, err = gitEnv(dir, env, "commit-tree", tree, "-p", head, "-m", message)
+	if ie := asGitIdentityError(classifyGitIdentity(dir, err)); ie != nil {
+		return "", "", fmt.Errorf("forkFromSession: %w", ie)
+	}
 	if err != nil || !fullSha.MatchString(sha) {
 		return "", "", fmt.Errorf("forkFromSession: commit-tree failed: %w", err)
 	}
