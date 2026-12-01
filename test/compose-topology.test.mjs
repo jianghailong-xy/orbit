@@ -162,6 +162,12 @@
 // without a pin here, which left this file red there. The account owner approved the three lines on 2026-11-27 (in
 // session 354bD7rmAscc6Yi0PBsEI: "Fix both of these"), and the block below pins them.
 //
+// Sign in with Apple (2247ecbb91, docs/configuration.md) added five apiserver environment lines, APPLE_SIGN_IN_CLIENT_IDS,
+// APPLE_SIGN_IN_SIGNUP, APPLE_SIGN_IN_TEAM_ID, APPLE_SIGN_IN_KEY_ID and APPLE_SIGN_IN_KEY, each empty unless the host's
+// .env sets it, and Sign in with Apple is off while CLIENT_IDS is empty. No service, mount or port is added. It reached
+// main without a pin here, which left this file red there. The coordinator of project 356pdN9lE8BrVO0QzL5lK approved
+// this pin on 2026-12-01 (Orbit task 356yaYqcmphctikQUNxFs), and the block below pins them.
+//
 // On 2026-11-19 the Orbit Cloud browser's switch (project 34z8OKBXxDRYsIZwzJ35E, docs/runner-browser-design.md §2)
 // gained its apiserver environment line, ORBIT_MANAGED_RUNNER_BROWSER_ENABLED, off unless the host's .env says true,
 // right after the managed runners' switch (Orbit task 3507XXbnib94qfwmCPaOA, filed by that project's coordinator).
@@ -545,6 +551,15 @@ const APPROVED_APISERVER_BLOCKS = [
     '      APNS_SANDBOX_KEY_ID: "${APNS_SANDBOX_KEY_ID:-}"',
     '      APNS_PRODUCTION_KEY: "${APNS_PRODUCTION_KEY:-}"',
     '      APNS_PRODUCTION_KEY_ID: "${APNS_PRODUCTION_KEY_ID:-}"',
+  ],
+  // Sign in with Apple (2026-12-01, the top of this file), each empty unless the host's .env sets it. The lines come
+  // right after the APNs ones, before FCM's.
+  [
+    '      APPLE_SIGN_IN_CLIENT_IDS: "${APPLE_SIGN_IN_CLIENT_IDS:-}"',
+    '      APPLE_SIGN_IN_SIGNUP: "${APPLE_SIGN_IN_SIGNUP:-}"',
+    '      APPLE_SIGN_IN_TEAM_ID: "${APPLE_SIGN_IN_TEAM_ID:-}"',
+    '      APPLE_SIGN_IN_KEY_ID: "${APPLE_SIGN_IN_KEY_ID:-}"',
+    '      APPLE_SIGN_IN_KEY: "${APPLE_SIGN_IN_KEY:-}"',
   ],
   // Web Push to browsers (2026-11-27, the top of this file), each empty unless the host's .env sets it. The lines come
   // right after FCM's, before the runner link's.
