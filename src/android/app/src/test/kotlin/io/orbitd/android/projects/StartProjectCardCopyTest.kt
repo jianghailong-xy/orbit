@@ -48,6 +48,10 @@ class StartProjectCardCopyTest {
             "eachMergeIntoMain" to StartProjectCopy.eachMergeIntoMain, "criteriaChanges" to StartProjectCopy.criteriaChanges,
             "automaticByDefault" to StartProjectCopy.automaticByDefault, "coordinatorSuggestedOff" to StartProjectCopy.coordinatorSuggestedOff,
             "restSuggested" to StartProjectCopy.restSuggested, "changeLater" to StartProjectCopy.changeLater,
+            // The review's words (docs/design/start-card-system.md): the badge and the preview's foot under the iOS sheet's names.
+            "provenance" to StartProjectCopy.fromOrbit, "tapToOpenGraph" to StartProjectCopy.openWholeGraph,
+            "zoomOutForWholePlan" to StartProjectCopy.zoomOutForWholePlan, "openGraph" to StartProjectCopy.openGraph,
+            "openGraphLabel" to StartProjectCopy.openGraphLabel, "enterHint" to StartProjectCopy.enterHint,
         ).forEach { (name, value) -> assertDeclares(start, name, value) }
         // How it runs, as the start card draws it.
         listOf("tasksLandOn" to RunSettings.tasksLandOn, "lineProjectBranch" to RunSettings.lineProjectBranch, "lineProjectBranchHint" to RunSettings.lineProjectBranchHint,
@@ -58,6 +62,7 @@ class StartProjectCardCopyTest {
             "automaticOnChecked" to RunSettings.automaticOnChecked, "automaticOnUnchecked" to RunSettings.automaticOnUnchecked,
             "automaticOnMain" to RunSettings.automaticOnMain, "automaticOff" to RunSettings.automaticOff, "automaticOffMain" to RunSettings.automaticOffMain,
             "mergeCheckSet" to RunSettings.mergeCheckSet, "mergeCheckNone" to RunSettings.mergeCheckNone, "mergeCheckNoneSays" to RunSettings.mergeCheckNoneSays,
+            "landingCheckNotUsed" to RunSettings.landingCheckNotUsed,
         ).forEach { (name, value) -> assertDeclares(start, name, value) }
         // The page's half: the start's row and the tag of a project nobody has started.
         listOf("notStarted" to StartProjectCopy.notStarted, "rowAsked" to StartProjectCopy.rowAsked, "rowOwn" to StartProjectCopy.rowOwn,
@@ -66,6 +71,18 @@ class StartProjectCardCopyTest {
         assertTrue(start.contains("static let maxConcurrentTasks = ${StartProjectCopy.maxConcurrentTasks}\n"))
         assertTrue(start.contains("static let defaultEscalationSeconds = 7_200\n"))
         assertEquals(7_200, StartProjectCopy.defaultEscalationSeconds)
+    }
+
+    /** The review's words of docs/design/start-card-system.md that the web declared first: the one-column plan preview's foot and the
+     * landing check row's value on a main line, held to projectStart.ts under their web names (and, by ProjectCopyParityTest, to
+     * OrbitKit's). */
+    @Test fun theReviewsNewWordsAreTheWebsUnderTheirNames() {
+        val words = File(root, "src/web/src/lib/projectStart.ts").readText()
+        listOf("START_OPEN_WHOLE_GRAPH" to StartProjectCopy.openWholeGraph, "RUN_LANDING_CHECK_NOT_USED" to RunSettings.landingCheckNotUsed,
+            "START_VIEW_DETAILS_AND_ACT" to io.orbitd.android.core.cards.CardPreviews.viewDetailsAndAct,
+            "START_VIEW_DETAILS" to io.orbitd.android.core.cards.CardPreviews.viewDetails).forEach { (name, value) ->
+            assertTrue("$name drifted: projectStart.ts no longer declares it as \"$value\"", words.contains("export const $name = '$value';"))
+        }
     }
 
     @Test fun theNoLineRequestUsesTheWebsCopyAndRules() {
