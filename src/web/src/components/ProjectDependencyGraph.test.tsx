@@ -616,13 +616,13 @@ describe('the start card’s plan as a graph', () => {
     };
   };
 
-  it('draws a plan that fits a wide conversation, and lists one squeezed into a phone’s sheet', () => {
+  it('draws a plan that fits a wide conversation whole, and not one squeezed into a phone’s sheet', () => {
     // The card's canvas at the transcript's full width; the review sheet on a 390pt phone.
     expect(startPlanGraphFits(wikiPlan(), 688)).toBe(true);
     expect(startPlanGraphFits(wikiPlan(), 358)).toBe(false);
   });
 
-  it('lists a plan the server folded or cut short, and has no answer before the card is measured', () => {
+  it('never fits a plan the server folded or cut short, and has no answer before the card is measured', () => {
     expect(startPlanGraphFits({ ...wikiPlan(), folded: true }, 688)).toBe(false);
     expect(startPlanGraphFits({ ...wikiPlan(), truncated: true }, 688)).toBe(false);
     expect(startPlanGraphFits(wikiPlan(), 0)).toBe(false);
@@ -630,7 +630,7 @@ describe('the start card’s plan as a graph', () => {
   });
 
   it('decides by the same fit the canvas then draws, so a drawn plan is never the frontier reading', () => {
-    // A long chain fits no card legibly: the card lists it rather than drawing a dashed line.
+    // A long chain is too tall for a capped picture: drawn whole it would be a dashed line.
     expect(startPlanGraphFits(chain(30, 0), 688)).toBe(false);
     // And the canvas the card does draw always fits its plan whole, whatever the zoom.
     const overview = overviewOf(chain(30, 0), 'TB');

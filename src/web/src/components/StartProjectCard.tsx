@@ -742,10 +742,10 @@ export function StartProjectCard({
         </div>
         <div className="start-card-side">
 
-        {/* The plan: the project page's task graph while the whole of it fits the card legibly —
-            what waits on what, task by task — and otherwise by level (what starts now, what runs
-            together, the task that needs the owner) with the graph full screen a press away. A
-            drawn graph's rows are its layout's, not levels, so its head counts tasks only. */}
+        {/* The plan: the project page's task graph — what waits on what, task by task — whole, or on
+            its frontier when it does not fit (`StartPlanGraph`). By level (what starts now, what runs
+            together, the task that needs the owner) only where there is no graph to draw. A drawn
+            graph's rows are its layout's, not levels, so its head counts tasks only. */}
         <div className="start-card-section">
           {startPlanHead(plan.count, graphDrawn ? 1 : (plan.levels?.length ?? 1))}
         </div>

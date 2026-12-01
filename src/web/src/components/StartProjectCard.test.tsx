@@ -37,6 +37,7 @@ import {
   RUN_MERGE_CHECK_TIMEOUT_UNIT,
   START_CHAT_PLACEHOLDER,
   START_NOT_RECORDED,
+  START_OPEN_WHOLE_GRAPH,
   START_OPENS_COORDINATOR,
   START_PROJECT_ACTION,
   START_PROJECT_TITLE,
@@ -95,24 +96,39 @@ vi.mock('../api', async (importOriginal) => {
   return { ...actual, api: vi.fn() };
 });
 
-/** The graph is React Flow, which jsdom cannot lay out: whether the plan fits is the arithmetic's
- *  (`startPlanGraphFits`, ProjectDependencyGraph.test.tsx), and what the card does with the answer
- *  is under test here — so the answer is the test's to give. */
+/** The canvas is React Flow, which jsdom cannot lay out: whether the plan fits is the arithmetic's
+ *  (`startPlanGraphFits`, ProjectDependencyGraph.test.tsx), so the answer is the test's to give.
+ *  What stands in the card for that answer (`StartPlanGraph`, and the card around it) is the real
+ *  code; `loads: false` is its chunk failing to arrive. */
 const planGraph = vi.hoisted(() => ({ fits: false, loads: true }));
-vi.mock('./StartPlanGraph', async () => {
-  const { createElement, Fragment, useEffect } = await import('react');
+vi.mock('./StartPlanGraph', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./StartPlanGraph')>();
+  const { createElement } = await import('react');
   return {
-    default: function StubPlanGraph({ fallback, onDrawn }: { fallback: ReactNode; onDrawn: (drawn: boolean) => void }) {
+    ...actual,
+    default: function PlanGraphChunk(props: Parameters<typeof actual.default>[0]) {
       if (!planGraph.loads) throw new TypeError('Failed to fetch dynamically imported module');
-      useEffect(() => {
-        onDrawn(planGraph.fits);
-      }, [onDrawn]);
-      return planGraph.fits
-        ? createElement('div', { 'data-testid': 'start-plan-graph' })
-        : createElement(Fragment, null, fallback);
+      return createElement(actual.default, props);
     },
-    StartTaskGraph: function StubTaskGraph({ onClose }: { onClose: () => void }) {
-      return createElement('button', { type: 'button', 'data-testid': 'start-task-graph', onClick: onClose }, 'close');
+  };
+});
+vi.mock('./ProjectDependencyGraph', async () => {
+  const { createElement } = await import('react');
+  return {
+    START_STRIP_CEILING: Number.POSITIVE_INFINITY,
+    startPlanGraphFits: () => planGraph.fits,
+    ProjectDependencyGraph: function StubCanvas({ embedded, preview, fullScreenOnly, onClose }: {
+      embedded?: boolean;
+      preview?: boolean;
+      fullScreenOnly?: boolean;
+      onClose?: () => void;
+    }) {
+      return fullScreenOnly
+        ? createElement('button', { type: 'button', 'data-testid': 'start-task-graph', onClick: onClose }, 'close')
+        : createElement('div', {
+            'data-testid': 'start-plan-graph',
+            'data-reading': embedded ? 'fitted' : preview ? 'preview' : 'pannable',
+          });
     },
   };
 });
@@ -322,6 +338,8 @@ beforeEach(() => {
     unobserve(): void {}
     disconnect(): void {}
   });
+  // The width `StartPlanGraph` measures its plan area at; jsdom lays nothing out.
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(650);
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: (narrow && query === MOBILE_QUERY) || (windowWide && query.includes('min-width')), media: query, onchange: null,
     addListener: () => {}, removeListener: () => {},
@@ -355,6 +373,7 @@ afterEach(async () => {
   client?.clear();
   client = null;
   vi.mocked(api).mockReset();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
@@ -858,7 +877,11 @@ describe('the project branch the card names', () => {
 
 describe('what the card says', () => {
   it('asks in order: who asks, what done is, how it runs and what comes to the owner, the plan, and Start', async () => {
+    // With the graph's chunk out of reach the plan is its list, whose every word is asserted here.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    planGraph.loads = false;
     const { card } = await delivered();
+    await until(() => levelsOf(card()).length > 0, 'the levels');
     // The question is the review's own title, with Orbit's mark beside it; the card asks it no second time.
     const title = card().closest('.start-card-dialog')!.querySelector('.orbit-overlay-title')!;
     expect(title.querySelector('.start-review-heading')?.textContent).toBe(START_PROJECT_TITLE);
@@ -972,9 +995,10 @@ describe('what the card says', () => {
     const link = card().querySelector<HTMLAnchorElement>('a.start-card-link');
     expect(link?.textContent).toBe(START_VIEW_TASKS);
     expect(new URL(link!.href, window.location.href).pathname).toBe(`/projects/${PROJECT}`);
-    // The plan's one press that is not a link is the task graph's.
-    expect([...card().querySelectorAll('.start-card-plan button.start-card-link')].map((b) => b.textContent))
-      .toEqual([`${START_TASK_GRAPH} ⤢`]);
+    // The plan's one press that is not a link is the preview of the graph.
+    await until(() => card().querySelector('.start-card-graph-open') !== null, 'the preview');
+    expect([...card().querySelectorAll('.start-card-plan button')].map((b) => b.className))
+      .toEqual(['start-card-graph-open']);
   });
 
   it('offers More and Read all only while the clamp hides words, and keeps them once opened', async () => {
@@ -1006,6 +1030,7 @@ describe('what the card says', () => {
     // The graph's rows are its layout's, not levels: the head says how many tasks and no more.
     expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
     expect(card().querySelector('.start-card-graph-link')).toBeNull();
+    expect(card().querySelector<HTMLElement>('[data-testid="start-plan-graph"]')?.dataset.reading).toBe('fitted');
   });
 
   it('keeps the plan by level when the graph’s chunk never arrives: a tab older than the last deploy', async () => {
@@ -1020,19 +1045,48 @@ describe('what the card says', () => {
     vi.restoreAllMocks();
   });
 
-  it('lists the plan by level when the graph does not fit, with the graph full screen a press away', async () => {
-    const { card } = await delivered();
-    await until(() => card().querySelector('.start-card-graph-link') !== null, 'the task graph link');
-    expect(levelsOf(card())).toHaveLength(4);
-    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks in 4 levels');
+  const openFullScreenAndClose = async (press: Element): Promise<void> => {
     await act(async () => {
-      card().querySelector<HTMLButtonElement>('.start-card-graph-link')!.click();
+      (press as HTMLButtonElement).click();
     });
     await until(() => document.querySelector('[data-testid="start-task-graph"]') !== null, 'the full-screen graph');
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="start-task-graph"]')!.click();
     });
     expect(document.querySelector('[data-testid="start-task-graph"]')).toBeNull();
+  };
+  const reading = (card: HTMLElement): string | undefined =>
+    card.querySelector<HTMLElement>('[data-testid="start-plan-graph"]')?.dataset.reading;
+
+  it('previews a plan too big for one column, and a press on it opens the graph full screen', async () => {
+    const { card } = await delivered();
+    await until(() => card().querySelector('.start-card-graph-open') !== null, 'the preview');
+    expect(reading(card())).toBe('preview');
+    expect(card().querySelector('.start-card-graph-open')?.textContent).toBe(START_OPEN_WHOLE_GRAPH);
+    expect(card().querySelector('.start-card-levels')).toBeNull();
+    expect(card().querySelector('.start-card-graph-link')).toBeNull();
+    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
+    expect(card().querySelector('.start-card-plan')?.textContent).toContain(START_VIEW_TASKS);
+    await openFullScreenAndClose(card().querySelector('.start-card-graph-open')!);
+  });
+
+  it('draws a plan too big for the wide review’s column to pan and zoom, not as the preview', async () => {
+    surfaceWidth = START_REVIEW_WIDE_FROM;
+    const { card } = await delivered();
+    await until(() => reading(card()) === 'pannable', 'the pannable graph');
+    expect(card().querySelector('.start-card-graph-open')).toBeNull();
+    expect(card().querySelector('.start-card-levels')).toBeNull();
+    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
+  });
+
+  it('lists the plan by level when there is no graph to draw, keeping the Task graph press', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    planGraph.loads = false;
+    const { card } = await delivered();
+    await until(() => levelsOf(card()).length > 0, 'the levels');
+    const link = card().querySelector('.start-card-graph-link')!;
+    expect(levelsOf(card())).toHaveLength(4);
+    expect(link.textContent).toBe(`${START_TASK_GRAPH} ⤢`);
   });
 });
 

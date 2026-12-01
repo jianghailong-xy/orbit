@@ -14173,12 +14173,47 @@ button.chat-jump-start:hover {
 .start-review[data-layout='wide'] .start-card > .approval-body > .settlement-card-error { grid-column: 1 / -1; grid-row: 3; margin: 8px 0; }
 .start-review[data-layout='wide'] .start-card-bar .card-actions { justify-content: flex-end; }
 .start-review[data-layout='wide'] .start-card-caption { text-align: right; }
-/* The plan as the project page's task graph (`StartPlanGraph`), drawn only while it fits. */
+/* The plan as the project page's task graph (`StartPlanGraph`). */
 .start-card-graph {
   margin: 2px 0 6px;
 }
 .start-card-graph-link {
   margin-left: 14px;
+}
+/* One column's picture of a plan too big to draw whole: one press, over the whole of a still canvas. */
+.start-card-graph-preview {
+  position: relative;
+}
+.start-card-graph-open {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.start-card-graph-open:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.start-card-graph-open-words {
+  width: 100%;
+  margin: 1px;
+  padding: 24px 8px 9px;
+  border-radius: 0 0 7px 7px;
+  background: linear-gradient(transparent, var(--bg-sunken) 70%);
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.start-card-graph-open:hover .start-card-graph-open-words {
+  text-decoration: underline;
 }
 .start-card-section {
   display: flex;
