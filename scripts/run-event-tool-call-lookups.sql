@@ -85,6 +85,43 @@ SELECT e."id", e."session_id"
  LIMIT 1;
 EXPLAIN (ANALYZE, BUFFERS) EXECUTE tool_use_of_owner(:'tuid', :'owner');
 
+-- lookup: tool_errors_in_sessions
+-- index: run_event_tool_error_session_idx or run_event_tool_result_session_call_idx or run_event_tool_use_session_call_idx
+-- The calls of these sessions whose newest result is an error, with their output: the wiki's error clusters and batch
+-- errors (listToolCalls with { isError: true, output: true }, readErrored). It starts from 1947's index of error results
+-- and probes the newest result and the call per error, so no result that is not an error is read.
+PREPARE tool_errors_in_sessions(uuid[]) AS
+SELECT u."session_id"::text AS "sessionId",
+       NULLIF(u."payload"->>'id', '') AS "toolUseId",
+       coalesce(u."payload"->>'name', 'unknown') AS "name",
+       u."payload"->'input' AS "input",
+       r."payload"->'content' AS "output",
+       u."seq" AS "useSeq",
+       r."seq" AS "resultSeq"
+  FROM "run_event" r
+  CROSS JOIN LATERAL (
+    SELECT u."id", u."session_id", u."seq", u."created_at", u."turn_id", u."payload"
+      FROM "run_event" u
+     WHERE u."session_id" = r."session_id" AND u."type" = 'tool_use'
+       AND u."payload"->>'id' = NULLIF(r."payload"->>'toolUseId', '')
+    OFFSET 0
+  ) u
+ WHERE r."type" = 'tool_result' AND r."session_id" = ANY($1::uuid[])
+   AND r."seq" = (SELECT n."seq" FROM "run_event" n
+                   WHERE n."session_id" = r."session_id" AND n."type" = 'tool_result'
+                     AND n."payload"->>'toolUseId' = r."payload"->>'toolUseId'
+                   ORDER BY n."seq" DESC
+                   LIMIT 1)
+   AND r."id" IS NOT NULL AND (CASE jsonb_typeof(r."payload"->'isError')
+    WHEN 'boolean' THEN (r."payload"->'isError')::boolean
+    WHEN 'number' THEN (r."payload"->'isError')::numeric <> 0
+    WHEN 'string' THEN (r."payload"->'isError' #>> '{}') <> ''
+    WHEN 'object' THEN true
+    WHEN 'array' THEN true
+    ELSE false END)
+ ORDER BY u."session_id", u."seq";
+EXPLAIN (ANALYZE, BUFFERS) EXECUTE tool_errors_in_sessions(ARRAY[:'sid']::uuid[]);
+
 -- lookup: tool_use_count
 -- index: run_event_session_type_idx or run_event_tool_use_session_call_idx
 -- How many calls a session made: attempt budget. No index of its own: 0420's (session_id, type) holds 'tool_use'.

@@ -3662,7 +3662,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1943 builds three partial indexes on run_event CONCURRENTLY (a tool call by session and tool_use id, its result
       // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
       // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
-      '1943_run_event_tool_call_lookup_idx'],
+      '1943_run_event_tool_call_lookup_idx',
+      // 1947 builds the partial index run_event_tool_error_session_idx on run_event CONCURRENTLY (a session's error
+      // results), catalog only, no row written. Only `run_event` gains an index; no column, trigger, function, preserved
+      // relation or DONE fence changes.
+      '1947_run_event_tool_error_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

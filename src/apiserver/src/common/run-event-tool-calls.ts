@@ -45,7 +45,8 @@
  * run-event-tool-call-indexes.pg.spec.ts pins them), or 0420's `(session_id, type)` for a count. Reading `output` or
  * `isError` reads the result's whole payload, out of TOAST when it is large (a screenshot returned by Read), because
  * jsonb has no partial read: a question that needs only "has the call returned" asks `returnedToolCalls` or
- * `toolCallReturnedSql`, which read no payload at all.
+ * `toolCallReturnedSql`, which read no payload at all, and `listToolCalls` with `isError: true` starts from 1947's
+ * index of error results (`readErrored`), so it reads the payloads of errors and of nothing else.
  *
  * run-event-tool-calls.pg.spec.ts (src/runner-api) seeds calls through the real ingest and holds every answer here to
  * the `tool_call` rows that ingest wrote.
@@ -219,6 +220,56 @@ async function readPaired(
 const BY_SEQ = Prisma.sql`u."session_id", u."seq"`;
 
 /**
+ * The calls of these sessions whose result is an error (`listToolCalls` with `isError: true`: the wiki's error clusters
+ * and batch errors), read from the error results rather than from the calls, so that no other result's payload is read.
+ *
+ * `readPaired` reads every call of the sessions and its newest result, and asks each result whether it is an error, which
+ * reads its whole payload: on production (2026-12-01) the busiest space's 14 days held 246,938 results, 1.6 GB of
+ * payloads mostly screenshots, for 7,571 errors, and the read took 18.7 s and 2.13M buffers on every maintenance page.
+ * Here the error results `r` come first, through run_event_tool_error_session_idx (migration 1947), whose predicate is
+ * `type = 'tool_result'` and RESULT_IS_ERROR as written here: the filter's own condition, so the planner matches it.
+ * Each is kept only when it is its call's newest result (a later result decides the call, as in LATEST_RESULT), asked
+ * by seq through run_event_tool_result_session_call_idx, and then joined to the call or calls that carry its id through
+ * run_event_tool_use_session_call_idx: the same pairs readPaired makes, the calls of an id used twice included. Both
+ * are subqueries the planner cannot flatten (a scalar sub-select, and a LATERAL with OFFSET 0), so each is a probe per
+ * error, never a hash of every result or call of the sessions, which would read their payloads for the key.
+ */
+async function readErrored(db: ToolCallReader, sessionIds: readonly string[], options: ToolCallListOptions): Promise<RunEventToolCall[]> {
+  const rows = await db.$queryRaw<RunEventToolCall[]>(Prisma.sql`
+    SELECT u."session_id"::text AS "sessionId",
+           NULLIF(u."payload"->>'id', '') AS "toolUseId",
+           coalesce(u."payload"->>'name', 'unknown') AS "name",
+           u."payload"->'input' AS "input",
+           ${outputColumn(options.output)} AS "output",
+           (r."id" IS NOT NULL AND ${RESULT_IS_ERROR}) AS "isError",
+           u."created_at" AS "startedAt",
+           r."created_at" AS "finishedAt",
+           u."turn_id"::text AS "turnId",
+           u."id"::text AS "useEventId",
+           u."seq" AS "useSeq",
+           r."id"::text AS "resultEventId",
+           r."seq" AS "resultSeq"
+      FROM "run_event" r
+      CROSS JOIN LATERAL (
+        SELECT u."id", u."session_id", u."seq", u."created_at", u."turn_id", u."payload"
+          FROM "run_event" u
+         WHERE u."session_id" = r."session_id" AND u."type" = 'tool_use'
+           AND u."payload"->>'id' = NULLIF(r."payload"->>'toolUseId', '')
+        OFFSET 0
+      ) u
+     WHERE r."type" = 'tool_result' AND r."session_id" = ANY(${[...sessionIds]}::uuid[])
+       AND r."seq" = (SELECT n."seq" FROM "run_event" n
+                       WHERE n."session_id" = r."session_id" AND n."type" = 'tool_result'
+                         AND n."payload"->>'toolUseId' = r."payload"->>'toolUseId'
+                       ORDER BY n."seq" DESC
+                       LIMIT 1)
+       AND ${Prisma.join(filterConditions(options), ' AND ')}
+     ORDER BY ${options.newestFirst ? Prisma.sql`u."created_at" DESC, u."seq" DESC` : BY_SEQ}
+     ${options.limit !== undefined ? Prisma.sql`LIMIT ${options.limit}::int` : Prisma.empty}`);
+  return rows.map((row) => ({ ...row, input: row.input ?? null, output: row.output ?? null }));
+}
+
+/**
  * A session's calls with these tool_use ids, oldest first, each with its result: ingest's launch read-back, the
  * wiki's own-session call. Every call carrying an id comes back, so an id the runtime used twice answers twice.
  */
@@ -350,6 +401,7 @@ export async function listToolCalls(
   options: ToolCallListOptions = {},
 ): Promise<RunEventToolCall[]> {
   if (sessionIds.length === 0) return [];
+  if (options.isError === true) return readErrored(db, sessionIds, options);
   return readPaired(db, {
     where: [Prisma.sql`u."session_id" = ANY(${[...sessionIds]}::uuid[])`, ...filterConditions(options)],
     output: options.output,
