@@ -149,8 +149,72 @@ enum Board {
                 shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
             }
         }
+        await keyWalk(model, out: out)
         log("done")
         exit(0)
+    }
+
+    /// The sidebar's keyboard, as a person uses it: a click on the Projects row gives the rail the keyboard, then
+    /// ↓ six times and ↑ twice, each press opening the row it lands on. What each step opened goes to keys.txt, and
+    /// the window after the last ↓ to keys-1100x720-mac.png.
+    @MainActor
+    static func keyWalk(_ model: AppModel, out: String) async {
+        resize(1100, 720)
+        model.selectedSection = .projects
+        try? await Task.sleep(for: .seconds(2))
+        guard let window = mainWindow else { log("keys: no window"); return }
+        click(window, x: 60, yFromTop: 71)
+        try? await Task.sleep(for: .seconds(1))
+        var steps = ["click Projects row: \(where_(model))"]
+        for i in 1...8 {
+            let down = i <= 6
+            press(window, keyCode: down ? 125 : 126)
+            try? await Task.sleep(for: .milliseconds(900))
+            steps.append("\(down ? "↓" : "↑"): \(where_(model))")
+            if i == 6 { shoot(to: "\(out)/keys-1100x720-mac.png") }
+        }
+        let text = steps.joined(separator: "\n") + "\n"
+        try? text.write(toFile: "\(out)/keys.txt", atomically: true, encoding: .utf8)
+        log("keys:\n" + text)
+    }
+
+    /// The page open now: the section, and the Drive place or the workspace where there is one.
+    @MainActor
+    static func where_(_ model: AppModel) -> String {
+        switch model.selectedSection {
+        case .drive: return "drive/\(model.drive?.place.rawValue ?? "?")"
+        case .agents: return "agents/\(model.agents?.agent(model.selectedAgentID ?? "")?.name ?? "?")"
+        default: return model.selectedSection.rawValue
+        }
+    }
+
+    /// A left click at a point of the window's content, given from its top-left corner, sent through the window.
+    @MainActor
+    static func click(_ window: NSWindow, x: CGFloat, yFromTop: CGFloat) {
+        let point = NSPoint(x: x, y: window.frame.height - yFromTop)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                              clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                window.sendEvent(event)
+            }
+        }
+    }
+
+    /// An arrow key (125 ↓, 126 ↑) pressed and let go, sent through the window to whatever has the keyboard.
+    @MainActor
+    static func press(_ window: NSWindow, keyCode: UInt16) {
+        let scalar = keyCode == 125 ? NSDownArrowFunctionKey : NSUpArrowFunctionKey
+        let chars = String(Character(UnicodeScalar(UInt32(scalar))!))
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [.numericPad, .function],
+                                            timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: chars,
+                                            charactersIgnoringModifiers: chars, isARepeat: false, keyCode: keyCode) {
+                window.sendEvent(event)
+            }
+        }
     }
 
     @MainActor
