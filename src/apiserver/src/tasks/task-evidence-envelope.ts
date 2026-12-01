@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { base62ToUuid, uuidToBase62, type EvidenceGapClause } from '@orbit/shared';
+import { sessionsWithToolUse, toolCallOfOwner } from '../common/run-event-tool-calls';
 import type { ImageSize } from '../files/image-size';
 import { testReportLine, type TestReportSummary } from '../files/test-report';
 
@@ -22,10 +23,10 @@ import { testReportLine, type TestReportSummary } from '../files/test-report';
  *     refused outright rather than reported unresolved — borrowing another task's work is a
  *     boundary violation, not weak evidence. A FILE citation that finds nothing is refused too,
  *     because the digest binds its bytes (`resolveEvidenceCitations`).
- *  3. **Consistency** — a declared command must equal the cited `tool_call.input.command`
- *     byte for byte, and declaring success over a `tool_call` that recorded `isError` is refused.
+ *  3. **Consistency** — a declared command must equal the cited call's `input.command`
+ *     byte for byte, and declaring success over a call whose result recorded `isError` is refused.
  *
- * What this deliberately does NOT check is exit codes: `tool_call` has no exit-code column, only
+ * What this deliberately does NOT check is exit codes: a tool result carries no exit code, only
  * `isError`, and the code itself sits unparsed inside `output` text. Work whose answer really is
  * an exit code belongs to EXECUTABLE acceptance, which runs the command itself.
  *
@@ -385,17 +386,14 @@ type FoundRow = {
 type ResolvedRow = FoundRow | { found: false; foreign: boolean };
 
 /** TOOL_CALL. The handle is the tool_use id the runtime assigned, which is what pairs a call to
- * its result (`tool_call.tool_use_id`); the row it names carries the input and the error flag the
+ * its result in `run_event`; the call it names carries the input and the error flag the
  * consistency layer needs. */
 async function resolveToolCall(
   tx: Prisma.TransactionClient,
   scope: CitationScope,
   ref: string,
 ): Promise<ResolvedRow> {
-  const owned = await tx.toolCall.findFirst({
-    where: { toolUseId: ref, session: { ownerId: scope.ownerId, taskId: scope.taskId } },
-    select: { name: true, input: true, isError: true },
-  });
+  const owned = await toolCallOfOwner(tx, ref, scope);
   if (owned) {
     return {
       found: true,
@@ -405,11 +403,8 @@ async function resolveToolCall(
   // Asked separately, and only within this owner: "does this id exist somewhere else of MINE" is
   // answerable without reading another account, and one query ordered the other way round could
   // report a foreign row while an in-scope one existed.
-  const foreign = await tx.toolCall.findFirst({
-    where: { toolUseId: ref, session: { ownerId: scope.ownerId } },
-    select: { id: true },
-  });
-  return { found: false, foreign: !!foreign };
+  const foreign = await sessionsWithToolUse(tx, ref, scope.ownerId, { take: 1 });
+  return { found: false, foreign: foreign.length > 0 };
 }
 
 /** COMMIT. The two places Orbit records a commit FOR a task: the checkpoint it verified and the

@@ -118,6 +118,7 @@ import {
 import { doneReadiness, readDoneState } from './project-done-request';
 import { readProjectFinish } from './project-looks-finished';
 import { ProjectsService } from './projects.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -1269,15 +1270,13 @@ test('a check that did not pass, and work reopened after it settled, do not stor
       prompt: 'read the ledger and decide',
     },
   });
-  await prisma.toolCall.create({
-    data: {
+  await seedToolCalls(prisma, {
       sessionId: subjectRun,
       name: 'Bash',
       toolUseId: 'toolu_checked_subject',
       input: { command: 'true', description: 'the work this evidence cites' },
       isError: false,
-    },
-  });
+    });
   const actor = { type: CreatorType.USER, id: ownerId } as const;
   let revisions = 0;
   /** One more version of the subject's evidence, through the door a run submits it through. */

@@ -49,6 +49,7 @@ import { CRITERION_MOVED_CODE, TASK_IN_ANOTHER_PROJECT_CODE } from './task-evide
 import { TasksService } from './tasks.service';
 import { standardDigest, undecidableEvidenceTurnId } from './undecidable-evidence';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * A CONFIRMED MOVE HANDS THE EVIDENCE NOBODY HAS DECIDED TO THE PROJECT THE TASK MOVED INTO.
@@ -340,15 +341,13 @@ async function world(
     ? { taskId: task, status: RunStatus.SUCCEEDED, ended: true }
     : { taskId: task, status: RunStatus.RUNNING });
   const cited = `toolu_${label}_${task.slice(0, 8)}`;
-  await db.toolCall.create({
-    data: {
+  await seedToolCalls(db, {
       sessionId: run,
       name: 'Bash',
       toolUseId: cited,
       input: { command: 'npm test', description: 'the command this evidence is about' },
       isError: false,
-    },
-  });
+    });
   return {
     label, ...ids, projectA, projectB, coordA, coordB, criterionA, criterionB, task, title, run, cited,
   };
