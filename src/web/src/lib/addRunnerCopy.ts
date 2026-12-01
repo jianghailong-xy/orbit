@@ -11,9 +11,8 @@ export const ADD_RUNNER_LEAD =
 export const ASK_AGENT_TITLE = 'Ask the agent on that machine';
 export const ASK_AGENT_HELP =
   'Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you.';
-export const agentSetupPrompt = (origin: string) =>
-  `Add this machine to my Orbit at ${origin}. Follow ${origin}/runner-setup.md and tell me when it needs my approval.`;
-export const COPY_PROMPT = 'Copy prompt';
+// The welcome card's prompt and words, so a new account and Settings hand the agent the same sentence.
+export { welcomeAgentPrompt as agentSetupPrompt, WELCOME_COPY_PROMPT as COPY_PROMPT } from './welcomeCopy';
 
 export const RUN_YOURSELF_TITLE = 'Or run the command yourself';
 // Today's wording for the command, kept as it was.
@@ -31,7 +30,7 @@ export const STEP_ENGINES = 'Engines checked';
 // Not on the board: a runner online a moment ago that has not reported its engines yet.
 export const STEP_ENGINES_WAITING = 'Waiting for it to report its coding CLIs…';
 
-export const NO_BROWSER_LINK = 'No browser on that machine? Enter its code';
+export { WELCOME_NO_BROWSER as NO_BROWSER_LINK, WELCOME_HAVING_TROUBLE as HAVING_TROUBLE } from './welcomeCopy';
 export const CODE_PLACEHOLDER = 'XXXXX-XXXXX';
 export const CHECK_CODE = 'Check code';
 // Not on the board: what the fallback says when the code finds nothing, or nothing it may decide.
@@ -46,10 +45,11 @@ export const codeNameConflict = (machine: string) =>
 // Not on the board: after Deny, the fallback goes back to its box.
 export const CODE_DENIED = 'Request denied. Nothing was added to your account.';
 
-export const HAVING_TROUBLE = 'Having trouble?';
 export const TROUBLE_HELP = 'Ask the agent on that machine to look:';
 export const troubleSetupPrompt = (origin: string) =>
   `Adding this machine to my Orbit at ${origin} isn't working. Follow ${origin}/runner-setup.md#troubleshooting and fix it.`;
+// Not on the board: the welcome card's first step once its code was approved there, while the machine connects.
+export const approvedWaiting = (machine: string) => `Approved. Waiting for “${machine}” to come online…`;
 export const notOnlineTitle = (machine: string) => `“${machine}” hasn't come online yet`;
 export const NOT_ONLINE_HELP = 'Its background service may not have started. Ask the agent on that machine to look:';
 export const troubleOnlinePrompt = (origin: string) =>

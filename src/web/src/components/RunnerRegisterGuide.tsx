@@ -14,6 +14,7 @@ import {
   ADD_RUNNER_LEAD,
   ADD_RUNNER_TITLE,
   agentSetupPrompt,
+  approvedWaiting,
   ASK_AGENT_HELP,
   ASK_AGENT_TITLE,
   CHECK_CODE,
@@ -58,11 +59,15 @@ import {
   WELCOME_AFTER_STEP_ONE,
   WELCOME_COMPUTER,
   WELCOME_COMPUTER_OWN,
+  WELCOME_COPY_PROMPT,
   WELCOME_FIRST,
   WELCOME_HAVING_TROUBLE,
   WELCOME_MODEL,
   WELCOME_MODEL_HELP,
+  WELCOME_NO_BROWSER,
+  WELCOME_RUN_YOURSELF,
   WELCOME_WAITING_CONNECT,
+  welcomeAgentPrompt,
 } from '../lib/welcomeCopy';
 import { WelcomeHead } from './WelcomeCard';
 import { Segmented } from './ui/Segmented';
@@ -288,6 +293,76 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
     }
   };
 
+  // Once a machine is in view — a request found by its code, one approved here, or one online — the two ways
+  // in fold away and the page is about that machine.
+  const focused = !!request || !!approved || !!connected;
+  const isApproved = !!approved || !!connected;
+  const slowToConnect = !!approved && !connected && now - approved.at >= NOT_ONLINE_AFTER_MS;
+  const engines = connected ? list?.find((r) => r.id === connected.id)?.engines : undefined;
+  const expiresIn = request ? Date.parse(request.expiresAt) - now : null;
+
+  // The code fallback and the trouble prompts, the same on the welcome card's first step and on the page.
+  const codeForm = (
+    <form
+      className="runner-code-row"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void checkCode();
+      }}
+    >
+      <Input
+        className="runner-code-input"
+        aria-label="Verification code"
+        placeholder={CODE_PLACEHOLDER}
+        value={codeInput}
+        autoFocus
+        onChange={(e) => setCodeInput(e.target.value)}
+      />
+      <Button type="submit" disabled={!codeOf(codeInput)} loading={codeBusy === 'check'}>
+        {CHECK_CODE}
+      </Button>
+    </form>
+  );
+  const requestCard = request && (
+    <div className="runner-request">
+      <div className="runner-step-sub">{CODE_REQUEST_LEAD}</div>
+      <EnrollmentDetails info={request} expiresIn={expiresIn} />
+      {request.nameConflict && <div className="runner-request-conflict">{codeNameConflict(request.name)}</div>}
+      <div className="runner-request-actions">
+        <Button
+          variant="primary"
+          danger={request.nameConflict}
+          disabled={codeBusy !== null}
+          loading={codeBusy === 'approve'}
+          onClick={() => void decide(true)}
+        >
+          {request.nameConflict ? CODE_REREGISTER : CODE_APPROVE}
+        </Button>
+        <Button disabled={codeBusy !== null} loading={codeBusy === 'deny'} onClick={() => void decide(false)}>
+          {CODE_DENY}
+        </Button>
+        <span className="runner-request-warning">{CODE_WARNING}</span>
+      </div>
+    </div>
+  );
+  const codeNoteLine = codeNote && (
+    <div className={`runner-code-note${codeNote.error ? ' error' : ''}`} role={codeNote.error ? 'alert' : undefined}>
+      {codeNote.text}
+    </div>
+  );
+  const setupTrouble = (
+    <div className="runner-trouble">
+      <div className="runner-step-sub">{TROUBLE_HELP}</div>
+      <PromptBox text={troubleSetupPrompt(origin)} copied={copied === 'trouble'} onCopy={() => copy('trouble', troubleSetupPrompt(origin))} />
+    </div>
+  );
+  const onlineTrouble = (
+    <div className="runner-trouble warn">
+      <div className="runner-step-sub">{NOT_ONLINE_HELP}</div>
+      <PromptBox text={troubleOnlinePrompt(origin)} copied={copied === 'online'} onCopy={() => copy('online', troubleOnlinePrompt(origin))} />
+    </div>
+  );
+
   if (welcome) {
     return (
       <div className="runner-guide">
@@ -299,21 +374,54 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
               <div>
                 <div className="msc-step-title">{WELCOME_COMPUTER}</div>
                 <div className="msc-step-help">{WELCOME_COMPUTER_OWN}</div>
-                <Segmented<OS>
-                  className="runner-os"
-                  aria-label="Operating system"
-                  value={os}
-                  onValueChange={setOs}
-                  options={OS_OPTIONS}
-                />
-                <div className="welcome-cmd">
-                  <CommandBox cmd={installCmd[os]} copied={copied === 'cmd'} onCopy={() => copy('cmd', installCmd[os])} />
-                </div>
-                <div className="msc-verdict wait">{WELCOME_WAITING_CONNECT}</div>
-                <div className="msc-alt">
-                  {/* TODO: link to runner setup/troubleshooting docs when available. */}
-                  <a className="msc-change">{WELCOME_HAVING_TROUBLE}</a>
-                </div>
+                {!focused && (
+                  <>
+                    <div className="welcome-prompt">
+                      <PromptBox
+                        text={welcomeAgentPrompt(origin)}
+                        copied={copied === 'prompt'}
+                        onCopy={() => copy('prompt', welcomeAgentPrompt(origin))}
+                        label={WELCOME_COPY_PROMPT}
+                        primary
+                      />
+                    </div>
+                    <div className="msc-step-help welcome-run-yourself">{WELCOME_RUN_YOURSELF}</div>
+                    <Segmented<OS>
+                      className="runner-os"
+                      aria-label="Operating system"
+                      value={os}
+                      onValueChange={setOs}
+                      options={OS_OPTIONS}
+                    />
+                    <div className="welcome-cmd">
+                      <CommandBox cmd={installCmd[os]} copied={copied === 'cmd'} onCopy={() => copy('cmd', installCmd[os])} />
+                    </div>
+                  </>
+                )}
+                {requestCard}
+                {!request &&
+                  (slowToConnect ? (
+                    onlineTrouble
+                  ) : (
+                    <div className="msc-verdict wait">{approved ? approvedWaiting(approved.name) : WELCOME_WAITING_CONNECT}</div>
+                  ))}
+                {!focused && codeOpen && codeForm}
+                {!isApproved && codeNoteLine}
+                {!focused && (
+                  <div className="msc-alt welcome-links">
+                    {!codeOpen && (
+                      <button type="button" className="msc-change" onClick={() => setCodeOpen(true)}>
+                        {WELCOME_NO_BROWSER}
+                      </button>
+                    )}
+                    {!troubleOpen && (
+                      <button type="button" className="msc-change" onClick={() => setTroubleOpen(true)}>
+                        {WELCOME_HAVING_TROUBLE}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!focused && troubleOpen && setupTrouble}
               </div>
             </div>
             <div className="msc-step" data-step="model">
@@ -336,14 +444,6 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
       </div>
     );
   }
-
-  // Once a machine is in view — a request found by its code, one approved here, or one online — the two ways
-  // in fold away and the page is about that machine.
-  const focused = !!request || !!approved || !!connected;
-  const isApproved = !!approved || !!connected;
-  const slowToConnect = !!approved && !connected && now - approved.at >= NOT_ONLINE_AFTER_MS;
-  const engines = connected ? list?.find((r) => r.id === connected.id)?.engines : undefined;
-  const expiresIn = request ? Date.parse(request.expiresAt) - now : null;
 
   return (
     <div className={inSettings ? undefined : 'runner-guide'}>
@@ -398,25 +498,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
               <>
                 <div className="runner-step-sub">{STEP_APPROVE_HELP}</div>
                 {codeOpen ? (
-                  <form
-                    className="runner-code-row"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void checkCode();
-                    }}
-                  >
-                    <Input
-                      className="runner-code-input"
-                      aria-label="Verification code"
-                      placeholder={CODE_PLACEHOLDER}
-                      value={codeInput}
-                      autoFocus
-                      onChange={(e) => setCodeInput(e.target.value)}
-                    />
-                    <Button type="submit" disabled={!codeOf(codeInput)} loading={codeBusy === 'check'}>
-                      {CHECK_CODE}
-                    </Button>
-                  </form>
+                  codeForm
                 ) : (
                   <button type="button" className="runner-link runner-code-open" onClick={() => setCodeOpen(true)}>
                     {NO_BROWSER_LINK}
@@ -424,33 +506,8 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
                 )}
               </>
             )}
-            {!isApproved && request && (
-              <div className="runner-request">
-                <div className="runner-step-sub">{CODE_REQUEST_LEAD}</div>
-                <EnrollmentDetails info={request} expiresIn={expiresIn} />
-                {request.nameConflict && <div className="runner-request-conflict">{codeNameConflict(request.name)}</div>}
-                <div className="runner-request-actions">
-                  <Button
-                    variant="primary"
-                    danger={request.nameConflict}
-                    disabled={codeBusy !== null}
-                    loading={codeBusy === 'approve'}
-                    onClick={() => void decide(true)}
-                  >
-                    {request.nameConflict ? CODE_REREGISTER : CODE_APPROVE}
-                  </Button>
-                  <Button disabled={codeBusy !== null} loading={codeBusy === 'deny'} onClick={() => void decide(false)}>
-                    {CODE_DENY}
-                  </Button>
-                  <span className="runner-request-warning">{CODE_WARNING}</span>
-                </div>
-              </div>
-            )}
-            {!isApproved && codeNote && (
-              <div className={`runner-code-note${codeNote.error ? ' error' : ''}`} role={codeNote.error ? 'alert' : undefined}>
-                {codeNote.text}
-              </div>
-            )}
+            {!isApproved && requestCard}
+            {!isApproved && codeNoteLine}
           </Step>
 
           <Step
@@ -459,16 +516,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
             title={connected ? stepOnline(connected.name) : slowToConnect ? notOnlineTitle(approved!.name) : STEP_ONLINE}
           >
             {connected && <div className="runner-step-sub">{inSettings ? REGISTER_NEXT_IN_SETTINGS : REGISTER_NEXT}</div>}
-            {slowToConnect && (
-              <div className="runner-trouble warn">
-                <div className="runner-step-sub">{NOT_ONLINE_HELP}</div>
-                <PromptBox
-                  text={troubleOnlinePrompt(origin)}
-                  copied={copied === 'online'}
-                  onCopy={() => copy('online', troubleOnlinePrompt(origin))}
-                />
-              </div>
-            )}
+            {slowToConnect && onlineTrouble}
           </Step>
 
           <Step n={4} state={connected ? 'done' : 'later'} title={STEP_ENGINES}>
@@ -512,14 +560,7 @@ export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boole
         {!connected && !slowToConnect && (
           <div className="runner-trouble-entry">
             {troubleOpen ? (
-              <div className="runner-trouble">
-                <div className="runner-step-sub">{TROUBLE_HELP}</div>
-                <PromptBox
-                  text={troubleSetupPrompt(origin)}
-                  copied={copied === 'trouble'}
-                  onCopy={() => copy('trouble', troubleSetupPrompt(origin))}
-                />
-              </div>
+              setupTrouble
             ) : (
               <button type="button" className="runner-link runner-help-link" onClick={() => setTroubleOpen(true)}>
                 {HAVING_TROUBLE}

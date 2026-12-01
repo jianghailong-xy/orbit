@@ -7576,7 +7576,8 @@ button.toast--pill:focus-visible {
   gap: 8px;
   margin-top: 9px;
 }
-.runner-code-input {
+.runner-code-row .runner-code-input {
+  flex: 0 0 200px;
   width: 200px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   letter-spacing: 0.04em;

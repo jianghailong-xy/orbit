@@ -14,8 +14,17 @@ export const WELCOME_LEAD =
   'Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone.';
 
 export const WELCOME_COMPUTER = 'A computer to work on';
-export const WELCOME_COMPUTER_OWN = 'Connect the computer you want the agent to work on. Run this there:';
-export const WELCOME_WAITING_CONNECT = 'Waiting for it to connect… this page moves on by itself.';
+// Step 1's two ways in (docs/mocks/add-runner-with-agent, welcome-card): the agent on that computer first, the command
+// under it. The prompt is the one Add a runner gives (addRunnerCopy.ts reads it from here).
+export const WELCOME_COMPUTER_OWN =
+  'Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:';
+export const welcomeAgentPrompt = (origin: string): string =>
+  `Add this machine to my Orbit at ${origin}. Follow ${origin}/runner-setup.md and tell me when it needs my approval.`;
+export const WELCOME_COPY_PROMPT = 'Copy prompt';
+export const WELCOME_RUN_YOURSELF = 'Or run this there yourself:';
+export const WELCOME_WAITING_CONNECT =
+  'Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself.';
+export const WELCOME_NO_BROWSER = 'No browser on that machine? Enter its code';
 export const WELCOME_HAVING_TROUBLE = 'Having trouble?';
 
 export const WELCOME_MODEL = 'A model to think with';

@@ -1,5 +1,6 @@
 package io.orbitd.android.composer
 
+import android.content.Intent
 import io.orbitd.android.core.net.ApiError
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -242,8 +243,8 @@ internal fun WelcomeHead(name: String?) {
 private fun StepTitle(text: String) = Text(text, fontWeight = FontWeight.SemiBold)
 
 @Composable
-private fun StepHelp(text: String) =
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun StepHelp(text: String, modifier: Modifier = Modifier) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 
 /** A step that opens later: its one quiet line. */
 @Composable
@@ -323,8 +324,12 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
     val context = LocalContext.current
     var platform by rememberSaveable { mutableStateOf("macOS") }
     var copied by remember { mutableStateOf(false) }
-    val command = RunnerPage.installCommand(platform, RunnerPage.origin(api.handle.account.server))
+    var promptCopied by remember { mutableStateOf(false) }
+    val origin = RunnerPage.origin(api.handle.account.server)
+    val command = RunnerPage.installCommand(platform, origin)
+    val prompt = WelcomeCopy.welcomeAgentPrompt(origin)
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
+    LaunchedEffect(promptCopied) { if (promptCopied) { delay(1_600); promptCopied = false } }
     // No push says a runner came online, so the list is read until one does.
     LaunchedEffect(api) {
         while (true) {
@@ -339,6 +344,20 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
         SetupStepRow(number = 1, done = false) {
             StepTitle(WelcomeCopy.WELCOME_COMPUTER)
             StepHelp(WelcomeCopy.WELCOME_COMPUTER_OWN)
+            // The agent already on that computer does the setup (docs/mocks/add-runner-with-agent, welcome-card): copy, or share it there.
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectionContainer { Text(prompt, style = MaterialTheme.typography.bodySmall) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { copyText(context, "Agent prompt", prompt); promptCopied = true }) {
+                        Text(if (promptCopied) "Copied" else WelcomeCopy.WELCOME_COPY_PROMPT)
+                    }
+                    FilledTonalButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, prompt), null)) }) { Text(RunnerCopy.SHARE) }
+                }
+            }
+            StepHelp(WelcomeCopy.WELCOME_RUN_YOURSELF, Modifier.padding(top = 12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
                     SegmentedButton(selected = platform == choice, onClick = { platform = choice },
@@ -355,6 +374,8 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
             }
             Text(WelcomeCopy.WELCOME_WAITING_CONNECT, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            // The Add Runner sheet has the code entry for a machine with no browser, and the way to tell what went wrong.
+            LinkText(WelcomeCopy.WELCOME_NO_BROWSER, onTrouble)
             LinkText(WelcomeCopy.WELCOME_HAVING_TROUBLE, onTrouble)
         }
         HorizontalDivider()

@@ -364,3 +364,61 @@ describe('Add a runner, approved here by its code', () => {
     expect(said(page.querySelector('.runner-trouble.warn .runner-prompt-text'))).toContain('runner-setup.md#troubleshooting');
   });
 });
+
+/**
+ * The welcome card's first step (docs/mocks/add-runner-with-agent, welcome-card): the agent's prompt, then today's command; the
+ * code fallback approves in place, and the card moves on once that runner is online.
+ */
+describe('Add a runner, as the welcome card’s first step', () => {
+  it('offers the prompt and the command, and approves by code before moving on', async () => {
+    let reads = 0;
+    vi.mocked(api).mockImplementation(async (path: string) => {
+      if (path === '/users/me') return { id: 'u', email: 'mia@example.com', name: 'Mia Chen', createdAt: '' };
+      if (path === '/runners/device/K7QFM-2XDPA') return PENDING;
+      if (path === '/runners/device/K7QFM-2XDPA/approve') return { ok: true, name: 'longde-mbp', replaced: false, runnerId: RUNNER_ID };
+      expect(path).toBe('/runners');
+      return reads++ === 0 ? [] : [{ id: RUNNER_ID, name: 'longde-mbp', online: true }];
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = await open(qc);
+    await settle();
+    const step = page.querySelector('.msc-step[data-step="computer"]')!;
+    expect(said(step.querySelector('.msc-step-help'))).toBe(
+      'Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:',
+    );
+    expect(said(step.querySelector('.runner-prompt-text'))).toBe(
+      'Add this machine to my Orbit at http://localhost:2086. Follow http://localhost:2086/runner-setup.md and tell me ' +
+        'when it needs my approval.',
+    );
+    expect(said(step.querySelector('.welcome-run-yourself'))).toBe('Or run this there yourself:');
+    expect(step.querySelector('.runner-cmd-text')?.textContent).toContain('/install.sh');
+    expect(step.querySelector('input[aria-label="Verification code"]')).toBeNull();
+
+    await click(buttonNamed(page, 'No browser on that machine? Enter its code'));
+    await typeInto(page.querySelector<HTMLInputElement>('input[aria-label="Verification code"]')!, 'K7QFM-2XDPA');
+    await click(buttonNamed(page, 'Check code'));
+    await settle();
+    expect(step.querySelector('.runner-prompt')).toBeNull();
+    await click(buttonNamed(page, 'Approve this machine'));
+    await settle();
+    expect(said(step.querySelector('.msc-verdict'))).toBe('Approved. Waiting for “longde-mbp” to come online…');
+
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: ['runners'] });
+    });
+    await settle();
+    expect(page.querySelector('[data-testid="where"]')?.textContent).toBe(`/runners/${encodeId(RUNNER_ID)}/new`);
+  });
+
+  it('Having trouble? hands over the prompt for the agent', async () => {
+    vi.mocked(api).mockImplementation(async (path: string) => {
+      if (path === '/users/me') return { id: 'u', email: 'mia@example.com', name: 'Mia Chen', createdAt: '' };
+      return [];
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = await open(qc);
+    await settle();
+    await click(buttonNamed(page, 'Having trouble?'));
+    expect(said(page.querySelector('.welcome-card .runner-trouble .runner-prompt-text'))).toContain('runner-setup.md#troubleshooting');
+  });
+});
