@@ -160,7 +160,7 @@ deletes the Pod; the PVC, and with it every file the agent installed or wrote an
 - **Its own ServiceAccount and Role** for the manager. The Role allows, in that namespace only:
   - Pods: get, list, watch, create, delete;
   - PVCs: get, list, create, delete;
-  - `pods/exec`: the verb a WebSocket exec needs on this Kubernetes version (Q7).
+  - `pods/exec`: get and create. A WebSocket exec needs both (measured on k3s v1.36.5; T19 rechecks on v1.37).
 
   The runners' Role is unchanged and has no exec, so the apiserver can never exec into a runner Pod.
 - **The admission webhook** (the existing `/api/managed-runner/admission`) gains two configurations.
@@ -216,14 +216,24 @@ deletes the Pod; the PVC, and with it every file the agent installed or wrote an
 - an init container from `orbit-sandbox-base` copies `orbit-sandbox-init` into an `emptyDir`;
 - the main container is the requested image, by digest, with its command replaced by
   `/orbit-bin/init unpack --to /target/rootfs`. The PVC is mounted at `/target`;
-- **what it copies:** all of `/` on the container's own root filesystem, one filesystem only. It skips:
+- **it runs only Orbit's static copier, never image code.** The webhook pins the Pod's exact command (§4.1);
+- **what it copies:** all of `/`. Under gVisor `st_dev` cannot tell filesystems apart, so the copier reads
+  `/proc/self/mountinfo` and crosses every mount except a fixed skip list:
   - `/proc`, `/sys` and `/dev`;
-  - the `emptyDir` and the PVC;
-  - what the kubelet mounts: `/etc/hosts`, `/etc/resolv.conf`, `/etc/hostname`, `/dev/termination-log`.
+  - the PVC and the `emptyDir`;
+  - what the kubelet writes: `/etc/hosts`, `/etc/resolv.conf`, `/etc/hostname`, `/dev/termination-log`.
 
-  It keeps owners, modes, hard links, symlinks, extended attributes and file capabilities, and top-level files as
-  well as directories;
-- its requests are within the sandbox's own reservation (§5).
+  The image's `VOLUME` paths and `/tmp` are separate mounts in the unpack Pod, and their content **is** copied.
+  It keeps owners, modes, hard links, symlinks and `user.*` extended attributes, and top-level files as well as
+  directories;
+- **extended attributes.** Under gVisor on XFS over `rbd-nbd` only `user.*` attributes can be written; `trusted.*`,
+  `security.*` and `security.capability` fail with `ENOTSUP`, so file capabilities are lost. The copier drops what it
+  cannot write, counts it, and never fails on it. Commands run as root with `no_new_privs`, so file capabilities
+  would not apply to them anyway. What breaks is a non-root process that relies on a capability-carrying or setuid
+  binary: a non-root server on port 80, non-root `sudo` or `su`, non-root `ping` without ping sockets. The default
+  image must not depend on file capabilities. POSIX ACL (`system.*`) attributes are untested, and T4 tests them;
+- its requests are within the sandbox's own reservation (§5). It has an ephemeral-storage limit, since containerd
+  copies the image's `VOLUME` content onto the node's disk.
 
 A static copier runs in any image, with or without a shell or `tar`. An image that does not fit in `diskGiB` fails here
 with `IMAGE_TOO_LARGE`.
@@ -292,8 +302,8 @@ The run Pod never needs the requested image again, so a wake works even if the i
 - **Any public image** by reference (`postgres:17`, `ubuntu:24.04`, `ghcr.io/org/img:tag`).
   - The manager resolves it to a digest from the registry before the unpack Pod, and reads the image's configuration
     from the registry: its `Env` and `WorkingDir`.
-  - `User`, `Entrypoint`, `Cmd` and `Volumes` are not used. Commands run as root, and a volume path is just a
-    directory on the PVC.
+  - `User`, `Entrypoint`, `Cmd` and `Volumes` are not used. Commands run as root, and a volume path's content is
+    copied (§4.3).
   - The digest is what runs, and what the receipt and the panel show.
 - **Ceilings:**
   - at most 4 GiB of compressed layers, read from the registry's manifest before any pull;
@@ -520,6 +530,7 @@ A `guide` topic, `sandbox`, and one line in the agent instructions, for every se
 > When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there with
 > `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was,
 > but you must start its services again. On your own machine, its Docker is usually faster when it has one.
+> Run services as root or on high ports: file capabilities are not kept.
 
 ## 8. The exec path
 
@@ -730,7 +741,6 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
   S6 says all public addresses until asked otherwise.
 - **Q5.** Whether production's public path (which registered machines use) has a CDN or proxy that limits
   WebSocket upgrades, duration or idle time.
-- **Q7.** Which RBAC verb a WebSocket `pods/exec` needs on k3s v1.37.
 - **Q8.** The sandbox budget on .3: how much of the 10 TiB usable goes to sandboxes, and the CPU, memory, Pods and
   attachments all running sandboxes may hold. The node has 8 CPU and 62 GiB and runs up to 32 runners. A starting point for
   the owner and operator to correct: 1 TiB of Ceph, 4 CPU and 16 GiB of requests, 8 Pods and 8 attachments. The canary (§3) counts in them, and
@@ -741,6 +751,8 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
 Closed questions:
 - Q1, Q4 and Q6 of earlier drafts were closed by S14: storage is the PVC, Kubernetes is the backend, and the Docker
   channel topology no longer applies.
+- Q7 was answered by the spike: a WebSocket `pods/exec` needs both get and create on `pods/exec` (k3s v1.36.5; T19
+  rechecks on v1.37). §4.1's Role lists both.
 - The `subPath` questions of the Kubernetes draft were closed by S16.
 
 ## 14. Build plan (v1)
