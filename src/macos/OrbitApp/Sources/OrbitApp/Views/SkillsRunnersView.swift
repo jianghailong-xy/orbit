@@ -778,7 +778,11 @@ struct RunnerDetailContent: View {
                 RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
+                        #if os(macOS)
+                        .font(.system(size: 24, weight: .semibold))
+                        #else
                         .font(.title3.weight(.bold))
+                        #endif
                         .lineLimit(2)
                     if let managed = managedRow {
                         Text(managed.label)
