@@ -2243,9 +2243,6 @@ model Session {
   actualPermissionMode   String?   @map("actual_permission_mode")
   actualPermissionModeAt DateTime? @map("actual_permission_mode_at")
 
-  // Its runner reported that Codex's sandbox cannot start there (an Orbit Cloud runner whose probe
-  // failed), so Codex Auto runs with the sandbox off. Read by the session's permission semantics.
-  codexSandboxUnavailable Boolean @default(false) @map("codex_sandbox_unavailable")
   // Claude effort level (low|medium|high|xhigh|max); null omits --effort so claude
   // uses the model's default.
   effort               String?
