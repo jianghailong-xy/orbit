@@ -75,6 +75,8 @@ struct ConsoleView: View {
     /// read the address from a second state built an empty sheet on its first press.
     @State private var projectSheet: ProjectSheetTarget?
     @State private var afterProjectSheet: (() -> Void)?
+    /// The sheet opens at full height every time (owner 2026-12-01); a drag can still take it to medium.
+    @State private var projectSheetDetent: PresentationDetent = .large
     #endif
 
     var body: some View {
@@ -711,7 +713,7 @@ struct ConsoleView: View {
                 })
             }
             .environment(appModel)
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large], selection: $projectSheetDetent)
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $taggingSession) { session in
@@ -843,11 +845,12 @@ struct ConsoleView: View {
     /// The project glyph and the project's session count ("⊞ 11"); while anything the sheet shows is
     /// active the glyph gives its place to the session rows' spinner, in the accent (owner
     /// 2026-11-17, docs/mocks/project-sessions-button-running, option C). A press puts the
-    /// project's sessions page up as a sheet, opening at medium height.
+    /// project's sessions page up as a sheet, opening at full height.
     private func projectSessionsButton(_ projectID: String) -> some View {
         let count = appModel.projectSessionCount(projectID)
         let active = appModel.projectActive(projectID)
         return Button {
+            projectSheetDetent = .large
             projectSheet = ProjectSheetTarget(
                 address: appModel.projectSheetAddress(projectID, session: appModel.session(id: sessionID)))
         } label: {
