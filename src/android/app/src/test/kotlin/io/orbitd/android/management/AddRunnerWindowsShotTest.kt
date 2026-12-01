@@ -3,7 +3,8 @@ package io.orbitd.android.management
 import android.content.ComponentName
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.core.auth.AuthState
@@ -51,10 +52,30 @@ class AddRunnerWindowsShotTest {
         compose.onNodeWithTag("windows-note").assertTextEquals(RunnerCopy.WINDOWS_NOTE)
         compose.onNodeWithText("curl -fsSL", substring = true).assertExists()
         assertTrue(compose.onAllNodesWithText("install.ps1", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    /** The same tab on a new account's welcome card, which is a plain window a native frame can be drawn from. */
+    @Test fun theWelcomeCardsWindowsTabSaysTheSameAndIsDrawn() {
+        val session = fixture.session()
+        runBlocking { fixture.signIn(session) }
+        val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
+        compose.setContent { io.orbitd.android.ui.OrbitTheme(darkTheme = true) {
+            androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.background) {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+                    io.orbitd.android.composer.NoMachineWelcomeCard("Mia", api, {}, {})
+                }
+            }
+        } }
+        compose.waitUntil(60_000) { compose.onAllNodesWithText("Windows").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Windows").performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithText(RunnerCopy.WINDOWS_NOTE).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(compose.onAllNodesWithText("install.ps1", substring = true).fetchSemanticsNodes().isEmpty())
         compose.waitForIdle()
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/android/settings.gradle.kts").isFile }
         val out = File(root, "src/android/build/evidence/add-runner-windows").also { it.mkdirs() }
-        val bitmap = compose.onAllNodes(isDialog()).onFirst().captureToImage().asAndroidBitmap()
-        File(out, "add-runner-windows.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val view = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        File(out, "welcome-card-windows.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }
