@@ -1,0 +1,57 @@
+// orbit-sandbox-init is a sandbox's supervisor (docs/sandbox-design.md §2, §4.3): a static binary that is PID 1
+// of a sandbox's run Pod, and the copier of its unpack Pod.
+//
+//	init unpack --to DIR                       copy this container's / onto the PVC (the unpack Pod)
+//	init serve --probe HOST:PORT [--probe ...]  PID 1 of the run Pod: mounts, egress proof, commands, stop
+//	init ctl run [--cwd DIR] [--env K=V]... -- CMD [ARG...]
+//	                                           run a command in the sandbox through PID 1 (what pods/exec runs)
+//	init ctl status                            PID 1's state as JSON
+package main
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+)
+
+// Every capability and prctl change the command helper makes is per thread, and the execve that follows must come
+// from that same thread, so main runs on the process's first thread throughout.
+func init() { runtime.LockOSThread() }
+
+const usage = `usage:
+  init unpack --to DIR
+  init serve --probe HOST:PORT [--probe HOST:PORT]... [--reprobe-every DURATION]
+  init ctl run [--cwd DIR] [--env K=V]... -- CMD [ARG...]
+  init ctl status`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	args := os.Args[2:]
+	switch os.Args[1] {
+	case "unpack":
+		os.Exit(unpackMain(args))
+	case "serve":
+		os.Exit(serveMain(args))
+	case "ctl":
+		os.Exit(ctlMain(args))
+	case execHelperArg:
+		os.Exit(execHelperMain(args))
+	default:
+		fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+}
+
+// terminationLog is where the kubelet reads a container's termination message from; the manager reads the reason
+// a supervisor or a copier failed (NETWORK_UNCONFINED, IMAGE_TOO_LARGE, ...) from the Pod's status.
+var terminationLog = "/dev/termination-log"
+
+// fatal writes the reason to stderr and to the termination message, and returns the exit code to exit with.
+func fatal(code int, reason string) int {
+	fmt.Fprintln(os.Stderr, "orbit-sandbox-init: "+reason)
+	_ = os.WriteFile(terminationLog, []byte(reason+"\n"), 0o644)
+	return code
+}
