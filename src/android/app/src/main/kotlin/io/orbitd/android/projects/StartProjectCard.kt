@@ -356,9 +356,9 @@ private fun SettingRowView(name: String, value: String, open: Boolean, enabled: 
     Column(Modifier.fillMaxWidth().then(if (open) Modifier.background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)) else Modifier)) {
         Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = toggle).testTag(tag).heightIn(min = 48.dp)
             .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(name, Modifier.weight(1f, fill = false))
-            Spacer(Modifier.weight(1f))
-            Text(value, Modifier.weight(1f, fill = false).testTag(valueTag), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
+            Text(name)
+            // The value takes the rest of the row, right-aligned: cut only when the row truly has no room for it.
+            Text(value, Modifier.weight(1f).testTag(valueTag), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End,
                 fontFamily = if (monospace) FontFamily.Monospace else null)
             Text(StartProjectCopy.rowChevron(open), Modifier.clearAndSetSemantics {}, color = muted)
         }

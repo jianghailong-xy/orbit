@@ -1195,8 +1195,9 @@ object StartProjectCopy {
         val drawn = ProjectGraphLayout.layout(marks, edges, ProjectGraphLayout.Direction.TOP_TO_BOTTOM, planWidth)
         val scale = drawn.fit(planWidth)
         if (scale >= planGraphMinFit) return PlanOutcome.Fitted(PlanGraph(drawn, edges, scale))
-        val pan = frontierPan(drawn, planGraphReadableScale, planWidth)
-        return if (layout == ReviewLayout.WIDE) PlanOutcome.Pannable(drawn, edges, pan) else PlanOutcome.Preview(drawn, edges, pan)
+        // The pannable graph's chip sits over its top edge, so its frontier opens below the chip.
+        return if (layout == ReviewLayout.WIDE) PlanOutcome.Pannable(drawn, edges, frontierPan(drawn, planGraphReadableScale, planWidth, top = 48.0))
+            else PlanOutcome.Preview(drawn, edges, frontierPan(drawn, planGraphReadableScale, planWidth))
     }
     /** The offset (dp) that opens [layout] at [scale] in a view [viewWidth] wide on its frontier — the tasks ready to run, else the
      * first rank — with their top [top] dp down and their middle in the middle, never past the graph's own sides. */
