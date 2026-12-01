@@ -363,6 +363,7 @@ import {
   buildUpdateResumeContinuation,
 } from './resume-continuation';
 import { appendBackgroundJobsContext } from './background-jobs-context';
+import { isReplyFileWakeTurn, ReplyFileWakeDto, type ReplyFileWakeReceipt, replyFileWakeTurnId } from './reply-file-wake';
 import {
   appendBackgroundWakeContext,
   BACKGROUND_WAKE_TURN_PREFIX,
@@ -7543,6 +7544,49 @@ export class RunnerApiController {
       },
     );
     return { outcome: merged ? 'MERGED' : 'ENQUEUED', turnId: turn.turnId };
+  }
+
+  /**
+   * A reply linked files the runner could not attach, and the runner asks for the turn that has the agent put them
+   * where a reply can carry them (reply-file-wake.ts), before it reports the reply's turn complete: that completion
+   * finds the turn queued, so the session stays RUNNING and the person sees the files without sending anything.
+   *
+   * One correction per reply, by the key, and none for a reply that was itself a correction. DROPPED also for a turn
+   * that is not this session's and for a session that has ended; the runner then keeps what it would have said for
+   * the agent's next turn.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('sessions/:id/reply-file-wake')
+  @HttpCode(200)
+  async replyFileWake(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('id', PublicIdPipe) sessionId: string,
+    @Body(PublicIdPipe.forFields('turnId')) dto: ReplyFileWakeDto,
+  ): Promise<ReplyFileWakeReceipt> {
+    await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    if (!this.sessions) throw new Error('reply-file wakes are filed through SessionsService, which this controller was built without');
+    const replied = await this.prisma.conversationTurn.findFirst({
+      where: { id: dto.turnId, sessionId },
+      select: { clientTurnId: true },
+    });
+    if (!replied || isReplyFileWakeTurn(replied.clientTurnId)) return { outcome: 'DROPPED' };
+    try {
+      const turn = await this.sessions.createTurn(
+        runner.ownerId,
+        sessionId,
+        { clientTurnId: replyFileWakeTurnId(dto.turnId), content: dto.message, intent: 'NEXT_TURN' },
+        {
+          coalesce: async (_tx, session) => {
+            if (sessionHasEnded(session)) throw new SessionNotSendable('the session has ended');
+            return null;
+          },
+        },
+      );
+      return { outcome: 'ENQUEUED', turnId: turn.turnId };
+    } catch (e) {
+      if (e instanceof SessionNotSendable || e instanceof NotFoundException) return { outcome: 'DROPPED' };
+      throw e;
+    }
   }
 
   /**
