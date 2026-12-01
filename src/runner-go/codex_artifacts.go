@@ -59,6 +59,8 @@ func rewriteLocalMarkdownImagesWithUploader(ctx context.Context, text string, ro
 // and the links to a local file that does not exist (missing). A relative link is looked for in each root in turn, the
 // working directory first: an agent told it may link a file in its uploads directory links one it saved there by name.
 // A link with a colon in it is no file this misses: `session.go:77` is a place in code, `orbit-task:…` an Orbit object.
+// A file:// link is the exception, since it can only name a local file: left as written, a client drops its scheme and
+// shows a broken image, and the agent would never be told.
 func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string, upload artifactUploader,
 	resolveDrive func(context.Context, string) (string, error)) (string, []string, []string) {
 	if text == "" {
@@ -82,7 +84,9 @@ func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string,
 		if skipMarkdownAttachmentSrc(raw) {
 			return match
 		}
-		if lookup, err := url.PathUnescape(raw); err == nil && !strings.ContainsAny(raw, "?#") {
+		// A file: link names a local file as surely as its path does, so it goes on as that path, to the same checks.
+		src, isFileURL := fileURLPath(raw)
+		if lookup, err := url.PathUnescape(src); err == nil && !strings.ContainsAny(src, "?#") {
 			if _, isDrive := driveMountRelative(lookup); isDrive && mounted() {
 				// Codex's early attachment pass leaves these for the shared reply flush.
 				p, err := normalizeDrivePath(lookup)
@@ -103,7 +107,7 @@ func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string,
 		if len(cleanRoots) == 0 || upload == nil {
 			return match
 		}
-		path := localMarkdownLinkTarget(raw, cleanRoots)
+		path := localMarkdownLinkTarget(src, cleanRoots)
 		if path == "" {
 			return match
 		}
@@ -113,7 +117,7 @@ func rewriteLocalMarkdownLinks(ctx context.Context, text string, roots []string,
 			if errors.As(err, &refused) && refused.reason == localFileOutsideTheSession && !slices.Contains(outside, raw) {
 				outside = append(outside, raw)
 			}
-			if errors.Is(err, fs.ErrNotExist) && !strings.Contains(raw, ":") && !slices.Contains(missing, raw) {
+			if errors.Is(err, fs.ErrNotExist) && (isFileURL || !strings.Contains(raw, ":")) && !slices.Contains(missing, raw) {
 				missing = append(missing, raw)
 			}
 			return match
@@ -197,6 +201,37 @@ func skipMarkdownAttachmentSrc(src string) bool {
 		strings.HasPrefix(lower, "orbit-attachment:") ||
 		strings.HasPrefix(lower, "orbit-drive:") ||
 		strings.HasPrefix(lower, "orbit-document:")
+}
+
+// fileURLPath is the absolute path a file: link names on this machine, still percent-encoded as the link wrote it,
+// and whether the link is one: `file:///abs/path`, `file://localhost/abs/path` or `file:/abs/path`. A query or a
+// fragment is no part of the file's name (`preview.html#logo` is preview.html) and is dropped, and a Windows path
+// loses the slash a URL puts before its drive (`file:///C:/work/a.png` is `C:/work/a.png`). Any other link comes back
+// as it is, and so does a file: link naming another host, whose file is not here to read.
+func fileURLPath(src string) (string, bool) {
+	const scheme = "file:"
+	if len(src) < len(scheme) || !strings.EqualFold(src[:len(scheme)], scheme) {
+		return src, false
+	}
+	rest := src[len(scheme):]
+	if strings.HasPrefix(rest, "//") {
+		host, path, ok := strings.Cut(rest[2:], "/")
+		if !ok || (host != "" && !strings.EqualFold(host, "localhost")) {
+			return src, false
+		}
+		rest = "/" + path
+	}
+	if !strings.HasPrefix(rest, "/") {
+		return src, false
+	}
+	if at := strings.IndexAny(rest, "?#"); at >= 0 {
+		rest = rest[:at]
+	}
+	if len(rest) >= 3 && rest[2] == ':' && (len(rest) == 3 || rest[3] == '/') &&
+		(rest[1] >= 'A' && rest[1] <= 'Z' || rest[1] >= 'a' && rest[1] <= 'z') {
+		rest = rest[1:]
+	}
+	return rest, true
 }
 
 // localMarkdownLinkTarget is the file a link names: an absolute path as it is, and a relative one under the first root
