@@ -4640,6 +4640,10 @@ export interface RunFinalizeRequest {
    *  `changedFiles`. Without this the difference lived only in the runner's own log, which is how a
    *  task reaches DONE on a passing acceptance command with not one commit on its branch. */
   captureError?: string;
+  /** GIT_IDENTITY_MISSING when the work was not committed because git has no name or email for `captureErrorRoot`, the
+   *  repository whose .git/config the answer is saved to: the control plane pauses the commit and asks the owner. */
+  captureErrorCode?: string;
+  captureErrorRoot?: string;
   /** The checkout's measured `git status` once finalization is done with it, rather than the
    *  assumption that finalizing made it clean. True means the checkout still holds the only copy of
    *  something and the ended session's Commit action is the way to get it onto the branch. Absent
@@ -4768,6 +4772,10 @@ export interface SessionMergeResultRequest {
   conflicts?: string[];
   message?: string;
   recovery?: import('./mergeRecovery').MergeRecovery;
+  /** With `error`: GIT_IDENTITY_MISSING when git has no name or email for `root`, the repository whose .git/config the
+   *  answer is saved to. Nothing was written; the control plane pauses the merge and asks the owner for one. */
+  code?: string;
+  root?: string;
 }
 
 /**
@@ -4788,6 +4796,10 @@ export interface SessionCommitResultRequest {
   /** For `error`: the runner's own plain-language sentence about why the commit failed and what
    *  to do about it, beside git's words in `message`. Absent when it has nothing better to say. */
   summary?: string;
+  /** With `error`: GIT_IDENTITY_MISSING when git has no name or email for `root`, the repository whose .git/config the
+   *  answer is saved to. Nothing was committed; the control plane pauses the commit and asks the owner for one. */
+  code?: string;
+  root?: string;
 }
 
 /**

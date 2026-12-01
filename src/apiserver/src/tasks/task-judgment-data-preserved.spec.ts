@@ -3654,7 +3654,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1900 builds the index session_assigned_runner_idx on session.assigned_runner_id CONCURRENTLY (catalog only, no
       // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
       // changes.
-      '1900_session_assigned_runner_idx'],
+      '1900_session_assigned_runner_idx',
+      // 1910 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY, builds the partial unique
+      // index owner_request_git_identity_pending_key over no rows, and widens main_checkout_request_action_chk with
+      // set_identity. Constraint swaps only: no row written, no trigger, function, preserved relation or DONE fence
+      // changes.
+      '1910_owner_request_git_identity'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
