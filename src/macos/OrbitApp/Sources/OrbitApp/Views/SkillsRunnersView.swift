@@ -86,7 +86,7 @@ struct SkillRow: View {
 /// record, a pool on its page — iOS's own; the Mac has none.
 ///
 /// iOS Settings opens its Providers half (what needs a person about a pool, the pools, the keys, the
-/// model tiers), as the web's Settings nav has that group; Settings lists the machines itself, in its
+/// Model routing row), as the web's Settings nav has that group; Settings lists the machines itself, in its
 /// own Machines group. Everywhere else it is the whole page.
 struct RunnersListView: View {
     enum Part { case all, providers }
@@ -167,9 +167,7 @@ struct RunnersListView: View {
                 MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
                                           cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
                                           open: opensPools ? push : nil, health: AccountHealthRows(runners))
-                if let agents = model.agents {
-                    InfrastructureModelTiersSection(agents: agents)
-                }
+                modelRoutingSection
             }
             .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
             .modifier(ManagedRunnerAboveList(display: managed, runnerID: model.managedRunner?.status?.runnerId,
@@ -234,6 +232,39 @@ struct RunnersListView: View {
             Button { model.push(.runnerDetail(runnerID: r.id)) } label: {
                 row.foregroundStyle(Color.primary)
             }
+        }
+    }
+
+    /// The row to Model routing, where the model tiers are, as the web has it under Providers: it says how routing
+    /// runs now — Off, or the Optimize For it routes by. A stack pushes the page; the three-column pane shows it in the
+    /// detail, as a selected machine's record.
+    private var modelRoutingSection: some View {
+        Section {
+            Button(action: openModelRouting) {
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        Text(ModelRouting.rowValue(model.user?.preferences)).foregroundStyle(Color.secondary)
+                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                    }
+                } label: {
+                    Label(ModelRouting.title, systemImage: "list.number")
+                }
+                .foregroundStyle(Color.primary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("providers.modelRouting")
+        } footer: {
+            Text(ModelRouting.description)
+        }
+    }
+
+    private func openModelRouting() {
+        if rowNavigation == .push {
+            model.push(.settingsPage(.modelRouting))
+        } else {
+            model.nav.popRunnerPages()
+            model.nav.replaceTop(with: .settingsPage(.modelRouting))
         }
     }
 
@@ -597,6 +628,9 @@ struct RunnerDetailView: View {
         case .runnerName(let id)?:
             RunnerNamePage(runnerID: id)
                 .modifier(RunnerSubpageBack())
+        case .settingsPage(.modelRouting)?:
+            // Opened from the list's Model routing row, in place of a record.
+            ModelRoutingPage()
         default:
             record
         }

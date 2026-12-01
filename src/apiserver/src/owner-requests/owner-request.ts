@@ -12,6 +12,7 @@
  */
 
 import {
+  GIT_IDENTITY_KIND,
   OWNER_REQUEST_CHANGE_REPLACED_NOTE,
   PROJECT_REOPEN_KIND,
   PROJECT_REOPEN_NOTES,
@@ -38,8 +39,13 @@ export const SETTINGS_CHANGE = 'SETTINGS_CHANGE';
  * of the OWNER_REQUEST_KINDS either.
  */
 export const PROJECT_REOPEN = PROJECT_REOPEN_KIND;
+/**
+ * A write a runner paused because git has no name or email for its repository (owner-requests/git-identity.ts, migration
+ * 1911). Filed only by the server from the runner's result, answered by `POST /owner-requests/:id/git-identity`.
+ */
+export const GIT_IDENTITY = GIT_IDENTITY_KIND;
 /** Every kind a session files and the owner is alerted to. */
-export type FiledOwnerRequestKind = OwnerRequestKind | typeof SETTINGS_CHANGE | typeof PROJECT_REOPEN;
+export type FiledOwnerRequestKind = OwnerRequestKind | typeof SETTINGS_CHANGE | typeof PROJECT_REOPEN | typeof GIT_IDENTITY;
 
 export const OWNER_REQUEST_STATES = ['PENDING', 'DONE', 'DECLINED', 'EXPIRED', 'WITHDRAWN'] as const;
 export type OwnerRequestState = (typeof OWNER_REQUEST_STATES)[number];
@@ -390,6 +396,7 @@ const ALERT_TITLES: Readonly<Record<FiledOwnerRequestKind, string>> = {
   BROWSER_SIGN_IN: 'Sign in needed',
   CHANGE: 'Setting change',
   PROJECT_REOPEN: 'Reopen project?',
+  GIT_IDENTITY: 'Git name and email needed',
 };
 
 /** Longest body a lock screen shows without cutting it. */

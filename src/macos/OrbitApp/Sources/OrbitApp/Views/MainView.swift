@@ -811,24 +811,29 @@ struct MacPagePanel: View {
 
     var body: some View {
         let detail = showsDetail
+        // The web's project page is the whole panel, its list hidden; `← Back` returns to it.
+        let pageOnly = detail && section == .projects
+            && (model.selectedProjectID != nil || model.nav.taskDetailOnTop != nil)
         let range = Self.listWidth(section)
         let width = listWidths[section] ?? range.ideal
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                if let settingsNav {
-                    SettingsMacContent(nav: settingsNav)
-                } else {
-                    MacPageHeader(section: section)
-                    SectionContent(section: section)
-                        .frame(maxHeight: .infinity)
+            if !pageOnly {
+                VStack(spacing: 0) {
+                    if let settingsNav {
+                        SettingsMacContent(nav: settingsNav)
+                    } else {
+                        MacPageHeader(section: section)
+                        SectionContent(section: section)
+                            .frame(maxHeight: .infinity)
+                    }
                 }
+                .frame(width: detail && fixedDetail == nil ? width : nil)
+                .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
             }
-            .frame(width: detail && fixedDetail == nil ? width : nil)
-            .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
             if detail {
                 if let fixedDetail {
                     if fixedDetail > 0 { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
-                } else {
+                } else if !pageOnly {
                     ListColumnDivider(width: Binding(get: { listWidths[section] ?? range.ideal },
                                                      set: { listWidths[section] = $0 }),
                                       range: range.min...range.max)
@@ -956,8 +961,9 @@ private struct MacPageHeader: View {
             // (`AgentPanes.macListHeader`); a project's or a folder's page in the column keeps this one.
             if model.projectSessionsColumn == nil, model.folderColumn == nil { return nil }
             return model.selectedAgentID.flatMap { model.agents?.agent($0)?.name }
-        case .projects: return AppSection.projects.title
-        case .tasks: return model.tasks?.scopeTitle
+        // The projects index and the task table head themselves (`MacProjectsPage`, `MacTasksTable`).
+        case .projects: return nil
+        case .tasks: return model.selectedTaskID == nil && model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
         case .following: return AppSection.following.title
         case .settings: return AppSection.settings.title
         // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.

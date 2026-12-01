@@ -34,6 +34,8 @@ class State:
         # Drive and its chat (board docs/mocks/drive-chat/02-native.html frames 9–12): the chats read's chats and button counts, each
         # chat's change groups and overwrite questions, and the chats made and presses taken through /api/drive/chats.
         self.driveChats=[]; self.driveFab={'needsYou':0,'working':False}; self.driveGroups=[]; self.driveQuestions=[]; self.drivePosts=[]
+        # The chats read's `cloud` (docs/drive-chat-runs-on-cloud.md S4): the Orbit Cloud runner's state and the hidden workspace once a chat made it.
+        self.driveCloud={'state':'READY'}; self.driveHidden=False
         # Files → Storage's two reads (GET /drive/usage, GET /attachments/usage), which a scenario sets.
         self.driveUsage={'totalBytes':0,'driveBytes':0,'trashBytes':0,'otherBytes':0}; self.storageUsage={'totalBytes':0,'fileCount':0,'projects':[],'tasks':[],'weeks':[]}
         # The task card's state (task_card_states.STATES): the task the conversation runs, and the reads beside it, by path.
@@ -91,7 +93,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get('reset'): state.reset()
                 for k in ['losses','uploadFailures','uploadDelay','denial','status','expired','discussion','rejectTurnOnce','rejectTurnStatus','postDelay','createDelay',
                           'extraDetail','runnerExtra','providers','pools','retryMessage','rows','me','queuedTurns',
-                          'driveChats','driveFab','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage']:
+                          'driveChats','driveFab','driveCloud','driveHidden','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage']:
                     if k in body: setattr(state,k,body[k])
                 # The task card: this conversation becomes a run of a task in that state, on a branch of its own.
                 if body.get('taskCard'):
@@ -122,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
                 chat={'sessionId':SESSION,'title':body.get('text','')[:40],'status':'RUNNING','open':True,'completed':False,'working':True,'needsYou':0,
                     'workspaceId':WORKSPACE,'createdAt':'2026-11-26T14:30:00Z','updatedAt':'2026-11-26T14:30:00Z','lastActiveAt':'2026-11-26T14:30:00Z'}
                 state.driveChats=[chat]+state.driveChats
-                return self.reply({'sessionId':SESSION,'chat':chat,'workspace':{'id':WORKSPACE,'name':'Composer fixture','runner':'Fixture runner','online':True}})
+                return self.reply({'sessionId':SESSION,'chat':chat,'workspace':{'id':WORKSPACE,'name':'Drive'}})
             if len(rest)==4 and rest[3] in ('undo','apply'):
                 for g in state.driveGroups:
                     if g['id']==rest[2]: g['status']='UNDONE' if rest[3]=='undo' else 'DONE'; return self.reply(g)
@@ -272,8 +274,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply([])
     def drive(self,url):
         path=url.path[len('/api/drive/'):]; query=parse_qs(url.query)
-        if path=='chats': return self.reply({'workspace':{'id':WORKSPACE,'name':'Orbit Cloud','runner':'Fixture runner','online':True},
-            'workspaceFrom':'ORBIT_CLOUD','fab':state.driveFab,'chats':state.driveChats,'more':False})
+        if path=='chats':
+            cloud={'state':'READY','runner':'Orbit Cloud','online':True,'runnerId':RUNNER,
+                'seed':{'engine':'claude','provider':'claude','providerBuiltin':True,'model':'claude-opus-5-5','effort':None},**state.driveCloud}
+            return self.reply({'workspace':{'id':WORKSPACE,'name':'Drive'} if state.driveHidden else None,
+                'workspaceFrom':'ORBIT_CLOUD' if state.driveHidden else None,'cloud':cloud,'fab':state.driveFab,'chats':state.driveChats,'more':False})
         if path.startswith('chats/') and path.endswith('/groups'): return self.reply({'groups':state.driveGroups})
         if path.startswith('chats/') and path.endswith('/questions'): return self.reply({'questions':state.driveQuestions})
         if path=='entries':

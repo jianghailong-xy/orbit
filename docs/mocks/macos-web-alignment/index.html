@@ -139,7 +139,7 @@ modifier): the iPhone app compiles the same views.</p>
 
 <section class="page" id="projects">
   <h2>Projects <span class="key">projects</span></h2>
-  
+  <p class="run">Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46692115845">46692115845</a> (macos-15); shots from before it are in shots/projects-tasks-before/, and the draft New project opens is in shots/projects-tasks-compare/ (newproject-*).</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/projects-1100x720-web.png"><img src="shots/projects-1100x720-web.png" alt="Projects on the web at 1100x720" loading="lazy"></a></div>
@@ -153,18 +153,18 @@ modifier): the iPhone app compiles the same views.</p>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Page layout</td><td>One full-width page: title "Projects" 20 px semibold, History and "+ New project" buttons, a search field, All / Running / Ready segmented filter, then grouped rows.</td><td>A narrow list column (300 px) with a "Running 1" header and a placeholder detail column; search in the toolbar; no New project button.</td><td>Full-width list page with the web's header, search and filter while nothing is selected.</td>
-      <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: one full-width page, at most 900 wide, with "Projects" 20 pt semibold, History and + New project, the search field, All / Running / Ready, and the lanes with Collapse. Left, for the owner to accept: the title and rows sit about 5 pt lower than the web's; the draft New project opens has no "engine · model · Manage" line under the workspace, which the web adds there. New project now frames that draft as the web does: "Start a new project", its line, and the dismissible "This will create a new project" strip.</td></tr>
     <tr><td>2</td><td>Project row</td><td>Title 14 px + OPEN badge, goal as a grey second line, progress bar with counts, "2m ago" and "5 tasks" on the right.</td><td>Title, progress bar and counts, "23s"; no badge, no goal line, no task count.</td><td>Add badge, goal line and task count.</td>
-      <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: title 14 pt semibold with the status badge, the goal as a grey line, the 196 pt meter with counts, and the time and task count at the right. Left, for the owner to accept: nothing known (the times differ only because each client is shot a different number of seconds after seeding).</td></tr>
   </tbody></table>
 </section>
 
 <section class="page" id="project">
   <h2>Project page <span class="key">project</span></h2>
-  
+  <p class="run">Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46692115845">46692115845</a> (macos-15); shots from before it are in shots/projects-tasks-before/, and the draft New project opens is in shots/projects-tasks-compare/ (newproject-*).</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/project-1100x720-web.png"><img src="shots/project-1100x720-web.png" alt="Project page on the web at 1100x720" loading="lazy"></a></div>
@@ -178,18 +178,18 @@ modifier): the iPhone app compiles the same views.</p>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Page layout</td><td>The project is a full page (list hidden): "← Back", title 33 px semibold, action row (Record as done, Record as cancelled, Share, Copy link, ⋯, Delete project), then cards.</td><td>Detail beside the list column; title 17 pt; Open items and ⋯ in the toolbar; no Share / Copy link / Delete buttons on the page.</td><td>iOS is the reference for this page (project instructions), so the Mac change waits on the open decision below.</td>
-      <td><code>Views/ProjectsView.swift</code><br><code>Views/ProjectLandingCard.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/ProjectsView.swift</code><br><code>Views/ProjectLandingCard.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done (owner ruling 2): the project takes the whole panel with ← Back, a 33 pt title, status, task count, Record as done / cancelled, Share, Copy link, ⋯ and Delete project, then the landing line and cards at most 1040 wide. Left, for the owner to accept: Delete project is faded while the project has tasks (the web draws it red); the ⋯ is a circled glyph; the landing line does not bold its answer; Open items rows keep chevrons and have no divider between them; Goal has no icon and keeps More; the task graph is the app's own drawing; the blocks below the first screen (how it runs, criteria, tasks) are boxed in cards but keep their native rows and controls and are not in these shots; a task opened from the page fills the panel instead of the web's side panel.</td></tr>
     <tr><td>2</td><td>Work overview</td><td>Bordered card with a 4-column grid of count tiles (28 px figures) and a bar; Coordinator card beside it.</td><td>Unboxed 3-column grid with 15 pt figures; Coordinator below as label/value rows.</td><td>Card and tile styling as the web (or as iOS: open decision).</td>
-      <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: bordered count tiles with 28 pt figures (four across at 1600, two at 1100) and the bar, the coordinator card beside them with the web's never-opened words, Opens in and Change. Left, for the owner to accept: Start coordinator is the system's prominent button and follows the text (the web pins a flat one to the card's foot); no workspace square beside the name and no ring in the Not started pill.</td></tr>
   </tbody></table>
 </section>
 
 <section class="page" id="tasks">
   <h2>Tasks <span class="key">tasks</span></h2>
-  
+  <p class="run">Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46692115845">46692115845</a> (macos-15); shots from before it are in shots/projects-tasks-before/, and the draft New project opens is in shots/projects-tasks-compare/ (newproject-*).</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/tasks-1100x720-web.png"><img src="shots/tasks-1100x720-web.png" alt="Tasks on the web at 1100x720" loading="lazy"></a></div>
@@ -203,12 +203,12 @@ modifier): the iPhone app compiles the same views.</p>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Page layout</td><td>Full-width table: title "All tasks ⌄" 20 px, progress bar with "Done 0 / 6 · Open 6", a note on tasks in projects, All / Open / Ready / Running / Failed / Done tabs with counts, a search field, an assignee chip, then a table with checkbox, Status and Task columns.</td><td>List column with three pop-up menus (scope, status, sort) and two-line rows; a "Select a task" placeholder column.</td><td>Full-width table page while nothing is selected; tabs with counts instead of pop-ups; checkbox column for batch actions.</td>
-      <td><code>Views/TasksView.swift</code><br><code>Views/TaskListParts.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/TasksView.swift</code><br><code>Views/TaskListParts.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: a full-width table with the scope menu title, the progress line, the note about tasks in projects, tabs with counts, search, the assignee chip, checkbox / Status / Task columns and batch actions on ticked rows. Left, for the owner to accept: with a task open the Mac still shows the narrow list with pop-up menus beside the detail (the web keeps the table and adds a side panel); there is no Batches view for labelled tasks; the title sits about 5 pt lower than the web's.</td></tr>
     <tr><td>2</td><td>Status pill</td><td>"○ Open" pill 12 px semibold grey on #F1F1F4, radius 10.</td><td>"● Open" pill at 10 pt beside the assignee.</td><td>Pill size and glyph as the web.</td>
-      <td><code>Views/TaskListParts.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/TaskListParts.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: 22 pt pill, 12 pt semibold, an 8 pt ring for Open, on the muted fill.</td></tr>
   </tbody></table>
 </section>
 

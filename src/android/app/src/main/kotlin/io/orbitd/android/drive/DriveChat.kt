@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
@@ -46,7 +47,7 @@ import kotlinx.serialization.json.JsonObject
 /** The Drive chat's words for the page chat (web DriveChatHost's `origin.copy`). */
 val DRIVE_CHAT_ORIGIN = ChatOrigin(newChat = DriveChatCopy.NEW_CHAT, history = DriveChatCopy.HISTORY, noHistory = DriveChatCopy.NO_HISTORY,
     emptyHint = DriveChatCopy.EMPTY_HINT, emptyNote = DriveChatCopy.EMPTY_NOTE, placeholder = DriveChatCopy.PLACEHOLDER,
-    examples = DriveChatCopy.EXAMPLES, runsIn = DriveChatCopy.RUNS_IN, openSession = DriveChatCopy.OPEN_SESSION, close = DriveChatCopy.CLOSE)
+    examples = DriveChatCopy.EXAMPLES, runsIn = DriveChatCopy.RUNS_ON_CLOUD, openSession = DriveChatCopy.OPEN_SESSION, close = DriveChatCopy.CLOSE)
 
 /** Where the owner is in Drive, as the composer's chips name it: the folder open (null id: the top level) and the file open, if one is. */
 data class DriveChatHere(val folderId: String?, val folderName: String, val fileId: String? = null, val fileName: String? = null)
@@ -71,8 +72,6 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
     /** A Drive chat's work finished while the sheet was closed: the button's check, until it is pressed. */
     var updated by mutableStateOf(false)
         private set
-    /** Where a new chat runs, when the owner picked other than the server's default. */
-    var pickedWorkspace by mutableStateOf<String?>(null)
     var here by mutableStateOf<DriveChatHere?>(null)
     /** The chips crossed out, by what they named: what is not shown is not sent. Opening another folder or file shows its chip again. */
     var crossedFolder by mutableStateOf<String?>(null)
@@ -197,15 +196,15 @@ private fun ColumnScope.DriveChatSheetBody(store: DriveStore, api: DirectoryApi,
     val chips: @Composable () -> Unit = { DriveChatChips(chats) }
     val door = remember(chats) {
         ChatDoor(listOf("drive", "chats"), createBody = { text, turnId, config, attachments ->
-            DriveChatLogic.createBody(text, turnId, chats.pickedWorkspace ?: chats.list?.workspace?.id, chats.context(), config, attachments)
+            DriveChatLogic.createBody(text, turnId, chats.context(), config, attachments)
         }, turnExtra = { DriveChatLogic.turnContext(chats.context()) })
     }
     Box(Modifier.weight(1f).fillMaxWidth()) {
-        if (current == null) DriveNewChat(store, data, door, chips)
+        if (current == null) DriveNewChat(store, door, chips, open)
         else {
             val composer = remember(app, handle, current) { app.composer(handle, current) }
             DisposableEffect(composer) { composer.door = door; onDispose { if (composer.door === door) composer.door = null } }
-            val cards = driveChatCards(chats, current)
+            val cards = driveChatCards(chats, current, row?.working == true)
             key(current) {
                 SessionReader(app, handle, OrbitRoute(Destination.SESSION, current, origin = Origin.LINK), api, data, open = { next ->
                     // A link to a Drive file or folder leaves the sheet up at half height over it (board ③ note: the chat stays open).
@@ -247,31 +246,59 @@ private fun DriveChatChips(chats: DriveChats) {
 }
 
 /**
- * A new chat (board frame 10): Runs in — the server's default workspace unless another is picked, said only here — the empty state with
- * its examples, and the composer, whose first message opens the chat through `POST /api/drive/chats`.
+ * A new chat (board 02-runs-on-cloud): drawn from `cloud.state`. Where Orbit Cloud takes the chat — the read-only line "Runs on Orbit Cloud",
+ * the empty state with its examples, and the composer, which starts from `cloud.seed` and whose first message opens the chat through
+ * `POST /api/drive/chats` — and where it asleep, the line that says sending wakes it. Otherwise one frame per refusal, with a button only
+ * where it can fix the problem. There is nothing to pick: every Drive chat runs on Orbit Cloud.
  */
 @Composable
-private fun DriveNewChat(store: DriveStore, data: DirectoryData, door: ChatDoor, chips: @Composable () -> Unit) {
+private fun DriveNewChat(store: DriveStore, door: ChatDoor, chips: @Composable () -> Unit, open: (OrbitRoute) -> Unit) {
     val chats = store.chat
     val app = store.app
     val handle = store.handle
-    val default = chats.list?.workspace
-    val workspaceId = chats.pickedWorkspace ?: default?.id
-    if (workspaceId == null) {
+    val list = chats.list
+    if (list == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (chats.list == null) "Loading…" else DriveChatCopy.NO_WORKSPACE, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
-    val target = remember(workspaceId) { DraftTarget(workspaceId, chat = "drive") }
-    val model = remember(handle, target) { app.composer(handle, target.key, target) }
+    when (val frame = DriveChatLogic.frame(list.cloud)) {
+        is DriveChatFrame.Blocked -> DriveChatBlocked(frame) { action ->
+            chats.close()
+            open(OrbitRoute(Destination.RUNNER, id = if (action == DriveChatAction.OPEN_CLOUD) list.cloud.runnerId else null))
+        }
+        is DriveChatFrame.Open -> DriveNewChatOpen(store, door, chips, frame.asleep)
+    }
+}
+
+/** One refusal's frame (board b1–b6): the title, the server's reason when the board draws one, and the one button or link that fixes it. */
+@Composable
+private fun DriveChatBlocked(frame: DriveChatFrame.Blocked, go: (DriveChatAction) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(24.dp).testTag("drive-chat-blocked"), verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(frame.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.testTag("drive-chat-blocked-title"))
+        frame.note?.let { Text(it, Modifier.padding(top = 8.dp).testTag("drive-chat-blocked-note"), fontSize = 15.sp, textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        frame.action?.let { action ->
+            if (action == DriveChatAction.SET_UP) Button(onClick = { go(action) }, Modifier.padding(top = 16.dp).testTag("drive-chat-action")) { Text(action.label) }
+            else TextButton(onClick = { go(action) }, Modifier.padding(top = 8.dp).testTag("drive-chat-action")) { Text(action.label) }
+        }
+    }
+}
+
+@Composable
+private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, chips: @Composable () -> Unit, asleep: Boolean) {
+    val chats = store.chat
+    val app = store.app
+    val handle = store.handle
+    val list = chats.list!!
+    // The hidden workspace is no row of any list and does not exist before the first chat: the composer reads cloud.seed instead of it.
+    val detailOf = remember(list.cloud, list.workspace) { DriveChatLogic.composerDetail(list.cloud, list.workspace) }
+    val target = remember(detailOf) { DraftTarget("", chat = "drive", detail = detailOf) }
+    val model = remember(handle, target.key) { app.composer(handle, target.key, target) }
     DisposableEffect(model) { model.door = door; onDispose { if (model.door === door) model.door = null } }
     val state by model.state.collectAsState()
-    var detail by remember(target) { mutableStateOf<JsonObject?>(null) }
-    LaunchedEffect(handle, target) {
-        try { detail = ComposerApi(app.session, handle, target.key, target).detail() }
-        catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { }
-    }
     // The first message made the chat: the sheet goes on in it, as the web's panel does.
     LaunchedEffect(state.draft.createdSessionId, state.acknowledgementPending) {
         state.draft.createdSessionId?.takeUnless { state.acknowledgementPending }?.let { id ->
@@ -280,58 +307,42 @@ private fun DriveNewChat(store: DriveStore, data: DirectoryData, door: ChatDoor,
             chats.refresh()
         }
     }
-    val workspace = data.workspaces.firstOrNull { ObjectId.same(it.id, workspaceId) }
-    val name = workspace?.name ?: default?.takeIf { ObjectId.same(it.id, workspaceId) }?.name ?: "Workspace"
-    val runner = workspace?.runnerId?.let { id -> data.runners.firstOrNull { ObjectId.same(it.id, id) } }
-    val offline = runner?.online == false || (runner == null && default?.takeIf { ObjectId.same(it.id, workspaceId) }?.online == false)
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             ChatEmptyState(DRIVE_CHAT_ORIGIN, runsIn = {
-                RunsIn(name, data, workspaceId) { chats.pickedWorkspace = it }
-                if (offline) Text(DriveChatCopy.offline(runner?.displayName ?: runner?.name ?: name), color = LocalOrbitColors.current.needsYou,
-                    fontSize = 13.sp, modifier = Modifier.testTag("drive-chat-offline"))
+                Text(DriveChatCopy.RUNS_ON_CLOUD, Modifier.testTag("drive-chat-runs-on"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
             }, showExamples = state.draft.text.isEmpty(), useExample = { model.edit(it, it.length, it.length) })
         }
-        val fresh = detail?.let { it["enabled"]?.toString() != "false" } == true
-        val session = detail?.let { SessionState(target.key, snapshot = SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = fresh) }
+        if (asleep) Text(DriveChatCopy.CLOUD_ASLEEP, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).testTag("drive-chat-asleep"),
+            fontSize = 14.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val session = remember(detailOf) { SessionState(target.key, snapshot = SessionSnapshot(detailOf, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = true) }
         Box(Modifier.heightIn(max = 320.dp)) {
             SessionComposer(app, handle, target.key, session, target, placeholder = DriveChatCopy.PLACEHOLDER, chips = chips)
         }
     }
 }
 
-/** `Runs in  Orbit Cloud ▾` (board frame 10): the workspace a new chat runs in, the owner's others in its menu. */
+/** The chat's cards for the conversation: each change group and overwrite question, oldest first, placed with its turn. */
 @Composable
-private fun RunsIn(name: String, data: DirectoryData, selected: String, pick: (String) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(DriveChatCopy.RUNS_IN, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-        Box {
-            TextButton(onClick = { menu = true }, Modifier.testTag("drive-chat-runs-in"), contentPadding = PaddingValues(horizontal = 4.dp),
-                enabled = data.workspaces.isNotEmpty()) {
-                Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
-                Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.padding(start = 4.dp).size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            DropdownMenu(menu, { menu = false }) {
-                data.workspaces.forEach { workspace ->
-                    DropdownMenuItem(text = { Text(workspace.name, fontWeight = if (ObjectId.same(workspace.id, selected)) FontWeight.SemiBold else null) },
-                        onClick = { menu = false; pick(workspace.id) })
-                }
-            }
-        }
+private fun driveChatCards(chats: DriveChats, sessionId: String, working: Boolean): List<ReaderChatCard> {
+    val groups = chats.groups.entries.firstOrNull { ObjectId.same(it.key, sessionId) }?.value.orEmpty()
+    val questions = chats.questions.entries.firstOrNull { ObjectId.same(it.key, sessionId) }?.value.orEmpty()
+    val waking = working && chats.list?.cloud?.state == "ASLEEP"
+    return remember(groups, questions, waking) {
+        val made = (groups.map { g -> Triple(g.createdAt, g.turnId, ReaderChatCard("drive-group-${g.id}", g.turnId) { DriveChangesCard(chats, g) }) } +
+            questions.map { q -> Triple(q.createdAt, q.turnId, ReaderChatCard("drive-question-${q.id}", q.turnId) { DriveReplaceCard(chats, q) }) })
+            .sortedBy { it.first }.map { it.third }
+        // A message sent while Orbit Cloud sleeps waits for it (board c2): said under the conversation, which wakes the runner.
+        if (waking) made + ReaderChatCard("drive-waking", "") { DriveChatWaking() } else made
     }
 }
 
-/** The chat's cards for the conversation: each change group and overwrite question, oldest first, placed with its turn. */
+/** The line under a message sent while Orbit Cloud is asleep (board c2). */
 @Composable
-private fun driveChatCards(chats: DriveChats, sessionId: String): List<ReaderChatCard> {
-    val groups = chats.groups.entries.firstOrNull { ObjectId.same(it.key, sessionId) }?.value.orEmpty()
-    val questions = chats.questions.entries.firstOrNull { ObjectId.same(it.key, sessionId) }?.value.orEmpty()
-    return remember(groups, questions) {
-        (groups.map { g -> Triple(g.createdAt, g.turnId, ReaderChatCard("drive-group-${g.id}", g.turnId) { DriveChangesCard(chats, g) }) } +
-            questions.map { q -> Triple(q.createdAt, q.turnId, ReaderChatCard("drive-question-${q.id}", q.turnId) { DriveReplaceCard(chats, q) }) })
-            .sortedBy { it.first }.map { it.third }
+private fun DriveChatWaking() {
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("drive-chat-waking"), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(DriveChatCopy.CLOUD_WAKING, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(DriveChatCopy.CLOUD_WAKING_NOTE, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

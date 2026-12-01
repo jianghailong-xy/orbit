@@ -4,13 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import { useChatHost } from '../ChatHost';
 import type { ChatOrigin } from '../WikiChatPanel';
 import {
-  DRIVE_CHAT_CHOOSE_WORKSPACE,
   DRIVE_CHAT_EMPTY_HINT,
   DRIVE_CHAT_EMPTY_NOTE,
   DRIVE_CHAT_EXAMPLES,
   DRIVE_CHAT_HISTORY,
   DRIVE_CHAT_NO_HISTORY,
-  DRIVE_CHAT_NO_WORKSPACE,
   DRIVE_CHAT_PANEL_WIDTH,
   DRIVE_CHAT_PLACEHOLDER,
   DRIVE_CHAT_STORE,
@@ -20,9 +18,8 @@ import {
   driveChatFolderLabel,
   driveChatsQuery,
   driveChatToOpen,
-  driveChatWorkspace,
 } from '../../lib/driveChat';
-import { meQuery, runnersQuery, workspacesQuery } from '../../lib/queries';
+import { meQuery } from '../../lib/queries';
 import { WIKI_CHAT_NO_ATTACHMENTS, wikiChatAttach, type WikiChatFiles, type WikiChatPage } from '../../lib/wikiChat';
 import { useDriveChanges } from '../../lib/useDriveChanges';
 import { syncRunning, useDriveSyncs } from '../../lib/driveSyncs';
@@ -52,8 +49,8 @@ export interface DriveAgents {
  * Drive's chat (board docs/mocks/drive-chat/01-board.html ② ⑤, owner Q1 A, Q3 A): the Wiki's host, docked beside the
  * drive. At ≥ 1200 it opens by default as the right-hand panel on the chat that needs the owner, else the most recent
  * open one, else New chat; ✕ is remembered per account on this device until the Agents button is pressed. The folder
- * open is the composer's first chip, `Folder · <name>`; a new chat runs in the server's default workspace unless
- * another is picked. Only the files view hosts it: Trash, Storage and share pages do not.
+ * open is the composer's first chip, `Folder · <name>`; a new chat runs on Orbit Cloud, whose state the panel draws.
+ * Only the files view hosts it: Trash, Storage and share pages do not.
  *
  * The page's own Agents button (not the round one) opens and closes the panel: see `DriveAgents`.
  */
@@ -74,8 +71,6 @@ export function DriveChatHost({
 }) {
   const me = useQuery(meQuery());
   const list = useQuery(driveChatsQuery());
-  const workspaces = useQuery(workspacesQuery());
-  const runners = useQuery(runnersQuery());
 
   // The chats read counts approvals; held groups, open overwrite questions and failed syncs wait on the owner too.
   const changes = useDriveChanges();
@@ -148,18 +143,6 @@ export function DriveChatHost({
   useEffect(() => dispatch({ type: 'follow', page }), [page]);
   useEffect(() => dispatch({ type: 'files', files: selection }), [selection]);
 
-  // Where a new chat may run: the owner's workspaces, the server's default among them.
-  const defaultWorkspace = list.data?.workspace ?? null;
-  const choices = useMemo(() => {
-    if (!workspaces.data) return undefined;
-    const rows = workspaces.data.map((row: { id: string; name: string; runnerId?: string | null }) => driveChatWorkspace(row, runners.data ?? []));
-    if (defaultWorkspace && !rows.some((row) => row.id === defaultWorkspace.id)) {
-      const { eligible: _eligible, ...workspace } = defaultWorkspace;
-      rows.unshift(workspace);
-    }
-    return rows;
-  }, [workspaces.data, runners.data, defaultWorkspace]);
-
   const origin = useMemo<ChatOrigin>(
     () => ({
       copy: {
@@ -168,8 +151,6 @@ export function DriveChatHost({
         emptyHint: DRIVE_CHAT_EMPTY_HINT,
         emptyNote: DRIVE_CHAT_EMPTY_NOTE,
         placeholder: DRIVE_CHAT_PLACEHOLDER,
-        noWorkspace: DRIVE_CHAT_NO_WORKSPACE,
-        chooseWorkspace: DRIVE_CHAT_CHOOSE_WORKSPACE,
         examples: DRIVE_CHAT_EXAMPLES,
       },
       listKey: driveChatsQuery().queryKey,
@@ -178,10 +159,9 @@ export function DriveChatHost({
         const driveContext = driveChatContext(sent);
         return driveContext ? { driveContext } : undefined;
       },
-      choices,
       cards: true,
     }),
-    [choices],
+    [],
   );
 
   return host.render(typeof children === 'function' ? children({ chatOpen: host.open, agents }) : children, {
