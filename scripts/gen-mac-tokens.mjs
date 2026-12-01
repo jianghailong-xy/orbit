@@ -71,6 +71,7 @@ const COLORS = [
   ['bgBase', '--bg-base', 'what a page\'s panel is filled with'],
   ['bgHover', '--bg-hover', 'a row under the pointer'],
   ['fillMuted', '--fill-muted', 'a quiet pill\'s fill'],
+  ['bgSunken', '--bg-sunken', 'inline code\'s chip'],
   ['border', '--border', ''],
   ['borderSubtle', '--border-subtle', 'the panel\'s edge, the sidebar\'s dividers'],
   ['text1', '--text-1', ''], ['text2', '--text-2', ''], ['text3', '--text-3', ''], ['text4', '--text-4', ''],

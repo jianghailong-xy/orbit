@@ -1170,7 +1170,8 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(address.contains("SessionProjectSheet.projectID(of: session).map { appModel.projectSheetAddress($0, session: session) }"))
     }
 
-    /// The sheet: the project's sessions page itself, in a stack of its own, medium and large.
+    /// The sheet: the project's sessions page itself, in a stack of its own, medium and large,
+    /// opening at large every time (owner 2026-12-01).
     func testTheButtonPresentsTheSessionsPageAsAMediumAndLargeSheet() throws {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         // `.sheet(item:)`: the address rides with the presentation. Read from a second state by a
@@ -1183,9 +1184,12 @@ final class SessionProjectPageWiringTests: XCTestCase {
         for part in ["}) { target in", "NavigationStack {",
                      "SessionProjectPage(address: target.address, leaveSheet: { action in",
                      "afterProjectSheet = action", "projectSheet = nil",
-                     ".environment(appModel)", ".presentationDetents([.medium, .large])"] {
+                     ".environment(appModel)", ".presentationDetents([.medium, .large], selection: $projectSheetDetent)"] {
             XCTAssertTrue(sheet.contains(part), "the sheet carries `\(part)`")
         }
+        XCTAssertTrue(console.contains("@State private var projectSheetDetent: PresentationDetent = .large"))
+        let press = try slice(console, from: "return Button {", to: "projectSheet = ProjectSheetTarget(")
+        XCTAssertTrue(press.contains("projectSheetDetent = .large"), "each press opens it at large again")
         // What a press inside opens runs once the sheet has gone, not under it.
         let dismiss = try slice(sheet, from: "onDismiss: {", to: "}) {")
         XCTAssertTrue(dismiss.contains("let action = afterProjectSheet"))

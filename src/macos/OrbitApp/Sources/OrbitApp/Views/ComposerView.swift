@@ -390,8 +390,16 @@ struct ComposerView: View {
         if console.welcomes, console.replyContext == nil { return WelcomeCopy.WELCOME_PLACEHOLDER }
         // A wiki chat's panel says what to ask, unless a reply has its own words.
         if console.replyContext == nil, let emptyPlaceholder { return emptyPlaceholder }
-        return console.replyContext?.placeholder ?? "Message…"
+        return console.replyContext?.placeholder ?? Self.idlePlaceholder
     }
+
+    /// What an idle composer asks for: the web's "Reply…" on the Mac (board docs/mocks/macos-web-alignment, session
+    /// row "Composer"); the iPhone keeps its own.
+    #if os(macOS)
+    static let idlePlaceholder = "Reply…"
+    #else
+    static let idlePlaceholder = "Message…"
+    #endif
 
     /// A turn of a Cursor CLI session is running now, read off the authoritative record the Stop morph
     /// reads, or the stream before that record catches up.
@@ -748,7 +756,7 @@ struct ComposerView: View {
         #else
         TextField(placeholder, text: $console.composerText, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.orbitControl)
+            .font(.orbitComposer)
             .lineLimit(1...6)
             // Fill the card's width: the text runs across the whole card, above the toolbar.
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -902,6 +910,22 @@ struct ComposerView: View {
             })
     }
 
+    /// Send's mark. On the Mac the web's 32pt disc (`.composer-send`): `--border` grey until there is something to send,
+    /// then the brand, with a white arrow. On iOS the filled arrow glyph.
+    @ViewBuilder private var sendGlyph: some View {
+        #if os(macOS)
+        Image(systemName: "arrow.up")
+            .font(.orbitSendGlyph)
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(console.canSend ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border))
+        #else
+        Image(systemName: "arrow.up.circle.fill")
+            .font(sendGlyphFont)
+            .foregroundStyle(console.canSend ? Color.accentColor : Color.secondary)
+        #endif
+    }
+
     /// Send, or Stop while a turn runs — the toolbar's right end, in a 32pt frame so its centre sits
     /// on the card's corner centre whatever size the glyph is on this platform.
     @ViewBuilder
@@ -970,9 +994,7 @@ struct ComposerView: View {
                 // A send that arrives while an attachment is still uploading waits for the
                 // bytes (ConsoleModel.send) rather than dropping it. Spin in place — same
                 // footprint, so nothing reflows — so that wait doesn't read as a dead tap.
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(sendGlyphFont)
-                    .foregroundStyle(console.canSend ? Color.accentColor : Color.secondary)
+                sendGlyph
                     .opacity(console.waitingForUploads ? 0 : 1)
                     .overlay {
                         if console.waitingForUploads { ProgressView().controlSize(.small) }
@@ -1391,9 +1413,9 @@ struct ComposerView: View {
         .contentShape(Rectangle())
         #else
         (Text(smart ? "✦ " : "").foregroundStyle(Color.accentColor)
-            + Text(modelDisplayName).fontWeight(.semibold).foregroundStyle(Color.primary)
+            + Text(modelDisplayName).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text1)
             + Text(chipEffortLabel.isEmpty ? "" : " ")
-            + Text(chipEffortLabel).foregroundStyle(Color.secondary))
+            + Text(chipEffortLabel).foregroundStyle(OrbitTokens.Palette.text2))
             .lineLimit(1)
         #endif
     }
@@ -1495,7 +1517,11 @@ struct ComposerView: View {
         } label: {
             Image(systemName: "plus")
                 .font(addGlyphFont)
+                #if os(macOS)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                #else
                 .foregroundStyle(.secondary)
+                #endif
                 // The toolbar's left end: a 32pt square, the same frame Send has on the right, so
                 // the glyph's centre sits on the card's corner centre (8pt of toolbar padding + 16).
                 // The whole square is tappable, and its explicit size is also what keeps this Menu
@@ -1503,9 +1529,13 @@ struct ComposerView: View {
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
+        #if os(macOS)
+        .macPlainMenu()
+        #else
         .borderlessMenuStyle()
         .menuIndicator(.hidden)
         .fixedSize()
+        #endif
         // The `+` renders accent-blue by default on iOS (same menu-tint fallback as the footer
         // pickers); keep it neutral so the send button stays the composer box's only accent.
         .neutralMenuTint(.secondary)
@@ -1549,7 +1579,11 @@ struct ComposerView: View {
             .fontWeight(.medium)
             #endif
             .lineLimit(1)
+            #if os(macOS)
+            .foregroundStyle(highlighted ? Color.orange : OrbitTokens.Palette.text2)
+            #else
             .foregroundStyle(highlighted ? Color.orange : Color.secondary)
+            #endif
             .contentShape(Rectangle())
     }
 
@@ -3225,6 +3259,19 @@ private struct CoordinatorHandoffConfirmPresentation: ViewModifier {
         } message: {
             Text(CoordinatorContextCopy.phoneConfirmMessage(waits: waits ?? [], running: actions.running))
         }
+        #endif
+    }
+}
+
+extension View {
+    /// macOS: a menu whose label is drawn as the SwiftUI view it is, in its own colours and weights, rather than as
+    /// AppKit's borderless pop-up title, which tinted the composer's `+` and permission mode in the accent colour while
+    /// the web draws them in its greys (board docs/mocks/macos-web-alignment, session row "Composer"). No-op on iOS.
+    @ViewBuilder func macPlainMenu() -> some View {
+        #if os(macOS)
+        self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        #else
+        self
         #endif
     }
 }
