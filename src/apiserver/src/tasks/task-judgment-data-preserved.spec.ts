@@ -3658,7 +3658,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1910 drops session.codex_sandbox_unavailable (added by 1450, unread and unwritten since 75d359526b) after a dependency
       // check, under a retried lock_timeout. Only `session` loses a column; no preserved relation, trigger, function or
       // DONE fence changes, and no row is written.
-      '1910_session_codex_sandbox_unavailable_drop'],
+      '1910_session_codex_sandbox_unavailable_drop',
+      // 1943 builds three partial indexes on run_event CONCURRENTLY (a tool call by session and tool_use id, its result
+      // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
+      // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
+      '1943_run_event_tool_call_lookup_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
