@@ -193,14 +193,19 @@ test('with nothing set, files are kept in /var/lib/orbit/files', () => {
   assert.deepEqual(filesConfigFrom({ ORBIT_DRIVE_DIR: '/srv/files' }), { dir: '/srv/files', storage: 'local', backupRetentionMs });
 });
 
-test('the quota and the backup retention are read from the environment, and a value that means nothing stops the start', () => {
-  assert.equal(filesConfigFrom({ ORBIT_DRIVE_QUOTA_BYTES: '1048576' }).quotaBytes, 1_048_576);
-  assert.equal(filesConfigFrom({ ORBIT_DRIVE_QUOTA_BYTES: ' ' }).quotaBytes, undefined, 'blank is what Compose passes when unset');
+test('the Drive quota default and the backup retention are read from the environment, and a value that means nothing stops the start', () => {
+  assert.equal(filesConfigFrom({ ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: '1048576' }).accountQuotaBytes, 1_048_576);
+  assert.equal(filesConfigFrom({ ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: ' ' }).accountQuotaBytes, undefined, 'blank is what Compose passes when unset');
   assert.equal(filesConfigFrom({ ORBIT_BASE_BACKUP_INTERVAL: '3600', ORBIT_BASE_BACKUP_KEEP: '48' }).backupRetentionMs, 49 * 3_600_000);
-  for (const name of ['ORBIT_DRIVE_QUOTA_BYTES', 'ORBIT_BASE_BACKUP_INTERVAL', 'ORBIT_BASE_BACKUP_KEEP']) {
+  for (const name of ['ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES', 'ORBIT_BASE_BACKUP_INTERVAL', 'ORBIT_BASE_BACKUP_KEEP']) {
     for (const value of ['0', '-1', '1.5', 'ten', '1e3']) {
       assert.throws(() => filesConfigFrom({ [name]: value }), new RegExp(`${name} must be a whole number above zero, not "${value.replace('.', '\.')}"`));
     }
+  }
+  // The attachment quota's names (owner, 2026-12-01: D1 B) are read no more, under any of them: they limit nothing.
+  for (const name of ['ORBIT_DRIVE_QUOTA_BYTES', 'ORBIT_DOCUMENTS_QUOTA_BYTES', 'ORBIT_FILES_QUOTA_BYTES']) {
+    assert.equal(filesConfigFrom({ [name]: '1048576' }).accountQuotaBytes, undefined, name);
+    assert.doesNotThrow(() => filesConfigFrom({ [name]: 'ten' }), name);
   }
 });
 
@@ -250,7 +255,6 @@ test('every setting is still read by its older names (ORBIT_DOCUMENTS_*, then OR
     storage: 's3',
     s3: { endpoint: 'http://minio:9000', bucket: 'old-bucket', accessKeyId: 'old-id', secretAccessKey: 'old-secret', region: 'eu-west-1' },
     s3Mirror: true,
-    quotaBytes: 1_048_576,
     storeQuotaBytes: 2_097_152,
     backupRetentionMs,
   });
@@ -259,16 +263,13 @@ test('every setting is still read by its older names (ORBIT_DOCUMENTS_*, then OR
   assert.equal(filesDirFrom({ ORBIT_DOCUMENTS_DIR: '/srv/docs' }), '/srv/docs');
   assert.equal(filesDirFrom({ ORBIT_DOCUMENTS_DIR: '/srv/docs', ORBIT_FILES_DIR: '/srv/old' }), '/srv/docs');
   assert.equal(filesDirFrom({ ORBIT_DRIVE_DIR: '/srv/new', ORBIT_DOCUMENTS_DIR: '/srv/docs', ORBIT_FILES_DIR: '/srv/old' }), '/srv/new');
-  assert.equal(filesConfigFrom({ ORBIT_DOCUMENTS_QUOTA_BYTES: '7', ORBIT_FILES_QUOTA_BYTES: '5' }).quotaBytes, 7);
   assert.throws(() => filesConfigFrom({ ORBIT_DOCUMENTS_BACKEND: 'gcs' }), /^Error: ORBIT_DOCUMENTS_BACKEND must be local or s3, not "gcs"/);
   // The new name wins, and a blank one (what Compose passes for an unset variable) leaves the old one in force.
   assert.deepEqual(filesConfigFrom({ ORBIT_DRIVE_DIR: '/srv/new', ORBIT_FILES_DIR: '/srv/old' }), { dir: '/srv/new', storage: 'local', backupRetentionMs });
   assert.deepEqual(filesConfigFrom({ ORBIT_DRIVE_DIR: ' ', ORBIT_FILES_DIR: '/srv/old' }), { dir: '/srv/old', storage: 'local', backupRetentionMs });
-  assert.equal(filesConfigFrom({ ORBIT_DRIVE_QUOTA_BYTES: '', ORBIT_FILES_QUOTA_BYTES: '5' }).quotaBytes, 5);
   assert.equal(filesConfigFrom({ ORBIT_DRIVE_BACKEND: 'local', ORBIT_FILES_BACKEND: 's3' }).storage, 'local');
   // An error names the variable it read.
   assert.throws(() => filesConfigFrom({ ORBIT_FILES_BACKEND: 'gcs' }), /^Error: ORBIT_FILES_BACKEND must be local or s3, not "gcs"/);
-  assert.throws(() => filesConfigFrom({ ORBIT_FILES_QUOTA_BYTES: '0' }), /ORBIT_FILES_QUOTA_BYTES must be a whole number above zero/);
 });
 
 // ── An upload, on its way to the store ────────────────────────────────────────────────────────
