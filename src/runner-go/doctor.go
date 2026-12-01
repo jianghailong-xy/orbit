@@ -241,17 +241,18 @@ func serviceLoginPath() string {
 	return runnerEnginePath(u.HomeDir, userLoginPath(u, os.Getenv("PATH")))
 }
 
-// lookPathIn finds an executable named bin within a colon-separated PATH, returning
-// its full path. Unlike exec.LookPath it searches a supplied PATH, so doctor can ask
-// "is this on the *service's* PATH" — and still find a binary just installed into
-// ~/.local/bin, which the doctor process's own PATH may not include yet.
+// lookPathIn finds an executable named bin within a PATH value, returning its full
+// path. Unlike exec.LookPath it searches a supplied PATH, so doctor can ask "is this on
+// the *service's* PATH" — and still find a binary just installed into ~/.local/bin,
+// which the doctor process's own PATH may not include yet. On Windows it reads the
+// PATH the Windows way: split on ";", and bin found as bin plus each PATHEXT extension
+// (claude.exe, codex.cmd), as exec.LookPath does there.
 func lookPathIn(bin, pathList string) (string, bool) {
-	for _, dir := range strings.Split(pathList, ":") {
+	for _, dir := range splitPathList(pathList) {
 		if dir == "" {
 			continue
 		}
-		full := filepath.Join(dir, bin)
-		if fi, err := os.Stat(full); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
+		if full, ok := executableIn(dir, bin); ok {
 			return full, true
 		}
 	}
@@ -1004,6 +1005,19 @@ func formatDoctorRegion(r doctorRegion) []string {
 	return append(lines, why, "    A check that can't tell never stops Claude Code.")
 }
 
+// printWindowsTools reports the Git for Windows tools a Windows runner needs on its service PATH: git, for
+// checkouts and worktrees, and bash, which agents' shell commands run in.
+func printWindowsTools(servicePath string) {
+	fmt.Println("\nTools:")
+	for _, tool := range []string{"git", "bash"} {
+		if path, ok := lookPathIn(tool, servicePath); ok {
+			fmt.Printf("  ✓ %s — %s\n", tool, path)
+		} else {
+			fmt.Printf("  ✗ %s — not found; install Git for Windows: https://git-scm.com/download/win\n", tool)
+		}
+	}
+}
+
 // cmdDoctor is the `orbit doctor` entry point: report engine health, offer to
 // install/sign in anything missing, and exit non-zero only when nothing is
 // installed so automation can gate on it.
@@ -1022,6 +1036,9 @@ func cmdDoctor() {
 		claudeRegion.Store(r.check)
 	} else {
 		fmt.Println("no runner registered on this machine — run `orbit register` first")
+	}
+	if runtime.GOOS == "windows" {
+		printWindowsTools(serviceLoginPath())
 	}
 	healths := runDoctor(doctorProxyVars(server), region != nil && region.verdict.Verdict == claudeRegionBlocked)
 	if region != nil {

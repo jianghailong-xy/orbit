@@ -308,7 +308,7 @@ func installEngineNow(spec engineSpec) InstallResultRequest {
 	// The runner's own PATH was fixed when the service started, and sessions exec the engine by
 	// name — so make the new binary's dir visible to everything spawned next (cf. ensureEngine).
 	if dir := filepath.Dir(path); !pathContains(os.Getenv("PATH"), dir) {
-		_ = os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+		_ = os.Setenv("PATH", dir+pathListSeparator+os.Getenv("PATH"))
 	}
 	return InstallResultRequest{Status: installDone, Command: spec.installCmd}
 }
@@ -414,7 +414,7 @@ func ensureEngine(ctx context.Context, bin string, notify func(string)) string {
 	// The runner's own PATH was fixed when the service started, and sessions exec the
 	// engine by name — so make the new binary's dir visible to everything spawned next.
 	if dir := filepath.Dir(path); !pathContains(os.Getenv("PATH"), dir) {
-		_ = os.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+		_ = os.Setenv("PATH", dir+pathListSeparator+os.Getenv("PATH"))
 	}
 	// A just-installed CLI has no credentials, and the sign-in needs a human. Say so as an
 	// authentication failure so the web transcript offers its sign-in card instead of a

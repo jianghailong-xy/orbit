@@ -467,7 +467,7 @@ func primaryGroup(u *user.User) string {
 func runnerEnginePath(home, path string) string {
 	for _, dir := range engineInstallerDirs(home) {
 		if !pathContains(path, dir) {
-			path = dir + ":" + path
+			path = dir + pathListSeparator + path
 		}
 	}
 	return pathWithManagedRgLast(path)
@@ -492,11 +492,17 @@ func engineInstallerDirs(home string) []string {
 		return nil
 	}
 	home = filepath.Clean(home)
-	return []string{
+	dirs := []string{
 		filepath.Join(home, ".kimi-code", "bin"),
 		filepath.Join(home, ".opencode", "bin"),
 		filepath.Join(home, ".local", "bin"),
 	}
+	if runtime.GOOS == "windows" {
+		// Antigravity's Windows installer puts agy under %LOCALAPPDATA% rather than in ~/.local/bin.
+		// First here, so last on the PATH: ~/.local/bin keeps the lead it has everywhere.
+		dirs = append([]string{filepath.Join(windowsLocalAppData(home), "agy", "bin")}, dirs...)
+	}
+	return dirs
 }
 
 // installedByOfficialInstaller reports whether this binary sits where an official installer puts
@@ -521,6 +527,12 @@ const defaultSystemPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sb
 // another user, the process PATH is root's (or sudo-sanitized), so query that
 // user's own login shell; otherwise the current PATH already is theirs.
 func userLoginPath(u *user.User, fallback string) string {
+	if runtime.GOOS == "windows" {
+		// A Windows user's Uid is a SID, never os.Getuid's -1, and there is no su: the
+		// runner installs and runs as the signed-in user, whose sign-in PATH is read
+		// from the registry.
+		return windowsLoginPath()
+	}
 	if u.Uid != strconv.Itoa(os.Getuid()) {
 		if out, err := exec.Command("su", "-", u.Username, "-c", "printenv PATH").Output(); err == nil {
 			if p := strings.TrimSpace(string(out)); p != "" {
@@ -535,8 +547,8 @@ func userLoginPath(u *user.User, fallback string) string {
 }
 
 func pathContains(path, dir string) bool {
-	for _, p := range strings.Split(path, ":") {
-		if p == dir {
+	for _, p := range splitPathList(path) {
+		if pathEntryKey(p) == pathEntryKey(dir) {
 			return true
 		}
 	}
