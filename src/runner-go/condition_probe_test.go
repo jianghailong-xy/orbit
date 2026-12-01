@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -121,8 +122,14 @@ func TestConditionProbeIntervalChangedProbeWaitsForOldRun(t *testing.T) {
 // number on the last non-empty line is the reading.
 func TestConditionProbeIntervalRunsInWorkspace(t *testing.T) {
 	dir := t.TempDir()
-	real, _ := filepath.EvalSymlinks(dir)
-	command := `test "$(pwd -P)" = "` + real + `" || exit 3
+	pwd, real := "pwd -P", dir
+	if runtime.GOOS == "windows" {
+		// Git Bash names the directory it was started in as Windows does, with forward slashes.
+		pwd, real = "pwd -W", filepath.ToSlash(dir)
+	} else {
+		real, _ = filepath.EvalSymlinks(dir)
+	}
+	command := `test "$(` + pwd + `)" = "` + real + `" || exit 3
 read -r line && exit 4
 echo "reading"
 echo "$PROBE_NUMBER"

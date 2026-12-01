@@ -253,7 +253,7 @@ func runConditionProbe(ctx context.Context, p ConditionProbe) (ConditionSample, 
 	stdout := &cappedTailWriter{limit: conditionProbeOutputMax}
 	stderr := &cappedTailWriter{limit: conditionProbeStderrMax}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	err := cmd.Start()
+	err := startSessionProcessTree(cmd)
 	if err == nil {
 		err = waitSessionProcessTree(cmd)
 	}

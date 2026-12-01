@@ -495,7 +495,7 @@ func (b *bgTailer) launchJob(p *bgPreparedJob) (bgJobStatus, error) {
 	job, cmd, f, cancel, spec := p.job, p.cmd, p.output, p.cancel, p.spec
 	jobID, outputPath := job.id, job.outputPath
 	checkOOM := watchMemoryTool(p.ctx, spec.SessionID)
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		cancel()
 		f.Close()
 		return bgJobStatus{}, err

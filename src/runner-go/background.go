@@ -692,7 +692,7 @@ func (b *bgTailer) startUserShell(execDir, command, toolUseID, shellID, outputPa
 	cmd.Env = envWithAgent(env)
 	cmd.Stdout = f
 	cmd.Stderr = f
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		f.Close()
 		return err
 	}

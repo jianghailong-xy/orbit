@@ -150,3 +150,6 @@ func askProcessToStop(cmd *exec.Cmd) error {
 	}
 	return cmd.Process.Signal(syscall.SIGTERM)
 }
+
+// startProcessTree starts cmd: its process group is the tree.
+func startProcessTree(cmd *exec.Cmd) error { return cmd.Start() }
