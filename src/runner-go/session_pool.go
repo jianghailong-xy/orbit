@@ -1591,6 +1591,11 @@ func (p *sessionPool) activatePrepared(job *ClaimedSession, prepare func()) (*li
 	// engine is spawned (runSessionProcess). Asked before the lock, since the check can go to the
 	// network, and only of a session with an idle engine to reuse.
 	regionRefused := p.idleEngineFor(job.SessionID) && claudeRegionRefusal(context.Background(), job) != ""
+	// Nor a Drive chat's warm engine standing on a drive that was mounted again since it started, or on a connection
+	// that died (drive_chat_cwd.go, S7b): it is recycled the same way, and the cold start that takes its place resumes
+	// the conversation in a fresh process in the drive as it is now, or refuses the turn while it is not mounted.
+	remounted := isDriveChat(job) && p.idleEngineFor(job.SessionID) &&
+		driveEngineCwdStale(sessionEnginePID(job.SessionID), expandTilde(job.WorkDir))
 	p.mu.Lock()
 	s := p.sessions[job.SessionID]
 	if s == nil || s.detaching {
@@ -1622,7 +1627,7 @@ func (p *sessionPool) activatePrepared(job *ClaimedSession, prepare func()) (*li
 	}
 	s.job = job
 	var cancels []context.CancelFunc
-	if regionRefused {
+	if regionRefused || remounted {
 		// Before the permit below: an engine that holds one is not recycled.
 		cancels = append(cancels, p.requestEvictLocked(s))
 	}

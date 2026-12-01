@@ -3698,6 +3698,12 @@ export interface ClaimedSession {
    *  (`mkdir -p`, 0755) before the engine starts when it is missing — only when the resolved path lies
    *  inside its own resolved reposRoot. Absent otherwise, never false. */
   createWorkDir?: boolean;
+  /** Present, and true, only for a session of the owner's Drive-chat workspace (Workspace.systemPurpose DRIVE_CHAT,
+   *  docs/drive-chat-runs-on-cloud.md S7a-S7d), whose workDir is the mounted drive: the runner never makes it, refuses
+   *  the turn while the drive is not mounted, makes the session's uploads directory before anything starts, starts the
+   *  engine fresh after a remount, loads no engine project config from the drive and probes no git or disk there. Only
+   *  a runner declaring `drive-chat-cwd/v1` is handed one. Absent otherwise, never false. */
+  driveChat?: boolean;
   /** The folder below workDir a session with no worktree runs in (POST /sessions `workSubdir`): relative,
    *  `/`-separated, normalized, no `..`. The runner starts the engine in workDir/workSubdir and refuses to
    *  start when that folder, symlinks followed, is missing or lies outside workDir. Absent: workDir itself. */
@@ -4260,6 +4266,8 @@ export interface ReclaimSession {
   autoInitGit?: boolean;
   /** Make a missing workDir inside reposRoot first, cf. ClaimedSession.createWorkDir. */
   createWorkDir?: boolean;
+  /** A session of the owner's Drive-chat workspace, cf. ClaimedSession.driveChat. */
+  driveChat?: boolean;
   /** The folder below workDir it runs in, cf. ClaimedSession.workSubdir. */
   workSubdir?: string;
   /** Branch this session merges into, cf. ClaimedSession.mergeTarget. */

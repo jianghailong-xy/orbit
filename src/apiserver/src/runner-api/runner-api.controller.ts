@@ -213,6 +213,7 @@ import {
   type SessionMessageFrom,
   CLONE_WORKDIR_CAPABILITY,
 } from '@orbit/shared';
+import { isSystemWorkspace } from '../workspaces/visible-workspace';
 import { lastProviderByWorkspace, withProviderSeed } from '../workspaces/workspace-provider';
 import type { TaskRunsWith } from '../workspaces/start-anchor';
 import { generateToken, generateUserCode, sha256 } from '../common/crypto.util';
@@ -2853,13 +2854,17 @@ export class RunnerApiController {
     }
     // Record what the runner found at each workspace's working directory, so the config form can
     // report a bad path at edit time. Scoped to this runner's own workspaces: a probe names an
-    // workspace id, and only the machine that runs it can say anything about its disk.
+    // workspace id, and only the machine that runs it can say anything about its disk. Never the
+    // owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7d): its directory is the
+    // mounted drive, whose top-level .git is no repository of the workspace's and whose quota is no
+    // free disk, so whatever a runner not yet updated reports of it is not written, and its disk gate
+    // never holds a chat (runner-disk-gate.ts).
     if (dto?.agentDirProbes?.length) {
       try {
         await Promise.all(
           dto.agentDirProbes.slice(0, 200).map(async (p) => {
             await this.prisma.workspace.updateMany({
-              where: { id: p.agentId, runnerId: runner.id, deletedAt: null },
+              where: { id: p.agentId, runnerId: runner.id, deletedAt: null, systemPurpose: null },
               data: {
                 workDirExists: p.exists,
                 // Only meaningful when the directory is there; a missing path reports neither.
@@ -2884,6 +2889,7 @@ export class RunnerApiController {
                   runnerId: runner.id,
                   workDir: p.workDir,
                   deletedAt: null,
+                  systemPurpose: null,
                   OR: [{ repoUrl: null }, { repoUrl: '' }],
                 },
                 data: { repoUrl },
@@ -5068,6 +5074,8 @@ export class RunnerApiController {
         autoInitGit: workspace?.autoInitGit ?? undefined,
         // cf. the claim path: a folder Orbit made the workspace in is made on the machine if it is missing.
         ...(workspace?.autoCreateWorkDir ? { createWorkDir: true } : {}),
+        // cf. the claim path: the owner's Drive-chat workspace, whose workDir is the mounted drive.
+        ...(isSystemWorkspace(workspace) ? { driveChat: true } : {}),
         // cf. the claim path: the branch this session merges into (including a project task's
         // integration line), so a restarted runner still judges "already merged" against it.
         mergeTarget: s.mergeTarget

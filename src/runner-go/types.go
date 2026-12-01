@@ -1737,6 +1737,10 @@ type ClaimedSession struct {
 	// CreateWorkDir: Orbit made this workspace in a new folder, which the runner makes before the
 	// engine starts — only inside its own repos root (create_workdir.go). Absent otherwise.
 	CreateWorkDir bool `json:"createWorkDir,omitempty"`
+	// DriveChat: a session of the owner's Drive-chat workspace, whose WorkDir is the mounted drive
+	// (docs/drive-chat-runs-on-cloud.md S7a-S7d, drive_chat_cwd.go). Sent only to a runner that declares
+	// driveChatCwdCapabilityV1. Absent otherwise.
+	DriveChat bool `json:"driveChat,omitempty"`
 	// WorkSubdir is the folder below WorkDir a session with no branch runs in (POST /sessions workSubdir, what
 	// `orbit` in a subfolder sends): relative and normalized. The engine starts in WorkDir/WorkSubdir, and not at
 	// all when that folder is missing or, symlinks followed, lies outside WorkDir (work_subdir.go). Empty: WorkDir.
@@ -1984,6 +1988,8 @@ type ReclaimSession struct {
 	AutoInitGit bool `json:"autoInitGit,omitempty"`
 	// CreateWorkDir, cf. ClaimedSession.CreateWorkDir.
 	CreateWorkDir bool `json:"createWorkDir,omitempty"`
+	// DriveChat, cf. ClaimedSession.DriveChat.
+	DriveChat bool `json:"driveChat,omitempty"`
 	// WorkSubdir, cf. ClaimedSession.WorkSubdir.
 	WorkSubdir string `json:"workSubdir,omitempty"`
 	// MergeTarget, cf. ClaimedSession.MergeTarget.

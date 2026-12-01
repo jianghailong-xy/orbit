@@ -3704,6 +3704,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
       // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
       '2010_run_event_text_trgm_small_pending_list',
+      // 2047 adds the nullable workspace.system_purpose with a CHECK (NULL, or DRIVE_CHAT with a runner) and a partial
+      // unique index on (owner_id, system_purpose) over live rows. Only `workspace` is touched, catalog only (every row
+      // holds NULL): no task, preserved relation, trigger, function or DONE fence changes, and no row is written.
+      '2047_workspace_system_purpose',
       // 2050 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
       // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
       // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
