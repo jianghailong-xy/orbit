@@ -150,7 +150,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
     }), loggedRetry(this.logger, 'gitIdentity.settle'));
     // Answered twice at once: the identity is saved either way, and the first answer resumes the writes; whatever its
     // doors cannot take yet the sweep resumes.
-    if (settled.count === 1) await this.resume(ownerId, id, now);
+    if (settled.count === 1) await this.resumePausedWrites(ownerId, id, now);
     this.realtime?.publishOwnerSignalChanged(ownerId, [request.askedBySessionId]);
     return this.requests.get(ownerId, id);
   }
@@ -238,7 +238,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
    * or moved on) is SETTLED; a door that refuses for now — a turn is running, a merge is in flight — leaves it WAITING,
    * still paused, and the sweep (`resumeWaiting`) asks again until the door takes it. The owner is never asked twice.
    */
-  async resume(ownerId: string, id: string, now: Date = new Date()): Promise<void> {
+  async resumePausedWrites(ownerId: string, id: string, now: Date = new Date()): Promise<void> {
     const row = await this.prisma.ownerRequest.findFirst({
       where: { id, ownerId, kind: GIT_IDENTITY_KIND, state: 'DONE' },
       select: { payload: true },
@@ -293,7 +293,7 @@ export class GitIdentityRequestsService implements OnModuleInit, OnModuleDestroy
        ORDER BY "resolved_at" ASC
        LIMIT 50`;
     for (const row of waiting) {
-      await this.resume(row.ownerId, row.id, now)
+      await this.resumePausedWrites(row.ownerId, row.id, now)
         .catch((error: Error) => this.logger.warn(`resuming the writes of ${row.id} failed: ${error.message}`));
     }
     return waiting.length;

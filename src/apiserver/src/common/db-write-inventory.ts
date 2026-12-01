@@ -233,11 +233,11 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: 'The compare-and-set is re-run against the committed row; a rollback discards it. The name and email are validated before the closure and are the same in every attempt.',
-    effects: "Before it, outside any transaction: the set_identity main_checkout_request (saveOnRunner) and the wait for the runner's result. After commit only: the paused writes asked for again through their own doors (resume) and the asking session's owner signal.",
+    effects: "Before it, outside any transaction: the set_identity main_checkout_request (saveOnRunner) and the wait for the runner's result. After commit only: the paused writes asked for again through their own doors (resumePausedWrites) and the asking session's owner signal.",
     answer: "Typed 503 after retry exhaustion; the identity is saved on the runner already, and the owner answers again, which saves the same values and settles the request.",
   },
   {
-    at: 'owner-requests/git-identity-requests.service.ts#resume',
+    at: 'owner-requests/git-identity-requests.service.ts#resumePausedWrites',
     shape: 'TX_RETRIED',
     locks: "The answered GIT_IDENTITY owner_request row by (id, owner) FOR UPDATE, then one UPDATE of that same row's payload. No trigger, and no other row: each paused write was asked for again through its own door (each its own unit) before this, outside it.",
     identity: "The request and the index of each paused write in its payload, which no writer reorders once the request is DONE (only a PENDING request gains writes): an entry already QUEUED or SETTLED in the row read under the lock keeps that answer, so a second replica's sweep that decided it first is not overwritten.",
@@ -245,7 +245,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     attempts: 4,
     replay: 'The payload is read again under the row lock in every attempt and the decided outcomes are merged into it; a rollback discards the write, and the next sweep asks the doors again, each of which is idempotent while its write is queued.',
     effects: 'None inside. Before it, outside any transaction, the paused writes\' own doors (SessionsService.commitWorktree and mergeToMain, relandTask, resumePromotion).',
-    answer: 'Typed 503 after retry exhaustion; the request still lists the writes as unanswered or WAITING, and the sweep (resumeWaiting) resumes them again.',
+    answer: 'Typed 503 after retry exhaustion; the request still lists the writes as unanswered or WAITING, and the sweep (resumeWaiting) asks again.',
   },
   {
     at: 'owner-requests/git-identity-requests.service.ts#resumeOne',
