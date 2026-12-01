@@ -112,13 +112,14 @@ object OwnerRequests {
     /** An agent asking the owner to reopen a settled project (docs/project-reopen-request-design.md §6). */
     const val PROJECT_REOPEN = "PROJECT_REOPEN"
     val kinds = setOf(DECISION, SECRET, MANUAL_STEP, CONFIRM, WIKI_CREATE, SETTINGS_CHANGE, BROWSER_SIGN_IN, CHANGE, PROJECT_REOPEN)
-    /** An agent asking the owner to sign in to a site in the Orbit Cloud runner's browser. Signed in is answered from the browser tab. */
+    /** An agent asking the owner to sign in to a site in the Orbit Cloud runner's browser. I'm signed in answers it, on the card or the browser tab. */
     const val BROWSER_SIGN_IN = "BROWSER_SIGN_IN"
 
     /** The BROWSER_SIGN_IN card's words (web `BROWSER_SIGN_IN_COPY`). */
     const val browserSignInEyebrow = "Sign in needed · Orbit Cloud browser"
     const val browserSignInNote = "You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it."
     const val notNow = "Not now"
+    const val imSignedIn = "I’m signed in"
     fun fromSession(title: String) = "From session $title"
     fun signedIn(site: String) = "Signed in to $site"
     /** The runner's browser tab, on the web only: Open browser opens it there, and does not answer the card. */

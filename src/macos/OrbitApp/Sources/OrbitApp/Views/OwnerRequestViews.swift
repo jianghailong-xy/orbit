@@ -505,7 +505,7 @@ struct OwnerRequestCard: View {
     }
 
     /// A BROWSER_SIGN_IN card's (Orbit Cloud browser board): Open browser opens the runner's browser tab on the web and
-    /// answers nothing, since Signed in is pressed there; Not now declines.
+    /// answers nothing; I'm signed in answers the card as the tab's banner does; Not now declines.
     private var browserSignInActions: some View {
         VStack(alignment: .leading, spacing: 10) {
             ApprovalActions {
@@ -521,6 +521,12 @@ struct OwnerRequestCard: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(busy || closed || request.browserRunnerId == nil)
                 .accessibilityIdentifier("owner-request-primary")
+                Button { run { try await model.complete(request, OwnerRequestDoneBody()) } } label: {
+                    Text(BrowserSignInCopy.imSignedIn).approvalActionLabel()
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy || closed)
+                .accessibilityIdentifier("owner-request-signed-in")
                 Button { run { try await model.decline(request, reason: BrowserSignInCopy.notNow) } } label: {
                     Text(BrowserSignInCopy.notNow).approvalActionLabel()
                 }

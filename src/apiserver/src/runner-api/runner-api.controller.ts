@@ -69,7 +69,6 @@ import { CreatorType, Prisma, TaskStatus, type Runner } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PLAN_USAGE_CAS_ATTEMPTS, storeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { latestAgentToolsReport } from './agent-tools-report';
-import { reportsCodexSandboxUnavailable } from './codex-sandbox-report';
 import { withActiveSessions } from '../providers/active-sessions';
 import { accountAfterSignOut, accountAfterUsageLimit, accountAfterUsageLimitAt, accountSwitchNotice, changedPlans, runAccount, waitsForWarmCache } from '../providers/plan-usage-accounts';
 import {
@@ -769,7 +768,6 @@ const INGEST_SESSION_SELECT = {
   // Same one-shot-per-run reason as runtimeSessionId: the stamp ingestEvents takes is only taken
   // while this is still null, and the row is held FOR UPDATE across that decision.
   engineStartedAt: true,
-  codexSandboxUnavailable: true,
   enginePhase: true,
   // Which task this run executes and which door created it — read only when a user turn in
   // this batch is the one that delivers the task's brief (`readTurnCards`).
@@ -1000,7 +998,6 @@ const INGESTED_SESSION_COLUMNS: Record<string, { column: string; type: 'text' | 
   lastTurnAt: { column: 'last_turn_at', type: 'timestamp' },
   runtimeSessionId: { column: 'runtime_session_id', type: 'text' },
   engineStartedAt: { column: 'engine_started_at', type: 'timestamp' },
-  codexSandboxUnavailable: { column: 'codex_sandbox_unavailable', type: 'boolean' },
   lastAssistantText: { column: 'last_assistant_text', type: 'text' },
   lastToolUse: { column: 'last_tool_use', type: 'text' },
   contextTokens: { column: 'context_tokens', type: 'integer' },
@@ -10332,10 +10329,6 @@ export class RunnerApiController {
           : {}),
         ...retry,
       });
-      // A new Codex process can repeat the notice. Only the first report changes the session.
-      const sandboxReportChanged = !session.codexSandboxUnavailable && reportsCodexSandboxUnavailable(durable);
-      if (sandboxReportChanged) sessionData.codexSandboxUnavailable = true;
-
       const toolUses = events.filter((e) => e.type === RunEventType.TOOL_USE);
 
       // Pair each tool_result back to the row its tool_use created, so the outcome columns
@@ -10663,7 +10656,7 @@ export class RunnerApiController {
       return {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
-        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || sandboxReportChanged,
+        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted,
       };
     };
     return ingest.call(this);

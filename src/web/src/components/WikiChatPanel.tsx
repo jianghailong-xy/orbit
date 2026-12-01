@@ -674,7 +674,6 @@ function useChatToolbar({
   configured,
   resolved,
   current,
-  codexSandboxUnavailable,
   recorded,
   change,
 }: {
@@ -684,7 +683,6 @@ function useChatToolbar({
   configured: ConfiguredProvider[];
   resolved: boolean;
   current: ChatConfig;
-  codexSandboxUnavailable?: boolean;
   /** What the server recorded of a live chat's mode, and when this tab last picked one; absent for a new chat. */
   recorded?: {
     actual?: string | null;
@@ -722,7 +720,7 @@ function useChatToolbar({
   const cursorSettings = cursorAuto ? [] : cursorSettingRows(shownCursorPick);
   const onOwnModels = engine === AgentProvider.CLAUDE && !isLoginProvider(provider) && configured.some((p) => p.slug === provider);
   const permissionSemanticsFor = (label: string) =>
-    derivePermissionSemantics(engine, modeValue(label), onOwnModels ? undefined : shownModel, runner?.runsAsRoot, catalog, codexSandboxUnavailable);
+    derivePermissionSemantics(engine, modeValue(label), onOwnModels ? undefined : shownModel, runner?.runsAsRoot, catalog);
 
   const remember = (patch: { defaultEffort: string }) =>
     qc.setQueryData<Me>(meQuery().queryKey, (prev) =>
@@ -1249,7 +1247,6 @@ interface ChatSession {
   permissionModeChanges?: SessionPermissionModeChange[];
   /** The newest correction Claude refused, while it still stands, whether or not its event is loaded. */
   permissionModeCorrectionRefusal?: SessionPermissionModeCorrectionRefusal | null;
-  codexSandboxUnavailable?: boolean;
   effort?: string | null;
   fastMode?: boolean | null;
   numTurns?: number;
@@ -1383,7 +1380,6 @@ function WikiChatSession({
     configured: machine.configured,
     resolved,
     current,
-    codexSandboxUnavailable: session?.codexSandboxUnavailable,
     recorded: {
       actual: recordedMode,
       latest: modeChanges?.at(-1) ?? null,

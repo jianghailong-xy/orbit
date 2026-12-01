@@ -732,7 +732,8 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
             {changing ? <WikiCreateDialog workspaceId={request.workspaceId ?? null} onClose={() => setChanging(false)} /> : null}
           </CardActions>
         ) : request.kind === 'BROWSER_SIGN_IN' ? (
-          // Open browser does not answer the card: Signed in is pressed in the browser tab, once the owner has.
+          // Open browser does not answer the card. I'm signed in does, here or on the browser tab's banner: the agent's
+          // waiting call reads DONE as SIGNED_IN.
           <CardActions className="owner-request-actions">
             <CardActionButton
               tone="primary"
@@ -740,6 +741,9 @@ function AgentRequestCard({ request: given, now = Date.now(), onChat }: {
               onClick={() => openRunnerBrowserTab(request.browserRunnerId!, true)}
             >
               {PRIMARY.BROWSER_SIGN_IN}
+            </CardActionButton>
+            <CardActionButton disabled={end.isPending || closed} onClick={() => end.mutate({ to: 'done', body: {} })}>
+              {BROWSER_SIGN_IN_COPY.imSignedIn}
             </CardActionButton>
             <CardActionButton
               disabled={end.isPending || closed}

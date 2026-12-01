@@ -535,6 +535,10 @@ all in Plan. What changed, for a session serving a **scheduled `CHECK_ONLY` run 
   `approvalPolicy: "never"`, `sandboxPolicy: {type: "readOnly", networkAccess: false}` (`codexThreadParams`,
   `codexTurnParams`). The bridge then consents to Orbit's own MCP tools and refuses everything else that still asks.
   Commands run without asking, and the OS refuses every write. The runner judges no command itself.
+- **Except on Orbit Cloud** (owner, 2026-12-01). Codex's read-only sandbox cannot start in the Cloud Pod (bubblewrap
+  cannot create a user namespace there; measured on Codex 0.172.0), so on a managed runner the same session runs with
+  `danger-full-access` instead, approval policy unchanged: commands run, and only the instructions keep it from
+  writing. The Pod is the boundary (`src/runner-go/codex_cloud_sandbox.go`, deploy/managed-runner/README.md).
 - **Everything else is unchanged.** An ordinary Plan session (no flag, or claimed from an older apiserver) stays on
   `untrusted` + `danger-full-access` and declines every command. The flag on any mode but Plan changes nothing. Any
   approval request that still reaches a scheduled run's bridge is declined, as in every Plan session.

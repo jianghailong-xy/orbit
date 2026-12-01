@@ -152,12 +152,17 @@ export const KIND_TAGS: Readonly<Record<OwnerRequestKind, string>> = {
   CONDITION_STILL_WAITING: CONDITION_COPY.waitingKind,
 };
 
-/** The BROWSER_SIGN_IN card's words (Orbit Cloud browser board). Signed in is answered from the browser tab, not the card. */
+/**
+ * The BROWSER_SIGN_IN card's words (Orbit Cloud browser board). I'm signed in answers the card from the card itself or
+ * from the browser tab's banner: a command-line login ends on a page that says to close the window, and the owner comes
+ * back to the card.
+ */
 export const BROWSER_SIGN_IN_COPY = {
   eyebrow: 'Sign in needed · Orbit Cloud browser',
   fromSession: (title: string) => `From session ${title}`,
   note: 'You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it.',
   openBrowser: 'Open browser',
+  imSignedIn: 'I’m signed in',
   notNow: 'Not now',
   signedIn: (site: string) => `Signed in to ${site}`,
   action: 'Sign in',
