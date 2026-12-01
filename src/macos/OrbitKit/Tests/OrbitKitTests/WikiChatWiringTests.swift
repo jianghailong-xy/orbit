@@ -210,7 +210,7 @@ final class WikiChatWiringTests: XCTestCase {
     /// files staged and what the toolbar shows.
     func testTheComposerIsTheSessionPagesComposer() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
-        let composer = try slice(views, from: "struct WikiChatComposer: View {", to: "private struct WikiChatNewComposer: View {")
+        let composer = try slice(views, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
         assertOrder(composer, ["ComposerBand {", "ComposerView(console: console,",
                                "emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,",
                                "? nil : AnyView(WikiChatChips(chat: chat)))",
@@ -221,9 +221,9 @@ final class WikiChatWiringTests: XCTestCase {
         for own in ["TextField(", "stop.fill", "wiki-chat-send"] {
             XCTAssertFalse(composer.contains(own), "the panel draws a short composer of its own again (\(own))")
         }
-        let new = try slice(views, from: "private struct WikiChatNewComposer: View {", to: "private struct WikiChatChips: View {")
+        let new = try slice(views, from: "struct WikiChatNewComposer: View {", to: "private struct WikiChatChips: View {")
         assertOrder(new, ["WikiChatComposer(chat: chat, console: draft, creates: (spaceID, workspaceID))",
-                          "let made = registry.draftModel(", "made.composerText = chat.draftText", "draft = made",
+                          "made = registry.draftModel(", "made.composerText = chat.draftText", "draft = made",
                           "await made.prepareDraft()", "if let text { chat.draftText = text }"], "a new chat's draft console")
         let chips = try slice(views, from: "private struct WikiChatChips: View {", to: "struct WikiChatAskSheet: View {")
         assertOrder(chips, ["if let page = shown.page { pageChip(page) }", "if let quote = shown.quote { quoteChip(quote) }",
@@ -254,13 +254,13 @@ final class WikiChatWiringTests: XCTestCase {
                              "guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }",
                              "let made = await create(WikiChatLogic.FirstMessage(",
                              "words: composerText, attachmentIds: pendingAttachments.compactMap(\\.remoteID),",
-                             "model: providerCapabilitiesResolved ? modelID : nil, permissionMode: permissionMode.rawValue,",
+                             "permissionMode: permissionMode.rawValue,",
                              "effort: effort.rawValue, fastMode: fastMode))", "guard made else { return }",
                              "composerText = \"\"", "pendingAttachments = []"], "a new chat's first message")
         XCTAssertTrue(console.contains("&& !pendingAttachments.isEmpty && wikiChat?.create == nil"),
                       "a new chat's files never go without words")
         let chat = try slice(code(try source("WikiChatModel.swift")),
-                             from: "func create(spaceID: String, workspaceID: String, _ first: WikiChatLogic.FirstMessage) async -> Bool {",
+                             from: "func create(spaceID: String, workspaceID: String?, _ first: WikiChatLogic.FirstMessage) async -> Bool {",
                              to: "func press(_ card: WikiChatDraftView")
         assertOrder(chat, ["WikiChatLogic.createRequest(", "first, workspaceId: workspaceID, context: context,",
                            "made = try await api.createWikiChat(spaceID: spaceID, request).sessionId", "sent()", "chat = made"],

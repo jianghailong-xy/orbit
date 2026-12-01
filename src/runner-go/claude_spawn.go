@@ -140,6 +140,11 @@ func claudeCommandArgs(job *ClaimedSession, scratchDir string, firstSpawn bool) 
 		args = append(args, "--setting-sources", "")
 		// And only the built-in tools a check uses (schedule_check_only.go checkOnlyBuiltinTools).
 		args = append(args, "--tools", strings.Join(checkOnlyBuiltinTools, ","))
+	} else if isDriveChat(job) {
+		// A Drive chat's working directory is the owner's drive (drive_chat_cwd.go, S7c): a .claude/settings.json,
+		// CLAUDE.md, rule, skill, hook or .mcp.json anything put there would be this engine's own configuration. The
+		// user's settings stay; the project's and local ones go. Not --strict-mcp-config: that would drop Orbit's own.
+		args = append(args, "--setting-sources", "user")
 	}
 	// Orbit's playbooks skill, as a plugin in the session's own directory (agent_tools_guide.go): never the
 	// user's ~/.claude, and only for a CLI known to take the flag. A plugin that could not be written leaves

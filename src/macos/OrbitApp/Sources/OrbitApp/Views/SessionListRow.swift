@@ -11,6 +11,9 @@ struct SessionListRow<Content: View, Menu: View>: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #else
+    /// The rows picked with Shift/⌘-click, when there are several (`SessionPick`).
+    @Environment(\.sessionPick) private var pick
     #endif
     /// The session behind the row: the session itself, or a project's coordinator. Its id is the
     /// row's selection tag and what a drag carries.
@@ -55,8 +58,9 @@ struct SessionListRow<Content: View, Menu: View>: View {
             // the `Button` where the compact shape has one, never to its label (see `wrapped`).
             .sessionDragSource(subject, enabled: draggable, drag: drag, title: dragTitle)
             #if os(macOS)
-            // The web's session row: 64 tall, 14pt title, the brand tint when it is the one open.
-            .orbitListRow(selected: app.selectedAgentSessionID == subject.id,
+            // The web's session row: 64 tall, 14pt title, the brand tint when it is the one open. While rows are
+            // picked, the tint says which, as on web: the open row is not one unless it is picked.
+            .orbitListRow(selected: pick.map { $0.ids.contains(subject.id) } ?? (app.selectedAgentSessionID == subject.id),
                           minHeight: OrbitTokens.ListRow.sessionHeight)
             #endif
     }

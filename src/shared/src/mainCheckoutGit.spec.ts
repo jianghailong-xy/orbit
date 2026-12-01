@@ -9,6 +9,8 @@ import {
   MAIN_CHECKOUT_COMMITS_MAX,
   MAIN_CHECKOUT_FILE_LIMIT,
   MAIN_CHECKOUT_GIT_CAPABILITY,
+  MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY,
+  MAIN_CHECKOUT_IDENTITY_COPY,
   MAIN_CHECKOUT_LINK_ACTIONS,
   MAIN_CHECKOUT_NOTICE_KINDS,
   MAIN_CHECKOUT_REFUSAL_CODES,
@@ -22,6 +24,9 @@ import {
   mainCheckoutDiscardBody,
   mainCheckoutDiscardButton,
   mainCheckoutDiscardTitle,
+  mainCheckoutIdentityAnswered,
+  mainCheckoutIdentityFieldError,
+  mainCheckoutIdentityNote,
   mainCheckoutMoveFiles,
   mainCheckoutMoveHint,
   mainCheckoutResultLine,
@@ -159,12 +164,13 @@ describe('main checkout Git contract', () => {
     expect(fixture.requests.map((r) => r.kind)).toEqual([...MAIN_CHECKOUT_ACTION_KINDS]);
     const fields = (r: MainCheckoutActionRequest) => Object.keys(r).sort();
     const base = ['fingerprint', 'kind', 'requestId', 'root'];
-    const [move, commit, push, rescue, discard] = fixture.requests;
+    const [move, commit, push, rescue, discard, setIdentity] = fixture.requests;
     expect(fields(move)).toEqual([...base, 'files', 'targetSessionId'].sort());
     expect(fields(commit)).toEqual([...base, 'files', 'message'].sort());
     expect(fields(push)).toEqual(base);
     expect(fields(rescue)).toEqual(base);
     expect(fields(discard)).toEqual([...base, 'files'].sort());
+    expect(fields(setIdentity)).toEqual([...base, 'email', 'name'].sort());
     expect(Date.parse(fixture.command.expiresAt)).toBeGreaterThan(Date.parse(fixture.command.requestedAt));
   });
 
@@ -238,6 +244,53 @@ describe('main checkout Git contract', () => {
     expect(WORKTREE_ISOLATION_DIALOG_COPY.unchanged).toBe(
       'Nothing in the checkout is changed. Sessions already running keep working in the main checkout until they end.',
     );
+  });
+
+  it('says a missing git identity in plain English, naming the repository and runner, for every action that commits', () => {
+    expect(MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY).toBe('git-identity/v1');
+    const missing = fixture.results.filter((r) => r.result.code === 'GIT_IDENTITY_MISSING');
+    expect(missing.map((r) => r.result.kind).sort()).toEqual(['commit', 'discard', 'move', 'rescue']);
+    for (const r of missing) {
+      const { text, tone, link } = mainCheckoutResultLine(r.result, r.view);
+      expect(tone, r.name).toBe('refused');
+      expect(link, r.name).toBeUndefined();
+      expect(text, r.name).toContain(r.result.root);
+      expect(text, r.name).toContain(r.result.runnerName!);
+      expect(text, r.name).toContain('Nothing was changed.');
+      expect(text, r.name).not.toMatch(/identity unknown/i);
+    }
+    expect(missing.find((r) => r.result.kind === 'move')!.text).toBe(
+      "Nothing moved: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. " +
+        'Nothing was changed. Add a name and email to continue.',
+    );
+    // Without the runner's name the line still reads.
+    const { runnerName: _, ...anonymous } = missing[0].result;
+    expect(mainCheckoutResultLine(anonymous).text).toContain('git on the runner has no name or email for /root/orbit');
+  });
+
+  it('writes set_identity\'s lines, and asks for a name and email of one non-blank line each', () => {
+    const done = fixture.results.find((r) => r.name === 'set_identity done')!;
+    expect(done.text).toBe("Saved the git name and email for /root/orbit on orbit-hpc to that repository's .git/config only.");
+    const refused = fixture.results.find((r) => r.name === 'set_identity ACTION_FAILED')!;
+    expect(refused.text).toBe(
+      'Nothing set: git couldn\'t set the name and email (“the git email must be one line”). The main checkout was left as it was.',
+    );
+    expect(MAIN_CHECKOUT_IDENTITY_COPY).toEqual({ name: 'Name', email: 'Email', submit: 'Save and try again', saving: 'Saving…' });
+    expect(mainCheckoutIdentityNote('/root/orbit')).toBe(
+      'Saved as user.name and user.email in /root/orbit/.git/config only, not your global git config.',
+    );
+    expect(mainCheckoutIdentityFieldError('name', 'Ada Lovelace')).toBeNull();
+    expect(mainCheckoutIdentityFieldError('email', 'ada@example.com')).toBeNull();
+    expect(mainCheckoutIdentityFieldError('name', '  ')).toBe('Enter a name.');
+    expect(mainCheckoutIdentityFieldError('email', '')).toBe('Enter an email.');
+    expect(mainCheckoutIdentityFieldError('name', 'Ada\nLovelace')).toBe('The name must be one line.');
+    expect(mainCheckoutIdentityFieldError('email', 'ada@example.com\r')).toBe('The email must be one line.');
+    const refusal = fixture.results.find((r) => r.name === 'GIT_IDENTITY_MISSING commit')!.result;
+    expect(refusal.identityName).toBe('Ada Lovelace');
+    expect(mainCheckoutIdentityAnswered(refusal, [])).toBe(false);
+    expect(mainCheckoutIdentityAnswered(refusal, [refused.result])).toBe(false);
+    expect(mainCheckoutIdentityAnswered(refusal, [{ ...done.result, root: '/elsewhere' }])).toBe(false);
+    expect(mainCheckoutIdentityAnswered(refusal, [done.result])).toBe(true);
   });
 
   it('names a commit after its files', () => {

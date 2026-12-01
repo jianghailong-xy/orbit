@@ -9,6 +9,7 @@ import { readProjectPanorama } from '../projects/project-panorama';
 import { runnerOs } from '../common/runner-platform';
 import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * `orbit-list:<id>` / `orbit-task:<id>` inside a markdown link, the same custom scheme the
@@ -425,7 +426,8 @@ export class ReferenceExpansionService {
         burstConcurrent: true,
         capabilities: true,
         engines: true,
-        workspaces: { where: { deletedAt: null }, select: { name: true }, orderBy: { name: 'asc' } },
+        // The names the owner sees: not the Drive-chat workspace's (visible-workspace.ts).
+        workspaces: { where: { ...VISIBLE_WORKSPACE }, select: { name: true }, orderBy: { name: 'asc' } },
       },
     });
     if (!r) return null;
