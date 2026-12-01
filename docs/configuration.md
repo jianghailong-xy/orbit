@@ -63,6 +63,11 @@ output into a public report: expanded values can contain secrets.
 | `APNS_PRODUCTION_KEY_ID` | `string` | Required with `APNS_PRODUCTION_KEY`; otherwise empty | Production signing key identifier. A partial override disables this environment rather than mixing credentials. | No; redact in public diagnostics | Recreate API |
 | `APNS_TEAM_ID` | `string` | Required when APNs is enabled; otherwise empty | Apple developer team identifier. | No; redact in public diagnostics | Recreate API |
 | `APNS_BUNDLE_ID` | `string` | Optional; `io.orbitd.app` | APNs topic matching the iOS application's bundle ID. | No | Recreate API |
+| `APPLE_SIGN_IN_CLIENT_IDS` | `string` | Optional; empty turns Sign in with Apple off | Comma-separated bundle IDs an Apple identity token may be issued to, such as `io.orbitd.app`. Set, the iOS and macOS apps offer Sign in with Apple. | No | Recreate API |
+| `APPLE_SIGN_IN_SIGNUP` | `string` | Optional; empty | `open` lets an Apple ID with no Orbit account open one at its first sign-in. Anything else signs in only existing accounts. | No | Recreate API |
+| `APPLE_SIGN_IN_TEAM_ID` | `string` | Optional; empty | Apple developer team identifier for the Sign in with Apple key. | No; redact in public diagnostics | Recreate API |
+| `APPLE_SIGN_IN_KEY_ID` | `string` | Optional; empty | Identifier of the Sign in with Apple key. | No; redact in public diagnostics | Recreate API |
+| `APPLE_SIGN_IN_KEY` | `secret` (base64) | Optional; empty | Base64 of the Sign in with Apple `AuthKey_XXXX.p8`. With the team and key IDs, the server revokes an account's Apple sign-in when the account is deleted, as Apple requires. | Yes | Recreate API |
 | `FCM_PROJECT_ID` | `string` | Optional; empty disables Android push | Target Firebase project with Cloud Messaging HTTP v1 enabled, independent of the APNs values. | No; redact in public diagnostics | Recreate API |
 | `FCM_CLIENT_EMAIL` | `string` | Required when FCM is enabled; otherwise empty | Service-account `client_email` authorized for that project. | No; redact in public diagnostics | Recreate API |
 | `FCM_PRIVATE_KEY` | `secret` (base64) | Required when FCM is enabled; otherwise empty | Base64 of the service account's PEM `private_key`, not of the whole JSON file. | Yes | Recreate API |
@@ -123,6 +128,18 @@ Two deployment values matter to it:
   again under **Admin → Sign-in**.
 
 See [Google sign-in](self-hosting.md#google-sign-in) for the Google Cloud console steps and who can sign in.
+
+### Sign in with Apple
+
+The iOS and macOS apps offer Sign in with Apple when `APPLE_SIGN_IN_CLIENT_IDS` names their bundle ID
+(`io.orbitd.app`). Nothing turns it on by default. An Apple ID signs in to the account it is linked to. At its first
+sign-in it links to the account with its email when Apple vouches for that address (an `icloud.com`, `me.com`,
+`mac.com` or Hide My Email address); otherwise, with `APPLE_SIGN_IN_SIGNUP=open`, it opens a new account.
+
+App Store builds need the Sign in with Apple key as well (`APPLE_SIGN_IN_TEAM_ID`, `APPLE_SIGN_IN_KEY_ID`,
+`APPLE_SIGN_IN_KEY`): when a person deletes their account, the server uses it to revoke the app's access at Apple.
+Create the key under **Certificates, Identifiers & Profiles → Keys** with Sign in with Apple enabled for the
+`io.orbitd.app` App ID. `PROVIDER_SECRET_KEY` encrypts the token kept for that.
 
 ### Drive storage
 

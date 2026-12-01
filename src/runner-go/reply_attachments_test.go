@@ -517,3 +517,30 @@ func TestAttachLocalReplyFilesRewritesDrivePaths(t *testing.T) {
 		t.Fatalf("rewrote to %q with %d lookups; want %q with 2 lookups", got, stats, want)
 	}
 }
+
+// A SubAgent's text reaches the parent's stream under the parent's turn. A link in it that cannot be attached still
+// gets its line, but the parent is neither woken nor told at its next turn to fix a reply it did not write.
+func TestASubagentsUnattachableLinkDoesNotWakeTheParent(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "gone.png")
+	events := []RunEvent{{Seq: 1, Type: evAssistant, TurnID: "turn-1",
+		Payload: map[string]interface{}{"text": "![gone](" + missing + ")", "subagentRunId": "run-1"}}}
+	memo := newReplyAttachmentIDs()
+	attachLocalReplyFiles(context.Background(), NewTransport("http://127.0.0.1:1", "token"), "s1", events, []string{dir}, memo)
+	if got, _ := events[0].Payload["text"].(string); !strings.Contains(got, "_Not attached: `"+missing+"`") {
+		t.Fatalf("the SubAgent's line lost its note: %q", got)
+	}
+	if note := memo.selfFix("turn-1"); note != "" {
+		t.Fatalf("the parent was asked to fix a SubAgent's link: %s", note)
+	}
+	if note := memo.takeCorrection(); note != "" {
+		t.Fatalf("the parent's next turn was told of a SubAgent's link: %s", note)
+	}
+
+	// The parent's own reply in the same turn still is.
+	events = []RunEvent{{Seq: 2, Type: evAssistant, TurnID: "turn-1", Payload: map[string]interface{}{"text": "![gone](" + missing + ")"}}}
+	attachLocalReplyFiles(context.Background(), NewTransport("http://127.0.0.1:1", "token"), "s1", events, []string{dir}, memo)
+	if note := memo.selfFix("turn-1"); !strings.Contains(note, missing) {
+		t.Fatalf("the parent's own link asks for no fix: %q", note)
+	}
+}

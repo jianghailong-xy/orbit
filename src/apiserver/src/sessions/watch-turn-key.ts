@@ -1,6 +1,7 @@
 import { RUN_QUESTION_PREFIX } from './run-question';
 import { LANDING_FIX_TURN_KEY_PREFIX } from './landing-fix-turn-key';
 import { PULL_REQUEST_FIX_TURN_KEY_PREFIX } from './pull-request-fix-turn';
+import { REPLY_FILE_WAKE_TURN_PREFIX } from '../runner-api/reply-file-wake';
 import { BadRequestException } from '@nestjs/common';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from '../tasks/executable-acceptance-round';
 
@@ -116,6 +117,8 @@ const RESERVED_TURN_KEY_PREFIXES = [
   LANDING_FIX_TURN_KEY_PREFIX,
   // Its turn's end merges the session again (docs/design/protected-branch-landing.md §4.6, D5); only the server queues one.
   PULL_REQUEST_FIX_TURN_KEY_PREFIX,
+  // Its turn is drawn as Orbit's, and a reply is corrected once by its key (runner-api/reply-file-wake.ts).
+  REPLY_FILE_WAKE_TURN_PREFIX,
 ] as const;
 
 /**
@@ -169,6 +172,11 @@ export function assertClientTurnIdNotReserved(clientTurnId: string | undefined |
   if (reserved === LANDING_FIX_TURN_KEY_PREFIX) {
     throw new BadRequestException(
       `clientTurnId must not start with "${LANDING_FIX_TURN_KEY_PREFIX}" — that prefix is reserved for the failed landings the server hands to a task's own work session itself (docs/project-integration-line-contract.md §12.5 W6). Choose your own key, such as a UUID.`,
+    );
+  }
+  if (reserved === REPLY_FILE_WAKE_TURN_PREFIX) {
+    throw new BadRequestException(
+      `clientTurnId must not start with "${REPLY_FILE_WAKE_TURN_PREFIX}" — that prefix is reserved for the turns the server queues itself when a reply links a file its runner could not attach. Choose your own key, such as a UUID.`,
     );
   }
   if (reserved) {

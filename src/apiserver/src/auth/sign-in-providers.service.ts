@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { SignInProvider } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
+import { appleSignInConfig } from './apple-sign-in';
 
 /** The one sign-in provider there is besides the password (docs/google-sign-in-design.md §2). */
 export const GOOGLE = 'google';
@@ -19,6 +20,10 @@ export interface SignInMethods {
   google: boolean;
   /** Google sign-in is on and creates an account for a Google account that has none. */
   googleSignup: boolean;
+  /** Sign in with Apple is on (APPLE_SIGN_IN_CLIENT_IDS, auth/apple-sign-in.ts): the Apple apps offer it. */
+  apple: boolean;
+  /** Sign in with Apple is on and creates an account for an Apple ID that has none (APPLE_SIGN_IN_SIGNUP=open). */
+  appleSignup: boolean;
 }
 
 /** `GET` and `PUT /admin/sign-in/google`. Says whether a secret is saved, never what it is. */
@@ -101,9 +106,11 @@ export class SignInProvidersService {
   }
 
   async methods(): Promise<SignInMethods> {
+    const appleConfig = appleSignInConfig();
+    const apple = { apple: appleConfig !== null, appleSignup: appleConfig?.signup ?? false };
     const row = await this.google();
-    if (!googleIsOn(row)) return { password: true, google: false, googleSignup: false };
-    return { password: true, google: true, googleSignup: row.signupPolicy === 'OPEN' };
+    if (!googleIsOn(row)) return { password: true, google: false, googleSignup: false, ...apple };
+    return { password: true, google: true, googleSignup: row.signupPolicy === 'OPEN', ...apple };
   }
 
   async googleSettings(): Promise<GoogleSignInSettings> {

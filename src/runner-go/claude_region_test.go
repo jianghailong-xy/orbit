@@ -88,6 +88,10 @@ type regionStub struct {
 	// status answers a turn-complete with the session's status after it. Nil answers as today's control
 	// plane does: FAILED for a failed turn, which ends the session, and AWAITING_INPUT for any other.
 	status func(TurnCompleteRequest) string
+	// fileWake answers a reply-file wake (reply_file_self_fix_test.go). Nil answers 404, as a control plane
+	// without the route does.
+	fileWake  func(turnID, message string) replyFileWakeReceipt
+	fileWakes []string
 }
 
 func newRegionStub(t *testing.T, answer string) *regionStub {
@@ -151,6 +155,22 @@ func (s *regionStub) serve(w http.ResponseWriter, r *http.Request) {
 			answer = stFailed
 		}
 		_ = json.NewEncoder(w).Encode(TurnCompleteResponse{OK: true, Status: answer})
+		return
+	case strings.HasSuffix(r.URL.Path, "/reply-file-wake"):
+		var req struct{ TurnID, Message string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		s.mu.Lock()
+		s.fileWakes = append(s.fileWakes, req.TurnID)
+		answer := s.fileWake
+		s.mu.Unlock()
+		if answer == nil {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(answer(req.TurnID, req.Message))
+		return
+	case strings.HasSuffix(r.URL.Path, "/attachments"):
+		_, _ = w.Write([]byte(`{"id":"att-1","publicId":"3kR2"}`))
 		return
 	case strings.HasSuffix(r.URL.Path, "/finalize"):
 		var req RunFinalizeRequest
