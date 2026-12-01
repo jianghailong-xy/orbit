@@ -627,10 +627,11 @@ test('0307 · the wiki write path', { skip, concurrency: 1, timeout: 300_000 }, 
     assert.equal(cited.body.ops[0].status, dry.body.ops[0].status, 'the dry run said what the request did');
     assert.deepEqual(await storedSource(cited), { kind: 'tool_call', ref: own, quoteVerified: true });
 
-    // Recorded more than once in one session, it is still one call, read from its first tool_use.
+    // Recorded more than once in one session, it is still one call, read from its first tool_use with the result it
+    // ended with — the later one, as ingest wrote every result of the id onto every row of it.
     const recorded = useId('recorded');
     for (let i = 0; i < 3; i += 1) await toolCall(h, mine, 'Bash', `the same call, ingested again (${i})`, recorded);
-    const copied = await propose('A call recorded three times', recorded, 'ingested again (0)');
+    const copied = await propose('A call recorded three times', recorded, 'ingested again (2)');
     expectStatus(copied, 200, 'one call recorded three times in one session');
     assert.deepEqual(await storedSource(copied), { kind: 'tool_call', ref: recorded, quoteVerified: true }, 'read from its first tool_use');
 

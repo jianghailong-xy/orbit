@@ -1496,7 +1496,7 @@ test('every line goes back to its record: the words at its spans, redacted, are 
   const page = await dossiers(h, owner.id, spaceId);
   expectStatus(page, 200, 'the maintenance run reads the page');
   const served = (page.body.dossiers as Array<{ sessionId: string; sources: Placed[] }>).find((one) => toUuid(one.sessionId) === talk)!;
-  assert.deepEqual(served.sources.map(({ ref, kind, id, spans }) => ({ ref, kind, id: toUuid(id), spans })), dossier.sources,
+  assert.deepEqual(served.sources.map(({ ref, kind, id, spans }) => ({ ref, kind, id: sourceId(id), spans })), dossier.sources,
     'the page serves every line\'s record, and the spans as they are');
   const kept = await h.sql.query<{ source_ids: unknown }>(`SELECT "source_ids" FROM "wiki_dossier" WHERE "space_id" = $1 AND "session_id" = $2`, [spaceId, talk]);
   assert.deepEqual(kept.rows[0]!.source_ids, storedDossierSources(dossier.sources));
