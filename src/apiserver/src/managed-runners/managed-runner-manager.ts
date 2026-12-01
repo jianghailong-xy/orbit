@@ -149,7 +149,10 @@ const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice
  *     another runner image, as during a deploy's overlap, when the webhook may be answered under the other
  *     pin (docs/managed-runner-image-skew-design.md). It waits as for a held volume (RUNNER_IMAGE_SKEW):
  *     no attempt spent, no startup deadline running, and a fresh deadline once the processes agree. A read
- *     that fails creates and writes nothing; the next pass reads again (`imageSkew`).
+ *     that fails creates and writes nothing; the next pass reads again (`imageSkew`). Nor, while they
+ *     disagree, is a READY instance rolled, or an Update Now completed or acted on (`rollWhenIdle`,
+ *     `ownerUpdate`): the gate writes nothing to a READY mapping, so the process on the older pin does not
+ *     roll back an instance the newer one made.
  *   - A FAILED mapping whose recorded volume was missing is looked at again, and becomes retryable
  *     once that very volume is back (`volumeBack`).
  *   - On a server that takes the runner daemon's calls over the runner link alone, a runner from before
@@ -218,8 +221,9 @@ export interface ManagedRunnerManagerOptions {
   ownLocationOnly?: boolean;
   /**
    * Whether every live apiserver process pins this one's runner image (`runnerImageAgreement`), read afresh before
-   * each instance is created; while they disagree, nothing is created (RUNNER_IMAGE_SKEW). Passed on Kubernetes only
-   * (managed-runner-runtime.ts). Absent: no gate, as on Docker and in a manager built by hand.
+   * each instance is created, each image roll and each pass over a pending Update Now; while they disagree, nothing is
+   * created (RUNNER_IMAGE_SKEW), rolled or updated. Passed on Kubernetes only (managed-runner-runtime.ts). Absent: no
+   * gate, as on Docker and in a manager built by hand.
    */
   imageAgreement?: () => Promise<RunnerImageAgreement>;
 }
@@ -875,12 +879,8 @@ export class ManagedRunnerManager {
       const holders = await this.backend.volumeHolders(storage);
       if (holders.length > 0) return this.volumeInUse(mapping, holders.join(', '));
       // Read afresh before every create; a read that fails throws, and nothing is written or created.
-      if (this.imageAgreement) {
-        const agreement = await this.imageAgreement();
-        if (!agreement.agreed) return this.imageSkew(mapping, agreement.others);
-        this.skewSince = null;
-        this.skewErrorAt = null;
-      }
+      const skewed = await this.skewedPeers();
+      if (skewed) return this.imageSkew(mapping, skewed);
       const waited = (mapping.lastError as { code?: unknown } | null)?.code;
       if (waited === 'VOLUME_IN_USE' || waited === 'RUNNER_IMAGE_SKEW') {
         // Free again, or the processes agree: the startup deadline runs from now, and a restart's own reason is back.
@@ -1000,8 +1000,9 @@ export class ManagedRunnerManager {
   }
 
   /**
-   * The owner's Update Now (ManagedRunnerService.updateNow), in progress on a READY instance. An instance found already
-   * on the current image ends the request (`updateCompletedAt`). Otherwise, null when it stays:
+   * The owner's Update Now (ManagedRunnerService.updateNow), in progress on a READY instance. While the live processes
+   * pin different images (`skewedPeers`), "current" is not settled: null, and the request stays pending. An instance
+   * found already on the current image ends the request (`updateCompletedAt`). Otherwise, null when it stays:
    *
    *   - Asked of a busy runner with the owner's word that its turns may be interrupted (`updateInterruptTurns`), on a
    *     backend whose host reports every stop it makes (`stopInstance`, Docker and Kubernetes): the instance is asked
@@ -1015,6 +1016,7 @@ export class ManagedRunnerManager {
    */
   private async ownerUpdate(mapping: ManagedRunner, instance: ManagedInstance): Promise<Step | null> {
     if (!ownerUpdatePending(mapping)) return null;
+    if (await this.skewedPeers()) return null;
     if (!instance.previousImage) {
       // A predicate write of its own column under this replica's lease, as recordImageOutdated's: nothing decides on it.
       await this.prisma.managedRunner.updateMany({
@@ -1064,13 +1066,15 @@ export class ManagedRunnerManager {
   /**
    * The roll's drain, for `rollPreviousImage` and `ownerUpdate`: once the instance is idle — by its own fresh report
    * and by the records, as for sleep, but without waiting out the idle interval — it drains exactly as for sleep,
-   * marked `imageRollTo`. Null while it is not idle.
+   * marked `imageRollTo`. Null while it is not idle, or while the live processes pin different images (`skewedPeers`,
+   * read last, just before the write).
    */
   private async rollWhenIdle(mapping: ManagedRunner, image: string, why: string): Promise<Step | null> {
     const now = this.now();
     const report = await this.instanceReport(mapping, now);
     if (!report || !workloadIdle(report) || report.draining) return null;
     if ((await managedRunnerWork(this.prisma, mapping.runnerId)).length > 0) return null;
+    if (await this.skewedPeers()) return null;
     const { count } = await this.prisma.managedRunner.updateMany({
       where: {
         id: mapping.id,
@@ -2353,6 +2357,19 @@ export class ManagedRunnerManager {
       await this.commit(mapping, { ...also, lastError: this.waitReason(mapping, 'VOLUME_IN_USE', holders), startupDeadlineAt: null });
     }
     return { done: 'WAITING' };
+  }
+
+  /**
+   * A fresh `imageAgreement` read: the live processes that pin another runner image, or null where they agree or there
+   * is no gate. Agreement ends the standing skew `imageSkew` times.
+   */
+  private async skewedPeers(): Promise<RunnerImageAgreement['others'] | null> {
+    if (!this.imageAgreement) return null;
+    const agreement = await this.imageAgreement();
+    if (!agreement.agreed) return agreement.others;
+    this.skewSince = null;
+    this.skewErrorAt = null;
+    return null;
   }
 
   /**
