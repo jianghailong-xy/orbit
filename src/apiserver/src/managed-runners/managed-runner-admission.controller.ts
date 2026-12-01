@@ -131,6 +131,7 @@ export async function reviewPodAdmission(
     namespace: profile.kubernetes.namespace,
     managerUsername: profile.admission.managerUsername,
     image: profile.runner.image,
+    previousImage: profile.runner.previousImage,
   });
 }
 
