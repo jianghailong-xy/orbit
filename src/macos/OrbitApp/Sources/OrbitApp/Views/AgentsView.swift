@@ -615,18 +615,12 @@ struct AgentPanes: View {
             if let scheduledAddress { await app.pollScheduledRuns(scheduledAddress) }
         }
         #if os(macOS)
-        // The scope over the list it filters, centred and content-width; the pane's own surface
-        // shows behind it, so it adds no band of chrome.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            scopePicker
-                .fixedSize()
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-        }
-        #endif
+        // The list heads itself as the web's does: name, view menu, New session, search (`macListHeader`).
+        // No window-toolbar items: New session, the view menu (with New Folder… and the workspace's settings)
+        // and search are that head's, where the web has them.
+        .safeAreaInset(edge: .top, spacing: 0) { macListHeader }
+        #else
         .toolbar {
-            #if os(iOS)
             // iPhone keeps scope in this compact menu. Regular iPad exposes scope in the persistent
             // segmented control above the list, so this menu narrows to tag filter/group + settings.
             ToolbarItem(placement: .topBarTrailing) {
@@ -674,33 +668,8 @@ struct AgentPanes: View {
                     listTitle
                 }
             }
-            #else
-            // macOS: New Session (leading) and a settings gear; the scope is over the list (above).
-            ToolbarItem(placement: .navigation) {
-                Button {
-                    app.startComposingSession()
-                } label: {
-                    Label("New session", systemImage: "square.and.pencil")
-                }
-                .help("Start a new session with \(agent.name)")
-            }
-            // New Folder…, as the iPhone's ≡ menu offers it: not in Trash, where no folder row is
-            // drawn — the new folder would appear nowhere on screen.
-            ToolbarItem(placement: .primaryAction) {
-                Button { namingFolder = true } label: {
-                    Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
-                }
-                .help("New folder in \(agent.name)")
-                .disabled(view == .trash)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button { showSettings = true } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                .help("Edit this agent")
-            }
-            #endif
         }
+        #endif
         .sheet(isPresented: $showSettings) {
             AgentSettingsSheet(agents: agents, agent: agent)
         }
@@ -806,7 +775,7 @@ struct AgentPanes: View {
     private func timeSection(index: Int, section: SessionTimeSection, foldersEmpty: Bool,
                              projectRows: [String: SessionProjectRow],
                              projectMarks: [String: SessionProjectMark]) -> some View {
-        if index == 0, section.title == "Today" {
+        if index == 0, section.title == "Today", !Self.titlesToday {
             // The list draws a hairline at the top of its first row — the title used to
             // sit over it. With the title gone it reads as a stray rule above the first
             // session, so that one row drops its top separator (measured on an iOS 26.2
@@ -841,6 +810,14 @@ struct AgentPanes: View {
         }
     }
 
+    /// Whether the leading "Today" draws its title. The Mac groups its list under the web's day headers from the
+    /// first one (board docs/mocks/macos-web-alignment, shell row "Date groups"); the phone keeps its first title off.
+    #if os(macOS)
+    private static let titlesToday = true
+    #else
+    private static let titlesToday = false
+    #endif
+
     private var emptyList: some View {
         ContentUnavailableView(
             agents.sessionsLoading ? "Loading…" : "No \(view.title.lowercased()) sessions",
@@ -856,6 +833,104 @@ struct AgentPanes: View {
                        status: view == .open ? app.openListStatus : nil,
                        empty: agents.agentSessions.isEmpty,
                        retry: { app.retryOpenList() })
+    }
+    #endif
+
+    #if os(macOS)
+    /// The list's head (board docs/mocks/macos-web-alignment, shell row "Session column header"): the workspace's
+    /// name at 17 semibold with its machine's dot and, at the right, the view menu ("Open ⌄"); a full-width New session
+    /// button in the brand tint; and the search field with its ⌘K, which opens the app's session search.
+    private var macListHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(agents.runnerIsOffline(agent.runnerId) ? OrbitTokens.Palette.text4
+                          : OrbitTokens.Palette.successSolid)
+                    .frame(width: 8, height: 8)
+                Text(agent.name)
+                    .font(.orbitHeader)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                scopeMenu
+            }
+            .frame(height: 24)
+            .padding(.top, 2)
+            .padding(.bottom, 6)
+            Button { app.startComposingSession() } label: {
+                Label("New session", systemImage: "plus")
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                        .fill(OrbitTokens.Palette.brandTint))
+                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.brand.opacity(0.3)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Start a new session with \(agent.name)")
+            Button { app.searchOpen = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                    Text("Search sessions")
+                    Spacer(minLength: 8)
+                    Text("⌘K")
+                        .font(.orbitMeta)
+                        .padding(.horizontal, 5)
+                        .frame(height: 18)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                }
+                .font(.orbitListTitle)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                    .fill(OrbitTokens.Palette.bgSunken))
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Search every session (⌘K)")
+        }
+        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+    }
+
+    /// The web's view menu at the head's right edge: Open, Completed or Trash, then New Folder… where folders show
+    /// and the workspace's settings.
+    private var scopeMenu: some View {
+        Menu {
+            Picker("View", selection: $view) {
+                ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            if view != .trash {
+                Button { namingFolder = true } label: {
+                    Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
+                }
+            }
+            Button { showSettings = true } label: {
+                Label("Workspace Settings…", systemImage: "gearshape")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(view.title)
+                Image(systemName: "chevron.down").font(.orbitMeta)
+            }
+            .font(.orbitListSubtitle)
+            .foregroundStyle(OrbitTokens.Palette.text3)
+            .contentShape(Rectangle())
+        }
+        .macPlainMenu()
+        .accessibilityLabel("Session view, \(view.title)")
+        .help("Switch view, make a folder, or edit this workspace")
     }
     #endif
 
@@ -1260,10 +1335,14 @@ struct TitledListSection<Rows: View, Title: View>: View {
             rows
         }
         #else
+        // The web's day headers ("Today", 12 in `--text-4`), on the list's own row inset.
         Section {
             rows
         } header: {
             title
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text4)
+                .padding(.leading, OrbitTokens.Space.listInset)
         }
         #endif
     }
