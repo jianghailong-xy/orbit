@@ -5044,7 +5044,11 @@ export function WorkspaceView({
     const remembered = scopeWorkspaceId ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
     const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? listedSessions[0];
     if (!target) return;
-    if (remembered?.projectId && target.id === remembered.sessionId) carryProjectPage(remembered.projectId);
+    // The column it had beside it comes back with it; a project row's coordinator opens its column, as the
+    // row's click and the arrow keys onto it do (owner 2026-11-14).
+    const columnProject = (target.id === remembered?.sessionId ? remembered.projectId : null)
+      ?? listedCoordinatorProjects.get(target.id);
+    if (columnProject) carryProjectPage(columnProject);
     navigate(sessionItemPath(target), { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- carryProjectPage is rebuilt each render
   }, [
@@ -5058,6 +5062,7 @@ export function WorkspaceView({
     foldersQ.isPending,
     projectData.placing,
     listedSessions,
+    listedCoordinatorProjects,
     scopeWorkspaceId,
     navigate,
     sessionItemPath,

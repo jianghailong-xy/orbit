@@ -848,6 +848,18 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(column()).toBeNull();
   });
 
+  it('opens the column when the workspace lands on its coordinator, even one it had open without it', async () => {
+    // The coordinator opened by its address alone: no column beside it.
+    await mount(undefined, `/sessions/${COORDINATOR.id}`);
+    await settle();
+    expect(column()).toBeNull();
+    // The sidebar's workspace row lands on it, as a click on its project row opens it.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown().split('?')[0]).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+  });
+
   it('closes the column when a session in no project is clicked in the list', async () => {
     await mount();
     await click(projectRow(), 'the project row');
