@@ -357,14 +357,30 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
       assert.deepEqual(call && { name: call.name, input: call.input, isError: call.isError }, owned, label);
       // The whole answer, its session and result included, is the first tool_call row of the owner's (by row id).
       const [first] = await rows({ toolUseId, session: { ownerId, ...(taskId ? { taskId } : {}) } });
-      assert.deepEqual(call && fromHelper(call), first ?? null, `${label}: the whole call`);
+      assert.deepEqual(call && fromHelper(call), first ? { ...first, output: null } : null, `${label}: the whole call, output unread`);
       const withOutput = await toolCallOfOwner(prisma, toolUseId, { ownerId, ...(taskId ? { taskId } : {}) }, { output: true });
       assert.deepEqual(withOutput && fromHelper(withOutput), first ?? null, `${label}: the whole call, with its output`);
     }
 
     // The plan of the SQL the helper sends: its candidates come through run_event_tool_use_call_idx, and it never walks
     // run_event_pkey in id order for `ORDER BY id LIMIT 1`, which took 10-60 s on production for the owner alone.
-    // Sequential scans are off so that the few seeded rows do not make one cheaper than any index.
+    // Sequential scans are off so that the few seeded rows do not make one cheaper than any index. A third account's
+    // 300 sessions of 100 calls each (raw events, no tool_call rows, in none of the sessions read above) give run_event
+    // enough rows that, as on production, reading every entry of an index costs more than probing one by id.
+    const c = randomUUID();
+    await sql.query(`INSERT INTO "user" ("id", "email", "name") VALUES ($1, $2, 'Owner c')`, [c, `tool-calls-c-${c}@runner-door.invalid`]);
+    await sql.query(`
+      WITH s AS (
+        INSERT INTO "session" ("id", "owner_id", "creator_id", "title", "prompt", "provider", "provider_builtin", "dispatch_origin", "updated_at")
+        SELECT gen_random_uuid(), $1, $1, 'bulk', 'Work', 'claude', true, 'USER', now() FROM generate_series(1, 300)
+        RETURNING "id")
+      INSERT INTO "run_event" ("id", "session_id", "seq", "type", "payload")
+      SELECT gen_random_uuid(), s."id", g, CASE WHEN g % 2 = 1 THEN 'tool_use' ELSE 'system' END,
+             CASE WHEN g % 2 = 1 THEN jsonb_build_object('id', 'toolu_bulk_' || replace(s."id"::text, '-', '') || '_' || g, 'name', 'Bash')
+                  ELSE jsonb_build_object('subtype', 'status') END
+        FROM s, generate_series(1, 200) g`, [c]);
+    await sql.query('ANALYZE "run_event"');
+    await sql.query('ANALYZE "session"');
     for (const scope of [{ ownerId: a.ownerId }, { ownerId: a.ownerId, taskId: task.id }]) {
       let sent: Prisma.Sql | undefined;
       await toolCallOfOwner({ $queryRaw: async (q: Prisma.Sql) => { sent = q; return []; } } as never, 'toolu_shared', scope, { output: true });
