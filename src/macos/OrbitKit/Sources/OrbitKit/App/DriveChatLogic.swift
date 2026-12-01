@@ -79,7 +79,6 @@ public enum DriveChatCopy {
         "DRIVE_CHAT_PLACEHOLDER": placeholder,
         "DRIVE_CHAT_HISTORY": history,
         "DRIVE_CHAT_NO_HISTORY": noHistory,
-        "DRIVE_CHAT_NO_WORKSPACE": noWorkspace,
         "DRIVE_CHAT_UPDATED": updated,
         "DRIVE_CHANGES_TITLE": changesTitle,
         "DRIVE_CHANGES_NEEDS_YOU": needsYou,
@@ -99,7 +98,6 @@ public enum DriveChatCopy {
     public static let shared: [String: String] = [
         "fromDrive": fromDrive,
         "runsIn": WikiChatCopy.runsIn,
-        "chooseWorkspace": chooseWorkspace,
     ]
 }
 

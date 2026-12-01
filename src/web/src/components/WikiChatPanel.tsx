@@ -80,7 +80,8 @@ import { encodeId, routeId } from '../lib/idCodec';
 import { useMachineName } from '../lib/managedRunner';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
 import { poolsAsProviders, providerPoolsQuery } from '../lib/providerPools';
-import { driveChatHistoryQuery } from '../lib/driveChat';
+import { DRIVE_CHAT_CLOUD_COPY } from '@orbit/shared';
+import { driveChatFrame, driveChatHistoryQuery, type DriveChatFrame } from '../lib/driveChat';
 import { driveSelectionLabel } from '../lib/driveChanges';
 import { useDriveChatCards } from './drive/DriveChangeCards';
 import { meQuery, ownerRequestsQuery, providersQuery, runnersQuery, sessionQuery, wikiChatHistoryQuery, workspacesQuery, type Me } from '../lib/queries';
@@ -181,9 +182,9 @@ export interface ChatOrigin {
     placeholder: string;
     /** While a card of the chat is open (the Wiki's drafts); else the placeholder. */
     placeholderDraft?: string;
-    /** Nowhere a chat can run: no composer, this instead. */
-    noWorkspace: string;
-    chooseWorkspace: string;
+    /** Nowhere a chat can run: no composer, this instead. The Wiki's; a Drive chat has no workspace to choose. */
+    noWorkspace?: string;
+    chooseWorkspace?: string;
     /** Under a new chat's empty state while its box is empty: each fills the box and sends nothing. */
     examples?: readonly string[];
   };
@@ -192,8 +193,6 @@ export interface ChatOrigin {
   create: (body: Omit<WikiChatCreate, 'wikiContext'>, attachments: WikiChatAttachments) => Promise<{ sessionId: string }>;
   /** What a message carries beside its words from what the composer's chips show: `{ wikiContext }`, `{ driveContext }`. */
   turnContext: (attachments: WikiChatAttachments) => Record<string, unknown> | undefined;
-  /** Where a new chat may run when the chats read does not list them (Drive: the owner's workspaces). */
-  choices?: WikiChatWorkspace[];
   /** The Wiki's space: its chats' cards open its sections, entries and Review beside the chat, and the history is its
    *  chats. Absent, the history is the Drive chats. */
   space?: WikiSpaceRow;
@@ -962,19 +961,28 @@ function WikiChatNew({
   const qc = useQueryClient();
   const message = useToast();
   const [picked, setPicked] = useState<string | null>(null);
-  const runsIn = list ? wikiChatRunsIn(origin.choices ? { workspace: list.workspace, choices: origin.choices } : list, picked) : null;
+  // A Drive chat runs on Orbit Cloud: no workspace to choose, and what the panel draws is the list's `cloud` (board
+  // drive-chat 02). The seed stands in for the workspace row, so the first chat works before the workspace exists.
+  const cloud = list?.cloud ?? null;
+  const frame = cloud ? driveChatFrame(cloud) : null;
+  const runsIn = list && !cloud ? wikiChatRunsIn(list, picked) : null;
   const workspace = runsIn?.kind === 'chosen' ? runsIn.workspace : null;
+  // Where a message may be typed and sent: a chosen workspace, or Orbit Cloud awake or asleep (the first message wakes it).
+  const open = cloud ? frame?.kind === 'composer' : runsIn !== null && runsIn.kind !== 'none';
+  const canStart = cloud ? open : !!workspace;
   // The model, mode, effort and speed a chat on `workspace` starts with unless the owner picks others, read as a new
   // session of that workspace reads them: the workspace's provider and model, the runner's catalogue, the account's
   // mode and effort.
   const workspaces = useQuery(workspacesQuery());
   const me = useQuery(meQuery());
-  const row = (workspaces.data ?? []).find((w) => w.id === workspace?.id) as
-    | { provider?: string | null; model?: string | null; effort?: string | null; runnerId?: string | null }
-    | undefined;
+  const row = (
+    cloud
+      ? cloud.seed && { provider: cloud.seed.provider, model: cloud.seed.model, effort: cloud.seed.effort, runnerId: cloud.runnerId }
+      : (workspaces.data ?? []).find((w) => w.id === workspace?.id)
+  ) as { provider?: string | null; model?: string | null; effort?: string | null; runnerId?: string | null } | undefined;
   const machine = useChatMachine(row?.runnerId);
   const catalog = machine.runner?.modelCatalog ?? null;
-  const engine = sessionEngineOf(undefined, row?.provider, machine.configured);
+  const engine = sessionEngineOf(cloud?.seed?.engine, row?.provider, machine.configured);
   const provider = row?.provider ?? engine;
   const resolved = providerIdentityResolved(provider, machine.loaded);
   // The owner's picks, which alone go with the create: what is not picked starts as the workspace's sessions do.
@@ -1003,8 +1011,8 @@ function WikiChatNew({
     current,
     change: (next) => setPicks((previous) => ({ ...previous, ...next })),
   });
-  const online = machine.runner?.online ?? workspace?.online ?? false;
-  const draft = useChatDraft(null, !!workspace && online);
+  const online = cloud ? cloud.online : (machine.runner?.online ?? workspace?.online ?? false);
+  const draft = useChatDraft(null, cloud ? open : !!workspace && online);
   // Why the first message did not go, in the server's words or as a lost connection (wikiChatSendError).
   const [failed, setFailed] = useState<string | null>(null);
   const [statusCards, setStatusCards] = useState<LocalStatusCard[]>([]);
@@ -1018,7 +1026,7 @@ function WikiChatNew({
     mutationFn: (vars: { content: string; images: ComposerImage[]; attachments: WikiChatAttachments }) =>
       origin.create(
         {
-          workspaceId: workspace!.id,
+          ...(workspace ? { workspaceId: workspace.id } : {}),
           content: vars.content,
           ...(vars.images.length > 0 ? { attachmentIds: vars.images.map((image) => image.id!) } : {}),
           // Named only when the owner picked them; otherwise the chat starts as a session of its workspace does.
@@ -1046,18 +1054,18 @@ function WikiChatNew({
 
   const onSend = (): void => {
     const words = draft.text.trim();
-    if (create.isPending || !workspace) return;
+    if (create.isPending || !canStart) return;
     const command = slashCommandName(words);
     if (command !== null && isLocalSlashCommand(command)) {
       setStatusCards((previous) => [
         ...previous.slice(-4),
         statusCard({
           surface: 'Web',
-          runnerName: workspace.runner ?? undefined,
+          runnerName: (cloud ? cloud.runner : workspace?.runner) ?? undefined,
           runnerOnline: online,
           sessionTitle: null,
           sessionStatus: null,
-          workspaceName: workspace.name,
+          workspaceName: workspace?.name ?? DRIVE_CHAT_CLOUD_COPY.runsOnCloud,
           engine: ENGINE_CLI_NAMES[engine],
           provider,
           model: toolbar.shownModel,
@@ -1103,9 +1111,16 @@ function WikiChatNew({
       {runsIn?.kind === 'chosen' && !runsIn.workspace.online && runsIn.workspace.runner && (
         <div className="wk-chat-note">{wikiChatOffline(runsIn.workspace.runner)}</div>
       )}
-      {runsIn?.kind === 'choose' && <WikiChatChoose title={origin.copy.chooseWorkspace} choices={runsIn.choices} onPick={setPicked} />}
+      {runsIn?.kind === 'choose' && <WikiChatChoose title={origin.copy.chooseWorkspace ?? ''} choices={runsIn.choices} onPick={setPicked} />}
+      {frame?.kind === 'composer' && (
+        <div className="wk-chat-run">
+          <span className="k">{DRIVE_CHAT_CLOUD_COPY.runsOnCloud}</span>
+        </div>
+      )}
       <div className="wk-chat-body">
-        {runsIn?.kind === 'none' || list === null ? (
+        {frame?.kind === 'message' ? (
+          <DriveChatCloudMessage frame={frame} />
+        ) : runsIn?.kind === 'none' || list === null ? (
           <div className="wk-chat-empty">{origin.copy.noWorkspace}</div>
         ) : (
           <div className="wk-chat-empty">
@@ -1113,7 +1128,7 @@ function WikiChatNew({
             <br />
             {origin.copy.emptyNote}
             {/* Examples while the box is empty: a press fills it and sends nothing (board drive-chat 01 ②). */}
-            {origin.copy.examples && draft.text === '' && runsIn?.kind === 'chosen' && (
+            {origin.copy.examples && draft.text === '' && canStart && (
               <ul className="wk-chat-examples">
                 {origin.copy.examples.map((example) => (
                   <li key={example}>
@@ -1137,8 +1152,9 @@ function WikiChatNew({
           <SessionStatusCard card={card} key={card.id} />
         ))}
       </div>
-      {runsIn && runsIn.kind !== 'none' && (
+      {open && (
         <div className="wk-chat-composer">
+          {frame?.kind === 'composer' && frame.asleep && <div className="wk-chat-asleep">{DRIVE_CHAT_CLOUD_COPY.asleep}</div>}
           {failed && (
             <div className="wk-chat-failed" role="alert">
               {failed}
@@ -1147,7 +1163,7 @@ function WikiChatNew({
           <SessionComposer
             {...sharedComposerProps(draft, toolbar, modelMenu)}
             selectedId={null}
-            canAttach={!!workspace && online}
+            canAttach={cloud ? open : !!workspace && online}
             attachmentsBefore={wikiChatChips(attachments, dispatch)}
             composerPlaceholder={origin.copy.placeholder}
             offeredSuggestion={null}
@@ -1166,7 +1182,7 @@ function WikiChatNew({
             configuredProviders={machine.configured}
             showStop={false}
             onStop={() => undefined}
-            canSend={runsIn.kind === 'chosen' && !create.isPending && !draft.uploading && !!draft.text.trim()}
+            canSend={canStart && !create.isPending && !draft.uploading && !!draft.text.trim()}
             sending={create.isPending}
             onSend={onSend}
             queueOffered={false}
@@ -1175,6 +1191,22 @@ function WikiChatNew({
         </div>
       )}
     </>
+  );
+}
+
+/** A Drive chat's frame that has no composer (board drive-chat 02 b1–b6): the state in words, and the one action that helps. */
+function DriveChatCloudMessage({ frame }: { frame: Extract<DriveChatFrame, { kind: 'message' }> }) {
+  const navigate = useNavigate();
+  return (
+    <div className="wk-chat-empty wk-chat-cloud" data-testid="drive-cloud-frame">
+      <div className="h">{frame.title}</div>
+      {frame.body && <div className="p">{frame.body}</div>}
+      {frame.action && (
+        <button type="button" className={frame.action.button ? 'wk-chat-cloud-btn' : 'wk-chat-cloud-link'} onClick={() => navigate(frame.action!.to)}>
+          {frame.action.label}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -1677,11 +1709,20 @@ function WikiChatSession({
 
   // A chat that takes no more messages says so, and offers a new one (C8 review); one the server retries by itself does not.
   const ended = !!session && (!!session.deletedAt || (!live && !sessionRetryPending(session)));
+  // A Drive chat made while Orbit Cloud was asleep waits for it (board drive-chat 02 c2): its message runs once it is up.
+  const waking = !ended && list?.cloud?.state === 'ASLEEP' && !!session && sessionRunStateOf(session) === 'QUEUED';
   const draftOpen = (cards ?? []).some((card) => card.state === 'draft' || card.state === 'changed');
   const { tokens: contextTokens, window: reportedContextWindow } = lastContextReading(stream.events);
   return (
     <>
-      {runner && runner.online === false && <div className="wk-chat-note">{wikiChatOffline(machineNameOf(runner))}</div>}
+      {waking ? (
+        <div className="wk-chat-waking" role="status">
+          <div className="h">{DRIVE_CHAT_CLOUD_COPY.waking}</div>
+          <div className="p">{DRIVE_CHAT_CLOUD_COPY.wakingNote}</div>
+        </div>
+      ) : (
+        runner && runner.online === false && <div className="wk-chat-note">{wikiChatOffline(machineNameOf(runner))}</div>
+      )}
       <div className="wk-chat-body" ref={bodyRef}>
         <SessionConversation
           sessionId={sessionId}

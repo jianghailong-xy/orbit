@@ -24,9 +24,6 @@ export const DRIVE_CHAT_NOTE_TAG = 'orbit_drive_chat';
 export const DRIVE_CHAT_COPY = {
   fromDrive: 'From Drive',
   runsIn: 'Runs in',
-  /** The clients' own picker, until they drop it (docs/drive-chat-runs-on-cloud.md C1): the server asks for no
-   *  workspace since every new Drive chat runs on Orbit Cloud. */
-  chooseWorkspace: 'Choose where Drive chats run',
 } as const;
 
 /**
@@ -68,6 +65,24 @@ export const DRIVE_CHAT_CLOUD_COPY = {
   notProvisioned: 'Drive chat runs on Orbit Cloud, which is not set up for this account yet',
   setUp: 'Set up Orbit Cloud',
   updating: 'Orbit Cloud is updating; try again in a few minutes',
+  // The clients' frames (board docs/mocks/drive-chat/02-runs-on-cloud.html, owner rulings 2026-12-01): each is drawn from
+  // the list's `cloud.state`.
+  /** FAILED's title is the status: failed, waiting for an operator (FENCING), being removed (DELETING). */
+  failedTitle: 'Orbit Cloud failed',
+  fencingTitle: 'Orbit Cloud is waiting for an operator',
+  deletingTitle: 'Orbit Cloud is being removed',
+  /** Opens the Orbit Cloud machine page, where Retry is. Not offered while it is being removed. */
+  openCloud: 'Open Orbit Cloud',
+  noModelTitle: 'Orbit Cloud needs a model',
+  noModelBody: 'Sign in to an engine or add a model key to chat about your files.',
+  addModel: 'Add a model',
+  notProvisionedTitle: 'Drive chat runs on Orbit Cloud',
+  notProvisionedBody: 'Orbit runs a runner for you on this server.',
+  /** Above the composer while Orbit Cloud is asleep: the first message wakes it. */
+  asleep: 'Orbit Cloud is asleep. Sending wakes it.',
+  /** After that message: the chat is made and waits for the runner. */
+  waking: 'Waking Orbit Cloud…',
+  wakingNote: 'Your message runs once it is up.',
 } as const;
 
 /**

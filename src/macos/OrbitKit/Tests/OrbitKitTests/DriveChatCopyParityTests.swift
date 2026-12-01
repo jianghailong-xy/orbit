@@ -61,7 +61,6 @@ final class DriveChatCopyParityTests: XCTestCase {
         XCTAssertEqual(chat.components(separatedBy: "\n").drop { !$0.contains("DRIVE_CHAT_EXAMPLES = [") }
                         .prefix { !$0.contains("] as const") }.filter { $0.contains("'") }.count,
                        DriveChatCopy.examples.count, "the web has a different number of examples")
-        XCTAssertTrue(chat.contains("DRIVE_CHAT_CHOOSE_WORKSPACE = DRIVE_CHAT_COPY.chooseWorkspace"))
         XCTAssertTrue(chat.contains("`Folder · ${name}`"))
         let shared = try read(Self.shared)
         for (key, value) in DriveChatCopy.shared where key != "runsIn" {
