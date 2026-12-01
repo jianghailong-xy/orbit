@@ -283,6 +283,21 @@ export async function returnedToolCalls(db: ToolCallReader, keys: readonly ToolC
 }
 
 /**
+ * The call each of these run events belongs to, as its key (`toolCallKey`): a tool_use's by its own id, a tool_result's
+ * by the id it answers. Events of any other type, and a tool_use with no id, are left out. The wiki's question of
+ * whether two of its `event` citations name one call (a call's tool_use stored before its result came, and its result).
+ */
+export async function toolCallKeysOfEvents(db: ToolCallReader, eventIds: readonly string[]): Promise<Map<string, string>> {
+  if (eventIds.length === 0) return new Map();
+  const rows = await db.$queryRaw<Array<{ id: string; sessionId: string; toolUseId: string | null }>>(Prisma.sql`
+    SELECT e."id"::text AS "id", e."session_id"::text AS "sessionId",
+           NULLIF(CASE e."type" WHEN 'tool_use' THEN e."payload"->>'id' ELSE e."payload"->>'toolUseId' END, '') AS "toolUseId"
+      FROM "run_event" e
+     WHERE e."id" = ANY(${[...eventIds]}::uuid[]) AND e."type" IN ('tool_use', 'tool_result')`);
+  return new Map(rows.filter((row) => row.toolUseId !== null).map((row) => [row.id, toolCallKey(row.sessionId, row.toolUseId!)]));
+}
+
+/**
  * The first call with this tool_use id among an owner's sessions, or, with `taskId`, among the sessions of that task:
  * a task evidence citation (scoped to the task), and "is it somewhere else of mine" (the owner alone).
  */
