@@ -213,7 +213,7 @@ private struct WatchCardMac: View {
                                                name: target.targetTitle ?? fallbackName(target))
         return HStack(spacing: 6) {
             Text(target.targetKind == .session ? "Session" : "Task")
-                .font(.orbitBadge)
+                .font(.orbitTargetKind)
                 .foregroundStyle(OrbitTokens.Palette.text2)
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .overlay(RoundedRectangle(cornerRadius: 3).stroke(OrbitTokens.Palette.border))
