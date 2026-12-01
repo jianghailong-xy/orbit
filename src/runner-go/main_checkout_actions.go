@@ -898,7 +898,13 @@ func applyMoveItem(target string, item movePlanItem) error {
 	_ = os.Remove(tmp)
 	if item.mode == "120000" {
 		if err := os.Symlink(string(item.data), tmp); err != nil {
-			return err
+			if !symlinkRefused(err) {
+				return err
+			}
+			// What git itself checks out with core.symlinks=false: a file holding the link's target.
+			if err := os.WriteFile(tmp, item.data, 0o644); err != nil {
+				return err
+			}
 		}
 	} else {
 		perm := os.FileMode(0o644)
