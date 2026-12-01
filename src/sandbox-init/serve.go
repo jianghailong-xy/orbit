@@ -307,6 +307,13 @@ type status struct {
 	Breaches        []breach        `json:"breaches"`
 	CommandsRunning int             `json:"commandsRunning"`
 	Commands        []commandStatus `json:"commands"`
+	// Disk is the sandbox volume's used and total bytes (statfs), left out when statfs fails.
+	Disk *diskUse `json:"disk,omitempty"`
+}
+
+type diskUse struct {
+	UsedBytes  uint64 `json:"usedBytes"`
+	TotalBytes uint64 `json:"totalBytes"`
 }
 
 func (s *supervisor) acceptLoop(ln *net.UnixListener) {
@@ -408,6 +415,9 @@ func (s *supervisor) status() *status {
 	st := &status{State: s.state, ProbeTargets: s.targets, Breaches: s.breaches, CommandsRunning: len(s.running), Commands: cmds}
 	if st.Breaches == nil {
 		st.Breaches = []breach{}
+	}
+	if d, err := statDf(s.vol); err == nil {
+		st.Disk = &diskUse{UsedBytes: d.UsedBytes, TotalBytes: d.TotalBytes}
 	}
 	if s.provenAfter > 0 {
 		st.ProvenAfterMs = s.provenAfter.Milliseconds()

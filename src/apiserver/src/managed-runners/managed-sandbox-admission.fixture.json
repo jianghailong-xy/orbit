@@ -1,5 +1,5 @@
 {
- "source": "AdmissionReview requests k3s v1.36.5+k3s1 sent to the repository's sandbox webhook configurations for the Pods managed-sandbox-pods.ts built from testSandboxProfile() (managedFields removed). Captured 2026-12-01 by task T8. On 2026-12-02 task T10 raised the unpack and run containers' limits.cpu from 1 to 2 by hand (managed-sandbox-pods.ts: a CPU limit of twice the reservation keeps sandbox Pods Burstable), and those Pods' status.qosClass from Guaranteed to Burstable with it; nothing else was changed.",
+ "source": "AdmissionReview requests k3s v1.36.5+k3s1 sent to the repository's sandbox webhook configurations for the Pods managed-sandbox-pods.ts built from testSandboxProfile() (managedFields removed). Captured 2026-12-01 by task T8. On 2026-12-02 task T10 raised the unpack and run containers' limits.cpu from 1 to 2 by hand (managed-sandbox-pods.ts: a CPU limit of twice the reservation keeps sandbox Pods Burstable), and those Pods' status.qosClass from Guaranteed to Burstable with it; nothing else was changed. On 2026-12-02 task T11 appended the cluster DNS service 10.43.0.10:53 (k3s's default) to the canary's ORBIT_SANDBOX_PROBE_TARGETS by hand (managed-sandbox-pods.ts sandboxCanaryTargets); nothing else was changed.",
  "reviews": {
   "unpackDryRun": {
    "kind": "AdmissionReview",
@@ -621,7 +621,7 @@
         "env": [
          {
           "name": "ORBIT_SANDBOX_PROBE_TARGETS",
-          "value": "10.0.0.1:6443,192.168.1.5:22,169.254.169.254:80"
+          "value": "10.0.0.1:6443,192.168.1.5:22,169.254.169.254:80,10.43.0.10:53"
          },
          {
           "name": "ORBIT_SANDBOX_RESOLVERS",

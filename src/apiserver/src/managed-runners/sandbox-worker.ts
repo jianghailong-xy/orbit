@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, Optional, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import type { ModuleRef } from '@nestjs/core';
 import type { PrismaClient } from '@prisma/client';
 
 import type { SandboxKubeClient } from './kube-client';
@@ -7,7 +8,9 @@ import type { ManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import type { ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { SandboxLifecycle } from './sandbox-lifecycle';
+import { SandboxReadiness } from './sandbox-readiness';
 import { RegistryImageResolver, type SandboxImageResolver } from './sandbox-registry';
+import { SANDBOX_SWEEP_EVERY_MS, SandboxSweep, type SandboxNotifier } from './sandbox-sweep';
 
 /** How often the worker takes a step of every sandbox that has one to take. */
 export const SANDBOX_POLL_MS = 5_000;
@@ -16,9 +19,10 @@ export const SANDBOX_PASS_BATCH = 100;
 const SANDBOX_PASS_CONCURRENCY = 8;
 
 /**
- * The loop that drives sandboxes through their lifecycle (sandbox-lifecycle.ts): one per apiserver, started only while
- * the sandbox switch is on. A pass purges what is due and takes one step of every sandbox with something to do, read
- * from the database, so the first pass after a restart or a deploy picks up every sandbox that was on its way. A
+ * The loop that drives sandboxes through their lifecycle (sandbox-lifecycle.ts): one per apiserver, started whenever
+ * managed runners are on with a sandbox section in the profile, the switch on or off. A pass purges what is due and
+ * takes one step of every sandbox with something to do, read from the database, so the first pass after a restart or a
+ * deploy picks up every sandbox that was on its way; once a minute it runs the sweep first (sandbox-sweep.ts). A
  * create, a wake or a stop kicks a pass at once; otherwise passes run every SANDBOX_POLL_MS. Two apiservers' passes
  * may meet on one sandbox: every step is a compare-and-set, so one moves it and the other finds it moved.
  */
@@ -27,11 +31,14 @@ export class SandboxWorker {
   private timer?: ReturnType<typeof setTimeout>;
   private pass?: Promise<void>;
   private again = false;
+  private lastSweepAt = 0;
 
   constructor(
     readonly lifecycle: SandboxLifecycle,
     private readonly intervalMs = SANDBOX_POLL_MS,
     private readonly log: Pick<Logger, 'error'> = new Logger('SandboxWorker'),
+    readonly sweep: SandboxSweep | null = null,
+    private readonly sweepEveryMs = SANDBOX_SWEEP_EVERY_MS,
   ) {
     lifecycle.onChange = () => this.kick();
   }
@@ -61,8 +68,16 @@ export class SandboxWorker {
     this.tick();
   }
 
-  /** One pass: the purges that are due, then one step of each sandbox that has one to take. */
+  /** One pass: the sweep when a minute has passed, the purges that are due, then one step of each sandbox that has one to take. */
   async drain(): Promise<void> {
+    if (this.sweep && Date.now() - this.lastSweepAt >= this.sweepEveryMs) {
+      this.lastSweepAt = Date.now();
+      try {
+        await this.sweep.sweep();
+      } catch (error) {
+        this.log.error(`sandbox sweep failed, tried again in a minute: ${(error as Error).message}`);
+      }
+    }
     try {
       await this.lifecycle.purgeExpired();
     } catch (error) {
@@ -111,14 +126,21 @@ export const SANDBOX_RUNTIME = Symbol('SANDBOX_RUNTIME');
 export const SANDBOX_KUBE_CLIENT_FACTORY = Symbol('SANDBOX_KUBE_CLIENT_FACTORY');
 
 export interface SandboxRuntime {
+  /** The switch: off, no create or wake is accepted, and the sweep stops what still runs and purges on the clock. */
+  enabled: boolean;
   lifecycle: SandboxLifecycle;
+  /** Runtime readiness (§3); null while the switch is off. */
+  readiness: SandboxReadiness | null;
+  sweep: SandboxSweep;
   worker: SandboxWorker;
 }
 
 /**
- * The sandbox lifecycle of this process, built only while the switch is on (managed-runner-sandbox-gate.ts) over an
- * available Kubernetes runtime whose profile has a sandbox section. Anything missing is logged and leaves sandboxes
- * unavailable; the rest of the server is unaffected.
+ * The sandbox lifecycle of this process, over an available Kubernetes runtime whose profile has a sandbox section.
+ * Built whether the switch (managed-runner-sandbox-gate.ts) is on or off, since the sweep runs whenever managed
+ * runners are on (§3): off, it accepts no create or wake, stops every sandbox still running (SWITCHED_OFF) and purges
+ * stopped ones on their date. A profile without a sandbox section has none; with the switch on that is logged. Anything
+ * else missing is logged and leaves sandboxes unavailable; the rest of the server is unaffected.
  */
 export function createSandboxRuntime(deps: {
   gate: Pick<ManagedRunnerSandboxGate, 'enabled'>;
@@ -126,23 +148,49 @@ export function createSandboxRuntime(deps: {
   prisma: PrismaClient;
   kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient;
   images?: SandboxImageResolver;
+  notifier?: SandboxNotifier;
   log?: Pick<Logger, 'error' | 'log'>;
 }): SandboxRuntime | null {
-  if (!deps.gate.enabled || !deps.runtime?.available) return null;
+  if (!deps.runtime?.available) return null;
   const log = deps.log ?? new Logger('Sandboxes');
   const profile = deps.runtime.profile;
+  const enabled = deps.gate.enabled;
   if (profile.backend === 'docker' || !profile.sandbox) {
-    log.error('sandboxes are switched on, but the managed runner profile has no sandbox section: sandboxes are unavailable');
+    if (enabled) log.error('sandboxes are switched on, but the managed runner profile has no sandbox section: sandboxes are unavailable');
     return null;
   }
   try {
-    const lifecycle = new SandboxLifecycle(deps.prisma, (deps.kubeClient ?? sandboxKubeClientFromProfile)(profile), profile, deps.images ?? new RegistryImageResolver());
-    log.log(`sandboxes are on in ${profile.environmentId} (namespace ${profile.sandbox.context.namespace})`);
-    return { lifecycle, worker: new SandboxWorker(lifecycle) };
+    const kube = (deps.kubeClient ?? sandboxKubeClientFromProfile)(profile);
+    const readiness = enabled ? new SandboxReadiness(deps.prisma, kube, profile.sandbox, profile.environmentId) : null;
+    const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, deps.images ?? new RegistryImageResolver(), { enabled, ...(readiness ? { readiness } : {}) });
+    const sweep = new SandboxSweep(deps.prisma, kube, lifecycle, readiness, { notifier: deps.notifier });
+    log.log(enabled
+      ? `sandboxes are on in ${profile.environmentId} (namespace ${profile.sandbox.context.namespace})`
+      : `sandboxes are off in ${profile.environmentId}: the sweep stops any still running and purges stopped ones on their date`);
+    return { enabled, lifecycle, readiness, sweep, worker: new SandboxWorker(lifecycle, SANDBOX_POLL_MS, undefined, sweep) };
   } catch (error) {
-    log.error(`sandboxes are switched on but unavailable: ${(error as Error).message}`);
+    log.error(`sandboxes are unavailable in ${profile.environmentId}: ${(error as Error).message}`);
     return null;
   }
+}
+
+/**
+ * The sweep's notices (§6), as turns of the session a sandbox runs for, keyed so that a notice given twice is one turn
+ * (`createTurn`'s idempotency): written into the running turn when the runtime can steer one, as a background job's
+ * exit is, and queued as the next turn otherwise. A session that has ended or is gone is not told.
+ */
+export function sandboxSessionNotifier(moduleRef: Pick<ModuleRef, 'get'>): SandboxNotifier {
+  return {
+    async tell(accountId, sessionId, key, text) {
+      const { SessionsService, SessionNotSendable } = await import('../sessions/sessions.service.js');
+      try {
+        await moduleRef.get(SessionsService, { strict: false }).createTurn(accountId, sessionId, { clientTurnId: key, content: text, intent: 'NEXT_TURN' }, { steerIfLive: true });
+      } catch (error) {
+        if (error instanceof NotFoundException || error instanceof SessionNotSendable || error instanceof BadRequestException) return;
+        throw error;
+      }
+    },
+  };
 }
 
 /** Starts the sandbox worker with the module and stops it with the module. */

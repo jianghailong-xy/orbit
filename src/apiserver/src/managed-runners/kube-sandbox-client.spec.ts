@@ -59,7 +59,7 @@ function recording(body: unknown = {}) {
   return { sent, transport };
 }
 
-test('the sandbox client acts in the sandbox context and namespace: PVCs and Pods, with the sandbox credential, and reads attachments', async () => {
+test('the sandbox client acts in the sandbox context and namespace: PVCs and Pods, with the sandbox credential, and reads attachments and its two classes', async () => {
   const { sent, transport } = recording({ items: [] });
   const kube = sandboxKubeClientFromProfile(PROFILE, { readFile: readProfileFiles, transport });
   assert.equal(kube.namespace, 'orbit-cloud-sandboxes');
@@ -75,6 +75,8 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
   await kube.pods.watch({ resourceVersion: '7' }, () => undefined).done;
   await kube.pods.delete('sandbox-a', { gracePeriodSeconds: 0 });
   await kube.listVolumeAttachments();
+  await kube.runtimeClassExists('gvisor');
+  await kube.storageClassExists('sandbox-data-xfs');
   const claims = '/api/v1/namespaces/orbit-cloud-sandboxes/persistentvolumeclaims';
   const pods = '/api/v1/namespaces/orbit-cloud-sandboxes/pods';
   assert.deepEqual(
@@ -90,14 +92,33 @@ test('the sandbox client acts in the sandbox context and namespace: PVCs and Pod
       `GET ${pods}?watch=true&allowWatchBookmarks=true&resourceVersion=7`,
       `DELETE ${pods}/sandbox-a`,
       'GET /apis/storage.k8s.io/v1/volumeattachments',
+      'GET /apis/node.k8s.io/v1/runtimeclasses/gvisor',
+      'GET /apis/storage.k8s.io/v1/storageclasses/sandbox-data-xfs',
     ],
   );
   assert.ok(sent.every((r) => r.headers.authorization === 'Bearer sandbox-token' && r.url.origin === SANDBOX.apiServer));
-  assert.deepEqual(Object.keys(kube).sort(), ['exec', 'listVolumeAttachments', 'namespace', 'persistentVolumeClaims', 'pods']);
+  assert.deepEqual(Object.keys(kube).sort(), ['exec', 'listVolumeAttachments', 'namespace', 'persistentVolumeClaims', 'pods', 'runtimeClassExists', 'storageClassExists']);
   await assert.rejects(
     kube.pods.create({ ...pod, metadata: { name: 'p', namespace: PROFILE.kubernetes.namespace } }),
     /outside namespace orbit-cloud-sandboxes/,
   );
+});
+
+test('a RuntimeClass or StorageClass that is not there reads false; any other refusal is thrown', async () => {
+  const answers = [404, 200, 403];
+  const transport: KubeTransport = {
+    async request() {
+      const status = answers.shift()!;
+      return { status, body: JSON.stringify(status === 403 ? { kind: 'Status', reason: 'Forbidden', message: 'forbidden' } : {}) };
+    },
+    stream() {
+      return { abort: () => undefined, done: Promise.resolve({ status: 200, body: '' }) };
+    },
+  };
+  const kube = sandboxKubeClientFromProfile(PROFILE, { readFile: readProfileFiles, transport });
+  assert.equal(await kube.runtimeClassExists('gvisor'), false);
+  assert.equal(await kube.storageClassExists('sandbox-data-xfs'), true);
+  await assert.rejects(kube.runtimeClassExists('gvisor'), /forbidden/);
 });
 
 test('a profile without sandboxes, or whose sandbox context names another namespace or server, gets no client', () => {

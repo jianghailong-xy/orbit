@@ -59,6 +59,7 @@ export type FakeKubeOp =
   | 'watch'
   | 'getPersistentVolume'
   | 'listVolumeAttachments'
+  | 'getClusterClass'
   | 'exec';
 
 /** One exec the fake opened: what the client sent, and the command's side of the stream for the test to play. */
@@ -135,6 +136,9 @@ export class FakeKubeCluster {
    * count them. None until set.
    */
   resourceQuota?: { name: string; hard: Partial<Record<'pods' | 'persistentvolumeclaims' | 'secrets', number>> };
+  /** The cluster's RuntimeClasses and StorageClasses by name, which `sandboxClient()` reads (§3's readiness). */
+  readonly runtimeClasses = new Set<string>(['gvisor']);
+  readonly storageClasses = new Set<string>(['sandbox-data-xfs']);
   /** Every exec opened through `sandboxClient()`, in order. */
   readonly execs: FakeExec[] = [];
   /** Plays the command of each new exec; without it an exec stays open until the test ends it. */
@@ -195,6 +199,16 @@ export class FakeKubeCluster {
       pods: base.pods,
       exec: async (pod, execOptions) => this.exec(pod, execOptions),
       listVolumeAttachments: base.listVolumeAttachments,
+      runtimeClassExists: async (name) => {
+        this.calls.push({ op: 'getClusterClass', name });
+        this.fault('getClusterClass');
+        return this.runtimeClasses.has(name);
+      },
+      storageClassExists: async (name) => {
+        this.calls.push({ op: 'getClusterClass', name });
+        this.fault('getClusterClass');
+        return this.storageClasses.has(name);
+      },
     };
   }
 

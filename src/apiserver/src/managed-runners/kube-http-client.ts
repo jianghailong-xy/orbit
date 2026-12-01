@@ -174,6 +174,14 @@ export class KubeHttpClient implements ManagedKubeClient {
     return this.parse<PersistentVolume>(response, `GET persistentvolume ${name}`);
   }
 
+  /** Whether a cluster-scoped object exists at `path` (a 404 is no; any other refusal is thrown). */
+  async clusterObjectExists(path: string, what: string): Promise<boolean> {
+    const response = await this.send('GET', path);
+    if (response.status === 404) return false;
+    this.parse<unknown>(response, what);
+    return true;
+  }
+
   async listVolumeAttachments(): Promise<VolumeAttachment[]> {
     const response = await this.send('GET', '/apis/storage.k8s.io/v1/volumeattachments');
     return this.parse<{ items?: VolumeAttachment[] }>(response, 'LIST volumeattachments').items ?? [];
@@ -451,6 +459,8 @@ export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNam
     pods: { create: pods.create, get: pods.get, list: pods.list, watch: pods.watch, delete: pods.delete },
     exec: (pod, execOptions) => openExec(options, pod, execOptions),
     listVolumeAttachments: () => base.listVolumeAttachments(),
+    runtimeClassExists: (name) => base.clusterObjectExists(`/apis/node.k8s.io/v1/runtimeclasses/${objectName(name)}`, `GET runtimeclass ${name}`),
+    storageClassExists: (name) => base.clusterObjectExists(`/apis/storage.k8s.io/v1/storageclasses/${objectName(name)}`, `GET storageclass ${name}`),
   };
 }
 

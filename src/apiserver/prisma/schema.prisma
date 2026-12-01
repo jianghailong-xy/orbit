@@ -11604,6 +11604,9 @@ enum ManagedSandboxStopReason {
   /// Its Pod was OOMKilled at its memory limit: gVisor's sentry is killed whole, so every process and service ended
   /// with it; the volume is intact (T1b, measured on .3). Read from the Pod's termination, never guessed.
   OUT_OF_MEMORY
+  /// A re-probe of its supervisor found a blocked probe target reachable (T4): stopped by the sweep, its volume kept,
+  /// and creates and wakes refused until the readiness canary passes again (migration 2071).
+  NETWORK_UNCONFINED
 
   @@map("managed_sandbox_stop_reason")
 }
@@ -11686,6 +11689,12 @@ model ManagedSandbox {
   createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
   runStartedAt          DateTime?                  @map("run_started_at") @db.Timestamptz(3)
   stopsAt               DateTime?                  @map("stops_at") @db.Timestamptz(3)
+  /// When the sweep last found it active: a command running, a client attached, or the session it runs for with a turn
+  /// or a job (S12). Idle is counted from it, or from `runStartedAt` (migration 2071).
+  lastActiveAt          DateTime?                  @map("last_active_at") @db.Timestamptz(3)
+  /// When the sweep found a probe target reachable from it (NETWORK_UNCONFINED): creates and wakes are refused while
+  /// this is later than the readiness canary's last pass (migration 2071).
+  networkBreachAt       DateTime?                  @map("network_breach_at") @db.Timestamptz(3)
   stoppedAt             DateTime?                  @map("stopped_at") @db.Timestamptz(3)
   purgeAt               DateTime?                  @map("purge_at") @db.Timestamptz(3)
   purgedAt              DateTime?                  @map("purged_at") @db.Timestamptz(3)
