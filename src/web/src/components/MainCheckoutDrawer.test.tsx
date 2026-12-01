@@ -384,3 +384,60 @@ describe('the main checkout review drawer (board 02)', () => {
     expect(document.querySelector('.mck-drawer-foot')).toBeNull();
   });
 });
+
+describe('a missing git identity in the drawer', () => {
+  it('asks under the refusal, sends set_identity, then the same commit again; a checkout changed meanwhile reads as stale', async () => {
+    serve(() => viewOf());
+    const finished = (body: MainCheckoutActionPost, result: Record<string, unknown>): MainCheckoutActionAnswer => ({
+      requestId: body.requestId,
+      status: 'finished',
+      result: { requestId: body.requestId, kind: body.kind, root: '/root/orbit', finishedAt: new Date().toISOString(), ...result } as never,
+    });
+    let commits = 0;
+    postMock.mockImplementation(async (_ws, body) => {
+      if (body.kind === 'set_identity') return finished(body, { status: 'done', runnerName: 'orbit-hpc' });
+      commits += 1;
+      return commits === 1
+        ? finished(body, { status: 'refused', code: 'GIT_IDENTITY_MISSING', branch: 'main', runnerName: 'orbit-hpc' })
+        : finished(body, { status: 'refused', code: 'FINGERPRINT_STALE', branch: 'main', paths: ['src/api/client.ts'] });
+    });
+    await openDrawer();
+    await act(async () => commitButton().click());
+    await waitFor(() => !!document.querySelector('.mck-identity'), 'the identity form');
+    expect(document.querySelector('.mck-drawer-foot .mck-result')?.textContent).toBe(
+      "Nothing committed: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't commit. " +
+        'Nothing was changed. Add a name and email to continue.',
+    );
+    const [name, email] = [...document.querySelectorAll<HTMLInputElement>('.mck-identity input')];
+    expect([name.value, email.value]).toEqual(['', '']);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(name, 'Ada Lovelace');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(email, 'ada@example.com');
+      email.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => document.querySelector<HTMLFormElement>('.mck-identity')!.requestSubmit());
+    await waitFor(() => postMock.mock.calls.length === 3, 'the retried commit');
+    await settle();
+
+    const [first, set, again] = postMock.mock.calls.map((c) => c[1] as MainCheckoutActionPost);
+    expect(set).toMatchObject({
+      kind: 'set_identity', root: '/root/orbit', fingerprint: 'mc1:62325fb:a', name: 'Ada Lovelace', email: 'ada@example.com',
+      initiatedFromSessionId: 'sess-1',
+    });
+    expect(set.files).toBeUndefined();
+    // The same commit, under the fingerprint the person reviewed, as a new request.
+    const { requestId: firstId, ...asked } = first;
+    const { requestId: againId, ...retried } = again;
+    expect(retried).toEqual(asked);
+    expect(againId).not.toBe(firstId);
+    expect(again.kind).toBe('commit');
+    // The runner found the checkout changed since: the drawer's usual stale line (it reads the checkout again), and
+    // nothing more to ask.
+    await waitFor(() => !document.querySelector('.mck-identity'), 'the form to go');
+    expect(document.querySelector('.mck-drawer-foot .mck-result')?.textContent).toBe(
+      'Nothing committed: the main checkout changed since you looked (src/api/client.ts).',
+    );
+  });
+});

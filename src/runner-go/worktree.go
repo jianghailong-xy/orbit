@@ -425,6 +425,10 @@ venv/
 // makes a baseline commit. Triggered only when the agent opted in (autoInitGit). Returns an
 // error if the repo isn't usable afterward — no baseline commit means no HEAD to fork from.
 func initGitRepo(dir string) error {
+	// No baseline under an identity git does not have, and nothing written before that is known.
+	if err := requireGitIdentity(dir); err != nil {
+		return err
+	}
 	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); os.IsNotExist(err) {
 		_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(defaultGitignore), 0o644)
 	}
@@ -439,7 +443,7 @@ func initGitRepo(dir string) error {
 	// Use the user's git identity; --no-verify keeps hooks from blocking the baseline,
 	// and --allow-empty gives even an empty dir a HEAD to fork.
 	_, err := git(dir, "commit", "--no-verify", "--allow-empty", "-m", "orbit: baseline")
-	return err
+	return classifyGitIdentity(dir, err)
 }
 
 // worktreesDir holds per-session checkouts, outside any repo so they're easy to GC and
@@ -1047,9 +1051,12 @@ func commitForFinalize(wt *Worktree, checkpoint bool) error {
 			// diff into a real message, never the raw session title/prompt.
 			msg = withOrbitSaved(generateCommitMessage(wt.Path, diffstatFallbackMessage(wt.Path, wt.Branch)), orbitSavedSessionEnd)
 		}
-		// Use the user's git identity; --no-verify keeps hooks from blocking finalization.
+		// Use the user's git identity, never an invented one; --no-verify keeps hooks from blocking finalization.
+		if err := requireGitIdentity(wt.Path); err != nil {
+			return err
+		}
 		if _, err := git(wt.Path, "commit", "--no-verify", "-m", msg); err != nil {
-			return fmt.Errorf("committing the work of session %s failed: %w", wt.Session, err)
+			return fmt.Errorf("committing the work of session %s failed: %w", wt.Session, classifyGitIdentity(wt.Path, err))
 		}
 	}
 	return nil
@@ -1087,8 +1094,11 @@ func saveReleasedWork(sessionID string, wt *Worktree) (string, error) {
 		return "", nil
 	}
 	msg := withOrbitSaved("WIP: "+diffstatFallbackMessage(path, branch), orbitSavedReleased)
+	if err := requireGitIdentity(path); err != nil {
+		return "", err
+	}
 	if _, err := git(path, "commit", "--no-verify", "-m", msg); err != nil {
-		return "", fmt.Errorf("committing the work of released session %s failed: %w", sessionID, err)
+		return "", fmt.Errorf("committing the work of released session %s failed: %w", sessionID, classifyGitIdentity(path, err))
 	}
 	return git(path, "rev-parse", "HEAD")
 }
@@ -1165,6 +1175,9 @@ func finalizeWorktreeReport(req *RunFinalizeRequest, sessionID string, wt *Workt
 		// somewhere anybody looks, and it is the only thing that distinguishes a session that
 		// produced nothing from one whose entire output is still uncommitted in a checkout.
 		req.CaptureError = clip(captureErr.Error(), 1000)
+		if ie := asGitIdentityError(captureErr); ie != nil {
+			req.CaptureErrorCode, req.CaptureErrorRoot = gitIdentityMissingCode, ie.Root
+		}
 	}
 	// Pending files and saved detached commits both need further work to reach the branch.
 	req.WorktreeDirty = worktreeIsDirty(wt) || (captureErr != nil && req.WorktreeDetached)
@@ -1777,6 +1790,15 @@ type mergeOutcome struct {
 	LandVia       string
 	PushedAs      string
 	BypassedRules []string
+	// Code and Root: GIT_IDENTITY_MISSING and the repository git has no name or email for, on an
+	// "error" refused before anything was written.
+	Code string
+	Root string
+}
+
+// identityMergeOutcome is the "error" a merge that git has no identity for reports.
+func identityMergeOutcome(ie *gitIdentityError) mergeOutcome {
+	return mergeOutcome{Status: "error", Message: ie.Error(), Code: gitIdentityMissingCode, Root: ie.Root}
 }
 
 // mergeLanding is a merge's pull-request fallback (docs/design/protected-branch-landing.md §4.6): how the control
@@ -1990,6 +2012,13 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 		return mergeOutcome{Status: "error", SourceSha: sourceSha, TargetBranch: target, Message: fmt.Sprintf(
 			"BRANCH_TIP_MISMATCH: %s is at %s but the verified checkpoint is %s — the commits after it carry no test evidence",
 			req.Branch, shortSha(sourceSha), shortSha(req.RequiredSourceSha))}
+	}
+	// The replay below commits as the user (the original authors kept): with no identity for git, refuse
+	// before the network, the scratch or a ref is touched.
+	if ie := asGitIdentityError(requireGitIdentity(repoRoot)); ie != nil {
+		out := identityMergeOutcome(ie)
+		out.SourceSha, out.TargetBranch = sourceSha, target
+		return out
 	}
 
 	// Decide how we'll advance the target after the rebase. If the repo root has the target checked
@@ -2293,6 +2322,11 @@ func rebaseFastForward(repoRoot, source, sourceSha, target, sessionID string, ff
 			// different questions, and only the second one tells anybody where to start.
 			unmerged, _ := git(tmp, "diff", "--name-only", "--diff-filter=U")
 			_, _ = git(tmp, "rebase", "--abort")
+			if gitIdentityFailure(msg) {
+				out := identityMergeOutcome(&gitIdentityError{Root: gitIdentityRoot(repoRoot)})
+				out.SourceSha, out.TargetBranch = sourceSha, target
+				return out
+			}
 			return mergeOutcome{
 				Status:    "conflict",
 				Message:   clip(msg, 1000),
@@ -2726,6 +2760,15 @@ type commitOutcome struct {
 	Status  string
 	Message string
 	Summary string
+	// Code and Root: GIT_IDENTITY_MISSING and the repository git has no name or email for.
+	Code string
+	Root string
+}
+
+// identityCommitOutcome is the "error" a commit that git has no identity for reports.
+func identityCommitOutcome(ie *gitIdentityError) commitOutcome {
+	return commitOutcome{Status: "error", Message: ie.Error(), Summary: "Git has no name or email for this repository, so nothing was committed. Add them to continue.",
+		Code: gitIdentityMissingCode, Root: ie.Root}
 }
 
 // commitIndexLockWait is how long, all told, one commit waits for another process to let go of
@@ -2802,9 +2845,16 @@ func commitWorktree(req CommitCommand) commitOutcome {
 	// Summarize the staged diff into a real Conventional-Commits message (one-shot headless
 	// Claude); fall back to a diffstat subject, then the bare branch slug, so the history
 	// reads like hand-written commits instead of "orbit: commit <branch>".
+	// Use the user's git identity, never an invented one; --no-verify skips hooks, as in finalizeWorktree.
+	// Asked before the message is generated: without an identity there is nothing to write it for.
+	if err := requireGitIdentity(wtPath); err != nil {
+		return identityCommitOutcome(asGitIdentityError(err))
+	}
 	msg := withOrbitSaved(generateCommitMessage(wtPath, diffstatFallbackMessage(wtPath, req.Branch)), orbitSavedCommitButton)
-	// Use the user's git identity; --no-verify skips hooks, as in finalizeWorktree.
 	if err := gitIndex("commit", "--no-verify", "-m", msg); err != nil {
+		if ie := asGitIdentityError(classifyGitIdentity(wtPath, err)); ie != nil {
+			return identityCommitOutcome(ie)
+		}
 		return fail(err)
 	}
 	failedCommits.clear(req.SessionID)

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { previousCoordinatorAnchor } from '../workspaces/start-anchor';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import {
   BadRequestException,
   ConflictException,
@@ -2582,6 +2583,7 @@ export class ProjectsService {
                WHERE "id" = ${coordinator.workspaceId}::uuid
                  AND "owner_id" = ${ownerId}::uuid
                  AND "deleted_at" IS NULL
+                 AND "system_purpose" IS NULL
                  AND "enabled" = TRUE
                FOR SHARE`);
             if (landing.length === 0) {
@@ -4809,8 +4811,9 @@ export class ProjectsService {
    * act on.
    */
   private async resolveAgent(ownerId: string, agentId: string): Promise<string> {
+    // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
     const agent = await this.prisma.workspace.findFirst({
-      where: { id: agentId, ownerId, deletedAt: null },
+      where: { id: agentId, ownerId, ...VISIBLE_WORKSPACE },
       select: { id: true },
     });
     if (!agent) throw new BadRequestException(ProjectsService.NO_SUCH_AGENT);
@@ -4924,7 +4927,7 @@ export class ProjectsService {
   ): Promise<void> {
     const held = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "workspace"
-      WHERE id = ${agentId}::uuid AND "owner_id" = ${ownerId}::uuid AND "deleted_at" IS NULL
+      WHERE id = ${agentId}::uuid AND "owner_id" = ${ownerId}::uuid AND "deleted_at" IS NULL AND "system_purpose" IS NULL
       FOR SHARE`;
     if (held.length === 0) throw new BadRequestException(ProjectsService.NO_SUCH_AGENT);
   }
@@ -5253,7 +5256,7 @@ export class ProjectsService {
         const landing = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
           SELECT "id" FROM "workspace"
            WHERE "id" = ${runIn}::uuid AND "owner_id" = ${ownerId}::uuid
-             AND "deleted_at" IS NULL AND "enabled" = TRUE
+             AND "deleted_at" IS NULL AND "system_purpose" IS NULL AND "enabled" = TRUE
            FOR SHARE`);
         if (landing.length === 0) {
           throw ProjectsService.coordinatorUnavailable(
@@ -5595,7 +5598,7 @@ export class ProjectsService {
     const landing = project.coordinatorWorkspaceId ?? (await this.busiestAssignee(id));
     const workspace = landing
       ? await this.prisma.workspace.findFirst({
-          where: { id: landing, ownerId, deletedAt: null },
+          where: { id: landing, ownerId, ...VISIBLE_WORKSPACE },
           select: { enabled: true, runnerId: true },
         })
       : null;
@@ -6077,7 +6080,7 @@ export class ProjectsService {
       const [target] = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "workspace"
          WHERE "id" = ${workspaceId}::uuid AND "owner_id" = ${ownerId}::uuid
-           AND "deleted_at" IS NULL AND "enabled" = TRUE
+           AND "deleted_at" IS NULL AND "system_purpose" IS NULL AND "enabled" = TRUE
          FOR SHARE`);
       if (!target) throw new BadRequestException(ProjectsService.NO_SUCH_LANDING);
 
@@ -6438,7 +6441,7 @@ export class ProjectsService {
    */
   private async namedReplacementLanding(ownerId: string, workspaceId: string): Promise<string> {
     const named = await this.prisma.workspace.findFirst({
-      where: { id: workspaceId, ownerId, deletedAt: null },
+      where: { id: workspaceId, ownerId, ...VISIBLE_WORKSPACE },
       select: { id: true, enabled: true, runnerId: true },
     });
     if (!named) throw new NotFoundException('workspace not found');
@@ -6650,7 +6653,7 @@ export class ProjectsService {
       // project's coordinator open where it belongs — and the caller has to be told no in the same
       // words either way. A disabled workspace reaching `sessions.create` would come back as a 403
       // about a workspace, which says nothing about the project or about who has to fix it.
-      where: { id: project.coordinatorWorkspaceId, ownerId, deletedAt: null, enabled: true },
+      where: { id: project.coordinatorWorkspaceId, ownerId, ...VISIBLE_WORKSPACE, enabled: true },
       select: { id: true },
     });
     return workspace?.id ?? null;
