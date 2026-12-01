@@ -60,6 +60,9 @@ struct SubagentFoldedEnd: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(SubagentCardEnd.resultLines).truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    #if os(macOS)
+                    .proseChips()
+                    #endif
                     .accessibilityIdentifier("subagent-ending")
             }
         } else {
