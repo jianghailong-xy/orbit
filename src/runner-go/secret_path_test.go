@@ -66,7 +66,7 @@ func TestSecretFilePathRefusesEachRule(t *testing.T) {
 	mustMkdir(filepath.Join(home, "repo", ".git"))
 	mustMkdir(filepath.Join(home, "repo", "sub"))
 	mustMkdir(filepath.Join(home, "real"))
-	if err := os.Symlink(filepath.Join(home, "real"), filepath.Join(home, "link")); err != nil {
+	if err := linkPath(filepath.Join(home, "real"), filepath.Join(home, "link")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, "plain"), []byte("x"), 0o600); err != nil {
@@ -204,11 +204,12 @@ func TestWriteSecretFileRefusesASymlinkSwappedInAfterTheCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The swap: ~/keys becomes a link to a directory the rules never looked at.
+	// The swap: ~/keys becomes a link to a directory the rules never looked at (a junction where this account may make
+	// no symbolic link).
 	if err := os.RemoveAll(filepath.Join(home, "keys")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(elsewhere, filepath.Join(home, "keys")); err != nil {
+	if err := linkPath(elsewhere, filepath.Join(home, "keys")); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = writeSecretFile(target, []byte("sk-test-value-123"), func(string) error { return nil },
@@ -235,7 +236,7 @@ func TestWriteSecretFileRefusesASymlinkSwappedInAfterTheCheck(t *testing.T) {
 	if err := os.WriteFile(owners, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(owners, target.path); err != nil {
+	if err := linkPath(owners, target.path); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err = writeSecretFile(target, []byte("sk-test-value-123"), func(string) error { return nil },
