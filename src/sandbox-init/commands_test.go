@@ -404,7 +404,12 @@ func TestKillLeavesNoProcessOfTheGroup(t *testing.T) {
 	c, _ := commandState(s, st.ID)
 	pgid := c.Pid
 	pids = append(pids, pgid)
-	before := groupAndDescendants(pgid)
+	// sh, the three it started in the background and at least its own last sleep, which may not have started yet
+	// (busybox and dash differ on the subshell's sleep).
+	var before []int
+	for deadline := time.Now().Add(10 * time.Second); len(before) < 5 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		before = groupAndDescendants(pgid)
+	}
 	if len(before) < 5 {
 		t.Fatalf("before the kill, group and descendants %v (pids %v)", before, pids)
 	}
