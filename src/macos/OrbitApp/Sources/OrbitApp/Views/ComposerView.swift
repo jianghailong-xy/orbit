@@ -1056,7 +1056,7 @@ struct ComposerView: View {
         .accessibilityLabel("Mode: \(display.label)")
         .accessibilityHint(display.reason ?? "")
         .help(display.reason ?? "Permission mode")
-        .composerMenuChrome()
+        .footerMenuChrome()
         .layoutPriority(2)
     }
 
@@ -1354,7 +1354,7 @@ struct ComposerView: View {
             modelChipLabel
         }
         .menuOrder(.fixed)
-        .composerMenuChrome()
+        .footerMenuChrome()
         #if os(macOS)
         // A borderless menu draws its label as a title and drops a ground under it: on the Mac the
         // light blue of a routed model goes on the control itself.
@@ -3272,17 +3272,6 @@ extension View {
         self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         #else
         self
-        #endif
-    }
-}
-
-private extension View {
-    /// The composer footer's pickers: the Mac's plain menu (`macPlainMenu`), the shared footer chrome on iOS.
-    @ViewBuilder func composerMenuChrome() -> some View {
-        #if os(macOS)
-        macPlainMenu()
-        #else
-        footerMenuChrome()
         #endif
     }
 }

@@ -307,7 +307,9 @@ extension View {
         #if os(iOS)
         self.borderlessMenuStyle().menuIndicator(.hidden).neutralMenuTint().layoutPriority(1)
         #else
-        self.borderlessMenuStyle().menuIndicator(.hidden).fixedSize()
+        // A plain menu (`macPlainMenu`): the label in its own greys, as the web's footer draws them, where a
+        // borderless one tinted the permission mode blue (board docs/mocks/macos-web-alignment, session row Composer).
+        self.macPlainMenu()
         #endif
     }
 
