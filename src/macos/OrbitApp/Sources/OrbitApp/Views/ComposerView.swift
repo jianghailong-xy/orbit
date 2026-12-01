@@ -1189,7 +1189,7 @@ struct ComposerView: View {
             // possible, and the row is left out rather than shown inert — the common case, one Claude
             // sign-in and no keys. Grouped by where a credential comes from (board iOS 4 ④): the
             // runner's own sign-in, the account pools, the keys — only what the session's engine runs.
-            if console.providerSwitchChoices.count > 1 || console.accountRowsOffered {
+            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
                 Menu {
                     let choices = console.providerSwitchChoices
                     ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
