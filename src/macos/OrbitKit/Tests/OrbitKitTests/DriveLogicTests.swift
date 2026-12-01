@@ -320,7 +320,7 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(bar.drive, 11.0 / 18.0, accuracy: 0.0001)
         XCTAssertEqual(bar.trash, 1.0 / 18.0, accuracy: 0.0001)
         XCTAssertEqual(bar.other, 6.0 / 18.0, accuracy: 0.0001)
-        XCTAssertEqual(DriveLogic.storageLegend(usage), ["Files 11 GiB", "Trash 1 GiB", "Other 6 GiB"])
+        XCTAssertEqual(DriveLogic.storageLegend(usage), ["Drive 11.0 GB", "Trash 1.0 GB", "Other 6.0 GB"])
         XCTAssertNil(DriveLogic.storeWarning(usage))
         let near = DriveUsage(totalBytes: 1, driveBytes: 1, trashBytes: 0, otherBytes: 0, storeUsedBytes: 85,
                                   storeQuotaBytes: 100, nearQuota: true)
@@ -331,52 +331,9 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertEqual(DriveLogic.storeWarning(full), "The drive's storage is full. Ask the operator to raise the limit.")
         XCTAssertEqual(DriveLogic.weekLabel("2026-11-16"), "Week of Nov 16")
         XCTAssertEqual(DriveLogic.weekLabel("2026-01-05"), "Week of Jan 5")
-        // Attachments are never limited: an attachment quota from an older server is not shown.
         let stored = StorageUsage(totalBytes: 2 * gib, fileCount: 1204, quotaBytes: 2 * gib)
-        XCTAssertEqual(DriveLogic.storedValue(stored), "2 GiB · 1,204 files")
-    }
-
-    /// Sizes in binary units, as the web's Storage page writes them (docs/mocks/drive-account-quota/02-storage, D1 A).
-    func testStorageSizesAreBinaryUnits() {
-        let gib = 1024 * 1024 * 1024
-        XCTAssertEqual(DriveLogic.storageSize(10), "10 B")
-        XCTAssertEqual(DriveLogic.storageSize(300 * 1024 * 1024), "300 MiB")
-        XCTAssertEqual(DriveLogic.storageSize(50 * gib), "50 GiB")
-        XCTAssertEqual(DriveLogic.storageSize(Int(52.1 * Double(gib))), "52.1 GiB")
-        XCTAssertEqual(DriveLogic.storageSize(Int(3.2 * Double(gib) * 1024)), "3.2 TiB")
-        XCTAssertEqual(DriveLogic.storageSize(380 * gib), "380 GiB")
-    }
-
-    /// The Drive against its quota: none without one; blue below 90%, amber with the percent from 90%, red with Full at it.
-    func testDriveQuotaStates() {
-        let gib = 1024 * 1024 * 1024
-        let none = DriveUsage(totalBytes: 20 * gib, driveBytes: 12 * gib, trashBytes: gib, otherBytes: 8 * gib)
-        XCTAssertNil(DriveLogic.driveQuota(none))
-        XCTAssertEqual(DriveLogic.everythingElseDetail(none), DriveLogic.everythingElseNote)
-
-        let under = DriveUsage(totalBytes: 20 * gib, driveBytes: 12 * gib, trashBytes: gib, otherBytes: 8 * gib, quotaBytes: 50 * gib)
-        let u = DriveLogic.driveQuota(under)!
-        XCTAssertEqual(u.level, .under)
-        XCTAssertEqual(u.value, "12 GiB of 50 GiB")
-        XCTAssertNil(u.tag)
-        XCTAssertNil(u.note)
-        XCTAssertEqual(u.fraction, 0.24, accuracy: 0.0001)
-        XCTAssertEqual(DriveLogic.everythingElseDetail(under), "\(DriveLogic.everythingElseNote) · not limited")
-
-        let near = DriveUsage(totalBytes: 54 * gib, driveBytes: 46 * gib, trashBytes: 3 * gib, otherBytes: 8 * gib, quotaBytes: 50 * gib)
-        let n = DriveLogic.driveQuota(near)!
-        XCTAssertEqual(n.level, .near)
-        XCTAssertEqual(n.tag, "92%")
-        XCTAssertEqual(n.note, "Uploads stop at 50 GiB. Emptying Trash makes 3 GiB of room.")
-
-        let full = DriveUsage(totalBytes: 60 * gib, driveBytes: Int(52.1 * Double(gib)), trashBytes: 4 * gib, otherBytes: 8 * gib,
-                              quotaBytes: 50 * gib)
-        let f = DriveLogic.driveQuota(full)!
-        XCTAssertEqual(f.level, .full)
-        XCTAssertEqual(f.fraction, 1)
-        XCTAssertEqual(f.value, "52.1 GiB of 50 GiB")
-        XCTAssertEqual(f.tag, "Full")
-        XCTAssertEqual(f.note, "New uploads are refused until the Drive is under 50 GiB. Empty Trash or delete files to make room, or ask your administrator for a larger quota.")
+        XCTAssertEqual(DriveLogic.storedValue(stored), "2.0 GB of 2.0 GB · 1,204 files")
+        XCTAssertTrue(DriveLogic.storageFull(stored))
     }
 
     // MARK: the uploads popover

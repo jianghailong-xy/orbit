@@ -177,11 +177,13 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
                 DriveLogic.storeWarning(shown)?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             }
         }
-        shown?.let(DriveLogic::driveQuota)?.let { quota -> item { DriveQuotaCard(quota) } }
         val rest = other
         if (rest != null) {
             item { SectionHeading(DriveLogic.OTHER_STORAGE) }
-            item { StorageRow(DriveLogic.EVERYTHING_ELSE, DriveLogic.storedValue(rest), DriveLogic.everythingElseNote(shown)) }
+            item { StorageRow(DriveLogic.EVERYTHING_ELSE, DriveLogic.storedValue(rest), DriveLogic.EVERYTHING_ELSE_NOTE) }
+            if (DriveLogic.storageFull(rest)) item {
+                Text(DriveLogic.STORAGE_FULL_NOTE, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
             if (rest.projects.isNotEmpty()) {
                 item { SectionHeading(DriveLogic.LARGEST_PROJECTS) }
                 items(rest.projects.take(5), key = { "p:${it.projectId}" }) { p ->
@@ -200,35 +202,6 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
                 items(weeks.reversed().take(8), key = { "w:${it.weekStart}" }) { w -> StorageRow(DriveLogic.weekLabel(w.weekStart), DriveLogic.storageSize(w.bytes)) }
             }
         }
-    }
-}
-
-/**
- * The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): "Drive" with its figures and, from 90%, a tag;
- * a bar in the brand colour below 90%, amber from 90%, red when full; and from 90% what happens and how to make room.
- */
-@Composable
-private fun DriveQuotaCard(quota: DriveLogic.DriveQuotaState) {
-    val colour = when (quota.level) {
-        DriveLogic.DriveQuotaState.Level.UNDER -> Color(0xFF0066BE)
-        DriveLogic.DriveQuotaState.Level.NEAR -> Color(0xFFC2710C)
-        DriveLogic.DriveQuotaState.Level.FULL -> MaterialTheme.colorScheme.error
-    }
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth()
-        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(16.dp).testTag("drive-quota")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(DriveLogic.DRIVE, Modifier.weight(1f), fontSize = 15.sp)
-            Text(quota.value, fontSize = DriveMetrics.line,
-                color = if (quota.level == DriveLogic.DriveQuotaState.Level.FULL) colour else MaterialTheme.colorScheme.onSurfaceVariant)
-            quota.tag?.let {
-                Text(it, Modifier.padding(start = 6.dp).background(colour.copy(alpha = 0.12f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                    color = colour, fontSize = 12.sp)
-            }
-        }
-        Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.outlineVariant)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(quota.fraction.coerceIn(0.0, 1.0).toFloat()).background(colour))
-        }
-        quota.note?.let { Text(it, Modifier.padding(top = 8.dp), color = colour, fontSize = 13.sp) }
     }
 }
 

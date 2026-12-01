@@ -7,8 +7,6 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /** The Drive reading rules (board 04-android; OrbitKit DriveLogicTests for the shared ones). */
-private const val GIB = 1024L * 1024 * 1024
-
 class DriveLogicTest {
     private val utc = ZoneId.of("UTC")
     private val now = Instant.parse("2026-11-24T15:00:00Z")
@@ -32,13 +30,8 @@ class DriveLogicTest {
         assertEquals("3 KB", DriveLogic.formatSize(3_000))
         assertEquals("9.6 GB", DriveLogic.formatSize(9_600_000_000))
         assertEquals("10 KB", DriveLogic.formatSize(9_960))
-        // Storage's sizes are binary (docs/mocks/drive-account-quota/02-storage, D1 A).
-        assertEquals("10.9 GiB", DriveLogic.storageSize(11_703_768_678))
-        assertEquals("640 MiB", DriveLogic.storageSize(671_088_640))
-        assertEquals("50 GiB", DriveLogic.storageSize(50L * GIB))
-        assertEquals("52.1 GiB", DriveLogic.storageSize((52.1 * GIB).toLong()))
-        assertEquals("3.2 TiB", DriveLogic.storageSize((3.2 * GIB * 1024).toLong()))
-        assertEquals("10 B", DriveLogic.storageSize(10))
+        assertEquals("10.9 GB", DriveLogic.storageSize(11_703_768_678))
+        assertEquals("640.0 MB", DriveLogic.storageSize(671_088_640))
     }
 
     @Test fun rowsReadAsTheBoardWritesThem() {
@@ -113,35 +106,9 @@ class DriveLogicTest {
         assertEquals(0.59, bar.drive, 1e-9)
         assertEquals(0.07, bar.trash, 1e-9)
         assertEquals(0.34, bar.other, 1e-9)
-        assertEquals(listOf("Files 590 B", "Trash 70 B", "Other 340 B"), DriveLogic.storageLegend(usage))
+        assertEquals(listOf("Drive 590 B", "Trash 70 B", "Other 340 B"), DriveLogic.storageLegend(usage))
         assertEquals("Week of Nov 16", DriveLogic.weekLabel("2026-11-16"))
-        // Attachments are never limited: an attachment quota from an older server is not shown.
-        assertEquals("1.8 GiB · 1,204 files", DriveLogic.storedValue(StorageUsage(totalBytes = 1_932_735_283, fileCount = 1204, quotaBytes = 2L * GIB)))
-    }
-
-    @Test fun theDriveAgainstItsQuota() {
-        val none = DriveUsage(totalBytes = 20 * GIB, driveBytes = 12 * GIB, trashBytes = GIB, otherBytes = 8 * GIB)
-        assertNull(DriveLogic.driveQuota(none))
-        assertEquals(DriveLogic.EVERYTHING_ELSE_NOTE, DriveLogic.everythingElseNote(none))
-
-        val under = DriveLogic.driveQuota(none.copy(quotaBytes = 50 * GIB))!!
-        assertEquals(DriveLogic.DriveQuotaState.Level.UNDER, under.level)
-        assertEquals("12 GiB of 50 GiB", under.value)
-        assertNull(under.tag); assertNull(under.note)
-        assertEquals(0.24, under.fraction, 1e-9)
-        assertEquals("${DriveLogic.EVERYTHING_ELSE_NOTE} · not limited", DriveLogic.everythingElseNote(none.copy(quotaBytes = 50 * GIB)))
-
-        val near = DriveLogic.driveQuota(DriveUsage(totalBytes = 54 * GIB, driveBytes = 46 * GIB, trashBytes = 3 * GIB, otherBytes = 8 * GIB, quotaBytes = 50 * GIB))!!
-        assertEquals(DriveLogic.DriveQuotaState.Level.NEAR, near.level)
-        assertEquals("92%", near.tag)
-        assertEquals("Uploads stop at 50 GiB. Emptying Trash makes 3 GiB of room.", near.note)
-
-        val full = DriveLogic.driveQuota(DriveUsage(totalBytes = 60 * GIB, driveBytes = (52.1 * GIB).toLong(), trashBytes = 4 * GIB, otherBytes = 8 * GIB, quotaBytes = 50 * GIB))!!
-        assertEquals(DriveLogic.DriveQuotaState.Level.FULL, full.level)
-        assertEquals(1.0, full.fraction, 1e-9)
-        assertEquals("52.1 GiB of 50 GiB", full.value)
-        assertEquals("Full", full.tag)
-        assertEquals("New uploads are refused until the Drive is under 50 GiB. Empty Trash or delete files to make room, or ask your administrator for a larger quota.", full.note)
+        assertEquals("1.8 GB · 1,204 files", DriveLogic.storedValue(StorageUsage(totalBytes = 1_932_735_283, fileCount = 1204)))
     }
 
     private fun upload(name: String, state: DriveUploadState, size: Long, sent: Long = 0, parent: String = "Datasets", rate: Double? = null,

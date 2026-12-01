@@ -413,26 +413,23 @@ object DriveLogic {
         return StorageBar(usage.driveBytes / total - trash / total, trash / total, usage.otherBytes / total)
     }
 
-    /**
-     * Storage's sizes in binary units, as the web's Storage page writes them (`formatBinarySize`; docs/mocks/drive-account-quota/
-     * 02-storage, D1 A): "52.1 GiB", "50 GiB", "300 MiB": one decimal under 100, none above.
-     */
+    /** Storage's sizes, as the web's Storage page writes them (`formatFileSize`, in 1024s). */
     fun storageSize(bytes: Long): String {
-        val units = listOf("B", "KiB", "MiB", "GiB", "TiB", "PiB")
-        var value = bytes.toDouble()
-        var unit = 0
-        while (value >= 1024 && unit < units.size - 1) { value /= 1024; unit += 1 }
-        if (unit == 0) return "$bytes B"
-        if (value >= 100) return "${Math.round(value)} ${units[unit]}"
-        val tenths = Math.round(value * 10)
-        return if (tenths % 10 == 0L) "${tenths / 10} ${units[unit]}" else "${tenths / 10}.${tenths % 10} ${units[unit]}"
+        if (bytes < 1024) return "$bytes B"
+        if (bytes < 1024 * 1024) return "${(bytes + 512) / 1024} KB"
+        fun tenths(unit: Long): String {
+            val t = (bytes * 10 + unit / 2) / unit
+            return "${t / 10}.${t % 10}"
+        }
+        if (bytes < 1024L * 1024 * 1024) return "${tenths(1024L * 1024)} MB"
+        return "${tenths(1024L * 1024 * 1024)} GB"
     }
 
     const val IN_THIS_ACCOUNT = "in this account"
 
-    /** The legend under the bar: "Files 10.9 GiB", "Trash 1.3 GiB", "Other 6.2 GiB". Older versions live in Trash. */
+    /** The legend under the bar: "Drive 10.9 GB", "Trash 1.3 GB", "Other 6.2 GB". */
     fun storageLegend(usage: DriveUsage): List<String> = listOf(
-        "Files ${storageSize(maxOf(0L, usage.driveBytes - usage.trashBytes))}",
+        "Drive ${storageSize(maxOf(0L, usage.driveBytes - usage.trashBytes))}",
         "Trash ${storageSize(usage.trashBytes)}",
         "Other ${storageSize(usage.otherBytes)}")
 
@@ -451,37 +448,15 @@ object DriveLogic {
     const val LARGEST_PROJECTS = "Largest projects"
     const val LARGEST_TASKS = "Largest tasks"
     const val ADDED_EACH_WEEK = "Added each week"
-    const val DRIVE = "Drive"
+    const val STORAGE_FULL_NOTE = "Your storage is full, so new uploads are refused. Older uploads free up room as they expire."
 
-    /** Everything kept besides the drive: "1.8 GiB · 1,204 files". Attachments are never limited. */
-    fun storedValue(usage: StorageUsage): String = "${storageSize(usage.totalBytes)} · ${files(usage.fileCount)}"
-
-    /** Everything else's note: with a Drive quota it says it is not limited, so no one reads the total against the limit. */
-    fun everythingElseNote(usage: DriveUsage?): String =
-        if (usage?.quotaBytes == null) EVERYTHING_ELSE_NOTE else "$EVERYTHING_ELSE_NOTE · not limited"
-
-    /**
-     * The account's Drive against its quota (docs/mocks/drive-account-quota/02-storage): the figures, how full the bar is, and
-     * from 90% a tag and what happens. Under 90% the brand colour, from 90% amber, red with Full at or past it, as the web.
-     */
-    data class DriveQuotaState(val level: Level, val fraction: Double, val value: String, val tag: String?, val note: String?) {
-        enum class Level { UNDER, NEAR, FULL }
+    /** Everything kept besides the drive: "1.8 GB · 1,204 files", or with the quota "1.8 GB of 5 GB · 1,204 files". */
+    fun storedValue(usage: StorageUsage): String {
+        val size = usage.quotaBytes?.let { "${storageSize(usage.totalBytes)} of ${storageSize(it)}" } ?: storageSize(usage.totalBytes)
+        return "$size · ${files(usage.fileCount)}"
     }
 
-    /** The Drive's quota state, null when the account has no Drive quota. */
-    fun driveQuota(usage: DriveUsage): DriveQuotaState? {
-        val limit = usage.quotaBytes?.takeIf { it > 0 } ?: return null
-        val percent = usage.driveBytes * 100 / limit
-        val value = "${storageSize(usage.driveBytes)} of ${storageSize(limit)}"
-        if (usage.driveBytes >= limit) return DriveQuotaState(DriveQuotaState.Level.FULL, 1.0, value, "Full",
-            "New uploads are refused until the Drive is under ${storageSize(limit)}. Empty Trash or delete files to make room, or ask your administrator for a larger quota.")
-        val fraction = usage.driveBytes.toDouble() / limit
-        if (percent >= 90) {
-            val room = if (usage.trashBytes > 0) " Emptying Trash makes ${storageSize(usage.trashBytes)} of room." else ""
-            return DriveQuotaState(DriveQuotaState.Level.NEAR, fraction, value, "$percent%", "Uploads stop at ${storageSize(limit)}.$room")
-        }
-        return DriveQuotaState(DriveQuotaState.Level.UNDER, fraction, value, null, null)
-    }
+    fun storageFull(usage: StorageUsage): Boolean = usage.quotaBytes?.let { usage.totalBytes >= it } ?: false
 
     /** "Week of Nov 16" from the week's Monday, `YYYY-MM-DD`, read as a day (no zone shift). */
     fun weekLabel(weekStart: String): String = runCatching {

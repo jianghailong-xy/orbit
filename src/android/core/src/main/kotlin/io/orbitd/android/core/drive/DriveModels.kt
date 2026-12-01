@@ -157,8 +157,6 @@ data class DriveUsage(
     val storeUsedBytes: Long? = null,
     val storeQuotaBytes: Long? = null,
     val nearQuota: Boolean? = null,
-    /** The account's Drive quota, which [driveBytes] counts against; null when it has none (docs/mocks/drive-account-quota). */
-    val quotaBytes: Long? = null,
 )
 
 /** `GET /attachments/usage`: what the account keeps besides the drive, with its largest projects and tasks and what each week added
