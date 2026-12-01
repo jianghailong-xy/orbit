@@ -82,6 +82,9 @@ It writes to `-out`:
   sent and acknowledged, the latencies' percentiles and the errors by kind;
 - `summary.json`: the steady window and the whole run, each with its counters, rates, latency summaries and errors,
   the notes (Drain, Credit changes, renewals whose old connection ended first) and the first details of each error.
+  `heartbeatsInFlight` counts the beats unanswered, and not yet 30 s old, when their runner stopped (the drain timeout
+  or a signal), so a report can tell them from lost ones. A runner sends no beat while its next connection is being
+  opened, as the gateway closing the old one would cut the beat's call short.
   `heartbeatsReconciled` counts the beats whose answer was a full reconcile: it names the directories to scan, which
   an answer from `runner_presence` alone never does;
 - `errors.log`: every error, one line each;

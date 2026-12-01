@@ -356,6 +356,31 @@ a.msc-change:hover {
   margin: 8px 0 6px;
 }
 
+/* Step 1's two ways in (docs/mocks/add-runner-with-agent, welcome-card): the agent's prompt, then the command. */
+.welcome-prompt {
+  margin: 8px 0 0;
+}
+
+.welcome-card .runner-prompt-text {
+  font-size: 12.5px;
+}
+
+.msc-step-help.welcome-run-yourself {
+  margin-top: 12px;
+}
+
+.welcome-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.welcome-card .runner-request,
+.welcome-card .runner-trouble,
+.welcome-card .runner-code-row {
+  margin-bottom: 6px;
+}
+
 /* The registration guide's OS switch and command, inside the card's first step. */
 .welcome-card .runner-os.orbit-segmented {
   margin: 8px 0 0;
