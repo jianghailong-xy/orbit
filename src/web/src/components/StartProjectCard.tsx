@@ -1,6 +1,8 @@
 import { LANDING_CHECK_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
 import {
+  createContext,
   lazy,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -117,7 +119,8 @@ import { MainBranchSelect } from './MainBranchSelect';
 import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import { ago } from '../lib/watches';
 import './ReviewCard.css';
-import { START_REVIEW_WIDE_QUERY, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
+import { useIsMobile } from '../lib/useMediaQuery';
+import { START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM } from '../lib/startCardSystem';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
 import { Dialog } from './ui/Dialog';
@@ -336,7 +339,6 @@ export function StartProjectCard({
   busy = false,
   error = null,
   keys = false,
-  wide = false,
   projectHref,
   onDraft,
   onStart,
@@ -375,9 +377,6 @@ export function StartProjectCard({
   error?: Error | null;
   /** Whether this card holds the keyboard — see `CardHotkey.ts`. */
   keys?: boolean;
-  /** The review is wide enough for two columns (`START_REVIEW_WIDE_QUERY`): its presses then sit at
-   *  the right, Chat about this before Start, in that order for Tab as well as for the eye. */
-  wide?: boolean;
   /** Where "View tasks" goes when there is nothing on this page to open. */
   projectHref: string;
   onDraft: (next: StartSettingsDraft) => void;
@@ -389,6 +388,9 @@ export function StartProjectCard({
   onViewTasks?: () => void;
 }): JSX.Element {
   const listId = useId();
+  // The review is wide enough for two columns (its own width, `StartReviewSurface`): its presses then
+  // sit at the right, Chat about this before Start, in that order for Tab as well as for the eye.
+  const wide = useContext(StartReviewLayoutContext) === 'wide';
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
   const [mergeCheckOpen, setMergeCheckOpen] = useState(false);
@@ -467,20 +469,15 @@ export function StartProjectCard({
     </CardActionButton>
   ) : null;
   return (
-    <div ref={ref} className="approval-card settlement-card start-card">
-      <div className="approval-head settlement-card-head">
-        <span className="settlement-card-heading">{START_PROJECT_TITLE}</span>
-        <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="criteria-provenance prov-brand">
-            {PROVENANCE_LABEL}
-          </span>
-        </Tooltip>
-      </div>
+    // Drawn straight on the review surface (`StartDialog`), whose title is the one heading: no frame
+    // and no head of its own (docs/design/start-card-system.md §1.2).
+    <div ref={ref} className="start-card">
       <div className="approval-body is-questions settlement-card-body">
         {/* Three parts, one under the other on the card: the project and who asks, the decision (the
-            coordinator's words, the criteria, how it runs) and the plan. A wide review dialog sets the
-            plan's graph on the left of the decision under the project's name, so the graph is in view
-            the moment it opens (`.start-review-dialog`, docs/mocks/start-review-graph-left board 02). */}
+            coordinator's words, the criteria, how it runs) and the plan. A wide review sets the plan's
+            graph on the left of the decision under the project's name, so the graph is in view the
+            moment it opens (`.start-review[data-layout='wide']`, docs/mocks/start-review-graph-left
+            board 02). */}
         <div className="start-card-head">
         {/* Who is asking, and in their own words: the card is the coordinator asking to begin. */}
         <div className="start-card-project">{projectTitle}</div>
@@ -745,10 +742,10 @@ export function StartProjectCard({
         </div>
         <div className="start-card-side">
 
-        {/* The plan: the project page's task graph while the whole of it fits the card legibly —
-            what waits on what, task by task — and otherwise by level (what starts now, what runs
-            together, the task that needs the owner) with the graph full screen a press away. A
-            drawn graph's rows are its layout's, not levels, so its head counts tasks only. */}
+        {/* The plan: the project page's task graph — what waits on what, task by task — whole, or on
+            its frontier when it does not fit (`StartPlanGraph`). By level (what starts now, what runs
+            together, the task that needs the owner) only where there is no graph to draw. A drawn
+            graph's rows are its layout's, not levels, so its head counts tasks only. */}
         <div className="start-card-section">
           {startPlanHead(plan.count, graphDrawn ? 1 : (plan.levels?.length ?? 1))}
         </div>
@@ -909,7 +906,6 @@ export function SessionStartProjectCard({
   onViewTasks?: () => void;
 }): JSX.Element | null {
   const [reviewOpen, setReviewOpen] = useState(false);
-  const wide = useMediaQuery(START_REVIEW_WIDE_QUERY);
   const trigger = useRef<HTMLButtonElement>(null);
   // Which card holds the keys moves as the review opens and closes (`CardHotkey.ts`).
   useEffect(() => {
@@ -1063,8 +1059,6 @@ export function SessionStartProjectCard({
       // The refusal of a press on THIS request: a newer request starts with a clean card.
       error={start.isError && start.variables?.requestId === shown.itemId ? start.error : null}
       keys={keys}
-      // The project's own sessions page draws the card in its single-column dialog.
-      wide={wide}
       projectHref={`/projects/${encodeURIComponent(project)}`}
       onDraft={(next) => setEdited({ itemId: shown.itemId, draft: next })}
       onStart={press}
@@ -1284,11 +1278,66 @@ export function ProjectStartDialog({
   );
 }
 
-/** The one dialog the whole start card is read and answered in, however it was opened: the
+/** The review's three layouts (docs/design/start-card-system.md §3). */
+export type StartReviewLayout = 'compact' | 'regular' | 'wide';
+
+/** The layout for a review surface `width` wide: 720 belongs to regular, 1100 to wide. */
+export function startReviewLayout(width: number): StartReviewLayout {
+  if (width < START_REVIEW_COMPACT_BELOW) return 'compact';
+  return width < START_REVIEW_WIDE_FROM ? 'regular' : 'wide';
+}
+
+/** The layout of the review a card is drawn in (docs/design/start-card-system.md §3): chosen by the
+ *  review surface's own measured width, never the window's. Outside a review, compact. */
+const StartReviewLayoutContext = createContext<StartReviewLayout>('compact');
+
+/**
+ * The review surface's content: it measures its own width and says which layout that is, to the
+ * stylesheet (`data-layout`, which index.css lays the wide grid out by) and to the card it holds (the
+ * order of its presses, the graph's column). A width of nothing — a dialog kept mounted while it is
+ * closed — keeps the layout it had.
+ */
+function StartReviewSurface({ children }: { children: ReactNode }): JSX.Element {
+  const surface = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<StartReviewLayout>('compact');
+  useLayoutEffect(() => {
+    const node = surface.current;
+    if (!node) return undefined;
+    const measure = (width: number): void => {
+      if (width > 0) setLayout(startReviewLayout(width));
+    };
+    measure(node.getBoundingClientRect().width);
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) measure(entry.contentRect.width);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={surface} className="start-review" data-layout={layout}>
+      <StartReviewLayoutContext.Provider value={layout}>{children}</StartReviewLayoutContext.Provider>
+    </div>
+  );
+}
+
+/** The review's one heading, with Orbit's mark beside it: the card inside has no head of its own. */
+function StartReviewTitle(): JSX.Element {
+  return (
+    <span className="start-review-title">
+      <span className="start-review-heading">{START_PROJECT_TITLE}</span>
+      <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="criteria-provenance prov-brand">{PROVENANCE_LABEL}</span>
+      </Tooltip>
+    </span>
+  );
+}
+
+/** The one review surface the whole start card is read and answered in, however it was opened: the
  *  conversation's preview, the project panel's "Review and start", the project page's "Start…". A
- *  dialog on a wide screen — two columns from 1200px, the plan's graph on the left
- *  (docs/mocks/start-review-graph-left, board 02) — and a sheet from the bottom on a phone, as iOS
- *  puts it up. */
+ *  dialog on a wide screen — at most 1320 wide from a 1200px window — and a sheet from the bottom on
+ *  a phone, as iOS puts it up. Its layout (compact, regular, wide: the plan's graph on the left,
+ *  docs/mocks/start-review-graph-left board 02) follows its own width (`StartReviewSurface`). */
 function StartDialog({
   open,
   onClose,
@@ -1316,16 +1365,16 @@ function StartDialog({
     }
     if (pathname !== openedAt.current) onClose();
   }, [onClose, open, pathname]);
+  const content = <StartReviewSurface>{children}</StartReviewSurface>;
   return narrow ? (
-    <Drawer open={open} onClose={onClose} title={START_PROJECT_TITLE} placement="bottom" height="92%"
+    <Drawer open={open} onClose={onClose} title={<StartReviewTitle />} placement="bottom" height="92%"
       className="start-card-sheet" returnFocus={returnFocus} keepMounted={keepMounted}>
-      {children}
+      {content}
     </Drawer>
   ) : (
-    // No title of its own on a wide screen: the card's head is its heading.
-    <Dialog open={open} onClose={onClose} title={null} width="var(--start-review-width, 640px)"
+    <Dialog open={open} onClose={onClose} title={<StartReviewTitle />} width="var(--start-review-width, 640px)"
       className="start-card-dialog" returnFocus={returnFocus} keepMounted={keepMounted}>
-      {children}
+      {content}
     </Dialog>
   );
 }

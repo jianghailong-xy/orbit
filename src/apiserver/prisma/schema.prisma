@@ -3234,6 +3234,13 @@ model RunEvent {
   ingestedByRunnerId String? @map("ingested_by_runner_id") @db.Uuid
   ingestedUnderLeaseGeneration String? @map("ingested_under_lease_generation") @db.Uuid
 
+  // Partial and expression indexes Prisma cannot spell live in their migrations alone: run_event_renderable_idx
+  // (0069), run_event_text_trgm (0068/0095), run_event_session_type_idx (0420), and 1943's three that find a tool
+  // call: run_event_tool_use_session_call_idx (session_id, (payload->>'id')) WHERE type = 'tool_use',
+  // run_event_tool_result_session_call_idx (session_id, (payload->>'toolUseId')) WHERE type = 'tool_result', and
+  // run_event_tool_use_call_idx ((payload->>'id')) WHERE type = 'tool_use'; and 1947's run_event_tool_error_session_idx
+  // (session_id) WHERE type = 'tool_result' AND the result's isError is truthy. The lookups that use them are in
+  // scripts/run-event-tool-call-lookups.sql.
   @@unique([sessionId, seq])
   @@index([turnId])
   @@map("run_event")
@@ -9555,7 +9562,6 @@ model WikiEntryRevision {
   authorKind       String  @map("author_kind")
   authorUserId     String? @map("author_user_id") @db.Uuid
   authorSessionId  String? @map("author_session_id") @db.Uuid
-  authorToolCallId String? @map("author_tool_call_id") @db.Uuid
   /// The op that produced it.
   changesetOpId    String? @map("changeset_op_id") @db.Uuid
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -9639,7 +9645,6 @@ model WikiChangeset {
   /// changesets are one run to the circuit breaker, and the server's run has no session to be one by. A
   /// history reference with no foreign key, as wiki_maintenance_run.job_id is; NULL for every session's.
   jobId      String? @map("job_id") @db.Uuid
-  toolCallId String? @map("tool_call_id") @db.Uuid
   rationale  String?
   /// The owner's key and the digest of the normalized request, set together: the same key with the
   /// same digest is a replay, with another digest a refusal.

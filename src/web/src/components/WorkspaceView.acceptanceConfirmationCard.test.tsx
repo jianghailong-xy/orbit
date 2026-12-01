@@ -640,7 +640,13 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     });
     await openSettlementReview();
     const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
-    expect(reviewForm()!.querySelectorAll('.settlement-card.start-card')).toHaveLength(1);
+    expect(reviewForm()!.querySelectorAll('.start-card')).toHaveLength(1);
+    // The card is drawn straight on the review surface (`StartDialog`), whose title is its one heading
+    // with Orbit's mark beside it: no frame, no head of the card's own.
+    expect(reviewForm()!.querySelector('.start-review > .start-card')).not.toBeNull();
+    expect(reviewForm()!.querySelectorAll('.approval-card, .settlement-card, .settlement-card-heading')).toHaveLength(0);
+    expect(reviewForm()!.querySelector('.orbit-overlay-title .start-review-heading')?.textContent).toBe(START_PROJECT_TITLE);
+    expect(reviewForm()!.querySelector('.orbit-overlay-title .criteria-provenance')?.textContent).toBe('FROM ORBIT');
     // The plan by level, off the dependency graph: A starts with the project, B after it. The graph is
     // the card's own read, answered after the card is drawn: on a wide screen nothing else is waited
     // for first, so the list is waited for here.
@@ -896,7 +902,7 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       expect(count('#settlement-preview')).toBe(1);
     });
     await openSettlementReview();
-    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.settlement-card')!;
+    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
     const actions = (): HTMLButtonElement[] => [
       ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
     ];
@@ -953,7 +959,7 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       expect(count('#settlement-preview')).toBe(1);
     });
     await openSettlementReview();
-    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.settlement-card')!;
+    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
     const actions = (): HTMLButtonElement[] => [
       ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
     ];

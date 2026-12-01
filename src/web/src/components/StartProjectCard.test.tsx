@@ -12,7 +12,8 @@ import type {
   StartProjectRequestBody,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
-import { MOBILE_QUERY, START_REVIEW_WIDE_QUERY } from '../lib/useMediaQuery';
+import { MOBILE_QUERY } from '../lib/useMediaQuery';
+import { START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM } from '../lib/startCardSystem';
 import { meQuery } from '../lib/queries';
 import { TRANSLATION_COPY } from '../lib/translation';
 import { OWNER_LANG, ownerMe } from '../test/ownerCardTranslation';
@@ -36,6 +37,7 @@ import {
   RUN_MERGE_CHECK_TIMEOUT_UNIT,
   START_CHAT_PLACEHOLDER,
   START_NOT_RECORDED,
+  START_OPEN_WHOLE_GRAPH,
   START_OPENS_COORDINATOR,
   START_PROJECT_ACTION,
   START_PROJECT_TITLE,
@@ -76,6 +78,7 @@ import {
   startBody,
   startDraftOf,
   startPlanView,
+  startReviewLayout,
 } from './StartProjectCard';
 
 /**
@@ -93,24 +96,39 @@ vi.mock('../api', async (importOriginal) => {
   return { ...actual, api: vi.fn() };
 });
 
-/** The graph is React Flow, which jsdom cannot lay out: whether the plan fits is the arithmetic's
- *  (`startPlanGraphFits`, ProjectDependencyGraph.test.tsx), and what the card does with the answer
- *  is under test here — so the answer is the test's to give. */
+/** The canvas is React Flow, which jsdom cannot lay out: whether the plan fits is the arithmetic's
+ *  (`startPlanGraphFits`, ProjectDependencyGraph.test.tsx), so the answer is the test's to give.
+ *  What stands in the card for that answer (`StartPlanGraph`, and the card around it) is the real
+ *  code; `loads: false` is its chunk failing to arrive. */
 const planGraph = vi.hoisted(() => ({ fits: false, loads: true }));
-vi.mock('./StartPlanGraph', async () => {
-  const { createElement, Fragment, useEffect } = await import('react');
+vi.mock('./StartPlanGraph', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./StartPlanGraph')>();
+  const { createElement } = await import('react');
   return {
-    default: function StubPlanGraph({ fallback, onDrawn }: { fallback: ReactNode; onDrawn: (drawn: boolean) => void }) {
+    ...actual,
+    default: function PlanGraphChunk(props: Parameters<typeof actual.default>[0]) {
       if (!planGraph.loads) throw new TypeError('Failed to fetch dynamically imported module');
-      useEffect(() => {
-        onDrawn(planGraph.fits);
-      }, [onDrawn]);
-      return planGraph.fits
-        ? createElement('div', { 'data-testid': 'start-plan-graph' })
-        : createElement(Fragment, null, fallback);
+      return createElement(actual.default, props);
     },
-    StartTaskGraph: function StubTaskGraph({ onClose }: { onClose: () => void }) {
-      return createElement('button', { type: 'button', 'data-testid': 'start-task-graph', onClick: onClose }, 'close');
+  };
+});
+vi.mock('./ProjectDependencyGraph', async () => {
+  const { createElement } = await import('react');
+  return {
+    START_STRIP_CEILING: Number.POSITIVE_INFINITY,
+    startPlanGraphFits: () => planGraph.fits,
+    ProjectDependencyGraph: function StubCanvas({ embedded, preview, fullScreenOnly, onClose }: {
+      embedded?: boolean;
+      preview?: boolean;
+      fullScreenOnly?: boolean;
+      onClose?: () => void;
+    }) {
+      return fullScreenOnly
+        ? createElement('button', { type: 'button', 'data-testid': 'start-task-graph', onClick: onClose }, 'close')
+        : createElement('div', {
+            'data-testid': 'start-plan-graph',
+            'data-reading': embedded ? 'fitted' : preview ? 'preview' : 'pannable',
+          });
     },
   };
 });
@@ -274,7 +292,10 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let client: QueryClient | null = null;
 let narrow = false;
-let wide = false;
+// The width the review surface is laid out at (0: not measured), and whether the window answers every
+// min-width query: the layout must follow the first and never the second.
+let surfaceWidth = 0;
+let windowWide = false;
 
 function answer<T>(value: Answer<T>): Promise<T> {
   return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
@@ -282,7 +303,8 @@ function answer<T>(value: Answer<T>): Promise<T> {
 
 beforeEach(() => {
   narrow = false;
-  wide = false;
+  surfaceWidth = 0;
+  windowWide = false;
   startedCalls = 0;
   planGraph.fits = false;
   planGraph.loads = true;
@@ -301,14 +323,25 @@ beforeEach(() => {
   bodies.length = 0;
   armed.length = 0;
   reports.length = 0;
-  // The merge check's box grows with its command (the Textarea's autoSize), which watches its own size.
+  // The merge check's box grows with its command (the Textarea's autoSize), which watches its own size;
+  // the review surface (`StartReviewSurface`) is told its own width, as a browser lays it out.
   vi.stubGlobal('ResizeObserver', class {
-    observe(): void {}
+    private readonly told: ResizeObserverCallback;
+    constructor(told: ResizeObserverCallback) {
+      this.told = told;
+    }
+    observe(target: Element): void {
+      if (!target.classList.contains('start-review') || surfaceWidth <= 0) return;
+      this.told([{ target, contentRect: { width: surfaceWidth } } as unknown as ResizeObserverEntry],
+        this as unknown as ResizeObserver);
+    }
     unobserve(): void {}
     disconnect(): void {}
   });
+  // The width `StartPlanGraph` measures its plan area at; jsdom lays nothing out.
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(650);
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: (narrow && query === MOBILE_QUERY) || (wide && query === START_REVIEW_WIDE_QUERY), media: query, onchange: null,
+    matches: (narrow && query === MOBILE_QUERY) || (windowWide && query.includes('min-width')), media: query, onchange: null,
     addListener: () => {}, removeListener: () => {},
     addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
   }));
@@ -340,6 +373,7 @@ afterEach(async () => {
   client?.clear();
   client = null;
   vi.mocked(api).mockReset();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
@@ -775,7 +809,7 @@ describe('when the card is drawn', () => {
   });
 
   it('puts Chat about this before Start in a wide review, where the presses sit at the right', async () => {
-    wide = true;
+    surfaceWidth = 1320;
     const { card } = await delivered();
     expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
     expect(action(card(), START_PROJECT_ACTION).querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
@@ -806,7 +840,7 @@ describe('when the card is drawn', () => {
     const { node } = await mount({ router: true });
     await until(() => cardIn(node) !== null, 'the card');
     await until(() => reports.includes('START'), 'the router to report the start question');
-    expect(document.querySelectorAll('.settlement-card'), 'another settlement card was drawn beside it').toHaveLength(1);
+    expect(document.querySelectorAll('.settlement-card, .start-card'), 'another settlement card was drawn beside it').toHaveLength(1);
   });
 });
 
@@ -843,9 +877,16 @@ describe('the project branch the card names', () => {
 
 describe('what the card says', () => {
   it('asks in order: who asks, what done is, how it runs and what comes to the owner, the plan, and Start', async () => {
+    // With the graph's chunk out of reach the plan is its list, whose every word is asserted here.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    planGraph.loads = false;
     const { card } = await delivered();
-    expect(card().querySelector('.settlement-card-heading')?.textContent).toBe(START_PROJECT_TITLE);
-    expect(card().querySelector('.criteria-provenance')?.textContent).toBe(PROVENANCE_LABEL);
+    await until(() => levelsOf(card()).length > 0, 'the levels');
+    // The question is the review's own title, with Orbit's mark beside it; the card asks it no second time.
+    const title = card().closest('.start-card-dialog')!.querySelector('.orbit-overlay-title')!;
+    expect(title.querySelector('.start-review-heading')?.textContent).toBe(START_PROJECT_TITLE);
+    expect(title.querySelector('.criteria-provenance')?.textContent).toBe(PROVENANCE_LABEL);
+    expect(card().querySelector('.criteria-provenance')).toBeNull();
     // Who is asking, and in their own words.
     expect(card().querySelector('.start-card-project')?.textContent).toBe(TITLE);
     expect(card().querySelector('.settlement-card-meta')?.textContent).toBe(startAskedLine('just now'));
@@ -954,9 +995,10 @@ describe('what the card says', () => {
     const link = card().querySelector<HTMLAnchorElement>('a.start-card-link');
     expect(link?.textContent).toBe(START_VIEW_TASKS);
     expect(new URL(link!.href, window.location.href).pathname).toBe(`/projects/${PROJECT}`);
-    // The plan's one press that is not a link is the task graph's.
-    expect([...card().querySelectorAll('.start-card-plan button.start-card-link')].map((b) => b.textContent))
-      .toEqual([`${START_TASK_GRAPH} ⤢`]);
+    // The plan's one press that is not a link is the preview of the graph.
+    await until(() => card().querySelector('.start-card-graph-open') !== null, 'the preview');
+    expect([...card().querySelectorAll('.start-card-plan button')].map((b) => b.className))
+      .toEqual(['start-card-graph-open']);
   });
 
   it('offers More and Read all only while the clamp hides words, and keeps them once opened', async () => {
@@ -988,6 +1030,7 @@ describe('what the card says', () => {
     // The graph's rows are its layout's, not levels: the head says how many tasks and no more.
     expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
     expect(card().querySelector('.start-card-graph-link')).toBeNull();
+    expect(card().querySelector<HTMLElement>('[data-testid="start-plan-graph"]')?.dataset.reading).toBe('fitted');
   });
 
   it('keeps the plan by level when the graph’s chunk never arrives: a tab older than the last deploy', async () => {
@@ -1002,19 +1045,48 @@ describe('what the card says', () => {
     vi.restoreAllMocks();
   });
 
-  it('lists the plan by level when the graph does not fit, with the graph full screen a press away', async () => {
-    const { card } = await delivered();
-    await until(() => card().querySelector('.start-card-graph-link') !== null, 'the task graph link');
-    expect(levelsOf(card())).toHaveLength(4);
-    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks in 4 levels');
+  const openFullScreenAndClose = async (press: Element): Promise<void> => {
     await act(async () => {
-      card().querySelector<HTMLButtonElement>('.start-card-graph-link')!.click();
+      (press as HTMLButtonElement).click();
     });
     await until(() => document.querySelector('[data-testid="start-task-graph"]') !== null, 'the full-screen graph');
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="start-task-graph"]')!.click();
     });
     expect(document.querySelector('[data-testid="start-task-graph"]')).toBeNull();
+  };
+  const reading = (card: HTMLElement): string | undefined =>
+    card.querySelector<HTMLElement>('[data-testid="start-plan-graph"]')?.dataset.reading;
+
+  it('previews a plan too big for one column, and a press on it opens the graph full screen', async () => {
+    const { card } = await delivered();
+    await until(() => card().querySelector('.start-card-graph-open') !== null, 'the preview');
+    expect(reading(card())).toBe('preview');
+    expect(card().querySelector('.start-card-graph-open')?.textContent).toBe(START_OPEN_WHOLE_GRAPH);
+    expect(card().querySelector('.start-card-levels')).toBeNull();
+    expect(card().querySelector('.start-card-graph-link')).toBeNull();
+    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
+    expect(card().querySelector('.start-card-plan')?.textContent).toContain(START_VIEW_TASKS);
+    await openFullScreenAndClose(card().querySelector('.start-card-graph-open')!);
+  });
+
+  it('draws a plan too big for the wide review’s column to pan and zoom, not as the preview', async () => {
+    surfaceWidth = START_REVIEW_WIDE_FROM;
+    const { card } = await delivered();
+    await until(() => reading(card()) === 'pannable', 'the pannable graph');
+    expect(card().querySelector('.start-card-graph-open')).toBeNull();
+    expect(card().querySelector('.start-card-levels')).toBeNull();
+    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
+  });
+
+  it('lists the plan by level when there is no graph to draw, keeping the Task graph press', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    planGraph.loads = false;
+    const { card } = await delivered();
+    await until(() => levelsOf(card()).length > 0, 'the levels');
+    const link = card().querySelector('.start-card-graph-link')!;
+    expect(levelsOf(card())).toHaveLength(4);
+    expect(link.textContent).toBe(`${START_TASK_GRAPH} ⤢`);
   });
 });
 
@@ -1066,6 +1138,85 @@ describe('the card answered over the project’s sessions page', () => {
       navigateTo!(`/projects/${PROJECT}/tasks/task-b`);
     });
     expect(startedCalls).toBe(1);
+  });
+});
+
+describe('the review surface', () => {
+  /** The one review open on screen, a dialog or (on a phone) a sheet. */
+  const surface = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('.start-card-dialog[data-open], .start-card-sheet[data-open]');
+  /** Open the review the way `entry` does: the conversation's preview is pressed; the project panel's
+   *  Review and start and the project page's Start… mount `ProjectStartDialog` open. */
+  async function openFrom(entry: 'conversation' | 'panel' | 'page'): Promise<HTMLElement> {
+    // Nobody asked on the page's own Start…, which is set from the project's integration view.
+    if (entry === 'page') {
+      server.row = null;
+      server.integration = integrationOf();
+    }
+    const { node } = await mount(entry === 'panel' ? { dialog: true } : entry === 'page' ? { own: true } : {});
+    if (entry === 'conversation') {
+      await until(() => node.querySelector('.review-card-preview') !== null, 'the preview');
+      await act(async () => node.querySelector<HTMLButtonElement>('.review-card-preview')!.click());
+    }
+    await until(() => surface()?.querySelector('.start-card .start-card-plan') !== null, `the review from the ${entry}`);
+    return surface()!;
+  }
+
+  it('chooses the layout at its own width: compact below 720, regular to 1100, wide from it', () => {
+    expect([START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM]).toEqual([720, 1100]);
+    expect([0, 390, 719, 720, 900, 1099, 1100, 1320].map(startReviewLayout))
+      .toEqual(['compact', 'compact', 'compact', 'regular', 'regular', 'regular', 'wide', 'wide']);
+  });
+
+  // The window says the opposite of the surface each time: a 1440px window whose dialog is 640 wide
+  // is compact, and a window that answers no min-width query is still wide when the surface is.
+  it.each([
+    [640, true, 'compact', [START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]],
+    [900, true, 'regular', [START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]],
+    [1320, false, 'wide', [OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]],
+  ] as const)('lays the review out by the surface\u2019s measured width, not the window (%ipx)', async (width, wideWindow, layout, presses) => {
+    surfaceWidth = width;
+    windowWide = wideWindow;
+    const review = await openFrom('conversation');
+    expect(review.querySelector('.start-review')?.getAttribute('data-layout')).toBe(layout);
+    expect(actionsOf(review).map(labelOf)).toEqual(presses);
+  });
+
+  it('is the same surface from the conversation, the project panel and the project page', async () => {
+    const shapes: string[] = [];
+    for (const entry of ['conversation', 'panel', 'page'] as const) {
+      surfaceWidth = 1320;
+      const review = await openFrom(entry);
+      expect(document.querySelectorAll('.start-card-dialog[data-open], .start-card-sheet[data-open]'), entry).toHaveLength(1);
+      // The dialog's body holds the measured surface, and the card straight inside it.
+      expect(review.querySelector(':scope > .orbit-overlay-body > .start-review[data-layout="wide"] > .start-card'), entry)
+        .not.toBeNull();
+      expect(review.querySelector('.orbit-overlay-title .start-review-heading')?.textContent, entry).toBe(START_PROJECT_TITLE);
+      shapes.push([review.className.split(' ').filter((name) => name.startsWith('start-card-')).join(' '),
+        ...[...review.querySelectorAll('.start-card-head, .start-card-main, .start-card-side, .start-card-bar')]
+          .map((zone) => zone.className)].join('|'));
+      await act(async () => root?.unmount());
+      root = null;
+      container?.remove();
+      container = null;
+    }
+    expect(new Set(shapes).size, shapes.join('\n')).toBe(1);
+  });
+
+  it.each([false, true])('holds no framed card and asks its question once (phone: %s)', async (phone) => {
+    narrow = phone;
+    const review = await openFrom('conversation');
+    expect(review.classList.contains(phone ? 'start-card-sheet' : 'start-card-dialog')).toBe(true);
+    // No card inside the surface: no card frame, no card head, no second heading.
+    expect(review.querySelectorAll('.approval-card, .settlement-card, .approval-head, .settlement-card-head, .settlement-card-heading'))
+      .toHaveLength(0);
+    expect(review.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')).toHaveLength(1);
+    const asked = [...review.querySelectorAll('*')].filter((el) => el.childElementCount === 0 && el.textContent === START_PROJECT_TITLE);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.closest('.orbit-overlay-title')).not.toBeNull();
+    // Orbit's mark sits beside it, in the same title row, and nowhere else.
+    expect(review.querySelectorAll('.criteria-provenance')).toHaveLength(1);
+    expect(review.querySelector('.orbit-overlay-title .start-review-title > .criteria-provenance')?.textContent).toBe(PROVENANCE_LABEL);
   });
 });
 
