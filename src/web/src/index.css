@@ -3296,6 +3296,52 @@ button.toast--pill:focus-visible {
 /* Search row. Shaped like the field it opens instead of a bare magnifier, so it reads as
    "search" without a tooltip, and full-width so it's a real target on touch — the one place
    ⌘K can't be pressed. Sits under New session and stays quiet: same column, lower priority. */
+/* Rows picked with Shift/⌘-click (docs/mocks/session-multi-select-trash): the bar in the search field's place,
+   and the picked rows tinted as the open one is. */
+.session-picked-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 34px;
+  margin: 0 0 8px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  background: var(--brand-tint);
+  color: var(--text-1);
+  font-size: 14px;
+}
+.session-picked-count {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.session-picked-bar .orbit-button {
+  flex: none;
+}
+/* Trash's own line: what it holds, and Empty Trash… */
+.session-trash-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  margin: -2px 4px 6px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+.session-trash-empty {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--error);
+  font: inherit;
+  cursor: pointer;
+}
+.session-trash-empty:hover {
+  text-decoration: underline;
+}
 .session-search {
   display: flex;
   align-items: center;
@@ -5599,6 +5645,21 @@ button.toast--pill:focus-visible {
 .session-row.active:focus-visible {
   background: var(--brand-tint-hover);
   --session-menu-surface: var(--brand-tint-hover);
+}
+/* A picked row (Shift/⌘-click) keeps its tint under the pointer and the focus the click gave it. */
+.session-row.picked {
+  background: var(--brand-tint);
+  --session-menu-surface: var(--brand-tint);
+}
+.session-row.picked:hover,
+.session-row.picked:focus-visible {
+  background: var(--brand-tint-hover);
+  --session-menu-surface: var(--brand-tint-hover);
+}
+/* While rows are picked, the tint says which: the open conversation's row is not one unless it is picked. */
+.session-col-list.picking .session-row.active:not(.picked):not(:hover) {
+  background: transparent;
+  --session-menu-surface: var(--bg-base);
 }
 /* Trash rows are managed, not opened — no pointer affordance. */
 .session-row.no-open {
@@ -8851,9 +8912,39 @@ button.toast--pill:focus-visible {
 .composer-mode-arrow {
   opacity: 0.8;
 }
-/* The Mode menu with a reason at its head: wide enough for the reason to read as a sentence. */
-.composer-mode-popup {
+/* The Mode menu (board: 300px at least, as wide as its longest row beyond that): its rows take the board's
+   tint and 6px corner, and a long note wraps instead of being cut off — on a phone the menu stays
+   inside the screen. */
+.orbit-select-popup.composer-mode-popup {
   min-width: 300px;
+  max-width: calc(100vw - 16px);
+}
+@media (max-width: 600px) {
+  /* Its natural width would run past the screen's edge from the capsule: 300px (the board's minimum) fits, and the notes wrap. */
+  .orbit-select-popup.composer-mode-popup {
+    width: min(300px, calc(100vw - 16px));
+  }
+}
+.composer-mode-popup .orbit-select-option {
+  white-space: normal;
+  text-overflow: clip;
+  border-radius: 6px;
+}
+.composer-mode-popup .orbit-select-option[data-selected],
+.composer-mode-popup .orbit-select-option[data-selected][data-highlighted] {
+  background: var(--brand-tint, #eaf1ff);
+}
+/* The tooltip that says why the capsule is not the mode asked for: the board's ink. */
+.orbit-tooltip.composer-mode-tip {
+  --orbit-tooltip-bg: #1f2329;
+}
+/* The capsule's keyboard focus is the ring the model chip beside it draws, not the select's 1px inset outline. */
+.composer-toolbar .orbit-select[data-variant='borderless']:not([data-disabled]) {
+  outline: none;
+}
+.composer-toolbar .orbit-select[data-variant='borderless']:not([data-disabled]):not([data-open]):has(:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
 }
 /* What a mode does here, after its name in the Mode menu: quieter than the name, as the board draws it. */
 .composer-mode-note {
@@ -9392,7 +9483,8 @@ button.composer-usage:focus-visible {
   gap: 6px;
   color: var(--text-3);
   font-size: 13px;
-  padding: 6px 4px;
+  padding: 6px 12px;
+  margin: 4px 0;
 }
 .chat-mode-line-icon {
   width: 14px;

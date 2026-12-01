@@ -1013,6 +1013,18 @@ export class SessionsController {
     return this.tags.setForSession(user.userId, id, dto.tagIds);
   }
 
+  // Empty Trash: permanently remove every session one workspace's Trash lists (irreversible). Above
+  // `@Delete(':id')`, which would otherwise take `trash` for an id.
+  @PatScope('sessions:write', { workspaceConfinable: { body: { workspaceId: 'workspace' }, requires: ['workspaceId'] } })
+  @Delete('trash')
+  emptyTrash(
+    @CurrentUser() user: AuthUser,
+    @Query('workspaceId', PublicIdPipe) workspaceId: string,
+  ) {
+    if (!workspaceId) throw new BadRequestException('workspaceId is required');
+    return this.sessions.emptyTrash(user.userId, workspaceId);
+  }
+
   // Soft-delete: moves the session to the trash (deletedAt), retaining all data.
   @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
   @Delete(':id')

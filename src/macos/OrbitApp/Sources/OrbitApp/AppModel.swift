@@ -2470,10 +2470,25 @@ final class AppModel {
     /// has no page of its own on the phone, opens Settings' own list.
     func openSettings(at place: SettingPlace) {
         settingsAnchor = place.key
+        if place.page == .modelRouting { return openModelRouting() }
         #if os(iOS)
         if let page = place.page { nav.openSettings(at: page) } else { nav.openSettings() }
         #else
         selectedSection = .settings
+        #endif
+    }
+
+    /// Model routing, where the web has it, under Providers: on iOS the Settings sheet's Providers page with Model
+    /// routing pushed over it, so back lands on Providers; on the Mac the Machines & models section with the page in
+    /// its detail pane, as a selected machine's record would be.
+    func openModelRouting() {
+        #if os(iOS)
+        nav.openSettings(at: .providers)
+        nav.push(.settingsPage(.modelRouting))
+        #else
+        selectedSection = .runners
+        nav.popRunnerPages()
+        nav.replaceTop(with: .settingsPage(.modelRouting))
         #endif
     }
 
@@ -3392,6 +3407,106 @@ final class AppModel {
             do { try await api.purgeSession(id) }
             catch { errorText = "Couldn't delete the session permanently."; return }
             discardMissingSession(id)
+            await reloadSessionLists()
+        }
+    }
+
+    // MARK: rows picked with Shift/⌘-click, and Empty Trash (docs/mocks/session-multi-select-trash)
+
+    /// The words a toast uses for several sessions.
+    static func sessionCount(_ n: Int) -> String { n == 1 ? "1 session" : "\(n) sessions" }
+
+    /// Each id through the route one row's action uses, side by side; answers the ids the server took
+    /// and the first refusal's words.
+    private func settlePicked(_ ids: [String], _ run: @escaping @Sendable (String) async throws -> Void)
+        async -> (done: [String], failed: Int, error: String?) {
+        var done: [String] = []
+        var firstError: Error?
+        await withTaskGroup(of: (String, Error?).self) { group in
+            for id in ids {
+                group.addTask {
+                    do { try await run(id); return (id, nil) }
+                    catch { return (id, error) }
+                }
+            }
+            for await (id, failure) in group {
+                if let failure { firstError = firstError ?? failure } else { done.append(id) }
+            }
+        }
+        return (done, ids.count - done.count, firstError.flatMap { Self.toastDetail($0) ?? $0.localizedDescription })
+    }
+
+    /// Move several picked sessions to Trash at once, with one Undo that brings them all back. The rows
+    /// leave on the click, as one row's Delete does (`deleteSession`).
+    func deleteSessions(_ ids: [String]) {
+        guard let api, !ids.isEmpty else { return }
+        for id in ids {
+            filedSessions.insert(id)
+            hideTrashedSession(id)
+            dropIfOpen(id)
+        }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.deleteSession($0) }
+            for id in ids { filedSessions.remove(id) }
+            for id in ids where !done.contains(id) { revealTrashedSession(id) }
+            for id in done { sessionDetails.remove(id) }
+            if failed > 0 {
+                showToast("Couldn't move \(failed) of \(ids.count) to Trash", detail: error, tone: .error)
+            }
+            if !done.isEmpty {
+                showToast("\(Self.sessionCount(done.count)) moved to Trash", tone: .neutral, icon: "trash",
+                          undo: { [weak self] in self?.restoreSessions(done, toast: false) })
+            }
+            await reloadSessionLists()
+            for id in done { revealTrashedSession(id) }
+        }
+    }
+
+    /// Move several picked sessions (Completed or Trash) back to Open; also the Undo of `deleteSessions`.
+    func restoreSessions(_ ids: [String], toast: Bool = true) {
+        guard let api, !ids.isEmpty else { return }
+        for id in ids { revealTrashedSession(id) }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.restoreSession($0) }
+            for id in done { sessionDetails.remove(id) }
+            await reloadSessionLists()
+            if failed > 0 {
+                showToast("Couldn't move \(failed) of \(ids.count) to Open", detail: error, tone: .error)
+            }
+            if toast, !done.isEmpty { showToast("\(Self.sessionCount(done.count)) moved to Open", tone: .info) }
+        }
+    }
+
+    /// Permanently delete several picked trashed sessions — irreversible; the list confirms first.
+    func purgeSessions(_ ids: [String]) {
+        guard let api, !ids.isEmpty else { return }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.purgeSession($0) }
+            for id in done { discardMissingSession(id) }
+            await reloadSessionLists()
+            if failed > 0 {
+                showToast("Couldn't delete \(failed) of \(ids.count) permanently", detail: error, tone: .error)
+            }
+            if !done.isEmpty {
+                showToast("\(Self.sessionCount(done.count)) permanently deleted", tone: .neutral, icon: "trash")
+            }
+        }
+    }
+
+    /// Empty one workspace's Trash: everything it lists, gone for good (`DELETE /sessions/trash`). The
+    /// list confirms first, saying nothing can be recovered. `listed` leave the list on the click.
+    func emptyTrash(workspaceID: String, listed: [String]) {
+        guard let api else { return }
+        for id in listed { agents?.discardSession(id) }
+        Task { @MainActor in
+            do {
+                let purged = try await api.emptySessionTrash(workspaceID: workspaceID)
+                for id in listed { discardMissingSession(id) }
+                showToast("Trash emptied", detail: "\(Self.sessionCount(purged)) permanently deleted",
+                          tone: .neutral, icon: "trash")
+            } catch {
+                showToast("Couldn't empty Trash", detail: Self.toastDetail(error), tone: .error)
+            }
             await reloadSessionLists()
         }
     }

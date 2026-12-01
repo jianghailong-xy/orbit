@@ -31,6 +31,23 @@ internal object SubagentFixtures {
         {"slug":"youdao","label":"Youdao LLM Gateway","kind":"key","providerId":"p-yd","billing":"key","models":[{"model":"deepseek-flash","levels":["S"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":4.7,"ratedCount":8,"runCount":20,"raters":[]},"tasks":{"firstPassRate":0.81,"firstPassTaskCount":673,"completedTaskCount":831}},"identity":{"key":"deepseek-v41-flash-1017","name":"DeepSeek V4.1 Flash"}},{"model":"kimi-k3","levels":["S"],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":123,"raters":[]},"tasks":{"firstPassRate":null,"firstPassTaskCount":0,"completedTaskCount":4}},"identity":{"key":"k3","name":"Kimi K3"}},{"model":"qwen3.7-max","levels":[],"source":"catalogue","editable":false,"outputPricePerMTok":null,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":0,"raters":[]},"tasks":{"firstPassRate":null,"firstPassTaskCount":0,"completedTaskCount":0}},"identity":{"key":"qwen3-7-max","name":"Qwen3.7 Max"}}]},
         {"slug":"anthropic","label":"Personal@Claude","kind":"key","providerId":"p-a1","billing":"key","models":[{"model":"claude-opus-5-5","levels":["L","XL"],"source":"catalogue","editable":false,"outputPricePerMTok":10,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":16,"raters":[]},"tasks":{"firstPassRate":0.75,"firstPassTaskCount":1320,"completedTaskCount":1760}},"identity":{"key":"claude-opus-5-5","name":"Claude Opus 5.5"}},{"model":"claude-sonnet-5-5","levels":["S","M"],"source":"catalogue","editable":false,"outputPricePerMTok":10,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":37,"raters":[]},"tasks":{"firstPassRate":0.48,"firstPassTaskCount":45,"completedTaskCount":93}},"identity":{"key":"claude-sonnet-5-5","name":"Claude Sonnet 5.5"}}]},
         {"slug":"anthropic-2","label":"Team@Claude","kind":"key","providerId":"p-a2","billing":"key","models":[{"model":"claude-opus-5-5","levels":["L","XL"],"source":"catalogue","editable":false,"outputPricePerMTok":10,"quality":{"subagent":{"averageRating":null,"ratedCount":0,"runCount":16,"raters":[]},"tasks":{"firstPassRate":0.75,"firstPassTaskCount":1320,"completedTaskCount":1760}},"identity":{"key":"claude-opus-5-5","name":"Claude Opus 5.5"}}]}]}"""
+    /** Model routing's report over [ROUTING], in the shape `GET tasks/model-routing/report/subagents` answers: Claude Opus 5.5 on four
+     *  accounts, one of them once outside its tiers; Claude Sonnet 5.5 on three, one once at L; DeepSeek V4.1 Flash on two; Kimi K3 called
+     *  by name; GPT-6.1 Sol not routed; Qwen3.7 Max never run. */
+    val ROUTING_REPORT = """{"subagents":[
+        {"tier":"L","provider":"claude","providerLabel":"Claude Code","model":"claude-opus-5-5","modelLabel":"Claude Opus 5.5","runs":12,"workflowCalls":2,"ended":11,"done":10,"costUsd":0,"movedOn":0,"noSize":0},
+        {"tier":"XL","provider":"claude","providerLabel":"Claude Code","model":"claude-opus-5-5","modelLabel":"Claude Opus 5.5","runs":3,"workflowCalls":0,"ended":3,"done":3,"costUsd":0,"movedOn":0,"noSize":0},
+        {"tier":"L","provider":"anthropic","providerLabel":"Personal@Claude","model":"claude-opus-5-5","modelLabel":"Claude Opus 5.5","runs":4,"workflowCalls":0,"ended":4,"done":3,"costUsd":2.4,"movedOn":1,"noSize":0},
+        {"tier":"S","provider":"anthropic-2","providerLabel":"Team@Claude","model":"claude-opus-5-5","modelLabel":"Claude Opus 5.5","runs":2,"workflowCalls":0,"ended":2,"done":1,"costUsd":0.35,"movedOn":0,"noSize":0},
+        {"tier":"M","provider":"claude","providerLabel":"Claude Code","model":"claude-sonnet-5-5","modelLabel":"Claude Sonnet 5.5","runs":9,"workflowCalls":0,"ended":9,"done":8,"costUsd":0,"movedOn":0,"noSize":2},
+        {"tier":"S","provider":"antigravity","providerLabel":"Antigravity CLI","model":"claude-sonnet-5-5","modelLabel":"Claude Sonnet 5.5","runs":5,"workflowCalls":0,"ended":5,"done":4,"costUsd":0,"movedOn":0,"noSize":0},
+        {"tier":"L","provider":"anthropic","providerLabel":"Personal@Claude","model":"claude-sonnet-5-5","modelLabel":"Claude Sonnet 5.5","runs":1,"workflowCalls":0,"ended":1,"done":1,"costUsd":0.2,"movedOn":0,"noSize":0},
+        {"tier":"S","provider":"deepseek","providerLabel":"DeepSeek","model":"deepseek-flash","modelLabel":"DeepSeek V4.1 Flash","runs":14,"workflowCalls":0,"ended":13,"done":12,"costUsd":0.61,"movedOn":0,"noSize":0},
+        {"tier":"S","provider":"youdao","providerLabel":"Youdao LLM Gateway","model":"deepseek-flash","modelLabel":"DeepSeek V4.1 Flash","runs":6,"workflowCalls":0,"ended":6,"done":5,"costUsd":0,"movedOn":0,"noSize":0},
+        {"tier":"M","provider":"codex","providerLabel":"Codex","model":"gpt-6.2-sol","modelLabel":"GPT-6.2 Sol","runs":7,"workflowCalls":0,"ended":7,"done":6,"costUsd":0,"movedOn":0,"noSize":0},
+        {"tier":"named","provider":"kimi","providerLabel":"Kimi Code","model":"kimi-code/k3","modelLabel":"Kimi K3","runs":3,"workflowCalls":0,"ended":3,"done":3,"costUsd":0,"movedOn":0,"noSize":0},
+        {"tier":"not-routed","provider":"codex","providerLabel":"Codex","model":"gpt-6.1-sol","modelLabel":"GPT-6.1 Sol","runs":2,"workflowCalls":0,"ended":2,"done":1,"costUsd":0,"movedOn":0,"noSize":0}],
+      "workflows":[]}"""
     /** Models the server names across providers: Kimi K3 on two accounts, three GPT Sols on one each. */
     val BLOCKS = """{"providers":[
         {"slug":"kimi","label":"Kimi Code","kind":"builtin","providerId":null,"billing":"subscription",
@@ -77,6 +94,19 @@ internal object SubagentFixtures {
         {"slug":"my-endpoint","label":"My endpoint","kind":"key","providerId":"${ManagementFixture.KEY_OPENAI}","billing":"key",
           "models":[{"model":"qwen-coder","levels":["M"],"source":"owner","editable":true,"outputPricePerMTok":null}]}]}"""
 
+    /** Model routing's report over [TIERS]: deepseek-chat routed at its S and once at L, outside its tiers; claude-opus-5-5 at L;
+     *  qwen-coder, which has no tier, routed at M; claude-sonnet-5-5 called by name; gpt-5.6-sol not routed; and a removed key's
+     *  model the tier list no longer has. */
+    val REPORT = """{"subagents":[
+        {"tier":"S","provider":"deepseek","providerLabel":"DeepSeek","model":"deepseek-chat","modelLabel":"deepseek-chat","runs":3,"workflowCalls":0,"ended":3,"done":2,"costUsd":0.12,"movedOn":0,"noSize":1},
+        {"tier":"L","provider":"deepseek","providerLabel":"DeepSeek","model":"deepseek-chat","modelLabel":"deepseek-chat","runs":1,"workflowCalls":0,"ended":1,"done":1,"costUsd":0.3,"movedOn":0,"noSize":0},
+        {"tier":"L","provider":"claude","providerLabel":"Claude","model":"claude-opus-5-5","modelLabel":"claude-opus-5-5","runs":5,"workflowCalls":2,"ended":4,"done":3,"costUsd":0,"movedOn":1,"noSize":0},
+        {"tier":"M","provider":"my-endpoint","providerLabel":"My endpoint","model":"qwen-coder","modelLabel":"qwen-coder","runs":2,"workflowCalls":0,"ended":2,"done":1,"costUsd":0.05,"movedOn":0,"noSize":0},
+        {"tier":"named","provider":"claude","providerLabel":"Claude","model":"claude-sonnet-5-5","modelLabel":"claude-sonnet-5-5","runs":2,"workflowCalls":0,"ended":2,"done":2,"costUsd":0,"movedOn":0,"noSize":0},
+        {"tier":"not-routed","provider":"codex","providerLabel":"Codex","model":"gpt-5.6-sol","modelLabel":"gpt-5.6-sol","runs":1,"workflowCalls":0,"ended":0,"done":0,"costUsd":0,"movedOn":0,"noSize":0},
+        {"tier":"S","provider":"gone","providerLabel":"Old key","model":"old-model","modelLabel":"old-model","runs":1,"workflowCalls":0,"ended":1,"done":1,"costUsd":0.01,"movedOn":0,"noSize":0}],
+      "workflows":[]}"""
+
     /** Cursor's catalogue with older family members: they read "Older · uses <newest>" after the tiered rows, before Not set. */
     val OLDER = """{"providers":[
         {"slug":"cursor","label":"Cursor","kind":"builtin","providerId":null,"billing":"subscription",
@@ -88,7 +118,8 @@ internal object SubagentFixtures {
             {"model":"grok-4.7","levels":[],"source":null,"editable":true,"outputPricePerMTok":null}]}]}"""
 }
 
-/** The SubAgents settings and Model tiers (docs/subagent-design.md §7): what is read, what is drawn, and what is written. */
+/** The SubAgents settings and the models' tiers on Model routing (docs/subagent-design.md §7): what is read, what is drawn, and what
+ * is written. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = ManagementShellApplication::class, qualifiers = "w411dp-h2400dp")
 class SubagentsTest {
@@ -110,6 +141,14 @@ class SubagentsTest {
     }
     private fun await(text: String) = compose.waitUntil(60_000) {
         compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+    /** Model routing, with the models that have no tier and no runs unfolded. */
+    private fun routing(api: ManagementApi, unfold: Boolean = false) {
+        compose.setContent { ModelRoutingPage(api, 0) }
+        if (unfold) {
+            compose.waitUntil(60_000) { compose.onAllNodesWithTag("model-routing-idle").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("model-routing-idle").performScrollTo().performClick()
+        }
     }
     private fun written(prefix: String) = fixture.bodies.filter { it.startsWith(prefix) }
         .map { Json.parseToJsonElement(it.removePrefix(prefix).trim()).jsonObject }
@@ -173,7 +212,7 @@ class SubagentsTest {
             Subagents.PROVIDERS_DETAIL, Subagents.RUNNING, Subagents.RUNNING_DETAIL).forEach {
             assertTrue("$it is drawn", compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         }
-        // Optimize For is the account's, on Settings › General: the Agent's form draws and writes none of it.
+        // Optimize For is the account's, on Settings › Providers › Model routing: the Agent's form draws and writes none of it.
         assertEquals(0, compose.onAllNodesWithText("Optimize For", useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onNodeWithTag("subagents-running", useUnmergedTree = true).assertTextEquals("4")
         val switch = hasText(Subagents.SWITCH_DETAIL) and isToggleable()
@@ -261,9 +300,9 @@ class SubagentsTest {
 
     @Test fun modelTiersListTheModelsAndAnEditableOneTakesATier() {
         val api = api()
-        compose.setContent { MachinesAndModelsSettings(api, 0, null, {}, {}) }
+        routing(api, unfold = true)
         await("qwen-coder")
-        listOf(Subagents.TIERS, Subagents.TIERS_FOOTER, "Model", "Tier", "Price / M out", "deepseek-chat", "claude-opus-5-5",
+        listOf(ModelRouting.SUBAGENTS_FOOT, "Model", "Tier", "Price / M out", "deepseek-chat", "claude-opus-5-5",
             "S · M", "L · XL", "S–XL by effort", "$0.60", "Subscription", "—", "Not set").forEach {
             assertTrue("$it is drawn", compose.onAllNodesWithText(it, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         }
@@ -298,7 +337,7 @@ class SubagentsTest {
 
     @Test fun modelTiersShowQualityOnOneLineAndATapGivesBothLinesAndWhoRated() {
         val api = api()
-        compose.setContent { MachinesAndModelsSettings(api, 0, null, {}, {}) }
+        routing(api, unfold = true)
         await("qwen-coder")
         listOf("Rated 4.4 (23) · 86% first pass · 52 tasks", Subagents.NOT_ENOUGH_DATA, Subagents.NO_RUNS_YET, Subagents.QUALITY_FOOTER).forEach {
             assertTrue("$it is drawn", compose.onAllNodesWithText(it, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
@@ -309,37 +348,10 @@ class SubagentsTest {
         await("SubAgents: 4.4 · 23 rated of 41")
     }
 
-    /** One row per model by name, numbers as numbers, with the accounts listing it; Tier and Price theirs when they agree, else Varies.
-     *  Closed at first; a tap on the name opens a row per account, each with its own tier, and another closes them. */
-    @Test fun aModelOnSeveralAccountsIsOneRowThatOpensToEach() {
-        fixture.subagentTiers = SubagentFixtures.BLOCKS
-        val providers = Subagents.decode(Json.parseToJsonElement(SubagentFixtures.BLOCKS))
-        val models = Subagents.tableModels(providers)
-        assertEquals(listOf("GPT-5.6 Sol", "GPT-6.1 Sol", "GPT-6.2 Sol", "Kimi K3"), models.map { it.name })
-        val k3 = models.last()
-        assertEquals(listOf("kimi", "moonshot"), k3.accounts.map { it.provider.slug })
-        assertEquals("2 accounts", Subagents.accountsText(k3))
-        assertEquals(Subagents.VARIES, Subagents.blockTierText(k3))
-        assertEquals(Subagents.VARIES, Subagents.blockPriceText(k3))
-        assertEquals("Codex", Subagents.accountsText(models[1]))
-
-        val api = api()
-        compose.setContent { MachinesAndModelsSettings(api, 0, null, {}, {}) }
-        await("Kimi K3")
-        assertEquals(0, compose.onAllNodesWithTag("account:moonshot:kimi-k3", useUnmergedTree = true).fetchSemanticsNodes().size)
-        compose.onNodeWithTag("model:k3", useUnmergedTree = true).performScrollTo().performClick()
-        compose.waitUntil(60_000) { compose.onAllNodesWithTag("account:moonshot:kimi-k3", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(1, compose.onAllNodesWithTag("account:kimi:kimi-code/k3", useUnmergedTree = true).fetchSemanticsNodes().size)
-        // Each account its own tier, the owner's to set where it may.
-        assertEquals(1, compose.onAllNodesWithTag("tier:kimi:kimi-code/k3", useUnmergedTree = true).fetchSemanticsNodes().size)
-        compose.onNodeWithTag("model:k3", useUnmergedTree = true).performClick()
-        compose.waitUntil(60_000) { compose.onAllNodesWithTag("account:moonshot:kimi-k3", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
-    }
-
     @Test fun aBuiltInEnginesModelTakesATierThroughTheBuiltinDoor() {
         fixture.subagentTiers = SubagentFixtures.BUILTIN
         val api = api()
-        compose.setContent { MachinesAndModelsSettings(api, 0, null, {}, {}) }
+        routing(api, unfold = true)
         await("kimi-k3")
         // Every catalogue model opens the menu; the owner's tiers carry Yours, a catalogue tier does not.
         listOf("claude-opus-5-6", "composer-2.5", "grok-4.7", "kimi-k3").forEach {
@@ -361,7 +373,7 @@ class SubagentsTest {
     @Test fun aBuiltInEnginesOwnerTierClears() {
         fixture.subagentTiers = SubagentFixtures.BUILTIN
         val api = api()
-        compose.setContent { MachinesAndModelsSettings(api, 0, null, {}, {}) }
+        routing(api)
         await("grok-4.7")
         compose.onNodeWithTag("tier:cursor:grok-4.7", useUnmergedTree = true).performScrollTo().performClick()
         await("Clear")
@@ -374,7 +386,7 @@ class SubagentsTest {
     @Test fun clearSendsANullTier() {
         fixture.subagentTiers = SubagentFixtures.TIERS.replace(""""levels":[],"source":null""", """"levels":["M"],"source":"owner"""")
         val api = api()
-        compose.setContent { MachinesAndModelsSettings(api, 0, null, {}, {}) }
+        routing(api)
         await("qwen-coder")
         compose.onNodeWithTag("tier:my-endpoint:qwen-coder", useUnmergedTree = true).performScrollTo().performClick()
         await("Clear")
