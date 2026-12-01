@@ -3667,6 +3667,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
       // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
       '1951_account_purge',
+      // 1970 adds "user".drive_quota_bytes (nullable BIGINT) and drive_quota_unlimited (BOOLEAN NOT NULL DEFAULT false) plus
+      // the CHECK user_drive_quota_chk (bytes NULL or > 0, and never both set). Only `user` is touched; the constant default
+      // fills existing rows without a rewrite we depend on, and no row is otherwise written. No trigger, function,
+      // preserved relation or DONE fence changes.
+      '1970_user_drive_quota',
       // 1990 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
       // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
       // touched; no trigger, function, preserved relation or DONE fence changes. 1860 and 1890 were taken on other
