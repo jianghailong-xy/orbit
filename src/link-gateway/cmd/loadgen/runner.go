@@ -370,6 +370,9 @@ func (r *runner) closeAll() {
 	}
 }
 
+// renewing: the connection that will replace the one in use is being opened.
+func (r *runner) renewing() bool { return r.quiescing && r.dialing }
+
 // tick does whatever is due.
 func (r *runner) tick(ctx context.Context, now time.Time, generating bool) {
 	g := r.g
@@ -398,7 +401,9 @@ func (r *runner) tick(ctx context.Context, now time.Time, generating bool) {
 		r.beatLate = true
 		g.stats.fail("heartbeat_ack_late", fmt.Sprintf("runner %s conn %s: no HeartbeatAck %s after a beat", r.id, r.cur.id, now.Sub(r.beatOut).Round(time.Millisecond)))
 	}
-	if generating && r.cur != nil && r.beatOut.IsZero() && !now.Before(r.nextBeat) {
+	// None while the next connection is being opened: the gateway closes this one once that one is welcomed, which would
+	// cut the beat's call short and lose its answer. The next connection beats as soon as it is in.
+	if generating && r.cur != nil && !r.renewing() && r.beatOut.IsZero() && !now.Before(r.nextBeat) {
 		r.beat(now)
 	}
 	// Events.
@@ -461,7 +466,9 @@ func (r *runner) nextDeadline(now time.Time, generating bool) time.Time {
 	}
 	if r.cur != nil {
 		if r.beatOut.IsZero() {
-			take(r.nextBeat)
+			if !r.renewing() {
+				take(r.nextBeat)
+			}
 		} else if !r.beatLate {
 			take(r.beatOut.Add(ackLate + time.Millisecond))
 		}
