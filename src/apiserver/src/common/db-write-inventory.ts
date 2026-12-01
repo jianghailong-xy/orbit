@@ -5073,6 +5073,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
     why: 'A PostgreSQL-spec fixture helper for the specs that drive the inbox without a supervisor in front of it. It writes the session\'s lease generation a takeover and an activation would have written, in a transaction that declares what the database asks of a lease write. It is not reachable from an application path.',
   },
   {
+    path: 'test-support/sandbox-world.ts',
+    why: 'A PostgreSQL-spec fixture helper for the sandbox sweep spec. It seeds the accounts, runners, workspaces and parked sessions the sandboxes of a spec run for, in that spec\'s own database, and is imported by those specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
     path: 'test-support/managed-runner-world.ts',
     why: 'A PostgreSQL-spec fixture helper for the managed runner capacity, wake and sleep specs. It writes what a managed runner\'s heartbeat route would record — the beat, a signed-in runtime, the managed capabilities and the instance\'s workload — onto the runner row of a mapping those specs created, and is imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
