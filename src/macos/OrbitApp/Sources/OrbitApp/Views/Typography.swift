@@ -22,6 +22,8 @@ import SwiftUI
 // orbitListTitle   list row titles (macOS only)                      —                     14
 // orbitPageTitle   a page's header title (macOS only)                —                     20 semi
 // orbitHeader      a column's / session's header (macOS only)        —                     17 semi
+// orbitComposer    the composer's field (macOS only)                 —                     15
+// orbitInlineCode  inline `code` on its chip (macOS only)            —                     12.3 mono
 // orbitSidebar*    the sidebar's labels, heads, brand (macOS only)   —                     14/13/18
 // orbitLabel       small UI labels/buttons: Show more, banners       .footnote    13       12
 // orbitMono        code blocks, tool output, commands, paths, branch .footnote    13 mono  11.5 mono
@@ -94,6 +96,10 @@ extension Font {
     static let orbitPageTitle: Font = .system(size: OrbitTokens.TypeSize.pageTitle, weight: .semibold)
     /// A column's or a session's header (a workspace's name, a session's title): 17 semibold.
     static let orbitHeader: Font = .system(size: OrbitTokens.TypeSize.header, weight: .semibold)
+    /// The composer's field: 15 (`.composer-input`).
+    static let orbitComposer: Font = .system(size: OrbitTokens.TypeSize.composer)
+    /// Inline `code` in a message, on its chip: 12.3 mono (`.md code`).
+    static let orbitInlineCode: Font = .system(size: OrbitTokens.TypeSize.inlineCode, design: .monospaced)
     /// The sidebar: a row's label, a group's head, the brand row, a row's icon and its shortcut hint.
     static let orbitSidebarLabel: Font = .system(size: OrbitTokens.TypeSize.sidebarLabel)
     static let orbitSidebarGroup: Font = .system(size: OrbitTokens.TypeSize.sidebarGroup, weight: .semibold)
@@ -164,6 +170,16 @@ extension Font {
     /// The floating disc's jump arrow scaled to a smaller disc (the wiki chat's), a fixed-container
     /// glyph like it.
     static let orbitBarGlyph: Font = .system(size: 13, weight: .semibold)
+
+    /// The arrow in the composer's 32pt send disc (macOS; web `.composer-send`), a fixed-container glyph like the
+    /// jump disc's.
+    static let orbitSendGlyph: Font = .system(size: 15, weight: .semibold)
+
+    /// A small tag's words at the size its view scales itself (`@ScaledMetric`), e.g. the "over limit" tag under a
+    /// message (`RunningOverLimitTagView`): the view owns the size, so it is a function like `orbitAgentGlyph`.
+    static func orbitTag(_ size: CGFloat) -> Font {
+        .system(size: size)
+    }
 
     /// The glyph inside the compact drawer's 44pt circular buttons (search, Settings). Same
     /// fixed-container rationale as `orbitControlGlyph`, but tuned to that larger disc: at 15pt

@@ -104,7 +104,7 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertEqual(try branches(of: "ToolbarItem(placement: .confirmationAction)", in: sheet), ["!os(iOS)"])
     }
 
-    func testTheMacSessionPageOpensTheSameSheetFromItsWindowToolbar() throws {
+    func testTheMacSessionPageOpensTheSameSheetFromItsHeader() throws {
         // The Mac's session page is the console in the Agents detail pane.
         let agents = code(try appSource("Views/AgentsView.swift"))
         XCTAssertEqual(try branches(of: "ConsoleView(sessionID: sid, agentID:", in: agents), [])
@@ -114,11 +114,19 @@ final class ShareEntriesWiringTests: XCTestCase {
                        "the flag the sheet reads exists on both platforms")
         let body = try slice(console, from: "private func consoleBody(", to: "struct TranscriptView: View {")
 
-        let mac = try slice(body, from: "ToolbarItem(placement: .primaryAction) {", to: ".help(")
-        XCTAssertEqual(try branches(of: "ToolbarItem(placement: .primaryAction) {", in: console), ["!os(iOS)"],
-                       "the window toolbar's button is the macOS half of the nav bar's")
+        // The Mac heads the conversation itself, as the web does (docs/mocks/macos-web-alignment, session row
+        // "Header"): Share is a button of its own beside ⋯ in that header, not a window-toolbar item.
+        let mac = try slice(console, from: "@ViewBuilder private var macHeader: some View {",
+                            to: ".help(\"Share a read-only link to this session\")")
+        XCTAssertEqual(try branches(of: "@ViewBuilder private var macHeader: some View {", in: console), ["os(macOS)"],
+                       "the header is the macOS half of the nav bar's menu")
         XCTAssertTrue(mac.contains("Button { showShare = true }"))
         XCTAssertTrue(mac.contains("Label(\"Share session\", systemImage: \"square.and.arrow.up\")"))
+        XCTAssertTrue(mac.contains("sessionMenu(session)"), "⋯ beside Share")
+        let band = try slice(console, from: "private func transcriptAndBand(", to: "private func composerBand(")
+        XCTAssertTrue(band.contains("macHeader\n"), "the console draws its header over the transcript")
+        XCTAssertFalse(body.contains("ToolbarItem(placement: .primaryAction)"),
+                       "no session action is left in the Mac's window toolbar")
 
         let phone = try slice(body, from: "ToolbarItem(placement: .topBarTrailing) {",
                               to: ".sessionRenameAlert(")
@@ -126,9 +134,13 @@ final class ShareEntriesWiringTests: XCTestCase {
         XCTAssertTrue(phone.contains("if let session = appModel.session(id: sessionID)"))
         XCTAssertTrue(phone.contains("sessionMenu(session)"))
         let menu = try slice(console, from: "private func sessionMenu(", to: "\n    }")
-        XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), ["os(iOS)"])
+        XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [],
+                       "the phone's nav bar and the Mac's header open the one menu")
         XCTAssertTrue(menu.contains("Menu {"))
         XCTAssertTrue(menu.contains("Button { showShare = true }"))
+        XCTAssertEqual(try branches(of: "Button { showShare = true } label: {\n                        Label(SharePanelCopy.share",
+                                    in: console), ["os(iOS)"],
+                       "the phone's menu holds Share…; on the Mac it is the button beside the menu")
         XCTAssertTrue(menu.contains(".accessibilityLabel(\"Session actions\")"))
 
         // One sheet, presented on both platforms by whichever button set the flag, and it is the

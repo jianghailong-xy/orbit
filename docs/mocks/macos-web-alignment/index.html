@@ -39,7 +39,7 @@ change is <span class="scope scope-f">shared foundation</span> (moves many pages
 <span class="scope scope-p">page-specific</span>. Every Mac change is scoped to macOS (<code>#if os(macOS)</code> or a Mac-only view or
 modifier): the iPhone app compiles the same views.</p>
   <p class="run">Shots: GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46570713036">46570713036</a> (macos-15), harness at 64451ddea9 on main 0537efee94, 2026-12-01.</p>
-  <p class="run">After the shared foundation (task 354BJR9zldoJJdJKivNmA): the Mac shots in the third column, GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46611077116">46611077116</a> (macos-15), same harness and seed, 2026-12-01. The projects, project page and tasks third column was re-shot after their page task (task 354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46653619582">46653619582</a>; their shots from before that task are in shots/projects-tasks-before/.</p>
+  <p class="run">After the shared foundation (task 354BJR9zldoJJdJKivNmA): the Mac shots in the third column, GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46611077116">46611077116</a> (macos-15), same harness and seed, 2026-12-01.</p>
   <nav><a href="#shell">Shell and sidebar</a><a href="#session">Session console and composer (with cards)</a><a href="#projects">Projects</a><a href="#project">Project page</a><a href="#tasks">Tasks</a><a href="#wiki">Wiki</a><a href="#drive">Drive</a><a href="#scheduled">Scheduled</a><a href="#following">Following</a><a href="#settings">Settings</a><a href="#machines">Machines and models</a><a href="#foundation">Shared foundation</a><a href="#decisions">Open decisions</a></nav>
 </header>
 <div class="block" id="foundation">
@@ -73,87 +73,90 @@ modifier): the iPhone app compiles the same views.</p>
 
 <section class="page" id="shell">
   <h2>Shell and sidebar <span class="key">shell</span></h2>
+  <p class="run">Mac after: the session console task (354BJRAm80Bfre1omSanI), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46666227833">46666227833</a> (macos-15), same harness and seed, 2026-12-01.</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/shell-1100x720-web.png"><img src="shots/shell-1100x720-web.png" alt="Shell and sidebar on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/shell-1100x720-mac.png"><img src="shots/shell-1100x720-mac.png" alt="Shell and sidebar on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/shell-1100x720-mac-after.png"><img src="shots/shell-1100x720-mac-after.png" alt="Shell and sidebar on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/shell-1100x720-mac-after.png"><img src="shots/shell-1100x720-mac-after.png" alt="Shell and sidebar on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/shell-1600x1000-web.png"><img src="shots/shell-1600x1000-web.png" alt="Shell and sidebar on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/shell-1600x1000-mac.png"><img src="shots/shell-1600x1000-mac.png" alt="Shell and sidebar on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/shell-1600x1000-mac-after.png"><img src="shots/shell-1600x1000-mac-after.png" alt="Shell and sidebar on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/shell-1600x1000-mac-after.png"><img src="shots/shell-1600x1000-mac-after.png" alt="Shell and sidebar on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
   <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Landing</td><td>Signing in opens the newest session of the first workspace (transcript and composer showing).</td><td>Opens the workspace's session list with "Select a session" in the detail column.</td><td>Open the newest session on landing, as the web does.</td>
-      <td><code>AppModel.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after"></td></tr>
+      <td><code>AppModel.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: a launch opens the newest Open session of the workspace it lands on, once that list is in (and never over a session, page or draft opened first).</td></tr>
     <tr><td>2</td><td>Frame, sidebar, title bar</td><td>See Shared foundation.</td><td>See Shared foundation.</td><td>Foundation rows 1–6.</td>
       <td><code>Views/MainView.swift</code></td><td><span class="scope scope-f">shared foundation</span></td><td class="after">Done with the shared foundation (see its table).</td></tr>
     <tr><td>3</td><td>Session column header</td><td>Workspace name 17 px semibold with a green online dot and an "Open ⌄" filter; a full-width "New session" brand-tint button; a search field with ⌘K.</td><td>Open / Completed / Trash segmented control under the toolbar; new-session and folder buttons are toolbar icons; search is the toolbar magnifier.</td><td>Header with name, dot and filter menu; New session button; inline search field.</td>
-      <td><code>Views/AgentsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after"></td></tr>
+      <td><code>Views/AgentsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: the list heads itself as the web: name 17 pt semibold with the machine's dot, "Open ⌄" at the right (Open / Completed / Trash, New Folder…, Workspace Settings…), a full-width brand-tint New session button and the search field with ⌘K; the window toolbar keeps none of the list's buttons. Left: the field opens the app's session search (⌘K, every workspace) rather than filtering the list in place.</td></tr>
     <tr><td>4</td><td>Date groups</td><td>Sessions grouped under "Today" (12 px grey header).</td><td>No date groups.</td><td>Group by day as the web does.</td>
-      <td><code>Views/AgentsView.swift</code><br><code>Views/SessionListRow.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after"></td></tr>
+      <td><code>Views/AgentsView.swift</code><br><code>Views/SessionListRow.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: "Today" (12 pt <code>--text-4</code>) heads the first group, as every later group already was.</td></tr>
   </tbody></table>
 </section>
 
 <section class="page" id="session">
   <h2>Session console and composer (with cards) <span class="key">session</span></h2>
+  <p class="run">Mac after: the session console task (354BJRAm80Bfre1omSanI), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46666227833">46666227833</a> (macos-15), same harness and seed, 2026-12-01.</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/session-1100x720-web.png"><img src="shots/session-1100x720-web.png" alt="Session console and composer (with cards) on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/session-1100x720-mac.png"><img src="shots/session-1100x720-mac.png" alt="Session console and composer (with cards) on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/session-1100x720-mac-after.png"><img src="shots/session-1100x720-mac-after.png" alt="Session console and composer (with cards) on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/session-1100x720-mac-after.png"><img src="shots/session-1100x720-mac-after.png" alt="Session console and composer (with cards) on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/session-1600x1000-web.png"><img src="shots/session-1600x1000-web.png" alt="Session console and composer (with cards) on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/session-1600x1000-mac.png"><img src="shots/session-1600x1000-mac.png" alt="Session console and composer (with cards) on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/session-1600x1000-mac-after.png"><img src="shots/session-1600x1000-mac-after.png" alt="Session console and composer (with cards) on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/session-1600x1000-mac-after.png"><img src="shots/session-1600x1000-mac-after.png" alt="Session console and composer (with cards) on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Header</td><td>Session title 17 px semibold in the panel, "⋯" and Share on the right.</td><td>No title in the column: a status line "● Idle · Open · just now" and four toolbar icons (share, folder, settings, worktree).</td><td>Title header with ⋯ and Share; status into the ⋯ menu or under the title.</td>
-      <td><code>Views/AgentsView.swift</code><br><code>Views/Console/ConsoleView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/AgentsView.swift</code><br><code>Views/Console/ConsoleView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: the title row (17 pt semibold, the Coordinator badge where it applies) with ⋯ (Rename, Pin, Move, Tags, Settings, Agent tools, Open task/project, Complete, Move to Trash; the same menu as the iPhone's) and Share; the status band and the four toolbar icons are gone, as the web's header carries no run state. Left: the title row sits level with the list's name, about 12 pt lower than the web's, under the window's traffic-light band.</td></tr>
     <tr><td>2</td><td>Pinned first question</td><td>Not pinned: the first message scrolls with the transcript.</td><td>"↑ Your question …" line pinned at the top of the transcript.</td><td>Keep or drop (open decision); the web has no equivalent.</td>
-      <td><code>Views/Console/ConsoleView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/Console/ConsoleView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: dropped (owner ruling 3).</td></tr>
     <tr><td>3</td><td>Transcript width</td><td>Transcript column fills the panel minus 20 px gutters; at 1600 it stays one column with bubbles at its right edge.</td><td>Fills the column edge to edge; user bubbles right-aligned at the window edge.</td><td>Same gutters as the web; same maximum bubble width (≈70%).</td>
-      <td><code>Views/Console/ConsoleView.swift</code><br><code>Views/Console/MessageBubbles.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/Console/ConsoleView.swift</code><br><code>Views/Console/MessageBubbles.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: replies start 32 from the column's edge and bubbles end 20 from the other, the web's gutters. Left: the runner shows AppKit's legacy scroll bar, which takes 15 pt at the right, so there the bubbles end that much short; overlay scroll bars (a trackpad) take none.</td></tr>
     <tr><td>4</td><td>Tool and card rows</td><td>Question and Create task cards: a purple left rule, 13 px monospace label, grey summary, green check; Create task stands as its own card.</td><td>Question card matches; the Create task card is folded into "Used 1 tool, updated the plan".</td><td>Show orbit task_create / project_create as their own card, as the web does.</td>
-      <td><code>Views/Console/ToolCards.swift</code><br><code>Views/OrbitTurnCardViews.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/Console/ToolCards.swift</code><br><code>Views/OrbitTurnCardViews.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: Create task stands as its own card, through the owner-approved OrbitKit fix that keeps task_create, task_create_batch and project_create out of a steps line as the web's isGroupableTool does (this one also changes the iPhone); steps lines and turn heads 13 / 12 pt in <code>--text-3</code>, the caret only on hover. Left: the Create task card's glyph is OrbitKit's (a checklist) where the web draws a ticked square.</td></tr>
     <tr><td>5</td><td>Orbit links</td><td>Task and project links are chips inside the sentence: brand text on 10% brand, radius 6, a 30% brand ring.</td><td>Plain blue link text.</td><td>Draw orbit-task: / orbit-project: links as the web's chips.</td>
-      <td><code>Views/MarkdownView.swift</code><br><code>Views/OrbitLinkCardView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/MarkdownView.swift</code><br><code>Views/OrbitLinkCardView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: orbit-task:, orbit-project: … links are chips in the sentence: brand text on 10% brand, a 30% brand ring, 6 pt corners.</td></tr>
     <tr><td>6</td><td>Timestamps and copy</td><td>Each answer ends with a copy icon and its time (12 px grey).</td><td>No copy/time line under answers.</td><td>Add the copy + time foot.</td>
-      <td><code>Views/Console/MessageBubbles.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/Console/MessageBubbles.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: each finished turn's last reply ends with the copy button and the time the turn ended (12 pt <code>--text-3</code>).</td></tr>
     <tr><td>7</td><td>Inline code</td><td><code>code</code> spans 12.3 px mono on #F7F8FA with a 1 px #DEE0E3 border, radius 4.</td><td>Monospace text without a chip.</td><td>Chip background and border for inline code.</td>
-      <td><code>Views/MarkdownView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/MarkdownView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: code is a chip: 12.3 pt mono on <code>--bg-sunken</code> with a 1 pt <code>--border</code> edge and 4 pt corners, the words still selectable (the chip is drawn under them).</td></tr>
     <tr><td>8</td><td>Composer</td><td>White box, radius 24, 1 px #ECEEF1 border, 0 1 2 px shadow; placeholder "Reply…" 15 px; toolbar: +, permission mode, model chip "Opus 5.5 Default" 13 px semibold grey, context ring, 32 px round send button (grey #DEE0E3 until there is text, then brand).</td><td>Same parts; placeholder "Message…"; mode and model at 12–13 pt; grey send disc.</td><td>Placeholder copy, field type to 15 pt, send button brand colour when enabled.</td>
-      <td><code>Views/ComposerView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/ComposerView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: "Reply…" at 15 pt; the + and the permission mode in the web's greys (no longer the accent blue); the model as "Opus 5.5" semibold and the effort in <code>--text-2</code>; a 32 pt send disc in <code>--border</code> grey until there is something to send, then the brand. The iPhone keeps "Message…".</td></tr>
   </tbody></table>
 </section>
 
 <section class="page" id="projects">
   <h2>Projects <span class="key">projects</span></h2>
+  <p class="run">Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46653619582">46653619582</a> (macos-15); shots from before it are in shots/projects-tasks-before/.</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/projects-1100x720-web.png"><img src="shots/projects-1100x720-web.png" alt="Projects on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/projects-1100x720-mac.png"><img src="shots/projects-1100x720-mac.png" alt="Projects on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/projects-1100x720-mac-after.png"><img src="shots/projects-1100x720-mac-after.png" alt="Projects on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/projects-1100x720-mac-after.png"><img src="shots/projects-1100x720-mac-after.png" alt="Projects on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/projects-1600x1000-web.png"><img src="shots/projects-1600x1000-web.png" alt="Projects on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/projects-1600x1000-mac.png"><img src="shots/projects-1600x1000-mac.png" alt="Projects on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/projects-1600x1000-mac-after.png"><img src="shots/projects-1600x1000-mac-after.png" alt="Projects on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/projects-1600x1000-mac-after.png"><img src="shots/projects-1600x1000-mac-after.png" alt="Projects on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
   <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Page layout</td><td>One full-width page: title "Projects" 20 px semibold, History and "+ New project" buttons, a search field, All / Running / Ready segmented filter, then grouped rows.</td><td>A narrow list column (300 px) with a "Running 1" header and a placeholder detail column; search in the toolbar; no New project button.</td><td>Full-width list page with the web's header, search and filter while nothing is selected.</td>
-      <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: one full-width page, at most 900 wide, with "Projects" 20 pt semibold, History and + New project, the search field, All / Running / Ready, and the lanes with Collapse. Left, for the owner to accept: New project opens a new conversation without the web's project intent; the title and rows sit about 5 pt lower than the web's.</td></tr>
+      <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: one full-width page, at most 900 wide, with "Projects" 20 pt semibold, History and + New project, the search field, All / Running / Ready, and the lanes with Collapse. Left, for the owner to accept: the title and rows sit about 5 pt lower than the web's; the draft New project opens has no "engine · model · Manage" line under the workspace, which the web adds there. New project now frames that draft as the web does: "Start a new project", its line, and the dismissible "This will create a new project" strip.</td></tr>
     <tr><td>2</td><td>Project row</td><td>Title 14 px + OPEN badge, goal as a grey second line, progress bar with counts, "2m ago" and "5 tasks" on the right.</td><td>Title, progress bar and counts, "23s"; no badge, no goal line, no task count.</td><td>Add badge, goal line and task count.</td>
       <td><code>Views/ProjectsView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: title 14 pt semibold with the status badge, the goal as a grey line, the 196 pt meter with counts, and the time and task count at the right. Left, for the owner to accept: nothing known (the times differ only because each client is shot a different number of seconds after seeding).</td></tr>
   </tbody></table>
@@ -161,16 +164,17 @@ modifier): the iPhone app compiles the same views.</p>
 
 <section class="page" id="project">
   <h2>Project page <span class="key">project</span></h2>
+  <p class="run">Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46653619582">46653619582</a> (macos-15); shots from before it are in shots/projects-tasks-before/.</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/project-1100x720-web.png"><img src="shots/project-1100x720-web.png" alt="Project page on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/project-1100x720-mac.png"><img src="shots/project-1100x720-mac.png" alt="Project page on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/project-1100x720-mac-after.png"><img src="shots/project-1100x720-mac-after.png" alt="Project page on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/project-1100x720-mac-after.png"><img src="shots/project-1100x720-mac-after.png" alt="Project page on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/project-1600x1000-web.png"><img src="shots/project-1600x1000-web.png" alt="Project page on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/project-1600x1000-mac.png"><img src="shots/project-1600x1000-mac.png" alt="Project page on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/project-1600x1000-mac-after.png"><img src="shots/project-1600x1000-mac-after.png" alt="Project page on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/project-1600x1000-mac-after.png"><img src="shots/project-1600x1000-mac-after.png" alt="Project page on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
@@ -185,16 +189,17 @@ modifier): the iPhone app compiles the same views.</p>
 
 <section class="page" id="tasks">
   <h2>Tasks <span class="key">tasks</span></h2>
+  <p class="run">Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46653619582">46653619582</a> (macos-15); shots from before it are in shots/projects-tasks-before/.</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/tasks-1100x720-web.png"><img src="shots/tasks-1100x720-web.png" alt="Tasks on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/tasks-1100x720-mac.png"><img src="shots/tasks-1100x720-mac.png" alt="Tasks on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/tasks-1100x720-mac-after.png"><img src="shots/tasks-1100x720-mac-after.png" alt="Tasks on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/tasks-1100x720-mac-after.png"><img src="shots/tasks-1100x720-mac-after.png" alt="Tasks on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/tasks-1600x1000-web.png"><img src="shots/tasks-1600x1000-web.png" alt="Tasks on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/tasks-1600x1000-mac.png"><img src="shots/tasks-1600x1000-mac.png" alt="Tasks on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/tasks-1600x1000-mac-after.png"><img src="shots/tasks-1600x1000-mac-after.png" alt="Tasks on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/tasks-1600x1000-mac-after.png"><img src="shots/tasks-1600x1000-mac-after.png" alt="Tasks on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
@@ -209,16 +214,17 @@ modifier): the iPhone app compiles the same views.</p>
 
 <section class="page" id="wiki">
   <h2>Wiki <span class="key">wiki</span></h2>
+  <p class="run">Mac after: the wiki and Drive task (354BJRC2eqzYN4qSzi0iF), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46634810856">46634810856</a> (macos-15).</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/wiki-1100x720-web.png"><img src="shots/wiki-1100x720-web.png" alt="Wiki on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/wiki-1100x720-mac.png"><img src="shots/wiki-1100x720-mac.png" alt="Wiki on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/wiki-1100x720-mac-after.png"><img src="shots/wiki-1100x720-mac-after.png" alt="Wiki on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/wiki-1100x720-mac-after.png"><img src="shots/wiki-1100x720-mac-after.png" alt="Wiki on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/wiki-1600x1000-web.png"><img src="shots/wiki-1600x1000-web.png" alt="Wiki on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/wiki-1600x1000-mac.png"><img src="shots/wiki-1600x1000-mac.png" alt="Wiki on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/wiki-1600x1000-mac-after.png"><img src="shots/wiki-1600x1000-mac-after.png" alt="Wiki on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/wiki-1600x1000-mac-after.png"><img src="shots/wiki-1600x1000-mac-after.png" alt="Wiki on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
@@ -237,16 +243,17 @@ modifier): the iPhone app compiles the same views.</p>
 
 <section class="page" id="drive">
   <h2>Drive <span class="key">drive</span></h2>
+  <p class="run">Mac after: the wiki and Drive task (354BJRC2eqzYN4qSzi0iF), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46634810856">46634810856</a> (macos-15).</p>
   
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/drive-1100x720-web.png"><img src="shots/drive-1100x720-web.png" alt="Drive on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/drive-1100x720-mac.png"><img src="shots/drive-1100x720-mac.png" alt="Drive on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/drive-1100x720-mac-after.png"><img src="shots/drive-1100x720-mac-after.png" alt="Drive on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/drive-1100x720-mac-after.png"><img src="shots/drive-1100x720-mac-after.png" alt="Drive on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/drive-1600x1000-web.png"><img src="shots/drive-1600x1000-web.png" alt="Drive on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/drive-1600x1000-mac.png"><img src="shots/drive-1600x1000-mac.png" alt="Drive on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/drive-1600x1000-mac-after.png"><img src="shots/drive-1600x1000-mac-after.png" alt="Drive on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/drive-1600x1000-mac-after.png"><img src="shots/drive-1600x1000-mac-after.png" alt="Drive on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
@@ -266,15 +273,16 @@ modifier): the iPhone app compiles the same views.</p>
 <section class="page" id="scheduled">
   <h2>Scheduled <span class="key">scheduled</span></h2>
   
+  
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/scheduled-1100x720-web.png"><img src="shots/scheduled-1100x720-web.png" alt="Scheduled on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/scheduled-1100x720-mac.png"><img src="shots/scheduled-1100x720-mac.png" alt="Scheduled on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/scheduled-1100x720-mac-after.png"><img src="shots/scheduled-1100x720-mac-after.png" alt="Scheduled on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/scheduled-1100x720-mac-after.png"><img src="shots/scheduled-1100x720-mac-after.png" alt="Scheduled on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/scheduled-1600x1000-web.png"><img src="shots/scheduled-1600x1000-web.png" alt="Scheduled on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/scheduled-1600x1000-mac.png"><img src="shots/scheduled-1600x1000-mac.png" alt="Scheduled on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/scheduled-1600x1000-mac-after.png"><img src="shots/scheduled-1600x1000-mac-after.png" alt="Scheduled on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/scheduled-1600x1000-mac-after.png"><img src="shots/scheduled-1600x1000-mac-after.png" alt="Scheduled on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
@@ -290,15 +298,16 @@ modifier): the iPhone app compiles the same views.</p>
 <section class="page" id="following">
   <h2>Following <span class="key">following</span></h2>
   
+  
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/following-1100x720-web.png"><img src="shots/following-1100x720-web.png" alt="Following on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/following-1100x720-mac.png"><img src="shots/following-1100x720-mac.png" alt="Following on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/following-1100x720-mac-after.png"><img src="shots/following-1100x720-mac-after.png" alt="Following on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/following-1100x720-mac-after.png"><img src="shots/following-1100x720-mac-after.png" alt="Following on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/following-1600x1000-web.png"><img src="shots/following-1600x1000-web.png" alt="Following on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/following-1600x1000-mac.png"><img src="shots/following-1600x1000-mac.png" alt="Following on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/following-1600x1000-mac-after.png"><img src="shots/following-1600x1000-mac-after.png" alt="Following on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/following-1600x1000-mac-after.png"><img src="shots/following-1600x1000-mac-after.png" alt="Following on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
@@ -314,15 +323,16 @@ modifier): the iPhone app compiles the same views.</p>
 <section class="page" id="settings">
   <h2>Settings <span class="key">settings</span></h2>
   
+  
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/settings-1100x720-web.png"><img src="shots/settings-1100x720-web.png" alt="Settings on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/settings-1100x720-mac.png"><img src="shots/settings-1100x720-mac.png" alt="Settings on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/settings-1100x720-mac-after.png"><img src="shots/settings-1100x720-mac-after.png" alt="Settings on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/settings-1100x720-mac-after.png"><img src="shots/settings-1100x720-mac-after.png" alt="Settings on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/settings-1600x1000-web.png"><img src="shots/settings-1600x1000-web.png" alt="Settings on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/settings-1600x1000-mac.png"><img src="shots/settings-1600x1000-mac.png" alt="Settings on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/settings-1600x1000-mac-after.png"><img src="shots/settings-1600x1000-mac-after.png" alt="Settings on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/settings-1600x1000-mac-after.png"><img src="shots/settings-1600x1000-mac-after.png" alt="Settings on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
@@ -338,15 +348,16 @@ modifier): the iPhone app compiles the same views.</p>
 <section class="page" id="machines">
   <h2>Machines and models <span class="key">machines</span></h2>
   
+  
   <div class="pair three">
     <div><h3>Web · 1100x720</h3><a href="shots/machines-1100x720-web.png"><img src="shots/machines-1100x720-web.png" alt="Machines and models on the web at 1100x720" loading="lazy"></a></div>
     <div><h3>Mac before · 1100x720</h3><a href="shots/machines-1100x720-mac.png"><img src="shots/machines-1100x720-mac.png" alt="Machines and models on the Mac at 1100x720" loading="lazy"></a></div>
-    <div><h3>Mac after · 1100x720</h3><a href="shots/machines-1100x720-mac-after.png"><img src="shots/machines-1100x720-mac-after.png" alt="Machines and models on the Mac after at 1100x720" loading="lazy"></a></div>
+    <div><h3>Mac after · 1100x720</h3><a href="shots/machines-1100x720-mac-after.png"><img src="shots/machines-1100x720-mac-after.png" alt="Machines and models on the Mac after its alignment at 1100x720" loading="lazy"></a></div>
   </div>
   <div class="pair three">
     <div><h3>Web · 1600x1000</h3><a href="shots/machines-1600x1000-web.png"><img src="shots/machines-1600x1000-web.png" alt="Machines and models on the web at 1600x1000" loading="lazy"></a></div>
     <div><h3>Mac before · 1600x1000</h3><a href="shots/machines-1600x1000-mac.png"><img src="shots/machines-1600x1000-mac.png" alt="Machines and models on the Mac at 1600x1000" loading="lazy"></a></div>
-    <div><h3>Mac after · 1600x1000</h3><a href="shots/machines-1600x1000-mac-after.png"><img src="shots/machines-1600x1000-mac-after.png" alt="Machines and models on the Mac after at 1600x1000" loading="lazy"></a></div>
+    <div><h3>Mac after · 1600x1000</h3><a href="shots/machines-1600x1000-mac-after.png"><img src="shots/machines-1600x1000-mac-after.png" alt="Machines and models on the Mac after its alignment at 1600x1000" loading="lazy"></a></div>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">

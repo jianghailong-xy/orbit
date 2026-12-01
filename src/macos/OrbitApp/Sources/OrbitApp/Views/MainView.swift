@@ -934,6 +934,9 @@ private struct MacPageHeader: View {
     private var title: String? {
         switch section {
         case .agents:
+            // A workspace's own list heads itself, with its view menu, New session and search beside the name
+            // (`AgentPanes.macListHeader`); a project's or a folder's page in the column keeps this one.
+            if model.projectSessionsColumn == nil, model.folderColumn == nil { return nil }
             return model.selectedAgentID.flatMap { model.agents?.agent($0)?.name }
         // The projects index and the task table head themselves (`MacProjectsPage`, `MacTasksTable`).
         case .projects: return nil

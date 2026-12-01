@@ -13,7 +13,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const BOARD = join(HERE, '..');
 const require = createRequire(join(HERE, '../../../../src/web/package.json'));
 const { chromium } = require('playwright');
-const { DIFFERENCES, FOUNDATION, OPEN_DECISIONS, RUN, INTRO, AFTER_RUN } = await import(pathToFileURL(join(BOARD, 'differences.mjs')).href);
+const { DIFFERENCES, FOUNDATION, OPEN_DECISIONS, RUN, INTRO, AFTER_RUN, AFTER_RUNS = {} } = await import(pathToFileURL(join(BOARD, 'differences.mjs')).href);
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // `code` in the data is written with backticks; everything else is plain text.
@@ -33,7 +33,7 @@ function table(rows) {
 
 function shot(page, size, client) {
   const file = `shots/${page.key}-${size.key}-${client}.png`;
-  const who = client === 'web' ? 'web' : client === 'mac-after' ? 'Mac after' : 'Mac';
+  const who = client === 'web' ? 'web' : client === 'mac-after' ? 'Mac after its alignment' : 'Mac';
   return existsSync(join(BOARD, file))
     ? `<a href="${file}"><img src="${file}" alt="${esc(page.title)} on the ${who} at ${size.key}" loading="lazy"></a>`
     : `<div class="missing">no ${client} shot</div>`;
@@ -45,6 +45,7 @@ const hasAfter = (page, size) => existsSync(join(BOARD, `shots/${page.key}-${siz
 const sections = PAGES.map((page) => `
 <section class="page" id="${page.key}">
   <h2>${esc(page.title)} <span class="key">${page.key}</span></h2>
+  ${AFTER_RUNS[page.key] ? `<p class="run">${AFTER_RUNS[page.key]}</p>` : ''}
   ${SIZES.map((size) => `
   <div class="pair${hasAfter(page, size) ? ' three' : ''}">
     <div><h3>Web · ${size.key}</h3>${shot(page, size, 'web')}</div>
