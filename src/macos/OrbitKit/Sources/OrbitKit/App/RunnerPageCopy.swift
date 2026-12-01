@@ -17,7 +17,7 @@ public enum RunnerPageCopy {
     public static func runnerRunningOf(active: Int, max: Int) -> String { "\(active) of \(max) running" }
     public static func runnerSlots(active: Int, max: Int) -> String { "\(active)/\(max)" }
 
-    public static let RUNNER_ADD = "Add Runner"
+    public static let RUNNER_ADD = "Add a machine"
     public static let RUNNER_ADD_FOOTER =
         "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
 

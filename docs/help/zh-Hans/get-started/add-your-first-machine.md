@@ -7,7 +7,7 @@ Agent 会在你连接的一台机器上运行：Mac、Linux 主机或服务器�
 
 ## 连接机器
 
-1. 在欢迎卡片上找到 **A computer to work on**。（之后也可以在设置里使用 [Register a machine](orbit:/settings/machines/new)，它会打开 **Add a runner**。）
+1. 在欢迎卡片上找到 **A computer to work on**。（之后也可以在设置里使用 [Add a machine](orbit:/settings/machines/new)。）
 2. 如果那台机器上有 Claude Code、Codex 或 Kimi，按 **Copy prompt**，把它粘贴给那里的 Agent。它会安装 Runner、让它在后台运行，并在需要你批准这台机器时告诉你。
 3. 或者自己动手：在 **Or run this there yourself:** 下选择机器的操作系统（**macOS**、**Linux** 或 **Windows**），按 **Copy**，然后在那台机器上运行命令。在 macOS 和 Linux 上它看起来像：
 

@@ -657,7 +657,7 @@ class ManagementDeviceTest {
                 click(hasText("Machines & models") and hasClickAction()); await("Charlie box")
                 compose.onAllNodes(hasText("Edit") and hasClickAction()).assertCountEquals(0)
                 // The machines sit under what needs you and what each engine runs on: bring them on screen.
-                compose.onNode(hasText("Add Runner") and hasClickAction()).performScrollTo()
+                compose.onNode(hasText(RunnerCopy.ADD) and hasClickAction()).performScrollTo()
                 capture("runners-handles")
                 click(hasContentDescription("More for Alpha box"), scroll = false)
                 capture("runners-row-menu")
@@ -671,7 +671,7 @@ class ManagementDeviceTest {
                     compose.onAllNodesWithText("Alpha box", substring = true).fetchSemanticsNodes().none { it.positionInRoot.x >= 0f } }
                 compose.waitForIdle()
                 capture("runners-removed")
-                compose.onNode(hasText("Add Runner") and hasClickAction()).performScrollTo()
+                compose.onNode(hasText(RunnerCopy.ADD) and hasClickAction()).performScrollTo()
                 compose.onNodeWithTag("runner-handle:$bravo").performTouchInput {
                     down(center)
                     repeat(30) { moveBy(androidx.compose.ui.geometry.Offset(0f, height / 10f)) }
@@ -713,7 +713,7 @@ class ManagementDeviceTest {
                 await("ThinkPad is offline"); await("Old keys is unavailable")
                 compose.onAllNodesWithText("is signed out on", substring = true).assertCountEquals(0)
                 capture("machines-and-models-needs-you")
-                val sections = listOf("Needs you", "Machines", "Add Runner", "Account pools", "API keys")
+                val sections = listOf("Needs you", "Machines", RunnerCopy.ADD, "Account pools", "API keys")
                 // Down the page, on screen or scrolled out of it (boundsInRoot clips to what is on screen).
                 val tops = sections.map { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
                 assertEquals("top to bottom: $sections", tops.sorted(), tops)

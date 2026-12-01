@@ -1,12 +1,12 @@
 /**
- * Every sentence of Add a runner outside the new account's welcome card: the two ways in (the agent's prompt
+ * Every sentence of Add a machine outside the new account's welcome card: the two ways in (the agent's prompt
  * and today's command), the four steps, the code fallback and the trouble prompts. The words are the board's
  * (docs/mocks/add-runner-with-agent) unless a note says otherwise.
  */
 
-export const ADD_RUNNER_TITLE = 'Add a runner';
+export const ADD_RUNNER_TITLE = 'Add a machine';
 export const ADD_RUNNER_LEAD =
-  'A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.';
+  'Add the computer you want Claude Code, Codex, or Kimi to run tasks on. The agent already on it can set it up for you.';
 
 export const ASK_AGENT_TITLE = 'Ask the agent on that machine';
 export const ASK_AGENT_HELP =

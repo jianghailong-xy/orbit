@@ -67,7 +67,7 @@ and tries to open that link in a browser on this machine. Tell the person, in on
 
 - that approving this machine is their step, in the browser tab that just opened;
 - if no tab opened (this machine has no browser, or you are on it over SSH), the link above, to open
-  in any browser where they are signed in to Orbit. The Add a runner page in Orbit also takes the
+  in any browser where they are signed in to Orbit. The Add a machine page in Orbit also takes the
   code, under "No browser on that machine? Enter its code";
 - that the link expires in 10 minutes.
 
@@ -91,7 +91,7 @@ orbit doctor
 ```
 
 Report which coding CLIs it lists as installed (Claude Code, Codex, Kimi Code and the others). It does
-not say whether each is signed in: the person sees that on the Add a runner page, under "Engines
+not say whether each is signed in: the person sees that on the Add a machine page, under "Engines
 checked", so point them there rather than guessing. Offer to install a missing one, and do it only if
 the person agrees.
 A sign-in is theirs to complete in their browser; never ask them to paste a password or key into

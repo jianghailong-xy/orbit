@@ -15,7 +15,7 @@ export const WELCOME_LEAD =
 
 export const WELCOME_COMPUTER = 'A computer to work on';
 // Step 1's two ways in (docs/mocks/add-runner-with-agent, welcome-card): the agent on that computer first, the command
-// under it. The prompt is the one Add a runner gives (addRunnerCopy.ts reads it from here).
+// under it. The prompt is the one Add a machine gives (addRunnerCopy.ts reads it from here).
 export const WELCOME_COMPUTER_OWN =
   'Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:';
 export const welcomeAgentPrompt = (origin: string): string =>

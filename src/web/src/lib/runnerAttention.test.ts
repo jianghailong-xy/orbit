@@ -644,7 +644,7 @@ describe('runnerCopy', () => {
       'Refresh Model Lists',
       'Rotate Token…',
       'Remove Runner',
-      'Add Runner',
+      'Add a machine',
     ]);
     // docs/mocks/first-workspace-in-conversation, 02: the card a machine with no CLI signed in shows.
     expect(copy.ATTENTION_NO_CLI_SIGNED_IN).toBe('No coding CLI is signed in');

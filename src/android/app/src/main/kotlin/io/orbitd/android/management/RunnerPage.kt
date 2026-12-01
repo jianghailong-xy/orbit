@@ -92,7 +92,7 @@ internal object RunnerCopy {
     fun locationViaProxy(place: String) = "📍 $place (via proxy)"
     fun versionTag(version: String) = "v$version"
     fun runningOf(active: Int, max: Int) = "$active of $max running"
-    const val ADD = "Add Runner"
+    const val ADD = "Add a machine"
     const val ADD_FOOTER = "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
     const val NEEDS_ATTENTION = "Needs Attention"
     const val CAPACITY = "Capacity"

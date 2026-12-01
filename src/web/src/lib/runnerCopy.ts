@@ -52,7 +52,7 @@ export function runnerSlots(active: number, max: number): string {
   return `${active}/${max}`;
 }
 
-export const RUNNER_ADD = 'Add Runner';
+export const RUNNER_ADD = 'Add a machine';
 export const RUNNER_ADD_FOOTER =
   'Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours.';
 

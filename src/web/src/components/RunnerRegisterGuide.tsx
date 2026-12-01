@@ -168,7 +168,7 @@ function codeOf(raw: string): string {
 
 /** Right-pane guide for connecting a new runner machine (shown from the side panel's “Add”). */
 export function RunnerRegisterGuide({ inSettings = false }: { inSettings?: boolean } = {}) {
-  // Settings' Register a machine points at the managed runner's Set up page while the server offers one.
+  // Settings' Add a machine points at the managed runner's Set up page while the server offers one.
   const { managed } = useManagedRunner(inSettings);
   const navigate = useNavigate();
   const [os, setOs] = useState<OS>('macOS');

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeId } from '../lib/idCodec';
 
 /**
- * Add a runner (/runners/register) once the machine it waits for comes online: what it says the next
+ * Add a machine (/runners/register) once the machine it waits for comes online: what it says the next
  * step is, and where its button goes. It is the one the approval page (/enroll) and an empty machine's
  * page name too: Start a session, on the machine's new session page (board rule 12).
  */
@@ -74,7 +74,7 @@ afterEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
 
-describe('Add a runner, once the machine comes online', () => {
+describe('Add a machine, once the machine comes online', () => {
   it('names the next step the approval page names, and Start a session opens its new session page', async () => {
     // The page opens with no machine online (an account that has one, offline); the next read finds the new one.
     let reads = 0;
@@ -118,7 +118,7 @@ describe('Add a runner, once the machine comes online', () => {
  * An account with no machine at all is a new one (docs/mocks/new-user-onboarding, P3): the guide is the first
  * step of its welcome card, and once the machine is online the page moves on to its setup card by itself.
  */
-describe('Add a runner, for an account with no machine yet', () => {
+describe('Add a machine, for an account with no machine yet', () => {
   it('is the welcome card’s first step, and moves on to the machine’s new session page once it is online', async () => {
     let reads = 0;
     vi.mocked(api).mockImplementation(async (path: string) => {
@@ -135,7 +135,7 @@ describe('Add a runner, for an account with no machine yet', () => {
     expect(steps).toEqual(['A computer to work on', 'A model to think with', 'Your first message']);
     expect(page.querySelector('.runner-cmd-text')?.textContent).toContain('/install.sh');
     expect(page.textContent).toContain('Waiting for it to connect');
-    expect(page.textContent).not.toContain('Add a runner');
+    expect(page.textContent).not.toContain('Add a machine');
 
     await act(async () => {
       await qc.refetchQueries({ queryKey: ['runners'] });
@@ -146,11 +146,11 @@ describe('Add a runner, for an account with no machine yet', () => {
 });
 
 /**
- * Settings' own Add a runner (/settings/machines/new, docs/mocks/settings-add-machine): never the welcome card, even
+ * Settings' own Add a machine (/settings/machines/new, docs/mocks/settings-add-machine): never the welcome card, even
  * for an account with no machine — a new account's first sign-in still gets that at /runners/register — and once the
  * machine is online it offers its Settings page beside Start a session, staying put until one is pressed.
  */
-describe('Add a runner, in Settings', () => {
+describe('Add a machine, in Settings', () => {
   it('is the plain guide for an account with no machine, and Machine settings opens the new machine’s page', async () => {
     let reads = 0;
     vi.mocked(api).mockImplementation(async (path: string) => {
@@ -160,7 +160,7 @@ describe('Add a runner, in Settings', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const page = await open(qc, true);
     const said = (element: Element | null) => element?.textContent?.replace(/\s+/g, ' ').trim();
-    expect(said(page.querySelector('.page-title'))).toBe('Add a runner');
+    expect(said(page.querySelector('.page-title'))).toBe('Add a machine');
     expect(page.querySelector('.welcome-card')).toBeNull();
     expect(page.querySelectorAll('.runner-way')).toHaveLength(2);
 
@@ -212,10 +212,10 @@ const PENDING = {
 };
 
 /**
- * Add a runner as it opens (docs/mocks/add-runner-with-agent, A): the agent's prompt first, today's command in full
+ * Add a machine as it opens (docs/mocks/add-runner-with-agent, A): the agent's prompt first, today's command in full
  * beside it, and an approval step that asks for no code — the code is a fallback behind a link.
  */
-describe('Add a runner, as it opens', () => {
+describe('Add a machine, as it opens', () => {
   it('offers the agent prompt and today’s command, and asks for no code until the fallback is chosen', async () => {
     vi.mocked(api).mockResolvedValue([]);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -257,7 +257,7 @@ describe('Add a runner, as it opens', () => {
  * The fallback for a machine with no browser (board C, D, E): the code — or the whole /enroll link — finds the
  * request, Approve admits it here, and the page then waits for that runner and no other.
  */
-describe('Add a runner, approved here by its code', () => {
+describe('Add a machine, approved here by its code', () => {
   it('approves the request, waits for that runner, and lists its engines', async () => {
     let reads = 0;
     const calls: string[] = [];
@@ -369,7 +369,7 @@ describe('Add a runner, approved here by its code', () => {
  * The welcome card's first step (docs/mocks/add-runner-with-agent, welcome-card): the agent's prompt, then today's command; the
  * code fallback approves in place, and the card moves on once that runner is online.
  */
-describe('Add a runner, as the welcome card’s first step', () => {
+describe('Add a machine, as the welcome card’s first step', () => {
   it('offers the prompt and the command, and approves by code before moving on', async () => {
     let reads = 0;
     vi.mocked(api).mockImplementation(async (path: string) => {

@@ -13,7 +13,7 @@ Agents run on a machine you connect: a Mac, a Linux box or a server. Until one i
 
 ## Connect it
 
-1. On the welcome card, find **A computer to work on**. (Later you can use [Register a machine](orbit:/settings/machines/new) in Settings, which opens **Add a runner**.)
+1. On the welcome card, find **A computer to work on**. (Later you can use [Add a machine](orbit:/settings/machines/new) in Settings.)
 2. If Claude Code, Codex or Kimi is on that machine, press **Copy prompt** and paste it into that agent there. It installs the runner, starts it in the background and tells you when the machine needs your approval.
 3. Or set it up yourself: under **Or run this there yourself:**, pick the machine's operating system (**macOS**, **Linux** or **Windows**), press **Copy** and run the command on that machine. On macOS and Linux it looks like:
 

@@ -23,7 +23,7 @@ orbit doctor    # engines, sign-in state, the service's PATH
 ## Enrollment does not finish
 
 - From the machine, check the server answers: `curl -fsS https://your-orbit-server/healthz` should print `ok`.
-- Approve the browser page while signed in to the right account, before it expires. For an expired one, copy a fresh command from **Register a machine**.
+- Approve the browser page while signed in to the right account, before it expires. For an expired one, copy a fresh command from **Add a machine**.
 - If `orbit status` says "no runner registered", run the install command again.
 
 ## Enrolled, but Offline
