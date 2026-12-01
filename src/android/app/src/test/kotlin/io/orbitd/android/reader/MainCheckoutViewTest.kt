@@ -203,4 +203,35 @@ class MainCheckoutViewTest {
         // The sentence, then its link, as one text.
         compose.onNodeWithText(case["text"]!!.jsonPrimitive.content + "  Ask the agent to rebase and push").assertExists()
     }
+
+    private fun identityRetry() = MainCheckout.Retry("move", "/root/orbit", "mc1:abc:def", listOf("src/a.ts"), targetSessionId = "sess-1")
+
+    @Test fun aMissingIdentityLineAsksForNameAndEmailAndSubmitsThenRetries() {
+        val (model, fake) = model(actions = true)
+        val refusal = fixtureResult("GIT_IDENTITY_MISSING commit")
+        show(model) { MainCheckoutResultRow(refusal, identityRetry(), 5L) }
+        compose.onNodeWithTag("main-checkout-identity").assertExists()
+        // git already had a name: only that is prefilled.
+        compose.onNodeWithTag("main-checkout-identity-name").assertTextContains("Ada Lovelace")
+        compose.onNodeWithText("Saved as user.name and user.email in /root/orbit/.git/config only, not your global git config.").assertExists()
+        // An empty email is refused in the form, and nothing is sent.
+        compose.onNodeWithTag("main-checkout-identity-submit").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Enter an email.").assertExists()
+        assertTrue(fake.sent.isEmpty())
+        compose.onNodeWithTag("main-checkout-identity-email").performTextInput("ada@example.com")
+        compose.onNodeWithTag("main-checkout-identity-submit").performClick()
+        compose.waitForIdle()
+        assertTrue(fake.sent.isNotEmpty())
+        assertEquals("set_identity", fake.sent.first().second!!["kind"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun aSavedIdentityOrAnOlderServerAsksNothing() {
+        val (model, _) = model(actions = true)
+        val refusal = fixtureResult("GIT_IDENTITY_MISSING move")
+        show(model, listOf(9L to fixtureResult("set_identity done"))) { MainCheckoutResultRow(refusal, identityRetry(), 5L) }
+        compose.onNodeWithTag("main-checkout-identity").assertDoesNotExist()
+        show(model) { MainCheckoutResultRow(refusal, null, 5L) }
+        compose.onNodeWithTag("main-checkout-identity").assertDoesNotExist()
+    }
 }

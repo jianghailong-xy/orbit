@@ -155,6 +155,7 @@ func init() {
 		claudeRegionCapabilityV1,
 		mainCheckoutGitCapabilityV1,
 		mainCheckoutDiscardCapabilityV1,
+		gitIdentityCapabilityV1,
 		selfUpdatePostponeCapabilityV1,
 		selfUpdateNowCapabilityV1,
 		taskForkCapabilityV1,

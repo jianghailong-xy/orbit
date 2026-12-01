@@ -31995,6 +31995,43 @@ td > .routing-report-tier + .model-routing-flag {
   color: var(--text-1);
   font-weight: 600;
 }
+/* Under a GIT_IDENTITY_MISSING line: the name and email to save to that repository's .git/config. */
+.mck-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 520px;
+  margin: 2px 0 10px 20px;
+}
+.mck-identity-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+}
+.mck-identity-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.mck-identity-label {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.mck-identity-note {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mck-identity-error {
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.mck-identity-actions {
+  display: flex;
+}
 .mck-link {
   padding: 0;
   border: 0;
