@@ -518,6 +518,31 @@ from their own terminal (S17) runs for no session.
   - On Windows it also refuses drive letters, `\`, reserved names (`CON`, `NUL`…) and names that differ only in case.
   - On macOS it refuses names that differ only in case.
 
+**As built (T14).** `src/runner-go/sandbox_cli.go`, `sandbox_copy.go`, and the package `src/runner-go/sandboxtar`:
+- **Flags.** The sizes are `--cpu` (cores), `--memory` and `--disk` (GiB), `--ttl-minutes` and `--seed`. `extend`
+  takes `--minutes`. Every control command takes `--json`.
+- **Catalogue.** The six control commands are in the catalogue beside their tools. They are listed and pre-approved
+  in a session only while its sandbox switch is on, and always in the owner's own shell. Orbit's Plan gate refuses
+  `orbit sandbox create` and `wake` before anything is sent. `exec` and `cp` are not catalogued, so no rule
+  pre-approves them (§7.3).
+- **exec.**
+  - It exits 255 for its own failures as well as for the lost-connection cases of §8. Any other status is the
+    command's.
+  - It reattaches on any close that did not end the command, from its offset, retrying 429, 408 and 5xx answers and
+    network failures with a backoff of 1 s doubling to 15 s, for 10 minutes from the loss.
+  - A connection silent for 90 s, pings included, counts as lost.
+  - A sandbox stopped `OUT_OF_MEMORY` is reported as "the sandbox ran out of memory and stopped; wake it with more
+    memory", whether the relay says so or a reattach finds it stopped.
+  - A terminal's size is polled, since Windows has no `SIGWINCH`.
+- **cp.**
+  - Both ways, the destination is a directory (made if missing) that the source lands in under its own name, as
+    `tar -C dir -x` would.
+  - A copy out is extracted into a staging directory inside the destination. Nothing moves into place until the
+    whole stream, the sandbox's exit included, has passed. A copy out never replaces what is already there.
+  - Its caps are 2 GiB and 1,000,000 entries.
+  - It refuses a hard link unless it points at a file the same copy made, and any entry whose path goes through a
+    link. Once every entry is in, each link is followed through the others to check that none leads out.
+
 ### 7.3 `bg_run` in a sandbox
 
 `bg_run` gains `sandbox: <id>`. The job is an ordinary runner job whose process is `orbit sandbox exec <id> -- …`:
