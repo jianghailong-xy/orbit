@@ -756,7 +756,7 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertEqual(RunnerPageFormat.installCommand(.linux, origin: "https://orbitd.io"),
                        "curl -fsSL https://orbitd.io/install.sh | bash")
         XCTAssertEqual(RunnerPageFormat.installCommand(.windows, origin: "https://orbitd.io"),
-                       "irm https://orbitd.io/install.ps1 | iex")
+                       "# Windows isn't supported yet. Use WSL and run this Linux command inside it:\ncurl -fsSL https://orbitd.io/install.sh | bash")
         XCTAssertEqual(RunnerPageFormat.Platform.allCases.map(\.label), ["macOS", "Linux", "Windows"])
     }
 

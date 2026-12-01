@@ -392,7 +392,7 @@ export function runnerInstallCommandUnix(origin: string): string {
 }
 
 export function runnerInstallCommandWindows(origin: string): string {
-  return `irm ${origin}/install.ps1 | iex`;
+  return `# Windows isn't supported yet. Use WSL and run this Linux command inside it:\ncurl -fsSL ${origin}/install.sh | bash`;
 }
 
 // MARK: Needs Attention — words shared by several items

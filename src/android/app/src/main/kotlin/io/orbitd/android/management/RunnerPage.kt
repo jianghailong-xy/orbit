@@ -219,7 +219,7 @@ internal object RunnerCopy {
     const val DEVICE_NAME_TAKEN_DETAIL = "Approving gives it a new credential and the old one stops working; its workspaces and history stay. " +
         "A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
-    fun installCommandWindows(origin: String) = "irm $origin/install.ps1 | iex"
+    fun installCommandWindows(origin: String) = "# Windows isn't supported yet. Use WSL and run this Linux command inside it:\n${installCommandUnix(origin)}"
     const val REPAIR = "Repair"
     const val SET_A_RESERVE = "Set a Reserve…"
     const val COPY_COMMAND = "Copy Command"
