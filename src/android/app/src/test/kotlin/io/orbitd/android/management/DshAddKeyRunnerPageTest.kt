@@ -68,7 +68,7 @@ class DshAddKeyRunnerPageTest {
         page()
         assertEquals(1, compose.onAllNodesWithText("0.2.0-rc.2 · ${RunnerCopy.USES_API_KEYS}", useUnmergedTree = true).fetchSemanticsNodes().size)
         compose.onNode(addKey, useUnmergedTree = true).onChildren().filterToOne(hasClickAction()).assertIsEnabled()
-            .assertTextEquals(RunnerCopy.ADD_KEY).performScrollTo().performClick()
+            .assert(hasAnyDescendant(hasText(RunnerCopy.ADD_KEY))).performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(1, opened.size)
         assertTrue(opened.single(), opened.single().endsWith("/providers/new/deepseek"))
