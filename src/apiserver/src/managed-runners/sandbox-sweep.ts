@@ -165,7 +165,7 @@ export class SandboxSweep {
         let lastActiveAt = row.lastActiveAt ?? row.runStartedAt ?? now;
         if (active) {
           lastActiveAt = now;
-          await this.prisma.managedSandbox.updateMany({ where: { id: row.id, state: row.state }, data: { lastActiveAt: now } });
+          await this.lifecycle.note(row, { lastActiveAt: now });
         } else if (now.getTime() - lastActiveAt.getTime() >= SANDBOX_IDLE_MS) {
           await this.stop(row, 'IDLE', report);
           continue;
@@ -183,7 +183,7 @@ export class SandboxSweep {
    */
   private async breach(row: ManagedSandbox, targets: string[], report: SandboxSweepReport): Promise<void> {
     const now = this.now();
-    await this.prisma.managedSandbox.updateMany({ where: { id: row.id, state: row.state }, data: { networkBreachAt: now } });
+    await this.lifecycle.note(row, { networkBreachAt: now });
     this.readiness?.breached(row.id, targets);
     this.log.error(
       `NETWORK_UNCONFINED: sandbox ${row.id} (account ${row.accountId}) reached ${targets.join(', ')} at its supervisor's re-probe. `

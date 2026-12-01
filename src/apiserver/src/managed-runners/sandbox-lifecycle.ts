@@ -291,9 +291,17 @@ export class SandboxLifecycle {
           message: `Sandbox ${found.id} can run at most ${SANDBOX_TTL_MAX_MINUTES / 60} hours per run, until ${cap.toISOString()}; it stops at ${found.stopsAt.toISOString()}, and ${minutes} more minutes would pass that. Stop it and wake it for a new run.`,
         });
       }
-      await tx.managedSandbox.updateMany({ where: { id: found.id, state: found.state }, data: { stopsAt } });
+      await this.move(tx, found, { stopsAt });
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
+  }
+
+  /**
+   * What the sweep found about a sandbox, written only if it is still in the state the sweep read: when it was last
+   * active (S12), or when its supervisor reached a probe target (NETWORK_UNCONFINED). Whether it was written.
+   */
+  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date }): Promise<boolean> {
+    return inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, data));
   }
 
   /** sandbox_delete (§7.1): stops it if it runs, and deletes its storage at once. No Pod is started to do it. */
