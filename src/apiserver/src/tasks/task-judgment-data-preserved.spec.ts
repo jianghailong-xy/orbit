@@ -3662,7 +3662,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1930 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
       // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
       // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written.
-      '1930_open_list_bump_cost'],
+      '1930_open_list_bump_cost',
+      // 1940 sets fastupdate = on and gin_pending_list_limit = 256 on run_event's trigram index (1220 had turned
+      // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
+      // function or DONE fence changes.
+      '1940_run_event_text_trgm_small_pending_list'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
