@@ -157,6 +157,12 @@ extension Font {
     /// jump disc's.
     static let orbitSendGlyph: Font = .system(size: 15, weight: .semibold)
 
+    /// A small tag's words at the size its view scales itself (`@ScaledMetric`), e.g. the "over limit" tag under a
+    /// message (`RunningOverLimitTagView`): the view owns the size, so it is a function like `orbitAgentGlyph`.
+    static func orbitTag(_ size: CGFloat) -> Font {
+        .system(size: size)
+    }
+
     /// The glyph inside the compact drawer's 44pt circular buttons (search, Settings). Same
     /// fixed-container rationale as `orbitControlGlyph`, but tuned to that larger disc: at 15pt
     /// semibold the mark covered only ~36% of the diameter and read small and heavy, where the
