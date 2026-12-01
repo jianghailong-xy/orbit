@@ -6,6 +6,8 @@ import { releaseWasFailureFilter } from '../common/session-release';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import { countTaskWorkCarriers } from '../sessions/task-work-carrier';
 import { readProjectPanorama } from '../projects/project-panorama';
+import { runnerOs } from '../common/runner-platform';
+import { sanitizeRunnerEngines } from '../common/runner-engines';
 
 /**
  * `orbit-list:<id>` / `orbit-task:<id>` inside a markdown link, the same custom scheme the
@@ -17,7 +19,7 @@ import { readProjectPanorama } from '../projects/project-panorama';
  * pinning this to the 36-char uuid made every reference the composer produced expand to nothing —
  * silently, since an unmatched reference is indistinguishable from a message with none.
  */
-const REFERENCE_RE = /\(\s*<?orbit-(list|task|session|project):([0-9a-zA-Z-]+)>?\s*\)/g;
+const REFERENCE_RE = /\(\s*<?orbit-(list|task|session|project|workspace|machine):([0-9a-zA-Z-]+)>?\s*\)/g;
 
 /**
  * An Orbit web URL naming a session, project or task — the way people point at a session most
@@ -44,7 +46,10 @@ const MAX_REFERENCES = 8;
 /** How many bare candidates one message may look up: a pasted log is not a reason for a long query. */
 const MAX_BARE_CANDIDATES = 32;
 
-type ReferenceKind = 'list' | 'task' | 'session' | 'project';
+type ReferenceKind = 'list' | 'task' | 'session' | 'project' | 'workspace' | 'machine';
+
+/** The kinds only the owner's own message expands: the composer's `@` and `#` chips. */
+const OWNER_KINDS: ReadonlySet<ReferenceKind> = new Set(['session', 'project', 'workspace', 'machine']);
 
 interface Reference {
   kind: ReferenceKind;
@@ -132,7 +137,11 @@ export class ReferenceExpansionService {
             ? await this.describeTask(ownerId, ref.id)
             : ref.kind === 'session'
               ? await this.describeSession(ownerId, ref.id, opts.runnerId ?? null, ref.at)
-              : await this.describeProject(ownerId, ref.id);
+              : ref.kind === 'workspace'
+                ? await this.describeWorkspace(ownerId, ref.id, opts.runnerId ?? null)
+                : ref.kind === 'machine'
+                  ? await this.describeMachine(ownerId, ref.id, opts.runnerId ?? null)
+                  : await this.describeProject(ownerId, ref.id);
       if (block) blocks.push(block);
     }
     if (blocks.length === 0) return content;
@@ -335,6 +344,117 @@ export class ReferenceExpansionService {
     ].join('\n');
   }
 
+  /**
+   * Where a workspace stands — what an `@workspace` chip asks (board docs/mocks/at-workspace-machine):
+   * which machine it runs on and whether that machine is up, its directory, its defaults, and what its
+   * sessions are doing. Never its env, prompts or accounts: settings detail, and env may hold secrets.
+   */
+  private async describeWorkspace(ownerId: string, id: string, runnerId: string | null): Promise<string | null> {
+    const ws = await this.prisma.workspace.findFirst({
+      where: { id, ownerId, deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        workDir: true,
+        workDirExists: true,
+        workDirIsGit: true,
+        workDirFreeBytes: true,
+        enableWorktree: true,
+        model: true,
+        effort: true,
+        maxConcurrentTasks: true,
+        runnerId: true,
+        runner: { select: { name: true, status: true } },
+      },
+    });
+    if (!ws) return null;
+    const live = { workspaceId: id, deletedAt: null, finishedAt: null };
+    const [byPhase, waiting, latest] = await Promise.all([
+      this.prisma.session.groupBy({ by: ['phase'], where: { ...live, phase: { in: ['RUNNING', 'PENDING'] } }, _count: { _all: true } }),
+      this.prisma.session.count({ where: { ...live, approvals: { some: { status: 'PENDING' } } } }),
+      this.prisma.session.findFirst({
+        where: { workspaceId: id, deletedAt: null },
+        orderBy: [{ lastTurnAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+        select: { id: true, title: true, phase: true, lastTurnAt: true, createdAt: true },
+      }),
+    ]);
+    const count = (phase: string): number => byPhase.find((r) => r.phase === phase)?._count._all ?? 0;
+    const machine = ws.runner
+      ? `${ws.runner.name} · ${ws.runner.status.toLowerCase()}` +
+        (runnerId == null ? '' : ws.runnerId === runnerId ? ' (this runner)' : ' (not this runner)')
+      : 'none bound';
+    const dir = ws.workDir
+      ? [
+          ws.workDir,
+          ws.workDirExists === false ? 'missing' : null,
+          ws.workDirIsGit == null ? null : ws.workDirIsGit ? 'git' : 'not git',
+          ws.enableWorktree ? 'worktrees on' : null,
+          ws.workDirFreeBytes == null ? null : `${formatGb(ws.workDirFreeBytes)} free`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : 'none set';
+    return [
+      `<referenced-workspace id="${uuidToBase62(ws.id)}">`,
+      `  Name        ${ws.name}`,
+      `  Machine     ${machine}`,
+      `  Directory   ${dir}`,
+      `  Defaults    model ${ws.model ?? 'engine default'} · effort ${ws.effort ?? 'default'}` +
+        ` · ${ws.maxConcurrentTasks == null ? 'no task cap' : `${ws.maxConcurrentTasks} concurrent tasks`}`,
+      `  Sessions    ${count('RUNNING')} running, ${count('PENDING')} queued, ${waiting} waiting on the owner`,
+      `  Latest      ${latest ? `"${latest.title}" (id ${uuidToBase62(latest.id)}) ${latest.phase ?? 'unknown'}, at ${(latest.lastTurnAt ?? latest.createdAt).toISOString()}` : 'no sessions'}`,
+      `  Read more   agent_list for its settings; session_list for its sessions.`,
+      `</referenced-workspace>`,
+    ].join('\n');
+  }
+
+  /**
+   * Whether a machine can take work — what an `@machine` chip asks: up or down and since when, its
+   * runner build, slots in use, the workspaces on it, and its engines.
+   */
+  private async describeMachine(ownerId: string, id: string, runnerId: string | null): Promise<string | null> {
+    const r = await this.prisma.runner.findFirst({
+      where: { id, ownerId },
+      select: {
+        id: true,
+        name: true,
+        hostname: true,
+        status: true,
+        version: true,
+        lastHeartbeatAt: true,
+        maxConcurrent: true,
+        burstConcurrent: true,
+        capabilities: true,
+        engines: true,
+        workspaces: { where: { deletedAt: null }, select: { name: true }, orderBy: { name: 'asc' } },
+      },
+    });
+    if (!r) return null;
+    const [inFlight, queued] = await Promise.all([
+      this.prisma.session.count({ where: { assignedRunnerId: id, turnState: 'IN_FLIGHT' } }),
+      this.prisma.session.count({ where: { assignedRunnerId: id, turnState: 'QUEUED', finishedAt: null } }),
+    ]);
+    const os = runnerOs(r.capabilities);
+    const online = r.status !== 'OFFLINE';
+    const beat = r.lastHeartbeatAt ? r.lastHeartbeatAt.toISOString() : 'never';
+    const names = r.workspaces.map((w) => w.name);
+    const engines = (sanitizeRunnerEngines(r.engines) ?? [])
+      .map((e) => `${e.engine}${e.version ? ` ${e.version}` : ''}${e.auth === 'no' ? ' (signed out)' : ''}`)
+      .join(', ');
+    return [
+      `<referenced-machine id="${uuidToBase62(r.id)}">`,
+      `  Name        ${r.name}${r.hostname && r.hostname !== r.name ? ` (hostname ${r.hostname})` : ''}${os ? ` · ${os}` : ''}` +
+        (runnerId == null ? '' : r.id === runnerId ? ' · this runner' : ' · not this runner'),
+      `  State       ${online ? `${r.status.toLowerCase()} · last heartbeat ${beat}` : `offline since ${beat}`}` +
+        ` · runner ${r.version ?? 'version unknown'}`,
+      ...(online ? [`  Slots       ${inFlight} of ${r.maxConcurrent} busy (burst ${r.burstConcurrent}) · ${queued} queued`] : []),
+      `  Workspaces  ${names.length}${names.length ? `: ${names.slice(0, 8).join(', ')}${names.length > 8 ? ', …' : ''}` : ''}`,
+      `  Engines     ${engines || 'none reported'}`,
+      `  Read more   runner_list for its full state; agent_list for its workspaces.`,
+      `</referenced-machine>`,
+    ].join('\n');
+  }
+
   private async describeList(ownerId: string, id: string): Promise<string | null> {
     const list = await this.prisma.taskList.findFirst({
       where: { id, ownerId },
@@ -477,9 +597,10 @@ export function parseReferences(content: string, opts: { recognise?: boolean } =
   const found: Array<{ at: number; kind: ReferenceKind; raw: string; record?: string }> = [];
   for (const m of content.matchAll(REFERENCE_RE)) {
     const kind = m[1] as ReferenceKind;
-    // A session or project link is the composer's chip on the owner's message; elsewhere (an agent's
-    // message, Orbit's notice) only the two kinds expanded before are, so their prompts do not grow.
-    if (!opts.recognise && (kind === 'session' || kind === 'project')) continue;
+    // A session, project, workspace or machine link is the composer's chip on the owner's message;
+    // elsewhere (an agent's message, Orbit's notice) only the two kinds expanded before are, so their
+    // prompts do not grow.
+    if (!opts.recognise && OWNER_KINDS.has(kind)) continue;
     found.push({ at: m.index, kind, raw: m[2] });
   }
   if (opts.recognise) {
@@ -532,4 +653,9 @@ export function parseBareIds(content: string): string[] {
 function firstLine(text: string): string {
   const line = text.split('\n', 1)[0].trim();
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}
+
+/** Bytes as whole gigabytes, for a facts line. */
+function formatGb(bytes: bigint): string {
+  return `${Number(bytes / 1_000_000_000n)} GB`;
 }
