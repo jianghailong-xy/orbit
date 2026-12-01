@@ -373,7 +373,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
             XCTAssertTrue(head.contains(piece), "the head lost \(piece)")
         }
         // The Mac's head follows the web: no tile, the presence in the status pill beside the name.
-        let macHead = try slice(head, from: "#if os(macOS)\n", to: "#else\n")
+        let macHead = try slice(head, from: "#if os(macOS)\n            VStack(alignment: .leading, spacing: 6) {", to: "#else\n")
         XCTAssertFalse(macHead.contains("RunnerMachineTile"), "the Mac's head has no icon tile")
         for piece in ["RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)",
                       "Text(statusLine(now: now))", "Text(host)"] {
