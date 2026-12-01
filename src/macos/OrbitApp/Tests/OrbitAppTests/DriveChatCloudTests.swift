@@ -85,6 +85,71 @@ final class DriveChatCloudTests: XCTestCase {
         }
     }
 
+    func testNewDriveComposerOffersOnlyClaudeCodeModelsAndLegacyChatKeepsItsEngine() async throws {
+        DriveChatURLProtocol.handler = { request in
+            if request.url?.path == "/api/providers" {
+                return Data("""
+                [
+                  {"slug":"codex-key","label":"Codex key","runtime":"codex","engines":["codex"],
+                   "models":[{"value":"gpt-test","label":"GPT test"}]},
+                  {"slug":"deepseek-key","label":"DeepSeek key","runtime":"claude","engines":["dsh","claude"],
+                   "models":[{"value":"deepseek-test","label":"DeepSeek test"}]}
+                ]
+                """.utf8)
+            }
+            if request.url?.path == "/api/runners" {
+                return Data("""
+                [{"id":"cloud","name":"Orbit Cloud","online":true,"modelCatalog":{
+                  "claude":[{"value":"opus-test","label":"Opus test"},{"value":"sonnet-test","label":"Sonnet test"}],
+                  "codex":[{"value":"gpt-test","label":"GPT test"}],
+                  "dsh":[{"value":"deepseek-test","label":"DeepSeek test"}]}}]
+                """.utf8)
+            }
+            return Data("[]".utf8)
+        }
+        defer { DriveChatURLProtocol.handler = nil }
+        let url = try XCTUnwrap(URL(string: "https://drive-chat.test"))
+        let tokens = InMemoryTokenStore()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [DriveChatURLProtocol.self]
+        let api = APIClient(baseURL: url, tokenStore: tokens, session: URLSession(configuration: configuration))
+        let agents = AgentsModel(api: api)
+        await agents.load()
+        XCTAssertEqual(agents.configuredProviders.map(\.slug), ["codex-key", "deepseek-key"])
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let registry = ConsoleRegistry(baseURL: url, tokenStore: tokens, store: FileTranscriptStore(directory: directory))
+        for (engine, provider, builtin, model) in [
+            ("claude", "claude", true, "sonnet-test"),
+            ("codex", "codex-key", false, "gpt-test"),
+            ("dsh", "deepseek-key", false, "deepseek-test"),
+        ] {
+            let list = try JSONDecoder().decode(DriveChatList.self, from: Data("""
+            {"workspace":null,"cloud":{"state":"READY","online":true,"runnerId":"cloud",
+             "seed":{"engine":"\(engine)","provider":"\(provider)","providerBuiltin":\(builtin),"model":"\(model)","effort":null}}}
+            """.utf8))
+            let seed = try XCTUnwrap(DriveChatLogic.composerSeed(list.cloud))
+            let draft = registry.driveDraftModel(seed: seed, runnerID: list.cloud?.runnerId, agents: agents,
+                                                accountDefaultEffort: nil)
+            XCTAssertEqual(draft.engine, "claude", "Seed engine \(engine)")
+            XCTAssertEqual(draft.provider, "claude", "Seed provider \(provider)")
+            XCTAssertEqual(draft.modelID, engine == "claude" ? "sonnet-test" : "opus-test", "Seed model \(model)")
+            XCTAssertEqual(ComposerView(console: draft).modelMenuItems.map(\.id), ["opus-test", "sonnet-test"])
+        }
+
+        let legacy = try JSONDecoder().decode(Session.self, from: Data("""
+        {"id":"legacy","title":"Older Drive chat","status":"AWAITING_INPUT","agentId":"local",
+         "engine":"codex","provider":"codex-key","model":"gpt-test","openedBy":"DRIVE_CHAT"}
+        """.utf8))
+        let console = registry.model(for: legacy.id, agentID: legacy.agentId)
+        console.seedSessionContext(legacy, modelCatalog: nil, runtimeDefaultModels: nil,
+                                   configuredProviders: agents.configuredProviders, configuredProvidersLoaded: true,
+                                   providerPools: [], sharedPools: [])
+        XCTAssertEqual(console.engine, "codex")
+        XCTAssertEqual(ComposerView(console: console).modelMenuItems.map(\.id), ["gpt-test"])
+    }
+
     func testSessionFromTheListOpensWithTheHiddenWorkspaceAndRecordedEngine() async throws {
         DriveChatURLProtocol.handler = { request in
             switch request.url?.path {

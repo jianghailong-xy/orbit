@@ -308,7 +308,7 @@ struct ComposerView: View {
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
     // menu is `.menuOrder(.fixed)`, so they read top to bottom in this order on both platforms —
     // the web menu's order — rather than being reversed when iOS opens the menu upward.
-    private var modelMenuItems: [ModelOption] {
+    var modelMenuItems: [ModelOption] {
         if !console.providerCapabilitiesResolved {
             return [ModelOption(
                 id: console.modelID,

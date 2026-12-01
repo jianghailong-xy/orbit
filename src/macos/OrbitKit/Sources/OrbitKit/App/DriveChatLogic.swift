@@ -172,8 +172,12 @@ public enum DriveChatLogic {
 
     /// The first chat has no workspace yet. The server supplies the same seed before and after it is made.
     public static func composerSeed(_ cloud: DriveChatCloud?) -> DriveChatCloud.Seed? {
-        guard let cloud, cloud.state == .ready || cloud.state == .asleep else { return nil }
-        return cloud.seed
+        guard let cloud, cloud.state == .ready || cloud.state == .asleep, let seed = cloud.seed else { return nil }
+        // Match the server's fallback so an unsupported seed cannot supply a provider or model to the menu.
+        guard seed.engine == "claude" else {
+            return DriveChatCloud.Seed(engine: "claude", provider: "claude", providerBuiltin: true, model: nil, effort: nil)
+        }
+        return seed
     }
 
     /// Asleep Cloud can have an accepted first turn waiting for the runner to wake.
