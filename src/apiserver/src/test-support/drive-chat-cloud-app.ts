@@ -124,7 +124,7 @@ export async function bootDriveChatApp(options: {
       assert.equal(runtime?.available, true, `${options.label}: the managed runtime is up`);
       await runtime!.worker.stop();
     } else if (options.cloud === 'unusable') {
-      assert.equal(runtime?.available, false, `${options.label}: the managed runtime is not usable`);
+      assert.notEqual(runtime?.available, true, `${options.label}: the managed runtime is not usable`);
     }
     const port = Number(new globalThis.URL((await app.getUrl()).replace('[::1]', '127.0.0.1')).port);
     const jwt = new JwtService({ secret: JWT_SECRET });

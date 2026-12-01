@@ -225,6 +225,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
   });
 
   await t.test('2. Rule 3, S7c, S7e: each state the Cloud runner cannot take a chat in answers its own 409 and makes nothing', async () => {
+    await beat(owner, [DRIVE_CHAT_CWD_V1]); // online by the runners list's rule (heard from within 90 s)
     // `leavesWorkspace`: refused by the session door after the workspace was found or made, which S2 accepts — a row
     // left by a create that then fails is the one the next chat uses, and it is hidden.
     const cases: Array<{
@@ -343,6 +344,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
   });
 
   await t.test('6. S4: the list names the workspace and the Cloud runner with what a chat starts on, and writes nothing', async () => {
+    await beat(owner, [DRIVE_CHAT_CWD_V1]);
     const read = await list(owner);
     assert.equal(read.status, 200, read.text);
     assert.deepEqual([toUuid(read.json.workspace.id), read.json.workspace.name, read.json.workspaceFrom], [driveWs, 'Drive', 'ORBIT_CLOUD']);
@@ -362,6 +364,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
   });
 
   await t.test('7. S6: hidden from GET /workspaces, agent_list and the name-taken read; the write doors answer it as absent', async () => {
+    await beat(owner, [DRIVE_CHAT_CWD_V1]);
     const listed = await api('GET', '/api/workspaces', owner.token);
     assert.equal(listed.status, 200, listed.text);
     const ids = (listed.json as Array<{ id: string }>).map((w) => toUuid(w.id));
@@ -379,7 +382,7 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
 
     // The owner's own folder named Drive keeps its name: the hidden "Drive" is not taken.
     const mine = await api('POST', '/api/sessions', owner.token,
-      { prompt: 'Tidy my Drive folder.', newWorkspace: { runnerId: pub(laptop.runnerId), workDir: '/srv/Drive' } });
+      { prompt: 'Tidy my Drive folder.', assignedRunnerId: pub(laptop.runnerId), newWorkspace: { workDir: '/srv/Drive' } });
     assert.equal(mine.status, 201, mine.text);
     const made = await db.workspace.findUniqueOrThrow({ where: { id: toUuid(mine.json.workspaceId) } });
     assert.deepEqual([made.name, made.systemPurpose], ['Drive', null], 'not "Drive 2"');
@@ -415,6 +418,27 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
       ['a token', await api('POST', '/api/access-tokens', owner.token, { name: 'confined', scopes: ['sessions:read'], workspaceIds: [sysWs] }), 404],
     ];
     for (const [door, reply, status] of doors) assert.equal(reply.status, status, `${door}: ${reply.text}`);
+    // Each refused as a workspace that is not there, in its own words: not for some other reason.
+    const said = (reply: Reply) => JSON.stringify(reply.json);
+    assert.match(said(doors[0][1]), /workspace not found/u, 'the session door');
+    assert.match(said(doors[1][1]), /workspace not found/u, 'the task assignee door');
+    assert.match(said(doors[2][1]), /workspace not found/u, 'the schedule door, which opens its session');
+    assert.match(said(doors[3][1]), /workspace not found/u, 'Feishu');
+    assert.match(said(doors[4][1]), /no such workspace to coordinate this project in/u, 'the coordinator door');
+    assert.match(said(doors[5][1]), /workspace not found/u, 'the token door');
+    // The same doors take one of the owner's own workspaces.
+    const laptopWs = pub(laptop.workspaceId);
+    const controls: Array<[string, Reply]> = [
+      ['a session', await api('POST', '/api/sessions', owner.token, { workspaceId: laptopWs, prompt: 'Run here.' })],
+      ['a task assignee', await api('POST', '/api/tasks', owner.token,
+        { title: 'Assigned here', completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0, assigneeId: laptopWs })],
+      ['a token', await api('POST', '/api/access-tokens', owner.token, { name: 'confined', scopes: ['sessions:read'], workspaceIds: [laptopWs] })],
+    ];
+    for (const [door, reply] of controls) assert.ok(reply.status < 300, `${door} with the owner's own workspace: ${reply.text}`);
+    const feishu = await api('PATCH', '/api/integrations/feishu', owner.token, { defaultWorkspaceId: laptopWs });
+    assert.doesNotMatch(said(feishu), /workspace not found/u, `Feishu reads the owner's own workspace: ${feishu.text}`);
+    const coordinator = await api('POST', `/api/projects/${project.json.id}/coordinator/rebind`, owner.token, { workspaceId: laptopWs });
+    assert.doesNotMatch(said(coordinator), /no such workspace to coordinate/u, `the coordinator door takes it: ${coordinator.text}`);
     // A move into it.
     const plain = await api('POST', '/api/sessions', owner.token, { workspaceId: pub(laptop.workspaceId), prompt: 'An ordinary session.' });
     assert.equal(plain.status, 201, plain.text);
