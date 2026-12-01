@@ -182,8 +182,8 @@ All names, codes and addresses below are made up.</p>
       <p class="runner-sub">A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.</p>
       <div class="ask">
         <div class="ask-h"><span class="spark">✦</span>Ask the agent on that machine</div>
-        <div class="ask-help">Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and brings you a code to approve.</div>
-        <div class="prompt"><div class="prompt-text">Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and bring me the approval code when it's ready.</div>
+        <div class="ask-help">Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you.</div>
+        <div class="prompt"><div class="prompt-text">Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and tell me when it needs my approval.</div>
           <span class="runner-copy pri">⧉ Copy prompt</span></div>
       </div>
       <div class="ask" style="margin-top:12px; border-color:var(--border); background:#fff">
@@ -194,8 +194,8 @@ All names, codes and addresses below are made up.</p>
       </div>
       <div class="steps">
         <div class="st"><span class="dot spin"></span><div class="st-b"><div class="st-t">Set up on the machine</div><div class="st-s">Your agent, or the command, installs Orbit and asks to join your account.</div></div></div>
-        <div class="st"><span class="dot cur">2</span><div class="st-b"><div class="st-t">Approve it</div><div class="st-s">Enter the code your agent gives you, or approve in the browser tab the command opens.</div>
-          <div class="code-row"><span class="code-in">XXXXX-XXXXX</span><span class="btn dis">Check code</span></div></div></div>
+        <div class="st"><span class="dot cur">2</span><div class="st-b"><div class="st-t">Approve it</div><div class="st-s">Confirm it in the browser tab that opens, the same way for both.</div>
+          <div class="st-s" style="margin-top:6px"><span class="link">No browser on that machine? Enter its code</span></div></div></div>
         <div class="st later"><span class="dot">3</span><div class="st-b"><div class="st-t">Online</div></div></div>
         <div class="st later"><span class="dot">4</span><div class="st-b"><div class="st-t">Engines checked</div></div></div>
       </div>
@@ -203,7 +203,7 @@ All names, codes and addresses below are made up.</p>
     </div>
     <ul class="notes">
       <li><span class="num">1</span><span>Today's command stays on the page, always visible, with its OS tabs and its wording; nothing about it is folded or changed. The prompt sits above it. It is short and the same on every OS, because the agent works out the OS itself. The detailed steps live in <code>runner-setup.md</code>, served from this deployment like <code>install.sh</code> is, so they always match the current runner (see ③).</span></li>
-      <li><span class="num">2</span><span>The spinner becomes four steps. The code box is for the agent path: a request isn't tied to your account until approved, so the page can't spot it by itself (see ④). The command path doesn't need it; it approves in the browser tab as today (F).</span></li>
+      <li><span class="num">2</span><span>The spinner becomes four steps. Approval is the same for both ways in: <code>orbit register</code> opens the browser tab even when an agent runs it (<code>main.go:709</code>), and you confirm there as today. There is no code box on the page, so nobody reads a code as a required step. A code is only the fallback for a machine with no browser, behind a small link (C).</span></li>
     </ul>
   </figure>
 
@@ -211,7 +211,7 @@ All names, codes and addresses below are made up.</p>
     <div class="tile-title"><span class="num">B</span>On the machine: the agent works, then hands you the code</div>
     <div class="term">
       <div class="bar"><i></i><i></i><i></i><span>longde-mbp — agent session</span></div>
-      <div class="you">&gt; Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and bring me the approval code when it's ready.</div>
+      <div class="you">&gt; Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and tell me when it needs my approval.</div>
       <div class="tool">● Fetch https://orbit.example.com/runner-setup.md</div>
       <div class="tool">● Run orbit status</div>
       <div class="out">orbit: command not found</div>
@@ -219,9 +219,9 @@ All names, codes and addresses below are made up.</p>
       <div class="out">installed orbit 0.1.261 to ~/.local/bin</div>
       <div class="tool">● Run in background: orbit register &lt; /dev/null</div>
       <div class="out">To finish registering this machine, open this link and approve it:<br>&nbsp;&nbsp;https://orbit.example.com/enroll?code=K7QFM-2XDPA<br>&nbsp;&nbsp;Verification code: K7QFM-2XDPA</div>
-      <div class="say">Orbit is installed. One step is yours: approve this machine.<br>
-        &nbsp;&nbsp;Code: <span class="hl">K7QFM-2XDPA</span> (expires in 10 minutes)<br>
-        &nbsp;&nbsp;Enter it on the Add a runner page, or open https://orbit.example.com/enroll?code=K7QFM-2XDPA<br>
+      <div class="say">Orbit is installed. One step is yours: <span class="hl">approve this machine in the browser tab I just opened.</span><br>
+        &nbsp;&nbsp;If no tab opened, open this link in any browser (expires in 10 minutes):<br>
+        &nbsp;&nbsp;https://orbit.example.com/enroll?code=K7QFM-2XDPA<br>
         I'll keep watching and tell you when it's online.</div>
       <div class="tool" style="margin-top:10px">● Wait for the installer to finish</div>
       <div class="out">Approved as longde-mbp · service started · online</div>
@@ -237,7 +237,7 @@ All names, codes and addresses below are made up.</p>
   </figure>
 
   <figure class="tile">
-    <div class="tile-title"><span class="num">C</span>You paste the code: the request opens right here</div>
+    <div class="tile-title"><span class="num">C</span>Fallback only: no browser on that machine, so you enter its code here</div>
     <div class="ui"><div class="pane">
       <h2 class="page-title">Add a runner</h2>
       <p class="runner-sub" style="margin-bottom:0">A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.</p>
@@ -258,7 +258,7 @@ All names, codes and addresses below are made up.</p>
     </div>
     <ul class="notes">
       <li><span class="num">5</span><span>These are the same details and the same Approve and Deny that <code>/enroll</code> shows today (<code>EnrollmentDetails</code> in <code>EnrollPage.tsx</code>), through the routes it already uses (<code>GET</code> and <code>POST /runners/device/:code</code>), which are rate-limited per user. No new server route.</span></li>
-      <li><span class="num">6</span><span>Once you enter the code, both ways in fold away: from here on the page is about this one machine.</span></li>
+      <li><span class="num">6</span><span>This box only appears after <b>No browser on that machine? Enter its code</b> (A), for a server reached over SSH. Most people never see it: they approve in the browser tab, as in F. Once a code is entered, both ways in fold away and the page is about this one machine.</span></li>
     </ul>
   </figure>
 
@@ -329,7 +329,7 @@ All names, codes and addresses below are made up.</p>
       <li><b>Already here?</b> If <code>orbit status</code> shows this machine registered to this server and online, say so and stop.</li>
       <li><b>Install only:</b> <code>curl -fsSL …/install.sh | ORBIT_NO_REGISTER=1 bash</code>. On Windows, say it isn't supported yet (see ④).</li>
       <li><b>Register in the background:</b> <code>orbit register &lt; /dev/null</code>, so it never stops at a prompt; it waits up to 10 minutes for approval. Never pass <code>--token</code>, and don't ask the person for one.</li>
-      <li><b>Bring the code.</b> Read <code>Verification code</code> from the output. Give the person the code and link, and say approving is their step.</li>
+      <li><b>Hand over the approval.</b> <code>orbit register</code> opens a browser tab when it can: tell the person to approve there, and that this step is theirs. On a machine with no browser, give them the link from the output; give the bare code only if they ask for it.</li>
       <li><b>Wait</b> for the installer to finish, then check <code>orbit status</code> says online.</li>
       <li><b>Check engines</b> with <code>orbit doctor</code>. Report each one; install or sign in to a missing one only if the person agrees.</li>
       <li><b>Report:</b> the machine's name, online, its engines, anything you left for them.</li>
@@ -350,9 +350,9 @@ All names, codes and addresses below are made up.</p>
 <div class="tile">
 <table class="cmp">
   <tr><th>Where</th><th>Change</th></tr>
-  <tr><td>web · settings page</td><td><code>RunnerRegisterGuide.tsx</code>: the prompt card above today's command block (kept as is), four steps, code box that reuses <code>EnrollmentDetails</code> and the existing approve/deny calls, watching the approved <code>runnerId</code>, the amber not-online state, and <b>Having trouble?</b> as a prompt. Copy goes in one module, like <code>machineSetupCopy.ts</code>.</td></tr>
+  <tr><td>web · settings page</td><td><code>RunnerRegisterGuide.tsx</code>: the prompt card above today's command block (kept as is), four steps, a <b>No browser? Enter its code</b> fallback that reuses <code>EnrollmentDetails</code> and the existing approve/deny calls, watching the approved <code>runnerId</code>, the amber not-online state, and <b>Having trouble?</b> as a prompt. Copy goes in one module, like <code>machineSetupCopy.ts</code>.</td></tr>
   <tr><td>web · static</td><td>New <code>public/runner-setup.md</code>; <code>Dockerfile</code> rewrites its origin the way it does for <code>install.sh</code>.</td></tr>
-  <tr><td>apiserver · runner</td><td>Nothing. Why the page uses a code box: a request made by <code>orbit register</code> isn't tied to any account until someone approves it, and only its code links it. Listing "your" pending requests would need a pairing secret in the copied prompt, which lands in the model provider's transcript and can't safely do more than the code already does.</td></tr>
+  <tr><td>apiserver · runner</td><td>Nothing. Why the fallback asks for a code instead of finding the request: a request made by <code>orbit register</code> isn't tied to any account until someone approves it, and only its code links it. Listing "your" pending requests would need a pairing secret in the copied prompt, which lands in the model provider's transcript and can't safely do more than the code already does.</td></tr>
   <tr><td>found on the way</td><td>Today's <b>Windows</b> tab offers <code>irm …/install.ps1 | iex</code>, but no <code>install.ps1</code> is in the repository and <code>scripts/build-binaries.sh</code> builds no Windows runner, so that command fails. This is separate from this design; the tab stays as it is until that is settled.</td></tr>
   <tr><td>later · welcome card</td><td>Step 1 of the new-account welcome card (<code>welcomeCopy.ts</code>, plus <code>WelcomeCopy.swift</code> and <code>WelcomeCopy.kt</code>, which are kept the same by tests) gets the same prompt in a second step, on all three clients.</td></tr>
 </table>
