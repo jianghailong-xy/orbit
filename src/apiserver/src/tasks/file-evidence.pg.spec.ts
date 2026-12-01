@@ -46,6 +46,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { evidenceReviewBlock } from './evidence-review';
 import { completionDigest } from './task-completion-evidence.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -200,7 +201,7 @@ test('evidence that cites a file', { skip: !URL, concurrency: 1, timeout: 600_00
     const taskId = await taskOf(title, on, extra, who);
     const sessionId = await sessionOf(`a run of ${title}`, taskId, who);
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+    await seedToolCalls(db, { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
     const key = on ? b62(on.definitionId) : b62(taskId);
     return { taskId, sessionId, who, key, tool: { kind: 'TOOL_CALL', ref: toolUseId } };
   };

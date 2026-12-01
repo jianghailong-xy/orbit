@@ -31,6 +31,7 @@ import {
 } from './coordinator-pg-test-safety';
 import { SessionAttemptService } from './session-attempt.service';
 import { wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * Unit T5 against a real PostgreSQL, because the claims it makes are the DATABASE's.
@@ -212,13 +213,10 @@ async function spend(f: Fixture, dimension: AttemptBudgetDimension, now: Date): 
       });
       return;
     case 'TOOL_CALLS':
-      await f.db.toolCall.createMany({
-        data: Array.from({ length: BUDGET.maxToolCalls as number }, () => ({
-          id: randomUUID(),
+      await seedToolCalls(f.db, Array.from({ length: BUDGET.maxToolCalls as number }, () => ({
           sessionId: f.sessionId,
           name: 'Bash',
-        })),
-      });
+        })));
       return;
     case 'COST':
       await f.db.session.update({

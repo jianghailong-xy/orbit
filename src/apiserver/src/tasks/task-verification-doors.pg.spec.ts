@@ -44,6 +44,7 @@ import { TaskCompletionEvidenceService } from './task-completion-evidence.servic
 import { completeHumanTaskForPgTest } from './task-completion-test-helper';
 import { TasksService } from './tasks.service';
 import { prismaClientFor } from '../prisma/prisma-client';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -332,15 +333,13 @@ suite('verification relations and phase aggregation, on real PostgreSQL', async 
       },
     }).then(async (session) => {
       // The envelope cites a row of this task's own; the fixture states that row too.
-      await db.toolCall.create({
-        data: {
+      await seedToolCalls(db, {
           sessionId: session.id,
           name: 'Bash',
           toolUseId: 'toolu_formerly_done',
           input: { command: 'npm test', description: 'what this task recorded' },
           isError: false,
-        },
-      });
+        });
       await new TaskCompletionEvidenceService(db as unknown as PrismaService).submit(
         w.ownerId,
         formerlyDone.id,

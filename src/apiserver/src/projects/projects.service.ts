@@ -269,6 +269,7 @@ import {
   verificationFailureIsHistorySql,
 } from '../tasks/task-supersession';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { toolCallsInSession } from '../common/run-event-tool-calls';
 import {
   MAX_TASK_CRITERION_OVERRIDE_REASON_CHARS,
   normaliseTaskCriterionOverrideReason,
@@ -5524,10 +5525,7 @@ export class ProjectsService {
       }),
       // The launch the runner recorded for each job (runner-go background_job.go: a Bash tool_use whose id is
       // the job's), which carries the description bg_run was given.
-      jobIds.length === 0 ? [] : this.prisma.toolCall.findMany({
-        where: { sessionId, toolUseId: { in: jobIds } },
-        select: { toolUseId: true, input: true, startedAt: true },
-      }),
+      toolCallsInSession(this.prisma, sessionId, jobIds),
     ]);
     const titles = new Map<string, string>([...tasks, ...sessions].map((row) => [row.id, row.title ?? 'Untitled']));
     const launches = new Map(jobCalls.map((call) => [call.toolUseId, call]));
