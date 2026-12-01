@@ -1285,7 +1285,7 @@ export function docLead(sentences: readonly string[]): string | null {
  * account, as its `articles` job does (`wikiArticlesJobPrincipal`).
  */
 export function wikiDocsBuildJobPrincipal(ownerId: string): WikiPrincipal {
-  return { origin: 'maintenance', ownerId, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  return { origin: 'maintenance', ownerId, userId: null, sessionId: null, authorKind: 'system' };
 }
 
 @Injectable()
@@ -1738,7 +1738,7 @@ export class WikiDocs {
     };
     // The record's words as a source's quote reads them: one reader, so a document and an entry citing the
     // same record check their quotes against the same text (wiki-verify-evidence.ts).
-    const reader: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null, toolCallId: null };
+    const reader: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null };
     const record = ref === null ? null : await this.wiki.sourceText(this.prisma, reader, { kind: footnote.kind as WikiSourceKind, ref });
     if (!record) return row;
     row.locator = { ...(footnote.kind === 'tool_call' ? toolCallLink(record) : await recordLink(this.prisma, ownerId, footnote.kind, record.ref)) };

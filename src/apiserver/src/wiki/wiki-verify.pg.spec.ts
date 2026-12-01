@@ -251,10 +251,18 @@ async function session(h: Harness, ownerId: string, workspaceId: string | null, 
   return id;
 }
 
+/** The run_event a `tool_call` source of this call is stored as: the latest result of the session's call by that tool_use id. */
+async function resultOf(h: Harness, sessionId: string, toolUseId: string): Promise<string> {
+  const row = await h.sql.query<{ id: string }>(
+    `SELECT "id" FROM "run_event" WHERE "session_id" = $1 AND "type" = 'tool_result' AND "payload"->>'toolUseId' = $2 ORDER BY "seq" DESC LIMIT 1`,
+    [sessionId, toolUseId],
+  );
+  return row.rows[0].id;
+}
+
 async function toolCall(h: Harness, sessionId: string, name: string, output: string): Promise<string> {
-  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
-  // run_event names.
-  return (await recordToolCall(h.sql, { sessionId, name, output })).id!;
+  // Its events and its tool_call row, as ingestion records one; a `tool_call` source names the call by its tool_use id.
+  return (await recordToolCall(h.sql, { sessionId, name, output })).toolUseId!;
 }
 
 /** A space the owner makes through the door and puts in a mode, bound to a workspace when one is named. */
@@ -328,7 +336,7 @@ async function machineEntry(h: Harness, ownerId: string, spaceId: string, kind: 
 
 /** The principal a one-off import in the API server's container runs as (reviewModes.verification.who.import). */
 function importer(ownerId: string): WikiPrincipal {
-  return { origin: 'import', ownerId, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  return { origin: 'import', ownerId, userId: null, sessionId: null, authorKind: 'system' };
 }
 
 /** `count` adds of distinct concepts, each citing a record by its bare id: no quote. */
@@ -599,7 +607,7 @@ test('verification · four verdicts, each with its own result, and the trail eac
     assert.equal(kept.title, 'Closed sets are CHECK constraints');
     const revision = await h.prisma.wikiEntryRevision.findFirstOrThrow({ where: { entryId: existing, revision: 1 } });
     const refs = (await h.prisma.wikiSource.findMany({ where: { revisionId: revision.id } })).map((source) => source.ref);
-    assert.ok(refs.includes(evidence), `the duplicate's source was added to the entry it names: ${refs}`);
+    assert.ok(refs.includes(await resultOf(h, records, evidence)), `the duplicate's source, stored as its call's result, was added to the entry it names: ${refs}`);
     assert.ok(refs.includes(records), 'beside the ones it had');
   });
 

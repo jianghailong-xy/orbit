@@ -3674,7 +3674,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1963 sets two autovacuum storage parameters on `run_event` (insert threshold 50000, insert scale factor 0),
       // catalog only. No column, index, trigger, function, preserved relation or DONE fence changes, and no row is
       // read or written.
-      '1963_run_event_autovacuum_insert'],
+      '1963_run_event_autovacuum_insert',
+      // 1971 rewrites the wiki's citations of a tool_call row (wiki_source rows, changeset op payload sources, doc footnotes
+      // and kept section versions' footnotes) to the run_event of the call's result or tool_use, and drops the never-written
+      // wiki_entry_revision.author_tool_call_id and wiki_changeset.tool_call_id. Wiki tables only: no task, preserved
+      // relation, trigger, function or DONE fence is named, read or written.
+      '1971_wiki_tool_call_citations_to_events'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -985,7 +985,7 @@ test('a failed run\'s waiting ops are the next run\'s to verify: none goes live 
   await t.test('nobody but the space\'s maintenance run adopts them, and another owner meets a 404', async () => {
     // A session's own list is its own ops: none of the failed run's.
     const ordinary = await session(h, s.owner.id, { workspaceId: s.workspaceId, runnerId: s.machine.id, status: 'RUNNING' });
-    const theirs = await h.service.listVerifications({ origin: 'agent', ownerId: s.owner.id, userId: null, sessionId: ordinary, toolCallId: null }, s.spaceId);
+    const theirs = await h.service.listVerifications({ origin: 'agent', ownerId: s.owner.id, userId: null, sessionId: ordinary }, s.spaceId);
     assert.deepEqual(theirs.items, [], "an ordinary session's own list");
     // A job of the space that is not its maintenance run adopts nothing.
     const verifyJob = randomUUID();
