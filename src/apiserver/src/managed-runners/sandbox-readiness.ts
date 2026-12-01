@@ -1,0 +1,213 @@
+import { randomUUID } from 'node:crypto';
+
+import { Logger } from '@nestjs/common';
+import type { PrismaClient } from '@prisma/client';
+
+import { KubeApiError, type Pod, type SandboxKubeClient } from './kube-client';
+import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
+import { buildSandboxCanaryPod, SANDBOX_CANARY_DEADLINE_SECONDS } from './managed-sandbox-pods';
+
+/**
+ * Runtime readiness (docs/sandbox-design.md §3): a live fact of this apiserver, checked by behaviour and not only by
+ * the objects being there. While any check fails, sandbox_create and sandbox_wake are refused with its code; the
+ * switch itself is unchanged.
+ *
+ *   SANDBOX_RUNTIME_MISSING   the profile's RuntimeClass is not in the cluster (read every minute)
+ *   SANDBOX_STORAGE_MISSING   the sandbox StorageClass is not in the cluster (read every minute)
+ *   SANDBOX_NETWORK_UNPROVEN  the canary Pod has not passed since this apiserver started, its last run failed, or a
+ *                             running sandbox's supervisor found a probe target reachable after its last pass
+ *
+ * The canary runs at the first sweep after a start, every 10 minutes, and at the next sweep after a breach. It is a
+ * Pod of its own fixed shape in the sandbox namespace (managed-sandbox-pods.ts, `buildSandboxCanaryPod`), under the
+ * same RuntimeClass and NetworkPolicy as every sandbox, running the supervisor's `canary` (src/sandbox-init/canary.go):
+ * refused at every probe target and at the cluster's DNS, reaching the public resolvers and a public address. It ends
+ * Succeeded or Failed, with what failed in its termination message; the Pod is deleted either way.
+ *
+ * A breach is read from the database as well as from memory: a sandbox of this deployment whose `networkBreachAt` is
+ * later than this process's last pass refuses here too, so a breach one apiserver found holds on every apiserver of
+ * the deployment until each one's own canary passes after it.
+ */
+
+export const SANDBOX_RUNTIME_MISSING = 'SANDBOX_RUNTIME_MISSING';
+export const SANDBOX_STORAGE_MISSING = 'SANDBOX_STORAGE_MISSING';
+export const SANDBOX_NETWORK_UNPROVEN = 'SANDBOX_NETWORK_UNPROVEN';
+
+/** How often the canary runs while nothing calls for it sooner. */
+export const SANDBOX_CANARY_EVERY_MS = 10 * 60_000;
+/** How often the canary Pod is read while it runs. */
+const CANARY_POLL_MS = 2_000;
+/** How long the manager waits for a canary to end: its own deadline, and the kubelet's time to report it. */
+const CANARY_WAIT_MS = (SANDBOX_CANARY_DEADLINE_SECONDS + 60) * 1000;
+
+export interface SandboxRefusal {
+  code: typeof SANDBOX_RUNTIME_MISSING | typeof SANDBOX_STORAGE_MISSING | typeof SANDBOX_NETWORK_UNPROVEN;
+  message: string;
+}
+
+type Check = { ok: true } | { ok: false; why: string };
+
+export class SandboxReadiness {
+  private runtime: Check = { ok: false, why: 'it has not been checked since this server started' };
+  private storage: Check = { ok: false, why: 'it has not been checked since this server started' };
+  private network: Check = { ok: false, why: 'the canary has not run since this server started' };
+  private canaryPassedAt: Date | null = null;
+  private canaryStartedAt: Date | null = null;
+  private breachSeenAt: Date | null = null;
+  private canaryDue = true;
+  private running?: Promise<void>;
+  /** The canary Pod this process is running now: not an orphan to the sweep. */
+  currentCanaryPod: string | null = null;
+  private readonly now: () => Date;
+  private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>;
+  private readonly sleep: (ms: number) => Promise<void>;
+
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly kube: SandboxKubeClient,
+    private readonly sandbox: ManagedRunnerSandboxProfile,
+    private readonly deploymentId: string,
+    options: { now?: () => Date; log?: Pick<Logger, 'log' | 'warn' | 'error'>; sleep?: (ms: number) => Promise<void> } = {},
+  ) {
+    this.now = options.now ?? (() => new Date());
+    this.log = options.log ?? new Logger('Sandboxes');
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()));
+  }
+
+  /**
+   * Why a create or a wake is refused now, or null. The first failing check in the order of §3: the RuntimeClass,
+   * the StorageClass, the network.
+   */
+  async refusal(): Promise<SandboxRefusal | null> {
+    if (!this.runtime.ok) {
+      return { code: SANDBOX_RUNTIME_MISSING, message: `Sandboxes cannot start now: the RuntimeClass ${this.sandbox.runtimeClass} is not ready (${this.runtime.why}).` };
+    }
+    if (!this.storage.ok) {
+      return { code: SANDBOX_STORAGE_MISSING, message: `Sandboxes cannot start now: the StorageClass ${this.sandbox.storageClass} is not ready (${this.storage.why}).` };
+    }
+    if (!this.network.ok) {
+      return { code: SANDBOX_NETWORK_UNPROVEN, message: `Sandboxes cannot start now: their network is not proven confined (${this.network.why}).` };
+    }
+    const breach = await this.prisma.managedSandbox.findFirst({
+      where: { deploymentId: this.deploymentId, networkBreachAt: { gt: this.canaryPassedAt! } },
+      orderBy: { networkBreachAt: 'desc' },
+      select: { id: true, networkBreachAt: true },
+    });
+    if (breach) {
+      return {
+        code: SANDBOX_NETWORK_UNPROVEN,
+        message: `Sandboxes cannot start now: sandbox ${breach.id} reached a blocked address at ${breach.networkBreachAt!.toISOString()}, and the network check has not passed since.`,
+      };
+    }
+    return null;
+  }
+
+  /** The RuntimeClass and StorageClass checks (§3, every minute). An API that does not answer proves neither. */
+  async checkClasses(): Promise<void> {
+    const read = async (exists: () => Promise<boolean>, what: string): Promise<Check> => {
+      try {
+        return (await exists()) ? { ok: true } : { ok: false, why: `${what} is not in the cluster` };
+      } catch (error) {
+        return { ok: false, why: `${what} could not be read: ${(error as Error).message}` };
+      }
+    };
+    const runtime = await read(() => this.kube.runtimeClassExists(this.sandbox.runtimeClass), `RuntimeClass ${this.sandbox.runtimeClass}`);
+    const storage = await read(() => this.kube.storageClassExists(this.sandbox.storageClass), `StorageClass ${this.sandbox.storageClass}`);
+    this.say(this.runtime, runtime, `RuntimeClass ${this.sandbox.runtimeClass}`, SANDBOX_RUNTIME_MISSING);
+    this.say(this.storage, storage, `StorageClass ${this.sandbox.storageClass}`, SANDBOX_STORAGE_MISSING);
+    this.runtime = runtime;
+    this.storage = storage;
+  }
+
+  /**
+   * A running sandbox found a probe target reachable: the network is unproven from now until a canary passes again,
+   * and the next sweep runs one.
+   */
+  breached(sandboxId: string, targets: string[]): void {
+    this.network = { ok: false, why: `sandbox ${sandboxId}'s supervisor reached ${targets.join(', ')} at its re-probe` };
+    this.breachSeenAt = this.now();
+    this.canaryDue = true;
+  }
+
+  /** Whether a canary is due: at start, after a breach or a failed run, and 10 minutes after the last one began. */
+  canaryIsDue(): boolean {
+    if (this.running) return false;
+    if (this.canaryDue || !this.canaryStartedAt) return true;
+    return this.now().getTime() - this.canaryStartedAt.getTime() >= SANDBOX_CANARY_EVERY_MS;
+  }
+
+  /** Start a canary unless one runs; the promise ends with it. Never rejects: a failure is the network unproven. */
+  startCanary(): Promise<void> {
+    this.running ??= this.canary().finally(() => {
+      this.running = undefined;
+    });
+    return this.running;
+  }
+
+  /** The canary this process runs now, if one does. */
+  canaryRun(): Promise<void> | undefined {
+    return this.running;
+  }
+
+  private async canary(): Promise<void> {
+    const startedAt = this.now();
+    this.canaryStartedAt = startedAt;
+    this.canaryDue = false;
+    const pod = buildSandboxCanaryPod(randomUUID(), this.deploymentId, this.sandbox);
+    const name = pod.metadata.name;
+    let outcome: Check;
+    try {
+      this.currentCanaryPod = name;
+      await this.kube.pods.create(pod);
+      outcome = await this.awaitCanary(name);
+    } catch (error) {
+      const refused = error instanceof KubeApiError ? ` (HTTP ${error.status})` : '';
+      outcome = { ok: false, why: `the canary Pod could not be run${refused}: ${(error as Error).message}` };
+    } finally {
+      try {
+        await this.kube.pods.delete(name, { gracePeriodSeconds: 0 });
+      } catch (error) {
+        if (!(error instanceof KubeApiError && error.status === 404)) {
+          this.log.warn(`sandbox canary ${name} could not be deleted; the sweep deletes it after its grace: ${(error as Error).message}`);
+        }
+      }
+      this.currentCanaryPod = null;
+    }
+    // A breach found while this canary ran stands: the canary began before it, so the next one has to pass.
+    if (outcome.ok && this.breachSeenAt && this.breachSeenAt >= startedAt) {
+      this.canaryDue = true;
+      return;
+    }
+    this.say(this.network, outcome, 'the sandbox network', SANDBOX_NETWORK_UNPROVEN);
+    this.network = outcome;
+    if (outcome.ok) this.canaryPassedAt = startedAt;
+    else this.canaryDue = true;
+  }
+
+  /** The canary Pod's end: Succeeded is a pass, Failed what its termination message says, nothing by the deadline a failure. */
+  private async awaitCanary(name: string): Promise<Check> {
+    const until = Date.now() + CANARY_WAIT_MS;
+    for (;;) {
+      const pod = await this.kube.pods.get(name);
+      if (!pod) return { ok: false, why: 'the canary Pod disappeared before it ended' };
+      if (pod.status?.phase === 'Succeeded') return { ok: true };
+      if (pod.status?.phase === 'Failed') return { ok: false, why: canaryFailure(pod) };
+      if (Date.now() >= until) return { ok: false, why: `the canary Pod did not end within ${CANARY_WAIT_MS / 1000} s (${pod.status?.phase ?? 'no phase'})` };
+      await this.sleep(CANARY_POLL_MS);
+    }
+  }
+
+  /** One log line when a check changes: an operator reads why sandboxes stopped or started being accepted. */
+  private say(before: Check, after: Check, what: string, code: string): void {
+    if (after.ok && !before.ok) this.log.log(`sandbox readiness: ${what} is ready`);
+    if (!after.ok && (before.ok || before.why !== after.why)) this.log.warn(`sandbox readiness: ${code}: ${after.why}`);
+  }
+}
+
+/** What a failed canary said: its termination message (`CANARY_FAILED: ...`), else its exit and reason. */
+function canaryFailure(pod: Pod): string {
+  const terminated = pod.status?.containerStatuses?.find((c) => c.state?.terminated)?.state?.terminated;
+  const message = terminated?.message?.trim();
+  if (message) return message;
+  const reason = pod.status?.reason ?? terminated?.reason;
+  return `the canary Pod failed${terminated?.exitCode !== undefined ? ` (exit ${terminated.exitCode})` : ''}${reason ? `: ${reason}` : ''}`;
+}

@@ -235,8 +235,9 @@ export interface KubeExec {
  * The surface the sandbox manager uses, in the sandbox namespace alone: PVCs (create, get, list,
  * delete), Pods (create, get, list, watch, delete) and `pods/exec`. Its Role needs `pods/exec` with
  * both `get` and `create` for a WebSocket exec (docs/sandbox-design.md §14 T1, Q7). Beside them one
- * cluster-scoped read its ClusterRole grants (deploy/managed-runner/sandbox/manager-rbac.json): the
- * VolumeAttachments, which a wake waits on until the volume's previous attachment is gone (§4.2).
+ * cluster-scoped reads its ClusterRole grants (deploy/managed-runner/sandbox/manager-rbac.json): the
+ * VolumeAttachments, which a wake waits on until the volume's previous attachment is gone (§4.2), and
+ * the profile's RuntimeClass and StorageClass by name, which the readiness check reads every minute (§3).
  */
 export interface SandboxKubeClient {
   readonly namespace: string;
@@ -246,6 +247,10 @@ export interface SandboxKubeClient {
   exec(pod: string, options: KubeExecOptions): Promise<KubeExec>;
   /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */
   listVolumeAttachments(): Promise<VolumeAttachment[]>;
+  /** Read-only and cluster-scoped: whether the RuntimeClass of that name exists. */
+  runtimeClassExists(name: string): Promise<boolean>;
+  /** Read-only and cluster-scoped: whether the StorageClass of that name exists. */
+  storageClassExists(name: string): Promise<boolean>;
 }
 
 /**
