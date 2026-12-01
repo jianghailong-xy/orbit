@@ -2001,7 +2001,7 @@ report (file 357F8FDwjhxjW8REXzgeN, records 357F8GyLRNjS6ery08Bmz), five gapless
 
 | Area | As implemented |
 | --- | --- |
-| Agreement | Each apiserver process records its runner image pin in its process row (migration `2030_apiserver_process_runner_image`, renumbered 1903→1930→1990→2020→2030 as main moved). The manager creates, rolls or updates nothing while live peers pin other images, and a starting runner waits with `RUNNER_IMAGE_SKEW`. |
+| Agreement | Each apiserver process records its runner image pin in its process row (migration `2050_apiserver_process_runner_image`, renumbered 1903→1930→1990→2020→2030→2050 as main moved). The manager creates, rolls or updates nothing while live peers pin other images, and a starting runner waits with `RUNNER_IMAGE_SKEW`. |
 | Previous image | The deploy writes the image it replaces as `runner.previousImage` in the same rename as `runner.image`; the guard admits either. |
 | Visibility | A mapping meeting a skew logs a warn line once; a skew standing 10 minutes logs an error line, and again each hour (`managed-runner-manager.ts`). |
 | Measured (S7) | 0 real Pod creates denied across the five deploys (all 19 webhook rejections were the manager's dry-run probes). Each idle runner rolled exactly once per image change. A wake in the ~2.4 s handover window was admitted on the old image via `previousImage` and rolled once. A STARTING runner waited on `RUNNER_IMAGE_SKEW` (attempt 0, no deadline) and came up READY. A rollback from the new checkout was admitted. A deploy killed with `-next` running logged the standing-skew error once, from `-next`, 10 min 4 s after the skew began. |
