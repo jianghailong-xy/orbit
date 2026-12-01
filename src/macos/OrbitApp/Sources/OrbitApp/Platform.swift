@@ -406,36 +406,44 @@ private struct WebWindowChrome: NSViewRepresentable {
 /// with nothing between them, and the canvas shows where the line was. SwiftUI's NavigationSplitView offers no
 /// divider style, so this split view's class becomes a subclass, made once at run time from the class it has, whose
 /// `dividerColor` is clear and whose `drawDivider(in:)` draws nothing. Dragging the divider still resizes the rail.
-/// A key-value-observed instance (an `NSKVONotifying_` class) is left as it is.
 enum SplitDividerHiding {
     private static let prefix = "OrbitNoDivider_"
 
     static func apply(to split: NSSplitView) {
         guard let base = object_getClass(split) else { return }
         let baseName = NSStringFromClass(base)
-        guard !baseName.hasPrefix(prefix), !baseName.hasPrefix("NSKVONotifying_") else { return }
+        guard !baseName.hasPrefix(prefix) else { return }
+        // Key-value observing has already given the instance a class of its own: that class takes the overrides
+        // (it serves only observed split views of this one class), as a subclass of it would break the observing.
+        if baseName.hasPrefix("NSKVONotifying_") {
+            addOverrides(to: base, from: base)
+            split.needsDisplay = true
+            return
+        }
         let name = prefix + baseName
         let subclass: AnyClass
         if let made = NSClassFromString(name) {
             subclass = made
         } else {
             guard let made = objc_allocateClassPair(base, name, 0) else { return }
-            let colorSelector = #selector(getter: NSSplitView.dividerColor)
-            let drawSelector = #selector(NSSplitView.drawDivider(in:))
-            guard let colorMethod = class_getInstanceMethod(base, colorSelector),
-                  let drawMethod = class_getInstanceMethod(base, drawSelector) else {
-                objc_disposeClassPair(made)
-                return
-            }
-            let clear: @convention(block) (AnyObject) -> NSColor = { _ in .clear }
-            let nothing: @convention(block) (AnyObject, NSRect) -> Void = { _, _ in }
-            class_addMethod(made, colorSelector, imp_implementationWithBlock(clear), method_getTypeEncoding(colorMethod))
-            class_addMethod(made, drawSelector, imp_implementationWithBlock(nothing), method_getTypeEncoding(drawMethod))
+            addOverrides(to: made, from: base)
             objc_registerClassPair(made)
             subclass = made
         }
         object_setClass(split, subclass)
         split.needsDisplay = true
+    }
+
+    /// A clear `dividerColor` and a `drawDivider(in:)` that draws nothing, with `base`'s type encodings.
+    private static func addOverrides(to target: AnyClass, from base: AnyClass) {
+        let colorSelector = #selector(getter: NSSplitView.dividerColor)
+        let drawSelector = #selector(NSSplitView.drawDivider(in:))
+        guard let colorMethod = class_getInstanceMethod(base, colorSelector),
+              let drawMethod = class_getInstanceMethod(base, drawSelector) else { return }
+        let clear: @convention(block) (AnyObject) -> NSColor = { _ in .clear }
+        let nothing: @convention(block) (AnyObject, NSRect) -> Void = { _, _ in }
+        class_addMethod(target, colorSelector, imp_implementationWithBlock(clear), method_getTypeEncoding(colorMethod))
+        class_addMethod(target, drawSelector, imp_implementationWithBlock(nothing), method_getTypeEncoding(drawMethod))
     }
 }
 
