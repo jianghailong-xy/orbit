@@ -12359,7 +12359,7 @@ export function WorkspaceView({
           </div>
         )}
         <div
-          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}`}
+          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}`}
           ref={listRef}
           {...listDragProps}
         >

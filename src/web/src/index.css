@@ -3320,14 +3320,6 @@ button.toast--pill:focus-visible {
 .session-picked-bar .orbit-button {
   flex: none;
 }
-.session-row.picked {
-  background: var(--brand-tint);
-  --session-menu-surface: var(--brand-tint);
-}
-.session-row.picked:hover {
-  background: var(--brand-tint-hover);
-  --session-menu-surface: var(--brand-tint-hover);
-}
 /* Trash's own line: what it holds, and Empty Trash… */
 .session-trash-line {
   display: flex;
@@ -5653,6 +5645,21 @@ button.toast--pill:focus-visible {
 .session-row.active:focus-visible {
   background: var(--brand-tint-hover);
   --session-menu-surface: var(--brand-tint-hover);
+}
+/* A picked row (Shift/⌘-click) keeps its tint under the pointer and the focus the click gave it. */
+.session-row.picked {
+  background: var(--brand-tint);
+  --session-menu-surface: var(--brand-tint);
+}
+.session-row.picked:hover,
+.session-row.picked:focus-visible {
+  background: var(--brand-tint-hover);
+  --session-menu-surface: var(--brand-tint-hover);
+}
+/* While rows are picked, the tint says which: the open conversation's row is not one unless it is picked. */
+.session-col-list.picking .session-row.active:not(.picked):not(:hover) {
+  background: transparent;
+  --session-menu-surface: var(--bg-base);
 }
 /* Trash rows are managed, not opened — no pointer affordance. */
 .session-row.no-open {
