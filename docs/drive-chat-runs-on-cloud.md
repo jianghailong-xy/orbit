@@ -1,7 +1,8 @@
-# Drive chat runs on Orbit Cloud, in /home/orbit
+# Drive chat runs on Orbit Cloud, in /home/orbit/Drive
 
 **Status:** owner agreed 2026-12-01 to every recommendation below. Revision 2 folds in the review by Claude Fable 5.2
-(SubAgent run 3579ciJhPByK5fcJW3sHi, verdict "sound with changes"). Two points wait on the owner (marked **Owner**).
+(SubAgent run 3579ciJhPByK5fcJW3sHi, verdict "sound with changes"). Revision 3 records the owner's rulings O1 and O2
+(2026-12-01): no Cloud, no Drive chat; the chat works in the drive itself.
 Part of project "Drive chat" (board `docs/mocks/drive-chat/01-board.html`). Replaces owner decision Q3 A of that
 project ("remember the last Drive-chat workspace, Orbit Cloud the first time").
 
@@ -20,7 +21,7 @@ drive is at `~/Files`, a stale link the runner deletes (`local_file.go:36`). Fix
 ## Rule
 
 1. Every **new** Drive chat runs on the owner's Orbit Cloud runner, in a hidden system workspace whose `workDir` is
-   `/home/orbit` (**Owner**, see Open points). No picker and no memory of a last workspace.
+   `/home/orbit/Drive`, the mounted drive (owner O2). No picker and no memory of a last workspace.
 2. The system workspace is one per owner, made by the server on the first Drive chat. It is hidden from every
    workspace/agent listing and picker, takes no session except a Drive chat, and cannot be edited, reordered or deleted
    through the API. Its sessions still show in the session list tagged "From Drive" and open normally.
@@ -50,8 +51,8 @@ S1. Schema: `Workspace.systemPurpose String?`, CHECK `system_purpose IS NULL OR 
     account purge deletes by owner (`account-purge.ts:236`).
 S2. `DriveChatService.cloudWorkspace(ownerId)`: read the managed mapping and map its state to Rule 3; then find the
     owner's `DRIVE_CHAT` workspace, or `prisma.workspace.create` it outside any transaction (`name` "Drive",
-    `runnerId` the managed runner's runner, `workDir` `/home/orbit`, `autoCreateWorkDir`, `enableWorktree` and
-    `autoInitGit` false), catching P2002 and re-reading. A row left by a create that then fails is harmless: it is the
+    `runnerId` the managed runner's runner, `workDir` `/home/orbit/Drive`, `autoCreateWorkDir`, `enableWorktree`
+    and `autoInitGit` false), catching P2002 and re-reading. A row left by a create that then fails is harmless: it is the
     row the next chat uses. The managed runner's runner row is unique and never deleted, so there is no "runner
     replaced" case.
 S3. `create` **accepts and ignores** `workspaceId`: every shipped client sends it on every create
@@ -73,8 +74,15 @@ S6. Hidden from listings: one helper `VISIBLE_WORKSPACE = { deletedAt: null, sys
     reads (`runner-api.controller.ts:1989`, `:2998`) are allowlisted and keep seeing it. Write doors refuse it as
     absent: PATCH/DELETE, `agent_update`/`agent_delete`, reorder (`workspaces.service.ts:270`), permission-rule routes
     (`:583`, `:596`), the runner's workspace approval door and restore.
-S7. Guidance: `driveChatGuidance(true)` says `~/Drive`, not `~/Files`. It is always `true` for new chats; the `false`
-    branch stays for old chats on other machines.
+S7. Guidance: `driveChatGuidance(true)` says the working directory is the drive (`~/Drive`, not the stale `~/Files`):
+    read it with ordinary commands; still make every change through the `drive_*` tools, since only those are kept as
+    one change group with Undo wherever the mount cannot name the writer (Docker, design §5.8); write no scratch files
+    here (use the uploads directory or /tmp). It is always `true` for new chats; the `false` branch stays for old chats
+    on other machines. Same correction in design §5.8's last sentence.
+S7a. Drive not mounted when the chat's turn starts (daemon down, CSI not attached, `/home/orbit/Drive` a dangling
+    link): the runner's working-directory check fails the turn with a clear "Drive is not mounted on Orbit Cloud right
+    now" instead of starting the engine somewhere else, and the chat shows it. Verify what the runner does today with a
+    missing or FUSE-errored `workDir` and add a runner test for this case.
 S8. First-session guard: `assertManagedFirstSessionRuntime` counts any conversation on the runner
     (`managed-runner-supply.ts:226`); add `opened_by = 'PERSON'`, as the provider seed does
     (`workspace-provider.ts:139`), so a Drive chat does not use up the owner's first-session check.
@@ -106,16 +114,21 @@ C3. After the change: one image per client showing web, before and after, plus w
 
 ## Order and tasks
 
-1. Server, S1–S9 (one task). Verify: new specs and the census green, apiserver build.
+1. Server and runner, S1–S9 with S7a (one task). Verify: new specs and the census green, the runner test for S7a,
+   apiserver build, `go build`, `go vet`.
 2. C0 board, then the owner's OK.
 3. C1–C3 on web, then macOS/iOS, then Android: three tasks, each depending on 1 and 2.
 
-## Open points (owner)
+## Owner rulings
 
-- **O1. Decided 2026-12-01:** where Orbit Cloud is switched off, Drive chat reads "not available on this server", no
-  button. It does not fall back to the owner's own workspaces.
-- **O2. `/home/orbit` as the working directory.** It works, because worktrees are off and the directory always
-  exists. But a home is not a file root for the runner (`src/runner-go/file_tools.go:536-576`), so "put ~/proj/out.pdf
-  in Drive" is refused. It also puts the runner's config, every repository and the engines' credentials inside the
-  directory that edit-allowing modes treat as fair game. Recommendation: `/home/orbit/drive-chat`, a folder made by
-  the existing `newFolder` path. `~/Drive` stays reachable at `../Drive` and as `~/Drive`.
+- **O1 (2026-12-01):** where Orbit Cloud is switched off, Drive chat reads "not available on this server", no button.
+  It does not fall back to the owner's own workspaces.
+- **O2 (2026-12-01):** the chat works in `/home/orbit/Drive`, the mounted drive, not `/home/orbit` or a folder of its
+  own. Consequences taken into the plan:
+  - The cwd is a usable file root (its real path `/run/orbit-drive/drive` is no home), and the drive is already in
+    every engine's grant.
+  - An engine's direct edit in the cwd is a mount write. On Kubernetes it is attributed to the chat and held to its
+    rules (design §5.8); on Docker it is nobody's and escapes Undo. So the guidance keeps "change through `drive_*`"
+    (S7).
+  - Scratch files the agent writes in the cwd would show in the owner's Drive (S7).
+  - Engines that index or search their cwd do so over FUSE; a large drive makes that slower than on local disk.
