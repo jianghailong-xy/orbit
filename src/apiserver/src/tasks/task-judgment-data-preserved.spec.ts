@@ -3654,7 +3654,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1900 builds the index session_assigned_runner_idx on session.assigned_runner_id CONCURRENTLY (catalog only, no
       // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
       // changes.
-      '1900_session_assigned_runner_idx'],
+      '1900_session_assigned_runner_idx',
+      // 1907 widens main_checkout_request_action_chk to allow 'set_identity' (docs/main-checkout-git-contract.md), added
+      // NOT VALID and then validated; `main_checkout_request` is none of the preserved relations, no trigger, function or
+      // DONE fence changes, and no row is written.
+      '1907_main_checkout_set_identity'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
