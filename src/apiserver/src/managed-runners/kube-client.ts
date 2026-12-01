@@ -234,10 +234,9 @@ export interface KubeExec {
 /**
  * The surface the sandbox manager uses, in the sandbox namespace alone: PVCs (create, get, list,
  * delete), Pods (create, get, list, watch, delete) and `pods/exec`. Its Role needs `pods/exec` with
- * both `get` and `create` for a WebSocket exec (docs/sandbox-design.md §14 T1, Q7). Beside them two
- * cluster-scoped reads its ClusterRole grants (deploy/managed-runner/sandbox/manager-rbac.json): the PV
- * a sandbox's claim is bound to, and the VolumeAttachments, which a wake waits on until the volume's
- * previous attachment is gone (§4.2).
+ * both `get` and `create` for a WebSocket exec (docs/sandbox-design.md §14 T1, Q7). Beside them one
+ * cluster-scoped read its ClusterRole grants (deploy/managed-runner/sandbox/manager-rbac.json): the
+ * VolumeAttachments, which a wake waits on until the volume's previous attachment is gone (§4.2).
  */
 export interface SandboxKubeClient {
   readonly namespace: string;
@@ -245,8 +244,6 @@ export interface SandboxKubeClient {
   readonly pods: Pick<KubeResource<Pod>, 'create' | 'get' | 'list' | 'watch' | 'delete'>;
   /** Resolves once the stream is open. Rejects as `KubeApiError` when the API refuses it (403, 404, a Pod not running). */
   exec(pod: string, options: KubeExecOptions): Promise<KubeExec>;
-  /** Read-only and cluster-scoped: the PV a bound claim names, or null on 404. */
-  getPersistentVolume(name: string): Promise<PersistentVolume | null>;
   /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */
   listVolumeAttachments(): Promise<VolumeAttachment[]>;
 }
