@@ -802,6 +802,13 @@ function chatWorktreeRequired(): ConflictException {
   );
 }
 
+/**
+ * The mode a session another session opens (`session_create`) starts in when it names none: Auto, whatever the
+ * account default, as a task run does. The account default is a person's pick for the sessions they open; a Plan
+ * default made an agent's child refuse every command it was opened to run.
+ */
+const SPAWN_UNNAMED_PERMISSION_MODE = PermissionMode.AUTO;
+
 /** The mode a session gets when nobody names one, as create() stores it. */
 function modeOfNoneNamed(owner: { preferences: unknown }, engine: string | null): PermissionMode {
   const accountDefault = accountDefaultPermissionMode(owner);
@@ -1372,6 +1379,12 @@ export class SessionsService {
        */
       noWorktree?: boolean;
       /**
+       * The mode this session starts in when the request names none, in place of the account default. It is
+       * resolved as the account default is (a root runner or Cursor CLI substitutes one it keeps), not refused
+       * as a named mode would be. Set by `spawnFromSession`: a session another session opens starts in Auto.
+       */
+      unnamedPermissionMode?: PermissionMode;
+      /**
        * §13.8: the task this session is ABOUT rather than one it executes.
        *
        * INTERNAL, and deliberately not on `CreateSessionDto`: a public field would need Base62
@@ -1603,7 +1616,7 @@ export class SessionsService {
     // so the common path stays at the query count it had before this moved off the workspace.
     const accountPermissionMode = dto.permissionMode
       ? undefined
-      : accountDefaultPermissionMode(
+      : opts?.unnamedPermissionMode ?? accountDefaultPermissionMode(
           await this.prisma.user.findUnique({
             where: { id: ownerId },
             select: { preferences: true },
@@ -2973,7 +2986,7 @@ export class SessionsService {
       engine?: string;
       provider?: string;
       /** The child's own permission posture, never wider than the parent's: a wider one named is
-       *  refused. Omitted, it is the account default, or the parent's own mode where that is wider. */
+       *  refused. Omitted, it is Auto (not the account default), or the parent's own mode where Auto is wider. */
       permissionMode?: string;
       /** `false` opens the child in the workspace's own checkout, with no branch and no worktree, whatever the
        *  workspace's default. It can only turn isolation off: anything else leaves the workspace's setting. */
@@ -3179,6 +3192,7 @@ export class SessionsService {
         // (docs/workspace-default-model-design.md §2.1).
         anchor: parentAnchor,
         tree: { rootSessionId, depth: parent.spawnDepth + 1 },
+        unnamedPermissionMode: SPAWN_UNNAMED_PERMISSION_MODE,
         ...(dto.worktree === false ? { noWorktree: true } : {}),
       },
     );
@@ -3216,8 +3230,8 @@ export class SessionsService {
   }
 
   /**
-   * What a session may start, for `spawnFromSession`: a wider mode named is refused, and a default
-   * wider than the parent gives way to the parent's own mode, which is returned. Undefined leaves the
+   * What a session may start, for `spawnFromSession`: a wider mode named is refused, and Auto, what a
+   * child that names none starts in, gives way to the parent's own mode where it is wider, which is returned. Undefined leaves the
    * request as it came. An Auto or Bypass parent reads nothing more.
    */
   private async assertChildModeOrNarrow(
@@ -3246,7 +3260,10 @@ export class SessionsService {
           "the account owner to start it, or to switch this session's mode.",
       );
     }
-    return isWiderThanStarter(starter, modeOfNoneNamed(parent.owner, engine), engine) ? starter.mode : undefined;
+    const unnamed = engine === AgentProvider.CURSOR
+      ? cursorDefaultPermissionMode(SPAWN_UNNAMED_PERMISSION_MODE)
+      : SPAWN_UNNAMED_PERMISSION_MODE;
+    return isWiderThanStarter(starter, unnamed, engine) ? starter.mode : undefined;
   }
 
   /**
