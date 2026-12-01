@@ -139,6 +139,12 @@ test('the sandbox section is optional, and a complete one is accepted as it is',
   assert.deepEqual(parseManagedRunnerProfile(structuredClone(withoutDeadlines)), { ok: true, profile: withoutDeadlines });
   const someDeadlines = { ...profile, sandbox: { ...noDeadlines, deadlines: { unpacking: { megabytesPerSecond: 34.8 } } } };
   assert.deepEqual(parseManagedRunnerProfile(structuredClone(someDeadlines)), { ok: true, profile: someDeadlines });
+  // So are its sizes: absent, today's figures apply (sandbox-sizes.ts); a part is accepted as written.
+  const { sizes: _sizes, ...noSizes } = noDeadlines;
+  const withoutSizes = { ...profile, sandbox: noSizes };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(withoutSizes)), { ok: true, profile: withoutSizes });
+  const someSizes = { ...profile, sandbox: { ...noSizes, sizes: { memoryMiB: { default: 2048 } } } };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(someSizes)), { ok: true, profile: someSizes });
   const without = parseManagedRunnerProfile(structuredClone(testManagedRunnerProfile()));
   assert.ok(without.ok && without.profile.backend !== 'docker' && without.profile.sandbox === undefined, 'absent: no sandboxes');
 });
@@ -199,6 +205,21 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['a deadline past a day', (s) => (s.deadlines.seeding.capSeconds = 86_401), /sandbox\.deadlines\.seeding\.capSeconds must be a whole number/],
     ['an unpack rate of zero', (s) => (s.deadlines.unpacking.megabytesPerSecond = 0), /sandbox\.deadlines\.unpacking\.megabytesPerSecond must be a positive number/],
     ['an unknown unpack field', (s) => (s.deadlines.unpacking.copySeconds = 60), /sandbox\.deadlines\.unpacking\.copySeconds is not one of/],
+    ['sizes that are no object', (s) => (s.sizes = 4), /sandbox\.sizes must be an object/],
+    ['an unknown size', (s) => (s.sizes.gpus = 1), /sandbox\.sizes\.gpus is not a sandbox size/],
+    ['a memory default above its ceiling', (s) => (s.sizes.memoryMiB.default = 9000), /sandbox\.sizes\.memoryMiB\.default must not exceed its ceiling \(8192\)/],
+    ['a default above the ceiling it leaves in place', (s) => { delete s.sizes.cpuMillis.ceiling; s.sizes.cpuMillis.default = 2500; }, /sandbox\.sizes\.cpuMillis\.default must not exceed its ceiling \(2000\)/],
+    ['a ceiling below the default it leaves in place', (s) => { delete s.sizes.diskGiB.default; s.sizes.diskGiB.ceiling = 5; }, /sandbox\.sizes\.diskGiB\.ceiling must not be below its default \(10\)/],
+    ['a memory ceiling above the budget', (s) => (s.sizes.memoryMiB.ceiling = 64 * 1024 + 1), /sandbox\.sizes\.memoryMiB\.ceiling must not exceed sandbox\.budget\.memory \(65536\)/],
+    ['a CPU ceiling above the budget', (s) => (s.sizes.cpuMillis.ceiling = 16_001), /sandbox\.sizes\.cpuMillis\.ceiling must not exceed sandbox\.budget\.cpu \(16000\)/],
+    ['a disk ceiling above the storage budget', (s) => (s.sizes.diskGiB.ceiling = 2049), /sandbox\.sizes\.diskGiB\.ceiling must not exceed sandbox\.budget\.storage \(2048\)/],
+    ['an ephemeral figure above the budget', (s) => (s.sizes.ephemeralMiB = 100 * 1024 + 1), /sandbox\.sizes\.ephemeralMiB must not exceed sandbox\.budget\.ephemeralStorage/],
+    ['a zero memory default', (s) => (s.sizes.memoryMiB.default = 0), /sandbox\.sizes\.memoryMiB\.default must be a positive whole number/],
+    ['a negative CPU ceiling', (s) => (s.sizes.cpuMillis.ceiling = -1), /sandbox\.sizes\.cpuMillis\.ceiling must be a positive whole number/],
+    ['a fractional disk default', (s) => (s.sizes.diskGiB.default = 1.5), /sandbox\.sizes\.diskGiB\.default must be a positive whole number/],
+    ['a zero ephemeral figure', (s) => (s.sizes.ephemeralMiB = 0), /sandbox\.sizes\.ephemeralMiB must be a positive whole number/],
+    ['a CPU limit factor of zero', (s) => (s.sizes.cpuLimitFactor = 0), /sandbox\.sizes\.cpuLimitFactor must be a number of at least 1/],
+    ['a size that is no object', (s) => (s.sizes.memoryMiB = 4096), /sandbox\.sizes\.memoryMiB must be an object/],
     ['a seeding that is no object', (s) => (s.deadlines.seeding = 120), /sandbox\.deadlines\.seeding must be an object/],
   ];
   for (const [what, change, expected] of cases) {

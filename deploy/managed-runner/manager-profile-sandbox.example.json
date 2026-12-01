@@ -26,6 +26,13 @@
   "sandboxBlockedCidrs": ["REPLACE_ME"],
   "sandboxProbeTargets": ["REPLACE_ME"],
   "sandboxResolvers": ["REPLACE_ME"],
+  "sizes": {
+    "cpuMillis": { "default": 1000, "ceiling": 2000 },
+    "memoryMiB": { "default": 4096, "ceiling": 8192 },
+    "diskGiB": { "default": 10, "ceiling": 20 },
+    "ephemeralMiB": 1024,
+    "cpuLimitFactor": 2
+  },
   "deadlines": {
     "resolvingSeconds": 60,
     "provisioningSeconds": 300,

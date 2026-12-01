@@ -1,6 +1,6 @@
 import type { Pod } from './kube-client';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
-import { SANDBOX_CPU_LIMIT_FACTOR } from './managed-sandbox-capacity';
+import { sandboxSizes } from './sandbox-sizes';
 
 /**
  * The three Pod shapes of `orbit-cloud-sandboxes` (docs/sandbox-design.md §3, §4.1, §4.3), built from a
@@ -128,7 +128,7 @@ export function canonicalMiB(mib: number): string {
 
 /**
  * A sandbox Pod's resources, from the reservation its row holds and nothing else: `createSandbox` and `wakeSandbox`
- * (managed-sandbox-capacity.ts) write that reservation from the per-sandbox defaults and ceilings there, so a Pod
+ * (managed-sandbox-capacity.ts) write that reservation from the profile's per-sandbox sizes (sandbox-sizes.ts), so a Pod
  * never requests more than was reserved for it.
  *
  *   requests   exactly the reservation: CPU, memory, ephemeral storage
@@ -136,7 +136,7 @@ export function canonicalMiB(mib: number): string {
  *              limit under I/O; and in the spike the sandbox with no request was the first the node's OOM killer took
  *              (§4.3). At the limit the cgroup's OOM kill takes gVisor's sentry and the whole sandbox with it (T1b):
  *              the manager records that as OUT_OF_MEMORY (sandbox-lifecycle.ts).
- *   CPU        limit = SANDBOX_CPU_LIMIT_FACTOR × request, above it on purpose: it makes the Pod Burstable, never
+ *   CPU        limit = the profile's cpuLimitFactor (sandbox.sizes) × request, above it on purpose: it makes the Pod Burstable, never
  *              Guaranteed, so a sandbox never gets Guaranteed's oom_score_adj (-997), and node-pressure eviction never
  *              ranks it beside a Guaranteed runner. It does not by itself make a sandbox go before a Burstable runner:
  *              eviction takes first the Pods whose memory use exceeds their request, which a sandbox's never does,
@@ -145,12 +145,12 @@ export function canonicalMiB(mib: number): string {
  *   ephemeral  limit = request: the base root's little, and in the unpack Pod what containerd copies of the image's
  *              VOLUME content onto the node's disk (§4.3).
  */
-function rowResources(row: SandboxPodRow): RequestsAndLimits {
+function rowResources(row: SandboxPodRow, sandbox: ManagedRunnerSandboxProfile): RequestsAndLimits {
   const memory = canonicalMiB(row.reservedMemoryMiB);
   const ephemeral = canonicalMiB(row.reservedEphemeralMiB);
   return {
     requests: { cpu: canonicalCpu(row.reservedCpu), memory, 'ephemeral-storage': ephemeral },
-    limits: { cpu: canonicalCpu(row.reservedCpu * SANDBOX_CPU_LIMIT_FACTOR), memory, 'ephemeral-storage': ephemeral },
+    limits: { cpu: canonicalCpu(row.reservedCpu * sandboxSizes(sandbox).cpuLimitFactor), memory, 'ephemeral-storage': ephemeral },
   };
 }
 
@@ -205,7 +205,7 @@ function pod(name: string, namespace: string, podLabels: Record<string, string>,
 /** The unpack Pod (§4.3): the requested image by digest, running only the copier, with the PVC at /target. */
 export function buildSandboxUnpackPod(row: SandboxPodRow, sandbox: ManagedRunnerSandboxProfile): Pod {
   if (!row.imageDigest) throw new Error(`sandbox ${row.id} has no image digest to unpack`);
-  const resources = rowResources(row);
+  const resources = rowResources(row, sandbox);
   const asRoot = { runAsUser: 0, runAsGroup: 0, privileged: false };
   return pod(sandboxUnpackPodName(row.id), sandbox.context.namespace, labels(row.deploymentId, 'unpack', row.id), {
     ...commonSpec(sandbox),
@@ -232,7 +232,7 @@ export function buildSandboxRunPod(row: SandboxPodRow, sandbox: ManagedRunnerSan
   return pod(sandboxRunPodName(row.id), sandbox.context.namespace, labels(row.deploymentId, 'run', row.id), {
     ...commonSpec(sandbox),
     terminationGracePeriodSeconds: SANDBOX_TERMINATION_GRACE_SECONDS,
-    containers: [container('sandbox', sandbox.baseImage, SANDBOX_SERVE_COMMAND, rowResources(row), {
+    containers: [container('sandbox', sandbox.baseImage, SANDBOX_SERVE_COMMAND, rowResources(row, sandbox), {
       env: [{ name: SANDBOX_PROBE_TARGETS_ENV, value: sandbox.sandboxProbeTargets.join(',') }],
       securityContext: {
         runAsUser: 0,
