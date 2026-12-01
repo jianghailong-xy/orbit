@@ -16,6 +16,14 @@ const natsConf = readFileSync(path.join(repo, NATS_CONF), 'utf8');
 // The backup sidecar's script, one round of which the suite runs (case (r)); a counterexample may replace it instead.
 const BACKUP_SCRIPT = 'scripts/pg-backup.sh';
 const backupScript = readFileSync(path.join(repo, BACKUP_SCRIPT), 'utf8');
+// What else the suite reads from the working tree, copied into the fixture as it is.
+const ALSO_READ = [
+  'gateway/nginx.conf',
+  'src/web/nginx.conf',
+  'deploy/monitoring/loki.yml',
+  'deploy/monitoring/prometheus.yml',
+  'deploy/monitoring/alloy/log-targets.sh',
+];
 
 function replace(before, after) {
   assert.ok(source.includes(before), `counterexample target missing: ${before}`);
@@ -272,6 +280,10 @@ test('the topology checks accept the control and reject deployment counterexampl
       path.join(fixture, 'test/compose-topology.test.mjs'));
     mkdirSync(path.join(fixture, path.dirname(NATS_CONF)), { recursive: true });
     mkdirSync(path.join(fixture, path.dirname(BACKUP_SCRIPT)));
+    for (const file of ALSO_READ) {
+      mkdirSync(path.join(fixture, path.dirname(file)), { recursive: true });
+      copyFileSync(path.join(repo, file), path.join(fixture, file));
+    }
     // A child suite must start its own runner rather than inherit node:test's recursion marker.
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
