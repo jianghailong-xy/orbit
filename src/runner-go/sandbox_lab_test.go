@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -123,21 +124,28 @@ func TestSandboxLab(t *testing.T) {
 		}
 	}
 
-	// The seeded /work: the checkout's branch and HEAD, and its uncommitted changes.
+	// The seeded /work: the checkout's branch and HEAD, its uncommitted changes, untracked files and deletions, and
+	// the probe the kit left untracked in the checkout (T16_LAB_PROBE, "<path>=<content>"), read back.
 	want := strings.TrimSpace(sandboxLabGit(t, checkout, "rev-parse", "--abbrev-ref", "HEAD"))
-	wantStatus := sandboxLabGit(t, checkout, "status", "--porcelain", "--untracked-files=all")
-	st, out := wait(run(`printf 'pwd=%s\n' "$PWD"; printf 'branch=%s\n' "$(git rev-parse --abbrev-ref HEAD)"; git log -1 --format='commit: %s'; git status --porcelain --untracked-files=all | sort > /tmp/status; echo status-lines=$(wc -l < /tmp/status)`), 5*time.Minute)
-	t.Logf("job %s (%s, exit %v):\n%s", st.JobID, st.Status, st.ExitCode, out)
+	wantStatus := sandboxLabSorted(sandboxLabGit(t, checkout, "status", "--porcelain", "--untracked-files=all"))
+	probePath, probeContent, _ := strings.Cut(os.Getenv("T16_LAB_PROBE"), "=")
+	st, out := wait(run(`printf 'pwd=%s\n' "$PWD"; printf 'branch=%s\n' "$(git rev-parse --abbrev-ref HEAD)"; git log -1 --format='commit: %s'; echo '--- status'; git status --porcelain --untracked-files=all | sort; echo '--- probe'; cat -- '`+probePath+`'`), 5*time.Minute)
+	t.Logf("job %s (%s, exit %s):\n%s", st.JobID, st.Status, sandboxLabExit(st), out)
 	if !strings.Contains(out, "pwd=/work\n") || !strings.Contains(out, "branch="+want+"\n") {
 		t.Errorf("/work is not the checkout's branch %s", want)
 	}
-	if n := len(strings.Split(strings.TrimSpace(wantStatus), "\n")); strings.TrimSpace(wantStatus) != "" && !strings.Contains(out, fmt.Sprintf("status-lines=%d\n", n)) {
-		t.Errorf("the checkout has %d changed or untracked paths, and /work does not", n)
+	gotStatus := strings.TrimSpace(between(out, "--- status\n", "--- probe"))
+	t.Logf("the checkout's status:\n%s", wantStatus)
+	if gotStatus != wantStatus {
+		t.Errorf("/work's status is not the checkout's:\n%s\nwant:\n%s", gotStatus, wantStatus)
+	}
+	if probePath != "" && strings.TrimSpace(after(out, "--- probe\n")) != probeContent {
+		t.Errorf("the untracked probe %s did not arrive with its content %q", probePath, probeContent)
 	}
 
 	// §7.3: the test command, run in the seeded /work.
 	st, out = wait(run(testCommand), 40*time.Minute)
-	t.Logf("job %s (%s, exit %v), %q:\n%s", st.JobID, st.Status, st.ExitCode, testCommand, out)
+	t.Logf("job %s (%s, exit %s), %q:\n%s", st.JobID, st.Status, sandboxLabExit(st), testCommand, out)
 	if st.ExitCode == nil || *st.ExitCode != 0 {
 		t.Errorf("the test command failed in the sandbox")
 	}
@@ -155,7 +163,7 @@ func TestSandboxLab(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	scan := `for p in /proc/[0-9]*; do tr '\0' ' ' < $p/cmdline 2>/dev/null; echo; done | grep -c "sleep 9""17"`
+	scan := `for p in /proc/[0-9]*; do tr '\0' ' ' < $p/cmdline 2>/dev/null; echo; done | grep -c '[s]leep 917'`
 	st, out = wait(run(scan), 2*time.Minute)
 	t.Logf("before bg_kill, processes running sleep 917: %s", strings.TrimSpace(out))
 	if strings.TrimSpace(out) == "0" {
@@ -195,4 +203,26 @@ func sandboxLabGit(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v: %v", args, err)
 	}
 	return string(out)
+}
+
+func sandboxLabExit(st bgJobStatus) string {
+	if st.ExitCode == nil {
+		return "none"
+	}
+	return fmt.Sprint(*st.ExitCode)
+}
+
+func sandboxLabSorted(lines string) string {
+	list := strings.Split(strings.TrimSpace(lines), "\n")
+	sort.Strings(list)
+	return strings.Join(list, "\n")
+}
+
+func between(s, from, to string) string { return strings.SplitN(after(s, from), to, 2)[0] }
+
+func after(s, from string) string {
+	if _, rest, ok := strings.Cut(s, from); ok {
+		return rest
+	}
+	return ""
 }
