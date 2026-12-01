@@ -210,9 +210,8 @@ public enum ModelRouting {
     public static let subagentsFoot =
         "Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they " +
         "were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the " +
-        "next model. No size: the call gave no size, so its type's default tier applied. A subscription that reports no " +
-        "price adds $0. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every " +
-        "model whose tier fits."
+        "next model. No size: the call gave no size, so its type's default tier applied. Preset tiers and prices follow " +
+        "the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits."
 
     /// What Settings' row to the page says of it, as the web's account menu does: Off while Route by tier is off, else
     /// the Optimize For it routes by (Balance for an account that never chose).

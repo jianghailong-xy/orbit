@@ -185,12 +185,12 @@ final class ModelRoutingPageTests: XCTestCase {
             assertSays(page, "<th className=\"is-num\">\(column)</th>", in: pagePath)
         }
         assertSays(page, "{showIdle ? '▾' : '▸'} No tier, no runs · {plural(sections.idle.length, 'model')}", in: pagePath)
-        assertSays(page, "`No tier set, but routed ${plural(row.outsideRuns, 'time')}`", in: pagePath)
-        assertSays(page, "`${plural(row.outsideRuns, 'run')} at ${outsideTiers.join(' · ')}, outside ${tierText(row.model?.levels ?? [])}`",
+        assertSays(page, "`No tier set, but routed ${plural(account.outsideRuns, 'time')}`", in: pagePath)
+        assertSays(page, "`${plural(account.outsideRuns, 'run')} at ${at.join(' · ')}, outside ${tierText(account.model?.levels ?? [])}`",
                    in: pagePath)
         assertSays(page, "No SubAgents ran {periodPhrase(period)}.", in: pagePath)
         assertSays(page, "Couldn’t load the report: {", in: pagePath)
-        assertSays(page, ">\(ModelRouting.outsideItsTier)</span>", in: pagePath)
+        assertSays(page, "'run')} \(ModelRouting.outsideItsTier)`", in: pagePath)
         assertSays(page, "{prefs.modelRouting !== false && (", in: pagePath)
 
         let logicPath = "src/web/src/lib/routingReport.ts"
@@ -203,10 +203,13 @@ final class ModelRoutingPageTests: XCTestCase {
         // The foot is several literals joined with `+`; joined back up, it is the native sentence byte for byte.
         let joined = logic.replacingOccurrences(of: "' + '", with: "").replacingOccurrences(of: "\" + '", with: "")
             .replacingOccurrences(of: "' + \"", with: "")
-        assertSays(joined, "SUBAGENTS_FOOT = '\(ModelRouting.subagentsFoot)';", in: logicPath)
+        // The web's foot says one sentence more: its blocks open to their accounts, which a native block shows already.
+        let webFoot = ModelRouting.subagentsFoot.replacingOccurrences(
+            of: "applied. Preset", with: "applied. A model on several accounts opens to each. Preset")
+        assertSays(joined, "SUBAGENTS_FOOT = '\(webFoot)';", in: logicPath)
         assertSays(logic, "if (tier === 'named') return 'Named';", in: logicPath)
         assertSays(logic, "if (tier === 'not-routed') return 'Not routed';", in: logicPath)
-        assertSays(logic, "modelLabel: first?.modelLabel ?? entry?.model.model ?? 'No model'", in: logicPath)
+        assertSays(logic, "modelLabel: entry?.model.identity?.name ?? first?.modelLabel ?? entry?.model.model ?? 'No model'", in: logicPath)
 
         let index = try web("src/web/src/pages/settings/settingsIndex.ts")
         assertSays(index, "label: '\(SettingsPage.modelRouting.title)'", in: "settingsIndex.ts")
