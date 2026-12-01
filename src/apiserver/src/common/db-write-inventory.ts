@@ -2755,6 +2755,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'No request waits on it: the worker logs the exhausted conflict and its next pass admits again.',
   },
   {
+    at: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount',
+    shape: 'TX_RETRIED',
+    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s and a release\'s UPDATE by id), then the sandbox pool row of managed_runner_capacity by one conditional UPDATE. Always account, sandbox row, pool row.',
+    identity: 'The account and the closure its caller passes: createSandbox, wakeSandbox, and the manager\'s state changes with the releases. A create\'s row is written once by the attempt that commits; a wake and a release match only a row still in the state and holding the share they read.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt reserved, released and wrote nothing. The re-run takes the account lock again and re-reads the caps, the row and the pool; a refusal is thrown inside the closure and rolls the whole of it back.',
+    effects: 'None inside. Kubernetes objects are made and deleted by the manager outside this transaction.',
+    answer: 'Typed 503 after retry exhaustion; nothing was admitted, woken or released.',
+  },
+  {
     at: 'managed-runners/managed-runner-manager.ts#fallAsleep',
     shape: 'TX_RETRIED',
     locks: 'managed_runner by id (a compare-and-set on revision, lease holder, generation, the recorded Pod UID and DRAINING: generation + 1, SLEEPING, compute share cleared), then runner by id (its credential hash replaced), then managed_runner_capacity by id (the compute share given back). The order of advance, with the pool row last, as in admitted and commitReleasingCompute.',
@@ -3703,8 +3714,14 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'wiki-worker/wiki-repo-ops.ts#settleSnapshot', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult' },
   // Managed runner capacity (migration 0413): the pool's two conditional UPDATEs, run only inside the
   // transaction that records or clears the mapping's share.
-  { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted' },
-  { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch' },
+  { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted, and managed-runners/managed-sandbox-capacity.ts#takeFromPool' },
+  { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch, and managed-runners/managed-sandbox-capacity.ts#releaseSandboxCompute and #releaseSandboxDisk' },
+  // Sandbox capacity (docs/sandbox-design.md §5): the rows' reservations, each written only inside the account's
+  // unit, beside the pool's conditional UPDATE.
+  { at: 'managed-runners/managed-sandbox-capacity.ts#createSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#wakeSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxCompute', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxDisk', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'wiki-worker/wiki-repo-ops.ts#settleRead', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult' },
   { at: 'wiki-worker/wiki-repo-ops.ts#notifyRepoOpSettled', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult and #failWikiRepoOp' },
   // What waits on a job that ended for good — its calls, its repository operations, its run or plan job — settled
