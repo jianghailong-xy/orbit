@@ -80,7 +80,7 @@ import { encodeId, routeId } from '../lib/idCodec';
 import { useMachineName } from '../lib/managedRunner';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
 import { poolsAsProviders, providerPoolsQuery } from '../lib/providerPools';
-import { DRIVE_CHAT_CLOUD_COPY } from '@orbit/shared';
+import { DRIVE_CHAT_CLOUD_COPY, driveChatEngineSupported } from '@orbit/shared';
 import { driveChatFrame, driveChatHistoryQuery, type DriveChatFrame } from '../lib/driveChat';
 import { driveSelectionLabel } from '../lib/driveChanges';
 import { useDriveChatCards } from './drive/DriveChangeCards';
@@ -965,6 +965,9 @@ function WikiChatNew({
   // drive-chat 02). The seed stands in for the workspace row, so the first chat works before the workspace exists.
   const cloud = list?.cloud ?? null;
   const frame = cloud ? driveChatFrame(cloud) : null;
+  // A new Drive chat runs on Claude Code only (S7c): a seed naming another engine is read as Claude Code's, so the
+  // composer never offers another engine's models (the server would refuse the create DRIVE_CHAT_ENGINE_UNSUPPORTED).
+  const seed = cloud?.seed ? (driveChatEngineSupported(cloud.seed.engine) ? cloud.seed : { ...cloud.seed, engine: 'claude', provider: 'claude', model: null }) : null;
   const runsIn = list && !cloud ? wikiChatRunsIn(list, picked) : null;
   const workspace = runsIn?.kind === 'chosen' ? runsIn.workspace : null;
   // Where a message may be typed and sent: a chosen workspace, or Orbit Cloud awake or asleep (the first message wakes it).
@@ -977,12 +980,12 @@ function WikiChatNew({
   const me = useQuery(meQuery());
   const row = (
     cloud
-      ? cloud.seed && { provider: cloud.seed.provider, model: cloud.seed.model, effort: cloud.seed.effort, runnerId: cloud.runnerId }
+      ? seed && { provider: seed.provider, model: seed.model, effort: seed.effort, runnerId: cloud.runnerId }
       : (workspaces.data ?? []).find((w) => w.id === workspace?.id)
   ) as { provider?: string | null; model?: string | null; effort?: string | null; runnerId?: string | null } | undefined;
   const machine = useChatMachine(row?.runnerId);
   const catalog = machine.runner?.modelCatalog ?? null;
-  const engine = sessionEngineOf(cloud?.seed?.engine, row?.provider, machine.configured);
+  const engine = sessionEngineOf(seed?.engine, row?.provider, machine.configured);
   const provider = row?.provider ?? engine;
   const resolved = providerIdentityResolved(provider, machine.loaded);
   // The owner's picks, which alone go with the create: what is not picked starts as the workspace's sessions do.

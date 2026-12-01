@@ -58,6 +58,7 @@ const row = (over: Partial<DriveChatRow> & { sessionId: string }): DriveChatRow 
 
 let chats: DriveChatList;
 let sessionRunState = 'AWAITING_INPUT';
+let providers: unknown[] = [];
 let me: { id: string };
 let writes: Array<{ method: string; path: string; body: Record<string, unknown> }>;
 let chatReads: string[];
@@ -106,11 +107,11 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   }
   if (path === '/api/runners') {
     return reply(200, [
-      { id: 'r-cloud', name: 'cloud-1', displayName: 'Orbit Cloud', online: true, modelCatalog: { claude: [{ value: 'claude-opus-5-5', label: 'Claude Opus 5.5' }] } },
+      { id: 'r-cloud', name: 'cloud-1', displayName: 'Orbit Cloud', online: true, modelCatalog: { claude: [{ value: 'claude-opus-5-5', label: 'Claude Opus 5.5' }, { value: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' }], codex: [{ value: 'gpt-5-codex', label: 'GPT-5 Codex' }] } },
       { id: 'r-hpc', name: 'hpc-01', displayName: 'HPC', online: true },
     ]);
   }
-  if (path === '/api/providers') return reply(200, []);
+  if (path === '/api/providers') return reply(200, providers);
   const session = /^\/api\/sessions\/([^/]+)$/.exec(path);
   if (session) {
     return reply(200, {
@@ -138,6 +139,7 @@ function windowWidth(width: number): void {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionRunState = 'AWAITING_INPUT';
+  providers = [];
   chats = { workspace: null, workspaceFrom: null, cloud: READY, fab: { needsYou: 0, working: false }, chats: [], more: false };
   me = { id: 'u1' };
   writes = [];
@@ -525,6 +527,40 @@ describe('the frames of cloud.state (board drive-chat 02)', () => {
     frameOf({ state: 'READY', online: true });
     await reread();
     expect(document.querySelector('.wk-chat-waking')).toBeNull();
+  });
+
+  /** The owner has a Codex key and a DeepSeek key: a new Drive chat still offers Claude Code's models only (S7c). */
+  const otherEngines = (): void => {
+    providers = [
+      { slug: 'codex-key', label: 'Codex key', runtime: 'codex', presetSlug: 'openai', models: [{ label: 'GPT-5 Codex', value: 'gpt-5-codex' }] },
+      { slug: 'deepseek', label: 'DeepSeek', runtime: 'claude', presetSlug: 'deepseek', models: [{ label: 'DeepSeek V4 Flash', value: 'deepseek-flash' }] },
+    ];
+  };
+  const modelMenuText = async (): Promise<string> => {
+    await press(document.querySelector('.composer-model-chip'));
+    return [...document.querySelectorAll('[role="menu"]')].map((menu) => menu.textContent ?? '').join(' | ');
+  };
+
+  it('offers only Claude Code’s models for a new chat when the owner has Codex and DeepSeek providers', async () => {
+    otherEngines();
+    await open('/drive');
+    const menu = await modelMenuText();
+    expect(menu).toContain('Claude Opus 5.5');
+    expect(menu).not.toMatch(/GPT-5|Codex|DeepSeek/u);
+    await type('What is here?');
+    await press(byLabel('Send'));
+    const body = writes.find((w) => w.path === '/api/drive/chats')?.body;
+    expect(body).not.toHaveProperty('workspaceId');
+    expect(body?.model ?? 'claude-opus-5-5').not.toBe('gpt-5-codex');
+  });
+
+  it('reads a seed that names another engine as Claude Code, never offering that engine’s models', async () => {
+    otherEngines();
+    chats.cloud = { ...READY, seed: { engine: 'codex', provider: 'codex-key', providerBuiltin: false, model: 'gpt-5-codex', effort: null } };
+    await open('/drive');
+    const menu = await modelMenuText();
+    expect(menu).toContain('Claude Opus 5.5');
+    expect(menu).not.toMatch(/GPT-5|Codex/u);
   });
 
   it('keeps the Drive chat’s composer for an older chat on a workspace that is in no list', async () => {
