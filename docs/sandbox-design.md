@@ -1,20 +1,21 @@
 # Orbit Cloud sandboxes: design (v1)
 
-**Status:** **decided** (owner, 2026-12-01): S1 = A; S2–S7 as recommended; S8; after review, S9–S13; then S14.
+**Status:** **decided** (owner, 2026-12-01): S1 = A; S2–S7 as recommended; S8; after review, S9–S13; then S14 and S15.
 Nothing built. No board yet. Reviewed 2026-12-01 by Claude Fable 5.2 against the code at `bf86ae839c`; its 15
 findings are folded in below. S14 (storage on Ceph RBD) came after the review, and it moved v1 from the Docker backend
 to Kubernetes.
 
-An agent on an Orbit Cloud runner (the account's managed runner) asks for a **sandbox**: a container of an image it
-chooses, where it is root. It opens a shell there with `orbit sandbox exec`, copies its checkout in, starts the
+An agent in any session of an account, on its Orbit Cloud runner or on a machine the account registered itself, asks
+for a **sandbox**: a container on Orbit Cloud's cluster, of an image it chooses, where it is root. It opens a shell there with `orbit sandbox exec`, copies its checkout in, starts the
 services its tests need and runs them, and cites the result as it cites any `bg_run` job. When it is done, the
 sandbox stops. Its filesystem stays on its own Ceph RBD volume for 30 days, and any session of the account can wake
 it by its id, with the same files, packages and data. The owner sees the account's sandboxes on the session, can stop
 them, and can delete them.
 
-The problem it solves: on a self-hosted runner an agent verifies its work with the machine's own Docker (a real
-Postgres, another distribution, `apt install`). On Orbit Cloud it cannot. The managed runner is locked down on
-purpose, and so "run the integration tests" ends at "I could not start the database".
+The problem it solves: on a self-hosted runner with Docker, an agent verifies its work with the machine's own Docker
+(a real Postgres, another distribution, `apt install`). On Orbit Cloud it cannot: the managed runner is locked down on
+purpose, and so "run the integration tests" ends at "I could not start the database". A registered machine may lack
+Docker, run another OS, or be one the owner does not want an agent to install things on; the same sandbox serves it.
 
 ## Owner decisions (2026-12-01)
 
@@ -26,14 +27,15 @@ purpose, and so "run the integration tests" ends at "I could not start the datab
 | S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; per-sandbox ceilings; within the sandboxes' share, §5). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue. |
 | S5 | Images | Any public image up to a size ceiling, resolved and recorded by digest, plus a default `orbit-sandbox` image with common toolchains and services. |
 | S6 | Network | Public internet and DNS only. No private address, not the node, not Ceph, no other sandbox, no runner. |
-| S7 | Where | Orbit Cloud only, behind its own switch, off by default. On a self-hosted runner the tools refuse and point at that machine's Docker. |
+| S7 | Where | Sandboxes **run** only on Orbit Cloud's cluster, behind their own switch, off by default. Who may **use** them is S15. |
 | S8 | CLI | Every command is under `orbit sandbox`; there is no `orbit ssh`. A shell is `orbit sandbox exec`. |
-| S9 | Who can use a sandbox | **The account.** Every Cloud session of an account runs on the one managed runner under one runner token, so a per-session boundary cannot be enforced. Any session of the account may exec, copy, wake, extend, stop or delete any of its sandboxes. The session id records who did it and which session a run belongs to. |
+| S9 | Who can use a sandbox | **The account.** A session's calls carry its runner's token, which every session on that runner shares (on the managed runner, every Cloud session of the account), so a per-session boundary cannot be enforced. Any session of the account may exec, copy, wake, extend, stop or delete any of its sandboxes. The session id records who did it and which session a run belongs to. |
 | S10 | Commands across a deploy | An **in-sandbox supervisor** runs each command and records its pid, output and exit status. A client that loses its connection reattaches. `bg_kill` kills by pid. |
 | S11 | Owner surface in v1 | The session panel's **Sandboxes** row with **Stop** and **Delete**, on web, in v1. The terminal and the other clients come in v1.1. |
 | S12 | Idle | A sandbox is idle only when no command runs in it, no client is attached, **and** the session it runs for has no turn and no job. After 15 idle minutes it stops. |
 | S13 | Storage and wake | A stopped sandbox keeps its **whole filesystem** for **30 days** after its last stop. If no session wakes it in that time, it is deleted as it lies, without being started. **`sandbox_wake <id>`** starts it again on that filesystem. Processes do not survive a stop. `sandbox_delete` deletes at once. |
-| S14 | Where storage lives | **On Ceph RBD.** Each sandbox's filesystem is one Ceph-CSI PVC. So v1 is the **Kubernetes backend** (production on .3). The Docker backend gets no sandboxes (§4.6). |
+| S14 | Where storage lives | **On Ceph RBD.** Each sandbox's filesystem is one Ceph-CSI PVC. So v1 is the **Kubernetes backend** (production on .3). The Docker backend gets no sandboxes for now (§4.6). |
+| S15 | Self-registered runners | Sessions on a machine the account registered itself (`orbit` on its own Mac, Linux or Windows machine) use sandboxes exactly as Cloud sessions do: same tools, CLI, `bg_run {sandbox}`, quota and account boundary. The sandbox still runs on Orbit Cloud's cluster. |
 
 ## 1. Today
 
@@ -73,13 +75,13 @@ purpose, and so "run the integration tests" ends at "I could not start the datab
 ## 2. Shape
 
 ```
-agent on the managed runner
+agent on any runner of the account (managed, or registered by the account)
   ├─ sandbox_create / _wake / _stop / _delete / _extend / _list  ── MCP ──▶ apiserver
   │                                                                          │ admission (sandbox share, quota)
   │                                                                          ▼
   │                       Kubernetes, namespace orbit-cloud-sandboxes ──▶ PVC (Ceph RBD) + Pod (gVisor, supervisor)
   ├─ orbit sandbox exec <id> [-- cmd] ── WebSocket, gateway ──▶ apiserver ──▶ pods/exec ──▶ supervisor
-  ├─ orbit sandbox cp …               ── HTTP, gateway ───────▶ apiserver ──▶ pods/exec (tar) ──▶ supervisor
+  ├─ orbit sandbox cp …               ── the same WebSocket ──▶ apiserver ──▶ pods/exec (tar) ──▶ supervisor
   └─ bg_run {sandbox: <id>, …}        = a runner job whose process is `orbit sandbox exec <id> -- …`
 
 owner (web) ── session panel: Sandboxes ── Stop · Delete   (terminal: v1.1)
@@ -236,7 +238,7 @@ The run Pod never needs the requested image again, so a wake works even if the i
 
 ### 4.6 The Docker backend
 
-It gets no sandboxes (S14). A Docker deployment has no Ceph, and S13's 30-day storage would sit on one unreplicated
+It gets no sandboxes for now (S14). A Docker deployment has no Ceph, and S13's 30-day storage would sit on one unreplicated
 local disk. If Docker deployments want sandboxes later, the review's Docker findings are where to start:
 - a separate sandbox channel process, so the runner channel keeps its "no Docker parameters through" invariant;
 - the firewall's move to a list of bridges;
@@ -267,8 +269,8 @@ local disk. If Docker deployments want sandboxes later, the review's Docker find
     concurrent calls never pass either cap.
 - **Refused, not queued.** A sandbox that does not fit is refused at once with the reason. No runner or other sandbox
   is stopped to make room.
-- **Only while the runner runs.** A sandbox is made or woken only while the account's runner is running. The calling
-  session is on it, so this holds whenever the tool is called.
+- **No runner needed.** A sandbox runs on the cluster whatever runner the calling session is on (S15). It needs no
+  managed runner awake, and a self-registered machine going offline does not touch it beyond S12's idle rule.
 
 ## 6. Lifetime
 
@@ -296,7 +298,7 @@ A sandbox runs **for** a session: the one that created it, or the last one that 
 | --- | --- |
 | 30 days after its last stop, unless woken before. The PVC is deleted without any Pod being started | `EXPIRED` |
 | A session calls `sandbox_delete`, or the owner presses Delete | `AGENT` / `OWNER` |
-| The account's runner is deleted, or the account is | `RUNNER_DELETED` / `ACCOUNT_DELETED` |
+| The account is deleted | `ACCOUNT_DELETED` |
 
 - **A stop keeps everything on the PVC (S13):** the image's directories as the agent left them, `/tmp`, `/work`, and
   the supervisor's records. Processes end. A wake starts a new run Pod, and the agent starts its services again.
@@ -308,15 +310,17 @@ A sandbox runs **for** a session: the one that created it, or the last one that 
   - a sandbox is active while the supervisor runs any command or a client is attached;
   - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
   - its session also counts while it has a turn running or a job;
-  - a runner that failed or waits for room has no turns, so its sandboxes stop after 15 minutes rather than holding
-    the pool for 8 hours.
+  - a runner that failed, waits for room or went offline (a laptop closed) has no turns, so its sandboxes stop after
+    15 minutes rather than holding the pool for 8 hours.
 - **Notices.** Five minutes before a TTL or idle stop, the session is told, in the way a `bg_run` job reports. A
   sandbox that becomes `RUNNING` or `FAILED` after `sandbox_create` or `sandbox_wake` wakes its session with the
   result.
-- **The runner stays awake under a running sandbox.** `SANDBOX` is a new `ManagedRunnerWork` reason for the sleep
-  decision only, not `WAKING_WORK` (`managed-runner-work.ts:124`). A stopped sandbox holds nothing awake.
+- **A managed runner stays awake while a sandbox runs for one of its sessions.** `SANDBOX` is a new
+  `ManagedRunnerWork` reason for the sleep decision only, not `WAKING_WORK` (`managed-runner-work.ts:124`). A stopped
+  sandbox holds nothing awake, and a sandbox running for a session on a self-registered machine holds no managed
+  runner awake.
 - **A runner restart** leaves the sandbox running; it is a separate Pod. A `bg_run` job in it lives or dies with the
-  runner's container as every job does: jobs are handed across a runner self-update (`background_job_handoff.go`).
+  runner as every job does: jobs are handed across a runner self-update (`background_job_handoff.go`).
   If the job's client dies, §8's reattach window applies.
 - **A node restart** ends every run Pod (`LOST`). Every PVC stays; the sandboxes can be woken.
 - **The sweep,** every minute while managed runners are on:
@@ -338,16 +342,17 @@ A sandbox runs **for** a session: the one that created it, or the last one that 
 | `sandbox_stop` | `id` | a receipt; storage kept until the purge date it names |
 | `sandbox_delete` | `id` | a receipt; stops it if running, then deletes its storage |
 
-- **Where they are offered:** to a session on a managed runner while the switch is on. Elsewhere they refuse with
-  "Sandboxes are an Orbit Cloud feature. This runner is your own machine: use its Docker."
+- **Where they are offered:** to every session of the account while the switch is on, on its managed runner and on
+  any machine it registered (S15), once that runner runs a release that has them. An older runner simply lacks them.
+  Against a deployment whose switch is off, a current runner refuses with "This Orbit server has no sandboxes."
 - **Gate:** `sandbox_create` and `sandbox_wake` are refused in Plan and Don't Ask, with what to do instead. The
   **apiserver** enforces this from the calling session's recorded `permissionMode`, so `orbit sandbox create` and a
   direct call meet the same rule; the tool's refusal is only the friendly front. They need no card in any other mode
   (S4): making or waking a sandbox runs nothing. What runs in it is gated where it runs: `orbit sandbox exec` under
   the engine's shell permission rules, and `bg_run {sandbox}` under its gate (§7.3).
 - **Who can use a sandbox:** any session of the account (S9). Another account gets 404 on every route.
-- **`seed: checkout`** is done by the runner once the sandbox is running, as the `SEEDING` step. It may fail on its
-  own with `SEED_FAILED`, with the sandbox kept running for a retry by `cp`. It writes into `/work`:
+- **`seed: checkout`** is done by the runner once the sandbox is running, as the `SEEDING` step. From a registered machine the bundle
+  and tar go over that machine's own connection. It may fail on its own with `SEED_FAILED`, with the sandbox kept running for a retry by `cp`. It writes into `/work`:
   - a `git bundle` of the worktree's `HEAD`, cloned there, because a worktree's `.git` is a pointer file that would
     dangle;
   - then a tar of tracked changes and untracked files that are not ignored, and the deletions;
@@ -369,7 +374,8 @@ A sandbox runs **for** a session: the one that created it, or the last one that 
 - **Credential:** the CLI calls with the runner's credential and names its session (S9: attribution, not access).
 - **Copying out:** the sandbox is untrusted, so the CLI extracts only regular files, directories and symlinks that
   stay inside the destination. It refuses absolute paths, `..`, devices and links pointing out, and enforces the
-  byte and entry caps while it reads the stream, not after.
+  byte and entry caps while it reads the stream, not after. On Windows it also refuses drive letters, `\`, reserved
+  names (`CON`, `NUL`…) and names that differ only in case; on macOS, names that differ only in case.
 
 ### 7.3 `bg_run` in a sandbox
 
@@ -390,11 +396,11 @@ This is the verification path: the test run an agent cites happened in the sandb
 
 ### 7.4 Guidance
 
-A `guide` topic, `sandbox`, and one line in the agent instructions, for Cloud sessions only:
+A `guide` topic, `sandbox`, and one line in the agent instructions, for every session while the switch is on:
 
 > When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there with
 > `bg_run {sandbox}`. Keep your work under `/work`. Stop it when you are done; it is kept for 30 days and
-> `sandbox_wake` brings it back as it was, but you must start its services again.
+> `sandbox_wake` brings it back as it was, but you must start its services again. On your own machine, its Docker is usually faster when it has one.
 
 ## 8. The exec and archive paths
 
@@ -412,20 +418,18 @@ the starting size and, to reattach, a command id and an output offset.
 - **Shared state.** Open execs, their attached clients and `lastExecAt` are rows (`ManagedSandboxExec`) with a
   heartbeat, so every apiserver sees the same counts. At most 8 execs are attached per sandbox.
 
-**Archive:** `PUT` / `GET /api/sandboxes/:id/archive?path=` streams a tar, at most 2 GiB, as `/.orbit/init ctl tar`
-over `pods/exec` in both directions.
+**Copies** use the same WebSocket: `orbit sandbox cp` and the seed run `/.orbit/init ctl tar-in <path>` or `tar-out
+<path>` and stream the tar as stdin or stdout, at most 2 GiB. There is no archive route. A request body would meet
+every proxy's body limit between a registered machine and Orbit (Q5); a WebSocket stream does not.
 
 **Gateway:** `gateway/nginx.conf`, `gateway/several-apiservers/server/routes.conf` and the production ingress each
-gain two locations:
-- `/api/sandboxes/*/exec`: upgrade passed through, long read and send timeouts, with the apiserver pinging every 30
-  s so a quiet test is not cut at `proxy_read_timeout`;
-- `/api/sandboxes/*/archive`: `client_max_body_size 2g`, `proxy_request_buffering off`.
-
-Whether production's path from runners crosses a CDN with its own body limit is Q5.
+gain one location, `/api/sandboxes/*/exec`: upgrade passed through, long read and send timeouts, with the apiserver
+pinging every 30 s so a quiet test is not cut at `proxy_read_timeout`. Whether a CDN or proxy on production's public
+path limits WebSocket duration or idle time is Q5.
 
 **Auth on these routes:**
-- the runner credential with its managed-instance headers, as every runner call carries (`transport.go:510-514`),
-  naming a session of the same account;
+- the calling runner's credential, as every runner call carries it (`transport.go:510-514`; a managed runner adds
+  its managed-instance headers), naming a session of the same account on that runner;
 - or the owner's web login, as the browser viewer takes it (`?access_token=` on the upgrade).
 
 Personal access tokens and terminal credentials are refused, as the viewer refuses them. Another account, and a
@@ -453,7 +457,7 @@ which session, which sandbox, when, exit code. The command line is not recorded,
 `ManagedSandbox`:
 
 - `id`, the public id;
-- `accountId`, `createdBySessionId`, `runsForSessionId`, `runnerId`, `deploymentId`;
+- `accountId`, `createdBySessionId`, `runsForSessionId`, `createdByRunnerId` (attribution only), `deploymentId`;
 - `imageRef`, `imageDigest`, `manifest` (the unpack Pod's directory list, environment and working directory);
 - `pvcName`, `podName`;
 - `cpu`, `memoryMiB`, `diskGiB`, and the reservation it holds: `reservedCpu`, `reservedMemoryMiB`,
@@ -509,7 +513,8 @@ constraint. Purged rows are kept 30 days, then deleted.
 thresholds set, and Q8's numbers in the profile. Accepted when:
 
 1. A Cloud session creates a sandbox with the default image and `seed: checkout`. It starts Postgres, runs the
-   apiserver's pg specs with `bg_run {sandbox}`, and the job is cited as a TOOL_CALL.
+   apiserver's pg specs with `bg_run {sandbox}`, and the job is cited as a TOOL_CALL. A session on a registered
+   machine on another network (a Mac, and a Windows machine) does the same, including `cp` of 1 GiB both ways.
 2. `orbit sandbox exec <id> -- false` exits 1, and `orbit sandbox exec <id>` gives an interactive shell.
 3. **Wake:** after a stop, `sandbox_wake` from a **different** session of the account finds the same `/work`, the
    packages installed with `apt`, and the Postgres data. That holds for a `postgres:17` sandbox and for the default
@@ -529,12 +534,14 @@ thresholds set, and Q8's numbers in the profile. Accepted when:
    - the webhook refuses a sandbox Pod without the runtime class, or with a host path or added capability;
    - create and wake are refused while the RuntimeClass, StorageClass or NetworkPolicy is missing;
    - §4.4's egress results hold on .3.
-9. A hostile tar on copy-out (`..`, an absolute path, a link pointing out, a device) is refused.
+9. A hostile tar on copy-out (`..`, an absolute path, a link pointing out, a device) is refused, on Linux, macOS
+   and Windows.
 10. Plan-mode create is refused through the tool, through `orbit sandbox create`, and through a direct call.
 11. A run Pod deleted by hand marks its sandbox `LOST`. A PVC made by hand in the namespace is deleted after the grace.
-12. On a self-hosted runner, with the switch off, and under the Docker backend, the tools are refused or absent as §3
-    and §7.1 say.
-13. A runner does not sleep under a running sandbox, and sleeps under a stopped one.
+12. With the switch off, and under the Docker backend, the tools are refused or absent as §3 and §7.1 say, on a
+    managed runner and on a registered machine alike.
+13. A managed runner does not sleep under a sandbox running for one of its sessions, and sleeps under a stopped one,
+    or under one running for a registered machine's session.
 
 **v1.1:** §9's v1.1 surfaces.
 
@@ -548,7 +555,8 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
   v1 goes to .3.
 - **Q3.** Whether the operator wants a narrower egress allowance for sandboxes (for example, package mirrors only).
   S6 says all public addresses until asked otherwise.
-- **Q5.** Whether production runners reach the apiserver through a CDN or proxy with its own body or upgrade limits.
+- **Q5.** Whether production's public path (which registered machines use) has a CDN or proxy that limits
+  WebSocket upgrades, duration or idle time.
 - **Q7.** Which RBAC verb a WebSocket `pods/exec` needs on k3s v1.37.
 - **Q8.** The sandbox budget on .3: how much of the 10 TiB usable goes to sandboxes, and the CPU and memory requests
   all running sandboxes may hold. The node has 8 CPU and 62 GiB and also runs Ceph. A starting point for the owner and
