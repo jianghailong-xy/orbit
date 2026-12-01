@@ -88,6 +88,7 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
       username: 'system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager',
     },
     runtimeClass: 'gvisor',
+    baseImage: `registry.invalid/orbit-sandbox-base@sha256:${'b'.repeat(64)}`,
     storageClass: 'sandbox-data-xfs',
     budget: { cpu: '16', memory: '64Gi', ephemeralStorage: '100Gi', pods: 8, attachments: 8, storage: '2Ti' },
     sandboxBlockedCidrs: ['203.0.113.10/32', '198.51.100.0/24'],

@@ -141,6 +141,8 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['the runner manager\'s identity', (s, p) => (s.context.username = p.admission.managerUsername), /must not be admission\.managerUsername/],
     ['no runtime class', (s) => delete s.runtimeClass, /sandbox\.runtimeClass must be a non-empty string/],
     ['a runtime class that is no DNS subdomain', (s) => (s.runtimeClass = 'G Visor'), /sandbox\.runtimeClass must be a DNS subdomain/],
+    ['no base image', (s) => delete s.baseImage, /sandbox\.baseImage must be a non-empty string/],
+    ['a base image by tag', (s) => (s.baseImage = 'registry.invalid/orbit-sandbox-base:latest'), /sandbox\.baseImage must be pinned by digest/],
     ['another StorageClass', (s) => (s.storageClass = 'runner-data'), /sandbox\.storageClass must be sandbox-data-xfs/],
     ['a placeholder', (s) => (s.runtimeClass = 'REPLACE_ME'), /sandbox\.runtimeClass is still a placeholder/],
     ['a budget cpu that is no quantity', (s) => (s.budget.cpu = 'many'), /sandbox\.budget\.cpu is not a quantity/],

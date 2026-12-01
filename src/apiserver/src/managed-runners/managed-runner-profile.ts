@@ -160,6 +160,11 @@ export interface ManagedRunnerSandboxProfile {
   };
   /** The gVisor RuntimeClass every sandbox Pod runs under. */
   runtimeClass: string;
+  /**
+   * `orbit-sandbox-base` pinned by digest (`<repository>@sha256:<64 hex>`): `scratch` plus `orbit-sandbox-init` at
+   * `/.orbit/init`, shipped with each release (§4.3). The run Pod, the unpack Pod's init container and the canary run it.
+   */
+  baseImage: string;
   /** Always `sandbox-data-xfs`. */
   storageClass: string;
   /** The sandboxes' share, carved out of the runners' (§5): every dimension the pool counts, and the Ceph bytes kept. */
@@ -485,6 +490,7 @@ function sandboxOf(
       username: text('sandbox.context.username'),
     },
     runtimeClass: text('sandbox.runtimeClass', DNS_SUBDOMAIN, 'must be a DNS subdomain'),
+    baseImage: text('sandbox.baseImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
     storageClass: text('sandbox.storageClass', new RegExp(`^${SANDBOX_STORAGE_CLASS}$`), `must be ${SANDBOX_STORAGE_CLASS}`),
     budget: {
       cpu: text('sandbox.budget.cpu', QUANTITY, 'is not a quantity'),
