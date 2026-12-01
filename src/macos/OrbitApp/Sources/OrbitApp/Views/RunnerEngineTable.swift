@@ -29,7 +29,7 @@ struct RunnerEngineTableRow: View {
                         }
                     }
                 }
-                .frame(width: 220, alignment: .leading)
+                .frame(width: 190, alignment: .leading)
                 Group {
                     if let status {
                         Text(status.text)
@@ -40,17 +40,19 @@ struct RunnerEngineTableRow: View {
                                         in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
-                .frame(width: 150, alignment: .leading)
+                .frame(width: 120, alignment: .leading)
                 Text(quota(windows))
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let open, health.installed == true {
                     Button { open() } label: { Label("Add account", systemImage: "plus") }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .tint(OrbitTokens.Palette.brand)
+                        .fixedSize()
                         .disabled(offline)
                 }
                 Menu {
