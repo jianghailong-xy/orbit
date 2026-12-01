@@ -408,19 +408,38 @@ struct ModelRoutingFigures<Runs: RoutingRuns>: View {
     let kind: ModelRoutingBlockRow.Kind
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(ModelRouting.ranAt).foregroundStyle(.secondary)
-            ranAt
-            Spacer(minLength: 8)
-            if runs.figures.runs > 0 {
-                Text([ModelRouting.plural(runs.figures.runs, "run"),
-                      "\(ModelRouting.doneText(runs.figures)) \(ModelRouting.columnDone.lowercased())",
-                      ModelRouting.rowCostText(runs.figures)].joined(separator: " · "))
-                    .monospacedDigit()
+        // One line where it fits; else the runs, share done and cost go under Ran at rather than lose the cost.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                ranAtLine
+                Spacer(minLength: 8)
+                totals
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                ranAtLine
+                totals
             }
         }
         .font(.orbitLabel)
         .lineLimit(1)
+    }
+
+    private var ranAtLine: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(ModelRouting.ranAt).foregroundStyle(.secondary)
+            ranAt
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder private var totals: some View {
+        if runs.figures.runs > 0 {
+            Text([ModelRouting.plural(runs.figures.runs, "run"),
+                  "\(ModelRouting.doneText(runs.figures)) \(ModelRouting.columnDone.lowercased())",
+                  ModelRouting.rowCostText(runs.figures)].joined(separator: " · "))
+                .monospacedDigit()
+                .fixedSize()
+        }
     }
 
     @ViewBuilder private var ranAt: some View {
