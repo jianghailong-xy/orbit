@@ -33,7 +33,7 @@ function table(rows) {
 
 function shot(page, size, client) {
   const file = `shots/${page.key}-${size.key}-${client}.png`;
-  const who = client === 'web' ? 'web' : client === 'mac-after' ? 'Mac after the foundation task' : 'Mac';
+  const who = client === 'web' ? 'web' : client === 'mac-after' ? 'Mac after' : 'Mac';
   return existsSync(join(BOARD, file))
     ? `<a href="${file}"><img src="${file}" alt="${esc(page.title)} on the ${who} at ${size.key}" loading="lazy"></a>`
     : `<div class="missing">no ${client} shot</div>`;
@@ -49,7 +49,7 @@ const sections = PAGES.map((page) => `
   <div class="pair${hasAfter(page, size) ? ' three' : ''}">
     <div><h3>Web · ${size.key}</h3>${shot(page, size, 'web')}</div>
     <div><h3>Mac${hasAfter(page, size) ? ' before' : ''} · ${size.key}</h3>${shot(page, size, 'mac')}</div>
-    ${hasAfter(page, size) ? `<div><h3>Mac after the shared foundation · ${size.key}</h3>${shot(page, size, 'mac-after')}</div>` : ''}
+    ${hasAfter(page, size) ? `<div><h3>Mac after · ${size.key}</h3>${shot(page, size, 'mac-after')}</div>` : ''}
   </div>`).join('')}
   <h3 class="diff-h">Differences</h3>
   ${table(DIFFERENCES[page.key] ?? [])}
