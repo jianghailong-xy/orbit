@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -149,8 +148,8 @@ func (l legacyInstall) assertAlicesBin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st := fi.Sys().(*syscall.Stat_t); int(st.Uid) != uid || int(st.Gid) != gid {
-			t.Fatalf("%s belongs to %d:%d, want alice's %d:%d", path, st.Uid, st.Gid, uid, gid)
+		if st, _ := unixStatOf(fi); int(st.uid) != uid || int(st.gid) != gid {
+			t.Fatalf("%s belongs to %d:%d, want alice's %d:%d", path, st.uid, st.gid, uid, gid)
 		}
 	}
 }
@@ -649,8 +648,8 @@ func TestUserBinSelfUpdateReplacesTheCopyInOrbitBin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st := fi.Sys().(*syscall.Stat_t); st.Uid != 65534 {
-			t.Fatalf("%s belongs to uid %d after a root swap, want the directory's owner 65534", real, st.Uid)
+		if st, _ := unixStatOf(fi); st.uid != 65534 {
+			t.Fatalf("%s belongs to uid %d after a root swap, want the directory's owner 65534", real, st.uid)
 		}
 	}
 }
@@ -724,8 +723,8 @@ func (l linkedInstall) assertRootsOwn(t *testing.T, want string) {
 		t.Fatalf("%s has mode %04o, want 0755", l.link, fi.Mode().Perm())
 	}
 	uid, gid := machineOwner()
-	if st := fi.Sys().(*syscall.Stat_t); int(st.Uid) != uid || int(st.Gid) != gid {
-		t.Fatalf("%s belongs to %d:%d, want %d:%d", l.link, st.Uid, st.Gid, uid, gid)
+	if st, _ := unixStatOf(fi); int(st.uid) != uid || int(st.gid) != gid {
+		t.Fatalf("%s belongs to %d:%d, want %d:%d", l.link, st.uid, st.gid, uid, gid)
 	}
 	if got, err := filepath.EvalSymlinks(l.link); err != nil || got != mustEval(t, l.link) || !rootsAlone(got) {
 		t.Fatalf("%s resolves to %q (%v), a file alice can change", l.link, got, err)
