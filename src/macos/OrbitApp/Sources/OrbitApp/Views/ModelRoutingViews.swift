@@ -249,19 +249,23 @@ struct ModelRoutingBlockRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             #if os(iOS)
-            // A phone has no Quality column: the provider and the Quality line run under the name.
+            // A phone, as Android's row (d462b3f916): the name on its own line, whole; under it the provider or account
+            // count, Tier and Price; then the Quality line. There is no Quality column.
             VStack(alignment: .leading, spacing: 2) {
+                nameCell.frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 10) {
-                    nameCell.frame(maxWidth: .infinity, alignment: .leading)
+                    Text(ModelRouting.accountsText(block))
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     tierCell.frame(width: ModelRoutingColumns.tier, alignment: .leading)
                     priceCell
                 }
-                Group {
-                    Text(ModelRouting.accountsText(block)).foregroundStyle(.secondary).lineLimit(1)
-                    qualityCell
-                }
-                .font(.orbitListSubtitle)
                 .padding(.leading, ModelRoutingColumns.chevron + 4)
+                qualityCell
+                    .font(.orbitListSubtitle)
+                    .padding(.leading, ModelRoutingColumns.chevron + 4)
             }
             #else
             HStack(spacing: 10) {
@@ -349,7 +353,7 @@ struct ModelRoutingAccountRow: View {
             HStack(spacing: 10) {
                 Text(account.providerLabel ?? "—")
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .padding(.leading, ModelRoutingColumns.account)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Group {
