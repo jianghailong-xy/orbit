@@ -484,7 +484,7 @@ function exitCodeOf(status: ExecStatus, what: string): { exitCode: number } {
  * `pods/exec` over a WebSocket: a GET upgrade, which the API authorizes by `get` and `create` on
  * `pods/exec`. The request deadline covers the upgrade only; an open exec has none.
  */
-function openExec(client: Omit<KubeHttpClientOptions, 'filesNamespace'>, pod: string, options: KubeExecOptions): Promise<KubeExec> {
+async function openExec(client: Omit<KubeHttpClientOptions, 'filesNamespace'>, pod: string, options: KubeExecOptions): Promise<KubeExec> {
   if (options.command.length === 0) throw new Error('an exec needs a command');
   const what = `EXEC pods ${objectName(pod)}`;
   const url = new URL(`/api/v1/namespaces/${client.namespace}/pods/${pod}/exec`, client.server);

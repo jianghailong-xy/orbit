@@ -336,7 +336,7 @@ test('what the API refuses is a KubeApiError: the upgrade, and a command that co
 test('an API server that cannot be reached rejects the exec', { timeout: 20_000 }, async () => {
   const kube = sandboxKubeClient({ server: 'https://127.0.0.1:1', namespace: 'orbit-cloud-sandboxes', tls: CLIENT_TLS, requestTimeoutMs: 2_000 });
   await assert.rejects(kube.exec('sandbox-a', { command: ['true'] }), KubeAmbiguousError);
-  assert.throws(() => kube.exec('sandbox-a/../x', { command: ['true'] }), /not a Kubernetes object name/);
+  await assert.rejects(kube.exec('sandbox-a/../x', { command: ['true'] }), /not a Kubernetes object name/);
 });
 
 // ---- LOST detection and the fake ----------------------------------------------------------------
