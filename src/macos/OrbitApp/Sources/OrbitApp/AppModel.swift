@@ -280,6 +280,9 @@ final class AppModel {
             }
         }
     }
+    /// The Mac's New project opened the draft on screen to create a project, so the draft says so (the web's
+    /// `?intent=project`). One-shot: the draft clears it on send, on dismiss and when it is left. Only the Mac sets it.
+    var projectDraftIntent = false
     /// True while a new-session draft is showing on the Agents stack: the three-column detail pane
     /// renders it inline, the compact shell pushes it (`NewSessionView` either way). A read of the
     /// stack like every other fact here — the draft is a frame, not a flag beside one. Cleared once a

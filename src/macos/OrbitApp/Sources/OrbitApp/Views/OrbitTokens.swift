@@ -36,6 +36,8 @@ enum OrbitTokens {
         static let brandStrong = Color(light: OrbitTokens.hex(0x245AE0), dark: OrbitTokens.hex(0x7AA2FF))
         /// `--brand-tint`: a selected row's fill.
         static let brandTint = Color(light: OrbitTokens.hex(0xEAF1FF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.16))
+        /// `--brand-border`: the edge of a brand-tinted strip.
+        static let brandBorder = Color(light: OrbitTokens.hex(0xBCD3FF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.32))
         /// `--brand-tint-hover`.
         static let brandTintHover = Color(light: OrbitTokens.hex(0xE1EBFF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.24))
         /// `--warning-solid`: the sidebar's waiting counts.

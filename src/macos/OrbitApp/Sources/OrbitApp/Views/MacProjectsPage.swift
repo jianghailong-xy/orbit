@@ -96,6 +96,8 @@ struct MacProjectsPage: View {
         model.selectedSection = .agents
         model.selectedAgentID = workspace.id
         model.newSessionInCurrentAgent()
+        // The web's `?intent=project`: the same new session, framed as the start of a project.
+        model.projectDraftIntent = model.composingAgentSession
     }
 
     // MARK: rows
