@@ -26,9 +26,9 @@ export const AFTER_RUNS = {
   session: 'Mac after: the session console task (354BJRAm80Bfre1omSanI), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46666227833">46666227833</a> (macos-15), same harness and seed, 2026-12-01.',
   wiki: 'Mac after: the wiki and Drive task (354BJRC2eqzYN4qSzi0iF), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46634810856">46634810856</a> (macos-15).',
   drive: 'Mac after: the wiki and Drive task (354BJRC2eqzYN4qSzi0iF), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46634810856">46634810856</a> (macos-15).',
-  projects: 'Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46653619582">46653619582</a> (macos-15); shots from before it are in shots/projects-tasks-before/.',
-  project: 'Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46653619582">46653619582</a> (macos-15); shots from before it are in shots/projects-tasks-before/.',
-  tasks: 'Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46653619582">46653619582</a> (macos-15); shots from before it are in shots/projects-tasks-before/.',
+  projects: 'Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46692115845">46692115845</a> (macos-15); shots from before it are in shots/projects-tasks-before/, and the draft New project opens is in shots/projects-tasks-compare/ (newproject-*).',
+  project: 'Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46692115845">46692115845</a> (macos-15); shots from before it are in shots/projects-tasks-before/, and the draft New project opens is in shots/projects-tasks-compare/ (newproject-*).',
+  tasks: 'Mac after: the projects and tasks task (354BJRBSSSxvv1sRxU9DS), GitHub Actions run <a href="https://github.com/jianghailong-xy/orbit/actions/runs/46692115845">46692115845</a> (macos-15); shots from before it are in shots/projects-tasks-before/, and the draft New project opens is in shots/projects-tasks-compare/ (newproject-*).',
 };
 
 const F = 'foundation';
