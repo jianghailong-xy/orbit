@@ -3674,7 +3674,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
       // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
       // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
-      '1951_account_purge'],
+      '1951_account_purge',
+      // 1970 adds user.drive_quota_bytes (nullable) and user.drive_quota_unlimited (default false) with a CHECK over
+      // the two. Only `user` is touched: no task, preserved relation, trigger, function or DONE fence changes.
+      '1970_user_drive_quota'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
