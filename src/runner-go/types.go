@@ -1090,6 +1090,9 @@ type RepoCleanupResultRequest struct {
 	State        string `json:"state,omitempty"`
 	RescueBranch string `json:"rescueBranch,omitempty"`
 	Message      string `json:"message,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on a "failed" cleanup that could not save the rescue branch because git
+	// has no name or email for Root; nothing was cleared.
+	Code string `json:"code,omitempty"`
 }
 
 // InstallCommand mirrors @orbit/shared: install one engine's CLI on this machine. Redelivered
@@ -1437,6 +1440,10 @@ type MergeResultRequest struct {
 	Conflicts       []string       `json:"conflicts,omitempty"`
 	Message         string         `json:"message,omitempty"`
 	Recovery        *MergeRecovery `json:"recovery,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on an "error" refused because git has no name or email for Root, the
+	// repository whose .git/config the answer is saved to (git_identity.go). Nothing was written.
+	Code string `json:"code,omitempty"`
+	Root string `json:"root,omitempty"`
 }
 
 // CommitCommand mirrors @orbit/shared: a request to commit a live session's uncommitted
@@ -1494,6 +1501,10 @@ type CommitResultRequest struct {
 	// Summary is, for "error", the runner's own plain sentence about why the commit failed and
 	// what to do, beside git's words in Message.
 	Summary string `json:"summary,omitempty"`
+	// Code is GIT_IDENTITY_MISSING on an "error" refused because git has no name or email for Root, the
+	// repository whose .git/config the answer is saved to (git_identity.go). Nothing was committed.
+	Code string `json:"code,omitempty"`
+	Root string `json:"root,omitempty"`
 }
 
 // CommitErrorExpiry names a commit this runner reported as failed whose reason no longer holds —
@@ -1730,6 +1741,10 @@ type ClaimedSession struct {
 	// CreateWorkDir: Orbit made this workspace in a new folder, which the runner makes before the
 	// engine starts — only inside its own repos root (create_workdir.go). Absent otherwise.
 	CreateWorkDir bool `json:"createWorkDir,omitempty"`
+	// DriveChat: a session of the owner's Drive-chat workspace, whose WorkDir is the mounted drive
+	// (docs/drive-chat-runs-on-cloud.md S7a-S7d, drive_chat_cwd.go). Sent only to a runner that declares
+	// driveChatCwdCapabilityV1. Absent otherwise.
+	DriveChat bool `json:"driveChat,omitempty"`
 	// WorkSubdir is the folder below WorkDir a session with no branch runs in (POST /sessions workSubdir, what
 	// `orbit` in a subfolder sends): relative and normalized. The engine starts in WorkDir/WorkSubdir, and not at
 	// all when that folder is missing or, symlinks followed, lies outside WorkDir (work_subdir.go). Empty: WorkDir.
@@ -1979,6 +1994,8 @@ type ReclaimSession struct {
 	AutoInitGit bool `json:"autoInitGit,omitempty"`
 	// CreateWorkDir, cf. ClaimedSession.CreateWorkDir.
 	CreateWorkDir bool `json:"createWorkDir,omitempty"`
+	// DriveChat, cf. ClaimedSession.DriveChat.
+	DriveChat bool `json:"driveChat,omitempty"`
 	// WorkSubdir, cf. ClaimedSession.WorkSubdir.
 	WorkSubdir string `json:"workSubdir,omitempty"`
 	// MergeTarget, cf. ClaimedSession.MergeTarget.
@@ -2168,6 +2185,10 @@ type RunFinalizeRequest struct {
 	// an acceptance command that passed, with not one commit on its branch, and nothing anywhere
 	// says so.
 	CaptureError string `json:"captureError,omitempty"`
+	// CaptureErrorCode is GIT_IDENTITY_MISSING when the work was not committed because git has no name or
+	// email for CaptureErrorRoot, the repository whose .git/config the answer is saved to.
+	CaptureErrorCode string `json:"captureErrorCode,omitempty"`
+	CaptureErrorRoot string `json:"captureErrorRoot,omitempty"`
 	// WorktreeDirty reports pending changes or detached work that still needs to reach the branch.
 	// No omitempty: a clean checkout has to say false, or a server reads the field as unreported.
 	WorktreeDirty bool `json:"worktreeDirty"`

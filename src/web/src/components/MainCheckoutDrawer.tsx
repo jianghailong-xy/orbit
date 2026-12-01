@@ -52,6 +52,7 @@ const VERB: Record<MainCheckoutActionKind, string> = {
   push: 'push',
   rescue: 'save the main checkout',
   discard: 'discard the files',
+  set_identity: 'set the git name and email',
 };
 
 export function checkedAgo(iso: string | undefined, now = Date.now()): string {
@@ -98,6 +99,8 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set());
   const [inFlight, setInFlight] = useState<{ requestId: string; kind: MainCheckoutActionKind } | null>(null);
   const [lastResult, setLastResult] = useState<MainCheckoutActionResult | null>(null);
+  // The action behind lastResult, as asked: what a GIT_IDENTITY_MISSING line in the drawer sends again.
+  const [lastRequest, setLastRequest] = useState<Omit<MainCheckoutActionRequest, 'requestId'> | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -111,6 +114,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
     setPath(null);
     setUnchecked(new Set());
     setLastResult(null);
+    setLastRequest(null);
   }, [ws]);
 
   const viewQ = useQuery({
@@ -156,6 +160,8 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
   const settle = useCallback(
     (result: MainCheckoutActionResult) => {
       if (!ws) return;
+      // set_identity answers the identity form, which says its own outcome; the line it answers stays until the retry's.
+      if (result.kind === 'set_identity') return;
       setLastResult(result);
       void qc.invalidateQueries({ queryKey: ['workspaces'] });
       // A stale refusal is answered by reading the checkout again: the open drawer redraws what is there now.
@@ -176,8 +182,8 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
   );
 
   const run = useCallback(
-    async (req: Omit<MainCheckoutActionRequest, 'requestId'>) => {
-      if (!ws) return;
+    async (req: Omit<MainCheckoutActionRequest, 'requestId'>): Promise<MainCheckoutActionResult | null> => {
+      if (!ws) return null;
       const requestId = newRequestId();
       const post: MainCheckoutActionPost = {
         ...req,
@@ -185,18 +191,23 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         ...(o.sessionId ? { initiatedFromSessionId: o.sessionId } : {}),
       };
       setInFlight({ requestId, kind: req.kind });
-      setLastResult(null);
+      if (req.kind !== 'set_identity') {
+        setLastResult(null);
+        setLastRequest(req);
+      }
       try {
         let answer = await postMainCheckoutAction(ws, post);
         const deadline = Date.now() + (MAIN_CHECKOUT_ACTION_TIMEOUT_SECONDS + 30) * 1000;
         while (answer.status === 'pending' && answer.result?.status !== 'waiting' && Date.now() < deadline) {
           await sleep(POLL_MS);
-          if (!mounted.current) return;
+          if (!mounted.current) return null;
           answer = await postMainCheckoutAction(ws, post);
         }
         if (answer.result && mounted.current) settle(answer.result);
+        return answer.result ?? null;
       } catch (e) {
         if (mounted.current) message.error(`Couldn't ${VERB[req.kind]}`, (e as Error).message);
+        return null;
       } finally {
         if (mounted.current) setInFlight((cur) => (cur?.requestId === requestId ? null : cur));
       }
@@ -220,6 +231,16 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
     const s = fresh.snapshot;
     void run({ kind: 'push', root: s.root, fingerprint: s.fingerprint });
   }, [ws, qc, run, message]);
+
+  // set_identity first; only once it is done is the refused action sent again, through its usual fingerprint check.
+  const setIdentity = useCallback(
+    async (i: { name: string; email: string; retry: Omit<MainCheckoutActionRequest, 'requestId'> }) => {
+      const result = await run({ kind: 'set_identity', root: i.retry.root, fingerprint: i.retry.fingerprint, name: i.name, email: i.email });
+      if (result?.status === 'done') void run(i.retry);
+      return result;
+    },
+    [run],
+  );
 
   const cancel = useCallback(
     (requestId: string) => {
@@ -254,13 +275,14 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
             rescue: (i) => void run({ kind: 'rescue', ...i }),
             push: () => void push(),
             cancel,
+            setIdentity,
             askAgent: o.askAgent,
             openNewSession: o.openNewSession,
             cleanUp: o.cleanUp,
             viewChanges: o.viewChanges,
           }
         : null,
-    [ws, o.sessionId, o.sessionTitle, o.sessionBranch, o.actionsSupported, o.health, o.targets, inFlight, run, push, cancel,
+    [ws, o.sessionId, o.sessionTitle, o.sessionBranch, o.actionsSupported, o.health, o.targets, inFlight, run, push, cancel, setIdentity,
       o.askAgent, o.openNewSession, o.cleanUp, o.viewChanges],
   );
 
@@ -280,6 +302,7 @@ export function useMainCheckoutController(o: MainCheckoutControllerOptions): {
         unchecked={unchecked}
         setUnchecked={setUnchecked}
         lastResult={lastResult}
+        lastRequest={lastRequest}
         onCommit={(chosen) =>
           snapshot &&
           void run({
@@ -340,6 +363,7 @@ export function MainCheckoutDrawer({
   unchecked,
   setUnchecked,
   lastResult,
+  lastRequest,
   onCommit,
   onMove,
   onRescue,
@@ -358,6 +382,7 @@ export function MainCheckoutDrawer({
   unchecked: ReadonlySet<string>;
   setUnchecked: (next: ReadonlySet<string>) => void;
   lastResult: MainCheckoutActionResult | null;
+  lastRequest?: Omit<MainCheckoutActionRequest, 'requestId'> | null;
   onCommit: (files: string[]) => void;
   onMove: (files: string[], targetSessionId: string) => void;
   onRescue: () => void;
@@ -479,8 +504,10 @@ export function MainCheckoutDrawer({
             noticeKind: 'main-checkout-action-result',
             notice: mainCheckoutResultLine(lastResult, { sessionId: host.sessionId, isolated: !!host.sessionBranch }).text,
             result: lastResult,
+            ...(lastResult.code === 'GIT_IDENTITY_MISSING' && lastRequest ? { retry: lastRequest } : {}),
           }}
           isolated={!!host.sessionBranch}
+          identityHost={host}
         />
       )}
       {view?.managedBranch && (

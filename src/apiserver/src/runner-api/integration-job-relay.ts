@@ -152,6 +152,7 @@ import { orderedIds } from '../common/lock-order';
 import { loggedRetry, withTransactionRetry, type RetryLogger } from '../common/transaction-retry';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import { MAX_LANDING_CHECK_EXEMPT_REASON_CHARS } from '../tasks/task-landing-check-exempt';
+import { gitIdentityRefusal, pauseForGitIdentity } from '../owner-requests/git-identity';
 
 /**
  * The heartbeat's half of the integration queue: what a runner is handed, and what it reports back
@@ -3179,7 +3180,39 @@ export async function applyIntegrationJobResult(
     // confirmation. Nobody is being asked to fix anything — the candidate is still the owner's, and
     // the new landing is already queued — so an item would be a todo whose only answer is "wait".
     // The third consecutive one is BLOCKED instead, and that result opens its item as any failure.
-    if (itemKind && !candidateMovedOn && !cancelRequested && promotion?.requeuedUnderConfirmation !== true && !caughtUp) {
+    // A task's landing that its runner refused because git has no name or email for the repository wrote nothing: it is
+    // paused, not failed. No item is opened about it — nobody has a fix to make — and the account owner is asked for an
+    // identity instead (owner-requests/git-identity.ts), whose answer queues the next generation of this landing. The
+    // job row keeps the ERROR · GIT_IDENTITY_MISSING it ended with; the task and its landing subject stay as they are.
+    // A promotion's check or landing is paused the same way when its candidate kept its place for it
+    // (`pausedForGitIdentity`, project-promotion.service.ts): it joins the same request, and the answer resumes it
+    // through the candidate's own doors.
+    const pausable = state === 'ERROR' && !!job.runnerId && !cancelRequested
+      && (job.kind === 'LAND_TASK' ? !!liveTaskId : promotion?.pausedForGitIdentity === true);
+    const identity = pausable
+      ? gitIdentityRefusal(body.errorCode, (body.errorDetail as Record<string, unknown> | null | undefined)?.root)
+      : null;
+    if (identity) {
+      const landingSession = job.landingId
+        ? (await tx.projectLanding.findUnique({ where: { id: job.landingId }, select: { sessionId: true } }))?.sessionId ?? null
+        : null;
+      const coordinator = landingSession || job.sessionId ? null
+        : (await tx.project.findUnique({ where: { id: job.projectId }, select: { coordinatorSessionId: true } }))?.coordinatorSessionId ?? null;
+      const askingSessionId = landingSession ?? job.sessionId ?? coordinator;
+      if (askingSessionId) {
+        await pauseForGitIdentity(tx, {
+          ownerId: job.ownerId,
+          runnerId: job.runnerId!,
+          root: identity.root,
+          askingSessionId,
+          projectId: job.projectId,
+          write: job.kind === 'LAND_TASK'
+            ? { kind: 'LANDING', sessionId: job.sessionId, taskId: liveTaskId, projectId: job.projectId, jobId: job.id }
+            : { kind: 'PROMOTION', sessionId: null, taskId: null, projectId: job.projectId, jobId: job.id, promotionId: job.promotionId! },
+        });
+      }
+    }
+    if (itemKind && !identity && !candidateMovedOn && !cancelRequested && promotion?.requeuedUnderConfirmation !== true && !caughtUp) {
       // A promotion's item is named after the merge it is about: into the project's main branch.
       const mainBranch = job.kind === 'LAND_TASK'
         ? null

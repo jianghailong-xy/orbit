@@ -226,7 +226,21 @@ struct MainCheckoutResultRow: View {
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
     let result: MainCheckoutActionResult
+    /// GIT_IDENTITY_MISSING: the refused action, sent again once the identity is saved.
+    var retry: MainCheckoutRetry? = nil
+    /// This line's own place in the transcript, to tell whether a later set_identity answered it.
+    var item: MainCheckoutNoticeItem? = nil
     @State private var showingDiff = false
+
+    /// The form shows until a set_identity written after this line saved an identity.
+    private func asksIdentity(_ ctx: MainCheckoutContext) -> Bool {
+        guard result.code == "GIT_IDENTITY_MISSING", retry != nil, ctx.actionsSupported, ctx.workspaceID != nil else { return false }
+        let later = console.state.items.compactMap { other -> MainCheckoutActionResult? in
+            guard case .mainCheckout(let m) = other, m.seq > (item?.seq ?? -1) else { return nil }
+            return m.result
+        }
+        return !MainCheckoutCopy.identityAnswered(result, laterResults: later)
+    }
 
     var body: some View {
         let ctx = MainCheckoutContext(app: app, console: console)
@@ -234,22 +248,29 @@ struct MainCheckoutResultRow: View {
         let line = MainCheckoutCopy.resultLine(result, view: .init(sessionId: console.sessionID,
                                                                    targetTitle: target?.title,
                                                                    isolated: ctx.isolated))
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: line.tone == .ok ? "checkmark" : "exclamationmark")
-                .font(.orbitLabel.weight(.bold))
-                .foregroundStyle(line.tone == .ok ? Color.green : Color.orange)
-                .frame(width: 12)
-            Text(attributed(line))
-                .font(.orbitLabel)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .environment(\.openURL, OpenURLAction { url in
-                    perform(url.host ?? "", ctx: ctx)
-                    return .handled
-                })
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: line.tone == .ok ? "checkmark" : "exclamationmark")
+                    .font(.orbitLabel.weight(.bold))
+                    .foregroundStyle(line.tone == .ok ? Color.green : Color.orange)
+                    .frame(width: 12)
+                Text(attributed(line))
+                    .font(.orbitLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .environment(\.openURL, OpenURLAction { url in
+                        perform(url.host ?? "", ctx: ctx)
+                        return .handled
+                    })
+            }
+            .accessibilityIdentifier("main-checkout-result")
+            if asksIdentity(ctx), let retry, let workspaceID = ctx.workspaceID {
+                MainCheckoutIdentityForm(model: console.mainCheckout, result: result, retry: retry,
+                                         workspaceID: workspaceID)
+                    .padding(.leading, 20)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("main-checkout-result")
         .sheet(isPresented: $showingDiff) { DiffSheet(console: console, startOnAllChanges: true) }
     }
 
@@ -297,6 +318,77 @@ struct MainCheckoutResultRow: View {
             guard let workspaceID else { return }
             Task { await model.cancel(workspaceID: workspaceID, requestId: result.requestId) }
         }
+    }
+}
+
+/// Under a GIT_IDENTITY_MISSING line: git's name and email for that repository, empty unless git already has one
+/// of them (never guessed from the Orbit account). Saving sends set_identity, then the refused action again.
+struct MainCheckoutIdentityForm: View {
+    let model: MainCheckoutModel
+    let result: MainCheckoutActionResult
+    let retry: MainCheckoutRetry
+    let workspaceID: String
+    @State private var name: String
+    @State private var email: String
+    @State private var tried = false
+    @State private var saving = false
+    @State private var refusal: String?
+
+    init(model: MainCheckoutModel, result: MainCheckoutActionResult, retry: MainCheckoutRetry, workspaceID: String) {
+        self.model = model
+        self.result = result
+        self.retry = retry
+        self.workspaceID = workspaceID
+        _name = State(initialValue: result.identityName ?? "")
+        _email = State(initialValue: result.identityEmail ?? "")
+    }
+
+    private var nameError: String? { tried ? MainCheckoutCopy.identityFieldError(.name, name) : nil }
+    private var emailError: String? { tried ? MainCheckoutCopy.identityFieldError(.email, email) : nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            field(MainCheckoutCopy.identityName, text: $name, error: nameError, id: "main-checkout-identity-name")
+            field(MainCheckoutCopy.identityEmail, text: $email, error: emailError, id: "main-checkout-identity-email")
+            Text(MainCheckoutCopy.identityNote(root: result.root))
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("main-checkout-identity-note")
+            if let refusal {
+                Text(refusal).font(.orbitLabel).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            Button { Task { await submit() } } label: {
+                Text(saving ? MainCheckoutCopy.identitySaving : MainCheckoutCopy.identitySubmit)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(saving || model.sending)
+            .accessibilityIdentifier("main-checkout-identity-submit")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("main-checkout-identity")
+    }
+
+    private func field(_ label: String, text: Binding<String>, error: String?, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.orbitLabel).foregroundStyle(.secondary)
+            TextField("", text: text)
+                .textFieldStyle(.roundedBorder)
+                .disabled(saving)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier(id)
+            if let error { Text(error).font(.orbitLabel).foregroundStyle(.red) }
+        }
+    }
+
+    private func submit() async {
+        tried = true
+        guard MainCheckoutCopy.identityFieldError(.name, name) == nil,
+              MainCheckoutCopy.identityFieldError(.email, email) == nil else { return }
+        saving = true
+        refusal = nil
+        defer { saving = false }
+        let answer = await model.setIdentity(workspaceID: workspaceID, name: name, email: email, retry: retry)
+        if let answer, answer.status != "done" { refusal = MainCheckoutCopy.resultLine(answer).text }
     }
 }
 
