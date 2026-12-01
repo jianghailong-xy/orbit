@@ -54,8 +54,8 @@ func codexRuntimeWorkspaceRoots(permissionMode string, job *ClaimedSession, exec
 }
 
 func codexSandboxPolicy(permissionMode string, job *ClaimedSession, execDir, upDir string) map[string]interface{} {
-	if codexCloudSandboxOff(job, permissionMode) {
-		// Codex's sandbox cannot start in this Orbit Cloud Pod (codex_cloud_sandbox.go).
+	if codexCloudSandboxOff(permissionMode) {
+		// On Orbit Cloud the Pod is the sandbox (codex_cloud_sandbox.go).
 		return map[string]interface{}{"type": "dangerFullAccess"}
 	}
 	if permissionMode == "auto" {
@@ -71,10 +71,10 @@ func codexSandboxPolicy(permissionMode string, job *ClaimedSession, execDir, upD
 	return map[string]interface{}{"type": "dangerFullAccess"}
 }
 
-// codexThreadSandboxMode is codexSandboxMode for this claim: Auto with the sandbox off on an Orbit
-// Cloud runner whose Codex sandbox cannot start (codex_cloud_sandbox.go).
-func codexThreadSandboxMode(job *ClaimedSession, permissionMode string) string {
-	if codexCloudSandboxOff(job, permissionMode) {
+// codexThreadSandboxMode is codexSandboxMode on this runner: Auto with Codex's sandbox off on Orbit Cloud,
+// where the Pod is the sandbox (codex_cloud_sandbox.go).
+func codexThreadSandboxMode(permissionMode string) string {
+	if codexCloudSandboxOff(permissionMode) {
 		return "danger-full-access"
 	}
 	return codexSandboxMode(permissionMode)

@@ -77,8 +77,10 @@ const ASK_MODES: ReadonlySet<string> = new Set([
  * where one falls short its session note says so:
  *  - CLAUDE: Claude Code's Auto mode and its classifier.
  *  - CODEX: a workspace-write sandbox without network; codexAutoApproval allows routine requests,
- *    the rest go to Codex's reviewer and then to the card. On an Orbit Cloud runner the runner's own
- *    container is the sandbox, so Auto there reads as Auto anywhere else.
+ *    the rest go to Codex's reviewer and then to the card. On an Orbit Cloud runner Codex's sandbox
+ *    is off and the Pod is the only boundary: no file or network limit of Codex's own
+ *    (deploy/managed-runner/README.md, "Isolation model"). No note says so, by the owner's ruling,
+ *    as none does for Chromium's --no-sandbox there.
  *  - DSH: a workspace-write file sandbox; dshAutoRoutineEscalation allows routine escalations, the
  *    rest reach the card, as do commands its tool gate names (dshToolGateRules) and third-party MCP
  *    tools. Other commands that write no files, network ones included, are not reviewed.

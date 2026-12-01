@@ -96,9 +96,7 @@ type codexAppServer struct {
 	orbitExecutable string
 	// resetNotePending says the conversation was compacted or resumed since the last turn/start: the next one leads
 	// with orbitContextResetNote (context_reset_note.go).
-	resetNotePending atomic.Bool
-	// cloudSandboxNoted says this process has told the transcript that Codex's sandbox is off on Orbit Cloud.
-	cloudSandboxNoted   atomic.Bool
+	resetNotePending    atomic.Bool
 	instructionMode     codexInstructionMode
 	instructionMu       sync.Mutex
 	contextGeneration   uint64
@@ -1365,8 +1363,6 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 	if err != nil {
 		exe = ""
 	}
-	// Probed once per process, on the first launch, and only on an Orbit Cloud runner.
-	job.codexCloudSandboxUnavailable = codexCloudSandboxUnavailable()
 	args := codexAppServerCommandArgs(job, stateDir, exe)
 	cmd := exec.CommandContext(procCtx, "codex", args...)
 	configureSessionProcessTree(cmd)
@@ -1447,7 +1443,7 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 				continue
 			}
 			payload := map[string]interface{}{"stderr": line + "\n"}
-			if diagnostic, ok := codexStderrDiagnosticFor(job, line); ok {
+			if diagnostic, ok := codexStderrDiagnostic(line); ok {
 				payload["diagnostic"] = diagnostic
 			}
 			emit(evSystem, payload)
@@ -1459,6 +1455,7 @@ func startCodexAppServer(ctx context.Context, job *ClaimedSession, execDir, stat
 func codexAppServerCommandArgs(job *ClaimedSession, stateDir, exe string) []string {
 	args := []string{"app-server", "--stdio", "-c", fmt.Sprintf("sqlite_home=%q", stateDir)}
 	args = appendCodexSessionToolConfig(args)
+	args = appendCodexCloudSandboxConfig(args)
 	args = appendCodexOrbitMCPConfig(args, exe)
 	args = appendCodexBrowserMCPConfig(args, exe)
 	return append(args, codexProviderArgs(job.Agent.Env)...)
@@ -1509,9 +1506,6 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 		return a.injectAgentContext(ctx, threadID, job.instructionAgent(), job.sessionShape(a.orbitExecutable))
 	})
 	prompt = a.turnPrompt(prompt, job.insideRecordedWork())
-	if codexCloudSandboxOff(job, codexPermissionMode(job)) && a.cloudSandboxNoted.CompareAndSwap(false, true) && a.emit != nil {
-		a.emit(evSystem, codexCloudSandboxNoticePayload())
-	}
 	result, err := a.request(ctx, "turn/start", codexTurnParams(
 		threadID, job, execDir, upDir, orbitTurnID, prompt, imagePaths,
 		codexTurnContextOptions{
@@ -1818,7 +1812,7 @@ func codexThreadParams(job *ClaimedSession, execDir, upDir string) map[string]in
 	params := map[string]interface{}{
 		"cwd":                   execDir,
 		"approvalPolicy":        codexApprovalPolicy(codexPermissionMode(job)),
-		"sandbox":               codexThreadSandboxMode(job, codexPermissionMode(job)),
+		"sandbox":               codexThreadSandboxMode(codexPermissionMode(job)),
 		"runtimeWorkspaceRoots": codexRuntimeWorkspaceRoots(codexPermissionMode(job), job, execDir, upDir),
 		// The thread's own source: a user's turn, as the CLI reports one, not Orbit's "orbit" — the
 		// backend sees `thread_source: user` in the turn metadata.

@@ -206,6 +206,22 @@ runner, which owns signaling/draining its engine children; do not broadcast a si
 process group and prematurely kill active turns. Budget expiry or uncertain old-node status requires
 operator reconciliation/fencing, not a second writer. Keep the original PVC on sleep or failure.
 
+### Isolation model
+
+The Pod is the sandbox for everything a session runs. The runner container is non-root (uid 10001),
+with no capabilities, `allowPrivilegeEscalation: false`, a read-only root filesystem and seccomp
+`RuntimeDefault`; the host firewall limits where it can connect. Under those settings an engine's own
+sandbox cannot start, because bubblewrap cannot create a user namespace, and the Pod's settings are not
+relaxed to let it: that would loosen the boundary between tenants on a shared kernel to keep one inside
+a session. So on Orbit Cloud:
+
+- Codex Auto runs with `danger-full-access` (Auto's approval policy and reviewer unchanged), and
+  app-server starts with that default, so Codex does not look for bubblewrap. Codex has no file or
+  network boundary of its own here; the Pod is the only one (`src/runner-go/codex_cloud_sandbox.go`).
+- Chromium runs with `--no-sandbox` for the same reason (`src/runner-go/browser_supervisor.go`).
+
+A self-registered runner keeps Codex's own sandbox.
+
 ## Manager environment profile
 
 An apiserver with `ORBIT_MANAGED_RUNNERS_ENABLED=true` reconciles only in the environment that
