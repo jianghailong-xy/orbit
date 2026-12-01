@@ -157,25 +157,53 @@ enum Board {
     /// The sidebar's keyboard, as a person uses it: a click on the Projects row gives the rail the keyboard, then
     /// ↓ six times and ↑ twice, each press opening the row it lands on. What each step opened goes to keys.txt, and
     /// the window after the last ↓ to keys-1100x720-mac.png.
+    ///
+    /// Two passes, because the Wiki row opens the wiki chat column, which folds the sidebar away (and the keyboard
+    /// with it): from Projects ↓↓ ↑↑, then from Drive ↓ five times through Trash, Storage and the workspaces, ↑ once.
     @MainActor
     static func keyWalk(_ model: AppModel, out: String) async {
         resize(1100, 720)
         model.selectedSection = .projects
         try? await Task.sleep(for: .seconds(2))
         guard let window = mainWindow else { log("keys: no window"); return }
-        click(window, x: 60, yFromTop: 71)
-        try? await Task.sleep(for: .seconds(1))
-        var steps = ["click Projects row: \(where_(model))"]
-        for i in 1...8 {
-            let down = i <= 6
-            press(window, keyCode: down ? 125 : 126)
-            try? await Task.sleep(for: .milliseconds(900))
-            steps.append("\(down ? "↓" : "↑"): \(where_(model))")
-            if i == 6 { shoot(to: "\(out)/keys-1100x720-mac.png") }
+        edgeDump(window, to: "\(out)/edge.txt")
+        var steps: [String] = []
+        for (row, y, keys) in [("Projects", CGFloat(71), [125, 125, 126, 126]), ("Drive", CGFloat(215), [125, 125, 125, 125, 125, 126])] {
+            model.selectedSection = .projects
+            try? await Task.sleep(for: .seconds(1))
+            click(window, x: 60, yFromTop: y)
+            try? await Task.sleep(for: .seconds(1))
+            steps.append("click \(row) row: \(where_(model))")
+            for (i, key) in keys.enumerated() {
+                press(window, keyCode: UInt16(key))
+                try? await Task.sleep(for: .milliseconds(900))
+                steps.append("\(key == 125 ? "↓" : "↑"): \(where_(model))")
+                if row == "Drive", i == 4 { shoot(to: "\(out)/keys-1100x720-mac.png") }
+            }
         }
         let text = steps.joined(separator: "\n") + "\n"
         try? text.write(toFile: "\(out)/keys.txt", atomically: true, encoding: .utf8)
         log("keys:\n" + text)
+    }
+
+    /// Every view whose frame (in the window) touches x 274…286, the strip where the rail meets the panel, with its
+    /// class, frame and whether it is hidden: what draws the line there. And the window's split views' classes.
+    @MainActor
+    static func edgeDump(_ window: NSWindow, to path: String) {
+        guard let root = window.contentView?.superview ?? window.contentView else { return }
+        var lines: [String] = []
+        func walk(_ view: NSView, _ depth: Int) {
+            let frame = view.convert(view.bounds, to: nil)
+            if let split = view as? NSSplitView {
+                lines.append("split \(NSStringFromClass(object_getClass(split)!)) vertical=\(split.isVertical) style=\(split.dividerStyle.rawValue) thickness=\(split.dividerThickness) frame=\(frame)")
+            }
+            if frame.minX <= 286, frame.maxX >= 274, frame.width < 600 {
+                lines.append(String(repeating: " ", count: depth) + "\(NSStringFromClass(type(of: view))) frame=\(frame) hidden=\(view.isHidden) layer=\(view.layer.map { NSStringFromClass(type(of: $0)) } ?? "-")")
+            }
+            for sub in view.subviews { walk(sub, depth + 1) }
+        }
+        walk(root, 0)
+        try? (lines.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
     }
 
     /// The page open now: the section, and the Drive place or the workspace where there is one.
