@@ -127,7 +127,7 @@ func antigravityGoogleCommand(ctx context.Context, binPath string, env []string,
 		"DBUS_SESSION_BUS_ADDRESS":    "unix:path=" + filepath.Join(root, "absent-dbus"),
 		"AGY_CLI_DISABLE_AUTO_UPDATE": "true",
 	}))
-	logFile := "/dev/null"
+	logFile := os.DevNull
 	if probeLog {
 		logFile = filepath.Join(root, "probe.log")
 	}
