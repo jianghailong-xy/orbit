@@ -171,3 +171,15 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     assert.ok(!result.ok && result.problems.some((p) => expected.test(p)), `${what}: ${JSON.stringify(!result.ok && result.problems)}`);
   }
 });
+
+test('the optional sandbox example is the section\'s shape, and is refused as it stands', () => {
+  const example = JSON.parse(readFileSync(path.resolve(__dirname, '../../../../deploy/managed-runner/manager-profile-sandbox.example.json'), 'utf8'));
+  const keys = (value: unknown, prefix = ''): string[] =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.entries(value).flatMap(([k, v]) => keys(v, `${prefix}${k}.`))
+      : [prefix.slice(0, -1)];
+  assert.deepEqual(keys(example).sort(), keys(testManagedRunnerProfile({ sandbox: true }).sandbox).sort());
+  const refused = withChange((p) => (p.sandbox = example));
+  assert.equal(refused.ok, false);
+  assert.ok(!refused.ok && refused.problems.some((p) => /sandbox\.runtimeClass is still a placeholder/.test(p)));
+});
