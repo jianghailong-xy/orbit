@@ -126,7 +126,7 @@ export function createSandboxRuntime(deps: {
   prisma: PrismaClient;
   kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient;
   images?: SandboxImageResolver;
-  log?: Pick<Logger, 'error'>;
+  log?: Pick<Logger, 'error' | 'log'>;
 }): SandboxRuntime | null {
   if (!deps.gate.enabled || !deps.runtime?.available) return null;
   const log = deps.log ?? new Logger('Sandboxes');
@@ -137,6 +137,7 @@ export function createSandboxRuntime(deps: {
   }
   try {
     const lifecycle = new SandboxLifecycle(deps.prisma, (deps.kubeClient ?? sandboxKubeClientFromProfile)(profile), profile, deps.images ?? new RegistryImageResolver());
+    log.log(`sandboxes are on in ${profile.environmentId} (namespace ${profile.sandbox.context.namespace})`);
     return { lifecycle, worker: new SandboxWorker(lifecycle) };
   } catch (error) {
     log.error(`sandboxes are switched on but unavailable: ${(error as Error).message}`);
