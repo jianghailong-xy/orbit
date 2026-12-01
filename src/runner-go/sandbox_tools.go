@@ -1,0 +1,246 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+)
+
+// The Orbit Cloud sandbox tools (docs/sandbox-design.md §7.1): sandbox_create, sandbox_wake, sandbox_list,
+// sandbox_extend, sandbox_stop and sandbox_delete, each a call on the apiserver's /runner/sandboxes routes.
+//
+// The gate is the browser's (browser_tools.go). The apiserver says on every claim whether sandboxes are switched on
+// (`sandboxEnabled`, managed-runner-sandbox-gate.ts sandboxClaimFields); the runner writes that into the engine's
+// environment as ORBIT_SANDBOX, and `orbit mcp` reads it from there. Off means absent: the six tools are not in the
+// tool list. An explicit on turns them on, so a runner or server that predates the switch offers none. A call that
+// reaches a process with them off anyway is refused with sandboxesOffMessage.
+const envSandbox = "ORBIT_SANDBOX"
+
+// sandboxesOffMessage is what a sandbox call says on a server without sandboxes, from the switch or from the
+// server's own 404 (it answers the routes as a path it does not have while the switch is off).
+const sandboxesOffMessage = "This Orbit server has no sandboxes."
+
+// sandboxEnv renders the ORBIT_SANDBOX value the runner injects at spawn.
+func sandboxEnv(enabled bool) string {
+	if enabled {
+		return "on"
+	}
+	return "off"
+}
+
+// sandboxToolsEnabledFromEnv reads ORBIT_SANDBOX: the one place the sandbox tools ask whether they exist.
+func sandboxToolsEnabledFromEnv() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(envSandbox))) {
+	case "on", "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+// sandboxToolNames is the set callSandboxTool answers for, and what `orbit mcp` leaves out while the switch is off.
+var sandboxToolNames = map[string]bool{
+	"sandbox_create": true, "sandbox_wake": true, "sandbox_list": true,
+	"sandbox_extend": true, "sandbox_stop": true, "sandbox_delete": true,
+}
+
+// withoutSandboxTools is tools without the sandbox tools: what `orbit mcp` lists while sandboxes are off.
+func withoutSandboxTools(tools []map[string]interface{}) []map[string]interface{} {
+	kept := make([]map[string]interface{}, 0, len(tools))
+	for _, tool := range tools {
+		if name, _ := tool["name"].(string); sandboxToolNames[name] {
+			continue
+		}
+		kept = append(kept, tool)
+	}
+	return kept
+}
+
+// sandboxInstructionLine is §7.4's line in the agent instructions, for every session whose tools include the sandbox
+// ones (composeUnits).
+const sandboxInstructionLine = "When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there " +
+	"with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was, " +
+	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
+	"Run services as root or on high ports: file capabilities are not kept."
+
+// sandboxMemoryAdvice is what a sandbox's size costs, measured on the cluster: the default is 4 GiB, and a full
+// TypeScript build of this repository died at 4 GiB and passed at 8.
+const sandboxMemoryAdvice = "The default memory is 4 GiB; a full TypeScript build of a large repository (the apiserver's tsc, for one) " +
+	"died at 4 GiB and passed at 8 GiB, so ask for memoryGiB 8 for that. A sandbox over its memory limit stops whole " +
+	"(every process and service; its files are kept) and can be woken with more memory."
+
+func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
+	str := map[string]interface{}{"type": "string"}
+	idProp := map[string]interface{}{"type": "string", "description": "The sandbox's id, from sandbox_create or sandbox_list."}
+	num := func(desc string) map[string]interface{} {
+		return map[string]interface{}{"type": "number", "description": desc}
+	}
+	integer := func(desc string) map[string]interface{} {
+		return map[string]interface{}{"type": "integer", "description": desc}
+	}
+	view := map[string]interface{}{
+		"id":          str,
+		"state":       map[string]interface{}{"type": "string", "description": "RESOLVING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, FAILED, LOST or DELETING."},
+		"stopsAt":     map[string]interface{}{"type": []string{"string", "null"}, "description": "When this run stops by its TTL."},
+		"purgeAt":     map[string]interface{}{"type": []string{"string", "null"}, "description": "When a stopped sandbox's storage is deleted."},
+		"failure":     map[string]interface{}{"type": []string{"string", "null"}},
+		"seedFailure": map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
+	}
+	sandboxOut := obj(view, "id", "state")
+	return []map[string]interface{}{
+		{
+			"name": "sandbox_create",
+			"description": "Create an Orbit Cloud sandbox: a Linux machine with root, Docker-free services such as Postgres, and its own " +
+				"disk, for a check that needs root, another OS or a service. Returns at once with state RESOLVING and its id; this " +
+				"session is woken when it is RUNNING (or FAILED). Then run commands in it with bg_run {sandbox: id}, which records " +
+				"the job you cite as evidence. seed 'checkout' copies this session's checkout (a git bundle of HEAD plus uncommitted " +
+				"and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
+				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
+				"Stop it when you are done. " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
+			"inputSchema": obj(map[string]interface{}{
+				"image":      map[string]interface{}{"type": "string", "description": "The image to start from. Default orbit-sandbox."},
+				"cpu":        num("Cores; fractions allowed (0.5 is half a core)."),
+				"memoryGiB":  num("Memory in GiB. Default 4. Ask for 8 for a full TypeScript build."),
+				"diskGiB":    integer("Disk in GiB."),
+				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
+				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work (read the warning above); none, the default, copies nothing."},
+			}),
+			"outputSchema": sandboxOut,
+		},
+		{
+			"name": "sandbox_wake",
+			"description": "Wake a stopped sandbox: its storage is kept for 30 days after it stops, and a wake brings it back as it was. " +
+				"Returns at once with state WAKING; this session is woken when it is RUNNING. A wake does NOT reseed: /work is as the " +
+				"sandbox left it, so copy newer changes in with `orbit sandbox cp`. Its services are not running: start them again. " +
+				"The sandbox then runs for this session. memoryGiB and cpu change its size for this run; " + sandboxMemoryAdvice +
+				" Refused in Plan and Don't Ask modes.",
+			"inputSchema": obj(map[string]interface{}{
+				"id":         idProp,
+				"ttlMinutes": integer("Minutes before this run stops by itself."),
+				"cpu":        num("Cores for this run."),
+				"memoryGiB":  num("Memory in GiB for this run. Ask for 8 for a full TypeScript build."),
+			}, "id"),
+			"outputSchema": sandboxOut,
+		},
+		{
+			"name": "sandbox_list",
+			"description": "List this account's sandboxes, running and stopped, this session's first: each with its state, disk used, " +
+				"the date its storage is purged and the session it runs for. Read-only.",
+			"inputSchema": obj(map[string]interface{}{}),
+			"outputSchema": obj(map[string]interface{}{
+				"sandboxes": map[string]interface{}{"type": "array", "items": obj(view, "id", "state")},
+			}, "sandboxes"),
+			"annotations": map[string]interface{}{"readOnlyHint": true},
+		},
+		{
+			"name":        "sandbox_extend",
+			"description": "Add minutes to a running sandbox's TTL. Returns the new stop time, or a refusal when the run would pass 8 hours.",
+			"inputSchema": obj(map[string]interface{}{
+				"id":      idProp,
+				"minutes": integer("Minutes to add."),
+			}, "id", "minutes"),
+			"outputSchema": sandboxOut,
+		},
+		{
+			"name": "sandbox_stop",
+			"description": "Stop a sandbox: every process and service ends, and its files are kept until the purge date the receipt names " +
+				"(30 days). sandbox_wake brings it back. Stop a sandbox when you are done with it.",
+			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
+			"outputSchema": sandboxOut,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
+		},
+		{
+			"name":         "sandbox_delete",
+			"description":  "Delete a sandbox: stops it if it is running, then deletes its storage. Nothing can be woken afterwards.",
+			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
+			"outputSchema": sandboxOut,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": true},
+		},
+	}
+}
+
+// callSandboxTool runs one sandbox tool for the session this server runs in, and reports whether it handled the name.
+func (s *mcpServer) callSandboxTool(name string, args map[string]interface{}) (map[string]interface{}, bool) {
+	if !sandboxToolNames[name] {
+		return nil, false
+	}
+	if !s.sandboxOn {
+		return toolResult(sandboxesOffMessage, true), true
+	}
+	data, err := runSandboxTool(s.t, s.sessionID, name, args)
+	if err != nil {
+		return toolResult(err.Error(), true), true
+	}
+	text, _ := json.MarshalIndent(data, "", "  ")
+	return toolResultWithData(string(text), data, false), true
+}
+
+// sandboxRequest is the route one tool calls: its method, path and JSON body.
+func sandboxRequest(name string, args map[string]interface{}) (method, path string, body map[string]interface{}, err error) {
+	pick := func(keys ...string) map[string]interface{} {
+		out := map[string]interface{}{}
+		for _, key := range keys {
+			if v, ok := args[key]; ok && v != nil {
+				out[key] = v
+			}
+		}
+		return out
+	}
+	id := strings.TrimSpace(getString(args, "id"))
+	if name != "sandbox_create" && name != "sandbox_list" && id == "" {
+		return "", "", nil, fmt.Errorf("%s needs the sandbox's id", name)
+	}
+	base := "/runner/sandboxes"
+	switch name {
+	case "sandbox_create":
+		return "POST", base, pick("image", "cpu", "memoryGiB", "diskGiB", "ttlMinutes", "seed"), nil
+	case "sandbox_wake":
+		return "POST", base + "/" + url.PathEscape(id) + "/wake", pick("ttlMinutes", "cpu", "memoryGiB"), nil
+	case "sandbox_list":
+		return "GET", base, nil, nil
+	case "sandbox_extend":
+		if _, ok := args["minutes"]; !ok {
+			return "", "", nil, errors.New("sandbox_extend needs minutes")
+		}
+		return "POST", base + "/" + url.PathEscape(id) + "/extend", pick("minutes"), nil
+	case "sandbox_stop":
+		return "POST", base + "/" + url.PathEscape(id) + "/stop", map[string]interface{}{}, nil
+	default:
+		return "DELETE", base + "/" + url.PathEscape(id), nil, nil
+	}
+}
+
+// runSandboxTool is one sandbox call, from the MCP door. The session header names the calling session; the server
+// holds the session rule and the mode gate (docs/sandbox-design.md §7.1).
+func runSandboxTool(t *Transport, sessionID, name string, args map[string]interface{}) (interface{}, error) {
+	method, path, body, err := sandboxRequest(name, args)
+	if err != nil {
+		return nil, err
+	}
+	var raw json.RawMessage
+	var reqBody interface{}
+	if body != nil {
+		reqBody = body
+	}
+	err = t.doHeaders(nil, method, path, reqBody, &raw, taskOpTimeout, sessionHeader(strings.TrimSpace(sessionID)))
+	var httpErr *transportHTTPError
+	// The collection routes answer 404 only while the server's switch is off; a sandbox id's 404 is "not yours".
+	if errors.As(err, &httpErr) && httpErr.statusCode == http.StatusNotFound && (name == "sandbox_create" || name == "sandbox_list") {
+		return nil, errors.New(sandboxesOffMessage)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s failed: %w", name, err)
+	}
+	var data interface{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &data)
+	}
+	if name == "sandbox_list" {
+		return map[string]interface{}{"sandboxes": data}, nil
+	}
+	return data, nil
+}

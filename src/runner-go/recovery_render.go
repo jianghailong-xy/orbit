@@ -467,6 +467,9 @@ func (s *mcpServer) toolDescriptorsFor(subagent bool) []map[string]interface{} {
 		// browser_request_sign_in is the Orbit Cloud runner's sessions' only (browser_tools.go).
 		tools = withoutBrowserSignIn(tools)
 	}
+	if !s.sandboxOn {
+		tools = withoutSandboxTools(tools)
+	}
 	// schedule_run_report is a scheduled run's own (schedule_tools.go).
 	if !s.scheduleRun {
 		tools = withoutScheduleRunReport(tools)

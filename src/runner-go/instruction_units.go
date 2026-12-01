@@ -147,7 +147,7 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 	server := &mcpServer{
 		sessionID: s.SessionID, taskID: s.TaskID, allowPermissionPrompt: true,
 		allowOrchestration: s.AllowOrchestration, watchesOff: !s.watchesOn(), wikiOff: s.WikiDisabled,
-		documentsOff: !documentsEnabledFromEnv(), browserOn: s.BrowserEnabled, workflowsOff: !s.workflowsOn(),
+		documentsOff: !documentsEnabledFromEnv(), browserOn: s.BrowserEnabled, sandboxOn: s.SandboxEnabled, workflowsOff: !s.workflowsOn(),
 		scheduleRun: s.ScheduleRun,
 	}
 	shape.Tools = toolNameSet(server.toolDescriptorsFor(role == roleSubAgent))
@@ -462,6 +462,11 @@ func composeUnits(shape SessionShape, profile EngineProfile, channel instruction
 		if unit.deliveredOn(channel) && unit.appliesTo(shape) && shape.serves(unit.tools) {
 			units = append(units, renderedUnit{id: unit.id, text: renderInstructionUnit(unit.core, shape, profile)})
 		}
+	}
+	// §7.4's line, for a session served the sandbox tools. It is not a registry unit: no eval scenario guards it yet, so
+	// it is delivered only to a shape that names its tools (a nil set would otherwise count as serving every tool).
+	if channel == channelSystem && shape.Tools["sandbox_create"] && orbitSession(shape) && !instructionUnitsLeftOut["sandbox.check"] {
+		units = append(units, renderedUnit{id: "sandbox.check", text: sandboxInstructionLine})
 	}
 	return units
 }

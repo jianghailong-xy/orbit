@@ -26,7 +26,7 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.1.0"
+const agentGuideVersion = "1.2.0"
 
 // guideObject is one of the contract's five objects (§1.1) and the question it answers.
 type guideObject struct {
@@ -318,6 +318,29 @@ var guideTopics = []guideTopic{
 		},
 		Done:    "The agent receipt's id and status, once the owner's card answer allowed it.",
 		Related: []string{"delegate"},
+	},
+	{
+		ID:     "sandbox",
+		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres."},
+		Intent: "Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job.",
+		Steps: []guideStep{
+			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
+			{Op: "sandbox_create", Why: "A new sandbox. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work."},
+			{Op: "sandbox_wake", Optional: true, Why: "Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services."},
+			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL.", Example: map[string]interface{}{"sandbox": "<sandboxId>"}},
+			{Op: "sandbox_extend", Optional: true, Why: "A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run."},
+			{Op: "sandbox_stop", Why: "Stop it when you are done; its files are kept until the purge date."},
+			{Op: "sandbox_delete", Optional: true, Why: "Delete it and its storage when nothing in it is worth keeping."},
+		},
+		Rules: []string{
+			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
+			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
+			sandboxMemoryAdvice,
+			"Run services as root or on high ports: file capabilities are not kept. On your own machine, its Docker is usually faster when it has one.",
+			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
+		},
+		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",
+		Related: []string{"finish-task"},
 	},
 	{
 		ID:     "finish-task",

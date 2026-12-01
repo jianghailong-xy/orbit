@@ -62,6 +62,7 @@ const (
 	objectMergeReceipt  operationObject = "merge_receipt"
 	objectSchedule      operationObject = "schedule"
 	objectBrowser       operationObject = "browser"
+	objectSandbox       operationObject = "sandbox"
 	// The catalogue itself: what the guide reads to say which operation answers a request.
 	objectCatalog operationObject = "catalog"
 )
@@ -234,6 +235,12 @@ var catalogMCPExemptions = map[string]string{
 // jobs are calls into the local runner socket; permission_prompt is the engine's own bridge.
 var catalogCLIExemptions = map[string]string{
 	"permission_prompt":               "runtime approval bridge, called by the engine mid-turn",
+	"sandbox_create":                  "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
+	"sandbox_wake":                    "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
+	"sandbox_list":                    "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
+	"sandbox_extend":                  "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
+	"sandbox_stop":                    "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
+	"sandbox_delete":                  "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
 	"criterion_confirm":               "confirms as the project's coordinator session: a terminal outside one is refused by the server",
 	"criterion_confirmation_withdraw": "withdraws as the project's coordinator session: a terminal outside one is refused by the server",
 	"criterion_check_start":           "starts a check as the project's coordinator session: a terminal outside one is refused by the server",
@@ -269,6 +276,12 @@ var catalogCLIExemptions = map[string]string{
 // catalogMCPOnlyMutations says whether an operation with no CLI command writes. The CLI specs
 // carry their own `mutates`, so these are only the MCP-only doors.
 var catalogMCPOnlyMutations = map[string]bool{
+	"sandbox_create":                  true,
+	"sandbox_wake":                    true,
+	"sandbox_list":                    false,
+	"sandbox_extend":                  true,
+	"sandbox_stop":                    true,
+	"sandbox_delete":                  true,
 	"ask_owner":                       true,
 	"bg_run":                          true,
 	"bg_output":                       false,
@@ -3246,6 +3259,8 @@ func buildOperationCatalog() []*operation {
 	// The Orbit Cloud browser (browser_tools.go): any session of the account may read it, and the tools are left out
 	// entirely while the server's browser switch is off.
 	add(gateAlways, browserToolDescriptors(obj)...)
+	// The Orbit Cloud sandboxes (sandbox_tools.go): left out of the tool list while the server's switch is off.
+	add(gateAlways, sandboxToolDescriptors(obj)...)
 	// Always advertised: an agent that cannot see the tool falls back to
 	// Bash(run_in_background), and a session without the runner socket gets a
 	// refusal that says why rather than a silently engine-owned process.
@@ -5633,6 +5648,45 @@ var catalogMetadata = map[string]operationMeta{
 		Intent:          "Ask the account owner to sign in to a site in the Orbit Cloud runner's browser, and wait for their answer.",
 		SuccessEvidence: "A Waiting-on-you card the owner answered: signed in, or not now.",
 		Returns:         "The answer (JSON): requestId, site, answer (SIGNED_IN, NOT_NOW, EXPIRED or WITHDRAWN), leaseReleased, leaseRetaken, message.",
+	},
+
+	// ── Orbit Cloud sandboxes ──
+	"sandbox_create": {
+		Object:          objectSandbox,
+		Intent:          "Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres.",
+		SuccessEvidence: "A receipt with the sandbox's id and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
+		Returns:         "The sandbox (JSON): id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_wake": {
+		Object:          objectSandbox,
+		Intent:          "Wake a stopped sandbox as it was; its checkout is not reseeded and its services are not running.",
+		SuccessEvidence: "A receipt with state WAKING; the session is woken when it is RUNNING.",
+		Returns:         "The sandbox (JSON): id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_list": {
+		Object:          objectSandbox,
+		Intent:          "List the account's sandboxes, running and stopped.",
+		SuccessEvidence: "Each sandbox with its state, disk used, purge date and the session it runs for.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_extend": {
+		Object:          objectSandbox,
+		Intent:          "Add minutes to a running sandbox's time to live, up to 8 hours per run.",
+		SuccessEvidence: "The new stop time (stopsAt).",
+		Returns:         "The sandbox (JSON): id, state, stopsAt.",
+	},
+	"sandbox_stop": {
+		Object:          objectSandbox,
+		Intent:          "Stop a sandbox, keeping its storage until the purge date.",
+		SuccessEvidence: "A receipt naming the purge date (purgeAt).",
+		Returns:         "The sandbox (JSON): id, state, purgeAt.",
+	},
+	"sandbox_delete": {
+		Object:          objectSandbox,
+		Intent:          "Delete a sandbox and its storage, stopping it first if it runs.",
+		Destructive:     true,
+		SuccessEvidence: "A receipt with state DELETING.",
+		Returns:         "The sandbox (JSON): id, state.",
 	},
 
 	// ── the guide ──

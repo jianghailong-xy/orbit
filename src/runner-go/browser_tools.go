@@ -107,6 +107,10 @@ func withoutBrowserTools(tools []map[string]interface{}) []map[string]interface{
 // listing of the catalogue a session reads leaves it out then — `orbit capabilities` and its --summary, --family and --id
 // views, `orbit mcp help` — as tools/list does (withoutBrowserTools) and the CLI does (`orbit browser` is unknown).
 func browserOpAbsent(op *operation) bool {
+	// The sandbox operations ride the same listings and the same rule, on their own switch (sandbox_tools.go).
+	if op != nil && op.Object == objectSandbox {
+		return !sandboxToolsEnabledFromEnv()
+	}
 	if op == nil || op.Object != objectBrowser {
 		return false
 	}

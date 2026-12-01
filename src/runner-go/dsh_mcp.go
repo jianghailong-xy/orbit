@@ -104,6 +104,7 @@ func orbitMCPDeclaredEnv(job *ClaimedSession, callTimeout time.Duration) []map[s
 		envWiki + "=" + wikiEnv(job.WikiDisabled),
 		envDocuments + "=" + documentsEnv(job.DocumentsDisabled),
 		envBrowser + "=" + browserEnv(job.BrowserEnabled),
+		envSandbox + "=" + sandboxEnv(job.SandboxEnabled),
 		envWorkflows + "=" + workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun + "=" + scheduleRunEnv(job.ScheduleRun),
 		envMCPPermissionPrompt + "=0",
