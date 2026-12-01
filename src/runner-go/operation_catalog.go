@@ -235,12 +235,6 @@ var catalogMCPExemptions = map[string]string{
 // jobs are calls into the local runner socket; permission_prompt is the engine's own bridge.
 var catalogCLIExemptions = map[string]string{
 	"permission_prompt":               "runtime approval bridge, called by the engine mid-turn",
-	"sandbox_create":                  "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
-	"sandbox_wake":                    "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
-	"sandbox_list":                    "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
-	"sandbox_extend":                  "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
-	"sandbox_stop":                    "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
-	"sandbox_delete":                  "the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then",
 	"criterion_confirm":               "confirms as the project's coordinator session: a terminal outside one is refused by the server",
 	"criterion_confirmation_withdraw": "withdraws as the project's coordinator session: a terminal outside one is refused by the server",
 	"criterion_check_start":           "starts a check as the project's coordinator session: a terminal outside one is refused by the server",
@@ -276,12 +270,6 @@ var catalogCLIExemptions = map[string]string{
 // catalogMCPOnlyMutations says whether an operation with no CLI command writes. The CLI specs
 // carry their own `mutates`, so these are only the MCP-only doors.
 var catalogMCPOnlyMutations = map[string]bool{
-	"sandbox_create":                  true,
-	"sandbox_wake":                    true,
-	"sandbox_list":                    false,
-	"sandbox_extend":                  true,
-	"sandbox_stop":                    true,
-	"sandbox_delete":                  true,
 	"ask_owner":                       true,
 	"bg_run":                          true,
 	"bg_output":                       false,
@@ -4705,6 +4693,7 @@ func finishOperationCatalog(ops []*operation) []*operation {
 		{"subagent", subagentCLICapabilities},
 		{"settings", settingsCLICapabilities},
 		{"browser", browserCLICapabilities},
+		{"sandbox", sandboxCLICapabilities},
 		{"account", userCLICapabilities},
 		{"guide", guideCLICapabilities},
 	}

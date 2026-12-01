@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.12.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `b67554c64a7a7fa872bea79a66fbf2e32272a1c36f1029cdbd9a66123087739c`.
+> Content hash: `a1183368386950abbf26ff2c290dc47a77ba6beecb75374736b19b3806565833`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -94,12 +94,12 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `runner_engine_install` | runner | high | yes | none | no | none | refused | orchestration | orchestration — `orbit runner install` | Install or update an engine CLI on one of this account's runners. |
 | `runner_engine_install_status` | runner | low | no | none | no | read | runs | orchestration | orchestration — `orbit runner install-status` | Read where an engine install or update stands. |
 | `runner_list` | runner | low | no | none | no | read | runs | orchestration | orchestration — `orbit runner list` | See the runners of this account and whether they are online. |
-| `sandbox_create` | sandbox | medium | yes | none | no | none | refused | always | absent | Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres. |
-| `sandbox_delete` | sandbox | high | yes | none | yes | none | refused | always | absent | Delete a sandbox and its storage, stopping it first if it runs. |
-| `sandbox_extend` | sandbox | medium | yes | none | no | none | refused | always | absent | Add minutes to a running sandbox's time to live, up to 8 hours per run. |
-| `sandbox_list` | sandbox | low | no | none | no | read | runs | always | absent | List the account's sandboxes, running and stopped. |
-| `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | absent | Stop a sandbox, keeping its storage until the purge date. |
-| `sandbox_wake` | sandbox | medium | yes | none | no | none | refused | always | absent | Wake a stopped sandbox as it was; its checkout is not reseeded and its services are not running. |
+| `sandbox_create` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox create` | Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres. |
+| `sandbox_delete` | sandbox | high | yes | none | yes | none | refused | always | always — `orbit sandbox delete` | Delete a sandbox and its storage, stopping it first if it runs. |
+| `sandbox_extend` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox extend` | Add minutes to a running sandbox's time to live, up to 8 hours per run. |
+| `sandbox_list` | sandbox | low | no | none | no | read | runs | always | always — `orbit sandbox list` | List the account's sandboxes, running and stopped. |
+| `sandbox_stop` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox stop` | Stop a sandbox, keeping its storage until the purge date. |
+| `sandbox_wake` | sandbox | medium | yes | none | no | none | refused | always | always — `orbit sandbox wake` | Wake a stopped sandbox as it was; its checkout is not reseeded and its services are not running. |
 | `schedule_create` | schedule | high | yes | owner | no | none | runs | always | absent | Propose a scheduled task on a create card the owner answers. |
 | `schedule_delete` | schedule | high | yes | none | yes | none | refused | always | absent | Delete a scheduled task; its runs and findings are kept. |
 | `schedule_end` | schedule | medium | yes | none | no | none | runs | always | absent | End a scheduled task whose goal is reached. |
@@ -223,12 +223,6 @@ An operation missing from one surface is a declared decision, not drift: the cat
 | `open_item_resolve` | CLI | closes an item as the project's coordinator session: a terminal outside one is refused by the server |
 | `permission_prompt` | CLI | runtime approval bridge, called by the engine mid-turn |
 | `project_ruling_record` | CLI | records as the project's coordinator session, from one of its turns: a terminal outside one is refused by the server |
-| `sandbox_create` | CLI | the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then |
-| `sandbox_delete` | CLI | the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then |
-| `sandbox_extend` | CLI | the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then |
-| `sandbox_list` | CLI | the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then |
-| `sandbox_stop` | CLI | the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then |
-| `sandbox_wake` | CLI | the `orbit sandbox` commands come with the sandbox CLI; the tool is the agent's door until then |
 | `schedule_create` | CLI | proposes a schedule in the calling session's workspace, on its engine: a terminal outside a session has neither |
 | `schedule_delete` | CLI | controls a schedule as the calling session: a terminal outside one is refused by the server |
 | `schedule_end` | CLI | controls a schedule as the calling session: a terminal outside one is refused by the server |

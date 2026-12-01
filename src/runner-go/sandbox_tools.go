@@ -42,6 +42,13 @@ func sandboxToolsEnabledFromEnv() bool {
 	}
 }
 
+// sandboxCLIOffered says whether this process lists the sandbox operations: in a session, as the switch it was
+// spawned with says; outside one, always, since that is the owner's own shell (S17) and a server without sandboxes
+// answers so itself.
+func sandboxCLIOffered() bool {
+	return strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")) == "" || sandboxToolsEnabledFromEnv()
+}
+
 // sandboxToolNames is the set callSandboxTool answers for, and what `orbit mcp` leaves out while the switch is off.
 var sandboxToolNames = map[string]bool{
 	"sandbox_create": true, "sandbox_wake": true, "sandbox_list": true,

@@ -55,6 +55,9 @@ var cliParityParamAlias = map[string]string{
 	// One section per flag at a terminal, repeatable, as doc/key: wiki_draft's sections are { doc, section } objects.
 	"sections": "--section",
 	// A CHANGE request's one object is typed as the two flags that fill it; blocksTaskIds repeats one id per flag.
+	// A sandbox's size is typed in GiB at a terminal, as `--memory 8` and `--disk 20`.
+	"memoryGiB":     "--memory",
+	"diskGiB":       "--disk",
 	"change":        "--runner",
 	"blocksTaskIds": "--blocks-task-id",
 }
@@ -77,7 +80,7 @@ func TestCLICapabilitiesCoverEveryMCPToolAndParameter(t *testing.T) {
 	// One direction only: every MCP tool needs a command, and a command needs no tool. The person's
 	// own commands (userCLICapabilities: login, logout, whoami, api) have none — MCP runs only inside
 	// sessions, where the CLI never acts as the person (docs/personal-access-token-design.md §7.4).
-	for _, list := range [][]cliCapabilitySpec{baseCLICapabilities, providerCLICapabilities, projectCLICapabilities, notifyCLICapabilities, ownerRequestCLICapabilities, mergeReceiptCLICapabilities, sessionCLICapabilities, agentCLICapabilities, runnerCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities, fileCLICapabilities, driveCLICapabilities, subagentCLICapabilities, settingsCLICapabilities, browserCLICapabilities, userCLICapabilities, guideCLICapabilities} {
+	for _, list := range [][]cliCapabilitySpec{baseCLICapabilities, providerCLICapabilities, projectCLICapabilities, notifyCLICapabilities, ownerRequestCLICapabilities, mergeReceiptCLICapabilities, sessionCLICapabilities, agentCLICapabilities, runnerCLICapabilities, watchCLICapabilities, wikiCLICapabilities, wikiImportCLICapabilities, fileCLICapabilities, driveCLICapabilities, subagentCLICapabilities, settingsCLICapabilities, browserCLICapabilities, sandboxCLICapabilities, userCLICapabilities, guideCLICapabilities} {
 		for _, spec := range list {
 			specs[spec.Tool] = spec
 		}

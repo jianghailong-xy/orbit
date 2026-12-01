@@ -109,7 +109,7 @@ func withoutBrowserTools(tools []map[string]interface{}) []map[string]interface{
 func browserOpAbsent(op *operation) bool {
 	// The sandbox operations ride the same listings and the same rule, on their own switch (sandbox_tools.go).
 	if op != nil && op.Object == objectSandbox {
-		return !sandboxToolsEnabledFromEnv()
+		return !sandboxCLIOffered()
 	}
 	if op == nil || op.Object != objectBrowser {
 		return false

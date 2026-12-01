@@ -84,6 +84,7 @@ type SessionShape struct {
 	// The switches the session was spawned with.
 	Watches       bool
 	Browser       bool
+	Sandbox       bool
 	Orchestration bool
 	Wiki          bool
 	Workflows     bool // the Agent's Workflows switch; the tool is offered only to a session that also delegates
@@ -137,6 +138,7 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 		InsideRecordedWork: s.insideRecordedWork(),
 		Watches:            s.watchesOn(),
 		Browser:            s.BrowserEnabled,
+		Sandbox:            s.SandboxEnabled,
 		Orchestration:      s.AllowOrchestration,
 		Wiki:               !s.WikiDisabled,
 		Workflows:          s.workflowsOn(),

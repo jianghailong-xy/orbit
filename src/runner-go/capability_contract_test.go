@@ -415,7 +415,7 @@ func TestTheAllowlistIsTheCapabilitySpecInEverySessionShape(t *testing.T) {
 						}
 					}
 					got := map[string]bool{}
-					for _, rule := range orbitCLIAllowedTools(capabilityTestExe, orchestration, browser) {
+					for _, rule := range orbitCLIAllowedTools(capabilityTestExe, orchestration, browser, sandboxToolsEnabledFromEnv()) {
 						if !strings.HasPrefix(rule, "Bash('") {
 							got[rule] = true
 						}
@@ -475,7 +475,7 @@ func orbitTopLevelCommands(t *testing.T) []string {
 func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
 	// On the Orbit Cloud runner, the one place browser_request_sign_in is offered and pre-approved.
 	t.Setenv(envManagedRunnerGeneration, "3")
-	rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true), "\n")
+	rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, sandboxToolsEnabledFromEnv()), "\n")
 	catalogWords := map[string]bool{}
 	for _, op := range operationCatalog().Ops {
 		if op.CLI == nil {
@@ -546,7 +546,7 @@ func TestRecoveryInvokesNameOnlyRunnableCapabilities(t *testing.T) {
 			r := readCapabilities(t)
 			inSession := os.Getenv("ORBIT_SESSION_ID") != ""
 			rules := map[string]bool{}
-			for _, rule := range orbitCLIAllowedTools(capabilityTestExe, mcpOrchestrationEnabled(), false) {
+			for _, rule := range orbitCLIAllowedTools(capabilityTestExe, mcpOrchestrationEnabled(), false, sandboxToolsEnabledFromEnv()) {
 				rules[rule] = true
 			}
 			surface := cliRecoverySurface{executable: capabilityTestExe, capabilities: r.doc.Capabilities, replayStdin: true}

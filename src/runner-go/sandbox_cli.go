@@ -1,0 +1,905 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	xterm "github.com/charmbracelet/x/term"
+	"github.com/coder/websocket"
+)
+
+// `orbit sandbox` (docs/sandbox-design.md §7.2, §8): the six control commands, which call the same routes as the
+// sandbox tools (sandbox_tools.go), plus `exec` and `cp`, which speak the exec WebSocket's protocol v=1
+// (src/apiserver/src/managed-runners/sandbox-exec-protocol.ts).
+//
+// Credential: the runner's (cliTransport), with X-Orbit-Session-Id when ORBIT_SESSION_ID names the session this
+// process runs in, and none otherwise: run in the owner's own shell, a call is the owner's (S17). The session is
+// attribution, not access (S9).
+
+const sandboxHelp = `orbit sandbox — Orbit Cloud sandboxes: create, run commands in, copy to and from, stop
+
+Usage:
+  orbit sandbox create [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
+  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--memory GIB] [--json]
+  orbit sandbox list [--json]
+  orbit sandbox extend <id> --minutes N [--json]
+  orbit sandbox stop <id> [--json]
+  orbit sandbox delete <id> [--json]
+  orbit sandbox exec <id> [-t] [-w DIR] [-- CMD [ARG...]]
+  orbit sandbox cp <path> <id>:<dir>
+  orbit sandbox cp <id>:<path> <dir>
+
+A sandbox is a Linux machine on Orbit Cloud where you are root. A stopped one keeps its files for 30 days and
+` + "`orbit sandbox wake`" + ` brings it back as it was. Run in a session, these commands act for that session;
+run in your own shell, they act as you.
+
+Run ` + "`orbit sandbox <command> --help`" + ` for one command's help.
+`
+
+var sandboxActionHelp = map[string]string{
+	"create": `orbit sandbox create — create a sandbox
+
+Usage:
+  orbit sandbox create [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]
+
+Answers at once with the sandbox's id and state RESOLVING; ` + "`orbit sandbox list`" + ` shows when it is RUNNING.
+
+Flags:
+  --image REF          The image to start from (default orbit-sandbox).
+  --cpu N              Cores; fractions allowed (0.5 is half a core).
+  --memory GIB         Memory in GiB (default 4). Ask for 8 for a full TypeScript build.
+  --disk GIB           Disk in GiB.
+  --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
+  --seed checkout|none checkout copies this session's checkout into /work: whatever it holds, a .env included,
+                       stays in the sandbox up to 30 days after it stops. none (the default) copies nothing.
+  --json               Compact JSON.
+
+Refused in Plan and Don't Ask modes.
+`,
+	"wake": `orbit sandbox wake — wake a stopped sandbox as it was
+
+Usage:
+  orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--memory GIB] [--json]
+
+A wake does not reseed /work, and its services are not running: start them again.
+
+Flags:
+  --ttl-minutes N   Minutes before this run stops by itself.
+  --cpu N           Cores for this run.
+  --memory GIB      Memory in GiB for this run (a sandbox that ran out of memory is woken with more).
+  --json            Compact JSON.
+
+Refused in Plan and Don't Ask modes.
+`,
+	"list": `orbit sandbox list — this account's sandboxes, running and stopped
+
+Usage:
+  orbit sandbox list [--json]
+
+Flags:
+  --json   Compact JSON.
+`,
+	"extend": `orbit sandbox extend — add minutes to a running sandbox's time to live
+
+Usage:
+  orbit sandbox extend <id> --minutes N [--json]
+
+Flags:
+  --minutes N   Minutes to add; refused past 8 hours for this run.
+  --json        Compact JSON.
+`,
+	"stop": `orbit sandbox stop — stop a sandbox, keeping its files until the purge date
+
+Usage:
+  orbit sandbox stop <id> [--json]
+
+Flags:
+  --json   Compact JSON.
+`,
+	"delete": `orbit sandbox delete — delete a sandbox and its storage
+
+Usage:
+  orbit sandbox delete <id> [--json]
+
+Stops it if it runs. Nothing can be woken afterwards.
+
+Flags:
+  --json   Compact JSON.
+`,
+	"exec": `orbit sandbox exec — a shell, or one command, in a sandbox
+
+Usage:
+  orbit sandbox exec <id> [-t] [-w DIR]
+  orbit sandbox exec <id> [-t] [-w DIR] -- CMD [ARG...]
+
+With no command: an interactive login shell on a terminal, in /work when it exists. With one: the command, with
+this process's stdin forwarded, and no terminal unless -t. The exit status is the command's.
+
+A command outlives a lost connection: this client reattaches for up to 10 minutes, and the sandbox kills a command
+no client reattached to in that time. When it cannot say how the command ended, exec exits 255 and says why:
+  "the command was killed after 10 minutes without a client"
+  "connection to the sandbox lost; the command's state is unknown"
+  "the sandbox ran out of memory and stopped; wake it with more memory"
+
+Flags:
+  -t       A terminal (pty) for the command.
+  -w DIR   The directory it runs in: an absolute path in the sandbox.
+`,
+	"cp": `orbit sandbox cp — copy files or a directory into or out of a sandbox
+
+Usage:
+  orbit sandbox cp <path> <id>:<dir>     into the sandbox: <path> lands in <dir> (made if missing)
+  orbit sandbox cp <id>:<path> <dir>     out of the sandbox: <path> lands in <dir> (made if missing)
+
+A sandbox path is absolute. At most 2 GiB either way. A copy out refuses to replace what is already in <dir>.
+
+The sandbox is untrusted, so a copy out keeps only regular files, directories and links that stay inside <dir>.
+It refuses absolute paths, "..", devices and links pointing out, and stops at 2 GiB or 1,000,000 entries while it
+reads. On Windows it also refuses drive letters, "\", reserved names (CON, NUL...) and names that differ only in
+case; on macOS, names that differ only in case. A refused copy writes nothing.
+`,
+}
+
+var sandboxCLICapabilities = []cliCapabilitySpec{
+	{
+		Tool:  "sandbox_create",
+		Argv:  []string{"orbit", "sandbox", "create"},
+		Usage: "orbit sandbox create [--image REF] [--cpu N] [--memory GIB] [--disk GIB] [--ttl-minutes N] [--seed checkout|none] [--json]",
+		Arguments: []string{"--image <ref>", "--cpu <cores>", "--memory <GiB>", "--disk <GiB>", "--ttl-minutes <n>",
+			"--seed checkout|none", "--json"},
+		Mutates: true,
+	},
+	{
+		Tool:      "sandbox_wake",
+		Argv:      []string{"orbit", "sandbox", "wake"},
+		Usage:     "orbit sandbox wake <id> [--ttl-minutes N] [--cpu N] [--memory GIB] [--json]",
+		Arguments: []string{"[id] (required)", "--ttl-minutes <n>", "--cpu <cores>", "--memory <GiB>", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:      "sandbox_list",
+		Argv:      []string{"orbit", "sandbox", "list"},
+		Usage:     "orbit sandbox list [--json]",
+		Arguments: []string{"--json"},
+	},
+	{
+		Tool:      "sandbox_extend",
+		Argv:      []string{"orbit", "sandbox", "extend"},
+		Usage:     "orbit sandbox extend <id> --minutes N [--json]",
+		Arguments: []string{"[id] (required)", "--minutes <n> (required)", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:      "sandbox_stop",
+		Argv:      []string{"orbit", "sandbox", "stop"},
+		Usage:     "orbit sandbox stop <id> [--json]",
+		Arguments: []string{"[id] (required)", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:      "sandbox_delete",
+		Argv:      []string{"orbit", "sandbox", "delete"},
+		Usage:     "orbit sandbox delete <id> [--json]",
+		Arguments: []string{"[id] (required)", "--json"},
+		Mutates:   true,
+	},
+}
+
+// cmdSandboxCLI is `orbit sandbox <command>`. exec answers with the command's exit status as a *cliExitError.
+func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		if len(args) > 1 && args[0] == "help" {
+			h, ok := sandboxActionHelp[args[1]]
+			if !ok {
+				return fmt.Errorf("unknown command %q", args[1])
+			}
+			_, err := fmt.Fprint(out, h)
+			return err
+		}
+		_, err := fmt.Fprint(out, sandboxHelp)
+		return err
+	}
+	action := args[0]
+	h, known := sandboxActionHelp[action]
+	if !known {
+		return fmt.Errorf("unknown command %q\n\n%s", action, sandboxHelp)
+	}
+	// exec's own flags end at `--`: what follows is the command's, --help included.
+	before := args[1:]
+	if action == "exec" {
+		if i := sandboxArgIndex(before, "--"); i >= 0 {
+			before = before[:i]
+		}
+	}
+	if wantsHelp(before) {
+		_, err := fmt.Fprint(out, h)
+		return err
+	}
+	switch action {
+	case "exec":
+		// exec's own failures exit 255, as a lost connection does: any other status is the command's.
+		opts, err := parseSandboxExecArgs(args[1:])
+		if err != nil {
+			return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
+		}
+		t, err := cliTransport()
+		if err != nil {
+			return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
+		}
+		code := runSandboxExec(newSandboxExecClient(t, opts.id, in, os.Stdout, errW), opts)
+		if code == 0 {
+			return nil
+		}
+		return &cliExitError{code: code}
+	case "cp":
+		return cmdSandboxCopyCLI(args[1:], errW)
+	}
+	return cmdSandboxControlCLI(action, args[1:], out)
+}
+
+func sandboxArgIndex(words []string, word string) int {
+	for i, w := range words {
+		if w == word {
+			return i
+		}
+	}
+	return -1
+}
+
+// cmdSandboxControlCLI is create, wake, list, extend, stop and delete: the sandbox tools' calls (runSandboxTool).
+func cmdSandboxControlCLI(action string, args []string, out io.Writer) error {
+	fs := newCLIFlagSet("orbit sandbox " + action)
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	image := fs.String("image", "", "")
+	seed := fs.String("seed", "", "")
+	cpu := fs.Float64("cpu", 0, "")
+	memory := fs.Float64("memory", 0, "")
+	disk := fs.Int("disk", 0, "")
+	ttl := fs.Int("ttl-minutes", 0, "")
+	minutes := fs.Int("minutes", 0, "")
+	allowed := map[string][]string{
+		"create": {"json", "image", "seed", "cpu", "memory", "disk", "ttl-minutes"},
+		"wake":   {"json", "ttl-minutes", "cpu", "memory"},
+		"list":   {"json"},
+		"extend": {"json", "minutes"},
+		"stop":   {"json"},
+		"delete": {"json"},
+	}[action]
+	id, rest := peelLeadingID(args)
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	needsID := action != "create" && action != "list"
+	if id == "" && needsID && fs.NArg() > 0 {
+		id = fs.Arg(0)
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			return err
+		}
+	}
+	if err := rejectTrailing(fs); err != nil {
+		return err
+	}
+	if needsID && id == "" {
+		return fmt.Errorf("orbit sandbox %s needs the sandbox's id", action)
+	}
+	if !needsID && id != "" {
+		return fmt.Errorf("orbit sandbox %s takes no id (got %q)", action, id)
+	}
+	toolArgs := map[string]interface{}{}
+	if id != "" {
+		toolArgs["id"] = id
+	}
+	var refused error
+	fs.Visit(func(f *flag.Flag) {
+		ok := false
+		for _, name := range allowed {
+			ok = ok || name == f.Name
+		}
+		if !ok && refused == nil {
+			refused = fmt.Errorf("orbit sandbox %s does not take --%s", action, f.Name)
+		}
+	})
+	if refused != nil {
+		return refused
+	}
+	if flagWasSet(fs, "image") {
+		toolArgs["image"] = *image
+	}
+	if flagWasSet(fs, "seed") {
+		if *seed != "checkout" && *seed != "none" {
+			return fmt.Errorf("--seed is checkout or none, not %q", *seed)
+		}
+		toolArgs["seed"] = *seed
+	}
+	if flagWasSet(fs, "cpu") {
+		toolArgs["cpu"] = *cpu
+	}
+	if flagWasSet(fs, "memory") {
+		toolArgs["memoryGiB"] = *memory
+	}
+	if flagWasSet(fs, "disk") {
+		toolArgs["diskGiB"] = *disk
+	}
+	if flagWasSet(fs, "ttl-minutes") {
+		toolArgs["ttlMinutes"] = *ttl
+	}
+	if flagWasSet(fs, "minutes") {
+		toolArgs["minutes"] = *minutes
+	}
+	t, err := cliTransport()
+	if err != nil {
+		return err
+	}
+	data, err := runSandboxTool(t, strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID")), "sandbox_"+action, toolArgs)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+// ---- exec -----------------------------------------------------------------------------------------------------------
+
+const (
+	sandboxExecProtocol = "1"
+	// sandboxReattachWindow is how long a client tries to reattach to a command whose connection it lost: the
+	// supervisor kills a command no client reattached to in as long (§8).
+	sandboxReattachWindow = 10 * time.Minute
+	// sandboxExecQuietLimit: the apiserver pings every 30 s, so a connection quiet this long is taken for lost.
+	sandboxExecQuietLimit = 90 * time.Second
+	// sandboxExecFailed is exec's exit status when it cannot give the command's own.
+	sandboxExecFailed = 255
+
+	sandboxExecLostMessage        = "connection to the sandbox lost; the command's state is unknown"
+	sandboxExecUnattachedMessage  = "the command was killed after 10 minutes without a client"
+	sandboxExecOutOfMemoryMessage = "the sandbox ran out of memory and stopped; wake it with more memory"
+	sandboxExecStoppedMessage     = "the sandbox stopped while the command ran"
+	sandboxExecGoneMessage        = "the sandbox was not found: it was deleted, or this Orbit server has no sandboxes"
+)
+
+// The exec protocol's message kinds: the first byte of every WebSocket message.
+const (
+	sandboxKindStdin   = 0
+	sandboxKindStdout  = 1
+	sandboxKindStderr  = 2
+	sandboxKindControl = 3
+)
+
+type sandboxExecOptions struct {
+	id   string
+	argv []string // nil: a login shell
+	tty  bool
+	cwd  string
+}
+
+// parseSandboxExecArgs reads `<id> [-t] [-w dir] [-- cmd…]`: the id and flags in any order before `--`.
+func parseSandboxExecArgs(args []string) (sandboxExecOptions, error) {
+	var opts sandboxExecOptions
+	before := args
+	if i := sandboxArgIndex(args, "--"); i >= 0 {
+		before, opts.argv = args[:i], append([]string{}, args[i+1:]...)
+		if len(opts.argv) == 0 {
+			return opts, errors.New("nothing follows --: give the command after it, or leave -- out for a shell")
+		}
+	}
+	fs := newCLIFlagSet("orbit sandbox exec")
+	tty := fs.Bool("t", false, "")
+	dir := fs.String("w", "", "")
+	id, rest := peelLeadingID(before)
+	if err := fs.Parse(rest); err != nil {
+		return opts, err
+	}
+	if id == "" && fs.NArg() > 0 {
+		id = fs.Arg(0)
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			return opts, err
+		}
+	}
+	if fs.NArg() > 0 {
+		return opts, fmt.Errorf("unexpected %q: put the command after --, as in orbit sandbox exec <id> -- %s", fs.Arg(0), strings.Join(fs.Args(), " "))
+	}
+	if id == "" {
+		return opts, errors.New("orbit sandbox exec needs the sandbox's id")
+	}
+	if flagWasSet(fs, "w") && !strings.HasPrefix(*dir, "/") {
+		return opts, fmt.Errorf("-w %q: the directory is an absolute path in the sandbox", *dir)
+	}
+	opts.id, opts.cwd = id, *dir
+	opts.tty = *tty || opts.argv == nil
+	return opts, nil
+}
+
+// sandboxDialError is an upgrade the apiserver refused with an HTTP status.
+type sandboxDialError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *sandboxDialError) Error() string {
+	if e.message != "" {
+		return e.message
+	}
+	return fmt.Sprintf("the sandbox exec was refused with HTTP %d", e.status)
+}
+
+// sandboxTerminal is the local terminal an interactive exec runs on.
+type sandboxTerminal interface {
+	makeRaw() (restore func(), err error)
+	size() (rows, cols int, ok bool)
+}
+
+// sandboxExecClient runs one exec, or one copy, against one sandbox. Every field a test replaces is here.
+type sandboxExecClient struct {
+	// dial opens the exec WebSocket with query q; onPing is called for each ping the apiserver sends.
+	dial func(ctx context.Context, q url.Values, onPing func()) (*websocket.Conn, error)
+	// stopReason reads why the sandbox stopped ("" when it cannot).
+	stopReason     func(ctx context.Context) string
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	terminal       sandboxTerminal // nil: stdin is not a terminal
+	window         time.Duration
+	quiet          time.Duration
+	now            func() time.Time
+	sleep          func(time.Duration)
+	backoff        func(attempt int) time.Duration
+	resizeEvery    time.Duration
+}
+
+// newSandboxExecClient is the client `orbit sandbox exec` and `cp` use: the runner's credential, with this process's
+// session when it runs in one (S9, S17).
+func newSandboxExecClient(t *Transport, id string, in io.Reader, out, errW io.Writer) *sandboxExecClient {
+	session := strings.TrimSpace(os.Getenv("ORBIT_SESSION_ID"))
+	base := strings.TrimRight(t.baseURL, "/") + "/api/sandboxes/" + url.PathEscape(id) + "/exec"
+	c := &sandboxExecClient{
+		stdin: in, stdout: out, stderr: errW,
+		window: sandboxReattachWindow, quiet: sandboxExecQuietLimit,
+		now: time.Now, sleep: time.Sleep, backoff: sandboxBackoff, resizeEvery: 250 * time.Millisecond,
+	}
+	c.dial = func(ctx context.Context, q url.Values, onPing func()) (*websocket.Conn, error) {
+		header := http.Header{}
+		header.Set("Authorization", "Bearer "+t.token)
+		header.Set(runnerCLIVersionHeader, version)
+		setManagedInstanceHeaders(header)
+		t.setCaller(header)
+		for k, v := range sessionHeader(session) {
+			header.Set(k, v)
+		}
+		dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		conn, resp, err := websocket.Dial(dctx, base+"?"+q.Encode(), &websocket.DialOptions{
+			HTTPClient: &http.Client{},
+			HTTPHeader: header,
+			OnPingReceived: func(context.Context, []byte) bool {
+				if onPing != nil {
+					onPing()
+				}
+				return true
+			},
+		})
+		if err != nil {
+			if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+				return nil, sandboxRefusalOf(resp)
+			}
+			return nil, err
+		}
+		conn.SetReadLimit(4 << 20)
+		return conn, nil
+	}
+	c.stopReason = func(ctx context.Context) string {
+		data, err := runSandboxTool(t, session, "sandbox_list", map[string]interface{}{})
+		if err != nil {
+			return ""
+		}
+		return sandboxStopReasonIn(data, id)
+	}
+	if f, ok := in.(*os.File); ok && xterm.IsTerminal(f.Fd()) {
+		c.terminal = osTerminal{fd: f.Fd(), out: os.Stdout.Fd()}
+	}
+	return c
+}
+
+// sandboxRefusalOf reads a refused upgrade's answer: {statusCode, message, code?} (answerUpgrade).
+func sandboxRefusalOf(resp *http.Response) *sandboxDialError {
+	e := &sandboxDialError{status: resp.StatusCode}
+	if resp.Body != nil {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		var answer struct {
+			Code    string `json:"code"`
+			Message any    `json:"message"`
+		}
+		if json.Unmarshal(body, &answer) == nil {
+			e.code = answer.Code
+			if m, ok := answer.Message.(string); ok {
+				e.message = m
+			}
+		} else {
+			e.message = strings.TrimSpace(string(body))
+		}
+	}
+	return e
+}
+
+// sandboxStopReasonIn finds the sandbox's stopReason in a sandbox_list answer.
+func sandboxStopReasonIn(data interface{}, id string) string {
+	list, _ := data.(map[string]interface{})["sandboxes"].([]interface{})
+	for _, item := range list {
+		row, _ := item.(map[string]interface{})
+		if rowID, _ := row["id"].(string); rowID == id {
+			reason, _ := row["stopReason"].(string)
+			return reason
+		}
+	}
+	return ""
+}
+
+// sandboxBackoff is the wait before reattach attempt n: 1 s, doubling, at most 15 s.
+func sandboxBackoff(attempt int) time.Duration {
+	d := time.Second << min(attempt, 4)
+	return min(d, 15*time.Second)
+}
+
+// osTerminal is this process's own terminal.
+type osTerminal struct{ fd, out uintptr }
+
+func (o osTerminal) makeRaw() (func(), error) {
+	state, err := xterm.MakeRaw(o.fd)
+	if err != nil {
+		return func() {}, err
+	}
+	return func() { _ = xterm.Restore(o.fd, state) }, nil
+}
+
+func (o osTerminal) size() (int, int, bool) {
+	cols, rows, err := xterm.GetSize(o.out)
+	if err != nil || rows <= 0 || cols <= 0 {
+		if cols, rows, err = xterm.GetSize(o.fd); err != nil || rows <= 0 || cols <= 0 {
+			return 0, 0, false
+		}
+	}
+	return min(rows, 65535), min(cols, 65535), true
+}
+
+// sandboxStdinChunk is one read of this process's stdin; eof marks its end.
+type sandboxStdinChunk struct {
+	data []byte
+	eof  bool
+}
+
+// sandboxExecState is what one exec carries from connection to connection.
+type sandboxExecState struct {
+	commandID string
+	offset    int64
+	stdin     chan sandboxStdinChunk
+	carry     *sandboxStdinChunk // a chunk a lost connection did not take
+	eofSent   bool
+	lastSeen  atomic.Int64 // unix nanoseconds of the last message or ping
+	conn      atomic.Pointer[websocket.Conn]
+}
+
+// sandboxSessionEnd is how one connection ended: the command's end (done, with the status to exit with), or lost.
+type sandboxSessionEnd struct {
+	done bool
+	code int
+}
+
+func (c *sandboxExecClient) fail(message string) int {
+	fmt.Fprintln(c.stderr, "orbit sandbox exec: "+message)
+	return sandboxExecFailed
+}
+
+// runSandboxExec runs opts' command (or a shell) and returns the status to exit with: the command's own, or 255
+// with what happened on stderr.
+func runSandboxExec(c *sandboxExecClient, opts sandboxExecOptions) int {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q := url.Values{"v": {sandboxExecProtocol}, "op": {"run"}}
+	for _, word := range opts.argv {
+		q.Add("argv", word)
+	}
+	if opts.tty {
+		q.Set("tty", "1")
+		if c.terminal != nil {
+			if rows, cols, ok := c.terminal.size(); ok {
+				q.Set("rows", strconv.Itoa(rows))
+				q.Set("cols", strconv.Itoa(cols))
+			}
+		}
+		if term := os.Getenv("TERM"); regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`).MatchString(term) {
+			q.Set("term", term)
+		}
+	} else {
+		q.Set("tty", "0")
+	}
+	if opts.cwd != "" {
+		q.Set("cwd", opts.cwd)
+	}
+	s := &sandboxExecState{stdin: make(chan sandboxStdinChunk, 1)}
+	s.lastSeen.Store(c.now().UnixNano())
+	conn, err := c.dial(ctx, q, func() { s.lastSeen.Store(c.now().UnixNano()) })
+	if err != nil {
+		return c.fail(c.refusalMessage(ctx, err, false))
+	}
+	if opts.tty && c.terminal != nil {
+		restore, err := c.terminal.makeRaw()
+		if err == nil {
+			defer restore()
+		}
+		go c.watchSize(ctx, s)
+	}
+	go c.readStdin(s)
+	for {
+		end := c.session(ctx, conn, s, opts.tty)
+		if end.done {
+			return end.code
+		}
+		if s.commandID == "" {
+			// Lost before the command was named: there is nothing to reattach to.
+			return c.fail(sandboxExecLostMessage)
+		}
+		var code int
+		if conn, code = c.reattach(ctx, s); conn == nil {
+			return code
+		}
+	}
+}
+
+// refusalMessage says what a refused or failed dial means. reattaching is true for an attach.
+func (c *sandboxExecClient) refusalMessage(ctx context.Context, err error, reattaching bool) string {
+	var refused *sandboxDialError
+	if !errors.As(err, &refused) {
+		return "could not reach the sandbox: " + err.Error()
+	}
+	switch {
+	case refused.status == http.StatusConflict && refused.code == "SANDBOX_NOT_RUNNING" && reattaching:
+		return c.stoppedMessage(ctx, "")
+	case refused.status == http.StatusNotFound && refused.code == "SANDBOX_EXEC_UNKNOWN_COMMAND":
+		return sandboxExecLostMessage
+	case refused.status == http.StatusNotFound:
+		return sandboxExecGoneMessage
+	}
+	return refused.Error()
+}
+
+// stoppedMessage is what a client says of a command its sandbox stopped under: out of memory has its own words.
+func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason string) string {
+	if stopReason == "" && c.stopReason != nil {
+		stopReason = c.stopReason(ctx)
+	}
+	if stopReason == "OUT_OF_MEMORY" {
+		return sandboxExecOutOfMemoryMessage
+	}
+	return sandboxExecStoppedMessage
+}
+
+// reattach dials op=attach until it holds a connection, for up to the window from now. It returns nil and the
+// status to exit with when it gives up.
+func (c *sandboxExecClient) reattach(ctx context.Context, s *sandboxExecState) (*websocket.Conn, int) {
+	lostAt := c.now()
+	for attempt := 0; ; attempt++ {
+		left := c.window - c.now().Sub(lostAt)
+		if left <= 0 {
+			return nil, c.fail(sandboxExecLostMessage)
+		}
+		c.sleep(min(c.backoff(attempt), left))
+		q := url.Values{"v": {sandboxExecProtocol}, "op": {"attach"}, "id": {s.commandID}, "offset": {strconv.FormatInt(s.offset, 10)}}
+		conn, err := c.dial(ctx, q, func() { s.lastSeen.Store(c.now().UnixNano()) })
+		if err == nil {
+			s.lastSeen.Store(c.now().UnixNano())
+			return conn, 0
+		}
+		var refused *sandboxDialError
+		if errors.As(err, &refused) {
+			switch {
+			case refused.status == http.StatusTooManyRequests, refused.status == http.StatusRequestTimeout, refused.status >= 500:
+				continue // the 8 attachments, a stopping apiserver, a gateway between two
+			default:
+				return nil, c.fail(c.refusalMessage(ctx, err, true))
+			}
+		}
+	}
+}
+
+// session relays one connection until the command ends or the connection is lost.
+func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s *sandboxExecState, tty bool) sandboxSessionEnd {
+	sctx, cancel := context.WithCancel(ctx)
+	writerDone := make(chan struct{})
+	defer func() {
+		cancel()
+		_ = conn.CloseNow()
+		<-writerDone
+		s.conn.Store(nil)
+	}()
+	s.conn.Store(conn)
+	if tty && c.terminal != nil {
+		if rows, cols, ok := c.terminal.size(); ok {
+			c.sendResize(sctx, conn, rows, cols)
+		}
+	}
+	go func() {
+		defer close(writerDone)
+		c.pumpStdin(sctx, conn, s)
+	}()
+	go c.watchQuiet(sctx, conn, s)
+
+	var refusal string
+	for {
+		_, data, err := conn.Read(sctx)
+		if err != nil {
+			if refusal != "" && websocket.CloseStatus(err) == websocket.StatusNormalClosure {
+				return sandboxSessionEnd{done: true, code: c.fail(refusal)}
+			}
+			return sandboxSessionEnd{}
+		}
+		s.lastSeen.Store(c.now().UnixNano())
+		if len(data) == 0 {
+			continue
+		}
+		payload := data[1:]
+		switch data[0] {
+		case sandboxKindStdout, sandboxKindStderr:
+			w := c.stdout
+			if data[0] == sandboxKindStderr {
+				w = c.stderr
+			}
+			if _, err := w.Write(payload); err != nil {
+				return sandboxSessionEnd{done: true, code: c.fail("writing the output: " + err.Error())}
+			}
+			s.offset += 5 + int64(len(payload))
+		case sandboxKindControl:
+			var m struct {
+				Type       string `json:"type"`
+				ID         string `json:"id"`
+				Offset     *int64 `json:"offset"`
+				Code       *int   `json:"code"`
+				Reason     string `json:"reason"`
+				Message    string `json:"message"`
+				StopReason string `json:"stopReason"`
+			}
+			if json.Unmarshal(payload, &m) != nil {
+				continue
+			}
+			switch m.Type {
+			case "started":
+				s.commandID = m.ID
+				if m.Offset != nil {
+					s.offset = *m.Offset
+				}
+			case "exit":
+				code := sandboxExecFailed
+				if m.Code != nil {
+					code = *m.Code
+				}
+				return sandboxSessionEnd{done: true, code: code}
+			case "killed":
+				message := m.Message
+				switch m.Reason {
+				case "KILLED_UNATTACHED":
+					message = sandboxExecUnattachedMessage
+				case "SANDBOX_STOPPED":
+					message = c.stoppedMessage(ctx, m.StopReason)
+				}
+				if message == "" {
+					message = "the command was killed"
+				}
+				fmt.Fprintln(c.stderr, "orbit sandbox exec: "+message)
+				code := sandboxExecFailed
+				if m.Code != nil {
+					code = *m.Code
+				}
+				return sandboxSessionEnd{done: true, code: code}
+			case "error":
+				// The end when the socket then closes 1000; a 1011 after it is a lost connection to reattach.
+				refusal = m.Message
+			}
+		}
+	}
+}
+
+// readStdin forwards this process's stdin, chunk by chunk, to whichever connection is open.
+func (c *sandboxExecClient) readStdin(s *sandboxExecState) {
+	if c.stdin == nil {
+		s.stdin <- sandboxStdinChunk{eof: true}
+		return
+	}
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := c.stdin.Read(buf)
+		if n > 0 {
+			s.stdin <- sandboxStdinChunk{data: append([]byte(nil), buf[:n]...)}
+		}
+		if err != nil {
+			s.stdin <- sandboxStdinChunk{eof: true}
+			return
+		}
+	}
+}
+
+// pumpStdin sends stdin on conn until it ends or conn fails; a chunk conn did not take waits for the next one. An
+// end already sent is sent again on a new connection, since the old one may have lost it (a second is harmless).
+func (c *sandboxExecClient) pumpStdin(ctx context.Context, conn *websocket.Conn, s *sandboxExecState) {
+	if s.eofSent {
+		_ = conn.Write(ctx, websocket.MessageBinary, []byte{sandboxKindStdin})
+		return
+	}
+	for {
+		var chunk sandboxStdinChunk
+		if s.carry != nil {
+			chunk = *s.carry
+		} else {
+			select {
+			case chunk = <-s.stdin:
+			case <-ctx.Done():
+				return
+			}
+		}
+		if err := conn.Write(ctx, websocket.MessageBinary, append([]byte{sandboxKindStdin}, chunk.data...)); err != nil {
+			s.carry = &chunk
+			return
+		}
+		s.carry = nil
+		if chunk.eof {
+			s.eofSent = true
+			return
+		}
+	}
+}
+
+// watchQuiet takes a connection that has said nothing, not even a ping, for the quiet limit for lost.
+func (c *sandboxExecClient) watchQuiet(ctx context.Context, conn *websocket.Conn, s *sandboxExecState) {
+	tick := time.NewTicker(min(c.quiet/3, 10*time.Second))
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if c.now().Sub(time.Unix(0, s.lastSeen.Load())) > c.quiet {
+				_ = conn.CloseNow()
+				return
+			}
+		}
+	}
+}
+
+func (c *sandboxExecClient) sendResize(ctx context.Context, conn *websocket.Conn, rows, cols int) {
+	msg, _ := json.Marshal(map[string]interface{}{"type": "resize", "rows": rows, "cols": cols})
+	_ = conn.Write(ctx, websocket.MessageBinary, append([]byte{sandboxKindControl}, msg...))
+}
+
+// watchSize sends the terminal's new size whenever it changes (a poll: SIGWINCH has no Windows twin).
+func (c *sandboxExecClient) watchSize(ctx context.Context, s *sandboxExecState) {
+	rows, cols, _ := c.terminal.size()
+	tick := time.NewTicker(c.resizeEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			r, k, ok := c.terminal.size()
+			if !ok || (r == rows && k == cols) {
+				continue
+			}
+			rows, cols = r, k
+			if conn := s.conn.Load(); conn != nil {
+				c.sendResize(ctx, conn, rows, cols)
+			}
+		}
+	}
+}

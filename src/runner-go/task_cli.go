@@ -3680,6 +3680,10 @@ func buildCLICapabilities(executable string) cliCapabilitiesDocument {
 	if browserToolsEnabledFromEnv() {
 		specs = append(specs, browserCLICapabilitiesHere()...)
 	}
+	// The sandbox commands behind their own switch in a session, and always in the owner's own shell (S17).
+	if sandboxCLIOffered() {
+		specs = append(specs, sandboxCLICapabilities...)
+	}
 	// The guide reads the catalogue and asks the server nothing, so every process is offered it.
 	specs = append(specs, guideCLICapabilities...)
 	if includeOrchestration {

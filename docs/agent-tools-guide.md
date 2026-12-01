@@ -390,13 +390,13 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
-| 1? | `sandbox_list` | — | none | A sandbox you already made may be running, or stopped and wakeable: read before creating another. |
-| 2 | `sandbox_create` | — | none | A new sandbox. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work. |
-| 3? | `sandbox_wake` | — | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
+| 1? | `sandbox_list` | `orbit sandbox list` | none | A sandbox you already made may be running, or stopped and wakeable: read before creating another. |
+| 2 | `sandbox_create` | `orbit sandbox create` | none | A new sandbox. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work. |
+| 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
 | 4 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
-| 5? | `sandbox_extend` | — | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
-| 6 | `sandbox_stop` | — | none | Stop it when you are done; its files are kept until the purge date. |
-| 7? | `sandbox_delete` | — | none | Delete it and its storage when nothing in it is worth keeping. |
+| 5? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
+| 6 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done; its files are kept until the purge date. |
+| 7? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
 
 **Done when:** bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.
 

@@ -2500,6 +2500,7 @@ func kimiAutomaticPermissionOption(job *ClaimedSession, toolName string, input i
 			orbitCLIPermissionExecutable(orbitCLIExecutable()),
 			job.AllowOrchestration && strings.TrimSpace(job.OrchestrationToken) != "",
 			job.BrowserEnabled,
+			job.SandboxEnabled,
 		)...)
 	for _, rule := range allowed {
 		if kimiToolMatchesRule(rule, toolName, input) {

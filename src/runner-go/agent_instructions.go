@@ -315,7 +315,7 @@ func (s *ClaimedSession) instructionAgent() AgentExecConfig {
 // chosen when the process starts could not follow a mode that changes under it — Claude Code entering Plan by
 // itself, or leaving it once a plan is approved — while a refused write that went to a card first would only put a
 // question in front of the owner that has one answer.
-func orbitCLIAllowedTools(executable string, allowOrchestration, allowBrowser bool) []string {
+func orbitCLIAllowedTools(executable string, allowOrchestration, allowBrowser, allowSandbox bool) []string {
 	if executable == "" {
 		return nil
 	}
@@ -341,6 +341,10 @@ func orbitCLIAllowedTools(executable string, allowOrchestration, allowBrowser bo
 			if cli.browser && !allowBrowser {
 				continue
 			}
+			// And the sandbox commands, on their own switch (sandbox_tools.go).
+			if cli.sandbox && !allowSandbox {
+				continue
+			}
 			// browser_request_sign_in is the Orbit Cloud runner's sessions' only (browser_tools.go).
 			if cli.tool == browserRequestSignInTool && !onOrbitCloudRunner() {
 				continue
@@ -358,6 +362,8 @@ type orbitCLICommand struct {
 	orchestration bool
 	// browser: one of the Orbit Cloud browser's commands, which exist only while its switch is on.
 	browser bool
+	// sandbox: one of the Orbit Cloud sandboxes' commands, offered to a session only while their switch is on.
+	sandbox bool
 	tool    string
 }
 
@@ -378,6 +384,7 @@ var orbitCLICommands = sync.OnceValue(func() []orbitCLICommand {
 			words:         strings.Join(op.CLI.Argv[1:], " "),
 			orchestration: strings.HasPrefix(op.availability().CLI, "orchestration"),
 			browser:       op.Object == objectBrowser,
+			sandbox:       op.Object == objectSandbox,
 			tool:          op.Tool,
 		})
 	}
@@ -477,7 +484,7 @@ func appendClaudeAgentInstructionArgs(args []string, agent AgentExecConfig, shap
 	// A scheduled CHECK_ONLY run does not get the CLI: it reads Orbit through the tools the claim allows, and its
 	// deny list names this executable (schedule_check_only.go).
 	if !agent.ScheduledCheckOnly {
-		allowed = appendUnique(allowed, orbitCLIAllowedTools(shape.CLI, shape.Orchestration, shape.Browser)...)
+		allowed = appendUnique(allowed, orbitCLIAllowedTools(shape.CLI, shape.Orchestration, shape.Browser, shape.Sandbox)...)
 	}
 	if len(allowed) > 0 {
 		args = append(args, "--allowedTools", strings.Join(allowed, ","))
