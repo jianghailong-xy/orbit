@@ -226,7 +226,7 @@ func checkForkSubmodules(dir string) error {
 	readEnv := append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	for _, p := range paths {
 		sub := filepath.Join(dir, p)
-		if top, err := gitPathOut(git(sub, "rev-parse", "--show-toplevel")); err != nil || filepath.Clean(top) != filepath.Clean(sub) {
+		if top, err := gitPathOut(git(sub, "rev-parse", "--show-toplevel")); err != nil || !samePath(top, sub) {
 			continue
 		}
 		status, err := gitEnv(sub, readEnv, "status", "--porcelain", "--ignore-submodules=none")

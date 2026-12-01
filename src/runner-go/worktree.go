@@ -2162,6 +2162,10 @@ func replayAnchor(repoRoot, sessionID, sourceSha, serverBase string) string {
 // whoever reads `git worktree list`; the digest of its root keeps two checkouts that share a
 // directory name apart.
 func rebaseScratchDir(repoRoot string) string {
+	// One name however the root is spelled: git prints it resolved, a caller may hold a short (8.3) or linked spelling.
+	if resolved, err := filepath.EvalSymlinks(repoRoot); err == nil {
+		repoRoot = resolved
+	}
 	sum := sha256.Sum256([]byte(repoRoot))
 	return filepath.Join(worktreesDir(), rebaseScratchPrefix+"scratch-"+filepath.Base(filepath.Clean(repoRoot))+"-"+hex.EncodeToString(sum[:3]))
 }
