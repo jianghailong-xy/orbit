@@ -94,9 +94,12 @@ function asTheApiServerSendsIt(request: PodAdmissionRequest): PodAdmissionReques
 /** A registry in memory: each reference answers what the case set, postgres:17 by default. */
 class FakeImages implements SandboxImageResolver {
   readonly answers = new Map<string, ResolvedSandboxImage | Error>();
+  /** References whose registry takes the request and never finishes its answer. */
+  readonly hanging = new Set<string>();
   calls = 0;
   async resolve(imageRef: string): Promise<ResolvedSandboxImage> {
     this.calls += 1;
+    if (this.hanging.has(imageRef)) return new Promise(() => undefined);
     const answer = this.answers.get(imageRef) ?? POSTGRES;
     if (answer instanceof Error) throw answer;
     return answer;
@@ -116,9 +119,10 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
   await verifyCoordinatorPgIdentity(sql);
 
   /** An environment of the case's own: its deployment, pool and namespace, its clock, and the supervisor's answer. */
-  const environment = async (options: { realRegistry?: boolean } = {}) => {
+  const environment = async (options: { realRegistry?: boolean; resolvingSeconds?: number } = {}) => {
     const profile = testManagedRunnerProfile({ clusterKey: `sandbox-lifecycle-${randomUUID()}`, sandbox: true });
     profile.environmentId = `sbx-${randomUUID().slice(0, 8)}`;
+    if (options.resolvingSeconds) profile.sandbox!.deadlines = { ...profile.sandbox!.deadlines, resolvingSeconds: options.resolvingSeconds };
     const sandbox = profile.sandbox!;
     const cluster = new FakeKubeCluster(sandbox.context.namespace);
     // The API server's admission: the real sandbox webhook, reading the row the Pod's name points at from this database.
@@ -429,6 +433,20 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
       const failed = await failedBeforeRun(w, made.id, 'RESOLVING', '1 min');
       assert.match(failed.failure!, /it was asking the registry \(ghcr\.io answered 503\)\.$/);
       assert.equal(w.cluster.count('create'), 0, 'nothing was made');
+    });
+
+    await s.test('RESOLVING: a registry that takes the request and never answers holds the step no longer than the deadline', async () => {
+      const w = await environment({ resolvingSeconds: 1 });
+      w.images.hanging.add('slow.example.com/drip:1');
+      const made = await w.lifecycle.create({ accountId: await w.account(), createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef: 'slow.example.com/drip:1' });
+      const asked = Date.now();
+      await w.lifecycle.advance(made.id);
+      assert.ok(Date.now() - asked < 5 * SECOND, `the step came back at the deadline, after ${Date.now() - asked} ms`);
+      assert.equal((await w.row(made.id)).state, 'RESOLVING');
+      w.later(2 * SECOND);
+      await w.lifecycle.advance(made.id);
+      const failed = await failedBeforeRun(w, made.id, 'RESOLVING', '1 s');
+      assert.match(failed.failure!, /it was asking the registry \(no answer before RESOLVING's deadline\)\.$/);
     });
 
     await s.test('PROVISIONING: the volume is never bound', async () => {

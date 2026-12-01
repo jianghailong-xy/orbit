@@ -28,7 +28,14 @@ import {
   sandboxUnpackPodName,
 } from './managed-sandbox-pods';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
-import { parseImageReference, resolvedDefaultImage, SandboxImageRefused, type ResolvedSandboxImage, type SandboxImageResolver } from './sandbox-registry';
+import {
+  parseImageReference,
+  RegistryUnavailable,
+  resolvedDefaultImage,
+  SandboxImageRefused,
+  type ResolvedSandboxImage,
+  type SandboxImageResolver,
+} from './sandbox-registry';
 
 /**
  * A sandbox's lifecycle (docs/sandbox-design.md §4.2, §4.3, §4.5, §6), as the manager drives it:
@@ -347,7 +354,9 @@ export class SandboxLifecycle {
   private async resolve(row: ManagedSandbox): Promise<boolean> {
     let image: ResolvedSandboxImage;
     try {
-      image = row.imageRef === this.sandbox.defaultImage.image ? resolvedDefaultImage(this.sandbox.defaultImage) : await this.images.resolve(row.imageRef);
+      image = row.imageRef === this.sandbox.defaultImage.image
+        ? resolvedDefaultImage(this.sandbox.defaultImage)
+        : await beforeDeadline(this.images.resolve(row.imageRef), row.stateDeadlineAt, this.now());
     } catch (error) {
       if (error instanceof SandboxImageRefused) {
         await this.fail(row, `RESOLVING: ${error.message}`);
@@ -759,6 +768,21 @@ export class SandboxLifecycle {
     }
     return `The seed stalled: no byte of it arrived for ${spokenDuration(this.deadlines.seeding.stallSeconds * 1000)}. The sandbox is running: copy the checkout in with cp.`;
   }
+}
+
+/**
+ * `work`, or RegistryUnavailable once `deadline` has passed. The registry is the agent's choice, and one that answers
+ * slowly or never holds no worker lane past its sandbox's RESOLVING deadline, which the next step then enforces.
+ */
+function beforeDeadline<T>(work: Promise<T>, deadline: Date | null, now: Date): Promise<T> {
+  if (!deadline) return work;
+  work.catch(() => undefined); // an answer after the deadline is dropped, never left unhandled
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new RegistryUnavailable("no answer before RESOLVING's deadline")), Math.max(0, deadline.getTime() - now.getTime()));
+    timer.unref();
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 /** A TTL the call asked for, or §6's default; refused outside 1 minute to 8 hours. */

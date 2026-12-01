@@ -222,6 +222,7 @@ export const publicHttpsTransport: RegistryTransport = (url, headers, maxBytes) 
     if (isIP(literal) && !publicIpv4(literal)) {
       return reject(new SandboxImageRefused('REGISTRY_NOT_PUBLIC', `${url.hostname} is not a public address; private registries are not in v1`));
     }
+    // Idle and whole: a registry that trickles its answer is cut off as one that is silent.
     const req = httpsRequest(url, { method: 'GET', headers, lookup: publicLookup(), timeout: REQUEST_TIMEOUT_MS }, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;
@@ -234,14 +235,18 @@ export const publicHttpsTransport: RegistryTransport = (url, headers, maxBytes) 
         chunks.push(chunk);
       });
       res.on('end', () => {
+        clearTimeout(whole);
         const flat: Record<string, string> = {};
         for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) flat[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : v;
         resolve({ status: res.statusCode ?? 0, headers: flat, body: Buffer.concat(chunks) });
       });
       res.on('error', (e) => reject(new RegistryUnavailable(`${url.host}: ${e.message}`)));
     });
+    const whole = setTimeout(() => req.destroy(new Error(`${url.host} did not answer within ${REQUEST_TIMEOUT_MS / 1000} s`)), REQUEST_TIMEOUT_MS);
+    whole.unref();
     req.on('timeout', () => req.destroy(new Error(`${url.host} did not answer within ${REQUEST_TIMEOUT_MS / 1000} s`)));
     req.on('error', (e: NodeJS.ErrnoException) => {
+      clearTimeout(whole);
       if (e.code === 'ENOTPUBLIC') reject(new SandboxImageRefused('REGISTRY_NOT_PUBLIC', `${e.message}; private registries are not in v1`));
       else reject(new RegistryUnavailable(`${url.host}: ${e.message}`));
     });
