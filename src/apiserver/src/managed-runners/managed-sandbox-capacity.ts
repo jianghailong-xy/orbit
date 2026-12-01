@@ -217,7 +217,8 @@ function checkCeilings(size: SandboxSize): void {
 /** The row's columns a create is given; its size, reservation and state are decided here. */
 export type NewSandbox = Pick<
   Prisma.ManagedSandboxUncheckedCreateInput,
-  'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'imageRef' | 'pvcName' | 'stateDeadlineAt'
+  | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'imageRef' | 'pvcName' | 'stateDeadlineAt'
+  | 'seedRequested' | 'ttlMinutes'
 > & Partial<SandboxSize>;
 
 /**
@@ -253,14 +254,29 @@ export async function createSandbox(prisma: TransactionRunner<Prisma.Transaction
   });
 }
 
+/** A wake: whose sandbox, for which session (null: the owner's, S17), until when, and what the new run may hold. */
+export interface SandboxWake {
+  accountId: string;
+  sandboxId: string;
+  runsForSessionId: string | null;
+  stateDeadlineAt: Date;
+  /** A new size for the run, within the ceilings, as `sandbox_wake`'s `cpu` and `memoryGiB` ask; absent: as it was. */
+  cpuMillis?: number;
+  memoryMiB?: number;
+  /** The new run's TTL (§6); absent: the column's default. */
+  ttlMinutes?: number;
+}
+
 /**
  * Admit a wake: a kept sandbox that holds no compute (STOPPED, or FAILED after it had run) takes compute again and
- * is WAKING, running for the waking session or for none (S17). Its disk it already holds.
+ * is WAKING, running for the waking session or for none (S17). Its disk it already holds. It may come back with
+ * more or less CPU and memory than it had, within the ceilings: a sandbox that ran out of memory comes back larger
+ * with its 30-day state, and the compute reserved is the new size's, before any Pod is made for it.
  */
 export async function wakeSandbox(
   prisma: TransactionRunner<Prisma.TransactionClient>,
   poolId: string,
-  wake: { accountId: string; sandboxId: string; runsForSessionId: string | null; stateDeadlineAt: Date },
+  wake: SandboxWake,
 ): Promise<ManagedSandbox> {
   return inSandboxAccount(prisma, wake.accountId, async (tx) => {
     const found = await tx.managedSandbox.findFirst({ where: { id: wake.sandboxId, accountId: wake.accountId } });
@@ -270,16 +286,24 @@ export async function wakeSandbox(
     }
     const wakeable = found.reservedDiskGiB > 0 && found.hasRun && (found.state === 'STOPPED' || found.state === 'FAILED');
     if (!wakeable) refuse(SANDBOX_NOT_WAKEABLE, 'This sandbox cannot be woken: only a stopped one can.', { state: found.state });
+    const size = { cpuMillis: wake.cpuMillis ?? found.cpu, memoryMiB: wake.memoryMiB ?? found.memoryMiB, diskGiB: found.diskGiB };
+    checkCeilings(size);
     await refuseAtRunningCap(tx, wake.accountId);
-    const compute = computeOfSize({ cpuMillis: found.cpu, memoryMiB: found.memoryMiB });
+    const compute = computeOfSize(size);
     await takeFromPool(tx, poolId, poolCompute(compute), null);
     return tx.managedSandbox.update({
       where: { id: found.id },
       data: {
         ...compute,
+        cpu: size.cpuMillis,
+        memoryMiB: size.memoryMiB,
         state: 'WAKING',
         stateDeadlineAt: wake.stateDeadlineAt,
         runsForSessionId: wake.runsForSessionId,
+        ...(wake.ttlMinutes === undefined ? {} : { ttlMinutes: wake.ttlMinutes }),
+        // A wake runs what the volume holds: it never seeds (§7.1), so no earlier seed's outcome stands for it.
+        seedRequested: false,
+        seedFailure: null,
         stopReason: null,
         failure: null,
         stoppedAt: null,
