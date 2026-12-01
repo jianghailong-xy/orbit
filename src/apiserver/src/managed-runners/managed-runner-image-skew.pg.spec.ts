@@ -24,7 +24,10 @@
  *   (8) a Pod the new-pin manager made is not rolled back by the old-pin manager while both processes live;
  *   (9) a pending Update Now during skew: not completed on an instance of this manager's pin (9a), not rolled when
  *       idle (9b), and a busy runner's Pod not stopped (9c); each goes on once the skew is over;
- *   (10) a manager whose own leader has dropped its lock rolls nothing while the peer lives.
+ *   (10) a manager whose own leader has dropped its lock rolls nothing while the peer lives;
+ *   (11) with no mapping STARTING, the error line still comes, after 10 minutes and once an hour: met only by the roll
+ *       gate of a READY runner (11a) or by a pending Update Now (11b), the row unchanged; an agreeing read resets the
+ *       timer, so a new skew waits another 10 minutes (11c).
  *
  * Not destructive: every row belongs to a user this run creates, and each world has a pool of its own;
  * `apiserver_process` is emptied before each case, in the run's own database.
@@ -212,6 +215,41 @@ test('nothing is created, rolled or updated while live apiserver processes pin d
       where: { id: m.id },
       data: { updateRequestedAt: w.now(), updateRequestedBy: m.ownerId, updateInterruptTurns: interruptTurns, revision: { increment: 1 } },
     });
+  }
+
+  /** A READY runner on a previous image to `b`, and a live peer pinning the image it was made from. */
+  async function readyUnderSkew(label: string) {
+    const world = setup(label);
+    const { w, profileB } = world;
+    const { ownerId, mapping } = await w.readyRunner(label);
+    installManagedRunnerAdmission(w.cluster, prisma, profileB);
+    const peer = await apiserver(w.profile.runner.image);
+    await apiserver(NEW_IMAGE);
+    const errors = () => world.logsB.filter((line) => line.startsWith('error ') && line.includes('managed runners: RUNNER_IMAGE_SKEW since'));
+    /** An idle report and one pass of `b`, `afterMs` of the test's clock after the last. */
+    const pass = async (afterMs: number) => {
+      w.advance(afterMs - 1_000);
+      assert.equal(await idlePass(w, world.b, mapping), 'READY');
+    };
+    return { ...world, ownerId, mapping, peer, errors, pass };
+  }
+
+  /** Passes over a standing skew: the error line at 10 minutes and once an hour later, and the row as it was. */
+  async function standingOnReady({ w, ownerId, errors, pass }: Awaited<ReturnType<typeof readyUnderSkew>>) {
+    const before = await acted(w, ownerId);
+    await pass(1_000);
+    await pass(9 * 60_000);
+    assert.equal(errors().length, 0, 'not before 10 minutes');
+    await pass(60_000);
+    assert.equal(errors().length, 1, 'at 10 minutes');
+    await pass(30 * 60_000);
+    await pass(29 * 60_000);
+    assert.equal(errors().length, 1, 'not again within the hour');
+    await pass(60_000);
+    assert.equal(errors().length, 2, 'once more an hour later');
+    await pass(60_000);
+    assert.equal(errors().length, 2, 'and no more');
+    assert.deepEqual(await acted(w, ownerId), before, 'the row as it was: no reason, the same revision');
   }
 
   await t.test('(1) a restart in STARTING when a peer pinning another image appears waits RUNNER_IMAGE_SKEW, then goes on with a fresh deadline within one pass of the peer going', async () => {
@@ -505,5 +543,50 @@ test('nothing is created, rolled or updated while live apiserver processes pin d
     const before = await acted(w, ownerId);
     assert.equal(await idlePass(w, b, mapping), 'READY');
     assert.deepEqual(await acted(w, ownerId), before);
+  });
+
+  await t.test('(11a) a standing skew met only by a READY runner of a previous image is logged as an error', async () => {
+    await standingOnReady(await readyUnderSkew('standing-ready'));
+  });
+
+  await t.test('(11b) a standing skew met by a pending Update Now is logged as an error', async () => {
+    const world = await readyUnderSkew('standing-update');
+    await updateNow(world.w, world.mapping, false);
+    await standingOnReady(world);
+  });
+
+  await t.test('(11c) an agreeing read resets the timer, so a new skew waits another 10 minutes', async () => {
+    // Process A's manager, to which the Pod is current: only a pending Update Now reads the agreement, and an agreeing
+    // read completes the request and leaves the runner READY.
+    const { w, a, logsA } = setup('standing-reset');
+    const { ownerId, mapping } = await w.readyRunner('standing-reset');
+    await apiserver(w.profile.runner.image);
+    const errors = () => logsA.filter((line) => line.startsWith('error ') && line.includes('managed runners: RUNNER_IMAGE_SKEW since'));
+    const pass = async (afterMs: number) => {
+      w.advance(afterMs - 1_000);
+      assert.equal(await idlePass(w, a, mapping), 'READY');
+    };
+
+    const peer = await apiserver(NEW_IMAGE);
+    await updateNow(w, mapping, false);
+    await pass(1_000);
+    await pass(9 * 60_000);
+    assert.equal((await w.mappingOf(ownerId)).updateCompletedAt, null, 'set up: the skew holds the request');
+
+    await gone(peer);
+    await pass(1_000);
+    assert.ok((await w.mappingOf(ownerId)).updateCompletedAt, 'set up: an agreeing read');
+
+    // A new skew, past 10 minutes after the first one began.
+    await apiserver(NEW_IMAGE);
+    w.advance(1_000); // asked after the last request completed, so it is pending
+    await updateNow(w, mapping, false);
+    await pass(60_000);
+    const since = w.now().toISOString();
+    await pass(9 * 60_000);
+    assert.equal(errors().length, 0, 'not before 10 minutes of the new skew');
+    await pass(60_000);
+    assert.equal(errors().length, 1, 'at 10 minutes of the new skew');
+    assert.ok(errors()[0].includes(`since ${since}`), errors()[0]);
   });
 });
