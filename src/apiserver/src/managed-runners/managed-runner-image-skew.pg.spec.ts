@@ -1,6 +1,6 @@
 /**
- * No Pod is created while live apiserver processes pin different runner images (docs/managed-runner-image-skew-plan.md,
- * S3, the create half). Two managers on one database, each with its own profile and an `imageAgreement` bound to its
+ * No Pod is created, no image roll started and no Update Now acted on while live apiserver processes pin different runner
+ * images (docs/managed-runner-image-skew-plan.md, S3). Two managers on one database, each with its own profile and an `imageAgreement` bound to its
  * own image, as the runtime builds them on Kubernetes: process A pins the world's image, process B a new one. The
  * processes are real ControlPlaneLeaders, whose connection holds the advisory lock that is liveness, with the rows
  * their presence would write inserted by hand. The in-memory Kubernetes namespace with the admission guard installed,
@@ -18,7 +18,13 @@
  *   (3) VOLUME_IN_USE to RUNNER_IMAGE_SKEW and back keeps the restart reason and no deadline;
  *   (4) an agreement read that throws creates nothing and writes nothing;
  *   (5) the error line after 10 minutes of standing skew on the test clock, and once more an hour later;
- *   (6) a manager whose own leader has dropped its lock still holds while the peer lives.
+ *   (6) a manager whose own leader has dropped its lock still holds while the peer lives;
+ *   (7) a READY runner of a previous image is not rolled while a peer disagrees, its lastError and revision unchanged,
+ *       and is rolled once the peer's lock goes;
+ *   (8) a Pod the new-pin manager made is not rolled back by the old-pin manager while both processes live;
+ *   (9) a pending Update Now during skew: not completed on an instance of this manager's pin (9a), not rolled when
+ *       idle (9b), and a busy runner's Pod not stopped (9c); each goes on once the skew is over;
+ *   (10) a manager whose own leader has dropped its lock rolls nothing while the peer lives.
  *
  * Not destructive: every row belongs to a user this run creates, and each world has a pool of its own;
  * `apiserver_process` is emptied before each case, in the run's own database.
@@ -36,13 +42,14 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { APISERVER_PROCESS_LOCK_PREFIX, ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { installManagedRunnerAdmission } from '../test-support/managed-runner-admission.fixture';
-import { managedRunnerWorld, type ManagedRunnerWorld } from '../test-support/managed-runner-world';
+import { IDLE, managedRunnerWorld, type ManagedRunnerWorld } from '../test-support/managed-runner-world';
 import type { PersistentVolumeClaim, Pod } from './kube-client';
 import { podImages } from './managed-runner-admission';
 import { runnerImageAgreement } from './managed-runner-image-agreement';
 import { ManagedRunnerManager, type ManagedRunnerManagerOptions, type ReconcileOutcome } from './managed-runner-manager';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { managedPodName } from './managed-runner-resources';
+import { managedRunnerHeartbeat } from './managed-runner-sleep';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const NEW_IMAGE = `registry.invalid/orbit-cloud-runner@sha256:${'c'.repeat(64)}`;
@@ -61,7 +68,7 @@ async function until(what: string, holds: () => boolean | Promise<boolean>, with
 const codeOf = (m: ManagedRunner) => (m.lastError as { code?: string } | null)?.code ?? null;
 const restartOf = (m: ManagedRunner) => (m.lastError as { restart?: { code?: string } } | null)?.restart?.code ?? null;
 
-test('no Pod is created while live apiserver processes pin different runner images', { skip: !URL, concurrency: 1, timeout: 600_000 }, async (t) => {
+test('nothing is created, rolled or updated while live apiserver processes pin different runner images', { skip: !URL, concurrency: 1, timeout: 600_000 }, async (t) => {
   const url = URL!;
   assertCoordinatorPgUrlIsIsolated(url);
   const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
@@ -181,6 +188,30 @@ test('no Pod is created while live apiserver processes pin different runner imag
       outcomes.push(await manager.reconcile(after.id));
     }
     return outcomes;
+  }
+
+  /** An idle report from the runner, then one pass of `manager`. */
+  async function idlePass(w: ManagedRunnerWorld, manager: ManagedRunnerManager, m: ManagedRunner, workload: Partial<typeof IDLE> = {}): Promise<ReconcileOutcome> {
+    w.advance(1_000);
+    await w.heartbeat(m.runnerId, workload);
+    return manager.reconcile(m.id);
+  }
+
+  /** What a roll, an Update Now or their completion would change on the mapping, and the reason the owner is told. */
+  async function acted(w: ManagedRunnerWorld, ownerId: string) {
+    const m = await w.mappingOf(ownerId);
+    return {
+      state: m.managementState, desired: m.desiredState, lastError: m.lastError, revision: m.revision, rollTo: m.imageRollTo,
+      stopRequested: m.stopRequestedAt, updateCompleted: m.updateCompletedAt, generation: m.generation, podUid: m.podUid,
+    };
+  }
+
+  /** The owner's Update Now pending on a READY mapping, as ManagedRunnerService.updateNow records it. */
+  async function updateNow(w: ManagedRunnerWorld, m: ManagedRunner, interruptTurns: boolean): Promise<void> {
+    await db.managedRunner.update({
+      where: { id: m.id },
+      data: { updateRequestedAt: w.now(), updateRequestedBy: m.ownerId, updateInterruptTurns: interruptTurns, revision: { increment: 1 } },
+    });
   }
 
   await t.test('(1) a restart in STARTING when a peer pinning another image appears waits RUNNER_IMAGE_SKEW, then goes on with a fresh deadline within one pass of the peer going', async () => {
@@ -362,5 +393,117 @@ test('no Pod is created while live apiserver processes pin different runner imag
     assert.equal(await b.reconcile(down.id), 'WAITING');
     const waiting = await w.mappingOf(down.ownerId);
     assert.deepEqual([waiting.managementState, codeOf(waiting), creates()], ['STARTING', 'RUNNER_IMAGE_SKEW', made]);
+  });
+
+  await t.test('(7) a READY runner of a previous image is not rolled while a peer disagrees, and is once the peer goes', async () => {
+    const { w, profileB, b } = setup('no-roll');
+    const { ownerId, mapping } = await w.readyRunner('no-roll');
+    installManagedRunnerAdmission(w.cluster, prisma, profileB);
+    const processA = await apiserver(w.profile.runner.image);
+    await apiserver(NEW_IMAGE);
+    const before = await acted(w, ownerId);
+
+    for (let pass = 0; pass < 3; pass += 1) assert.equal(await idlePass(w, b, mapping), 'READY', `pass ${pass}: idle, and left READY`);
+    assert.deepEqual(await acted(w, ownerId), before, 'the row as it was: no reason, the same revision');
+
+    await gone(processA);
+    assert.equal(await idlePass(w, b, mapping), 'DRAINING', 'agreed: it rolls');
+    assert.equal((await w.mappingOf(ownerId)).imageRollTo, NEW_IMAGE);
+  });
+
+  await t.test('(8) the old-pin manager does not roll back a Pod the new-pin manager made', async () => {
+    const { w, profileB, a, b, imagesOf } = setup('no-rollback');
+    const { ownerId, mapping } = await w.readyRunner('no-rollback');
+    installManagedRunnerAdmission(w.cluster, prisma, profileB);
+    const processB = await apiserver(NEW_IMAGE);
+
+    // The new-pin manager rolls the idle runner while it is the only process, and makes the next Pod.
+    assert.equal(await idlePass(w, b, mapping), 'DRAINING');
+    const draining = await w.mappingOf(ownerId);
+    await managedRunnerHeartbeat(
+      prisma,
+      { mappingId: draining.id, generation: draining.generation, podUid: draining.podUid! },
+      { ...IDLE, sleepReady: draining.stopRequestedAt!.toISOString() },
+      w.now(),
+    );
+    w.cluster.stopPod(managedPodName(draining.runnerId));
+    const outcomes = await toReady(w, b, ownerId);
+    assert.equal(outcomes.at(-1), 'READY', outcomes.join(' → '));
+    const rolled = await w.mappingOf(ownerId);
+    assert.ok(imagesOf(rolled).every((image) => image === NEW_IMAGE), 'made on the new pin');
+
+    // The old process is seen again beside it: to its manager that Pod is of a previous image.
+    await apiserver(w.profile.runner.image);
+    const before = await acted(w, ownerId);
+    const deletes = w.cluster.count('delete', 'pods');
+    for (let pass = 0; pass < 3; pass += 1) assert.equal(await idlePass(w, a, rolled), 'READY', `pass ${pass}: not rolled back`);
+    assert.deepEqual(await acted(w, ownerId), before);
+    assert.equal(w.cluster.count('delete', 'pods'), deletes, 'its Pod is not deleted');
+    assert.ok(imagesOf(rolled).every((image) => image === NEW_IMAGE));
+
+    // Only once the new process is gone for good (a rollback) does the old pin take it back.
+    await gone(processB);
+    installManagedRunnerAdmission(w.cluster, prisma, w.profile);
+    assert.equal(await idlePass(w, a, rolled), 'DRAINING');
+  });
+
+  await t.test('(9a) an Update Now pending during skew is not completed on an instance of this manager\'s pin', async () => {
+    const { w, a } = setup('update-done');
+    const { ownerId, mapping } = await w.readyRunner('update-done');
+    await apiserver(w.profile.runner.image);
+    const processB = await apiserver(NEW_IMAGE);
+    await updateNow(w, mapping, false);
+    const before = await acted(w, ownerId);
+    assert.equal(await idlePass(w, a, mapping), 'READY');
+    assert.deepEqual(await acted(w, ownerId), before, 'not completed, nothing written');
+
+    await gone(processB);
+    assert.equal(await idlePass(w, a, mapping), 'READY');
+    assert.ok((await w.mappingOf(ownerId)).updateCompletedAt, 'agreed: the instance on the pin ends the request');
+  });
+
+  await t.test('(9b) an Update Now pending during skew does not roll an idle runner', async () => {
+    const { w, profileB, b } = setup('update-idle');
+    const { ownerId, mapping } = await w.readyRunner('update-idle');
+    installManagedRunnerAdmission(w.cluster, prisma, profileB);
+    const processA = await apiserver(w.profile.runner.image);
+    await apiserver(NEW_IMAGE);
+    await updateNow(w, mapping, false);
+    const before = await acted(w, ownerId);
+    assert.equal(await idlePass(w, b, mapping), 'READY');
+    assert.deepEqual(await acted(w, ownerId), before, 'neither completed nor rolled');
+
+    await gone(processA);
+    assert.equal(await idlePass(w, b, mapping), 'DRAINING', 'agreed: the update rolls it');
+  });
+
+  await t.test('(9c) an Update Now pending during skew does not stop a busy runner\'s Pod', async () => {
+    const { w, profileB, b } = setup('update-busy');
+    const { ownerId, mapping } = await w.readyRunner('update-busy');
+    installManagedRunnerAdmission(w.cluster, prisma, profileB);
+    const processA = await apiserver(w.profile.runner.image);
+    await apiserver(NEW_IMAGE);
+    await updateNow(w, mapping, true);
+    const before = await acted(w, ownerId);
+    const deletes = w.cluster.count('delete', 'pods');
+    assert.equal(await idlePass(w, b, mapping, { activeTurns: 1 }), 'READY');
+    assert.equal(w.cluster.count('delete', 'pods'), deletes, 'the Pod is not stopped');
+    assert.deepEqual(await acted(w, ownerId), before, 'no stop recorded');
+
+    await gone(processA);
+    assert.equal(await idlePass(w, b, mapping, { activeTurns: 1 }), 'READY');
+    assert.equal(w.cluster.count('delete', 'pods'), deletes + 1, 'agreed: the owner\'s stop is asked');
+  });
+
+  await t.test('(10) a manager whose own leader has dropped its lock rolls nothing while the peer lives', async () => {
+    const { w, profileB, b } = setup('own-gone-roll');
+    const { ownerId, mapping } = await w.readyRunner('own-gone-roll');
+    installManagedRunnerAdmission(w.cluster, prisma, profileB);
+    await apiserver(w.profile.runner.image);
+    const own = await apiserver(NEW_IMAGE);
+    await gone(own);
+    const before = await acted(w, ownerId);
+    assert.equal(await idlePass(w, b, mapping), 'READY');
+    assert.deepEqual(await acted(w, ownerId), before);
   });
 });
