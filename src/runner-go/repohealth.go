@@ -292,6 +292,13 @@ func rescueWorkingTree(root string, state repoRootState) (string, error) {
 	body := fmt.Sprintf(
 		"Orbit saved this checkout (%q state) before changing it.\n\nThis is the working tree exactly as it was,\nconflict markers and all. Files: %s\n",
 		state.State, strings.Join(state.Paths, ", "))
+	// A checkout with no git identity at all still gets its safety copy: without one, commit-tree
+	// fails and the Move or cleanup that needed this branch changes nothing.
+	if _, err := git(root, "var", "GIT_COMMITTER_IDENT"); err != nil {
+		env = append(env,
+			"GIT_AUTHOR_NAME=Orbit", "GIT_AUTHOR_EMAIL=orbit@localhost",
+			"GIT_COMMITTER_NAME=Orbit", "GIT_COMMITTER_EMAIL=orbit@localhost")
+	}
 	commit, err := gitEnv(root, env,
 		"commit-tree", tree, "-p", head, "-m", "rescue: working tree before Orbit changed this checkout", "-m", body)
 	if err != nil || commit == "" {

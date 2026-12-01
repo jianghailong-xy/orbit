@@ -266,6 +266,10 @@ const REASONS: Record<string, { message: string; retryable: boolean }> = {
     retryable: true,
   },
   KUBERNETES_FORBIDDEN: { message: 'The cluster refused the manager. An operator has to check its permissions; then it can be retried.', retryable: true },
+  KUBERNETES_ADMISSION_REFUSED: {
+    message: "The cluster's admission check refused the runner's instance, so it was not started. An operator has to read the refusal in the server log; then it can be retried.",
+    retryable: true,
+  },
   KUBERNETES_REJECTED: { message: 'The cluster rejected a managed runner object. An operator has to check the environment; then it can be retried.', retryable: true },
   KUBERNETES_QUOTA_EXCEEDED: {
     message: "The cluster's resource quota for managed runners has no room for this runner, so it is not started yet. It starts by itself once there is room, as when another runner goes to sleep or an operator raises the quota.",

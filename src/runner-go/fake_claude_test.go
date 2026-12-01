@@ -120,6 +120,9 @@ func TestMain(m *testing.M) {
 	// The suite's many create fixtures predate D3 and say nothing of autoRunWhenReady; the processes above, which the
 	// eval's engines run as `orbit`, keep the refusal, and task_create_autorun_test.go turns it on where it is the subject.
 	autoRunDeclarationRequired = false
+	// A spawn under test would record its temp folder as trusted in the real ~/.claude.json or in the account
+	// CLAUDE_CONFIG_DIR names (claude_workspace_trust.go); claude_workspace_trust_test.go tests it on files of its own.
+	recordClaudeWorkspaceTrust = func([]string, string) error { return nil }
 	// The PATH the runner service runs with (resolveRunnerEnv): the engine installers' own
 	// directories, which a bare shell need not have. The probes of a real engine run in parallel,
 	// and a parallel test may not set PATH itself.

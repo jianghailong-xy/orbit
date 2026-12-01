@@ -107,7 +107,9 @@ func TestFactsCarryTheDigestOfTheirOwnBytes(t *testing.T) {
 // connection end before its renewal's dial comes back. With credit, Welcome grants that many events, a batch past it
 // is refused CREDIT_EXCEEDED as the link gateway refuses it, and after raiseAfter batches a connection is sent a Credit
 // frame for raiseTo; ackDelay holds each acknowledgement back. With drainAfterBeats, a connection is told to drain once
-// it has had that many heartbeats. Its link tokens last tokenLife, 1.5s unless set; mints counts them.
+// it has had that many heartbeats. Its link tokens last tokenLife, 1.5s unless set; mints counts them. With
+// processFacts, Welcome says the gateway keeps facts for the process; wantFactsConn answers that connection's first beat
+// with want_facts. firstBeatWhole is, connection by connection, whether its first beat carried its parts whole.
 type fakeGateway struct {
 	t               *testing.T
 	failEvery       int
@@ -120,6 +122,8 @@ type fakeGateway struct {
 	ackDelay        time.Duration
 	drainAfterBeats int
 	tokenLife       time.Duration
+	processFacts    bool
+	wantFactsConn   int
 
 	mu       sync.Mutex
 	stored   map[string][]uint64
@@ -138,6 +142,7 @@ type fakeGateway struct {
 	creditRefusals int
 	batchSizes     []int
 	drains, mints  int
+	firstBeatWhole []bool
 }
 
 func (f *fakeGateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +211,7 @@ func (f *fakeGateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := write(&linkpb.Frame{Body: &linkpb.Frame_Welcome{Welcome: &linkpb.Welcome{ProtocolVersion: 1, Mode: linkpb.Mode_MODE_LINK,
 		HeartbeatIntervalMs: uint32(f.beat / time.Millisecond), ConnectionId: fmt.Sprintf("c-%d", n), Sessions: states,
-		Credit: &linkpb.Credit{MaxUnackedEvents: uint32(credit), MaxUnackedBytes: 64 << 20}}}}); err != nil {
+		Credit: &linkpb.Credit{MaxUnackedEvents: uint32(credit), MaxUnackedBytes: 64 << 20}, ProcessFacts: f.processFacts}}}); err != nil {
 		return
 	}
 	if !f.supersedeFirst {
@@ -230,9 +235,22 @@ func (f *fakeGateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		case *linkpb.Frame_Heartbeat:
 			f.mu.Lock()
 			f.beats++
+			var want []string
+			if beats == 0 {
+				whole := true
+				for _, part := range body.Heartbeat.GetFacts() {
+					whole = whole && len(part.GetJson()) > 0
+				}
+				f.firstBeatWhole = append(f.firstBeatWhole, whole)
+				if n == f.wantFactsConn {
+					for _, part := range body.Heartbeat.GetFacts() {
+						want = append(want, part.GetKind())
+					}
+				}
+			}
 			f.mu.Unlock()
 			_ = write(&linkpb.Frame{Body: &linkpb.Frame_HeartbeatAck{HeartbeatAck: &linkpb.HeartbeatAck{Mode: linkpb.Mode_MODE_LINK,
-				ReconcileJson: []byte(`{"cancelSessionIds":[],"leaseLostSessionIds":[]}`)}}})
+				ReconcileJson: []byte(`{"cancelSessionIds":[],"leaseLostSessionIds":[]}`), WantFacts: want}}})
 			if beats++; f.drainAfterBeats > 0 && beats == f.drainAfterBeats {
 				f.mu.Lock()
 				f.drains++
@@ -534,4 +552,59 @@ func runFleet(t *testing.T, fg *fakeGateway, tune func(*options)) (*summary, map
 		t.Fatalf("no steady window: %+v", sum)
 	}
 	return sum, sessions
+}
+
+// With -process-facts a runner beats as runner-go does against a gateway that keeps facts for the process
+// (Welcome.process_facts): whole on its first connection, then by digest on every connection after it, to any node;
+// and a want_facts (no node held them, as after a node's crash) is the gateway asking, answered whole on the next beat,
+// not an error. Without the flag, or against a gateway that keeps them per connection, every first beat goes whole.
+func TestProcessFactsSendAReconnectsFirstBeatByDigest(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		flag, gatewayKeeps, wantB bool
+	}{
+		{"flag and a gateway that keeps them: digests after the first", true, true, false},
+		{"no flag: whole every time", false, true, true},
+		{"a gateway that keeps them per connection: whole every time", true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fg := &fakeGateway{t: t, beat: 200 * time.Millisecond, drainAfterBeats: 3, tokenLife: time.Hour,
+				processFacts: tc.gatewayKeeps, wantFactsConn: 4,
+				stored: map[string][]uint64{}, byProc: map[string]*websocket.Conn{}}
+			sum, sessions := runFleet(t, fg, func(o *options) { o.processFacts = tc.flag; o.renewBefore = 5 * time.Minute })
+			fg.mu.Lock()
+			defer fg.mu.Unlock()
+			if len(fg.firstBeatWhole) < 6 {
+				t.Fatalf("%d connections beat: too few to tell", len(fg.firstBeatWhole))
+			}
+			whole := 0
+			for _, w := range fg.firstBeatWhole {
+				if w {
+					whole++
+				}
+			}
+			// The fleet's three runners each send whole on their first connection.
+			wantWhole := 3
+			if tc.wantB {
+				wantWhole = len(fg.firstBeatWhole)
+			}
+			if whole != wantWhole {
+				t.Errorf("%d of %d connections' first beats went whole, want %d", whole, len(fg.firstBeatWhole), wantWhole)
+			}
+			wanted := sum.Notes["heartbeat_want_facts"]
+			if tc.flag {
+				if sum.Whole.ErrorTotal != 0 || wanted != 1 {
+					t.Errorf("want_facts with -process-facts: %d errors, noted %d times; want 0 and 1", sum.Whole.ErrorTotal, wanted)
+				}
+			} else if sum.Whole.ErrorTotal == 0 {
+				t.Errorf("want_facts without -process-facts counted no error")
+			}
+			if tc.flag {
+				stored := fg.assertStoredInOrder(t, sessions)
+				if sum.Unacknowledged != 0 || stored != sum.Whole.Counters.EventsProduced {
+					t.Errorf("stored %d of %d produced, unacknowledged %d", stored, sum.Whole.Counters.EventsProduced, sum.Unacknowledged)
+				}
+			}
+		})
+	}
 }

@@ -178,6 +178,8 @@ internal object MainCheckout {
     const val COPY_TARGET_BUSY = "Working now — available when this turn ends"
     const val COPY_CLEAN_UP_CHECKOUT = "Clean up checkout"
     const val COPY_DISCARD = "Discard"
+    const val COPY_CHOOSE_FILES_FIRST = "Choose files first"
+    const val COPY_MORE_ACTIONS = "More actions"
     /** A handled card's muted line, in place of its Move hint (shared `MAIN_CHECKOUT_CARD_HANDLED_COPY`). */
     const val COPY_CARD_HANDLED_RESULT = "Handled — see the result below"
     const val COPY_CARD_HANDLED_GONE = "These changes are no longer in the main checkout"
@@ -225,6 +227,15 @@ internal object MainCheckout {
     }
 
     fun discardButton(chosen: Int) = "Discard ${filesCount(chosen)}"
+    /** The review sheet's ⋯ menu: Move acts on the chosen files, so it says how many. */
+    fun moveFiles(chosen: Int) = if (chosen > 0) "Move ${filesCount(chosen)} to a worktree" else COPY_MOVE_TO_A_WORKTREE
+    /** The review sheet's ⋯ menu: Save acts on every uncommitted file, chosen or not, so it says "all" and the total. A count
+     *  the runner stopped at is a lower bound, so it is left out. */
+    fun saveAllAndClean(total: Int, truncated: Boolean) = when {
+        truncated || total < 1 -> COPY_SAVE_AND_CLEAN
+        total == 1 -> "Save 1 file to a rescue branch and clean"
+        else -> "Save all $total files to a rescue branch and clean"
+    }
     fun discardTitle(chosen: Int) = "Discard ${filesCount(chosen)}?"
     fun discardBody(chosen: Int, branch: String) =
         "${if (chosen == 1) "It goes" else "They go"} back to the last commit on $branch; new files are deleted. " +

@@ -302,7 +302,8 @@ class MainCheckoutTest {
             "reviewAndCommitShort" to MainCheckout.COPY_REVIEW_AND_COMMIT_SHORT, "reviewMainCheckout" to MainCheckout.COPY_REVIEW_MAIN_CHECKOUT,
             "notShown" to MainCheckout.COPY_NOT_SHOWN,
             "targetOpenedFrom" to MainCheckout.COPY_TARGET_OPENED_FROM, "targetBusy" to MainCheckout.COPY_TARGET_BUSY,
-            "cleanUpCheckout" to MainCheckout.COPY_CLEAN_UP_CHECKOUT, "discard" to MainCheckout.COPY_DISCARD), copy)
+            "cleanUpCheckout" to MainCheckout.COPY_CLEAN_UP_CHECKOUT, "discard" to MainCheckout.COPY_DISCARD,
+            "chooseFilesFirst" to MainCheckout.COPY_CHOOSE_FILES_FIRST, "moreActions" to MainCheckout.COPY_MORE_ACTIONS), copy)
         assertEquals(mapOf("turnOnTitle" to MainCheckout.ISO_TURN_ON_TITLE, "turnOffTitle" to MainCheckout.ISO_TURN_OFF_TITLE,
             "unchanged" to MainCheckout.ISO_UNCHANGED, "unseen" to MainCheckout.ISO_UNSEEN, "reviewFiles" to MainCheckout.ISO_REVIEW_FILES,
             "cancel" to MainCheckout.ISO_CANCEL, "turnOn" to MainCheckout.ISO_TURN_ON, "turnOff" to MainCheckout.ISO_TURN_OFF,
@@ -325,6 +326,16 @@ class MainCheckoutTest {
             val files = c["files"]!!.jsonArray.mapNotNull { MainCheckout.file(it.jsonObject) }
             assertEquals(c["message"]!!.jsonPrimitive.content, MainCheckout.defaultCommitMessage(files))
         }
+    }
+
+    /** Board main-checkout-more-menu: the review sheet's ⋯ menu, word for word as mainCheckoutGit.spec.ts asserts. */
+    @Test fun theMoreMenuCountsMoveByTheChosenFilesAndSaveByEveryFile() {
+        assertEquals("Move 2 files to a worktree", MainCheckout.moveFiles(2))
+        assertEquals("Move 1 file to a worktree", MainCheckout.moveFiles(1))
+        assertEquals("Move to a worktree", MainCheckout.moveFiles(0))
+        assertEquals("Save all 3 files to a rescue branch and clean", MainCheckout.saveAllAndClean(3, false))
+        assertEquals("Save 1 file to a rescue branch and clean", MainCheckout.saveAllAndClean(1, false))
+        assertEquals("Save to a rescue branch and clean", MainCheckout.saveAllAndClean(200, true))
     }
 
     @Test fun discardAsksFirstAndSaysWhereTheCopyGoes() {

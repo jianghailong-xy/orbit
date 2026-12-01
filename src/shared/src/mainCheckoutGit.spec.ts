@@ -22,8 +22,10 @@ import {
   mainCheckoutDiscardBody,
   mainCheckoutDiscardButton,
   mainCheckoutDiscardTitle,
+  mainCheckoutMoveFiles,
   mainCheckoutMoveHint,
   mainCheckoutResultLine,
+  mainCheckoutSaveAllAndClean,
   mainCheckoutReviewAndCommit,
   mainCheckoutTruncatedNote,
   worktreeIsolationDirtyBody,
@@ -240,6 +242,15 @@ describe('main checkout Git contract', () => {
 
   it('names a commit after its files', () => {
     for (const c of fixture.defaultCommitMessages.cases) expect(mainCheckoutDefaultCommitMessage(c.files)).toBe(c.message);
+  });
+
+  it("names the ⋯ menu's Move by the chosen files and its Save by every file", () => {
+    expect(mainCheckoutMoveFiles(2)).toBe('Move 2 files to a worktree');
+    expect(mainCheckoutMoveFiles(1)).toBe('Move 1 file to a worktree');
+    expect(mainCheckoutMoveFiles(0)).toBe('Move to a worktree');
+    expect(mainCheckoutSaveAllAndClean(3, false)).toBe('Save all 3 files to a rescue branch and clean');
+    expect(mainCheckoutSaveAllAndClean(1, false)).toBe('Save 1 file to a rescue branch and clean');
+    expect(mainCheckoutSaveAllAndClean(200, true)).toBe('Save to a rescue branch and clean');
   });
 
   it('asks before a discard, saying where the copy goes', () => {

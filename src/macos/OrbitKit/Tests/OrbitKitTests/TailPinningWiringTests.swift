@@ -201,7 +201,7 @@ final class TailPinningWiringTests: XCTestCase {
         XCTAssertTrue(layout.contains("if #available(iOS 26.0, *) {\n"
                                       + "            transcript\n"),
                       "on iOS 26 the transcript runs under the band")
-        XCTAssertTrue(layout.contains(".scrollEdgeEffectStyle(.soft, for: .bottom)\n"
+        XCTAssertTrue(layout.contains(".scrollEdgeEffectHidden(true, for: .bottom)\n"
                                       + "                .safeAreaBar(edge: .bottom, spacing: 0) {\n"
                                       + "                    AnyView(composerBand(console).environment(\\.floatsOverTranscript, true))"),
                       "and the band floats over the transcript")
