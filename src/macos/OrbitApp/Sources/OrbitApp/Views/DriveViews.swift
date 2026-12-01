@@ -1148,16 +1148,18 @@ private struct DriveStorageColumn: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let usage = model.usage {
                     total(usage)
+                    if let quota = DriveLogic.driveQuota(usage) {
+                        card { DriveQuotaBlock(quota: quota).padding(12) }
+                    }
                 } else if model.storageError == nil {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 }
                 if let storage = model.storage {
                     card {
-                        row("Everything else", detail: DriveLogic.everythingElseNote,
+                        row(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
                             value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
                         Divider()
-                        row("Stored files", detail: DriveLogic.storageFull(storage) ? DriveLogic.storageFullNote : nil,
-                            value: DriveLogic.storedValue(storage))
+                        row("Stored files", detail: nil, value: DriveLogic.storedValue(storage))
                     }
                 } else if let error = model.storageError {
                     Text("Couldn't read this: \(error)").font(.orbitLabel).foregroundStyle(.red)
