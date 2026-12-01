@@ -280,6 +280,52 @@ final class StartProjectWiringTests: XCTestCase {
                        "a card that spells the shared word itself has stopped sharing it")
     }
 
+    /// iPadOS (docs/design/start-card-system.md, sections 3, 4 and 8): the review's layout is its own
+    /// measured width's — never the device's or the orientation's — and the wide one puts zone A
+    /// across, C left in the 680 pt column, B right, each scrolling; a plan that does not fit that
+    /// column pans there. The sheet is sized over its window so landscape reaches wide.
+    func testTheReviewIsLaidOutByItsMeasuredWidthAndItsIPadSheetIsSizedToReachWide() throws {
+        let file = try source(Self.cardPath)
+        let card = code(try section(file, from: "struct StartProjectCard: View",
+                                    to: "private struct ClampedText: View"))
+        XCTAssertTrue(card.contains("private var reviewLayout: StartReviewLayout { StartProject.reviewLayout(width: Double(surfaceWidth)) }"),
+                      "the layout is OrbitKit's, for the surface's width")
+        XCTAssertTrue(card.contains("Color.clear.onChange(of: geo.size.width, initial: true) { _, width in surfaceWidth = width }"),
+                      "and that width is the review surface's own, measured")
+        XCTAssertFalse(card.contains("horizontalSizeClass") || card.contains("userInterfaceIdiom")
+                       || card.contains("orientation"), "not the device's class or how it is held")
+        XCTAssertTrue(card.contains("if reviewLayout == .wide { HStack(alignment: .top, spacing: 0) { planColumn "
+                                    + ".frame(width: CGFloat(StartProject.reviewPlanColumn))"),
+                      "wide: the plan column on the left, 680 wide")
+        XCTAssertTrue(card.contains("Divider() ScrollView { VStack(alignment: .leading, spacing: ApprovalMetrics.spacing) { decision failure }"),
+                      "then a divider and the decision, scrolling on its own")
+        XCTAssertTrue(card.contains("if reviewLayout == .wide { Divider() }"), "zone A across the top over a divider")
+        XCTAssertTrue(card.contains("decision planSection failure"), "one column keeps B then C")
+        XCTAssertTrue(card.contains("case .pannable(let drawing): StartPannablePlan(drawing: drawing,"),
+                      "a plan that does not fit the wide column pans there")
+        let pannable = code(try section(file, from: "private struct StartPannablePlan: View",
+                                        to: "private struct ClampedText: View"))
+        XCTAssertTrue(pannable.contains("let scale = clamp((zoom ?? CGFloat(drawing.scale)) * pinch)"),
+                      "it opens at the drawing's own scale, 0.75")
+        XCTAssertTrue(pannable.contains(".defaultScrollAnchor(opening(in: geo.size, width: width, height: height + Self.chipRoom))"),
+                      "at the drawing's origin, the frontier near the top")
+        XCTAssertTrue(pannable.contains("Text(StartProject.pannableChip(summary, zoom: Double(scale)))"))
+        XCTAssertTrue(pannable.contains("private func clamp(_ value: CGFloat) -> CGFloat { min(1, max(Self.minZoom, value)) }"),
+                      "never above natural size")
+
+        let review = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalReview.swift")
+        XCTAssertTrue(review.contains(".startReviewSheetSizing(isStartReview)"), "the conversation's review sheet")
+        XCTAssertTrue(review.contains("if case .delivered(let card) = target, case .startProject = card.kind { return true }"))
+        XCTAssertTrue(review.contains("let size = StartProject.reviewSheetSize(windowWidth: Double(room.size.width),"),
+                      "sized by OrbitKit's rule over the window")
+        XCTAssertTrue(review.contains(".presentationSizing(.fitted)"))
+        for path in ["src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift",
+                     "src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift"] {
+            XCTAssertTrue(try source(path).contains(".task { await store.loadStartCard() }\n        .startReviewSheetSizing()"),
+                          "\(path): the project page's start sheets too")
+        }
+    }
+
     /// The settings line is one view, drawn on the receipt of a start and on the Project started
     /// card, from the record's own settings.
     func testTheSettingsLineIsDrawnOnTheReceiptAndOnTheProjectStartedCard() throws {

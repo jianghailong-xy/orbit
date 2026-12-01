@@ -53,6 +53,24 @@ final class StartCardSystemTests: XCTestCase {
         return ProjectDependencyGraph(marks: marks, edges: edges)
     }
 
+    /// A plan seven side by side (1276 pt) under one first task, then one last: wider than either iPad plan
+    /// column at the fit scale.
+    static func sevenWide() -> ProjectDependencyGraph {
+        let middle = (1...7).map { "w\($0)" }
+        var marks: [ProjectGraphMark] = [.task(id: "w0", title: "W0 · First", status: "OPEN", workState: "READY",
+                                                completionCriterion: "EVIDENCE_JUDGMENT", autoRunWhenReady: true)]
+        var edges: [ProjectGraphEdge] = []
+        for id in middle + ["w8"] {
+            marks.append(.task(id: id, title: "\(id.uppercased()) · Work item", status: "OPEN", workState: "BLOCKED",
+                               completionCriterion: "EVIDENCE_JUDGMENT", autoRunWhenReady: true))
+        }
+        for id in middle {
+            edges.append(ProjectGraphEdge(sourceMarkId: "w0", targetMarkId: id))
+            edges.append(ProjectGraphEdge(sourceMarkId: id, targetMarkId: "w8"))
+        }
+        return ProjectDependencyGraph(marks: marks, edges: edges)
+    }
+
     /// The plan area of the iPhone review: an iPhone 17 Pro's 402 pt less the sheet's and the plan
     /// panel's padding.
     static let phonePlanWidth = 402.0 - 2 * 16 - 2 * 10
@@ -77,6 +95,63 @@ final class StartCardSystemTests: XCTestCase {
         XCTAssertEqual(StartProject.reviewLayout(width: 1320), .wide)
         // A phone in landscape is still a phone-sized sheet surface below 720.
         XCTAssertEqual(StartProject.reviewLayout(width: 640), .compact)
+    }
+
+    // MARK: section 8, iPadOS: the sheet's size, and the layout its measured width takes
+
+    /// An iPad's window in each orientation (13-inch, 11-inch, mini), and the layout the review takes
+    /// in the sheet sized over it: regular in portrait, wide in landscape — decided by the sheet's
+    /// width, so a window without the room is regular whatever way the device is held.
+    func testAnIPadSheetIsRegularInPortraitAndWideInLandscapeByItsOwnWidth() throws {
+        let cases: [(String, Double, Double, StartReviewLayout)] = [
+            ("13-inch portrait", 1032, 1376, .regular), ("13-inch landscape", 1376, 1032, .wide),
+            ("11-inch portrait", 834, 1210, .regular), ("11-inch landscape", 1210, 834, .wide),
+            ("Air 11-inch landscape", 1180, 820, .wide),
+            // A mini in landscape has no room for 1100 beside its margins: regular, held sideways.
+            ("mini landscape", 1133, 744, .regular),
+        ]
+        for (name, width, height, layout) in cases {
+            let sheet = try XCTUnwrap(StartProject.reviewSheetSize(windowWidth: width, windowHeight: height), name)
+            XCTAssertEqual(StartProject.reviewLayout(width: sheet.width), layout, name)
+            XCTAssertLessThanOrEqual(sheet.width, width - 2 * StartProject.reviewSheetMargin, "\(name) keeps its margins")
+            XCTAssertEqual(sheet.height, height - 2 * StartProject.reviewSheetMargin, name)
+        }
+        // Page-style grows to the web dialog's 1320 and no further; form-style stays at 820.
+        XCTAssertEqual(StartProject.reviewSheetSize(windowWidth: 1376, windowHeight: 1032)?.width, 1320)
+        XCTAssertEqual(StartProject.reviewSheetSize(windowWidth: 1032, windowHeight: 1376)?.width, 820)
+        XCTAssertEqual(StartProject.reviewSheetSize(windowWidth: 834, windowHeight: 1210)?.width, 786)
+        // The boundary is the sheet's: a window whose room is exactly 1100 is wide, a point less regular.
+        XCTAssertEqual(StartProject.reviewSheetSize(windowWidth: 1148, windowHeight: 800)?.width, 1100)
+        XCTAssertEqual(StartProject.reviewLayout(width: StartProject.reviewSheetSize(windowWidth: 1147, windowHeight: 800)!.width),
+                       .regular)
+        // Too narrow for a regular sheet (a mini in portrait, a narrow split): the system's own sheet.
+        XCTAssertNil(StartProject.reviewSheetSize(windowWidth: 744, windowHeight: 1133))
+        XCTAssertNil(StartProject.reviewSheetSize(windowWidth: 507, windowHeight: 1032))
+    }
+
+    /// What the plan column of each iPad sheet draws: the 7-task plan whole in both; the 21-task plan
+    /// (four side by side, 736 pt) whole too, since both columns fit it at 0.7 or better — the width
+    /// decides, not the count — and a plan seven side by side pans in the wide column and is previewed
+    /// in the regular one.
+    func testTheIPadPlanColumnsDrawTheBoardsPlansByTheirWidth() {
+        let wideColumn = StartProject.reviewPlanColumn - 2 * 16
+        let portraitColumn = StartProject.reviewFormSheetWidth - 2 * 16 - 2 * 10
+        for (width, layout) in [(wideColumn, StartReviewLayout.wide), (portraitColumn, .regular)] {
+            guard case .fitted = StartProject.planOutcome(Self.sevenTasks(), planWidth: width, layout: layout)
+            else { return XCTFail("the 7-task plan is drawn whole in \(layout)") }
+            guard case .fitted = StartProject.planOutcome(Self.twentyOneTasks(), planWidth: width, layout: layout)
+            else { return XCTFail("the 21-task plan fits \(width) pt at 0.7 or better in \(layout)") }
+        }
+        guard case .pannable = StartProject.planOutcome(Self.sevenWide(), planWidth: wideColumn, layout: .wide)
+        else { return XCTFail("seven side by side pans in the wide column") }
+        guard case .preview = StartProject.planOutcome(Self.sevenWide(), planWidth: portraitColumn, layout: .regular)
+        else { return XCTFail("and is previewed in the regular one") }
+    }
+
+    func testThePannableChipSaysHowToSeeTheWholePlanUntilItIsZoomedOut() {
+        XCTAssertEqual(StartProject.pannableChip("21 tasks · 1 ready to run", zoom: 0.75),
+                       "21 tasks · 1 ready to run · zoom out for the whole plan")
+        XCTAssertEqual(StartProject.pannableChip("21 tasks · 1 ready to run", zoom: 0.5), "21 tasks · 1 ready to run")
     }
 
     // MARK: section 4, the plan rule

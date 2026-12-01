@@ -739,6 +739,36 @@ public enum StartProject {
         return width < reviewWideFrom ? .regular : .wide
     }
 
+    // MARK: iPadOS, the review sheet (docs/design/start-card-system.md, section 8)
+
+    /// The room an iPadOS review sheet keeps from its window's edges.
+    public static let reviewSheetMargin = 24.0
+    /// The widest the review grows: the web dialog's and the macOS sheet's 1320.
+    public static let reviewSheetMaxWidth = 1320.0
+    /// The widest a form-style sheet grows, in a window without room for the wide layout.
+    public static let reviewFormSheetWidth = 820.0
+
+    /// The iPadOS review sheet's size over a window `windowWidth` × `windowHeight`: page-style — as
+    /// wide as the window allows, up to `reviewSheetMaxWidth` — where that reaches the wide layout (an
+    /// iPad in landscape), and otherwise form-style, at most `reviewFormSheetWidth` (an iPad in
+    /// portrait, a split view): either way the layout is then the sheet's own measured width's to
+    /// say (`reviewLayout`). Nil in a window too narrow for a regular sheet, which keeps the
+    /// system's own.
+    public static func reviewSheetSize(windowWidth: Double, windowHeight: Double) -> StartReviewSheetSize? {
+        let room = windowWidth - 2 * reviewSheetMargin
+        guard room >= reviewCompactBelow else { return nil }
+        let height = max(0, windowHeight - 2 * reviewSheetMargin)
+        return StartReviewSheetSize(width: room >= reviewWideFrom ? min(room, reviewSheetMaxWidth)
+                                                                  : min(room, reviewFormSheetWidth),
+                                    height: height)
+    }
+
+    /// The pannable plan's chip: the graph's own summary, and while the plan is opened at a scale
+    /// the fit scale would not show whole, how to see it whole (web's `ProjectCanvas` panel).
+    public static func pannableChip(_ summary: String, zoom: Double) -> String {
+        zoom >= planGraphMinFit ? "\(summary) · zoom out for the whole plan" : summary
+    }
+
     /// How far below the preview's top edge its frontier sits.
     static let planPreviewTopInset = 12.0
 
@@ -1002,6 +1032,17 @@ public struct StartPlanView: Equatable, Sendable {
 /// column and the decision column.
 public enum StartReviewLayout: Equatable, Sendable {
     case compact, regular, wide
+}
+
+/// An iPadOS review sheet's size (`StartProject.reviewSheetSize`).
+public struct StartReviewSheetSize: Equatable, Sendable {
+    public let width: Double
+    public let height: Double
+
+    public init(width: Double, height: Double) {
+        self.width = width
+        self.height = height
+    }
 }
 
 /// The plan graph as zone C draws it: the layout, at `scale`, with its origin at `origin` in the plan
