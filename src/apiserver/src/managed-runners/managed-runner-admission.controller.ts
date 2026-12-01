@@ -27,13 +27,14 @@ import {
   decidePodAdmission,
   decidePodExecAdmission,
   decideSandboxPodAdmission,
+  noSandboxesDecision,
   podImages,
   type PodAdmissionDecision,
   type PodAdmissionMapping,
   type PodAdmissionRequest,
 } from './managed-runner-admission';
 import { MANAGED_RUNNER_GATE, managedRunnerDisabledError, type ManagedRunnerGate } from './managed-runner-gate';
-import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { SANDBOX_NAMESPACE, type ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from './managed-runner-runtime';
 import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { sandboxDeploymentId, sandboxPodOfName } from './managed-sandbox-pods';
@@ -207,7 +208,9 @@ export class ManagedRunnerAdmissionController {
       ? decidePodExecAdmission(request, profile.sandbox)
       : profile.sandbox && request.namespace === profile.sandbox.context.namespace
         ? await reviewSandboxPodAdmission(this.prisma, profile, this.sandboxGate, request)
-        : await reviewPodAdmission(this.prisma, profile, request);
+        : request.namespace === SANDBOX_NAMESPACE
+          ? noSandboxesDecision()
+          : await reviewPodAdmission(this.prisma, profile, request);
     if (!decision.allowed) this.sayRefusal(request, decision, profile.runner.image);
     return admissionReviewResponse(request.uid, decision);
   }

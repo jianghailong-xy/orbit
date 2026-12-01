@@ -435,6 +435,11 @@ function sandboxShapeProblem(pod: Pod, expected: Pod): string | null {
   return sandboxPodDifference(pod, expected);
 }
 
+/** A Pod request in the sandbox namespace on a deployment whose profile has no sandbox section: refused, closed. */
+export function noSandboxesDecision(): PodAdmissionDecision {
+  return deny('NO_SANDBOXES', 'this deployment has no sandboxes, so no Pod is admitted in the sandbox namespace');
+}
+
 /**
  * The `pods/exec` guard (deploy/managed-runner/admission/sandbox-exec-admission-webhook.template.json): a CONNECT
  * configuration over every namespace whose `matchConditions` send Orbit only the sandbox manager's own requests, so

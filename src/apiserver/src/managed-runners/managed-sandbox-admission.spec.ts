@@ -321,6 +321,9 @@ test('the controller sends each request to its decision, reads the row by the Po
   noSandboxes.log = controller.log;
   const exec = (await noSandboxes.review(review({ ...captured('execInSandboxNamespace'), name: sandboxRunPodName(ID) }))).response as any;
   assert.match(exec.status.message, /NO_SANDBOXES/);
+  const pod = (await noSandboxes.review(review(captured('run')))).response as any;
+  assert.equal(pod.allowed, false, 'a sandbox Pod on a deployment without sandboxes is refused, not left to the runner guard');
+  assert.match(pod.status.message, /NO_SANDBOXES/);
 });
 
 // ---- the cluster objects ------------------------------------------------------------------------------------
