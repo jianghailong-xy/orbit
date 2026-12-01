@@ -90,6 +90,9 @@ for test in json.load(open(os.path.join(base, "manifest.json"))):
         if not os.path.exists(dst): shutil.copy(src, dst)
 PY
 
+# The simulator's framebuffer is portrait: turn the landscape pictures upright (sips turns clockwise).
+for f in "$SHOTS"/L-*.png "$SHOTS"/T-01-*.png; do [ -f "$f" ] && sips -r 270 "$f" > /dev/null; done
+
 # What the server holds for the requests once the walk is over: the open items a reader gets.
 TOKEN="$(seed "d['owner']['token']")"
 for key in p7 p21 pw; do
