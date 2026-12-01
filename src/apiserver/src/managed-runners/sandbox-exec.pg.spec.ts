@@ -721,8 +721,15 @@ test('sandbox exec relay: version, auth, exit codes, a shell, the cap, unattache
     await missing.closed;
     assert.match(missing.out, /no such file/);
     assert.deepEqual(last(missing), { type: 'exit', code: 1 });
-    const copies = (await execRows(sbx.id)).filter((r) => r.command_id === null);
+    // Each copy is a row, ended just after its client was told.
+    let copies: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < 100; i++) {
+      copies = (await execRows(sbx.id)).filter((r) => r.command_id === null);
+      if (copies.length >= 3 && copies.every((r) => r.state === 'EXITED')) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
     assert.ok(copies.length >= 3 && copies.every((r) => r.state === 'EXITED'), JSON.stringify(copies.map((r) => r.state)));
+    assert.deepEqual(copies.map((r) => r.exit_code).sort(), [0, 0, 1]);
   });
 
   await t.test('10. a handover: A stops mid-command, the client reattaches through B to the exit code', async () => {
