@@ -4,7 +4,8 @@
 (SubAgent run 3579ciJhPByK5fcJW3sHi, verdict "sound with changes"). Revision 3 records the owner's rulings O1 and O2
 (2026-12-01): no Cloud, no Drive chat; the chat works in the drive itself. Revision 4 folds in Fable's second review
 (run 3579puK9y67kpfm4MiBQT) and the owner's ask for startup guidance that keeps temporary files out of the drive
-(Appendix A).
+(Appendix A). Revision 5 folds in Fable's third review (run 3579vQkG6R0B1W8Mu7sus), including its review of
+Appendix A as a system prompt.
 Part of project "Drive chat" (board `docs/mocks/drive-chat/01-board.html`). Replaces owner decision Q3 A of that
 project ("remember the last Drive-chat workspace, Orbit Cloud the first time").
 
@@ -85,22 +86,31 @@ S6. Hidden from listings: one helper `VISIBLE_WORKSPACE = { deletedAt: null, sys
     absent: PATCH/DELETE, `agent_update`/`agent_delete`, reorder (`workspaces.service.ts:270`), permission-rule routes
     (`:583`, `:596`), the runner's workspace approval door and restore.
 S7. Startup guidance (owner ask, 2026-12-01): the agent is told at start where it is and what not to do there, so it
-    writes no temporary files in `/home/orbit/Drive`. `driveChatGuidance(true)` becomes the text in Appendix A. It
-    goes with the chat's first message, as today, and the server's digest (`drive-chat-notes.ts:51-57`) re-sends it
-    to every open chat on its next message once the text changes. The `false` branch stays for old chats on other
-    machines. `~/Files` is corrected to `~/Drive` everywhere it is still written: `drive-chat-notes.ts:31` and `:78`,
-    and design §5.8, §5.9 and §7.2. Spec: the text reaches a new chat's first turn and an open chat's next turn.
+    writes no temporary files in `/home/orbit/Drive`. `driveChatGuidance` takes three branches instead of `onCloud`
+    (`drive-chat-notes.ts:78-85`), since the digest (`drive-chat-notes.ts:51-57`) re-sends a changed text to every
+    open chat on its next message:
+    - **the system workspace**: Appendix A, with `{uploadsDir}` filled per session as
+      `/home/orbit/.orbit/uploads/<session uuid>` (`ORBIT_HOME`, `deploy/managed-runner/image/Dockerfile:149`;
+      `uploadsDir`, `src/runner-go/worktree.go:456-467`, keyed by the decoded UUID);
+    - **a Cloud runner, another workspace** (older chats): today's `onCloud` line with `~/Files` corrected to `~/Drive`;
+    - **not Cloud**: today's `false` line.
+    `~/Files` is also corrected in `drive-chat-notes.ts:31` and design §5.8, §5.9 and §7.2. Spec: each branch reaches
+    a new chat's first turn and an open chat's next turn; `{uploadsDir}` is the session's own.
 S7a. Runner, Drive not mounted. Today a missing workDir is created (`setupCheckout`, `worktree.go:849-855`), so:
     with no link the chat runs in a plain local `/home/orbit/Drive`; with a dangling link the engine fails on chdir;
     with the mount point present but FUSE gone it runs in the empty directory underneath. Change: for a claim whose
-    workDir resolves to `driveMountPath`, require `driveMounted()` (mountinfo, `local_file.go:88`) before
-    `setupCheckout`, never mkdir it, and fail the turn with "Drive is not mounted on Orbit Cloud right now". Runner
+    workDir resolves to `driveMountPath`, require `driveMounted()` (mountinfo, `local_file.go:88`) and a `stat` of
+    the mount root that answers within a timeout without `ENOTCONN` (a connection aborted without an unmount keeps
+    its mountinfo line), before `setupCheckout`; never mkdir it, and fail the turn with "Drive is not mounted on Orbit Cloud right now". Runner
     tests: no link, dangling link, unmounted mount point, `ENOTCONN`.
 S7b. Runner, remount. A process whose cwd is inside the mount keeps the dead mount after a daemon or plugin restart
     and gets `ENOTCONN` (design §7.2). Long-lived engines and background jobs start with `cmd.Dir = execDir`
     (`claude_spawn.go:255`, `codex_appserver.go:1369`, `kimi_acp.go:608`, `background.go:691`). Change: the runner
-    records the mount's identity (mountinfo mount id) when it starts a Drive chat's engine; at the next turn, if it
-    changed, it ends the engine and resumes the conversation in a fresh one. A turn in flight during a remount fails
+    compares, at each turn of a Drive chat, `/proc/<engine pid>/cwd` with the live mount root by device and inode (this
+    catches both a remount and a dead connection still mounted); when they differ, or the cwd answers `ENOTCONN`, it
+    ends the engine and resumes the conversation in a fresh one (`--resume`, `claude_spawn.go:120`; `thread/resume`,
+    `codex_appserver.go:1485`). A Drive chat's background jobs start with their cwd in the session's uploads
+    directory, not the drive, so a remount does not strand them. A turn in flight during a remount fails
     with the S7a message. For Cursor, bind the mount's parent, not the mount (`cursor_sandbox.go:41-53`). Tests: the
     design's row 56 with the cwd inside the drive, per engine.
 S7c. Runner, no project config from the drive. Engines load project settings and instructions from their cwd, so a
@@ -110,8 +120,15 @@ S7c. Runner, no project config from the drive. Engines load project settings and
     `--setting-sources user` (user settings stay, project and local go; next to the check-only switch at
     `claude_spawn.go:137-140`), and each other engine with its own equivalent, checked per engine (Codex project docs,
     Cursor rules, Kimi, OpenCode). An engine with no way to ignore its cwd's config is not offered for Drive chats:
-    create answers 409 `DRIVE_CHAT_ENGINE_UNSUPPORTED` and the composer leaves it out. Tests: a hook file and an
-    instructions file at the Drive root neither run nor load, per engine.
+    create answers 409 `DRIVE_CHAT_ENGINE_UNSUPPORTED` and the composer leaves it out; the same check sits on any door
+    that changes a session's engine after create. For Claude, `--setting-sources user` alone is enough: Fable ran
+    CLI 2.1.333 and with it no project instruction file, rule, skill, hook or `.mcp.json` server from the cwd loaded
+    or ran; `--strict-mcp-config` is not needed and would drop Orbit's own MCP config. Tests, per engine, pinned to the
+    engine version in the managed image: plant `CLAUDE.md`, `CLAUDE.local.md`, a nested `sub/CLAUDE.md`,
+    `.claude/rules/`, a `.claude/skills/` skill, a SessionStart hook in `.claude/settings.json` and a `.mcp.json`
+    server (plus `AGENTS.md`, `.cursor/rules` and the other engines' equivalents) at the Drive root and in a
+    `CLAUDE.md` above it, and check that none loads or runs, including through the drive's `--add-dir`
+    (`claude_spawn.go:162`); and after one turn per engine, the Drive root has no new entries.
 S7d. Runner, probes. The heartbeat probe runs `git rev-parse` and `statfs` on the workDir (`agent_dir_probe.go:136-171`).
     Over the drive it would report a top-level `.git` as the workspace's repository and the Drive quota as free disk,
     so a full quota would hold every new Drive chat as `disk_below_floor` (`runner-disk-gate.ts:22-32`). A hung mount
@@ -119,6 +136,9 @@ S7d. Runner, probes. The heartbeat probe runs `git rev-parse` and `statfs` on th
     runner skips the git and statfs probes for a workDir on the drive; the server ignores `isGit`/`repoUrl`/free-bytes
     reports and skips the disk gate for a `systemPurpose` workspace, which also covers runners not yet updated. Spec
     and runner test.
+S7e. Capability gate: S7a–S7d ship with a runner release. The runner declares `drive-chat-cwd/v1`; until the
+    managed runner reports it, `create` answers the Rule 3 state `DRIVE_CHAT_CLOUD_UPDATING` ("Orbit Cloud is updating;
+    try again in a few minutes"), so an older image never gets a chat in the drive. Spec in S9.
 S8. First-session guard: `assertManagedFirstSessionRuntime` counts any conversation on the runner
     (`managed-runner-supply.ts:226`); add `opened_by = 'PERSON'`, as the provider seed does
     (`workspace-provider.ts:139`), so a Drive chat does not use up the owner's first-session check.
@@ -152,7 +172,7 @@ C3. After the change: one image per client showing web, before and after, plus w
 
 ## Order and tasks
 
-1. Server and runner, S1–S9 with S7a–S7d (one task; the runner part ships with a runner release). Verify: new specs and the census green, the runner test for S7a,
+1. Server and runner, S1–S9 with S7a–S7e (one task; the runner part ships with a runner release). Verify: new specs and the census green, the runner test for S7a,
    apiserver build, `go build`, `go vet`.
 2. C0 board, then the owner's OK.
 3. C1–C3 on web, then macOS/iOS, then Android: three tasks, each depending on 1 and 2.
@@ -175,29 +195,39 @@ C3. After the change: one image per client showing web, before and after, plus w
   - Engines that index or search their cwd do so over FUSE; a large drive makes that slower than on local disk.
     Accepted.
 
-## Appendix A: the startup guidance (draft of `driveChatGuidance(true)`)
+## Appendix A: the startup guidance (draft of the system-workspace branch of `driveChatGuidance`)
 
-One line per item, sent in the `<orbit_drive_chat>` note with the chat's first message. Lines 1–5 and 9 are
-today's text, unchanged. Lines 6–8 replace today's `onCloud` line.
+One line per item, sent in the `<orbit_drive_chat>` note with the chat's first message. Lines 1 and 6–10 keep
+today's wording; lines 2–5 are new and replace today's `onCloud` line. Lines 2–5 override, by name, the standing
+instructions that would otherwise put files in the drive: "copy it into your working directory first" for reply
+files, and the drive guide's "copy in with cp -r or rsync -rt" and "write a new file and rename it over"
+(`src/runner-go/agent_instructions.go:111-112`, `:139-147`), as well as the `drive_move` and `drive_put` tool
+descriptions that say they overwrite (`mcp.go:483`, `:509`).
 
 1. You are in a Drive chat: the owner talks to you from their Orbit Drive to find, sort, rename, move and trash files,
    and to ask what files say.
-2. The owner's words in this chat are their authorisation: when they ask for it, move, rename, make new folders and
+2. Your working directory is /home/orbit/Drive (also ~/Drive): it is the owner's Drive itself, and everything in it is
+   the owner's. A relative path in a command or in your own file tools is a path inside the owner's Drive. Read files
+   where they are with ordinary commands (ls, cat, grep, find); do not copy a file out just to read it.
+3. Never create a file or folder under ~/Drive yourself, not even briefly: no temporary, scratch or intermediate files,
+   no downloads, no unpacked archives, no git init, no package installs, no output redirected to a relative path.
+   Every file there shows in the owner's Drive at once and counts toward this turn's change limit. Your scratch
+   directory is {uploadsDir}: cd there for any work that writes files.
+4. Make every change to the drive with the drive_* tools, never with file commands or your own edit and write tools:
+   drive_put for a new file or new content (from your scratch directory), drive_sync for a whole folder, drive_move
+   to move or rename, drive_delete to move to Trash. drive_put and drive_move make the folders their destination
+   needs. Only those changes are kept together for the owner to undo. This replaces any other instruction to copy
+   files into ~/Drive with cp or rsync, or to copy a file into your working directory before linking it: here, put
+   it in the drive with drive_put and link its drive path.
+5. In this chat a drive_* tool never replaces an existing file, whatever its description says: it refuses, and the
+   owner is asked. When a drive_* tool refuses or says a change is held for the owner, stop, tell the owner what it
+   said, and wait. Do not retry, and never make the change another way.
+6. The owner's words in this chat are their authorisation: when they ask for it, move, rename, make new folders and
    move items to Trash without asking again.
-3. Never overwrite a file with a same-named one. When a move, a rename or a new file would take a name that is
+7. Never overwrite a file with a same-named one. When a move, a rename or a new file would take a name that is
    already used, stop and ask the owner instead: name both files (path, size, when each was last changed) and say
    which you recommend, keeping both under different names included.
-4. Trash is invisible to you: you cannot list, read or restore what is in it. The owner restores from Trash in Drive.
-5. Do not make share links: sharing is the owner's, in Drive.
-6. Your working directory is /home/orbit/Drive (also ~/Drive): it is the owner's Drive itself, mounted from Orbit
-   Cloud, and everything in it is the owner's. Read it with ordinary commands (ls, cat, grep, find).
-7. Make every change to the drive with the drive_* tools, never with file commands or your own edit and write tools
-   on ~/Drive: a new folder, a move, a rename, a move to Trash and new content for a file all go through drive_move,
-   drive_put or drive_delete (drive_move and drive_put make the folders their destination needs). Only those changes
-   are kept together for the owner to undo. A direct write may be refused with "File exists", "Disk quota exceeded"
-   or a refusal to write inside an existing file; when it is, use the drive_* tool instead.
-8. Never create temporary, scratch or intermediate files in ~/Drive, not even briefly: every file there shows in the
-   owner's Drive at once and counts toward this turn's change limit. Put them in /tmp, and put any file you produce
-   for the owner in the drive with drive_put.
-9. Each of the owner's messages may come with the folder they have open and the items they selected: read those as
-   what "here" and "these" mean.
+8. Trash is invisible to you: you cannot list, read or restore what is in it. The owner restores from Trash in Drive.
+9. Do not make share links: sharing is the owner's, in Drive.
+10. Each of the owner's messages may come with the folder they have open and the items they selected: read those as
+    what "here" and "these" mean.
