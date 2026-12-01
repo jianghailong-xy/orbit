@@ -218,6 +218,8 @@ a session. So on Orbit Cloud:
 - Codex Auto runs with `danger-full-access` (Auto's approval policy and reviewer unchanged), and
   app-server starts with that default, so Codex does not look for bubblewrap. Codex has no file or
   network boundary of its own here; the Pod is the only one (`src/runner-go/codex_cloud_sandbox.go`).
+- Codex's read-only runs (a read-only SubAgent, a scheduled check-only run) run the same way rather than
+  not at all: their commands work, and only their instructions keep them from writing.
 - Chromium runs with `--no-sandbox` for the same reason (`src/runner-go/browser_supervisor.go`).
 
 A self-registered runner keeps Codex's own sandbox.

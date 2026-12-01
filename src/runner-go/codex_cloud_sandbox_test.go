@@ -63,9 +63,36 @@ func TestCodexAutoOffCloudKeepsWorkspaceWrite(t *testing.T) {
 	}
 }
 
-// On Orbit Cloud every mode but Auto asks for the sandbox it asks for anywhere else.
-func TestCodexCloudSandboxOffOnlyChangesAuto(t *testing.T) {
-	for _, mode := range []string{"default", "acceptEdits", "plan", "dontAsk", "bypassPermissions", codexReadonlySubagentMode} {
+// On Orbit Cloud a read-only run (a read-only SubAgent, a scheduled CHECK_ONLY check) runs in the Pod's
+// sandbox too, rather than in a read-only sandbox that cannot start; its approval policy is unchanged.
+func TestCodexReadonlyRunsOnCloudRunInThePodSandbox(t *testing.T) {
+	for _, job := range []*ClaimedSession{
+		{readonlySubagent: true, Agent: AgentExecConfig{PermissionMode: "auto"}},
+		{Agent: AgentExecConfig{PermissionMode: "plan", ScheduledCheckOnly: true}},
+	} {
+		onCloud(t, false)
+		if got := codexThreadParams(job, "/repo", "/up")["sandbox"]; got != "read-only" {
+			t.Errorf("off Cloud: thread/start sandbox = %v, want read-only", got)
+		}
+		wantApproval := codexThreadParams(job, "/repo", "/up")["approvalPolicy"]
+		onCloud(t, true)
+		thread := codexThreadParams(job, "/repo", "/up")
+		if thread["sandbox"] != "danger-full-access" {
+			t.Errorf("on Cloud: thread/start sandbox = %v, want danger-full-access", thread["sandbox"])
+		}
+		if thread["approvalPolicy"] != wantApproval {
+			t.Errorf("on Cloud: approvalPolicy = %v, want %v as off Cloud", thread["approvalPolicy"], wantApproval)
+		}
+		turn := codexTurnParams("thread-1", job, "/repo", "/up", "turn-1", "work", nil, codexTurnContextOptions{})
+		if got := turn["sandboxPolicy"]; !reflect.DeepEqual(got, map[string]interface{}{"type": "dangerFullAccess"}) {
+			t.Errorf("on Cloud: turn/start sandboxPolicy = %#v, want dangerFullAccess", got)
+		}
+	}
+}
+
+// On Orbit Cloud every other mode asks for the sandbox it asks for anywhere else.
+func TestCodexCloudSandboxOffOnlyChangesAutoAndReadonly(t *testing.T) {
+	for _, mode := range []string{"default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"} {
 		onCloud(t, false)
 		wantMode, wantPolicy := codexThreadSandboxMode(mode), codexSandboxPolicy(mode, nil, "/repo", "/up")
 		onCloud(t, true)

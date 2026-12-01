@@ -71,8 +71,8 @@ func codexSandboxPolicy(permissionMode string, job *ClaimedSession, execDir, upD
 	return map[string]interface{}{"type": "dangerFullAccess"}
 }
 
-// codexThreadSandboxMode is codexSandboxMode on this runner: Auto with Codex's sandbox off on Orbit Cloud,
-// where the Pod is the sandbox (codex_cloud_sandbox.go).
+// codexThreadSandboxMode is codexSandboxMode on this runner: Auto and the read-only runs with Codex's sandbox
+// off on Orbit Cloud, where the Pod is the sandbox (codex_cloud_sandbox.go).
 func codexThreadSandboxMode(permissionMode string) string {
 	if codexCloudSandboxOff(permissionMode) {
 		return "danger-full-access"
