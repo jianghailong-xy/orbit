@@ -3082,11 +3082,12 @@ export function lastUserEventSeq(
 /** A listing not read yet: no pages, one object, so the list's memos hold still meanwhile. */
 const NO_LISTING_PAGES: readonly SessionListingPage[] = [];
 
-// Remembers the session the user last had open per workspace (workspace id → session id). Switching
-// away to another workspace and back reopens that conversation instead of the workspace's most-recent
-// one. In-memory only (a full reload deep-links via the URL) and at module scope so it survives
-// WorkspaceView remounts across runner switches.
-const lastSessionByWorkspace = new Map<string, string>();
+// Remembers the session the user last had open per workspace (workspace id → session id), with the
+// project column beside it, if any. Switching away to another workspace and back reopens that
+// conversation instead of the workspace's most-recent one, and its column with it: the workspace's own
+// address clears the column, so without this it came back closed. In-memory only (a full reload
+// deep-links via the URL) and at module scope so it survives WorkspaceView remounts across runner switches.
+const lastSessionByWorkspace = new Map<string, { sessionId: string; projectId: string | null }>();
 
 export function WorkspaceView({
   runner,
@@ -5019,8 +5020,8 @@ export function WorkspaceView({
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
   useEffect(() => {
     const workspaceId = selected?.workspace?.id;
-    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, selectedId);
-  }, [selectedId, selected?.workspace?.id]);
+    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, { sessionId: selectedId, projectId: columnProjectId });
+  }, [selectedId, selected?.workspace?.id, columnProjectId]);
 
   // Default landing: opening /workspaces/<id> in Open (no session, not the /new draft)
   // opens a session so the right pane is never blank. Prefer the one the user last had open
@@ -5041,8 +5042,11 @@ export function WorkspaceView({
     // here are rows of their own or held in its row (owner 2026-11-07).
     if (projectData.placing) return;
     const remembered = scopeWorkspaceId ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
-    const target = listedSessions.find((s) => s.id === remembered) ?? listedSessions[0];
-    if (target) navigate(sessionItemPath(target), { replace: true });
+    const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? listedSessions[0];
+    if (!target) return;
+    if (remembered?.projectId && target.id === remembered.sessionId) carryProjectPage(remembered.projectId);
+    navigate(sessionItemPath(target), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- carryProjectPage is rebuilt each render
   }, [
     isMobile,
     openProjectId,
