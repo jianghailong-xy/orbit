@@ -5,7 +5,9 @@ package main
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
+	"testing"
 )
 
 // Windows stand-ins for the Unix calls tests make (test_os_unix_test.go). A test that needs what Windows
@@ -54,4 +56,21 @@ func testMkfifo(string, uint32) error {
 
 func testDup(int) (int, error) {
 	return 0, errors.New("Windows passes no file descriptors to a process")
+}
+
+// testShellScriptLauncher is what runs the shell script at path on Windows, which runs no script by its
+// #! line: path.cmd beside it, handing the script and its arguments to Git for Windows' bash. Looked up by
+// name, path.cmd is what PATHEXT finds. A test fails here when Git for Windows is not installed.
+func testShellScriptLauncher(t *testing.T, path string) string {
+	t.Helper()
+	git := gitForWindowsDir(userHome())
+	if git == "" {
+		t.Fatal("Git for Windows is not installed: its bash runs this test's shell-script fakes")
+	}
+	launcher := path + ".cmd"
+	script := "@\"" + filepath.Join(git, "bin", "bash.exe") + "\" \"%~dpn0\" %*\r\n"
+	if err := os.WriteFile(launcher, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return launcher
 }
