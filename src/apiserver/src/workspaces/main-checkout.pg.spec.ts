@@ -16,6 +16,8 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
@@ -645,4 +647,25 @@ test('GIT_IDENTITY_MISSING: the line names the repository and runner and carries
   // The answer to the action's requestId is the refusal; its retry is a new request.
   const again = await commit(w, requestId);
   assert.equal(again.result?.code, 'GIT_IDENTITY_MISSING');
+});
+
+// The shared fixture's `identityNotice.payload` is this service's own output: the native clients decode that exact JSON and build
+// their set_identity and retry bodies from it (OrbitKit MainCheckoutTests, Android MainCheckoutTest).
+test('GIT_IDENTITY_MISSING: the stored notice is the shared fixture identityNotice payload', { skip }, async (t) => {
+  const fixture = JSON.parse(
+    readFileSync(path.resolve(__dirname, '../../../shared/src/main-checkout-git.fixture.json'), 'utf8'),
+  ).identityNotice as { payload: MainCheckoutResultNotice };
+  const w = await world(t);
+  await w.prisma.runner.update({
+    where: { id: w.runnerId },
+    data: { capabilities: [MAIN_CHECKOUT_GIT_CAPABILITY, MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY] },
+  });
+  const { requestId } = await commit(w);
+  const [handed] = await handOut(w);
+  await w.service.actionResult(w.runnerId, handed.id, {
+    requestId, kind: 'commit', root: ROOT, status: 'refused', code: 'GIT_IDENTITY_MISSING', branch: 'main',
+    identityName: 'Ada Lovelace', identityEmail: 'ada@old.example', finishedAt: '2026-11-12T08:00:00.000Z',
+  } as MainCheckoutActionResult);
+  const [line] = await lines(w);
+  assert.deepEqual({ ...line, result: { ...line.result, requestId: 'req-1' } }, fixture.payload);
 });

@@ -577,6 +577,45 @@ final class MainCheckoutTests: XCTestCase {
         XCTAssertNil(old.retry)
     }
 
+    /// The notice the apiserver itself wrote (`identityNotice.payload`, asserted equal to the service's stored line by
+    /// main-checkout.pg.spec.ts), decoded as the session reader decodes it; the bodies the form then sends, field by field.
+    func testTheApiserversIdentityNoticeDecodesAndDrivesSetIdentityThenRetry() throws {
+        let fx = try XCTUnwrap(Self.fixture()["identityNotice"] as? [String: Any])
+        let payload = try XCTUnwrap(fx["payload"] as? [String: Any])
+        var r = TranscriptReducer()
+        r.apply(try Self.systemEvent(seq: 11, payload))
+        guard case .mainCheckout(let item)? = r.state.items.first else { return XCTFail("\(r.state.items)") }
+        let result = try XCTUnwrap(item.result)
+        XCTAssertEqual(result.code, "GIT_IDENTITY_MISSING")
+        XCTAssertEqual(result.runnerName, "orbit-hpc")
+        XCTAssertEqual(result.identityName, "Ada Lovelace")
+        XCTAssertEqual(result.identityEmail, "ada@old.example")
+        XCTAssertEqual(MainCheckoutCopy.resultLine(result).text, payload["notice"] as? String)
+        let retry = try XCTUnwrap(item.retry)
+        let expectedRetry = try XCTUnwrap(payload["retry"] as? [String: Any])
+        XCTAssertEqual(retry.kind.rawValue, expectedRetry["kind"] as? String)
+        XCTAssertEqual(retry.root, expectedRetry["root"] as? String)
+        XCTAssertEqual(retry.fingerprint, expectedRetry["fingerprint"] as? String)
+        XCTAssertEqual(retry.files, expectedRetry["files"] as? [String])
+        XCTAssertEqual(retry.message, expectedRetry["message"] as? String)
+        XCTAssertNil(retry.targetSessionId)
+
+        let submit = try XCTUnwrap(fx["submit"] as? [String: String])
+        let session = try XCTUnwrap(fx["sessionId"] as? String)
+        func body(_ post: MainCheckoutActionPost) throws -> NSDictionary {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(post)) as? NSDictionary)
+        }
+        let identity = MainCheckoutActionPost.setIdentity(root: retry.root, fingerprint: retry.fingerprint,
+                                                          name: try XCTUnwrap(submit["name"]), email: try XCTUnwrap(submit["email"]),
+                                                          requestId: try XCTUnwrap(fx["setIdentityRequestId"] as? String), from: session)
+        XCTAssertEqual(try body(identity), try XCTUnwrap(fx["setIdentityBody"] as? NSDictionary))
+        let again = MainCheckoutActionPost.retrying(retry, requestId: try XCTUnwrap(fx["retryRequestId"] as? String), from: session)
+        XCTAssertEqual(try body(again), try XCTUnwrap(fx["retryBody"] as? NSDictionary))
+        // New request id, the same fingerprint and kind and files as the refused request.
+        XCTAssertNotEqual(identity.requestId, again.requestId)
+        XCTAssertEqual(again.fingerprint, identity.fingerprint)
+    }
+
     // MARK: commits not pushed (board 02-native)
 
     /// The runner's real answers, captured from the web task: 21 commits not pushed (20 listed), 3 dirty

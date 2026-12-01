@@ -1419,5 +1419,60 @@
         "message": "Add a, b, c and 2 more files"
       }
     ]
+  },
+  "identityNotice": {
+    "about": "The GIT_IDENTITY_MISSING notice exactly as the apiserver writes it into the session (main-checkout.pg.spec.ts asserts the stored payload equals `payload`, once its requestId is set to req-1): a commit refused for a missing identity, git already knowing an email. `setIdentityBody` and `retryBody` are what a client sends from it after the person fills the form with `submit`, under the request ids `setIdentityRequestId` and `retryRequestId`.",
+    "payload": {
+      "noticeKind": "main-checkout-action-result",
+      "notice": "Nothing committed: git on orbit-hpc has no name or email for /srv/repo, so Orbit couldn't commit. Nothing was changed. Add a name and email to continue.",
+      "result": {
+        "requestId": "req-1",
+        "kind": "commit",
+        "root": "/srv/repo",
+        "status": "refused",
+        "code": "GIT_IDENTITY_MISSING",
+        "branch": "main",
+        "runnerName": "orbit-hpc",
+        "identityName": "Ada Lovelace",
+        "identityEmail": "ada@old.example",
+        "finishedAt": "2026-11-12T08:00:00.000Z"
+      },
+      "retry": {
+        "kind": "commit",
+        "root": "/srv/repo",
+        "fingerprint": "mc1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "files": [
+          "src/a.ts"
+        ],
+        "message": "Add retry backoff"
+      }
+    },
+    "submit": {
+      "name": " Ada Lovelace ",
+      "email": "ada@example.com\n"
+    },
+    "setIdentityRequestId": "req-set-identity",
+    "retryRequestId": "req-retry",
+    "sessionId": "sess-1",
+    "setIdentityBody": {
+      "kind": "set_identity",
+      "root": "/srv/repo",
+      "fingerprint": "mc1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "name": "Ada Lovelace",
+      "email": "ada@example.com",
+      "requestId": "req-set-identity",
+      "initiatedFromSessionId": "sess-1"
+    },
+    "retryBody": {
+      "kind": "commit",
+      "root": "/srv/repo",
+      "fingerprint": "mc1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "files": [
+        "src/a.ts"
+      ],
+      "message": "Add retry backoff",
+      "requestId": "req-retry",
+      "initiatedFromSessionId": "sess-1"
+    }
   }
 }
