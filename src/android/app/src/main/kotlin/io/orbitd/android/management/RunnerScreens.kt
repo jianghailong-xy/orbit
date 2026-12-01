@@ -72,6 +72,7 @@ import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.composer.CursorRuntime
+import io.orbitd.android.composer.EngineCopy
 import io.orbitd.android.composer.FollowManagedRunner
 import io.orbitd.android.composer.MachineSetupCopy
 import io.orbitd.android.composer.NewWorkspaceCopy
@@ -446,6 +447,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
     val now = rememberNow()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val uri = LocalUriHandler.current
     val notice = remember { Notice() }
     LaunchedEffect(model, revision, resumed) {
         if (!resumed) return@LaunchedEffect
@@ -598,7 +600,8 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 engineRows.forEachIndexed { index, health ->
                     if (index > 0) HorizontalDivider()
                     EngineRow(runner, health, offline, now, checking = id in model.regionChecking, checkAgain = ::checkRegion,
-                        dismissing = dismissing, dismiss = { dismissUpdateWarning(health.text("engine")) }) {
+                        dismissing = dismissing, dismiss = { dismissUpdateWarning(health.text("engine")) },
+                        addKey = { runCatching { uri.openUri(api.handle.account.server.trimEnd('/') + EngineCopy.DEEPSEEK_CONNECT_PATH) } }) {
                         open(OrbitRoute(Destination.RUNNER, id, recordId = "engine:${health.text("engine")}"))
                     }
                 }
@@ -882,7 +885,7 @@ private fun RunnerCapacity(runner: JsonObject, now: Long, model: RunnersModel, n
  * Region not supported, reads no usage and names no next account, and offers Check Again in Sign In's place: a press of its own. */
 @Composable
 private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, now: Long, checking: Boolean, checkAgain: () -> Unit,
-                      dismissing: Boolean, dismiss: () -> Unit, open: () -> Unit) {
+                      dismissing: Boolean, dismiss: () -> Unit, addKey: () -> Unit, open: () -> Unit) {
     val engine = health.text("engine")
     val installed = health.bool("installed") == true
     val status = RunnerPage.engineStatus(health, runner)
@@ -918,6 +921,11 @@ private fun EngineRow(runner: JsonObject, health: JsonObject, offline: Boolean, 
             cursorHint?.let { Text(it, Modifier.testTag("cursor-state-hint"), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
             if (RunnerPage.claudeRegionBlocked(runner, engine)) Box(Modifier.testTag("engine-row:$engine:check-again")) {
                 AttentionButton(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE, enabled = !offline && !checking, onClick = checkAgain)
+            }
+            // DeepSeek Harness runs on the account's DeepSeek keys: where it is ready, Add key opens the web's form for one. The keys are
+            // the account's, so an offline machine doesn't hold it.
+            else if (engine == ProviderEngines.DSH && status?.first == RunnerCopy.USES_API_KEYS) Box(Modifier.testTag("engine-row:dsh:add-key")) {
+                AttentionButton(RunnerCopy.ADD_KEY, onClick = addKey)
             }
             else if (hint != null) Text(hint, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             else if (RunnerPage.needsSignIn(health, runner)) Text(RunnerCopy.SIGN_IN, Modifier.padding(top = 4.dp).clip(RoundedCornerShape(50))
