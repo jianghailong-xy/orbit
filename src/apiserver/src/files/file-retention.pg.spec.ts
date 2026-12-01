@@ -48,7 +48,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -67,7 +67,7 @@ import { ReaperService } from '../realtime/reaper.service';
 import { LET_GO_RETENTION_MS, UPLOAD_RETENTION_MS, citedFileExpiry, fileGraceMs } from './file-retention';
 import { FileRetentionSweep } from './file-retention-sweep';
 import { filesConfigFrom, writeHashedTempFile, type FileStore } from './file-store';
-import { FILE_QUOTA_EXCEEDED, FilesService } from './files.service';
+import { FilesService } from './files.service';
 import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -290,7 +290,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     assert.equal(fileGraceMs(filesConfigFrom({ ORBIT_BASE_BACKUP_KEEP: '10' })), 11 * DAY);
     assert.equal(fileGraceMs(filesConfigFrom({ ORBIT_BASE_BACKUP_INTERVAL: '604800', ORBIT_BASE_BACKUP_KEEP: '4' })), 35 * DAY);
     assert.throws(() => filesConfigFrom({ ORBIT_BASE_BACKUP_KEEP: 'two' }), /ORBIT_BASE_BACKUP_KEEP must be a whole number/);
-    assert.throws(() => filesConfigFrom({ ORBIT_DRIVE_QUOTA_BYTES: '-1' }), /ORBIT_DRIVE_QUOTA_BYTES must be a whole number/);
+    assert.throws(() => filesConfigFrom({ ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: '-1' }), /ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES must be a whole number/);
 
     const session = await sessionOf('a conversation');
     const file = await kept(session);
@@ -849,7 +849,7 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     const usage = await read();
     assert.equal(usage.totalBytes, 1000 + 500 + 100 + 10, 'each content once');
     assert.equal(usage.fileCount, 4);
-    assert.equal(usage.quotaBytes, null, 'no quota unless the deployment sets one');
+    assert.equal('quotaBytes' in usage, false, 'attachments have no quota');
     assert.deepEqual(
       usage.tasks.map(({ title, bytes, fileCount }: { title: string; bytes: number; fileCount: number }) => [title, bytes, fileCount]),
       [['a large task', 1500, 2], ['a small task', 1100, 2]],
@@ -963,56 +963,25 @@ test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, as
     assert.notEqual((weekAfter['big.txt'] as unknown as { expiredAt: string | null }).expiredAt, null, 'a week still lists what arrived, as expired');
   });
 
-  await t.test('(18) past its quota an upload is refused, with a code and a sentence', async () => {
-    const limited = await startApiserver(url, jwtSecret, { ...environment, ORBIT_DRIVE_QUOTA_BYTES: String(QUOTA) });
+  await t.test('(18) attachments are never limited: the Drive quota does not refuse one, whatever the account keeps', async () => {
+    // Owner, 2026-12-01 (docs/mocks/drive-account-quota): the quota is the Drive's; attachments are not restricted.
+    const limited = await startApiserver(url, jwtSecret, { ...environment, ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: String(QUOTA) });
     servers.push(limited);
     const who = await accountOf('limited');
     const session = await sessionOf('a conversation', undefined, who);
     const sized = (length: number) => randomBytes(Math.ceil(length / 2)).toString('hex').slice(0, length);
-    const inTmp = () => (existsSync(path.join(dir, 'tmp')) ? readdirSync(path.join(dir, 'tmp')).length : 0);
     const doors: Array<[string, string, Record<string, string>]> = [
       ['file_upload', `/api/runner/sessions/${b62(session)}/files`, { authorization: `Bearer ${who.token}` }],
       ['a reply\'s file', `/api/runner/sessions/${b62(session)}/attachments`, { authorization: `Bearer ${who.token}` }],
       ['a person\'s upload', '/api/attachments', { authorization: `Bearer ${who.bearer}` }],
     ];
-    const content = sized(800);
-    const first = await upload(limited, 'POST', doors[0][1], doors[0][2], { name: 'first.txt', type: 'text/plain', content });
-    assert.equal(first.status, 201, first.text.slice(0, 300));
-    const usage = await call(limited, 'GET', '/api/attachments/usage', who.bearer);
-    assert.equal(usage.json.quotaBytes, QUOTA, 'Settings is told the quota');
-    assert.equal(usage.json.totalBytes, 800);
-
-    const rows = await db.attachment.count({ where: { ownerId: who.ownerId } });
     for (const [name, route, headers] of doors) {
-      const before = inTmp();
-      const extra = sized(201);
-      const refused = await upload(limited, 'POST', route, headers, { name: 'over.txt', type: 'text/plain', content: extra });
-      assert.equal(refused.status, 413, `${name} answered ${refused.status}: ${refused.text.slice(0, 300)}`);
-      assert.equal(refused.json.code, FILE_QUOTA_EXCEEDED, name);
-      assert.match(refused.json.message, /This account's file storage is full: 800 B of 1000 B is in use and this file is 201 B, so nothing was kept/);
-      assert.equal(refused.json.usedBytes, 800);
-      assert.equal(refused.json.quotaBytes, QUOTA);
-      assert.equal(onDisk(sha256Of(extra)), false, 'no bytes kept');
-      assert.equal(await db.fileBlob.count({ where: { sha256: sha256Of(extra) } }), 0, 'no file_blob row');
-      assert.ok(inTmp() <= before, 'and no temporary file');
+      const past = await upload(limited, 'POST', route, headers, { name: 'past.txt', type: 'text/plain', content: sized(QUOTA + 1) });
+      assert.equal(past.status, 201, `${name} answered ${past.status}: ${past.text.slice(0, 300)}`);
     }
-    assert.equal(await db.attachment.count({ where: { ownerId: who.ownerId } }), rows, 'and no row');
-
-    const exact = await upload(limited, 'POST', doors[0][1], doors[0][2], { name: 'exact.txt', type: 'text/plain', content: sized(200) });
-    assert.equal(exact.status, 201, 'up to the quota itself is allowed');
-    const same = await upload(limited, 'POST', doors[0][1], doors[0][2], { name: 'same.txt', type: 'text/plain', content });
-    assert.equal(same.status, 201, 'bytes it already keeps cost nothing');
-
-    // Another account has a quota of its own.
-    const other = await accountOf('limited-other');
-    const room = await upload(limited, 'POST', '/api/attachments', { authorization: `Bearer ${other.bearer}` }, { name: 'own.txt', type: 'text/plain', content: sized(900) });
-    assert.equal(room.status, 201);
-
-    // Expiry makes room.
-    const firstRow = toUuid(first.json.id);
-    await db.attachment.updateMany({ where: { ownerId: who.ownerId, sha256: (await row(firstRow)).sha256 }, data: { expiredAt: new Date() } });
-    const after = await upload(limited, 'POST', doors[0][1], doors[0][2], { name: 'after.txt', type: 'text/plain', content: sized(800) });
-    assert.equal(after.status, 201, after.text.slice(0, 300));
+    const usage = await call(limited, 'GET', '/api/attachments/usage', who.bearer);
+    assert.equal(usage.json.totalBytes, 3 * (QUOTA + 1), 'all three kept, past the quota');
+    assert.equal('quotaBytes' in usage.json, false, 'and Settings is told of no attachment quota');
   });
 
   await t.test('(19) a session in Trash waits while evidence holds one of its files', async () => {

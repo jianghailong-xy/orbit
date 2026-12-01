@@ -14,7 +14,15 @@ import { routeId } from '../lib/idCodec';
  * until the chat says its messages are on screen, with the 8 s backstop still in force.
  */
 
-const h = vi.hoisted(() => ({ n: 0, sessionId: '', workspaceId: '', show: () => {} }));
+const h = vi.hoisted(() => ({
+  n: 0, sessionId: '', workspaceId: '', show: () => {},
+  // Where the session is filed, as its detail says (`folderId`, `runSource`).
+  filed: {} as { folderId?: string | null; runSource?: string | null },
+  // The session-list reads the splash made, and a hold on the one whose path has `held` in it.
+  listReads: [] as string[],
+  held: null as string | null,
+  release: () => {},
+}));
 
 vi.mock('../lib/transcriptStore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/transcriptStore')>()),
@@ -26,12 +34,18 @@ vi.mock('../api', async (importOriginal) => ({
   getToken: () => 'token',
   // Called from inside the api module, so the `api` mock below never sees it.
   getSession: vi.fn(async (id: string) =>
-    id === h.sessionId ? { id, assignedRunnerId: 'R1', workspace: { id: h.workspaceId } } : Promise.reject(new Error('404'))),
+    id === h.sessionId ? { id, assignedRunnerId: 'R1', workspace: { id: h.workspaceId }, ...h.filed } : Promise.reject(new Error('404'))),
   getSessionEventPage: vi.fn(async () => ({ events: [], hasMore: false })),
   api: vi.fn(async (path: string) => {
     if (path === '/workspaces') return [{ id: h.workspaceId, runnerId: 'R1', name: 'orbit' }];
     if (path === '/runners') return [{ id: 'R1', name: 'runner' }];
     if (path === '/users/me') return { id: 'U1', email: 'owner@example.com' };
+    if (path.startsWith('/sessions?') || path.startsWith('/sessions/listing?')) {
+      h.listReads.push(path);
+      const answer = path.startsWith('/sessions/listing?') ? { entries: [], folders: [], next: null } : [];
+      if (h.held && path.includes(h.held)) return new Promise((done) => { h.release = () => done(answer); });
+      return answer;
+    }
     return [];
   }),
 }));
@@ -55,7 +69,7 @@ async function advance(ms: number) {
   });
 }
 
-async function boot(path: string) {
+async function boot(path: string, { mounts = true } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -71,7 +85,7 @@ async function boot(path: string) {
     );
   });
   for (let i = 0; i < 10 && !app(); i += 1) await advance(10);
-  expect(app(), 'the app never mounted').not.toBeNull();
+  if (mounts) expect(app(), 'the app never mounted').not.toBeNull();
 }
 
 beforeEach(() => {
@@ -82,6 +96,9 @@ beforeEach(() => {
   h.n += 1;
   h.sessionId = `S${h.n}`;
   h.workspaceId = routeId('W1') ?? 'W1';
+  h.filed = {};
+  h.listReads = [];
+  h.held = null;
   const boot = document.createElement('div');
   boot.id = 'boot';
   boot.innerHTML = '<div id="boot-fill"></div>';
@@ -141,5 +158,39 @@ describe('BootGate on a session reload', () => {
     await boot(`/workspaces/${h.workspaceId}`);
     expect(splash()?.classList.contains('hide')).toBe(true);
     expect(apiModule.getSessionEventPage).not.toHaveBeenCalled();
+  });
+
+  it('warms the folder the session is filed in, and holds the splash until its rows are read', async () => {
+    // A conversation's address names no folder, so the list opens on the one the session is filed in: the
+    // splash used to warm the workspace's own list instead, and the folder's rows loaded after it lifted.
+    const folderId = '3570Fq1KjD23YPzNo1dbN';
+    h.filed = { folderId, runSource: 'MANUAL' };
+    h.held = `folderId=${folderId}`;
+    await boot(`/sessions/${h.sessionId}`, { mounts: false });
+    await advance(1000);
+    expect(app(), 'mounted before the folder\'s rows were read').toBeNull();
+    expect(h.listReads).toEqual([`/sessions/listing?workspaceId=${h.workspaceId}&view=open&folderId=${folderId}&limit=40`]);
+
+    await act(async () => h.release());
+    await advance(10);
+    expect(app()).not.toBeNull();
+  });
+
+  it('warms Scheduled runs for a scheduled run, the whole flat read that page makes', async () => {
+    h.filed = { runSource: 'SCHEDULE', folderId: null };
+    h.held = 'scheduled=1';
+    await boot(`/sessions/${h.sessionId}`, { mounts: false });
+    await advance(1000);
+    expect(app()).toBeNull();
+    expect(h.listReads).toEqual([`/sessions?runnerId=R1&workspaceId=${h.workspaceId}&view=open&scheduled=1`]);
+
+    await act(async () => h.release());
+    await advance(10);
+    expect(app()).not.toBeNull();
+  });
+
+  it('warms the workspace\'s own list for a session in no folder', async () => {
+    await boot(`/sessions/${h.sessionId}`);
+    expect(h.listReads).toEqual([`/sessions?runnerId=R1&workspaceId=${h.workspaceId}&view=open&limit=40`]);
   });
 });

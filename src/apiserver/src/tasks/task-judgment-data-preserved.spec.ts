@@ -3675,6 +3675,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // catalog only. No column, index, trigger, function, preserved relation or DONE fence changes, and no row is
       // read or written.
       '1963_run_event_autovacuum_insert',
+      // 1970 adds user.drive_quota_bytes (nullable) and user.drive_quota_unlimited (default false) with a CHECK over
+      // the two. Only `user` is touched: no task, preserved relation, trigger, function or DONE fence changes.
+      '1970_user_drive_quota',
       // 1971 rewrites the wiki's citations of a tool_call row (wiki_source rows, changeset op payload sources, doc footnotes
       // and kept section versions' footnotes) to the run_event of the call's result or tool_use, and drops the never-written
       // wiki_entry_revision.author_tool_call_id and wiki_changeset.tool_call_id. Wiki tables only: no task, preserved

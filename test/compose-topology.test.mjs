@@ -608,9 +608,10 @@ const APPROVED_APISERVER_BLOCKS = [
   ],
   // Drive' quota and grace period (2026-11-03, the top of this file): the quota, empty unless the host's .env sets it,
   // and pgbackup's two retention values with its own defaults. They come right after the store's lines in the file.
-  // Amended on 2026-11-24 like the store's lines: ORBIT_DRIVE_*, falling back to ORBIT_FILES_*.
+  // Amended on 2026-11-24 like the store's lines: ORBIT_DRIVE_*, falling back to ORBIT_FILES_*. On 2026-12-01 the quota
+  // became the Drive's default per account (docs/mocks/drive-account-quota, D1 B): a new name, with no older one.
   [
-    '      ORBIT_DRIVE_QUOTA_BYTES: "${ORBIT_DRIVE_QUOTA_BYTES:-${ORBIT_DOCUMENTS_QUOTA_BYTES:-${ORBIT_FILES_QUOTA_BYTES:-}}}"',
+    '      ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: "${ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES:-}"',
     '      ORBIT_DRIVE_STORE_QUOTA_BYTES: "${ORBIT_DRIVE_STORE_QUOTA_BYTES:-${ORBIT_DOCUMENTS_STORE_QUOTA_BYTES:-${ORBIT_FILES_STORE_QUOTA_BYTES:-}}}"',
     '      ORBIT_BASE_BACKUP_INTERVAL: "${ORBIT_BASE_BACKUP_INTERVAL:-86400}"',
     '      ORBIT_BASE_BACKUP_KEEP: "${ORBIT_BASE_BACKUP_KEEP:-2}"',

@@ -348,9 +348,9 @@ services:
       ORBIT_DRIVE_S3_SECRET_ACCESS_KEY: "${ORBIT_DRIVE_S3_SECRET_ACCESS_KEY:-${ORBIT_DOCUMENTS_S3_SECRET_ACCESS_KEY:-${ORBIT_FILES_S3_SECRET_ACCESS_KEY:-}}}"
       ORBIT_DRIVE_S3_REGION: "${ORBIT_DRIVE_S3_REGION:-${ORBIT_DOCUMENTS_S3_REGION:-${ORBIT_FILES_S3_REGION:-}}}"
       ORBIT_DRIVE_S3_MIRROR: "${ORBIT_DRIVE_S3_MIRROR:-${ORBIT_DOCUMENTS_S3_MIRROR:-${ORBIT_FILES_S3_MIRROR:-0}}}"
-      # The most one account may keep in Drive and attachments, in bytes: past it an upload is refused. Empty means no limit, a
-      # self-hosted deployment's default. A hosted instance sets it.
-      ORBIT_DRIVE_QUOTA_BYTES: "${ORBIT_DRIVE_QUOTA_BYTES:-${ORBIT_DOCUMENTS_QUOTA_BYTES:-${ORBIT_FILES_QUOTA_BYTES:-}}}"
+      # The most one account's Drive may keep, in bytes, unless an administrator gave it its own on Admin → Users: past it a
+      # Drive write is refused. Empty means no limit, a self-hosted deployment's default. Attachments are never limited.
+      ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: "${ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES:-}"
       ORBIT_DRIVE_STORE_QUOTA_BYTES: "${ORBIT_DRIVE_STORE_QUOTA_BYTES:-${ORBIT_DOCUMENTS_STORE_QUOTA_BYTES:-${ORBIT_FILES_STORE_QUOTA_BYTES:-}}}"
       # The two values pgbackup keeps base backups by, with its defaults: an expired file's bytes go no sooner than
       # max(7 days, interval x (keep + 1)) after its tombstone, so restoring any retained backup finds the bytes its rows name.

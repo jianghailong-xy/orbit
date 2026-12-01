@@ -291,6 +291,10 @@ model User {
   // §5.5, migration 0396). A disabled account cannot sign in, refresh or use any credential it holds,
   // and nothing it owns is deleted: enabling it again lets it back in.
   disabledAt            DateTime? @map("disabled_at")
+  // The account's own Drive quota, set by an administrator (migration 1970). Neither set: the instance default,
+  // ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES (no limit when unset). Bytes: that limit. Unlimited: no limit. Never both.
+  driveQuotaBytes       BigInt?   @map("drive_quota_bytes")
+  driveQuotaUnlimited   Boolean   @default(false) @map("drive_quota_unlimited")
   // When the account's owner deleted it (migration 1913, users/account-closure.ts); null while it is
   // open. A closed account is also disabled, holds no credential or identity, and has its email, name
   // and photo replaced; what it owns waits for the purge that erases it within 30 days.
