@@ -1296,6 +1296,7 @@ TestHostdServesRootRunner | service | fails on Windows: enable refused: refusing
 TestHostdVerbsTargetTheCallersOwnInstance | service | fails on Windows: enable failed: refusing to enable orbit-runner@alice.service: it runs alice's own ~/.orbit/bin/orbit, and alice has no home directory to keep it in... [hostd_verbs_test.go]
 TestKimiLoginCleanExitIsSuccess | service | fails on Windows: Kimi exit 0 should finish login, got {Status:failed URL: UserCode: Message:could not start the sign-in: exec: "kimi": executable file not found in ... [login_test.go]
 TestLinkClientConnectsOverTLSWithATokenForItsProcess | service | fails on Windows: ping = 0s, <nil> [link_client_test.go]
+TestLinkFollowsADrain | service | flaky on Windows: passed in one windows-latest run and failed the next: the drained connection ended before the next was welcomed: break before make [link_work_test.go]
 TestLinkRenewsItsTokenMakeBeforeBreak | service | fails on Windows: c-0000000000000003 was welcomed after c-0000000000000002 ended: break before make [link_work_test.go]
 TestLoadConfigDoesNotChangeAgentSelectedStorage | service | skips itself on Windows: Windows does not expose Unix permission bits [register_test.go]
 TestLoadConfigMissingDoesNotChmodOrbitHome | service | skips itself on Windows: Windows does not expose Unix permission bits [register_test.go]
