@@ -23,7 +23,10 @@
  *       and neither its own row nor a process row older than the reap window holds its reaper past that grace;
  *   (6) two production apiservers on one database: one runs the singleton sweeps and the other waits, both report
  *       themselves and are seen connected; SIGKILL the one that runs them and the other takes them over within
- *       LEADER_POLL_MS and a margin, the killed one's lock gone with it.
+ *       LEADER_POLL_MS and a margin, the killed one's lock gone with it; each reports the runner image it pins as
+ *       `off`, managed runners being off on both;
+ *   (7) each process's row says the runner image it pins (migration 1903), in the INSERT and in the update of a row
+ *       already there: the pin a process was built with, and NULL for one built without, as an older release says.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/realtime/control-plane-leader.pg.spec.ts
  *
@@ -512,6 +515,8 @@ test('several apiserver processes over one database: one runs the singleton swee
       (await db.apiserverProcess.count()) === 2, 30 * SECOND);
     const ids = (await db.apiserverProcess.findMany({ select: { id: true } })).map((p) => p.id);
     for (const id of ids) assert.equal(await connected(id), true, `${id} is seen connected`);
+    assert.deepEqual((await db.apiserverProcess.findMany({ select: { runnerImage: true } })).map((p) => p.runnerImage), ['off', 'off'],
+      'each reports its pin, through the module that provides it: managed runners are off on both');
     await until('one of them holds the lock', async () => (await holderOfTheLock()) !== null, 15 * SECOND);
     const leaderId = (await holderOfTheLock())!;
     const [leading, waiting] = ledBy(one, leaderId) ? [one, two] : [two, one];
@@ -535,5 +540,32 @@ test('several apiserver processes over one database: one runs the singleton swee
     await until('and says so', () => ledBy(waiting, waitingId), 5 * SECOND);
     assert.equal(await connected(leaderId), false, 'the killed process is seen gone');
     assert.equal(await connected(waitingId), true);
+  });
+
+  await t.test('(7) each process reports the runner image it pins, and one built without a pin reports NULL', async () => {
+    await forgetProcesses();
+    const image = `registry.invalid/orbit-cloud-runner@sha256:${'7'.repeat(64)}`;
+    const pinnedLeader = leaderOf();
+    const unpinnedLeader = leaderOf();
+    const pinOf = async (leader: ControlPlaneLeader) =>
+      (await db.apiserverProcess.findUniqueOrThrow({ where: { id: leader.processId }, select: { runnerImage: true } })).runnerImage;
+
+    // The INSERT: a process's first report writes its pin.
+    const pinned = new RunnerPresenceService(db as unknown as PrismaService, pinnedLeader, image);
+    const unpinned = new RunnerPresenceService(db as unknown as PrismaService, unpinnedLeader);
+    await pinned.report();
+    await unpinned.report();
+    assert.equal(await pinOf(pinnedLeader), image, 'a process built with a pin says it');
+    assert.equal(await pinOf(unpinnedLeader), null, 'one built without says NULL, as a process of an earlier release does');
+
+    // The update: a row written as an earlier release writes it (its columns named, the pin left NULL), then reported
+    // by a process of this one. Its pin replaces the NULL, and a later report keeps it.
+    await db.$executeRaw`UPDATE "apiserver_process" SET "runner_image" = NULL WHERE "id" = ${pinnedLeader.processId}::uuid`;
+    assert.equal(await pinOf(pinnedLeader), null);
+    await pinned.report();
+    assert.equal(await pinOf(pinnedLeader), image, 'the update writes the pin too');
+    await unpinned.report();
+    assert.equal(await pinOf(unpinnedLeader), null, 'and a process without one leaves NULL');
+    assert.equal(await db.apiserverProcess.count(), 2);
   });
 });

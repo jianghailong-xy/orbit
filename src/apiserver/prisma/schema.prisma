@@ -1385,12 +1385,16 @@ model RunnerMassDisconnect {
 model ApiserverProcess {
   /// Drawn by the process when it starts; also the key of the advisory lock it holds while it is
   /// connected (realtime/control-plane-leader.ts).
-  id         String    @id @db.Uuid
-  startedAt  DateTime  @default(now()) @map("started_at")
+  id          String    @id @db.Uuid
+  startedAt   DateTime  @default(now()) @map("started_at")
   /// When it last wrote its row, at the database's clock.
-  seenAt     DateTime  @default(now()) @map("seen_at")
+  seenAt      DateTime  @default(now()) @map("seen_at")
   /// When a heartbeat it took last failed to be written, or it last came back from being quiet.
-  beatLostAt DateTime? @map("beat_lost_at")
+  beatLostAt  DateTime? @map("beat_lost_at")
+  /// The runner image it pins (migration 1903; managed-runners/apiserver-runner-image.ts): the Kubernetes
+  /// profile's runner.image, `none` on Docker, `off` when managed runners are off or unavailable. NULL is a
+  /// process from a release before the column.
+  runnerImage String?   @map("runner_image")
 
   @@map("apiserver_process")
 }
