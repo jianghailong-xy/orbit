@@ -649,6 +649,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public var queuedHeldByJobs: Int? = nil
     /// Beside `queuedReason` `runner_updating` only: what the update is and what it waits for.
     public var queuedRunnerUpdate: QueuedRunnerUpdate? = nil
+    /// A turn its owner started over its runner's limit (Run now, docs/mocks/queued-run-now), while it
+    /// runs: `Running  over limit · 17/16` under its message. Only a list row carries it.
+    public var runningOverLimit: RunningOverLimit? = nil
     /// What the engine is doing before it says anything, as the runner names it — so far only
     /// `compacting`; nil when none (the server clears it on any engine output). Kept as the word: a
     /// runner can name a phase this build has never heard of.
@@ -981,6 +984,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         queuedLimit = try? values.decodeIfPresent(Int.self, forKey: .queuedLimit)
         queuedHeldByJobs = try? values.decodeIfPresent(Int.self, forKey: .queuedHeldByJobs)
         queuedRunnerUpdate = try? values.decodeIfPresent(QueuedRunnerUpdate.self, forKey: .queuedRunnerUpdate)
+        runningOverLimit = try? values.decodeIfPresent(RunningOverLimit.self, forKey: .runningOverLimit)
         enginePhase = try? values.decodeIfPresent(String.self, forKey: .enginePhase)
         // A shape this build cannot read is no handoff, rather than a session that fails to decode.
         coordinatorHandoff = try? values.decodeIfPresent(SessionCoordinatorHandoff.self, forKey: .coordinatorHandoff)

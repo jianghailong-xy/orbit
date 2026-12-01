@@ -259,6 +259,12 @@ Changes, in the sweep's own terms:
 `ORBIT_DRIVE_QUOTA_BYTES` keeps limiting attachment uploads by attachment bytes, and drive bytes can never make an
 attachment upload fail. Drive writes are not limited (D12; quotas are the cleanup design's).
 
+> **Changed 2026-12-01** (owner, board `docs/mocks/drive-account-quota`, D1 B and D2 A): the quota is now the Drive's, per
+> account, and attachments are not limited at all. `assertWithinQuota` and `ORBIT_DRIVE_QUOTA_BYTES` are gone;
+> `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` is the default, an administrator sets an account's own on Admin → Users, and
+> `drive/drive-quota.service.ts` refuses Drive writes past it with `507 DRIVE_STORAGE_FULL`, counting what `driveUsage`
+> calls the drive's share (versions and Trash included).
+
 Storage (D13) uses a **separate query**, `driveUsage(ownerId)`, that counts each distinct sha256 once across live
 attachments, drive versions (current and Trash) and stagings, and splits it into the drive's share (chunks drive rows
 name) and the rest (attachments whose sha256 no drive row names). It belongs to

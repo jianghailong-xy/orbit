@@ -321,10 +321,13 @@ takes the session and its rows, an expired file's included, though that file's b
 Deleting a session from Trash by hand takes its files with it, pinned or cited. Whichever way a row goes, evidence that cited it
 keeps only the sha256 it recorded, and its card shows an expired placeholder: the name and test summary went with the row.
 
-Settings shows an account's storage, its largest projects and tasks, and what each week added. Set `ORBIT_DRIVE_QUOTA_BYTES` in
-`.env` to limit what one account may keep; past it an upload is refused with `413` and the code `FILE_QUOTA_EXCEEDED`. A
-self-hosted deployment needs no limit, and has none unless you set one. Each content counts once, an expired file no longer
-counts, and uploads racing at the limit can pass it by at most 25 MiB each.
+Settings shows an account's storage, its largest projects and tasks, and what each week added. Attachments are never limited.
+To limit what one account's Drive may keep, set `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` in `.env` as the default, and give an account
+its own limit, or none, from Admin → Users → Drive quota. Past it a Drive upload or mount write is refused with `507` and the
+code `DRIVE_STORAGE_FULL` (the mount answers "No space left on device"); nothing is deleted. Current files, older versions,
+Trash and uploads in progress all count, each content once, and writes racing at the limit can pass it by what they carry. A
+self-hosted deployment needs no limit, and has none unless you set one. `ORBIT_DRIVE_QUOTA_BYTES`, the attachment quota of
+earlier releases, is no longer read.
 
 ### Monitoring
 

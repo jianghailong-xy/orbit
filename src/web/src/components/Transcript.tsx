@@ -2250,7 +2250,6 @@ function NodeList({
   const items = useMemo(() => groupToolRuns(nodes, chat), [nodes, chat]);
   const exporting = useContext(ExportCtx) !== null;
   const wakeName = useContext(WatchWakeNamesCtx);
-  const turnFoot = useContext(TurnStatusFootCtx);
   const renderItem = (item: NodeListItem) => {
     const seqs = item.kind === 'node' ? [item.node.seq] : item.nodes.map((node) => node.seq);
     // The row a turn opens with, under its message and over everything the turn writes. A message
@@ -2268,9 +2267,6 @@ function NodeList({
         <DriveTransferItem key={item.key} transfer={item.transfer} nodes={item.nodes} live={!!live} />
       ) : (
         <NodeView key={item.node.seq} node={item.node} live={live} />
-      ),
-      turnFoot?.running && item.kind === 'node' && item.node.seq === turnFoot.seq && (
-        <div key="running-over-limit" className="chat-user-meta">{turnFoot.tag}</div>
       ),
       head,
       ...seqs
@@ -3683,7 +3679,9 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const putBack = useContext(UndeliveredCtx);
   const pendingSend = useContext(PendingSendCtx);
   const foot = useContext(TurnStatusFootCtx);
-  const held = foot && !foot.running && !queued && foot.seq === node.seq ? foot.tag : null;
+  // A queued turn's held tag, or a running turn's "Running · over limit": both end the bubble's own meta row,
+  // so the tag sits right under the message rather than on a second row below its (hover-only) copy and time.
+  const held = foot && !queued && foot.seq === node.seq ? foot.tag : null;
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
