@@ -102,6 +102,7 @@ import {
 // The one palette, imported rather than restated: these two graphs must not disagree about what
 // a released prerequisite looks like, and the values there are the ones measured against
 // deuteranopia/protanopia simulation in `lib/statusPalette.test.ts`.
+import { refreshCardKeys } from './CardHotkey';
 import { EDGE_COLORS } from './TaskDependencyGraph';
 import { TaskStatusPill, taskStatusLabel } from './TaskStatusPill';
 import { Alert } from './ui/Alert';
@@ -1091,6 +1092,13 @@ export function ProjectDependencyGraph({
   onClose?: () => void;
 }) {
   const [fullScreen, setFullScreen] = useState(fullScreenOnly);
+  // The full-screen canvas covers whatever card it was opened from, and its focus rests on the
+  // dialog's own panel: a bare Enter there would reach that card — `Start the project`.
+  const suspendCardKeys = useCallback(() => {
+    refreshCardKeys();
+    // Told again once it is out of the document, which is what the cards read.
+    return () => queueMicrotask(refreshCardKeys);
+  }, []);
   // A portrait phone has far more height than width. Advancing dependencies down the canvas there
   // turns the old tiny horizontal ribbon into a readable plan that uses the modal's long axis.
   const narrow = useMediaQuery('(max-width: 640px)');
@@ -1266,7 +1274,9 @@ export function ProjectDependencyGraph({
         width={narrow ? '100vw' : 'calc(100vw - 48px)'}
         title="Task graph"
       >
-        <div className="tdg-full-canvas">
+        {/* `review-card-content` with `data-review-open` is what suspends the cards behind it
+            (`CardHotkey.ts`). */}
+        <div ref={suspendCardKeys} className="review-card-content tdg-full-canvas" data-review-open="true">
           <ProjectFlow
             elements={elements}
             overview={view.overview}

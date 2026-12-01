@@ -16977,6 +16977,10 @@ button.chat-jump-start:hover {
 .tdg-canvas {
   height: clamp(300px, 46vh, 420px);
 }
+/* It carries `review-card-content` for the keyboard's sake (`CardHotkey.ts`), not that class's row. */
+.review-card-content.tdg-full-canvas {
+  display: block;
+}
 .tdg-full-canvas {
   /* Use the same small viewport unit as the app shell. On iOS, 100vh includes the browser chrome
      and makes the bottom of the graph look available even though Safari is sitting over it. */
