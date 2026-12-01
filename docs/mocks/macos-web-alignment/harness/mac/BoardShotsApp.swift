@@ -1,0 +1,237 @@
+import SwiftUI
+import AppKit
+import ObjectiveC
+import OrbitKit
+
+// The Mac half of the alignment board (docs/mocks/macos-web-alignment). The real app's shared
+// sources with this file in place of OrbitApp.swift: the same RootView chain, signed in to a real
+// apiserver through the app's own login, then walked through every board page at each window
+// size. Each picture is the app drawing its own window (`CGWindowListCreateImage` of its own
+// window number), so the runner needs no Screen Recording grant.
+//
+//   BoardShots.app/Contents/MacOS/BoardShots -board.server http://127.0.0.1:3000 \
+//     -board.seed out/seed.json -board.out shots [-board.pages session,tasks] [-board.sizes 1100x720]
+//
+// Pages are keyed as in ../pages.mjs. A CI Mac's screen is smaller than the wide window, and AppKit
+// pulls a titled window back inside the screen; `WindowUnclamp` turns that off, so the window keeps
+// its title bar and toolbar at the size asked and the window server keeps all of it (also the part
+// past the screen's edge) in the window's own image.
+@main
+struct BoardShotsApp: App {
+    @State private var model: AppModel
+    @StateObject private var updater = UpdaterModel()
+
+    init() {
+        WindowUnclamp.install()
+        Board.wipeLocalState()
+        _model = State(initialValue: AppModel())
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            BoardRoot()
+                .environment(model)
+                .environmentObject(updater)
+                .preferredColorScheme(.light)
+                .frame(minWidth: 820, minHeight: 520)
+                .hidesTitlebarSeparator()
+                .environment(\.openURL, OpenURLAction { url in
+                    model.openOrbitLink(url) ? .handled : .leaving(url)
+                })
+                .task { await Board.walk(model) }
+        }
+        .defaultSize(width: 1100, height: 720)
+        .defaultPosition(.topLeading)
+    }
+}
+
+/// RootView's switch (OrbitApp.swift), which the harness replaces with this file.
+struct BoardRoot: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        @Bindable var model = model
+        Group {
+            if model.signedIn {
+                MainView()
+                    .sessionSearchSheet(model)
+                    .wikiCreateHost(model)
+                    .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
+            } else {
+                LoginView()
+            }
+        }
+    }
+}
+
+/// MenuBarContent opens the runner window by this id (OrbitApp.swift, which the harness replaces).
+enum OrbitApp {
+    static let runnerWindowID = "runner-manager"
+}
+
+enum Board {
+    static let args = ProcessInfo.processInfo.arguments
+
+    static func arg(_ name: String) -> String? {
+        guard let i = args.firstIndex(of: name), args.count > i + 1 else { return nil }
+        return args[i + 1]
+    }
+
+    static func log(_ line: String) {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        FileHandle.standardError.write(Data("[board \(stamp)] \(line)\n".utf8))
+    }
+
+    /// Every launch starts from the server, not from what an earlier launch cached or remembered.
+    static func wipeLocalState() {
+        if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            try? FileManager.default.removeItem(at: support.appendingPathComponent("Orbit"))
+        }
+        if let bundle = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: bundle)
+        }
+    }
+
+    struct Seed {
+        let email: String
+        let password: String
+        let pub: [String: Any]
+        func id(_ path: String) -> String? {
+            var node: Any? = pub
+            for key in path.split(separator: ".") { node = (node as? [String: Any])?[String(key)] }
+            return node as? String
+        }
+    }
+
+    static func readSeed() -> Seed? {
+        guard let path = arg("-board.seed"),
+              let data = FileManager.default.contents(atPath: path),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let owner = json["owner"] as? [String: Any],
+              let email = owner["email"] as? String, let password = owner["password"] as? String
+        else { return nil }
+        return Seed(email: email, password: password, pub: json["pub"] as? [String: Any] ?? [:])
+    }
+
+    static let allPages = ["shell", "session", "projects", "project", "tasks", "wiki", "drive", "scheduled",
+                           "following", "settings", "machines"]
+
+    @MainActor
+    static func walk(_ model: AppModel) async {
+        guard let server = arg("-board.server"), let out = arg("-board.out"), let seed = readSeed() else {
+            log("missing -board.server, -board.out or a readable -board.seed"); exit(2)
+        }
+        try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+        let pages = arg("-board.pages")?.split(separator: ",").map(String.init) ?? allPages
+        let sizes: [(String, CGFloat, CGFloat)] = (arg("-board.sizes") ?? "1100x720,1600x1000")
+            .split(separator: ",").compactMap { key in
+                let p = key.split(separator: "x").compactMap { Double($0) }
+                return p.count == 2 ? (String(key), CGFloat(p[0]), CGFloat(p[1])) : nil
+            }
+        let settle = Double(arg("-board.settle") ?? "5") ?? 5
+
+        // The app's own sign-in, as the login page submits it.
+        try? await Task.sleep(for: .seconds(1))
+        model.instanceField = server
+        model.email = seed.email
+        model.password = seed.password
+        await model.login()
+        guard model.signedIn else { log("sign-in failed: \(model.errorText ?? "?")"); exit(3) }
+        log("signed in as \(model.user?.email ?? "?")")
+        await model.agents?.load()
+        try? await Task.sleep(for: .seconds(4))
+
+        for (sizeKey, width, height) in sizes {
+            resize(width, height)
+            try? await Task.sleep(for: .seconds(2))
+            for page in pages {
+                await open(page, model, seed)
+                try? await Task.sleep(for: .seconds(settle))
+                shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
+            }
+        }
+        log("done")
+        exit(0)
+    }
+
+    @MainActor
+    static func open(_ page: String, _ model: AppModel, _ seed: Seed) async {
+        log("open \(page)")
+        switch page {
+        case "shell":
+            model.selectedSection = .agents
+            model.selectedAgentID = seed.id("workspaces.web") ?? model.agents?.items.first?.id
+        case "session":
+            if let id = seed.id("sessions.checkout") {
+                model.selectedSection = .agents
+                model.selectedAgentID = seed.id("workspaces.web")
+                model.route(to: .session(id))
+            }
+        case "projects":
+            model.selectedSection = .projects
+            model.selectedProjectID = nil
+        case "project":
+            if let id = seed.id("project") { model.openProject(id) }
+        case "tasks":
+            model.selectedSection = .tasks
+            model.selectedTaskID = nil
+        case "wiki": model.selectedSection = .wiki
+        case "drive": model.selectedSection = .drive
+        case "scheduled": model.selectedSection = .scheduled
+        case "following": model.selectedSection = .following
+        case "settings": model.selectedSection = .settings
+        case "machines":
+            model.selectedSection = .runners
+            model.selectedRunnerID = seed.id("runners.studio")
+        default: log("unknown page \(page)")
+        }
+    }
+
+    static var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) && $0.level == .normal }
+            ?? NSApp.windows.first { $0.isVisible }
+    }
+
+    /// The whole window (title bar and toolbar included) at `width`×`height` points, top-left on the screen.
+    @MainActor
+    static func resize(_ width: CGFloat, _ height: CGFloat) {
+        guard let window = mainWindow else { log("no window to resize"); return }
+        let screen = window.screen ?? NSScreen.main
+        let top = screen?.visibleFrame.maxY ?? height
+        window.setFrame(NSRect(x: screen?.visibleFrame.minX ?? 0, y: top - height, width: width, height: height), display: true)
+        log("window \(window.frame) on screen \(screen?.frame ?? .zero) scale \(window.backingScaleFactor)")
+    }
+
+    @MainActor
+    static func shoot(to path: String) {
+        guard let window = mainWindow,
+              let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                  [.boundsIgnoreFraming, .bestResolution]) else {
+            log("no image for \(path)"); return
+        }
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let data = rep.representation(using: .png, properties: [:]) else { log("no png for \(path)"); return }
+        do {
+            try data.write(to: URL(fileURLWithPath: path))
+            log("shot \(path): \(image.width)x\(image.height), window \(window.frame.size)")
+        } catch {
+            log("could not write \(path): \(error)")
+        }
+    }
+}
+
+/// AppKit keeps a titled window inside the screen's visible frame (`constrainFrameRect(_:to:)`);
+/// a CI Mac's 1024×768 screen would cut the wide window down. The board asks for exact sizes, so
+/// the constraint hands back the rect it was given.
+enum WindowUnclamp {
+    static func install() {
+        let cls: AnyClass = NSWindow.self
+        guard let original = class_getInstanceMethod(cls, #selector(NSWindow.constrainFrameRect(_:to:))),
+              let replacement = class_getInstanceMethod(cls, #selector(NSWindow.board_constrainFrameRect(_:to:)))
+        else { return }
+        method_exchangeImplementations(original, replacement)
+    }
+}
+
+extension NSWindow {
+    @objc func board_constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}

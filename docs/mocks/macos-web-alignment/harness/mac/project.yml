@@ -1,0 +1,44 @@
+# The Mac half of the alignment board: the Mac app's own shared sources (src/macos/OrbitApp), with
+# BoardShotsApp.swift in place of OrbitApp.swift. Paths are relative to this file, so XcodeGen can
+# run here in the repository (run.sh does it). Mac only: the board compares the Mac with the web.
+name: BoardShots
+options:
+  bundleIdPrefix: io.orbitd
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  OrbitKit:
+    path: ../../../../../src/macos/OrbitKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: 2.6.0
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  BoardShots:
+    type: application
+    platform: macOS
+    sources:
+      - path: BoardShotsApp.swift
+      - path: ../../../../../src/macos/Assets.xcassets
+      - path: ../../../../../src/macos/OrbitApp/Sources/OrbitApp
+        name: Shared
+        excludes:
+          - "OrbitApp.swift"
+    dependencies:
+      - package: OrbitKit
+        product: OrbitKit
+      - package: Sparkle
+        product: Sparkle
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.orbitd.boardshots
+        PRODUCT_NAME: BoardShots
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        ENABLE_HARDENED_RUNTIME: NO
