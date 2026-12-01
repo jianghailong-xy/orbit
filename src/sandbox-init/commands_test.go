@@ -808,6 +808,9 @@ func TestStatusAndDf(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &st); err != nil || len(st.Commands) != 1 || st.Commands[0].State != "ended" {
 		t.Errorf("status %s", out.String())
 	}
+	if st.Disk == nil || st.Disk.TotalBytes == 0 || st.Disk.UsedBytes > st.Disk.TotalBytes {
+		t.Errorf("status reports no volume used/total bytes: %s", out.String())
+	}
 	out.Reset()
 	if code := ctlQuery(addr, ctlRequest{Op: "df"}, &out, io.Discard); code != 0 {
 		t.Fatalf("df: %d", code)

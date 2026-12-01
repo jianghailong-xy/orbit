@@ -154,6 +154,10 @@ export class SandboxSweep {
           await this.breach(row, status.breaches.map((b) => b.target), report);
           continue;
         }
+        if (typeof status !== 'string' && status.disk) {
+          // Only a running sandbox is measured; a stopped one keeps its last value.
+          await this.lifecycle.note(row, { diskUsedBytes: BigInt(Math.round(status.disk.usedBytes)), diskMeasuredAt: now });
+        }
         if (row.stopsAt && now >= row.stopsAt) {
           await this.stop(row, 'TTL', report);
           continue;

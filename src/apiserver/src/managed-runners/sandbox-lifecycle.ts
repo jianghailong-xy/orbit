@@ -146,6 +146,8 @@ export interface SupervisorStatus {
   /** Commands running now, and clients attached to any command (T5): what S12's idle reads. */
   commandsRunning: number;
   attached: number;
+  /** The sandbox volume's used and total bytes (statfs), when the supervisor reported them. */
+  disk?: { usedBytes: number; totalBytes: number };
 }
 
 export class SandboxLifecycle {
@@ -307,7 +309,7 @@ export class SandboxLifecycle {
    * What the sweep found about a sandbox, written only if it is still in the state the sweep read: when it was last
    * active (S12), or when its supervisor reached a probe target (NETWORK_UNCONFINED). Whether it was written.
    */
-  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date }): Promise<boolean> {
+  async note(row: Pick<ManagedSandbox, 'id' | 'accountId' | 'state'>, data: { lastActiveAt?: Date; networkBreachAt?: Date; diskUsedBytes?: bigint; diskMeasuredAt?: Date }): Promise<boolean> {
     return inSandboxAccount(this.prisma, row.accountId, (tx) => this.move(tx, row, data));
   }
 
@@ -845,7 +847,7 @@ export class SandboxLifecycle {
     try {
       const { exitCode } = await exec.done;
       if (exitCode !== 0) return `ctl status exited ${exitCode}`;
-      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown };
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
       if (typeof status.state !== 'string') return 'ctl status named no state';
       const breaches = Array.isArray(status.breaches)
         ? status.breaches.filter((b): b is { target: string; at?: string } => typeof (b as { target?: unknown })?.target === 'string')
@@ -856,6 +858,9 @@ export class SandboxLifecycle {
         breaches,
         commandsRunning: typeof status.commandsRunning === 'number' ? status.commandsRunning : 0,
         attached: commands.reduce((n, c) => n + (typeof c.attached === 'number' ? c.attached : 0), 0),
+        ...(typeof status.disk?.usedBytes === 'number' && typeof status.disk.totalBytes === 'number'
+          ? { disk: { usedBytes: status.disk.usedBytes, totalBytes: status.disk.totalBytes } }
+          : {}),
       };
     } catch (error) {
       return `ctl status: ${(error as Error).message}`;

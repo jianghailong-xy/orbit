@@ -64,6 +64,8 @@ export interface FakeSupervisorStatus {
   breaches: Array<{ target: string; at: string }>;
   commandsRunning: number;
   commands: Array<{ id: string; state: string; attached: number }>;
+  /** The volume's used and total bytes, as `ctl status` reports them. */
+  disk?: { usedBytes: number; totalBytes: number };
   /** Set: `ctl status` exits with it and says nothing, as a supervisor that cannot answer. */
   exitCode?: number;
 }

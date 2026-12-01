@@ -150,6 +150,30 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.equal((await w.lifecycle.wake({ accountId, sandboxId: sandbox.id, runsForSessionId: sessionId })).state, 'WAKING');
   });
 
+  await t.test("disk used: the sweep writes the supervisor's used bytes and the time while it runs, and a stop keeps them", async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const sandbox = await w.running(accountId, sessionId);
+    const pod = sandboxRunPodName(sandbox.id);
+    assert.equal((await db.managedSandbox.findUniqueOrThrow({ where: { id: sandbox.id } })).diskUsedBytes, null);
+
+    w.supervisors.set(pod, { commandsRunning: 1, disk: { usedBytes: 1_234_567_890, totalBytes: 3_000_000_000 } });
+    await w.sweepNow();
+    let row = await db.managedSandbox.findUniqueOrThrow({ where: { id: sandbox.id } });
+    assert.equal(row.diskUsedBytes, 1_234_567_890n);
+    assert.deepEqual(row.diskMeasuredAt, w.clock.now);
+
+    // A supervisor that does not report disk leaves the last value; a stop keeps it too.
+    w.supervisors.set(pod, { commandsRunning: 1 });
+    w.later(MINUTE);
+    await w.sweepNow();
+    await w.lifecycle.stop(accountId, sandbox.id, 'AGENT');
+    row = await db.managedSandbox.findUniqueOrThrow({ where: { id: sandbox.id } });
+    assert.equal(row.diskUsedBytes, 1_234_567_890n);
+    assert.ok(row.diskMeasuredAt && row.diskMeasuredAt < w.clock.now);
+  });
+
   await t.test('(2) every stop reason is recorded with the volume kept, and a stopped sandbox wakes again', async () => {
     const w = await readyWorld();
     const off = await sandboxWorld(db, { sameDeploymentAs: w, enabled: false });
