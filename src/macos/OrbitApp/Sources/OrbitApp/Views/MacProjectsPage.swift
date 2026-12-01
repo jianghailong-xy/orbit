@@ -66,16 +66,16 @@ struct MacProjectsPage: View {
 
     @ViewBuilder private var filter: some View {
         if let history {
-            MacSegmented(options: [.init(value: ProjectStatus.done, label: "Completed"),
-                                   .init(value: ProjectStatus.cancelled, label: "Cancelled")],
+            MacSegmented(options: [MacSegmented<ProjectStatus>.Option(value: .done, label: "Completed"),
+                                   MacSegmented<ProjectStatus>.Option(value: .cancelled, label: "Cancelled")],
                          selection: history, equalWidths: true) { self.history = $0 }
         } else {
             let open = store.projects.filter { $0.status == .open }
             let running = open.filter(isWorking).count
             let ready = open.filter { !isWorking($0) && $0.buckets.ready > 0 }.count
-            MacSegmented(options: [.init(value: OpenView.all, label: "All"),
-                                   .init(value: OpenView.running, label: "Running \(running.formatted())"),
-                                   .init(value: OpenView.ready, label: "Ready \(ready.formatted())")],
+            MacSegmented(options: [MacSegmented<OpenView>.Option(value: .all, label: "All"),
+                                   MacSegmented<OpenView>.Option(value: .running, label: "Running \(running.formatted())"),
+                                   MacSegmented<OpenView>.Option(value: .ready, label: "Ready \(ready.formatted())")],
                          selection: openView, equalWidths: true) { openView = $0 }
         }
     }

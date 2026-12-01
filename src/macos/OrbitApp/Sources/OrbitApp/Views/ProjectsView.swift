@@ -888,7 +888,7 @@ struct ProjectDetailView: View {
             .font(.orbitSubtext)
             .foregroundStyle(OrbitTokens.Palette.text2)
             .fixedSize(horizontal: false, vertical: true)
-        if let name = status.openability.landing.workspaceName ?? status.coordination.workspaceName {
+        if let name = status.openability.landing?.workspaceName ?? status.coordination.workspaceName {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text("Opens in").foregroundStyle(OrbitTokens.Palette.text2)
