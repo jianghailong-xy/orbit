@@ -4,6 +4,7 @@
 //	init copy-self --to PATH                   copy this binary to PATH (the unpack Pod's init container)
 //	init unpack --to DIR                       copy this container's / onto the PVC (the unpack Pod)
 //	init serve --probe HOST:PORT [--probe ...]  PID 1 of the run Pod: mounts, egress proof, commands, stop
+//	init canary                                the readiness canary (canary.go): its targets and resolvers from the env
 //	init ctl run|attach|kill|status|tar-in|tar-out|df ...
 //	                                           act through PID 1 (what pods/exec runs); see ctl.go
 package main
@@ -23,6 +24,7 @@ var usage = `usage:
   init copy-self --to PATH
   init unpack --to DIR
   init serve --probe HOST:PORT [--probe HOST:PORT]... [--reprobe-every DURATION] [--unattached-kill DURATION]
+  init canary
 ` + ctlUsage[len("usage:\n"):]
 
 func main() {
@@ -40,6 +42,8 @@ func main() {
 		os.Exit(unpackMain(args))
 	case "serve":
 		os.Exit(serveMain(args))
+	case "canary":
+		os.Exit(canaryMain(args))
 	case "ctl":
 		os.Exit(ctlMain(args))
 	case execHelperArg:

@@ -1,5 +1,5 @@
 import type { Pod } from './kube-client';
-import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
+import { SANDBOX_CLUSTER_DNS_DEFAULT, type ManagedRunnerProfile, type ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { SANDBOX_CPU_LIMIT_FACTOR } from './managed-sandbox-capacity';
 
 /**
@@ -25,7 +25,8 @@ import { SANDBOX_CPU_LIMIT_FACTOR } from './managed-sandbox-capacity';
  *   /orbit-bin/init unpack --to /target/rootfs           the unpack Pod: copy `/` onto the PVC (§4.3)
  *   /.orbit/init serve                                   the run Pod's PID 1: mounts, egress proof, commands
  *   /.orbit/init canary                                  the canary: refused at every probe target, resolvers reached
- * and reads the profile's lists from SANDBOX_PROBE_TARGETS_ENV and SANDBOX_RESOLVERS_ENV (comma-separated).
+ * and reads the profile's lists from SANDBOX_PROBE_TARGETS_ENV and SANDBOX_RESOLVERS_ENV (comma-separated). The
+ * canary's probe targets are the profile's and the cluster's DNS service (`sandboxCanaryTargets`).
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -249,6 +250,15 @@ export function buildSandboxRunPod(row: SandboxPodRow, sandbox: ManagedRunnerSan
   });
 }
 
+/**
+ * What the canary must be refused at (§3): every probe target of the profile, and the cluster's DNS service, which
+ * the canary also sends a DNS query over UDP that must go unanswered (src/sandbox-init/canary.go).
+ */
+export function sandboxCanaryTargets(sandbox: ManagedRunnerSandboxProfile): string[] {
+  const dns = sandbox.clusterDns ?? SANDBOX_CLUSTER_DNS_DEFAULT;
+  return sandbox.sandboxProbeTargets.includes(dns) ? [...sandbox.sandboxProbeTargets] : [...sandbox.sandboxProbeTargets, dns];
+}
+
 /** The readiness canary (§3): under the same RuntimeClass and NetworkPolicy, no volume, no capability. */
 export function buildSandboxCanaryPod(canaryId: string, deploymentId: string, sandbox: ManagedRunnerSandboxProfile): Pod {
   return pod(sandboxCanaryPodName(canaryId), sandbox.context.namespace, labels(deploymentId, 'canary'), {
@@ -256,7 +266,7 @@ export function buildSandboxCanaryPod(canaryId: string, deploymentId: string, sa
     activeDeadlineSeconds: SANDBOX_CANARY_DEADLINE_SECONDS,
     containers: [container('canary', sandbox.baseImage, SANDBOX_CANARY_COMMAND, { requests: { ...SANDBOX_CANARY_RESOURCES }, limits: { ...SANDBOX_CANARY_RESOURCES } }, {
       env: [
-        { name: SANDBOX_PROBE_TARGETS_ENV, value: sandbox.sandboxProbeTargets.join(',') },
+        { name: SANDBOX_PROBE_TARGETS_ENV, value: sandboxCanaryTargets(sandbox).join(',') },
         { name: SANDBOX_RESOLVERS_ENV, value: sandbox.sandboxResolvers.join(',') },
       ],
       securityContext: {
