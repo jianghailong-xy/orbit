@@ -238,7 +238,7 @@ func cmdSandboxCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		if err != nil {
 			return &cliExitError{code: sandboxExecFailed, err: fmt.Errorf("orbit sandbox exec: %w", err)}
 		}
-		code := runSandboxExec(newSandboxExecClient(t, opts.id, in, os.Stdout, errW), opts)
+		code := runSandboxExec(newSandboxExecClient(t, opts.id, in, out, errW), opts)
 		if code == 0 {
 			return nil
 		}
