@@ -152,7 +152,8 @@ const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice
  *     that fails creates and writes nothing; the next pass reads again (`imageSkew`). Nor, while they
  *     disagree, is a READY instance rolled, or an Update Now completed or acted on (`rollWhenIdle`,
  *     `ownerUpdate`): the gate writes nothing to a READY mapping, so the process on the older pin does not
- *     roll back an instance the newer one made.
+ *     roll back an instance the newer one made. A disagreement that stands is logged as an error, whichever
+ *     of these gates meets it, once per process and no more often than hourly (`noteSkew`).
  *   - A FAILED mapping whose recorded volume was missing is looked at again, and becomes retryable
  *     once that very volume is back (`volumeBack`).
  *   - On a server that takes the runner daemon's calls over the runner link alone, a runner from before
@@ -237,6 +238,9 @@ export interface RunnerImageAgreement {
 /** How long a skew stands before it is logged as an error, and how often that error is logged again. */
 const IMAGE_SKEW_ERROR_AFTER_MS = 10 * 60_000;
 const IMAGE_SKEW_ERROR_EVERY_MS = 60 * 60_000;
+
+/** The disagreeing processes and what each pins, for the log. */
+const skewPeers = (others: RunnerImageAgreement['others']) => others.map((other) => `${other.id} (${other.image ?? 'no pin'})`).join(', ');
 
 /**
  * How long a READY instance of a previous image must have been silent before, on a link-only server, it is stopped
@@ -451,7 +455,7 @@ export class ManagedRunnerManager {
   private readonly log: Pick<Logger, 'warn' | 'error'>;
   private readonly linkOnly: () => boolean | Promise<boolean>;
   private readonly imageAgreement?: () => Promise<RunnerImageAgreement>;
-  /** Since when this process's reads have found the processes disagreeing, and when that was last logged as an error. */
+  /** Since when this process's reads, at any gate, have found the processes disagreeing, and when `noteSkew` last logged it. */
   private skewSince: Date | null = null;
   private skewErrorAt: Date | null = null;
   /** This environment's capacity pool, created or brought to the backend's totals once per process. */
@@ -2360,36 +2364,43 @@ export class ManagedRunnerManager {
   }
 
   /**
-   * A fresh `imageAgreement` read: the live processes that pin another runner image, or null where they agree or there
-   * is no gate. Agreement ends the standing skew `imageSkew` times.
+   * A fresh `imageAgreement` read, every gate's: the live processes that pin another runner image, or null where they
+   * agree or there is no gate. A disagreement is timed (`noteSkew`); agreement ends the standing skew.
    */
   private async skewedPeers(): Promise<RunnerImageAgreement['others'] | null> {
     if (!this.imageAgreement) return null;
     const agreement = await this.imageAgreement();
-    if (!agreement.agreed) return agreement.others;
+    if (!agreement.agreed) {
+      this.noteSkew(agreement.others);
+      return agreement.others;
+    }
     this.skewSince = null;
     this.skewErrorAt = null;
     return null;
   }
 
   /**
+   * A read found the processes disagreeing. A skew standing for IMAGE_SKEW_ERROR_AFTER_MS is logged as an error, and
+   * again every IMAGE_SKEW_ERROR_EVERY_MS: one line for the process, however many mappings and gates meet it.
+   */
+  private noteSkew(others: RunnerImageAgreement['others']): void {
+    const now = this.now();
+    this.skewSince ??= now;
+    if (now.getTime() - this.skewSince.getTime() < IMAGE_SKEW_ERROR_AFTER_MS) return;
+    if (this.skewErrorAt && now.getTime() - this.skewErrorAt.getTime() < IMAGE_SKEW_ERROR_EVERY_MS) return;
+    this.skewErrorAt = now;
+    this.log.error(`managed runners: RUNNER_IMAGE_SKEW since ${this.skewSince.toISOString()}: live apiserver processes pin other runner images: ${skewPeers(others)}; nothing is created, rolled or updated until they agree`);
+  }
+
+  /**
    * Another live apiserver process pins another runner image (`imageAgreement`), so no instance is created: the
    * admission webhook may be answered by that process, under its own pin, and refuse it. The wait a held volume makes
    * (`volumeInUse`): committed only on entering, so the passes that look again bump no revision; nothing spent, no
-   * startup deadline running, the retry time left alone. `starting` sets the deadline afresh once they agree. A skew
-   * standing for IMAGE_SKEW_ERROR_AFTER_MS is logged as an error, and again every IMAGE_SKEW_ERROR_EVERY_MS.
+   * startup deadline running, the retry time left alone. `starting` sets the deadline afresh once they agree.
    */
   private async imageSkew(mapping: ManagedRunner, others: RunnerImageAgreement['others']): Promise<Step> {
-    const peers = others.map((other) => `${other.id} (${other.image ?? 'no pin'})`).join(', ');
-    const now = this.now();
-    this.skewSince ??= now;
-    if (now.getTime() - this.skewSince.getTime() >= IMAGE_SKEW_ERROR_AFTER_MS
-      && (!this.skewErrorAt || now.getTime() - this.skewErrorAt.getTime() >= IMAGE_SKEW_ERROR_EVERY_MS)) {
-      this.skewErrorAt = now;
-      this.log.error(`managed runners: RUNNER_IMAGE_SKEW since ${this.skewSince.toISOString()}: live apiserver processes pin other runner images: ${peers}; no instance is created until they agree`);
-    }
     if ((mapping.lastError as { code?: unknown } | null)?.code !== 'RUNNER_IMAGE_SKEW') {
-      this.log.warn(`managed runner ${mapping.id}: RUNNER_IMAGE_SKEW: live apiserver processes pin other runner images: ${peers}; nothing is started until they agree`);
+      this.log.warn(`managed runner ${mapping.id}: RUNNER_IMAGE_SKEW: live apiserver processes pin other runner images: ${skewPeers(others)}; nothing is started until they agree`);
       await this.commit(mapping, { lastError: this.waitReason(mapping, 'RUNNER_IMAGE_SKEW'), startupDeadlineAt: null });
     }
     return { done: 'WAITING' };
