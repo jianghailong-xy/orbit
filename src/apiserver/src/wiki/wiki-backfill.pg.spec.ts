@@ -34,6 +34,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { wikiMaintainJobPrincipal } from '../wiki-worker/wiki-maintain-job';
 import { WikiService, type WikiNoteDowngradeReport, type WikiPrincipal } from './wiki.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const skip = !URL_;
@@ -162,11 +163,9 @@ async function entry(
 
 /** A tool's call recorded in a session: the row a `tool_call` source names. */
 async function toolCall(h: Harness, sessionId: string, name: string, input: Record<string, unknown>, output: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","tool_use_id","input","output") VALUES ($1,$2,$3,$4,$5,$6)`, [
-    id, sessionId, name, `toolu_${randomUUID().replace(/-/gu, '')}`, JSON.stringify(input), JSON.stringify(output),
-  ]);
-  return id;
+  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
+  // run_event names.
+  return (await recordToolCall(h.sql, { sessionId, name, input, output })).id!;
 }
 
 /** Every row of the wiki a downgrade could write, at its physical version: a row anything wrote to, even the same values, has another. */

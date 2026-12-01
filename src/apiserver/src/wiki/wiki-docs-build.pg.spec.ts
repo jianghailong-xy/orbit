@@ -55,6 +55,7 @@ import { WikiPlanController } from './wiki-plan.controller';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiController } from './wiki.controller';
 import { WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -257,16 +258,9 @@ async function turn(h: Harness, sessionId: string, content: string, owner = true
 }
 
 async function toolCall(h: Harness, sessionId: string, name: string, input: unknown, output: string, isError = false): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","input","output","is_error","started_at") VALUES ($1,$2,$3,$4,$5,$6,now())`, [
-    id,
-    sessionId,
-    name,
-    JSON.stringify(input),
-    JSON.stringify(output),
-    isError,
-  ]);
-  return id;
+  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
+  // run_event names.
+  return (await recordToolCall(h.sql, { sessionId, name, input, output, isError })).id!;
 }
 
 async function comment(h: Harness, taskId: string, authorId: string, body: string, author: 'AGENT' | 'USER' = 'AGENT', at: string | null = null): Promise<string> {
@@ -299,6 +293,8 @@ interface Scene {
   writer: WikiPrincipal;
   ordinary: string;
   projectId: string;
+  /** The session of one of the project's tasks. */
+  taskSession: string;
   r: { owner: string; old: string; notOwners: string; delivery: string; long: string; plain: string };
   entries: { keyword: string; path: string; unrelated: string };
 }
@@ -380,6 +376,7 @@ async function scene(h: Harness): Promise<Scene> {
     writer: wikiDocsBuildJobPrincipal(owner.id),
     ordinary,
     projectId,
+    taskSession,
     r,
     entries,
   };
@@ -593,6 +590,70 @@ test('a call that reads the wiki, cited by a picked entry, is no record of the s
     assert.ok(material.unresolved.every((one) => toUuid(one.ref) !== toUuid(read)), 'a dropped record is not counted unresolved');
     await h.prisma.wikiSource.deleteMany({ where: { id: { in: added.map((row) => row.id) } } });
   }
+});
+
+test('a tool call cited by its tool_use id is read from its events alone: its entry is the project\'s, its record is placed, and a footnote on it verifies and links to its tool_use', { skip }, async () => {
+  const h = await boot();
+  const s = await scene(h);
+  const { version, keys } = await confirmPlan(h, s);
+  // A call of the project's task session, recorded as the runner's events with no tool_call row (as after ingest stops
+  // writing one); its result came in a later batch, twice — the later one is the call's.
+  const WORDS = 'TOOL-USE-WORDS: the flaky suite needs ulimit -n 4096 on this host';
+  const failing = await recordToolCall(h.sql, { sessionId: s.taskSession, name: 'Bash', input: { command: 'make check' }, output: 'an earlier attempt', isError: true, row: false });
+  await h.sql.query(
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload")
+     VALUES ($1,$2,(SELECT COALESCE(MAX("seq"), 0) + 1 FROM "run_event" WHERE "session_id" = $2),'tool_result',$3)`,
+    [randomUUID(), s.taskSession, JSON.stringify({ toolUseId: failing.toolUseId, content: WORDS, isError: true })],
+  );
+  // Cited by the task session's own agent, by the tool_use id it read in its transcript: the source stores that id.
+  const proposed = await call(h, { runner: s.runner.token, session: s.taskSession }, 'POST', '/runner/wiki/changesets', {
+    rationale: 'what the task session learned',
+    idempotencyKey: `docs-build-tool-use-${randomUUID()}`,
+    ops: [{
+      op: 'add',
+      entry: {
+        kind: 'pitfall',
+        title: 'The flaky suite runs out of file handles',
+        summary: 'Raise the open-file limit before the suite.',
+        fields: { trigger: { paths: [], commands: ['make check'] }, symptom: 'Too many open files.', cause: 'A low limit.', fix: 'Raise it.' },
+      },
+      sources: [{ kind: 'tool_call', ref: failing.toolUseId, quote: 'ulimit -n 4096 on this host' }],
+    }],
+  });
+  expectStatus(proposed, 200, 'the task session proposes');
+  assert.equal(proposed.body.ops[0].status, 'applied', JSON.stringify(proposed.body.ops[0]).slice(0, 400));
+  const entryId = toUuid(proposed.body.ops[0].entryId as string);
+  const stored = await h.prisma.wikiSource.findMany({ where: { ownerId: s.owner.id, revision: { entryId } }, select: { kind: true, ref: true, quoteVerified: true } });
+  assert.deepEqual(stored, [{ kind: 'tool_call', ref: failing.toolUseId, quoteVerified: true }], 'stored by its tool_use id, its quote found in the later result');
+
+  // Picked by the section's project alone (no keyword, no path): the call's session is the project's.
+  const material = await gathered(h, s, keys[2]);
+  assert.ok(material.entries.some((entry) => toUuid(entry.id) === entryId), `the project's entry is picked: ${JSON.stringify(material.entries.map((e) => e.title))}`);
+  const record = material.records.find((one) => one.kind === 'tool_call' && one.ref === failing.toolUseId);
+  assert.ok(record, `its record is handed out: ${JSON.stringify(material.records.map((one) => [one.kind, one.ref]))}`);
+  assert.deepEqual([record!.found, record!.weight, record!.label, record!.taskTitle, record!.projectTitle, toUuid(record!.sessionId!)],
+    ['entry', 'error', 'Bash', '整包测试在宿主上跑', 'Runner 托管后台作业', s.taskSession], 'an error of Bash, in the project\'s task');
+  assert.ok(record!.at, 'with when it started');
+  assert.ok(record!.text.includes('ulimit -n 4096'), record!.text);
+  assert.ok(!material.unresolved.some((one) => one.ref === failing.toolUseId));
+
+  // A footnote that names it by tool_use id verifies, and links to its session at its tool_use event.
+  const quote = 'ulimit -n 4096 on this host';
+  const written = await served(() => h.docs.write(s.writer, s.spaceId, SLUG, {
+    planVersion: version,
+    repoSha: 'c'.repeat(40),
+    sections: [{
+      key: keys[2],
+      materialSha256: 'd'.repeat(64),
+      markdown: 'The suite needs a higher open-file limit[1].',
+      footnotes: [{ kind: 'tool_call', ref: failing.toolUseId!, chars: record!.chars, quote, viaEntryId: entryId }],
+    }],
+  }, AS_BUILD));
+  expectStatus(written, 200, 'a section written from the material');
+  const footnote = await h.prisma.wikiDocFootnote.findFirst({ where: { ownerId: s.owner.id, ref: failing.toolUseId! }, select: { verdict: true, locator: true } });
+  assert.equal(footnote?.verdict, 'verified', JSON.stringify(footnote));
+  const link = footnote!.locator as { sessionId?: string; recordId?: string; label?: string };
+  assert.deepEqual([link.sessionId, link.recordId, link.label], [s.taskSession, failing.useEventId, 'Bash'], 'opened at its tool_use event');
 });
 
 // ── 3. another tenant ───────────────────────────────────────────────────────────────────────────

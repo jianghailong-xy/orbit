@@ -56,6 +56,7 @@ import { appendWikiContext } from './wiki-push';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiService, type WikiPrincipal } from './wiki.service';
 import { wikiVerifyPrincipal } from '../wiki-worker/wiki-verify-job';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -247,14 +248,9 @@ async function session(h: Harness, ownerId: string, workspaceId: string | null, 
 }
 
 async function toolCall(h: Harness, sessionId: string, name: string, output: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output") VALUES ($1,$2,$3,$4)`, [
-    id,
-    sessionId,
-    name,
-    JSON.stringify(output),
-  ]);
-  return id;
+  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
+  // run_event names.
+  return (await recordToolCall(h.sql, { sessionId, name, output })).id!;
 }
 
 /** One run event of a session, in the payload shapes the runner stores (run_event.payload). */

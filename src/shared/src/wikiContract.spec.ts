@@ -1986,6 +1986,9 @@ describe('wiki contract', () => {
     expect(WIKI_SOURCE_ROW_ID_KINDS).not.toContain('tool_call');
     expect(WIKI_SOURCE_ROW_ID_KINDS).not.toContain('commit');
     expect(WIKI_SOURCE_REFS.tool_call).toMatch(/tool_use_id/u);
+    // A tool_call is named by its tool_use_id alone: the tool_call row's id is not a spelling the door offers (run_event is the record).
+    expect(WIKI_SOURCE_REFS.tool_call).not.toMatch(/tool call's id/u);
+    expect(CONTRACT.sourceInput.toolUseId).toMatch(/What is stored is the tool_use_id/u);
     expect(CONTRACT.sourceInput.toolUseId).toMatch(/that two sessions carry, is unresolved/u);
     // A call made a moment before is cited pending, and settled where its op is: the press, or the owner's decision (C14).
     expect(CONTRACT.sourceInput.toolUseId).toMatch(/calling session's own call not stored yet \(pending\)/u);

@@ -50,6 +50,7 @@ import { WikiController } from './wiki.controller';
 import { appendWikiContext } from './wiki-push';
 import { WikiRetrieval } from './wiki-retrieval';
 import { isSpotCheckDraw, WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -253,16 +254,9 @@ async function turn(
   return id;
 }
 
+/** A tool call as ingestion records it: its events, and the tool_call row whose id it answers (a source recorded before the move to run_event names it). */
 async function toolCall(h: Harness, sessionId: string, name: string, output: string, toolUseId?: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output","tool_use_id") VALUES ($1,$2,$3,$4,$5)`, [
-    id,
-    sessionId,
-    name,
-    JSON.stringify(output),
-    toolUseId ?? null,
-  ]);
-  return id;
+  return (await recordToolCall(h.sql, { sessionId, name, output, ...(toolUseId === undefined ? {} : { toolUseId }) })).id!;
 }
 
 /** A space the owner makes through the door and puts in a mode, bound to a workspace when one is named. */
@@ -1166,7 +1160,7 @@ test('review modes · the owner rejects one entry, and a bulk import applies onc
 
 // ── a tool call cited by the id its transcript shows ───────────────────────────────────────────
 
-test('review modes · Automatic verifies a tool_use_id source from its call, and applies it resting on the row', { skip, concurrency: 1, timeout: 300_000 }, async () => {
+test('review modes · Automatic verifies a tool_use_id source from its call, and applies it resting on that id', { skip, concurrency: 1, timeout: 300_000 }, async () => {
   const h = await boot();
   const owner = await account(h, 'cited by tool_use_id');
   const machine = await runner(h, owner.id);
@@ -1174,7 +1168,7 @@ test('review modes · Automatic verifies a tool_use_id source from its call, and
   const proposer = await session(h, owner.id, ws, machine);
   const space = await modeSpace(h, owner, 'automatic', ws);
   const useId = `toolu_${randomUUID().slice(0, 12)}`;
-  const row = await toolCall(h, proposer, 'Bash', 'git push printed: protected branch hook declined', useId);
+  await toolCall(h, proposer, 'Bash', 'git push printed: protected branch hook declined', useId);
   const as = agent(owner.id, proposer);
 
   // The add waits for its verification, and its verifier reads the call's own words through that id.
@@ -1193,14 +1187,14 @@ test('review modes · Automatic verifies a tool_use_id source from its call, and
   const item = listed.items.find((one) => toUuid(one.opId) === toUuid(outcomes[0].opId!));
   assert.ok(item, "the op is on its proposer's list");
   assert.equal(item.evidence, 'readable', 'with a source its verifier can read');
-  assert.equal(item.sources[0].ref, row, 'named by the row the id resolved to');
+  assert.equal(item.sources[0].ref, useId, 'named by the tool_use id it was cited by');
   assert.match(item.sources[0].text ?? '', /protected branch hook declined/u, "and the call's own words");
   await verifyAll(h, as, space, outcomes);
   const entry = await entryRow(h, outcomes[0].entryId!);
   assert.deepEqual([entry.status, entry.trust], ['active', 'auto']);
 
   // An amend applies when its verdict does, and what its revision rests on is read again then: the
-  // tool_use_id, against the session that proposed it, stored as the row's id.
+  // tool_use_id, against the session that proposed it, stored as that id.
   const amend = await h.service.submitChangeset(as, space, {
     rationale: "the symptom, in the hook's words",
     ops: [{
@@ -1217,5 +1211,5 @@ test('review modes · Automatic verifies a tool_use_id source from its call, and
   await verifyAll(h, as, space, amended);
   const second = await h.prisma.wikiEntryRevision.findFirstOrThrow({ where: { entryId: entry.id, revision: 2 } });
   const sources = await h.prisma.wikiSource.findMany({ where: { revisionId: second.id }, select: { kind: true, ref: true, quoteVerified: true } });
-  assert.deepEqual(sources, [{ kind: 'tool_call', ref: row, quoteVerified: true }]);
+  assert.deepEqual(sources, [{ kind: 'tool_call', ref: useId, quoteVerified: true }]);
 });

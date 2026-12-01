@@ -842,11 +842,16 @@ interface RecordLink {
   taskId?: string;
   projectId?: string;
   path?: string;
+  /**
+   * The transcript row a link opens at when it is not the footnote's ref: a tool call named by its tool_use id opens
+   * at its tool_use event, since a session's deep link takes a record's id.
+   */
+  recordId?: string;
 }
 
 type RecordReader = Pick<
   Prisma.TransactionClient,
-  'conversationTurn' | 'runEvent' | 'toolCall' | 'task' | 'taskComment' | 'approval' | 'sessionMergeReceipt' | 'projectBlocker' | 'wikiNote'
+  'conversationTurn' | 'runEvent' | 'task' | 'taskComment' | 'approval' | 'sessionMergeReceipt' | 'projectBlocker' | 'wikiNote'
 >;
 
 /**
@@ -856,6 +861,16 @@ type RecordReader = Pick<
  * note's path, and when and what it is. Its words are read through the one reader a record has
  * (`WikiService.sourceText`), not here.
  */
+function toolCallLink(record: { sessionId: string | null; call?: { name: string; startedAt: Date | null; useEventId: string | null } }): RecordLink {
+  if (!record.call || record.sessionId === null) return {};
+  return {
+    sessionId: record.sessionId,
+    label: record.call.name,
+    ...(record.call.startedAt ? { at: record.call.startedAt.toISOString() } : {}),
+    ...(record.call.useEventId ? { recordId: record.call.useEventId } : {}),
+  };
+}
+
 async function recordLink(db: RecordReader, ownerId: string, kind: WikiDocRecordKind, id: string): Promise<RecordLink> {
   const ownSession = { session: { ownerId } };
   switch (kind) {
@@ -867,10 +882,9 @@ async function recordLink(db: RecordReader, ownerId: string, kind: WikiDocRecord
       const event = await db.runEvent.findFirst({ where: { id, ...ownSession }, select: { sessionId: true, seq: true, type: true, createdAt: true } });
       return event ? { sessionId: event.sessionId, seq: event.seq, at: event.createdAt.toISOString(), label: event.type } : {};
     }
-    case 'tool_call': {
-      const call = await db.toolCall.findFirst({ where: { id, ...ownSession }, select: { sessionId: true, name: true, startedAt: true } });
-      return call ? { sessionId: call.sessionId, label: call.name, ...(call.startedAt ? { at: call.startedAt.toISOString() } : {}) } : {};
-    }
+    case 'tool_call':
+      // Read with its words, by `sourceText` (`toolCallLink`).
+      return {};
     case 'task': {
       const task = await db.task.findFirst({ where: { id, ownerId }, select: { createdAt: true } });
       return task ? { taskId: id, at: task.createdAt.toISOString() } : {};
@@ -1704,7 +1718,8 @@ export class WikiDocs {
     try {
       ref = toUuid(footnote.ref);
     } catch {
-      // It names no record at all: unresolved, kept as it came.
+      // It names no record at all: unresolved, kept as it came — but for a tool call, whose ref is its tool_use id.
+      if (footnote.kind === 'tool_call' && footnote.ref.trim() !== '') ref = footnote.ref.trim();
     }
     const row: FootnoteRow = {
       kind: footnote.kind,
@@ -1726,7 +1741,7 @@ export class WikiDocs {
     const reader: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null, toolCallId: null };
     const record = ref === null ? null : await this.wiki.sourceText(this.prisma, reader, { kind: footnote.kind as WikiSourceKind, ref });
     if (!record) return row;
-    row.locator = { ...(await recordLink(this.prisma, ownerId, footnote.kind, record.ref)) };
+    row.locator = { ...(footnote.kind === 'tool_call' ? toolCallLink(record) : await recordLink(this.prisma, ownerId, footnote.kind, record.ref)) };
     if (quote === null) return { ...row, verdict: 'no_quote' };
     const text = redacted(record.text, literals);
     const found = text === null ? null : findQuote(text, quote, footnote.chars);
@@ -2300,7 +2315,8 @@ export class WikiDocs {
         section: repo ? (link.section ?? null) : null,
         symbol: repo ? (link.symbol ?? null) : null,
         excerpt: footnote.excerpt,
-        recordId: repo ? null : footnote.ref,
+        // A tool call named by tool_use id opens at its tool_use event; unresolved, it names no row a link could open.
+        recordId: repo ? null : (link.recordId ?? (footnote.kind === 'tool_call' && !isRowId(footnote.ref) ? null : footnote.ref)),
         charStart: footnote.charStart,
         charEnd: footnote.charEnd,
         sessionId: link.sessionId ?? null,
@@ -2557,4 +2573,14 @@ function staleWrite(named: number, confirmed: number): WikiRefusalError {
       `this document was written from plan version ${named}, and the plan in force is version ${confirmed}: nothing was written. `
         + 'Read the plan again and write the document from the version the owner confirmed.',
   });
+}
+
+/** Whether a ref is a row's id, in either spelling. */
+function isRowId(ref: string): boolean {
+  try {
+    toUuid(ref);
+    return true;
+  } catch {
+    return false;
+  }
 }

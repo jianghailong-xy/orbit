@@ -67,6 +67,7 @@ import type { WikiRollout } from './wiki-rollout';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiController } from './wiki.controller';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -286,9 +287,9 @@ async function event(h: Harness, sessionId: string, type: string, payload: unkno
 }
 
 async function toolCall(h: Harness, sessionId: string, name: string, output: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output","started_at") VALUES ($1,$2,$3,$4,now())`, [id, sessionId, name, JSON.stringify(output)]);
-  return id;
+  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
+  // run_event names.
+  return (await recordToolCall(h.sql, { sessionId, name, output })).id!;
 }
 
 async function comment(h: Harness, taskId: string, authorId: string, body: string): Promise<string> {

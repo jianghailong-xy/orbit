@@ -106,6 +106,11 @@ export interface ToolCallFilter {
   startedAtOrBefore?: Date;
   /** Only calls whose result's content, as JSON text, contains one of these strings. */
   outputContainsAny?: readonly string[];
+  /**
+   * Only calls with a result whose stored payload is at most this size: `pg_column_size(tool_call.output) <= n` on
+   * the result's whole payload (a few dozen bytes more than its content), so a call kept here is never over the limit.
+   */
+  outputAtMostBytes?: number;
 }
 
 export interface ToolCallListOptions extends ToolCallReadOptions, ToolCallFilter {
@@ -159,12 +164,15 @@ function filterConditions(filter: ToolCallFilter): Prisma.Sql[] {
     conditions.push(Prisma.sql`EXISTS (SELECT 1 FROM unnest(${[...filter.outputContainsAny]}::text[]) AS w("word")
                                         WHERE position(w."word" IN (r."payload"->'content')::text) > 0)`);
   }
+  if (filter.outputAtMostBytes !== undefined) {
+    conditions.push(Prisma.sql`r."id" IS NOT NULL AND pg_column_size(r."payload") <= ${filter.outputAtMostBytes}::int`);
+  }
   return conditions;
 }
 
 /** Whether a filter reads the result at all, so that a count without one joins no result. */
 function filterReadsResult(filter: ToolCallFilter): boolean {
-  return filter.isError !== undefined || filter.outputContainsAny !== undefined;
+  return filter.isError !== undefined || filter.outputContainsAny !== undefined || filter.outputAtMostBytes !== undefined;
 }
 
 /**
@@ -317,6 +325,22 @@ export async function sessionsWithToolUse(
 }
 
 /**
+ * The tool_use ids of this session's calls that another of the owner's sessions made a call with too: ids that name
+ * no one call of the owner's, so a citation by tool_use id alone cannot reach them from outside the session (the wiki
+ * dossier cites such a call by its tool_use event instead).
+ */
+export async function toolUseIdsSharedWithOtherSessions(db: ToolCallReader, sessionId: string, ownerId: string): Promise<Set<string>> {
+  const rows = await db.$queryRaw<Array<{ toolUseId: string }>>(Prisma.sql`
+    SELECT DISTINCT u."payload"->>'id' AS "toolUseId"
+      FROM "run_event" u
+     WHERE u."session_id" = ${sessionId}::uuid AND u."type" = 'tool_use' AND NULLIF(u."payload"->>'id', '') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM "run_event" o JOIN "session" s ON s."id" = o."session_id"
+                    WHERE o."type" = 'tool_use' AND o."payload"->>'id' = u."payload"->>'id'
+                      AND o."session_id" <> u."session_id" AND s."owner_id" = ${ownerId}::uuid)`);
+  return new Set(rows.map((row) => row.toolUseId));
+}
+
+/**
  * The calls of these sessions that meet the filter, each with its result: the wiki dossier's calls, a session's web
  * reads, its error outputs, the newest call of a coordinator (`newestFirst`, `limit: 1`).
  */
@@ -368,6 +392,18 @@ export function toolCallReturnedSql(sessionId: Prisma.Sql, toolUseId: Prisma.Sql
                  AND EXISTS (SELECT 1 FROM "run_event" tc_u
                       WHERE tc_u."session_id" = ${sessionId} AND tc_u."type" = 'tool_use'
                         AND tc_u."payload"->>'id' = ${toolUseId}))`;
+}
+
+/**
+ * SQL, the session (uuid) of the one session of the owner's that made a call with this tool_use id (`toolUseId` and
+ * `ownerId`, expressions of the enclosing query), or NULL when none did or two or more did: where a `tool_call` wiki
+ * source named by its tool_use id is, read inside a larger statement (the docs material's projects of an entry).
+ */
+export function soleToolUseSessionSql(toolUseId: Prisma.Sql, ownerId: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(SELECT CASE WHEN count(DISTINCT tc_u."session_id") = 1 THEN (array_agg(tc_u."session_id"))[1] END
+                       FROM "run_event" tc_u JOIN "session" tc_s ON tc_s."id" = tc_u."session_id"
+                      WHERE tc_u."type" = 'tool_use' AND tc_u."payload"->>'id' = ${toolUseId}
+                        AND tc_s."owner_id" = ${ownerId})`;
 }
 
 /**

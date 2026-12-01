@@ -70,6 +70,7 @@ import type { AuthCredential } from '../common/current-user.decorator';
 import { sha256 } from '../common/crypto.util';
 import { redactSecrets } from '../common/secret-redaction';
 import { GENERATING_SESSION_FILTER } from '../common/session-generating';
+import { listToolCalls, sessionsWithToolUse, toolCallInSession, type RunEventToolCall } from '../common/run-event-tool-calls';
 import {
   anchorChallengeReason,
   anchorIdentityMatches,
@@ -5044,6 +5045,12 @@ export class WikiService {
      * of `text` read it as ever, so an entry recorded before keeps its source.
      */
     readsWiki?: boolean;
+    /**
+     * A tool call's own facts, for a reader that shows the record (docs material, a footnote's link): its tool, whether
+     * its result was an error, when it started, and its tool_use event, the transcript row a link opens at (null for a
+     * call named by its tool_call row id, which links as before).
+     */
+    call?: { name: string; isError: boolean; startedAt: Date | null; useEventId: string | null };
   } | null> {
     if (!(WIKI_SOURCE_KINDS as readonly string[]).includes(source.kind)) return null;
     const ownerScoped = { session: { ownerId: principal.ownerId } };
@@ -5135,7 +5142,7 @@ export class WikiService {
         // session's call, nor a call named by its row id, and never a session between turns, whose results are all in.
         const resultPending = resolving.pending === true && own && call.finishedAt === null && (await this.generatingFor(tx, principal));
         return {
-          ref: call.id,
+          ref: call.ref,
           // The call and its result together (`toolCallText`): a quote of the command is as much the
           // record's words as a quote of what it printed.
           text: toolCallText(call),
@@ -5145,6 +5152,7 @@ export class WikiService {
           evidenceClass: wikiEvidenceClass({ kind: 'tool_call', toolName: call.name, command: callCommand(call.input) }),
           ...(resultPending ? { resultPending: true } : {}),
           ...(wikiCallReadsWiki(call.name, callCommand(call.input)) ? { readsWiki: true } : {}),
+          call: { name: call.name, isError: call.isError, startedAt: call.startedAt, useEventId: call.useEventId },
         };
       }
       case 'task': {
@@ -5268,51 +5276,44 @@ export class WikiService {
   }
 
   /**
-   * The tool call a `tool_call` source names (contract `sourceInput.toolUseId`): the row with that id, or
-   * else the call its engine gave that tool_use_id — the id a session reads in its own transcript, and the
-   * one task_evidence_submit takes. A tool_use_id is the calling session's own call first, and otherwise
-   * the call of the ONE session of this owner's that carries it. A call recorded twice in one session is
-   * still one call, read from its first row; carried by two sessions, it names neither.
+   * The tool call a `tool_call` source names (contract `sourceInput.toolUseId`): the call its engine gave that
+   * tool_use_id — the id a session reads in its own transcript, and the one task_evidence_submit takes — read from
+   * `run_event` (common/run-event-tool-calls.ts), its tool_use and the result it ended with. A tool_use_id is the
+   * calling session's own call first, and otherwise the call of the ONE session of this owner's that carries it. A call
+   * whose id a session used twice is still one call, read from its first tool_use; carried by two sessions, it names
+   * neither. What a source stores is the tool_use_id itself (`ref`).
    *
-   * The calling session's lookup is one probe of (session_id, tool_use_id). The owner-wide one walks the
-   * owner's sessions through that same index, since none has tool_use_id first — 0.14 s over 5.5k
-   * sessions on production on 10-06 — and is only reached for a call the calling session never made.
+   * The calling session's lookup is one probe of run_event_tool_use_session_call_idx (session, tool_use id); the
+   * owner-wide one probes run_event_tool_use_call_idx (tool_use id) and keeps the owner's sessions, and is only reached
+   * for a call the calling session never made.
    *
    * `storedBefore`, when this settles an op, is the id of the row the op was first recorded as: another
-   * session's call counts only if it was stored before that — uuid(7), so the id order is the order the rows
+   * session's call counts only if its tool_use was stored before that — uuid(7), so the id order is the order the rows
    * were written in — since what was cited pending then can only be the calling session's own call. `uncarried`
    * says no session of this owner's carries the tool_use_id, as against two that do; `own`, that the calling
    * session's own lookup found the call.
    */
   private async citedToolCall(tx: Tx, principal: WikiPrincipal, ref: string, id: string | null, storedBefore?: string) {
-    const select = { id: true, name: true, input: true, output: true, sessionId: true, finishedAt: true } as const;
-    const ownerScoped = { session: { ownerId: principal.ownerId } };
+    // UUID CITATION BRANCH — remove in task 356v8M8yaMYOqz3S1lvWB ("Convert tool_call UUID wiki citations to event
+    // citations"). The 6,944 sources recorded before it name a tool_call row by its id; until that task rewrites them to
+    // `event` sources, they resolve here, from the tool_call table, as they always did. The one read of tool_call left in
+    // the wiki's readers (wiki-docs-material.ts reaches these same rows through this branch, by `sourceText`).
     if (id) {
-      const call = await tx.toolCall.findFirst({ where: { id, ...ownerScoped }, select });
-      if (call) return { call, uncarried: false, own: false };
-    }
-    if (principal.sessionId) {
-      const own = await tx.toolCall.findFirst({
-        where: { sessionId: principal.sessionId, toolUseId: ref, ...ownerScoped },
-        orderBy: { id: 'asc' },
-        select,
+      const row = await tx.toolCall.findFirst({
+        where: { id, session: { ownerId: principal.ownerId } },
+        select: { id: true, name: true, input: true, output: true, sessionId: true, finishedAt: true, isError: true, startedAt: true },
       });
-      if (own) return { call: own, uncarried: false, own: true };
+      if (row) return { call: { ...row, ref: row.id, useEventId: null }, uncarried: false, own: false };
     }
-    const stored = storedBefore ? { id: { lt: storedBefore } } : {};
-    const carriers = await tx.toolCall.groupBy({
-      by: ['sessionId'],
-      where: { toolUseId: ref, ...ownerScoped, ...stored },
-      orderBy: { sessionId: 'asc' },
-      take: 2,
-    });
+    const cited = (call: RunEventToolCall) => ({ ...call, ref: call.toolUseId ?? ref });
+    if (principal.sessionId) {
+      const own = await toolCallInSession(tx, principal.sessionId, ref, { output: true });
+      if (own) return { call: cited(own), uncarried: false, own: true };
+    }
+    const carriers = await sessionsWithToolUse(tx, ref, principal.ownerId, { take: 2, storedBefore });
     if (carriers.length !== 1) return { call: null, uncarried: carriers.length === 0, own: false };
-    const call = await tx.toolCall.findFirst({
-      where: { sessionId: carriers[0].sessionId, toolUseId: ref, ...stored },
-      orderBy: { id: 'asc' },
-      select,
-    });
-    return { call, uncarried: false, own: false };
+    const call = await toolCallInSession(tx, carriers[0], ref, { output: true });
+    return { call: call && cited(call), uncarried: false, own: false };
   }
 
   /**
@@ -5331,11 +5332,8 @@ export class WikiService {
 
   /** Was this session reading the web? A tool call that fetched or searched is the mark (§4.1 step 9). */
   private async sessionWasTainted(tx: Tx, sessionId: string): Promise<boolean> {
-    const call = await tx.toolCall.findFirst({
-      where: { sessionId, name: { in: ['WebFetch', 'WebSearch', 'webSearch'] } },
-      select: { id: true },
-    });
-    return call !== null;
+    const [call] = await listToolCalls(tx, [sessionId], { names: ['WebFetch', 'WebSearch', 'webSearch'], limit: 1 });
+    return call !== undefined;
   }
 
   /**
@@ -5357,7 +5355,7 @@ export class WikiService {
 
   /**
    * The call a tool_use or a tool_result event is of, as its evidence class reads it: a tool_use says so
-   * itself, and a tool_result names its call, whose row holds the tool. Nothing for any other event, and
+   * itself, and a tool_result names its call, whose tool_use holds the tool. Nothing for any other event, and
    * for a result whose call was not recorded.
    */
   private async calledBy(tx: Tx, event: { type: string; payload: unknown; sessionId: string }): Promise<{ toolName: string | null; command: string | null }> {
@@ -5365,11 +5363,7 @@ export class WikiService {
     const named = eventCall(event.type, event.payload);
     if (event.type === 'tool_use') return named;
     if (event.type !== 'tool_result' || named.toolUseId === null) return none;
-    const call = await tx.toolCall.findFirst({
-      where: { sessionId: event.sessionId, toolUseId: named.toolUseId },
-      orderBy: { id: 'asc' },
-      select: { name: true, input: true },
-    });
+    const call = await toolCallInSession(tx, event.sessionId, named.toolUseId);
     return call ? { toolName: call.name, command: callCommand(call.input) } : none;
   }
 

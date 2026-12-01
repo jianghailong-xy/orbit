@@ -54,6 +54,7 @@ import { WikiRetrieval } from './wiki-retrieval';
 import { isSpotCheckDraw, WikiService, type WikiPrincipal } from './wiki.service';
 import { wikiMaintainJobPrincipal } from '../wiki-worker/wiki-maintain-job';
 import { wikiVerifyPrincipal } from '../wiki-worker/wiki-verify-job';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -251,14 +252,9 @@ async function session(h: Harness, ownerId: string, workspaceId: string | null, 
 }
 
 async function toolCall(h: Harness, sessionId: string, name: string, output: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output") VALUES ($1,$2,$3,$4)`, [
-    id,
-    sessionId,
-    name,
-    JSON.stringify(output),
-  ]);
-  return id;
+  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
+  // run_event names.
+  return (await recordToolCall(h.sql, { sessionId, name, output })).id!;
 }
 
 /** A space the owner makes through the door and puts in a mode, bound to a workspace when one is named. */

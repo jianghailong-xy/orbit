@@ -50,6 +50,7 @@ import { WikiRunReads } from './wiki-run-reads';
 import { WikiRunsController } from './wiki-runs.controller';
 import { WikiController } from './wiki.controller';
 import { WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -214,13 +215,9 @@ async function session(h: Harness, ownerId: string, workspaceId: string, runnerI
 }
 
 async function toolCall(h: Harness, sessionId: string, output: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output") VALUES ($1,$2,'Bash',$3)`, [
-    id,
-    sessionId,
-    JSON.stringify(output),
-  ]);
-  return id;
+  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
+  // run_event names.
+  return (await recordToolCall(h.sql, { sessionId, name: 'Bash', output })).id!;
 }
 
 /** A space the owner makes through the door, in Automatic, bound to the workspace. */
