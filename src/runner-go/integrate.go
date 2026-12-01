@@ -1908,7 +1908,7 @@ func (s *integrationFailureScan) section(redactor *integrationOutputRedactor) st
 // that leaves a child holding the output is not a failure).
 func runIntegrationCommand(ctx context.Context, dir, command string, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
 	output := newIntegrationOutput()
-	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
+	cmd := exec.CommandContext(ctx, agentBash(), "-lc", command)
 	cmd.Dir = dir
 	configureSessionProcessTree(cmd)
 	cmd.Stdout = output
@@ -1916,7 +1916,10 @@ func runIntegrationCommand(ctx context.Context, dir, command string, onStart fun
 	if onStart != nil {
 		onStart(output)
 	}
-	runErr := cmd.Run()
+	runErr := startSessionProcessTree(cmd)
+	if runErr == nil {
+		runErr = cmd.Wait()
+	}
 	// Normal end or not, what the command left behind in its process group goes now, and the
 	// uploader sends what the command printed before the next step starts.
 	_ = terminateSessionProcessTree(cmd)

@@ -575,6 +575,12 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 		cmd.Dir = filepath.Join(cursorDir, "home")
 		// The whole tree goes when the sign-in ends early: the launcher execs node, which keeps polling.
 		configureEngineCommandTree(cmd)
+	} else if flow.pty && runtime.GOOS == "windows" {
+		// The sign-in needs a terminal, and Windows has no `script` to give it one.
+		r.mu.Unlock()
+		cancel()
+		giveUp("signing in from Orbit is not available on a Windows runner yet — run `" + flow.cmdLine() + "` on it directly")
+		return
 	} else if flow.pty {
 		cmd = ptyCommand(ctx, flow.argv...)
 	} else {

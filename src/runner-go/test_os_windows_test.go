@@ -74,3 +74,7 @@ func testShellScriptLauncher(t *testing.T, path string) string {
 	}
 	return launcher
 }
+
+// testOrbitExe is an absolute path for the Orbit CLI in tests that render it into instructions: a Windows one,
+// since a Unix path is not absolute there and gets no instructions at all.
+const testOrbitExe = `C:\Orbit\bin\orbit.exe`

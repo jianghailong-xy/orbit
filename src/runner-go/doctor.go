@@ -643,7 +643,7 @@ func runInstallCmd(spec engineSpec, proxyVars []envVar) bool {
 		}
 		return true
 	}
-	cmd := exec.Command("sh", "-c", spec.installCmd)
+	cmd := installerCommand(context.Background(), spec.installCmd)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Env = os.Environ()
