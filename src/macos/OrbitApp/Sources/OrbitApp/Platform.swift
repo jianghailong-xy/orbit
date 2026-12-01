@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 import OrbitKit
 #if os(macOS)
 import AppKit
+import ObjectiveC
 #elseif os(iOS)
 import UIKit
 #endif
@@ -373,6 +374,8 @@ private struct WebWindowChrome: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             apply()
+            // The split view is put in the window in the same pass; reach it once it is.
+            DispatchQueue.main.async { [weak self] in self?.apply() }
         }
 
         func apply() {
@@ -381,7 +384,58 @@ private struct WebWindowChrome: NSViewRepresentable {
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
             window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
+            if let content = window.contentView, let split = Self.firstSplitView(in: content) {
+                SplitDividerHiding.apply(to: split)
+            }
         }
+
+        /// The window's outermost split view: the shell's NavigationSplitView.
+        private static func firstSplitView(in view: NSView) -> NSSplitView? {
+            var queue = [view]
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let split = next as? NSSplitView { return split }
+                queue.append(contentsOf: next.subviews)
+            }
+            return nil
+        }
+    }
+}
+
+/// The shell's split view with no divider line (Shared foundation: Window frame): the web's rail meets its panel
+/// with nothing between them, and the canvas shows where the line was. SwiftUI's NavigationSplitView offers no
+/// divider style, so this split view's class becomes a subclass, made once at run time from the class it has, whose
+/// `dividerColor` is clear and whose `drawDivider(in:)` draws nothing. Dragging the divider still resizes the rail.
+/// A key-value-observed instance (an `NSKVONotifying_` class) is left as it is.
+enum SplitDividerHiding {
+    private static let prefix = "OrbitNoDivider_"
+
+    static func apply(to split: NSSplitView) {
+        guard let base = object_getClass(split) else { return }
+        let baseName = NSStringFromClass(base)
+        guard !baseName.hasPrefix(prefix), !baseName.hasPrefix("NSKVONotifying_") else { return }
+        let name = prefix + baseName
+        let subclass: AnyClass
+        if let made = NSClassFromString(name) {
+            subclass = made
+        } else {
+            guard let made = objc_allocateClassPair(base, name, 0) else { return }
+            let colorSelector = #selector(getter: NSSplitView.dividerColor)
+            let drawSelector = #selector(NSSplitView.drawDivider(in:))
+            guard let colorMethod = class_getInstanceMethod(base, colorSelector),
+                  let drawMethod = class_getInstanceMethod(base, drawSelector) else {
+                objc_disposeClassPair(made)
+                return
+            }
+            let clear: @convention(block) (AnyObject) -> NSColor = { _ in .clear }
+            let nothing: @convention(block) (AnyObject, NSRect) -> Void = { _, _ in }
+            class_addMethod(made, colorSelector, imp_implementationWithBlock(clear), method_getTypeEncoding(colorMethod))
+            class_addMethod(made, drawSelector, imp_implementationWithBlock(nothing), method_getTypeEncoding(drawMethod))
+            objc_registerClassPair(made)
+            subclass = made
+        }
+        object_setClass(split, subclass)
+        split.needsDisplay = true
     }
 }
 

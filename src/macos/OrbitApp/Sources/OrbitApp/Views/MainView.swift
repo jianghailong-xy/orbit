@@ -184,6 +184,9 @@ struct SectionSidebar: View {
     /// in `.onChange(of: selection)`, after the rail has drawn the update — never inside a Binding
     /// setter, where a model write would land in the middle of SwiftUI's own update.
     @State private var selection: SidebarSelection?
+    /// The rail has the keyboard: a click on one of its rows gives it, as the source list's did, and then ↑/↓
+    /// walk the rows (`step`).
+    @FocusState private var railFocused: Bool
     /// What was last read from or written to the model, so a re-sync cannot re-run the side effects.
     @State private var applied: SidebarSelection?
 
@@ -230,8 +233,15 @@ struct SectionSidebar: View {
         // The web's rail (board docs/mocks/macos-web-alignment, Shared foundation: sidebar rows and group heads): the
         // brand row, the fixed rows, a line, then the groups, on the window's canvas. Drawn rather than a source list,
         // so a row is 36 tall and a selected one wears the brand tint; each area is still one ForEach over its rows.
+        // The rows in the order they are drawn, the ones of folded groups left out: what ↑/↓ walk through.
+        let keyboardOrder = SidebarKeyboardOrder.rows(
+            sections: sections.map(\.section), drivePlaces: drivePlaces,
+            workspaces: workspacesExpanded ? AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: agents?.machinesToSetUp ?? []) : [],
+            projects: projectsExpanded ? projects.map(\.id) : [],
+            sharedWithMe: sharedWithMeExpanded && SharedWithMe.showsGroup(model.sharedWithMe) ? model.sharedWithMe.map(\.id) : [])
         return VStack(spacing: 0) {
             SidebarBrandRow()
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(spacing: 0) {
@@ -289,6 +299,15 @@ struct SectionSidebar: View {
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.never)
+            // The source list's keyboard (owner ruling 4, the Mac's conventions): a click on a row gives the rail the
+            // keyboard, and ↑/↓ move the selection through the rows in order, opening each row's page.
+            .focusable()
+            .focused($railFocused)
+            .focusEffectDisabled()
+            .simultaneousGesture(TapGesture().onEnded { railFocused = true })
+            .onKeyPress(.downArrow) { step(1, through: keyboardOrder, proxy: proxy) }
+            .onKeyPress(.upArrow) { step(-1, through: keyboardOrder, proxy: proxy) }
+            }
         }
         // The brand row stands in the window's top band, beside the traffic lights and the sidebar toggle, where the
         // web's rail starts; the band keeps no search button (the web's rail has none: ⌘K and Go ▸ Search Sessions…).
@@ -400,6 +419,21 @@ struct SectionSidebar: View {
             model.wiki?.selectedSlug = space.slug
         })
         .accessibilityIdentifier("sidebar-wiki-\(space.slug)")
+    }
+
+    /// ↑ or ↓ on the rail: the row before or after the selected one becomes the selection (and `onChange(of: selection)`
+    /// opens its page), kept in view. With nothing selected, ↓ takes the first row and ↑ the last.
+    private func step(_ delta: Int, through order: [SidebarSelection], proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard !order.isEmpty else { return .ignored }
+        let next: Int
+        if let current = selection, let index = order.firstIndex(of: current) {
+            next = min(max(index + delta, 0), order.count - 1)
+        } else {
+            next = delta > 0 ? 0 : order.count - 1
+        }
+        selection = order[next]
+        proxy.scrollTo(order[next])
+        return .handled
     }
 
     /// The line standing in for an empty workspace list. It says there are none only after a fetch
@@ -630,9 +664,28 @@ private struct SidebarRowChrome: ViewModifier {
 }
 
 private extension View {
-    /// A sidebar row that selects `tag`.
+    /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view.
     func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>) -> some View {
         modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) { selection.wrappedValue = tag })
+            .id(tag)
+    }
+}
+
+/// The rail's rows in drawn order, for the keyboard: the work rows, Trash and Storage, the workspaces and machines
+/// to set up, the open projects, then Shared with me. A wiki space row is not a selection of the rail (it picks a
+/// space inside the Wiki), so the keyboard passes it, as it passes the group heads.
+enum SidebarKeyboardOrder {
+    static func rows(sections: [AppSection], drivePlaces: [DrivePlace], workspaces: [SidebarWorkspaceRow],
+                     projects: [String], sharedWithMe: [String]) -> [SidebarSelection] {
+        sections.map(SidebarSelection.section) + drivePlaces.map(SidebarSelection.drive)
+            + workspaces.compactMap { row -> SidebarSelection? in
+                switch row {
+                case .agent(let agent): return .agent(agent.id)
+                case .setUp(let machine): return .machine(machine.id)
+                case .placeholder: return nil
+                }
+            }
+            + projects.map(SidebarSelection.project) + sharedWithMe.map(SidebarSelection.guestSession)
     }
 }
 
