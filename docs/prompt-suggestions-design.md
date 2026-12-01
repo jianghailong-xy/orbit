@@ -299,7 +299,7 @@ transcript reducer 里加三行，按 seq 顺序回放，结果天然正确：
 | # | 条件 | 说明 |
 | --- | --- | --- |
 | 1 | 有当前建议（§3.4） | — |
-| 2 | 会话在 Open，且 `capabilities.canSend` | Completed、Trash、无法发送时不显示 |
+| 2 | 会话能收消息（`capabilities.canSend`） | Trash、无法发送时不显示。Completed 照常显示：往里发一条会把它带回 Open（2026-12-01 起；Android 在 Completed 里不能发送，仍不显示） |
 | 3 | 没有在跑或排队的 turn | 运行中只有「停止」，不猜下一句 |
 | 4 | 没有待处理的审批卡或提问卡（权限审批、AskUserQuestion、`ask_owner`、等你确认完成…） | 这时该回答问题；两种入口同时出现会抢注意力。用会话摘要里现成的 `pendingApprovals == 0` 且 `waitingKind` 为空判断（`src/shared/src/realtime.ts:187-194`） |
 | 5 | 输入框为空、没有暂存附件、不在回复某条消息 | 用户已经在写自己的话 |
