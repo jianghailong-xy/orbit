@@ -833,9 +833,7 @@ struct MacPagePanel: View {
             .padding(.bottom, OrbitTokens.Space.panelGap)
             .padding(.trailing, OrbitTokens.Space.panelGap)
             .ignoresSafeArea(.container, edges: .top)
-            // The canvas reaches 3 pt past the column's leading edge, over the split view's own divider line and its
-            // shade, so the rail meets the panel with no line between them, as on the web (`SplitDividerHiding` too).
-            .background(OrbitTokens.Palette.canvas.padding(.leading, -3).ignoresSafeArea())
+            .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
     }
 
     /// Whether the section has something selected to show beside its list — what its detail view would otherwise
