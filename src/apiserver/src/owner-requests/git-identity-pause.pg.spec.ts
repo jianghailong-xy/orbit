@@ -30,18 +30,22 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { HttpException } from '@nestjs/common';
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin, TaskStatus } from '@prisma/client';
 import {
   GIT_IDENTITY_CAPABILITY,
+  GIT_IDENTITY_COPY,
   GIT_IDENTITY_KIND,
   GIT_IDENTITY_MISSING_CODE,
   MAIN_CHECKOUT_GIT_CAPABILITY,
   RunEventType,
   RunStatus,
   RunStatus as SharedRunStatus,
+  uuidToBase62,
   type GitIdentityPayload,
   type IntegrationJobCommand,
   type IntegrationJobResultRequest,
@@ -49,6 +53,7 @@ import {
 } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { addTwins } from '../common/public-id-body';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import {
@@ -635,6 +640,78 @@ test('a promotion check and a promotion landing pause on a missing identity, and
   assert.equal((await s.db.projectPromotion.findUniqueOrThrow({ where: { id: candidate.id } })).state, 'MERGED',
     'the paused promotion landed');
   assert.equal((await s.db.task.findUniqueOrThrow({ where: { id: taskId } })).status, TaskStatus.DONE);
+});
+
+// The native clients' GIT_IDENTITY card is tested against this file (OrbitKit GitIdentityRequestTests, Android
+// GitIdentityRequestTest): the request exactly as `GET /owner-requests` and the answer route serve it, the card's words
+// as `GIT_IDENTITY_COPY` says them for that request, and the answer's 400 bodies as the service throws them.
+test('the owner request a client reads, and its refusals, are the shared git identity fixture', {
+  skip, concurrency: 1, timeout: 600_000,
+}, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const s = connect(url);
+  t.after(async () => { await s.db.$disconnect().catch(() => undefined); });
+  const file = path.resolve(__dirname, '../../../shared/src/owner-request-git-identity.fixture.json');
+  const root = '/root/ClickHouse-on-Ceph';
+  const w = await world(s.db, 'fixture');
+  await s.db.runner.update({ where: { id: w.runnerId }, data: { name: 'wikova' } });
+
+  const committing = await finishedSession(s.db, w, 'committing');
+  await s.sessions.commitWorktree(w.ownerId, committing);
+  await commitRefused(s, w, committing, root);
+  const merging = await finishedSession(s.db, w, 'merging');
+  await s.db.session.update({ where: { id: merging }, data: { worktreeDirty: false } });
+  await s.sessions.mergeToMain(w.ownerId, merging, 'main', undefined, { requestedBy: 'USER' });
+  await mergeRefused(s, w, merging, root);
+  const [row] = await pendingRequests(s.db, w.ownerId);
+
+  const wire = (value: unknown) => addTwins(JSON.parse(JSON.stringify(value)), true) as Record<string, unknown>;
+  const pending = wire((await s.requests.list(w.ownerId, 'open')).requests[0]);
+  const refusals: Record<string, unknown>[] = [];
+  for (const [name, email] of [
+    ['  ', 'ada@example.invalid'], ['Ada Lovelace', ''], ['Ada\nLovelace', 'ada@example.invalid'],
+    ['Ada Lovelace', 'ada@example.invalid\n[core]'],
+  ]) {
+    await assert.rejects(() => s.gitIdentity.answer(w.ownerId, row!.id, { name, email }), (error: unknown) => {
+      assert.ok(error instanceof HttpException);
+      refusals.push({ name, email, status: error.getStatus(), body: wire(error.getResponse()) });
+      return true;
+    });
+  }
+  const { answered } = await answerWithRunner(s, w, row!.id, 'Ada Lovelace', 'ada@example.invalid');
+  assert.equal((answered as { ok: boolean }).ok, true);
+  const done = wire((answered as { view: unknown }).view);
+
+  const answer = { name: 'Ada Lovelace', email: 'ada@example.invalid' };
+  const served = {
+    card: {
+      tag: GIT_IDENTITY_COPY.tag,
+      primary: GIT_IDENTITY_COPY.primary,
+      nameLabel: GIT_IDENTITY_COPY.nameLabel,
+      emailLabel: GIT_IDENTITY_COPY.emailLabel,
+      where: GIT_IDENTITY_COPY.where('wikova', root),
+      paused: [1, 2].map((n) => GIT_IDENTITY_COPY.pausedCount(n)),
+      saved: GIT_IDENTITY_COPY.saved(answer.name, answer.email),
+    },
+    answerPath: `owner-requests/${uuidToBase62(row!.id)}/git-identity`,
+    answerBody: answer,
+    pending,
+    refusals,
+    answered: done,
+  };
+
+  // Every id and time is the run's own; they are written as fixed ones, in either spelling.
+  let text = JSON.stringify(served);
+  const ids = [row!.id, w.ownerId, w.runnerId, w.workspaceId, committing, merging];
+  ids.forEach((id, i) => {
+    const fixed = `0196e300-0000-7000-8000-0000000000${String(i + 1).padStart(2, '0')}`;
+    text = text.replaceAll(id, fixed).replaceAll(uuidToBase62(id), uuidToBase62(fixed));
+  });
+  text = text.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z/g, '2026-12-01T09:00:00.000Z');
+  const normalized = JSON.parse(text) as unknown;
+  if (process.env.WRITE_FIXTURE) writeFileSync(process.env.WRITE_FIXTURE, `${JSON.stringify(normalized, null, 2)}\n`);
+  assert.deepEqual(normalized, JSON.parse(readFileSync(file, 'utf8')));
 });
 
 // Keep Prisma's namespace import used by the type-only helpers above when a later edit drops them.
