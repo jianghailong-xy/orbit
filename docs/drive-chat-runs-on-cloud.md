@@ -5,7 +5,7 @@
 (2026-12-01): no Cloud, no Drive chat; the chat works in the drive itself. Revision 4 folds in Fable's second review
 (run 3579puK9y67kpfm4MiBQT) and the owner's ask for startup guidance that keeps temporary files out of the drive
 (Appendix A). Revision 5 folds in Fable's third review (run 3579vQkG6R0B1W8Mu7sus), including its review of
-Appendix A as a system prompt.
+Appendix A as a system prompt. Revision 6 closes its fourth review (run 357A0QU81sC4GepKXL9tr).
 Part of project "Drive chat" (board `docs/mocks/drive-chat/01-board.html`). Replaces owner decision Q3 A of that
 project ("remember the last Drive-chat workspace, Orbit Cloud the first time").
 
@@ -101,8 +101,11 @@ S7a. Runner, Drive not mounted. Today a missing workDir is created (`setupChecko
     with the mount point present but FUSE gone it runs in the empty directory underneath. Change: for a claim whose
     workDir resolves to `driveMountPath`, require `driveMounted()` (mountinfo, `local_file.go:88`) and a `stat` of
     the mount root that answers within a timeout without `ENOTCONN` (a connection aborted without an unmount keeps
-    its mountinfo line), before `setupCheckout`; never mkdir it, and fail the turn with "Drive is not mounted on Orbit Cloud right now". Runner
-    tests: no link, dangling link, unmounted mount point, `ENOTCONN`.
+    its mountinfo line), before `setupCheckout`; never mkdir it, and fail the turn with "Drive is not mounted on Orbit
+    Cloud right now". For a Drive-chat claim the runner also makes `uploadsDir(job.SessionID)` (`worktree.go:465`)
+    before any engine or background job starts, whatever the engine (today only the Claude, Codex and DSH launch paths
+    make it). Runner tests: no link, dangling link, unmounted mount point, `ENOTCONN`; per engine, the uploads
+    directory exists at the first turn.
 S7b. Runner, remount. A process whose cwd is inside the mount keeps the dead mount after a daemon or plugin restart
     and gets `ENOTCONN` (design §7.2). Long-lived engines and background jobs start with `cmd.Dir = execDir`
     (`claude_spawn.go:255`, `codex_appserver.go:1369`, `kimi_acp.go:608`, `background.go:691`). Change: the runner
@@ -136,9 +139,15 @@ S7d. Runner, probes. The heartbeat probe runs `git rev-parse` and `statfs` on th
     runner skips the git and statfs probes for a workDir on the drive; the server ignores `isGit`/`repoUrl`/free-bytes
     reports and skips the disk gate for a `systemPurpose` workspace, which also covers runners not yet updated. Spec
     and runner test.
-S7e. Capability gate: S7a–S7d ship with a runner release. The runner declares `drive-chat-cwd/v1`; until the
-    managed runner reports it, `create` answers the Rule 3 state `DRIVE_CHAT_CLOUD_UPDATING` ("Orbit Cloud is updating;
-    try again in a few minutes"), so an older image never gets a chat in the drive. Spec in S9.
+S7e. Capability gate: S7a–S7d ship with a runner release, and the runner declares `drive-chat-cwd/v1`.
+    - The claim enforces it: a session in a `systemPurpose` workspace is handed only to a runner whose capabilities
+      include `drive-chat-cwd/v1`, as the Ask is gated (`queue.service.ts:698-706`).
+    - `create` answers the Rule 3 state `DRIVE_CHAT_CLOUD_UPDATING` ("Orbit Cloud is updating; try again in a few
+      minutes") only when the runner is online, has reported, and lacks the capability. Otherwise (asleep, waking, or
+      never reported) it creates the chat and wakes the runner under Rule 4; a runner that comes up on an older image
+      leaves it queued and the chat shows the updating state.
+    - Specs in S9: an asleep runner whose last report predates the capability gets a queued chat that wakes it; an
+      online runner without the capability never claims it.
 S8. First-session guard: `assertManagedFirstSessionRuntime` counts any conversation on the runner
     (`managed-runner-supply.ts:226`); add `opened_by = 'PERSON'`, as the provider seed does
     (`workspace-provider.ts:139`), so a Drive chat does not use up the owner's first-session check.
