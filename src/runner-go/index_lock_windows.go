@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -51,8 +52,32 @@ type rmProcessInfo struct {
 }
 
 // indexLockHolder names a process that has lock open, or returns nil when none does. Windows has no /proc to walk;
-// the Restart Manager, which installers use to find what holds a file, answers it for one file.
+// the Restart Manager, which installers use to find what holds a file, answers it for one file. It refuses a standard
+// account when anything it would look at is not that account's ("Access is denied"); then an exclusive open of the
+// lock says whether any handle is open on it, though not whose.
 func indexLockHolder(lock string) (*lockHolder, error) {
+	holder, err := restartManagerHolder(lock)
+	if err == nil {
+		return holder, nil
+	}
+	p, perr := windows.UTF16PtrFromString(lock)
+	if perr != nil {
+		return nil, err
+	}
+	h, oerr := windows.CreateFile(p, windows.GENERIC_READ, 0, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	switch {
+	case oerr == nil:
+		windows.CloseHandle(h)
+		return nil, nil
+	case errors.Is(oerr, windows.ERROR_SHARING_VIOLATION):
+		return &lockHolder{pid: "unknown to this account"}, nil
+	case errors.Is(oerr, windows.ERROR_FILE_NOT_FOUND):
+		return nil, nil
+	}
+	return nil, fmt.Errorf("%v; and it cannot be opened alone: %v", err, oerr)
+}
+
+func restartManagerHolder(lock string) (*lockHolder, error) {
 	var session uint32
 	key := make([]uint16, cchRmSessionKey+1)
 	if r, _, _ := procRmStartSession.Call(uintptr(unsafe.Pointer(&session)), 0, uintptr(unsafe.Pointer(&key[0]))); r != 0 {
