@@ -396,6 +396,12 @@ class RunnerPageTest {
         assertTrue(RunnerPage.updateRelayLines(buildJsonObject { put("mode", "install"); put("status", "pending") }).isEmpty())
     }
 
+    @Test fun theWindowsTabOffersTheLinuxCommandAndSaysWindowsIsNotSupportedYet() {
+        assertEquals("curl -fsSL https://orbitd.io/install.sh | bash", RunnerPage.installCommand("Windows", "https://orbitd.io"))
+        assertEquals(RunnerPage.installCommand("Linux", "https://orbitd.io"), RunnerPage.installCommand("Windows", "https://orbitd.io"))
+        assertEquals("Windows isn't supported yet. Use WSL, and run this Linux command inside it.", RunnerCopy.WINDOWS_NOTE)
+    }
+
     @Test fun usageRowsLabelWindowsAsIosDoes() {
         val claude = buildJsonObject {
             put("fiveHour", buildJsonObject { put("utilization", 89.6) })
