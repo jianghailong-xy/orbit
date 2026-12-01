@@ -31,6 +31,9 @@
  *   9. Extend adds minutes to a running sandbox up to 8 hours from the run's start, and refuses beyond it.
  *  10. List puts the calling session's sandboxes first; stop records AGENT for a session and OWNER for none; delete
  *      purges.
+ *  11. The seed's routes (T16): only the session the sandbox runs for reports its seed, through its runner; progress
+ *      moves SEEDING's stall deadline, the end goes RUNNING with the failure, if any, in seed_failure; the owner's
+ *      door has no seed route.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -76,7 +79,7 @@ Module._load = function (request) {
       const images = { resolve: async () => { throw new Error('no registry in this spec'); } };
       const quiet = { log() {}, warn() {}, error() {} };
       const profile = testManagedRunnerProfile({ sandbox: true });
-      profile.sandbox.budget = { ...profile.sandbox.budget, pods: 500, attachments: 500 };
+      profile.sandbox.budget = { ...profile.sandbox.budget, cpu: '500', memory: '2000Gi', pods: 500, attachments: 500 };
       const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet });
       return { lifecycle, worker: { start() {}, async stop() {} } };
     };
@@ -279,6 +282,8 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
         await rcall(on, r1, 'POST', `/${spelled(target)}/extend`, header, { minutes: 5 }),
         await rcall(on, r1, 'POST', `/${spelled(target)}/stop`, header),
         await rcall(on, r1, 'DELETE', `/${spelled(target)}`, header),
+        await rcall(on, r1, 'POST', `/${spelled(target)}/seed/progress`, header),
+        await rcall(on, r1, 'POST', `/${spelled(target)}/seed/end`, header, { failure: null }),
       ];
       for (const reply of asked) {
         assert.equal(reply.status, 403, `${name}: ${reply.text}`);
@@ -338,6 +343,8 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
       await rcall(on, rb, 'POST', `/${spelled(target)}/extend`, sB, { minutes: 5 }),
       await rcall(on, rb, 'POST', `/${spelled(target)}/stop`, sB),
       await rcall(on, rb, 'DELETE', `/${spelled(target)}`),
+      await rcall(on, rb, 'POST', `/${spelled(target)}/seed/progress`, sB),
+      await rcall(on, rb, 'POST', `/${spelled(target)}/seed/end`, sB, { failure: 'x' }),
       await ocall(on, ownerB, 'POST', `/${spelled(target)}/wake`, {}),
       await ocall(on, ownerB, 'POST', `/${spelled(target)}/extend`, { minutes: 5 }),
       await ocall(on, ownerB, 'POST', `/${spelled(target)}/stop`),
@@ -437,5 +444,47 @@ test('sandbox control routes: auth, the session rule, the mode gate, account bou
     assert.equal((await ocall(on, ownerA, 'DELETE', `/${spelled(mineB)}`)).status, 202);
     assert.equal((await rows('id = $4', [mineB]))[0].purge_reason, 'OWNER');
     assert.equal((await rcall(on, r1, 'POST', `/${spelled(mineA)}/wake`, undefined, {})).status, 409, 'a purged one cannot be woken');
+  });
+
+  await t.test('11. the seed\'s routes: only the session the sandbox runs for, progress moves the stall deadline, the end records the failure', async () => {
+    const seeding = (id: string) => setState(id, `state = 'SEEDING', has_run = true, run_started_at = now() - interval '1 minute', stops_at = now() + interval '119 minutes', state_deadline_at = now() + interval '10 seconds'`);
+    const failing = await made(r1, sAuto, { seed: 'checkout' });
+    const fine = await made(r1, sAuto, { seed: 'checkout' });
+    await seeding(failing);
+    await seeding(fine);
+    const before = (await rows('id = $4', [failing]))[0];
+    for (const [name, header] of [['another session of the account', spelled(sAuto2)], ['no session: the owner\'s path', undefined]] as const) {
+      for (const reply of [
+        await rcall(on, r1, 'POST', `/${spelled(failing)}/seed/progress`, header),
+        await rcall(on, r1, 'POST', `/${spelled(failing)}/seed/end`, header, { failure: null }),
+      ]) {
+        assert.equal(reply.status, 403, `${name}: ${reply.text}`);
+        assert.equal(code(reply), 'SANDBOX_SEED_REFUSED', name);
+      }
+    }
+    assert.equal(JSON.stringify((await rows('id = $4', [failing]))[0]), JSON.stringify(before), 'a refusal changes nothing');
+    assert.equal((await ocall(on, ownerA, 'POST', `/${spelled(failing)}/seed/end`, { failure: null })).status, 404, 'the owner\'s door has no seed route');
+
+    const moved = await rcall(on, r1, 'POST', `/${spelled(failing)}/seed/progress`, spelled(sAuto));
+    assert.equal(moved.status, 204, moved.text);
+    const after = (await rows('id = $4', [failing]))[0];
+    assert.equal(after.state, 'SEEDING');
+    assert.ok(after.state_deadline_at.getTime() - Date.now() > 60_000, `progress gave the stall allowance again: ${after.state_deadline_at.toISOString()}`);
+
+    const failure = 'the checkout is 3.1 GB as a seed, over the 2 GiB a seed copies; copy what you need with orbit sandbox cp';
+    const ended = await rcall(on, r1, 'POST', `/${spelled(failing)}/seed/end`, spelled(sAuto), { failure });
+    assert.equal(ended.status, 200, ended.text);
+    assert.deepEqual([ended.json.state, ended.json.seedFailure], ['RUNNING', failure]);
+    const endedRow = (await rows('id = $4', [failing]))[0];
+    assert.deepEqual([endedRow.state, endedRow.seed_failure, endedRow.state_deadline_at], ['RUNNING', failure, null]);
+
+    const done = await rcall(on, r1, 'POST', `/${spelled(fine)}/seed/end`, spelled(sAuto), { failure: null });
+    assert.equal(done.status, 200, done.text);
+    assert.deepEqual([done.json.state, done.json.seedFailure], ['RUNNING', null]);
+    // Once RUNNING, a late report changes nothing.
+    assert.equal((await rcall(on, r1, 'POST', `/${spelled(fine)}/seed/end`, spelled(sAuto), { failure: 'late' })).json.seedFailure, null);
+    assert.equal((await rcall(on, r1, 'POST', `/${spelled(fine)}/seed/end`, spelled(sAuto), { failure: 42 })).status, 400, 'a failure is a string');
+    await park(failing);
+    await park(fine);
   });
 });

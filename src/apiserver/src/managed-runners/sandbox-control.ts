@@ -276,4 +276,41 @@ export class SandboxControl {
     const session = await this.callingSession(caller);
     return sandboxView(await lifecycle.delete(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
   }
+
+  /** The seed moved a byte (§6, T16): SEEDING's stall allowance starts again. */
+  async seedProgress(caller: SandboxCaller, sandboxId: string): Promise<void> {
+    await this.seedingSandbox(caller, sandboxId);
+    await this.lifecycle().seedProgress(caller.accountId, sandboxId);
+  }
+
+  /** The seed is in, or failed with `failure` (§6, T16): RUNNING either way, the failure recorded and the session told. */
+  async seedEnded(caller: SandboxCaller, sandboxId: string, dto: SandboxSeedEndDto): Promise<SandboxView> {
+    await this.seedingSandbox(caller, sandboxId);
+    return sandboxView(await this.lifecycle().seedEnded(caller.accountId, sandboxId, dto.failure ?? null));
+  }
+
+  /**
+   * The seed is the checkout of the session the sandbox runs for, copied by the runner hosting it (§7.1): only that
+   * session, through that runner, reports it. Another session of the account is refused 403, another account's
+   * sandbox is 404.
+   */
+  private async seedingSandbox(caller: SandboxCaller, sandboxId: string): Promise<void> {
+    const lifecycle = this.lifecycle();
+    const session = await this.callingSession(caller);
+    const row = await this.prisma.managedSandbox.findFirst({
+      where: { id: sandboxId, accountId: caller.accountId, deploymentId: lifecycle.deploymentId },
+      select: { runsForSessionId: true },
+    });
+    if (!row) throw new NotFoundException('sandbox not found');
+    if (!session || row.runsForSessionId !== session.id) {
+      throw new ForbiddenException({ code: SANDBOX_SEED_REFUSED, message: 'Only the session this sandbox runs for seeds it.' });
+    }
+  }
+}
+
+export const SANDBOX_SEED_REFUSED = 'SANDBOX_SEED_REFUSED';
+
+/** How a seed ended: `failure` null (or absent) when the checkout is in. */
+export class SandboxSeedEndDto {
+  @IsOptional() @IsString() @MaxLength(4000) failure?: string | null;
 }

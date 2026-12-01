@@ -21,7 +21,7 @@ import { PublicIdPipe } from '../common/public-id';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
-import { SandboxControl, SandboxCreateDto, SandboxExtendDto, SandboxWakeDto, type SandboxCaller, type SandboxView } from './sandbox-control';
+import { SandboxControl, SandboxCreateDto, SandboxExtendDto, SandboxSeedEndDto, SandboxWakeDto, type SandboxCaller, type SandboxView } from './sandbox-control';
 
 /**
  * Answers 404 while sandboxes are off or unavailable in this process (docs/sandbox-design.md §3), as for a path the
@@ -49,6 +49,8 @@ export class SandboxesAvailableGuard implements CanActivate {
  *   POST   /runner/sandboxes/:id/extend extend: { minutes }
  *   POST   /runner/sandboxes/:id/stop   stop, 202
  *   DELETE /runner/sandboxes/:id        delete, 202
+ *   POST   /runner/sandboxes/:id/seed/progress   the seed moved a byte (T16), 204
+ *   POST   /runner/sandboxes/:id/seed/end        the seed ended: { failure: string | null } (T16)
  */
 @UseGuards(SandboxesAvailableGuard, RunnerAuthGuard)
 @Controller('runner/sandboxes')
@@ -102,6 +104,23 @@ export class RunnerSandboxController {
   @HttpCode(202)
   delete(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Param('id', PublicIdPipe) id: string): Promise<SandboxView> {
     return this.control.delete(this.caller(runner, session), id);
+  }
+  /** The SEEDING step's runner (sandbox_seed.go): only the session the sandbox runs for. No owner route: no session, no seed. */
+  @Post(':id/seed/progress')
+  @HttpCode(204)
+  async seedProgress(@CurrentRunner() runner: Runner, @Headers('x-orbit-session-id') session: string | undefined, @Param('id', PublicIdPipe) id: string): Promise<void> {
+    await this.control.seedProgress(this.caller(runner, session), id);
+  }
+
+  @Post(':id/seed/end')
+  @HttpCode(200)
+  seedEnd(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: SandboxSeedEndDto,
+  ): Promise<SandboxView> {
+    return this.control.seedEnded(this.caller(runner, session), id, dto);
   }
 }
 
