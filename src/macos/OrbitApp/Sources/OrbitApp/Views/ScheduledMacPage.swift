@@ -79,7 +79,7 @@ struct ScheduledMacPage: View {
                     Text(error).font(.orbitLabel).foregroundStyle(.red).padding(.top, 6)
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 44)
             .padding(.top, 14)
             .padding(.bottom, 28)
         }
@@ -118,12 +118,12 @@ struct ScheduledMacPage: View {
     private func header(_ scheduled: ScheduledModel) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(SC.Page.title)
-                .font(.largeTitle.weight(.bold))
-                .foregroundStyle(Color.accentColor)
+                .font(.system(size: 30, weight: .bold))
+                .foregroundStyle(OrbitTokens.Palette.brand)
             Spacer()
             Text("\(scheduled.shownSchedules.count + scheduled.shownWaitingTasks.count)")
-                .font(.largeTitle.weight(.regular))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 30, weight: .bold))
+                .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
     }
@@ -140,13 +140,13 @@ struct ScheduledMacPage: View {
                     Button(w.name) { scheduled.workspaceFilter = w.id }
                 }
             } label: {
-                Text("\(label) ▾").font(.orbitLabel)
+                Text("\(label) ▾").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text1)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
             .padding(.horizontal, 8).padding(.vertical, 3)
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
+            .overlay(Capsule().strokeBorder(OrbitTokens.Palette.border))
             .accessibilityIdentifier("scheduled-filter")
             Spacer()
             Toggle(SC.Page.showPastRuns, isOn: $scheduled.showPastRuns)
@@ -163,14 +163,15 @@ struct ScheduledMacPage: View {
     private func groupHeader(_ group: ScheduleDisplay.TimelineGroup) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(group.title)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(group.key == .paused ? Color.secondary : Color.primary)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(group.key == .paused ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
             if let subtitle = group.subtitle {
                 Text(subtitle).font(.orbitSubtext).foregroundStyle(.secondary)
             }
             Spacer()
         }
         .padding(.top, 20).padding(.bottom, 6)
+        .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
     }
 
     /// One row: the state circle, the title with its tag and time at the end, and the long line under it. The row a
@@ -230,10 +231,10 @@ struct ScheduledMacPage: View {
                 }
             }
             .padding(.vertical, 7).padding(.horizontal, 8)
-            .background(selected ? Color.accentColor.opacity(0.12) : Color.clear,
+            .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Color.secondary.opacity(0.18)).frame(height: 0.5)
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
                     .padding(.leading, 36).opacity(selected ? 0 : 1)
             }
             .contentShape(Rectangle())
