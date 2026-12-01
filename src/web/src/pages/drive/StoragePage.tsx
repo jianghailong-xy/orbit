@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
 import { driveUsageQuery, storageUsageQuery, type StorageUsage } from '../../lib/queries';
+import { formatBinarySize } from '../../lib/drive';
 import { formatFileSize } from '../../lib/worktreeFile';
 import { encodeId } from '../../lib/idCodec';
 import { PERSONAL_SETTINGS as S } from '../settings/settingsIndex';
@@ -12,10 +13,9 @@ export function weekLabel(weekStart: string): string {
   return new Date(`${weekStart}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
-/** How much a file count and a size come to, the quota beside the size where there is one. */
-function storedValue({ totalBytes, fileCount, quotaBytes }: StorageUsage): string {
-  const size = quotaBytes === null ? formatFileSize(totalBytes) : `${formatFileSize(totalBytes)} of ${formatFileSize(quotaBytes)}`;
-  return `${size} · ${fileCount.toLocaleString('en-US')} ${fileCount === 1 ? 'file' : 'files'}`;
+/** How much a file count and a size come to. */
+function storedValue({ totalBytes, fileCount }: StorageUsage): string {
+  return `${formatFileSize(totalBytes)} · ${fileCount.toLocaleString('en-US')} ${fileCount === 1 ? 'file' : 'files'}`;
 }
 
 /** A section of rows, each a name and a size. Nothing at all when there are no rows. */
@@ -43,7 +43,8 @@ export function StorageSettingsPage() {
   const { data: usage, isError } = useQuery(storageUsageQuery());
   const { data: drive } = useQuery(driveUsageQuery());
   const navigate = useNavigate();
-  const full = usage && usage.quotaBytes !== null && usage.totalBytes >= usage.quotaBytes;
+  // The account's Drive quota counts the drive's share, Trash included; attachments have none.
+  const driveFull = drive?.quotaBytes !== undefined && drive.driveBytes >= drive.quotaBytes;
   return (
     <div className="settings-page">
       <button type="button" className="settings-back storage-files-back" onClick={() => navigate('/drive')}>
@@ -55,16 +56,7 @@ export function StorageSettingsPage() {
         <SettingsRow
           anchor={S.storedFiles.anchor}
           title={S.storedFiles.title}
-          description={
-            <>
-              {S.storedFiles.description}
-              {full && (
-                <div className="settings-storage-full" style={{ marginTop: 4, color: 'var(--warning)' }}>
-                  Your storage is full, so new uploads are refused. Older uploads free up room as they expire.
-                </div>
-              )}
-            </>
-          }
+          description={S.storedFiles.description}
           control={
             <div className="settings-storage-value" style={{ color: 'var(--text-2)' }}>
               {usage ? storedValue(usage) : isError ? 'Could not read this' : '…'}
@@ -89,8 +81,23 @@ export function StorageSettingsPage() {
           )}
           <SettingsRow
             title="Drive"
-            description={`Including ${formatFileSize(drive.trashBytes)} in Trash`}
-            control={<span className="settings-storage-size">{formatFileSize(drive.driveBytes)}</span>}
+            description={
+              <>
+                {`Including ${formatFileSize(drive.trashBytes)} in Trash`}
+                {driveFull && (
+                  <div className="settings-storage-full" style={{ marginTop: 4, color: 'var(--warning)' }}>
+                    Your Drive is full, so new uploads are refused. Empty Trash or delete files to make room, or ask your administrator for a larger quota.
+                  </div>
+                )}
+              </>
+            }
+            control={
+              <span className="settings-storage-size">
+                {drive.quotaBytes === undefined
+                  ? formatFileSize(drive.driveBytes)
+                  : `${formatBinarySize(drive.driveBytes)} of ${formatBinarySize(drive.quotaBytes)}`}
+              </span>
+            }
           />
           <SettingsRow
             title="Everything else"

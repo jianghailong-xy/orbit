@@ -12,7 +12,6 @@ function usage(extra: Partial<StorageUsage> = {}): StorageUsage {
   return {
     totalBytes: Math.round(1.5 * GB),
     fileCount: 3120,
-    quotaBytes: null,
     projects: [{ projectId: 'p1', title: 'Drive', bytes: GB, fileCount: 2000 }],
     tasks: [
       { taskId: 't1', title: 'Web evidence card', bytes: 300 * MB, fileCount: 40 },
@@ -62,13 +61,16 @@ describe('Files → Storage', () => {
     expect(text).not.toContain('Your storage is full');
   });
 
-  it('says the quota beside the size on an instance that sets one, and when it has been reached', () => {
-    const under = card(render(usage({ quotaBytes: 10 * GB })));
-    expect(under).toContain('|1.5 GB of 10.0 GB · 3,120 files|');
-    expect(under).not.toContain('Your storage is full');
-    const full = card(render(usage({ quotaBytes: GB })));
-    expect(full).toContain('|1.5 GB of 1.0 GB · 3,120 files|');
-    expect(full).toContain('Your storage is full, so new uploads are refused.');
+  it('says the Drive quota beside the drive in binary units, and when the Drive has reached it', () => {
+    const drive = { totalBytes: 60 * GB, driveBytes: 12 * GB, trashBytes: GB, otherBytes: 48 * GB };
+    const text = (d: DriveUsage) => render(usage(), d).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
+    expect(text(drive)).not.toContain(' of 50 GiB');
+    const under = text({ ...drive, quotaBytes: 50 * GB });
+    expect(under).toContain('|12 GiB of 50 GiB|');
+    expect(under).not.toContain('Your Drive is full');
+    const full = text({ ...drive, driveBytes: Math.round(52.1 * GB), quotaBytes: 50 * GB });
+    expect(full).toContain('|52.1 GiB of 50 GiB|');
+    expect(full).toContain('Your Drive is full, so new uploads are refused.');
   });
 
   it('leaves out the rankings an account has nothing in, and counts one file as one', () => {

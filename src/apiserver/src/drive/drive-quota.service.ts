@@ -21,6 +21,8 @@ export interface DriveQuota {
   /** Set exactly when `mode` is CUSTOM. */
   customBytes: number | null;
   limitBytes: number | null;
+  /** The instance default (ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES), null when there is none: what DEFAULT would apply. */
+  defaultBytes: number | null;
 }
 
 /** "52.1 GiB", "50 GiB", "1 TiB": binary units, as an administrator sets the quota, one decimal under 100, none above. */
@@ -59,12 +61,13 @@ export class DriveQuotaService {
 
   /** The quota an account's row says, with the limit that applies. */
   quotaOf(user: { driveQuotaBytes: bigint | null; driveQuotaUnlimited: boolean }): DriveQuota {
-    if (user.driveQuotaUnlimited) return { mode: 'UNLIMITED', customBytes: null, limitBytes: null };
+    const defaultBytes = this.defaultBytes;
+    if (user.driveQuotaUnlimited) return { mode: 'UNLIMITED', customBytes: null, limitBytes: null, defaultBytes };
     if (user.driveQuotaBytes !== null) {
       const bytes = Number(user.driveQuotaBytes);
-      return { mode: 'CUSTOM', customBytes: bytes, limitBytes: bytes };
+      return { mode: 'CUSTOM', customBytes: bytes, limitBytes: bytes, defaultBytes };
     }
-    return { mode: 'DEFAULT', customBytes: null, limitBytes: this.defaultBytes };
+    return { mode: 'DEFAULT', customBytes: null, limitBytes: defaultBytes, defaultBytes };
   }
 
   /** The limit that applies to `ownerId`'s Drive, null when there is none. */

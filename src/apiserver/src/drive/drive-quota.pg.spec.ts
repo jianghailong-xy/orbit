@@ -141,7 +141,7 @@ test('Drive quota per account', { skip: !URL, concurrency: 1, timeout: 600_000 }
   const listed = async (id: string) => {
     const list = await call(admin, 'GET', '/admin/users');
     assert.equal(list.status, 200, list.text);
-    return (list.json as Array<{ id: string; driveUsedBytes: number; driveQuota: { mode: string; customBytes: number | null; limitBytes: number | null } }>)
+    return (list.json as Array<{ id: string; driveUsedBytes: number; driveQuota: { mode: string; customBytes: number | null; limitBytes: number | null; defaultBytes: number | null } }>)
       .find((user) => user.id === id)!;
   };
   const quotaRows = () => db.activity.count({ where: { actorId: admin, type: USER_DRIVE_QUOTA_ACTIVITY } });
@@ -175,32 +175,32 @@ test('Drive quota per account', { skip: !URL, concurrency: 1, timeout: 600_000 }
 
   await t.test('(3) an administrator sets the quota; each change is the next write\'s, and recorded once', async () => {
     const before = await listed(owner);
-    assert.deepEqual([before.driveUsedBytes, before.driveQuota], [600, { mode: 'DEFAULT', customBytes: null, limitBytes: DEFAULT }]);
+    assert.deepEqual([before.driveUsedBytes, before.driveQuota], [600, { mode: 'DEFAULT', customBytes: null, limitBytes: DEFAULT, defaultBytes: DEFAULT }]);
     const rows = await quotaRows();
 
     const custom = await call(admin, 'PATCH', `/admin/users/${owner}/drive-quota`, { body: { mode: 'CUSTOM', bytes: 2000 } });
     assert.equal(custom.status, 200, custom.text);
-    assert.deepEqual(custom.json.driveQuota, { mode: 'CUSTOM', customBytes: 2000, limitBytes: 2000 });
+    assert.deepEqual(custom.json.driveQuota, { mode: 'CUSTOM', customBytes: 2000, limitBytes: 2000, defaultBytes: DEFAULT });
     assert.equal(custom.json.driveUsedBytes, 600);
     assert.equal((await open(owner, 'room.bin', 1400)).status, 201, 'its own limit applies at once');
     full(await open(owner, 'over.bin', 1401), 600, 2000, 'past its own limit');
     assert.equal(await quotaRows(), rows + 1);
     const activity = await db.activity.findFirst({ where: { actorId: admin, type: USER_DRIVE_QUOTA_ACTIVITY }, orderBy: { createdAt: 'desc' } });
-    assert.deepEqual((activity!.payload as { before: unknown; after: unknown }).before, { mode: 'DEFAULT', customBytes: null, limitBytes: DEFAULT });
+    assert.deepEqual((activity!.payload as { before: unknown; after: unknown }).before, { mode: 'DEFAULT', customBytes: null, limitBytes: DEFAULT, defaultBytes: DEFAULT });
 
     assert.equal((await call(admin, 'PATCH', `/admin/users/${owner}/drive-quota`, { body: { mode: 'CUSTOM', bytes: 2000 } })).status, 200);
     assert.equal(await quotaRows(), rows + 1, 'the same quota again writes nothing');
 
     const unlimited = await call(admin, 'PATCH', `/admin/users/${owner}/drive-quota`, { body: { mode: 'UNLIMITED' } });
-    assert.deepEqual(unlimited.json.driveQuota, { mode: 'UNLIMITED', customBytes: null, limitBytes: null });
+    assert.deepEqual(unlimited.json.driveQuota, { mode: 'UNLIMITED', customBytes: null, limitBytes: null, defaultBytes: DEFAULT });
     assert.equal((await open(owner, 'huge.bin', 10 * 2 ** 40)).status, 201, 'no limit');
     assert.equal('quotaBytes' in (await call(owner, 'GET', '/drive/usage')).json, false, 'and Storage is told of none');
 
     const back = await call(admin, 'PATCH', `/admin/users/${owner}/drive-quota`, { body: { mode: 'DEFAULT' } });
-    assert.deepEqual(back.json.driveQuota, { mode: 'DEFAULT', customBytes: null, limitBytes: DEFAULT });
+    assert.deepEqual(back.json.driveQuota, { mode: 'DEFAULT', customBytes: null, limitBytes: DEFAULT, defaultBytes: DEFAULT });
     full(await open(owner, 'over.bin', 401), 600, DEFAULT, 'the default again');
     assert.equal(await quotaRows(), rows + 3);
-    assert.deepEqual((await listed(owner)).driveQuota, { mode: 'DEFAULT', customBytes: null, limitBytes: DEFAULT });
+    assert.deepEqual((await listed(owner)).driveQuota, { mode: 'DEFAULT', customBytes: null, limitBytes: DEFAULT, defaultBytes: DEFAULT });
   });
 
   await t.test('(4) the route refuses a member, a mismatched body and an account not there', async () => {

@@ -25545,11 +25545,95 @@ div.landing-jobs-open {
   color: var(--text-3);
   text-align: center;
 }
+/* An account's Drive against its quota (docs/mocks/drive-account-quota): the figures over a thin bar, red once full. */
+.admin-users-drive {
+  display: grid;
+  gap: 5px;
+}
+.admin-users-drive-nums {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.admin-users-drive-used {
+  color: var(--text-1);
+  font-weight: 500;
+}
+.admin-users-drive-of {
+  color: var(--text-3);
+  margin-right: 2px;
+}
+.admin-users-drive-bar {
+  display: block;
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill-muted);
+  overflow: hidden;
+}
+.admin-users-drive-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--brand);
+}
+.admin-users-drive-full .admin-users-drive-used {
+  color: var(--error);
+}
+.admin-users-drive-full .admin-users-drive-bar > span {
+  background: var(--error);
+}
+/* Where the Drive column gives way, the account's Drive is a line under its email instead. */
+.admin-users-drive-inline {
+  display: none;
+  margin-top: 4px;
+}
+/* The Drive quota dialog: who, what their Drive keeps, the three choices, and the size beside Custom. */
+.admin-drive-quota-who {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.admin-drive-quota-use {
+  align-self: stretch;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.admin-drive-quota .admin-signin-policy {
+  align-self: stretch;
+}
+.admin-drive-quota-size {
+  display: flex;
+  gap: 6px;
+  margin: -4px 0 0 26px;
+}
+.admin-drive-quota-warning {
+  align-self: stretch;
+  padding: 8px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12.5px;
+}
 /* Each step is the width the columns still shown need at most (a 280px account, its widest text in
-   every other column, Enable or View as beside the menu), with some to spare. */
-@container admin-users (max-width: 929px) {
+   every other column, Enable or View as beside the menu), with some to spare. Created gives way first,
+   then Drive (to a line under the account), then Sign-in, Status and Last active. */
+@container admin-users (max-width: 1099px) {
   .admin-users-table .admin-users-col-created {
     display: none;
+  }
+}
+@container admin-users (max-width: 929px) {
+  .admin-users-table .admin-users-col-drive {
+    display: none;
+  }
+  .admin-users-drive-inline {
+    display: block;
   }
 }
 @container admin-users (max-width: 819px) {
