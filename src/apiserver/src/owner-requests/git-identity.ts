@@ -10,7 +10,7 @@ import {
 } from '@orbit/shared';
 
 /**
- * GIT_IDENTITY (migration 1910): the rules with no service in them — what pauses a write, and the one statement that
+ * GIT_IDENTITY (migration 1911): the rules with no service in them — what pauses a write, and the one statement that
  * files a request or adds a write to the one already waiting.
  *
  * An unattended write — a session's commit (its Commit, a park checkpoint, the commit at its end), a merge, a task's
