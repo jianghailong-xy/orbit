@@ -22,16 +22,19 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { PatService } from '../auth/pat.service';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { DriveQuotaService } from '../drive/drive-quota.service';
 import { WELCOME } from '../email/email-outbox';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from './admin-role.guard';
-import { CreateUserDto, ImpersonateDto, SetDisabledDto, UpdateRoleDto } from './dto';
+import { CreateUserDto, ImpersonateDto, SetDisabledDto, SetDriveQuotaDto, UpdateRoleDto } from './dto';
 import { SIGN_IN_METHODS_SELECT, signInMethodsOf } from './sign-in-methods';
 import { createOrResetUser } from './users.util';
 
 /** The Activity rows of an account disabled and enabled again (docs/google-sign-in-design.md §5.5): the administrator's. */
 export const USER_DISABLED_ACTIVITY = 'user.disabled';
 export const USER_ENABLED_ACTIVITY = 'user.enabled';
+/** The Activity row of an account's Drive quota changed by an administrator: the administrator's, with the quota before and after. */
+export const USER_DRIVE_QUOTA_ACTIVITY = 'user.drive_quota';
 
 /**
  * The administrators who can still sign in — what "the last admin" counts (§5.5): a disabled
@@ -71,6 +74,8 @@ export class AdminController {
     @Optional() private readonly disabledAccounts?: DisabledAccounts,
     // AuthModule provides it everywhere. A test harness without it never views another account.
     @Optional() private readonly impersonation?: Impersonation,
+    // DriveModule provides it. A test harness without it lists no Drive quota or usage.
+    @Optional() private readonly driveQuota?: DriveQuotaService,
   ) {}
 
   /**
@@ -90,6 +95,8 @@ export class AdminController {
         role: true,
         createdAt: true,
         disabledAt: true,
+        driveQuotaBytes: true,
+        driveQuotaUnlimited: true,
         avatar: { select: { updatedAt: true } },
         ...SIGN_IN_METHODS_SELECT,
         clientVersions: { select: { kind: true, lastSeenAt: true } },
@@ -98,8 +105,14 @@ export class AdminController {
       },
       orderBy: { createdAt: 'asc' },
     });
-    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, ...user }) => ({
+    const driveUsage = await this.driveQuota?.usageByOwner();
+    return users.map(({ avatar, passwordHash, identities, clientVersions, personalAccessTokens, emailOutbox, driveQuotaBytes, driveQuotaUnlimited, ...user }) => ({
       ...user,
+      // What the account's Drive keeps (versions and Trash too) and its quota (docs/mocks/drive-account-quota); absent
+      // where no DriveQuotaService is provided.
+      ...(this.driveQuota && driveUsage
+        ? { driveUsedBytes: driveUsage.get(user.id) ?? 0, driveQuota: this.driveQuota.quotaOf({ driveQuotaBytes, driveQuotaUnlimited }) }
+        : {}),
       avatarUpdatedAt: avatar?.updatedAt ?? null,
       signInMethods: signInMethodsOf({ passwordHash, identities }),
       lastActive: lastActiveOf(clientVersions, personalAccessTokens),
@@ -210,6 +223,45 @@ export class AdminController {
     });
     await this.disabledAccounts?.reload();
     return user;
+  }
+
+  /**
+   * Set an account's Drive quota (docs/mocks/drive-account-quota): the instance default (ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES),
+   * its own number of bytes, or no limit. Any account, the administrator's own included. Nothing the account keeps is
+   * deleted when the quota drops below it: its Drive writes are refused until it is under. An account already as asked is
+   * answered as it is and nothing is written; otherwise recorded in Activity as this administrator's, with the quota
+   * before and after. Takes effect on this server's next Drive write; on another server within 10 seconds' cached usage.
+   */
+  @Patch('users/:id/drive-quota')
+  async setDriveQuota(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SetDriveQuotaDto) {
+    if (dto.mode === 'CUSTOM' ? dto.bytes === undefined : dto.bytes !== undefined) {
+      throw new BadRequestException('bytes is given exactly when mode is CUSTOM');
+    }
+    const quota = this.driveQuota;
+    if (!quota) throw new NotFoundException('Drive quotas are not served here');
+    const next = {
+      driveQuotaBytes: dto.mode === 'CUSTOM' ? BigInt(dto.bytes!) : null,
+      driveQuotaUnlimited: dto.mode === 'UNLIMITED',
+    };
+    const select = { email: true, driveQuotaBytes: true, driveQuotaUnlimited: true } as const;
+    const user = await this.prisma.$transaction(async (tx) => {
+      const before = await tx.user.findUnique({ where: { id }, select });
+      if (!before) throw new NotFoundException('user not found');
+      if (before.driveQuotaBytes === next.driveQuotaBytes && before.driveQuotaUnlimited === next.driveQuotaUnlimited) return before;
+      const after = await tx.user.update({ where: { id }, data: next, select });
+      await tx.activity.create({
+        data: {
+          actorId: admin.userId,
+          type: USER_DRIVE_QUOTA_ACTIVITY,
+          payload: { userId: id, email: before.email, before: quota.quotaOf(before), after: quota.quotaOf(after) } as unknown as Prisma.InputJsonValue,
+          credentialKind: 'LOGIN',
+        },
+      });
+      return after;
+    });
+    quota.forget(id);
+    const used = (await quota.usageByOwner(id)).get(id) ?? 0;
+    return { id, driveQuota: quota.quotaOf(user), driveUsedBytes: used };
   }
 
   /**

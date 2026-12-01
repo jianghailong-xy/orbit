@@ -8352,6 +8352,8 @@ button.toast--pill:focus-visible {
 .composer-chip--task,
 .composer-chip--drive,
 .composer-chip--session,
+.composer-chip--workspace,
+.composer-chip--machine,
 .composer-chip--project {
   background: color-mix(in srgb, var(--brand) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent);
@@ -8517,6 +8519,29 @@ button.toast--pill:focus-visible {
 .composer-ref-mark--square {
   border-radius: 2px;
 }
+/* A workspace's folder and a machine's screen: green when up, red when down. */
+.composer-ref-icon {
+  width: 13px;
+  height: 13px;
+  margin-left: -2px;
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.4;
+}
+.composer-ref-icon.is-ok {
+  stroke: var(--success-solid);
+}
+.composer-ref-icon.is-fail {
+  stroke: var(--error-solid);
+}
+.composer-ref-group {
+  padding: 8px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
 .composer-ref-mark.is-run {
   background: var(--brand);
   opacity: 1;
@@ -8568,6 +8593,9 @@ button.toast--pill:focus-visible {
 }
 .composer-ref-state.is-run {
   color: var(--brand);
+}
+.composer-ref-state.is-ok {
+  color: var(--success);
 }
 .composer-ref-state.is-fail {
   color: var(--error);
@@ -9706,8 +9734,10 @@ button.chat-jump-start:hover {
   font-size: 12px;
   color: var(--text-2);
 }
+/* A step smaller than "Running" and nearly flat, as on the board (docs/mocks/queued-run-now, frame 2). */
 .chat-over-limit {
-  padding: 2px 6px;
+  padding: 1px 6px;
+  font-size: 11px;
   border: 1px solid var(--warning-border);
   border-radius: 5px;
   background: var(--warning-bg);
@@ -14089,6 +14119,48 @@ button.chat-jump-start:hover {
 }
 .start-card-dialog .orbit-overlay-title:empty {
   display: none;
+}
+/* From 1200px the start dialog is wide and two columns (docs/mocks/start-review-graph-left, board 02):
+   the card's head, then the project's name and who asked across the top, the plan's graph on the left
+   and the coordinator's words, the criteria and how it runs on the right, each column scrolling on
+   its own, and the presses at the right under them. The graph's column is 680px: wide enough for it
+   to keep the fit the start-card-web-width board ruled (0.7x or more, else the plan by level) and to
+   draw larger than that. Keep the breakpoint identical to START_REVIEW_WIDE_QUERY. */
+@media (min-width: 1200px) {
+  .orbit-dialog-viewport:has(> .start-card-dialog) {
+    --start-review-width: min(1320px, calc(100vw - 48px));
+    padding: 24px 0;
+  }
+  .start-card-dialog { display: flex; flex-direction: column; height: min(820px, calc(100dvh - 48px)); }
+  .start-card-dialog > .orbit-overlay-body { display: flex; flex: 1; min-height: 0; }
+  .start-card-dialog .start-card { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+  .start-card-dialog .start-card > .approval-body {
+    flex: 1; min-height: 0; max-height: none;
+    display: grid; grid-template-columns: minmax(0, 680px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: 0; overflow: hidden;
+  }
+  .start-card-dialog .start-card-head {
+    grid-column: 1 / -1; grid-row: 1; padding: 10px 14px 12px; border-bottom: 1px solid var(--border-subtle);
+  }
+  .start-card-dialog .start-card-side,
+  .start-card-dialog .start-card-main {
+    grid-row: 2; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 14px 12px;
+  }
+  .start-card-dialog .start-card-side {
+    grid-column: 1; border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column;
+  }
+  /* A plan too big to draw whole (StartPlanGraph's `is-explorable`) is drawn to pan and zoom: its canvas
+     fills the column's height rather than the page strip's fixed one, with View tasks under it. */
+  .start-card-dialog .start-card-side > .start-card-plan { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .start-card-dialog .start-card-plan > .start-card-link { align-self: flex-start; }
+  .start-card-dialog .start-card-graph.is-explorable { display: flex; flex-direction: column; flex: 1; min-height: 320px; }
+  .start-card-dialog .start-card-graph.is-explorable > .pdg-canvas { flex: 1; height: auto !important; }
+  .start-card-dialog .start-card-main { grid-column: 2; }
+  .start-card-dialog .start-card-side > .start-card-section:first-child,
+  .start-card-dialog .start-card-main > :first-child { margin-top: 14px; }
+  .start-card-dialog .start-card > .approval-body > .settlement-card-error { grid-column: 1 / -1; grid-row: 3; margin: 8px 14px; }
+  .start-card-dialog .start-card-bar .card-actions { justify-content: flex-end; }
+  .start-card-dialog .start-card-caption { text-align: right; }
 }
 /* The plan as the project page's task graph (`StartPlanGraph`), drawn only while it fits. */
 .start-card-graph {
@@ -25545,11 +25617,95 @@ div.landing-jobs-open {
   color: var(--text-3);
   text-align: center;
 }
+/* An account's Drive against its quota (docs/mocks/drive-account-quota): the figures over a thin bar, red once full. */
+.admin-users-drive {
+  display: grid;
+  gap: 5px;
+}
+.admin-users-drive-nums {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.admin-users-drive-used {
+  color: var(--text-1);
+  font-weight: 500;
+}
+.admin-users-drive-of {
+  color: var(--text-3);
+  margin-right: 2px;
+}
+.admin-users-drive-bar {
+  display: block;
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--fill-muted);
+  overflow: hidden;
+}
+.admin-users-drive-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--brand);
+}
+.admin-users-drive-full .admin-users-drive-used {
+  color: var(--error);
+}
+.admin-users-drive-full .admin-users-drive-bar > span {
+  background: var(--error);
+}
+/* Where the Drive column gives way, the account's Drive is a line under its email instead. */
+.admin-users-drive-inline {
+  display: none;
+  margin-top: 4px;
+}
+/* The Drive quota dialog: who, what their Drive keeps, the three choices, and the size beside Custom. */
+.admin-drive-quota-who {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.admin-drive-quota-use {
+  align-self: stretch;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: 13px;
+}
+.admin-drive-quota .admin-signin-policy {
+  align-self: stretch;
+}
+.admin-drive-quota-size {
+  display: flex;
+  gap: 6px;
+  margin: -4px 0 0 26px;
+}
+.admin-drive-quota-warning {
+  align-self: stretch;
+  padding: 8px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12.5px;
+}
 /* Each step is the width the columns still shown need at most (a 280px account, its widest text in
-   every other column, Enable or View as beside the menu), with some to spare. */
-@container admin-users (max-width: 929px) {
+   every other column, Enable or View as beside the menu), with some to spare. Created gives way first,
+   then Drive (to a line under the account), then Sign-in, Status and Last active. */
+@container admin-users (max-width: 1099px) {
   .admin-users-table .admin-users-col-created {
     display: none;
+  }
+}
+@container admin-users (max-width: 929px) {
+  .admin-users-table .admin-users-col-drive {
+    display: none;
+  }
+  .admin-users-drive-inline {
+    display: block;
   }
 }
 @container admin-users (max-width: 819px) {

@@ -19,6 +19,7 @@ import {
   type WikiErrorCluster,
   type WikiRefusalCode,
 } from '@orbit/shared';
+import { listToolCalls } from '../common/run-event-tool-calls';
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -482,6 +483,43 @@ export function titleTemplate(title: string): string {
   return title.replace(/[0-9]+/g, '#');
 }
 
+/** The first `max` characters (code points, as SQL's left() counts them) of a text. */
+function leftChars(text: string, max: number): string {
+  return Array.from(text).slice(0, max).join('');
+}
+
+/**
+ * A jsonb value as PostgreSQL prints it (`::text`): `{"key": value, "next": 1}`, `[1, 2]`, keys in the order the
+ * value carries them, which is jsonb's own when it was read from a jsonb column.
+ */
+function jsonbText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(jsonbText).join(', ')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value as Record<string, unknown>).map(([key, item]) => `${JSON.stringify(key)}: ${jsonbText(item)}`).join(', ')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/**
+ * The head of an error's output that its signature and first line are read from: the first 400 characters of a
+ * string, of the text of its blocks (each block's `text`, one a line), or of anything else as its JSON — as the SQL
+ * that read `tool_call.output` cut it before the output came from run_event. Null with no output to read.
+ */
+export function errorOutputHead(output: unknown): string | null {
+  if (output === null || output === undefined) return null;
+  if (typeof output === 'string') return leftChars(output, 400);
+  if (Array.isArray(output)) {
+    if (output.length === 0) return null;
+    const texts = output.map((block) => {
+      const text = block !== null && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>).text : undefined;
+      if (text === undefined || text === null) return '';
+      return typeof text === 'string' ? text : jsonbText(text);
+    });
+    return leftChars(texts.join('\n'), 400);
+  }
+  return leftChars(jsonbText(output), 400);
+}
+
 /**
  * A tool error's signature: the first line of its output with what varies from one occurrence to
  * the next — numbers, hex, paths, quoted text — read as placeholders (contract
@@ -840,19 +878,12 @@ export class WikiMaintenance {
       const total = statuses.reduce((sum, row) => sum + row.tasks, 0);
       if (total < WIKI_MAINTENANCE_RULES.batchTemplateMinTasks) continue;
       for (const sessionId of group.sessions) batchOf.set(sessionId, key);
-      const errors = await this.prisma.$queryRaw<Array<{ tool: string; output: string | null }>>`
-        SELECT c."name" AS "tool", CASE jsonb_typeof(c."output")
-                 WHEN 'string' THEN left(c."output" #>> '{}', 400)
-                 WHEN 'array' THEN left((SELECT string_agg(coalesce(x->>'text', ''), E'\\n') FROM jsonb_array_elements(c."output") x), 400)
-                 ELSE left(c."output"::text, 400) END AS "output"
-          FROM "tool_call" c
-         WHERE c."session_id" = ANY(${group.sessions}::uuid[]) AND c."is_error"
-         ORDER BY c."id"`;
+      const errors = await listToolCalls(this.prisma, group.sessions, { isError: true, output: true });
       const counted = new Map<string, { tool: string; signature: string; count: number }>();
       for (const error of errors) {
-        const signature = errorSignature(error.output ?? '');
-        const id = `${error.tool}\u0000${signature}`;
-        const entry = counted.get(id) ?? { tool: error.tool, signature, count: 0 };
+        const signature = errorSignature(errorOutputHead(error.output) ?? '');
+        const id = `${error.name}\u0000${signature}`;
+        const entry = counted.get(id) ?? { tool: error.name, signature, count: 0 };
         entry.count += 1;
         counted.set(id, entry);
       }
@@ -879,31 +910,30 @@ export class WikiMaintenance {
   private async errorClusters(scope: SpaceScope, sessionIds: readonly string[], now: Date, literals: readonly string[]): Promise<WikiErrorCluster[]> {
     if (sessionIds.length === 0 || scope.workspaceIds.length === 0) return [];
     const since = new Date(now.getTime() - WIKI_MAINTENANCE_RULES.errorClusterLookbackDays * 86_400_000);
-    const rows = await this.prisma.$queryRaw<Array<{ id: string; sessionId: string; tool: string; output: string | null }>>`
-      SELECT c."id"::text AS "id", c."session_id"::text AS "sessionId", c."name" AS "tool", CASE jsonb_typeof(c."output")
-                 WHEN 'string' THEN left(c."output" #>> '{}', 400)
-                 WHEN 'array' THEN left((SELECT string_agg(coalesce(x->>'text', ''), E'\\n') FROM jsonb_array_elements(c."output") x), 400)
-                 ELSE left(c."output"::text, 400) END AS "output"
-        FROM "tool_call" c
-        JOIN "session" s ON s."id" = c."session_id"
+    const recent = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT s."id"::text AS "id"
+        FROM "session" s
         LEFT JOIN "task" t ON t."id" = s."task_id"
        WHERE s."owner_id" = ${scope.ownerId}::uuid AND s."workspace_id" = ANY(${scope.workspaceIds}::uuid[])
          AND s."deleted_at" IS NULL AND s."last_turn_at" >= ${since.toISOString()}::timestamp
          AND s."id" <> ALL(${scope.foreignSessionIds}::uuid[])
-         AND (${scope.maintenanceListId}::uuid IS NULL OR t."list_id" IS NULL OR t."list_id" <> ${scope.maintenanceListId}::uuid)
-         AND c."is_error"
-       ORDER BY c."id"`;
+         AND (${scope.maintenanceListId}::uuid IS NULL OR t."list_id" IS NULL OR t."list_id" <> ${scope.maintenanceListId}::uuid)`;
+    // In the order the calls were stored, across sessions: run_event ids are uuid(7), written at ingest with the calls.
+    const rows = (await listToolCalls(this.prisma, recent.map((session) => session.id), { isError: true, output: true }))
+      .sort((a, b) => (a.useEventId < b.useEventId ? -1 : a.useEventId > b.useEventId ? 1 : 0));
     const onPage = new Set(sessionIds);
     const clusters = new Map<string, { tool: string; signature: string; sessions: Set<string>; occurrences: number; examples: WikiErrorCluster['examples'] }>();
     for (const row of rows) {
-      const text = redactSecrets(row.output ?? '', { literals }).text;
+      const text = redactSecrets(errorOutputHead(row.output) ?? '', { literals }).text;
       const signature = errorSignature(text);
       if (!signature) continue;
-      const key = `${row.tool}\u0000${signature}`;
-      const cluster = clusters.get(key) ?? { tool: row.tool, signature, sessions: new Set<string>(), occurrences: 0, examples: [] };
+      const key = `${row.name}\u0000${signature}`;
+      const cluster = clusters.get(key) ?? { tool: row.name, signature, sessions: new Set<string>(), occurrences: 0, examples: [] };
       cluster.occurrences += 1;
-      if (!cluster.sessions.has(row.sessionId) && cluster.examples.length < 3) {
-        cluster.examples.push({ toolCallId: row.id, sessionId: row.sessionId, firstLine: text.trim().split('\n', 1)[0]!.slice(0, 240) });
+      // An example names its call by tool_use id, the ref a `tool_call` source cites it by (an error is a result, so the
+      // call always has one).
+      if (!cluster.sessions.has(row.sessionId) && cluster.examples.length < 3 && row.toolUseId !== null) {
+        cluster.examples.push({ toolCallId: row.toolUseId, sessionId: row.sessionId, firstLine: text.trim().split('\n', 1)[0]!.slice(0, 240) });
       }
       cluster.sessions.add(row.sessionId);
       clusters.set(key, cluster);

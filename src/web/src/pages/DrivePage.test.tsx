@@ -531,6 +531,32 @@ describe('upload', () => {
     }
   });
 
+  it('stops on a full Drive at once, saying so, and does not try again as it would a lost connection', async () => {
+    const GIB = 1024 ** 3;
+    const served = vi.mocked(authedFetch).getMockImplementation()!;
+    let refused = 0;
+    vi.mocked(authedFetch).mockImplementation((async (input: string, init: RequestInit) => {
+      if (input.includes('/chunks/1')) {
+        refused += 1;
+        return new Response(
+          JSON.stringify({ code: 'DRIVE_STORAGE_FULL', message: 'Drive is full', usedBytes: Math.round(52.1 * GIB), quotaBytes: 50 * GIB }),
+          { status: 507, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return served(input, init);
+    }) as never);
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
+    await pick(document.querySelector<HTMLInputElement>('input[aria-label="Files to upload"]')!, [new File(['hello world'], 'dataset.tar')]);
+    await until(() =>
+      expect(document.querySelector('tr.pending')?.textContent).toContain(
+        'Drive is full: 52.1 GiB of 50 GiB in use, so “dataset.tar” (11 B) was not uploaded. Empty Trash or delete files to make room, or ask your administrator for a larger quota.',
+      ));
+    expect(document.querySelector('tr.pending')?.textContent).not.toContain('Connection lost');
+    expect(refused, 'asked once, not again').toBe(1);
+    expect(calls.some((c) => c.path === '/drive/uploads/upload-1/complete')).toBe(false);
+  });
+
   it('cancels a paused upload from its row', async () => {
     localStorage.setItem(
       'orbit:drive-uploads',

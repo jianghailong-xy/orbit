@@ -227,7 +227,9 @@ const mounted = (): HTMLDivElement => {
 };
 const count = (selector: string): number => mounted().querySelectorAll(selector).length;
 const settlementPreview = () => mounted().querySelector<HTMLButtonElement>('#settlement-preview .review-card-preview');
-const reviewDialog = () => document.querySelector<HTMLElement>('.review-card-dialog[data-open]');
+// The criteria cards review in ReviewCard's dialog; the start card in its own (`StartDialog`): a sheet on a phone.
+const reviewDialog = () => document.querySelector<HTMLElement>(
+  '.review-card-dialog[data-open], .start-card-dialog[data-open], .start-card-sheet[data-open]');
 const reviewForm = () => reviewDialog() ?? mounted().querySelector<HTMLElement>('#settlement-preview');
 
 async function openSettlementReview(): Promise<void> {

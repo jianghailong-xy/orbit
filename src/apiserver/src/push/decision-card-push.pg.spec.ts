@@ -45,6 +45,7 @@ import { TasksService } from '../tasks/tasks.service';
 import type { SessionFixture } from '../test-support/session-word';
 import { DECISION_CARD_PUSH_KIND } from './owner-cards';
 import { recordedPush, type RecordedPush } from './test-support/recorded-push';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const PREFIX = 'evidence-review:v1:';
@@ -120,12 +121,10 @@ test('a decision card that becomes the owner’s pushes them once, where the car
 
   async function runOf(taskId: string, title: string): Promise<string> {
     const run = await conversation(`${title} — run`, { taskId, startsTaskWork: true });
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: run, name: 'Bash', toolUseId: `toolu_${run.slice(0, 8)}`,
         input: { command: 'npm test', description: 'the suite' }, isError: false,
-      },
-    });
+      });
     return run;
   }
 

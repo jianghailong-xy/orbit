@@ -327,9 +327,11 @@ public struct DriveUsage: Codable, Equatable, Sendable {
     public let storeUsedBytes: Int?
     public let storeQuotaBytes: Int?
     public let nearQuota: Bool?
+    /// The account's Drive quota, which `driveBytes` counts against; nil when it has none (docs/mocks/drive-account-quota).
+    public let quotaBytes: Int?
 
     public init(totalBytes: Int, driveBytes: Int, trashBytes: Int, otherBytes: Int, storeUsedBytes: Int? = nil,
-                storeQuotaBytes: Int? = nil, nearQuota: Bool? = nil) {
+                storeQuotaBytes: Int? = nil, nearQuota: Bool? = nil, quotaBytes: Int? = nil) {
         self.totalBytes = totalBytes
         self.driveBytes = driveBytes
         self.trashBytes = trashBytes
@@ -337,6 +339,7 @@ public struct DriveUsage: Codable, Equatable, Sendable {
         self.storeUsedBytes = storeUsedBytes
         self.storeQuotaBytes = storeQuotaBytes
         self.nearQuota = nearQuota
+        self.quotaBytes = quotaBytes
     }
 }
 

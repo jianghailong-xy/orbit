@@ -178,6 +178,7 @@ import {
   projectSessionsQuery,
   PROJECT_SESSION_REFRESH_MS,
   runnersQuery,
+  workspaceSessionCountsQuery,
   pendingCriteriaDecisionsQuery,
   pendingDecisionsQuery,
   projectMergedPromotionsQuery,
@@ -407,7 +408,7 @@ import {
 import { DshRepairCard } from './Transcript';
 import { useAgentFix } from './AgentFix';
 import { sandboxFixTarget } from '../lib/agentFix';
-import type { TranslationActionResponse } from '@orbit/shared';
+import type { SessionSearchHit, TranslationActionResponse } from '@orbit/shared';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import {
   agentLanguageOf,
@@ -563,6 +564,8 @@ import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
 import { UNDER_REVIEW, underReviewLine } from './OwnerConfirmationReview';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
+import { infraMentions, OS_LABEL, runnerTitle, type MentionPick as AtPick } from '../lib/atMentions';
+import { machineOs } from '../lib/machineOs';
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
 import { ShareModal } from './ShareModal';
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
@@ -14009,17 +14012,34 @@ export function SessionComposer({
     ...sessionSearchQuery(mentionToken?.trim() ?? ''),
     enabled: mentionToken !== null && !composerDisabled,
   });
-  const mentionMatches = useMemo(
+  // Typing also finds your workspaces and machines by name (board docs/mocks/at-workspace-machine): a
+  // few each, above the sessions, from the lists the console already reads. A blank `@` stays recents.
+  const mentionTyped = !!mentionToken?.trim() && !composerDisabled;
+  const mentionWorkspacesQ = useQuery({ ...workspacesQuery(), enabled: mentionTyped });
+  const mentionRunnersQ = useQuery({ ...runnersQuery(), enabled: mentionTyped });
+  const mentionCountsQ = useQuery({ ...workspaceSessionCountsQuery(), enabled: mentionTyped });
+  const mentionInfra = useMemo(
     () =>
-      mentionToken === null
-        ? []
-        : // Your own conversations and project coordinators: a task run is the agents' work, reached
-          // by pasting its link (owner, 2026-11-28; board 07). Landings never come back from search.
-          (mentionSearchQ.data?.hits ?? [])
-            .filter((hit) => hit.id !== selectedId && hit.title && !hit.taskId)
-            .slice(0, 8),
-    [mentionToken, mentionSearchQ.data, selectedId],
+      mentionTyped
+        ? infraMentions(mentionToken ?? '', mentionWorkspacesQ.data ?? [], mentionRunnersQ.data ?? [])
+        : { workspaces: [], machines: [] },
+    [mentionTyped, mentionToken, mentionWorkspacesQ.data, mentionRunnersQ.data],
   );
+  type MentionPick = AtPick<SessionSearchHit>;
+  const mentionMatches = useMemo((): MentionPick[] => {
+    if (mentionToken === null) return [];
+    const infra: MentionPick[] = [
+      ...mentionInfra.workspaces.map((w) => ({ kind: 'workspace' as const, id: w.id, title: w.name, workspace: w })),
+      ...mentionInfra.machines.map((r) => ({ kind: 'machine' as const, id: r.id, title: runnerTitle(r), runner: r })),
+    ];
+    // Your own conversations and project coordinators: a task run is the agents' work, reached
+    // by pasting its link (owner, 2026-11-28; board 07). Landings never come back from search.
+    const sessions = (mentionSearchQ.data?.hits ?? [])
+      .filter((hit) => hit.id !== selectedId && hit.title && !hit.taskId)
+      .slice(0, 8 - infra.length)
+      .map((hit) => ({ kind: 'session' as const, id: hit.id, title: hit.title, hit }));
+    return [...infra, ...sessions];
+  }, [mentionToken, mentionInfra, mentionSearchQ.data, selectedId]);
   useEffect(() => {
     setMentionIndex(0);
   }, [mentionToken]);
@@ -14029,8 +14049,8 @@ export function SessionComposer({
     !composerDisabled &&
     (mentionMatches.length > 0 || mentionSearchQ.isLoading || showsEmpty(mentionToken));
   const mentionIdx = mentionMatches.length ? Math.min(mentionIndex, mentionMatches.length - 1) : 0;
-  const pickMention = (hit: { id: string; title: string }): void => {
-    const next = applyReferencePick(text, hit.title, { kind: 'session', id: hit.id }, composerRefs);
+  const pickMention = (pick: MentionPick): void => {
+    const next = applyReferencePick(text, pick.title, { kind: pick.kind, id: pick.id }, composerRefs);
     setText(next.text);
     setComposerRefs(next.refs);
     setMentionDismissed(null);
@@ -14122,7 +14142,45 @@ export function SessionComposer({
     setMenuLeft(Math.max(8, Math.min(x, boxRect.width - width - 8)));
   }, [menuAnchorAt, text]);
   const now = Date.now();
-  const mentionRows: RefMenuRow[] = mentionMatches.map((hit) => {
+  const mentionGrouped = mentionMatches.some((m) => m.kind !== 'session');
+  const mentionRows: RefMenuRow[] = mentionMatches.map((m) => {
+    if (m.kind === 'workspace') {
+      const runner = (mentionRunnersQ.data ?? []).find((r) => r.id === m.workspace.runnerId);
+      const running = (mentionCountsQ.data ?? []).find((c) => c.workspaceId === m.id)?.running ?? 0;
+      const where = runner ? `on ${runnerTitle(runner)}${runner.online ? '' : ' (offline)'}` : 'No machine';
+      return {
+        key: `workspace:${m.id}`,
+        shape: 'workspace',
+        group: 'Workspaces',
+        tone: !runner ? 'idle' : runner.online ? 'ok' : 'fail',
+        title: m.title,
+        sub: [where, m.workspace.workDir].filter(Boolean).join(' · '),
+        state: running > 0 ? `${running} running` : null,
+        stateTone: 'run',
+        time: null,
+      };
+    }
+    if (m.kind === 'machine') {
+      const r = m.runner;
+      const names = (mentionWorkspacesQ.data ?? []).filter((w) => w.runnerId === r.id).map((w) => w.name as string);
+      const runs = names.length === 0 ? 'No workspaces' : names.length === 1 ? `Runs ${names[0]}` : `Runs ${names[0]} and ${names.length - 1} more`;
+      const os = OS_LABEL[machineOs(r) ?? ''];
+      return {
+        key: `machine:${m.id}`,
+        shape: 'machine',
+        group: 'Machines',
+        tone: r.online ? 'ok' : 'fail',
+        title: m.title,
+        sub: [runs, os].filter(Boolean).join(' · '),
+        state: r.online ? 'Online' : 'Offline',
+        time: r.online
+          ? typeof r.maxConcurrent === 'number'
+            ? `${r.activeSessions ?? 0} of ${r.maxConcurrent} slots`
+            : null
+          : rowTime(r.lastHeartbeatAt, now),
+      };
+    }
+    const hit = m.hit;
     const [tone, state]: [RefMenuTone, string | null] =
       hit.waitingOn === 'PERSON'
         ? ['wait', 'Waiting on you']
@@ -14134,6 +14192,7 @@ export function SessionComposer({
     return {
       key: hit.id,
       shape: 'round',
+      group: mentionGrouped ? 'Sessions' : undefined,
       tone,
       title: hit.title,
       // A match on the branch says so, or nothing on the row explains why it is here.
@@ -14330,13 +14389,15 @@ export function SessionComposer({
       )}
       {showMention && (
         <ComposerRefMenu
-          heading={mentionToken?.trim() ? 'Sessions' : 'Recent sessions'}
+          heading={
+            mentionGrouped ? `Matching “${mentionToken?.trim()}”` : mentionToken?.trim() ? 'Sessions' : 'Recent sessions'
+          }
           query={mentionToken ?? ''}
           rows={mentionRows}
           activeIndex={mentionIdx}
           loading={mentionSearchQ.isLoading}
           left={menuLeft}
-          hint="Paste a session link to reference it"
+          hint={mentionToken?.trim() ? 'Paste a session link to reference it' : 'Type a workspace or machine name too'}
           onPick={(i) => pickMention(mentionMatches[i])}
           onHover={setMentionIndex}
         />

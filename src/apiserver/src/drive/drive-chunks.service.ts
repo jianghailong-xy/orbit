@@ -1,9 +1,10 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Readable } from 'node:stream';
 import { removeTempFile, TempFileTooLargeError, uploadTempDir, writeHashedTempFile } from '../files/file-store';
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { DriveQuotaService } from './drive-quota.service';
 
 /**
  * The most one drive chunk holds (docs/drive-technical-design.md §2.2): small enough to be one temporary file,
@@ -38,6 +39,8 @@ export class DriveChunksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly files: FilesService,
+    // DriveModule provides it. A test harness without it limits no Drive.
+    @Optional() private readonly quota?: DriveQuotaService,
   ) {}
 
   /** A new staging of `ownerId`'s, with nothing in it yet. */
@@ -83,6 +86,8 @@ export class DriveChunksService {
     idx: number,
     sha256: string,
     body: Readable,
+    /** The request's Content-Length: what the Drive quota is checked against before the chunk is read. */
+    declaredBytes = 0,
   ): Promise<{ sha256: string; sizeBytes: number }> {
     if (!Number.isSafeInteger(idx) || idx < 0 || idx > 0x7fffffff) {
       body.resume();
@@ -99,6 +104,12 @@ export class DriveChunksService {
     if (!staging) {
       body.resume();
       throw stagingNotFound();
+    }
+    try {
+      await this.quota?.assertRoom(ownerId, Math.min(Math.max(declaredBytes, 1), DRIVE_CHUNK_MAX), sha256);
+    } catch (error) {
+      body.resume();
+      throw error;
     }
     let temp;
     try {
@@ -137,6 +148,7 @@ export class DriveChunksService {
       }
       throw error;
     }
+    this.quota?.noteAdded(ownerId, temp.size);
     return { sha256, sizeBytes: temp.size };
   }
 }
