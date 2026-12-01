@@ -42,6 +42,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { AdminRoleGuard } from '../users/admin-role.guard';
 import { AdminController, USER_DRIVE_QUOTA_ACTIVITY } from '../users/admin.controller';
+import { DriveActivity } from './drive-activity';
 import { DriveChunksService } from './drive-chunks.service';
 import { DriveContentService } from './drive-content.service';
 import { DriveDownloadLinks } from './drive-download-links';
@@ -92,7 +93,7 @@ test('Drive quota per account', { skip: !URL, concurrency: 1, timeout: 600_000 }
       // AdminController's other routes; none is called here.
       { provide: PatService, useValue: {} },
       { provide: GoogleLoginService, useValue: {} },
-      DriveService, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService, DriveQuotaService,
+      DriveService, DriveActivity, DriveChunksService, DriveUploadsService, DriveContentService, DriveDownloadLinks, DriveSyncsService, DriveQuotaService,
     ],
   })
   class QuotaHarness {}
