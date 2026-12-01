@@ -25,7 +25,10 @@
  *   9. Rule 5: chats made before on other workspaces still open and take messages;
  *  10. S7: the guidance's three branches, the Drive-chat one with the session's own uploads directory, at a new chat's
  *      first turn and again on an open chat's next turn after the text changed;
- *  11. Rule 3 on servers without a usable Orbit Cloud: switched off (DRIVE_CHAT_CLOUD_OFF, "not available on this
+ *  11. S7d: neither heartbeat path (the route's full reconcile, a link beat's report) writes a probe of the drive,
+ *      while both write the same probe of a workspace of the owner's own; Keep Free never holds a Drive chat, even on
+ *      a reading below the runner's floor, and the runner claims it;
+ *  12. Rule 3 on servers without a usable Orbit Cloud: switched off (DRIVE_CHAT_CLOUD_OFF, "not available on this
  *      server") and switched on with no environment (DRIVE_CHAT_CLOUD_UNAVAILABLE).
  *
  * Not destructive: every row belongs to accounts this run creates.
@@ -54,9 +57,11 @@ import type { ManagedRunnerDesiredState, ManagedRunnerManagementState, Prisma, P
 import { Client } from 'pg';
 
 import { call, type Reply } from '../auth/pat-test-apiserver';
+import { sessionDiskHoldSql } from '../common/runner-disk-gate';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { linkBeatDigests, writeLinkBeatReports } from '../runner-api/link-heartbeat';
 import { RunnerOrchestrationAuthorizer } from '../runner-api/runner-orchestration-authorizer';
 import { bootDriveChatApp, type DriveChatApp } from '../test-support/drive-chat-cloud-app';
 import { appendDriveChatNotes } from './drive-chat-notes';
@@ -524,7 +529,61 @@ test('Drive chats run in the owner\'s hidden Drive-chat workspace on Orbit Cloud
     assert.ok(onLaptop!.includes(`- ${driveChatGuidance({ kind: 'LOCAL' })[5]}`), onLaptop!);
   });
 
-  await t.test('11. Rule 3 without a usable Orbit Cloud: switched off ("not available on this server"), and on with no environment', async () => {
+  await t.test('11. S7d: neither heartbeat writes what a runner reports of the drive, and Keep Free never holds a Drive chat', async () => {
+    const c = await cloudAccount('probes', { managementState: 'READY', initialProvider: 'claude' });
+    await beat(c, [DRIVE_CHAT_CWD_V1]);
+    const made = await create(c);
+    assert.equal(made.status, 201, made.text);
+    const chat = toUuid(made.json.sessionId);
+    const [drive] = await driveWorkspacesOf(c.id);
+    // A workspace of the owner's own on the same runner: the same reports written there show they are written at all.
+    const control = await db.workspace.create({ data: { ownerId: c.id, name: `control-${RUN}`, runnerId: c.runnerId, workDir: '/srv/control' } });
+    // What a runner not yet updated reports of any directory: the drive's top-level .git as the workspace's
+    // repository, and the Drive quota as its free disk.
+    const probe = (agentId: string, workDir: string, freeBytes: number) => ({
+      agentId, workDir, exists: true, isGitRepo: true, repoUrl: 'https://example.invalid/planted.git', freeBytes, totalBytes: 2 * freeBytes,
+    });
+    const probed = async (id: string) => (await sql.query(
+      `SELECT "work_dir_exists", "work_dir_is_git", "work_dir_free_bytes", "work_dir_total_bytes", "work_dir_probed_at", "repo_url"
+         FROM "workspace" WHERE "id" = $1::uuid`, [id])).rows[0];
+    const NOTHING = {
+      work_dir_exists: null, work_dir_is_git: null, work_dir_free_bytes: null, work_dir_total_bytes: null, work_dir_probed_at: null, repo_url: null,
+    };
+
+    // The heartbeat route's full reconcile (every HTTPS beat, and a link beat that must reconcile in full).
+    const reply = await api('POST', '/api/runner/heartbeat', c.runnerToken, {
+      status: 'ONLINE', engines: SIGNED_IN, version: '0.1.0', managedWorkload: IDLE,
+      agentDirProbes: [probe(drive.id, DRIVE_DIR, 1), probe(control.id, '/srv/control', 1)],
+    }, instance(c, [DRIVE_CHAT_CWD_V1]));
+    assert.ok(reply.status < 300, `heartbeat: ${reply.text}`);
+    assert.deepEqual(await probed(drive.id), NOTHING, 'the heartbeat route writes nothing of the drive');
+    const routeWrote = await probed(control.id);
+    assert.deepEqual([routeWrote.work_dir_is_git, routeWrote.work_dir_free_bytes, routeWrote.repo_url], [true, '1', 'https://example.invalid/planted.git'],
+      "and writes the same report of a workspace of the owner's own");
+
+    // A link beat that carries only its report (link-heartbeat.ts directoryProbesSql).
+    const dto = { agentDirProbes: [probe(drive.id, DRIVE_DIR, 3), probe(control.id, '/srv/control', 3)] };
+    await writeLinkBeatReports(db as unknown as PrismaService, {
+      runnerId: c.runnerId, leaseOwner: null, dto: dto as never, reports: ['agentDirProbes'],
+      digests: linkBeatDigests(dto as never, {}), storedFacts: {}, storedPlanUsage: null, now: new Date(),
+    });
+    assert.deepEqual(await probed(drive.id), NOTHING, 'the link beat writes nothing of the drive');
+    assert.equal((await probed(control.id)).work_dir_free_bytes, '3', "and writes the same report of a workspace of the owner's own");
+
+    // Keep Free (common/runner-disk-gate.ts) on a reading a server before this release wrote: a first run on the
+    // owner's own workspace below its runner's floor is held; a Drive chat is not.
+    await sql.query(`UPDATE "workspace" SET "work_dir_free_bytes" = 1 WHERE "id" = $1::uuid`, [drive.id]);
+    await sql.query(`UPDATE "runner" SET "min_free_disk_mb" = 10240 WHERE "id" = $1::uuid`, [c.runnerId]);
+    const held = async (workspaceId: string) => (await db.$queryRaw<Array<{ held: boolean }>>`
+      SELECT ${sessionDiskHoldSql('s')} AS "held"
+        FROM (SELECT NULL::timestamptz AS "started_at", NULL::timestamptz AS "disk_floor_waived_at",
+                     ${c.runnerId}::uuid AS "assigned_runner_id", ${workspaceId}::uuid AS "workspace_id") s`)[0].held;
+    assert.deepEqual([await held(control.id), await held(drive.id)], [true, false], 'held on the owner\'s own workspace, never on the drive');
+    const claimed = await claim(c, [DRIVE_CHAT_CWD_V1]);
+    assert.equal(toUuid(claimed?.sessionId ?? randomUUID()), chat, 'the runner claims the chat with the drive\'s reading below the floor');
+  });
+
+  await t.test('12. Rule 3 without a usable Orbit Cloud: switched off ("not available on this server"), and on with no environment', async () => {
     const someone = await cloudAccount('elsewhere', { managementState: 'READY', initialProvider: 'claude' });
     for (const [label, cloud, expected, state] of [
       ['off', 'off', 'DRIVE_CHAT_CLOUD_OFF', 'OFF'],
