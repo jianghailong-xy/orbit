@@ -31,6 +31,16 @@ private struct RunnerUpdatingQueuedKey: EnvironmentKey {
     static let defaultValue: RunnerUpdatingFoot? = nil
 }
 
+/// The message whose turn its owner started over the runner's limit, and by how much.
+struct RunningOverLimitFoot: Equatable {
+    let bubbleID: String
+    let overflow: RunningOverLimit
+}
+
+private struct RunningOverLimitFootKey: EnvironmentKey {
+    static let defaultValue: RunningOverLimitFoot? = nil
+}
+
 extension EnvironmentValues {
     /// Set by `TranscriptView`: the held tag's Cancel under a message no runner has taken yet
     /// (`HeldCancel.offers`). Nil where there is no console to act through.
@@ -42,6 +52,11 @@ extension EnvironmentValues {
     var runnerUpdatingFoot: RunnerUpdatingFoot? {
         get { self[RunnerUpdatingFootKey.self] }
         set { self[RunnerUpdatingFootKey.self] = newValue }
+    }
+    /// Set by `TranscriptView` while a turn started over its runner's limit runs (Run now).
+    var runningOverLimitFoot: RunningOverLimitFoot? {
+        get { self[RunningOverLimitFootKey.self] }
+        set { self[RunningOverLimitFootKey.self] = newValue }
     }
     /// Set on a queued-tail row the update holds (`RunnerUpdating.holdsQueued`): its queued line reads
     /// `Queued · runner updating` (docs/mocks/queued-card-runner-updating ②⑤).
@@ -191,6 +206,52 @@ struct RunnerUpdatingTagView: View {
             .padding(14)
         }
         .presentationCompactAdaptation(.popover)
+    }
+}
+
+/// `Running` and an amber `over limit · 17/16` at the end of the meta row of the message whose turn its
+/// owner started over the runner's limit, while it runs (docs/mocks/queued-run-now ②; web
+/// `RunningOverLimitFoot`, Android's). The tag is a step smaller than `Running` and nearly flat, as on the
+/// board; a press says who started it over whose limit.
+struct RunningOverLimitTagView: View {
+    let overflow: RunningOverLimit
+    @State private var open = false
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .caption2) private var tagSize: CGFloat = 10
+    #else
+    @ScaledMetric(relativeTo: .caption2) private var tagSize: CGFloat = 9
+    #endif
+
+    // The web's --warning, --warning-bg and --warning-border.
+    private static let ink = Color(light: Color(red: 0xC2 / 255, green: 0x71 / 255, blue: 0x0C / 255),
+                                   dark: Color(red: 0xE0 / 255, green: 0xA2 / 255, blue: 0x3B / 255))
+    private static let fill = Color(light: Color(red: 1, green: 0xF4 / 255, blue: 0xE6 / 255),
+                                    dark: Color(red: 0xFA / 255, green: 0x8C / 255, blue: 0x16 / 255).opacity(0.15))
+    private static let edge = Color(light: Color(red: 1, green: 0xD5 / 255, blue: 0x91 / 255),
+                                    dark: Color(red: 0xFA / 255, green: 0x8C / 255, blue: 0x16 / 255).opacity(0.38))
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(QueuedCapacity.RUNNING_WORD).font(.orbitMeta).foregroundStyle(.secondary)
+            Button { open = true } label: {
+                Text(QueuedCapacity.overLimitTag(overflow))
+                    .font(.system(size: tagSize))
+                    .foregroundStyle(Self.ink)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Self.fill, in: RoundedRectangle(cornerRadius: 5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Self.edge, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .help(QueuedCapacity.overLimitHint(overflow))
+            .popover(isPresented: $open) {
+                Text(QueuedCapacity.overLimitHint(overflow)).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                    .presentationCompactAdaptation(.popover)
+            }
+            .accessibilityIdentifier("over-limit")
+        }
+        .accessibilityIdentifier("over-limit-foot")
     }
 }
 

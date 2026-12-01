@@ -321,6 +321,8 @@ public extension Session {
             merged.queuedHeldByJobs = queuedHeldByJobs
             merged.queuedRunnerUpdate = queuedRunnerUpdate
         }
+        // The list row's, kept while its turn runs and dropped once it ends.
+        if merged.effectiveRunState == .running { merged.runningOverLimit = runningOverLimit }
         return merged
     }
 }

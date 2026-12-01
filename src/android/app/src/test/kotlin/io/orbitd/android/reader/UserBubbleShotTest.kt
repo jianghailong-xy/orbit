@@ -141,6 +141,31 @@ class UserBubbleShotTest {
         }
     }
 
+    /** A turn started over its runner's limit (docs/mocks/queued-run-now ②): `Running  over limit · 17/16` ends the message's own
+     *  copy · time line, as on web and iOS, rather than taking a line of its own under it. */
+    @Test fun theOverLimitTagEndsTheMessagesOwnMetaLine() {
+        val rows = transcriptRows(listOf(RunEvent("user", 1, buildJsonObject {
+            put("text", "Fix: Codex update failed on orbit@austin. Read the install log and fix it.") }, "turn-1", ago)))
+        for (dark in listOf(false, true)) {
+            compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = dark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        TranscriptRowView(rows.single(), { error("no full read") }, null, {},
+                            overLimit = io.orbitd.android.directory.RunningOverLimit(17, 16, "HPC"))
+                    }
+                }
+            } } }
+            compose.waitForIdle()
+            compose.onAllNodes(hasTestTag("over-limit-foot") and hasAnyAncestor(hasTestTag("user-turn-meta")), useUnmergedTree = true)
+                .assertCountEquals(1)
+            val time = compose.onNodeWithText("2m ago", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val tag = compose.onNodeWithTag("over-limit", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertEquals("one line with the time", time.center.y, tag.center.y, 2f)
+            assertTrue("after the time", tag.left > time.right)
+            shot(if (dark) "over-limit-dark" else "over-limit-light")
+        }
+    }
+
     private fun shot(name: String) {
         compose.waitForIdle()
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }

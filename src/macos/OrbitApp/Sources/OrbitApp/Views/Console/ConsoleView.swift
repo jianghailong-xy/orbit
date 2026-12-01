@@ -1250,6 +1250,8 @@ struct TranscriptView: View {
         // Held by its runner's update (board 5 of docs/mocks/runner-update-drain): the foot row of
         // the reader's last message says so, or, before there is one, the queued page does.
         .environment(\.runnerUpdatingFoot, runnerUpdatingFoot)
+        // A turn its owner started over the runner's limit: `Running  over limit · 17/16` under its message.
+        .environment(\.runningOverLimitFoot, runningOverLimitFoot)
         // …and where that message is one no runner has taken, Cancel beside the tag (`HeldCancel`).
         .environment(\.heldCancel, { [console] bubble in Task { await console.cancelHeld(bubble) } })
         // A `Not sent` message's Retry and Put back; Retry waits while another send is on its way.
@@ -1282,6 +1284,14 @@ struct TranscriptView: View {
         guard let session = runnerUpdatingSession, !runnerUpdatingTailHeld,
               let id = RunnerUpdating.footBubbleID(console.state.items, accepted: console.state.accepted) else { return nil }
         return RunnerUpdatingFoot(bubbleID: id, session: session, machine: console.runnerName, runnerID: console.runnerID)
+    }
+
+    /// The message whose turn runs over its runner's limit (web `overflowSeq`), while the session runs.
+    private var runningOverLimitFoot: RunningOverLimitFoot? {
+        guard let session = app.session(id: console.sessionID), session.effectiveRunState == .running,
+              let overflow = session.runningOverLimit,
+              let id = QueuedCapacity.overLimitBubbleID(console.state.items) else { return nil }
+        return RunningOverLimitFoot(bubbleID: id, overflow: overflow)
     }
 
     /// The tag a queued-tail turn the update holds reads in place of `Queued`.

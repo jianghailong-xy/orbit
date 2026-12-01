@@ -3667,6 +3667,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
       // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
       '1943_run_event_tool_call_lookup_idx',
+      // 1947 builds the partial index run_event_tool_error_session_idx on run_event CONCURRENTLY (a session's error
+      // results), catalog only, no row written. Only `run_event` gains an index; no column, trigger, function, preserved
+      // relation or DONE fence changes.
+      '1947_run_event_tool_error_idx',
       // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
       // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
       // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.

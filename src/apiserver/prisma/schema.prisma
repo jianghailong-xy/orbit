@@ -3238,7 +3238,8 @@ model RunEvent {
   // (0069), run_event_text_trgm (0068/0095), run_event_session_type_idx (0420), and 1943's three that find a tool
   // call: run_event_tool_use_session_call_idx (session_id, (payload->>'id')) WHERE type = 'tool_use',
   // run_event_tool_result_session_call_idx (session_id, (payload->>'toolUseId')) WHERE type = 'tool_result', and
-  // run_event_tool_use_call_idx ((payload->>'id')) WHERE type = 'tool_use'. The lookups that use them are in
+  // run_event_tool_use_call_idx ((payload->>'id')) WHERE type = 'tool_use'; and 1947's run_event_tool_error_session_idx
+  // (session_id) WHERE type = 'tool_result' AND the result's isError is truthy. The lookups that use them are in
   // scripts/run-event-tool-call-lookups.sql.
   @@unique([sessionId, seq])
   @@index([turnId])
