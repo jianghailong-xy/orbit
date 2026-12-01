@@ -55,6 +55,7 @@ import io.orbitd.android.R
 import io.orbitd.android.attachments.*
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.DshRuntime
+import io.orbitd.android.core.drive.DriveChatLogic
 import io.orbitd.android.core.cards.ModeCapsule
 import io.orbitd.android.core.cards.PermissionModeDisplay
 import io.orbitd.android.core.cards.WatchWakeQueue
@@ -957,7 +958,9 @@ internal fun EngineChoices(model: ComposerModel, state: ComposerState, detail: J
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).testTag("engine-choices")) {
             if (state.catalogLoading) CircularProgressIndicator()
             state.catalogError?.let { Text(it); TextButton(onClick = model::loadCatalog) { Text("Retry model catalog") } }
-            if (catalog != null) catalog.engines(preferred, catalog.antigravityKeyAvailable(detail)).forEach { option ->
+            if (catalog != null) catalog.engines(preferred, catalog.antigravityKeyAvailable(detail))
+                // A Drive chat runs only on the engines that ignore the drive's own project config (DriveChatLogic.ENGINES).
+                .filter { model.target?.chat != "drive" || it.engine in DriveChatLogic.ENGINES }.forEach { option ->
                 val connect = option.unavailable == EngineCopy.CONNECT_DEEPSEEK_KEY
                 val landing = option.landing
                 // An engine this runner can't run goes to the runner's page for it, where that fixes it (iOS d2737d665).
