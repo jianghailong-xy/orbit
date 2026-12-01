@@ -216,38 +216,51 @@ final class SubagentSettingsTests: XCTestCase {
                               as: UTF8.self), #"{"subagentBlockedProviders":["codex"]}"#)
     }
 
-    /// One model on several providers is one block: its rows together, the first naming it, the others pooled with it.
-    func testTableRowsDrawOneBlockPerModel() throws {
+    /// One row per model by name, numbers as numbers, each with the accounts listing it; a model the server names none of
+    /// (an older server) is its provider's own. Tier and Price are the accounts' when they agree, else Varies.
+    func testTableModelsGroupAccountsUnderEachModelByName() throws {
         let json = """
         {"providers":[
           {"slug":"kimi","label":"Kimi Code","kind":"builtin","providerId":null,"billing":"subscription",
-           "models":[{"model":"kimi-code/k3","levels":["S"],"identity":{"key":"k3","name":"Kimi K3"}}]},
-          {"slug":"claude","label":"Claude Code","kind":"builtin","providerId":null,"billing":"subscription",
-           "models":[{"model":"claude-sonnet-5-5","levels":["S","M"],"identity":{"key":"claude-sonnet-5-5","name":"Claude Sonnet 5.5"}}]},
+           "models":[{"model":"kimi-code/k3","levels":["S","M"],"identity":{"key":"k3","name":"Kimi K3"}},
+                     {"model":"gpt-6.2-sol","levels":["S"],"identity":{"key":"gpt-6-2-sol","name":"GPT-6.2 Sol"}}]},
+          {"slug":"codex","label":"Codex","kind":"builtin","providerId":null,"billing":"subscription",
+           "models":[{"model":"gpt-6.1-sol","levels":["S"],"identity":{"key":"gpt-6-1-sol","name":"GPT-6.1 Sol"}},
+                     {"model":"gpt-5.6-sol","levels":["S"],"identity":{"key":"gpt-5-6-sol","name":"GPT-5.6 Sol"}}]},
           {"slug":"moonshot","label":"Kimi (Moonshot)","kind":"key","providerId":"p3","billing":"key",
-           "models":[{"model":"kimi-k3","levels":["S"],"identity":{"key":"k3","name":"Kimi K3"}},
+           "models":[{"model":"kimi-k3","levels":["S"],"outputPricePerMTok":15,"identity":{"key":"k3","name":"Kimi K3"}},
                      {"model":"old-model","levels":[]}]}
         ]}
         """
         let providers = try JSONDecoder().decode(SubagentTiersResponse.self, from: Data(json.utf8)).providers
-        let rows = SubagentSettings.tableRows(providers)
-        XCTAssertEqual(rows.map { "\($0.provider.slug) \($0.name)" },
-                       ["kimi Kimi K3", "moonshot Kimi K3", "claude Claude Sonnet 5.5", "moonshot old-model"])
-        XCTAssertEqual(rows.map(\.continues), [false, true, false, false])
-        XCTAssertEqual(rows.map(\.continued), [true, false, false, false])
-        XCTAssertEqual(rows[0].pooledWith, ["Kimi (Moonshot)"])
-        XCTAssertEqual(rows[2].pooledWith, [])
-        XCTAssertEqual(rows[3].model.identity, nil, "an older server sends none: the row is its own block")
+        let models = SubagentSettings.tableModels(providers)
+        XCTAssertEqual(models.map(\.name), ["GPT-5.6 Sol", "GPT-6.1 Sol", "GPT-6.2 Sol", "Kimi K3", "old-model"])
+        let k3 = models[3]
+        XCTAssertEqual(k3.accounts.map(\.provider.slug), ["kimi", "moonshot"])
+        XCTAssertNil(k3.single)
+        XCTAssertEqual(SubagentSettings.accountsText(k3), "2 accounts")
+        XCTAssertEqual(SubagentSettings.blockTierText(k3), "Varies", "S · M on Kimi Code, S on Moonshot")
+        XCTAssertEqual(SubagentSettings.blockPriceText(k3), "Varies", "a subscription and $15.00")
+        XCTAssertEqual(SubagentSettings.accountsText(models[1]), "Codex")
+        XCTAssertEqual(SubagentSettings.blockTierText(models[1]), "S")
+        XCTAssertEqual(models[4].key, "moonshot\nold-model", "an older server sends no identity: its provider's own")
     }
 
-    /// "Pooled across N providers" only where there is a figure to explain.
-    func testPooledLineOnlyWithAFigure() {
-        let rated = ModelQuality(tasks: ModelTaskQuality(firstPassRate: 0.8, firstPassTaskCount: 8, completedTaskCount: 10))
-        let unrated = ModelQuality(subagent: ModelSubagentQuality(runCount: 3), tasks: ModelTaskQuality(completedTaskCount: 2))
-        XCTAssertEqual(SubagentSettings.pooledText(SubagentSettings.qualityLines(rated), pooledWith: ["Codex Pool"]),
-                       "Pooled across 2 providers")
-        XCTAssertNil(SubagentSettings.pooledText(SubagentSettings.qualityLines(unrated), pooledWith: ["Codex Pool"]))
-        XCTAssertNil(SubagentSettings.pooledText(SubagentSettings.qualityLines(rated), pooledWith: []))
-        XCTAssertEqual(SubagentSettings.pooledTip(["Cursor CLI", "Codex Pool"]), "Runs on Cursor CLI, Codex Pool are counted too")
+    /// Quality on one line: the figures there are, Not enough data with neither, No runs yet with no run; both lines in
+    /// full and who rated as its detail.
+    func testQualitySummaryIsOneLine() {
+        let both = ModelQuality(
+            subagent: ModelSubagentQuality(averageRating: 4.4, ratedCount: 23, runCount: 41,
+                                           raters: [ModelQualityRater(provider: "claude", label: "Opus 5.5", count: 15)]),
+            tasks: ModelTaskQuality(firstPassRate: 0.86, firstPassTaskCount: 45, completedTaskCount: 52))
+        let summary = SubagentSettings.qualitySummary(both)
+        XCTAssertEqual(summary.text, "Rated 4.4 (23) · 86% first pass · 52 tasks")
+        XCTAssertFalse(summary.muted)
+        XCTAssertEqual(summary.detail, "SubAgents: 4.4 · 23 rated of 41\nTasks: 86% first pass · 52 tasks\nRated by Opus 5.5 (15)")
+        let thin = SubagentSettings.qualitySummary(ModelQuality(subagent: ModelSubagentQuality(runCount: 3),
+                                                               tasks: ModelTaskQuality(completedTaskCount: 2)))
+        XCTAssertEqual(thin.text, "Not enough data")
+        XCTAssertTrue(thin.muted)
+        XCTAssertEqual(SubagentSettings.qualitySummary(.none), QualitySummary(text: "No runs yet", muted: true, detail: nil))
     }
 }

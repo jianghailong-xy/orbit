@@ -47,6 +47,14 @@ private struct DriveChatLive: ViewModifier {
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
             }
+            #if os(macOS)
+            // The web keeps the Drive chat closed until its button opens it in a window narrower than 1200
+            // (`WIKI_CHAT_WIDTH.docked`); the Mac measures the window by the detail column's right edge.
+            .onChange(of: chat.windowWidth > 0 && chat.windowWidth < 1200, initial: true) { _, narrow in
+                chat.asSheet = sheet || narrow
+                chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
+            }
+            #endif
             .onChange(of: shown) { _, shown in chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown) }
             .onChange(of: followKey, initial: true) { _, _ in follow() }
             // The panel's chat streams while it is open on Drive (`AppModel.syncConsoleFocus`).
@@ -152,9 +160,11 @@ struct DriveChatColumn: View {
                     // The whole column, so the button sits at its bottom right whatever the column draws (board ④).
                     base
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        #if os(iOS)
                         .overlay(alignment: .bottomTrailing) {
                             if shown { DriveChatButton(chat: chat, compact: false) }
                         }
+                        #endif
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)

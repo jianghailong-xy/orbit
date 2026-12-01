@@ -112,6 +112,7 @@ import { ProjectsService } from '../projects/projects.service';
 import { readPendingEvidenceJudgments } from '../tasks/pending-evidence-judgments';
 import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence.service';
 import { recordedPush } from '../push/test-support/recorded-push';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -579,15 +580,13 @@ test('the badge counts evidence waiting on the coordinator’s card, and only wh
         startsTaskWork: true,
       },
     });
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: sourceSessionId,
         name: 'Bash',
         toolUseId: cited,
         input: { command: 'npm test', description: 'the command this evidence is about' },
         isError: false,
-      },
-    });
+      });
     return { taskId, sourceSessionId, cited };
   }
 

@@ -62,6 +62,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -147,12 +148,10 @@ async function evidenceFixture(db: PrismaClient, ownerId: string) {
       },
     });
   }
-  await db.toolCall.createMany({
-    data: [
+  await seedToolCalls(db, [
       { sessionId, name: 'Bash', toolUseId: 'toolu_realtime_first', input: { command: 'npm test' }, isError: false },
       { sessionId, name: 'Bash', toolUseId: 'toolu_realtime_second', input: { command: 'npm test' }, isError: false },
-    ],
-  });
+    ]);
   return { workspaceId, criterionId, taskId, sessionId, reviewSessionId, projectId };
 }
 

@@ -106,6 +106,11 @@ extension Font {
     static let orbitSidebarIcon: Font = .system(size: OrbitTokens.TypeSize.sidebarIcon)
     static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
     static let orbitLabel: Font = .system(size: 12)
+    /// A card's title on a page body (the wiki home's category card): 15 semibold. The tree's fine chevron and a row's
+    /// trailing chevron.
+    static let orbitCardTitle: Font = .system(size: 15, weight: .semibold)
+    static let orbitChevronFine: Font = .system(size: 9, weight: .semibold)
+    static let orbitChevron: Font = .system(size: 11, weight: .medium)
     static let orbitMono: Font = .system(size: 11.5, design: .monospaced)
     static let orbitDiffLine: Font = .system(size: 11, design: .monospaced)
     static let orbitMonoFine: Font = .system(size: 10, design: .monospaced)
