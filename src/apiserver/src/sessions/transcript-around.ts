@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { replayableEventSql } from '../common/system-noise';
+import { toolCallSeqSql } from '../common/run-event-tool-calls';
 import { truncatePayload } from './truncate-payload';
 
 /**
@@ -69,27 +70,52 @@ export interface TranscriptAnchor {
 }
 
 /**
+ * What an engine's tool_use id is spelled with: on production (2026-12-01) `toolu_…`, `call_…`, `exec-<uuid>`,
+ * `bgj_…`, and the same prefixed with a run id and `:`. Letters, digits, `_`, `-`, `.` and `:`. The `around=` query
+ * hands such a value through untouched when it is not an id (`PublicIdPipe.orMatching`).
+ */
+export const TOOL_USE_ID_RE = /^[A-Za-z0-9_.:-]{1,200}$/;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * What an `around=` value names, once the pipe has resolved it: a turn or an event by its id (a UUID), or a tool call
+ * by the runtime's tool_use id (anything else).
+ *
+ * A tool call is named by its tool_use id because that is what `run_event` holds of it. The `tool_call` table's own
+ * row id no longer names anything (owner decision, 2026-12-01, project "Remove the tool_call table"): a link shared
+ * with one is read as a turn or an event, and answers 404 as a record the session does not have. A tool_use id of
+ * letters and digits alone would decode as a public id and be read as one; no engine's ids were seen so on production.
+ */
+export function transcriptRecordOf(value: string): { id: string | null; toolUseId: string | null } {
+  return UUID_RE.test(value) ? { id: value, toolUseId: null } : { id: null, toolUseId: value };
+}
+
+/**
  * The seq a record sits at in its session's transcript, or no row when it is not this session's.
  *
- * One query answers all three kinds — a record id is a UUIDv7 and names exactly one row of one table —
- * and every branch is keyed by the session as well as the id, so a record of another session (and so
- * of another owner) resolves to nothing:
+ * One query answers all three kinds — a record id is a UUIDv7 and names exactly one row of one table,
+ * and a tool_use id names a call of the session — and every branch is keyed by the session as well,
+ * so a record of another session (and so of another owner) resolves to nothing:
  *
  *   - an event is its own row;
  *   - a turn is its `user` event — the message as it entered the transcript — or, for a turn whose
  *     echo never arrived, the first event the turn produced;
- *   - a tool call is its `tool_use` event, joined by the runtime's tool_use id — or its result, for a
- *     call whose use is not in the stream.
+ *   - a tool call is its `tool_use` event — or its result, for a call whose use is not in the stream
+ *     (common/run-event-tool-calls.ts, `toolCallSeqSql`).
  *
- * A turn or a tool call the transcript shows nothing of resolves with a null seq: the record is real
- * but has nowhere to be scrolled to, and the caller answers it as the absent record it is to a reader.
+ * A turn the transcript shows nothing of resolves with a null seq: the record is real but has nowhere
+ * to be scrolled to, and the caller answers it as the absent record it is to a reader. A tool_use id
+ * the session has no event of resolves to no row.
  */
-export function transcriptAnchorSql(sessionId: string, recordId: string): Prisma.Sql {
-  return Prisma.sql`
+export function transcriptAnchorSql(sessionId: string, record: { id: string | null; toolUseId: string | null }): Prisma.Sql {
+  const branches: Prisma.Sql[] = [];
+  if (record.id !== null) {
+    branches.push(Prisma.sql`
     SELECT 'event' AS "kind", e.seq AS "seq"
       FROM run_event e
-     WHERE e.id = ${recordId}::uuid AND e.session_id = ${sessionId}::uuid
-    UNION ALL
+     WHERE e.id = ${record.id}::uuid AND e.session_id = ${sessionId}::uuid`);
+    branches.push(Prisma.sql`
     SELECT 'turn' AS "kind", (
              SELECT e.seq
                FROM run_event e
@@ -100,22 +126,15 @@ export function transcriptAnchorSql(sessionId: string, recordId: string): Prisma
               LIMIT 1
            ) AS "seq"
       FROM conversation_turn t
-     WHERE t.id = ${recordId}::uuid AND t.session_id = ${sessionId}::uuid
-    UNION ALL
-    SELECT 'tool_call' AS "kind", (
-             SELECT e.seq
-               FROM run_event e
-              WHERE e.session_id = ${sessionId}::uuid
-                AND (
-                  (e.type = 'tool_use' AND e.payload->>'id' = c.tool_use_id)
-                  OR (e.type = 'tool_result' AND e.payload->>'toolUseId' = c.tool_use_id)
-                )
-              ORDER BY (e.type = 'tool_use') DESC, e.seq ASC
-              LIMIT 1
-           ) AS "seq"
-      FROM tool_call c
-     WHERE c.id = ${recordId}::uuid AND c.session_id = ${sessionId}::uuid
-  `;
+     WHERE t.id = ${record.id}::uuid AND t.session_id = ${sessionId}::uuid`);
+  }
+  if (record.toolUseId !== null) {
+    branches.push(Prisma.sql`
+    SELECT 'tool_call' AS "kind", c.seq AS "seq"
+      FROM (SELECT ${toolCallSeqSql(Prisma.sql`${sessionId}::uuid`, Prisma.sql`${record.toolUseId}`)} AS seq) c
+     WHERE c.seq IS NOT NULL`);
+  }
+  return Prisma.join(branches, ' UNION ALL ');
 }
 
 /**

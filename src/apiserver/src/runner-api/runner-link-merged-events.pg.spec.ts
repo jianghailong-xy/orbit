@@ -44,6 +44,9 @@
  *       uuid column among the call's columns) and the reply clears both.
  *  (13) Orbit's own message: merged and alone, the echo writes Orbit's mark beside the text (`lastUserFromOrbit`, a
  *       nullable jsonb column, cleared as SQL NULL) and the reply clears both.
+ *  (14) The launch read-back reads run_event, which the call stores before its tool_call writes: merged and alone, a
+ *       background launch whose result comes in a later batch runs, and of two results the later decides, with the
+ *       tool_call rows deleted after every round.
  *
  * Every state is read on a second connection, never through the answer that wrote it.
  *
@@ -1138,6 +1141,47 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
         const { last_user_text, last_user_from_session_id, last_user_from_orbit } = mergedState;
         assert.deepEqual({ last_user_text, last_user_from_session_id, last_user_from_orbit }, expected[round],
           `round ${round}, pair ${i}: the message and Orbit's mark`);
+      }
+    }
+  });
+
+  await t.test('(14) a launch read back from run_event, merged and alone: its result in a later batch, the later of two results', async () => {
+    const pairs = await Promise.all([0, 1].map(async (i) => ({
+      alone: await liveSession(a, `launch pair ${i}, alone`),
+      merged: await liveSession(a, `launch pair ${i}, merged`),
+    })));
+    const bg = { command: 'sleep 99', run_in_background: true };
+    const receipt = (id: string) => `Command running in background with ID: ${id}. Output is being written to: /tmp/${id}`;
+    const rounds = (turnId: string): unknown[][] => [
+      [
+        ev(1, RunEventType.TOOL_USE, { id: 'toolu_later', name: 'Bash', input: bg }, turnId),
+        ev(2, RunEventType.TOOL_USE, { id: 'toolu_two', name: 'Bash', input: bg }, turnId),
+        ev(3, RunEventType.TOOL_RESULT, { toolUseId: 'toolu_two', content: 'refused by the bg guard', isError: true }, turnId),
+      ],
+      [
+        ev(4, RunEventType.TOOL_RESULT, { toolUseId: 'toolu_later', content: receipt('later') }, turnId),
+        ev(5, RunEventType.TOOL_RESULT, { toolUseId: 'toolu_two', content: receipt('two') }, turnId),
+      ],
+    ];
+    const sessionIds = pairs.flatMap((pair) => [pair.alone.sessionId, pair.merged.sessionId]);
+    const expected = [[], ['toolu_later', 'toolu_two']];
+    for (const round of [0, 1]) {
+      for (const pair of pairs) {
+        const answer = await alone(door.linkPort, a, pair.alone.sessionId, rounds(pair.alone.turnId)[round]);
+        assert.equal(answer.status, 202, JSON.stringify(answer.body));
+      }
+      const answer = await merged(door.linkPort, pairs.map((pair) => ({
+        of: a, sessionId: pair.merged.sessionId, events: rounds(pair.merged.turnId)[round],
+      })));
+      assert.deepEqual(answersOf(answer), pairs.map(() => ({ ok: true, durableSeq: round === 0 ? 3 : 5, rejected: [] })));
+      // The tool_call rows the ingest still writes go after every round: only run_event can answer the next one.
+      await sql.query(`DELETE FROM "tool_call" WHERE session_id = ANY($1::uuid[])`, [sessionIds]);
+      for (const [i, pair] of pairs.entries()) {
+        const { retry_at: _mergedRetry, ...mergedState } = await derivedState(pair.merged.sessionId);
+        const { retry_at: _aloneRetry, ...aloneState } = await derivedState(pair.alone.sessionId);
+        assert.deepEqual(mergedState, aloneState, `round ${round}, pair ${i}: the same derived state`);
+        assert.deepEqual(mergedState.running_bg_shells, expected[round],
+          `round ${round}, pair ${i}: a launch runs once its newest result, stored in this call or an earlier one, says so`);
       }
     }
   });

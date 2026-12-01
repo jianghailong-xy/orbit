@@ -41,6 +41,7 @@ import { plainToInstance } from 'class-transformer';
 import { PublicIdPipe } from '../common/public-id';
 import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
+import { toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
@@ -895,9 +896,9 @@ async function ingestAlone(steps: IngestSteps): Promise<IngestOutcome> {
 }
 
 /**
- * A batch's tool_call writes on its own, and what it reads back of them: a row for each tool_use, each result's outcome
- * on the rows of its call, the cards the returned calls collect, then the launch rows, read under this transaction so
- * that the rows just written are visible.
+ * A batch's tool_call writes on its own, and what it reads back: a row for each tool_use, each result's outcome on the
+ * rows of its call, the cards the returned calls collect, then the launch calls, read from run_event
+ * (common/run-event-tool-calls.ts) under this transaction, which has already stored the batch's events.
  */
 async function writeToolCalls(tx: Prisma.TransactionClient, writes: ToolCallWrites): Promise<ToolCallReads> {
   const { sessionId } = writes;
@@ -909,12 +910,8 @@ async function writeToolCalls(tx: Prisma.TransactionClient, writes: ToolCallWrit
     })));
   }
   const abandonedApprovals = await reapApprovalsOfReturnedCalls(tx, sessionId, writes.results.map((result) => result.toolUseId));
-  const launchRows = writes.launchCandidates.length > 0
-    ? await tx.toolCall.findMany({
-        where: { sessionId, toolUseId: { in: writes.launchCandidates } },
-        select: { toolUseId: true, name: true, input: true, output: true },
-      })
-    : [];
+  const launchRows = (await toolCallsInSession(tx, sessionId, writes.launchCandidates, { output: true }))
+    .map(({ toolUseId, name, input, output }) => ({ toolUseId, name, input, output }));
   return { launchRows, abandonedApprovals };
 }
 
@@ -957,14 +954,15 @@ async function writeCallToolCalls(tx: Prisma.TransactionClient, writes: readonly
     sessionId: w.sessionId,
     toolUseIds: w.results.map((result) => result.toolUseId),
   })));
-  const asked = writes.filter((w) => w.launchCandidates.length > 0);
+  // The launch calls, read from run_event, which the call stored every batch's events in before this.
   const launches = new Map<string, ToolCallReads['launchRows']>();
-  if (asked.length > 0) {
-    const rows = await tx.toolCall.findMany({
-      where: { OR: asked.map((w) => ({ sessionId: w.sessionId, toolUseId: { in: w.launchCandidates } })) },
-      select: { sessionId: true, toolUseId: true, name: true, input: true, output: true },
-    });
-    for (const { sessionId, ...row } of rows) launches.set(sessionId, [...(launches.get(sessionId) ?? []), row]);
+  const calls = await toolCallsOfKeys(
+    tx,
+    writes.flatMap((w) => w.launchCandidates.map((toolUseId) => ({ sessionId: w.sessionId, toolUseId }))),
+    { output: true },
+  );
+  for (const { sessionId, toolUseId, name, input, output } of calls) {
+    launches.set(sessionId, [...(launches.get(sessionId) ?? []), { toolUseId, name, input, output }]);
   }
   return writes.map((w) => ({ launchRows: launches.get(w.sessionId) ?? [], abandonedApprovals: collected.get(w.sessionId) ?? [] }));
 }
@@ -9582,7 +9580,8 @@ export class RunnerApiController {
    *     (lockLinkCallSessions), and their rows and stored seqs read in one statement each;
    *   - their writes: every batch's tool_call rows, outcomes, collected cards and launch rows read back, each in one
    *     statement (writeCallToolCalls), every session's one write in one statement for each set of columns written
-   *     (writeCallSessions), and their run_event rows in one statement once every batch is derived. Alone a batch
+   *     (writeCallSessions), and their run_event rows in one statement once every batch has built them, before the
+   *     tool_call writes, whose launch read-back reads the calls from them. Alone a batch
    *     issues one or more of each, and in a merged call each one was a round trip the transaction waited on the
    *     apiserver's event loop for: task C2b measured 72% of a merged transaction's time spent so;
    *   - the other replicas' notice of each batch, every one of them in one statement of its own once the transaction
@@ -9723,6 +9722,13 @@ export class RunnerApiController {
         else if (step.value.step === 'tools') atTools.push({ batch, ingest, writes: step.value.writes });
         else throw new Error(`session ${batch.sessionId}: its ingest handed over its Session write before its tool calls`);
       }
+      // Every session's run_event rows in one statement, session by session as the ingests built them, before the
+      // tool_call writes: their launch read-back reads the calls from run_event (writeCallToolCalls), as a batch alone
+      // has stored its events by then. Every ingest has built all of its rows by its tools step, and every session
+      // they belong to is held (rank 60 after rank 30).
+      if (runEvents) {
+        await callWrite(() => chunkedCreateMany((data) => tx.runEvent.createMany({ data, skipDuplicates: true }), runEvents as never[]));
+      }
       let reads: ToolCallReads[] = [];
       if (atTools.length > 0) await callWrite(async () => (reads = await writeCallToolCalls(tx, atTools.map((at) => at.writes))));
       const atSession: Array<{ batch: LinkCallBatch; ingest: IngestSteps; data: Prisma.SessionUpdateInput }> = [];
@@ -9742,11 +9748,6 @@ export class RunnerApiController {
       }
       for (const { batch } of steps) {
         ingested.push({ batch, outcome: outcomes.get(batch)!, coordinator: locked.get(batch.sessionId)!.coordinator });
-      }
-      // Every session's run_event rows in one statement, session by session as the ingests built them: nothing in an
-      // ingest reads them back, and every session they belong to is held (rank 60 after rank 30).
-      if (runEvents) {
-        await callWrite(() => chunkedCreateMany((data) => tx.runEvent.createMany({ data, skipDuplicates: true }), runEvents as never[]));
       }
       return { ingested, lockedAt };
     };
@@ -10344,10 +10345,11 @@ export class RunnerApiController {
       // shell, and neither ever gets a terminal <task-notification>, since the runner retires only
       // the shells it registered. Counting the tool_use alone therefore wedged the id in this set,
       // and "N background processes running" on the session, for good (task
-      // 34ScjH8o8Bv1NvkPYCkoe). The verdict is read from the tool_call row rather than from the
-      // batch, for two reasons: the row is where the pair is already joined (name+input from the
-      // tool_use, text from its result), and it is durable — the same reading applied to an id
-      // already in the set is what heals one that got in that way (bgRefused below).
+      // 34ScjH8o8Bv1NvkPYCkoe). The verdict is read from the call as run_event pairs it
+      // (common/run-event-tool-calls.ts) rather than from the batch, for two reasons: the read is
+      // where the pair is joined (name+input from the tool_use, text from its result, whichever
+      // batch each came in), and it is durable — the same reading applied to an id already in the
+      // set is what heals one that got in that way (bgRefused below).
       const batchToolIds = new Set<string>();
       for (const e of events) {
         const isUse = e.type === RunEventType.TOOL_USE;
@@ -10401,8 +10403,8 @@ export class RunnerApiController {
         if (bgLaunchConfirmed(kind, row.output)) bgConfirmed.add(id);
         else bgRefused.add(id);
       }
-      // tool_call has no uniqueness on (session, tool_use_id), so an id can have more than one row:
-      // any row that confirms it is the answer.
+      // A runtime may use one tool_use id for more than one call, so an id can have more than one
+      // launch: any that confirms it is the answer.
       for (const id of bgConfirmed) bgRefused.delete(id);
       const bgStarted = [...batchToolIds].filter((id) => bgConfirmed.has(id));
       // The runtime's own sub-agents (Claude Code's Agent tool, formerly Task) and its workflows (the
@@ -10541,7 +10543,7 @@ export class RunnerApiController {
       let subagents = bgReset ? [] : [...session.runningSubagents];
       // The launch verdict above, applied to what the set already holds: an id whose launch the
       // record refutes is not a running process. This is also how a set already wedged that way
-      // heals — the refused call's row sits in tool_call with the hook's refusal as its output, so
+      // heals — the refused call's result event holds the hook's refusal as its content, so
       // the next batch of any kind drops the id, rather than waiting for a process that never
       // existed to report its death. An id with no launch row at all is left alone: a runner-hosted
       // `bgj_` job states itself with a `running` report instead, and silence is not evidence

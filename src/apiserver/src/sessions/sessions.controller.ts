@@ -70,6 +70,7 @@ import { parseMaxPayload, truncatePayload } from './truncate-payload';
 import { coalesceDeltas, isStreamingDelta } from './coalesce-deltas';
 import { parseTailLines } from './background-job-tail';
 import { translationEventOf } from './reply-translation';
+import { TOOL_USE_ID_RE } from './transcript-around';
 import {
   KEEPALIVE_MS,
   replayThenLive,
@@ -1145,7 +1146,7 @@ export class SessionsController {
    * what a client built before this endpoint learned to refetch expects.
    *
    * Two reads from the middle, for a link that names one record (see transcript-around.ts):
-   * `around=<turn | event | tool_call id>&limit=N` returns the page that record sits in, with the
+   * `around=<turn id | event id | tool_use id>&limit=N` returns the page that record sits in, with the
    * `anchor` it resolved to and a `before` / `after` cursor; `after=<seq>&limit=N` returns the N
    * events just newer than a seq, paging from there back down to the tail.
    */
@@ -1160,7 +1161,8 @@ export class SessionsController {
     @Query('limit') limit?: string,
     @Query('maxPayload') maxPayload?: string,
     @Query('after') after?: string,
-    @Query('around', PublicIdPipe) around?: string,
+    // A turn or an event in either id spelling, or a call by its tool_use id, handed through as it is.
+    @Query('around', PublicIdPipe.orMatching(TOOL_USE_ID_RE)) around?: string,
   ) {
     const num = (s?: string): number | undefined => {
       const n = Number(s);

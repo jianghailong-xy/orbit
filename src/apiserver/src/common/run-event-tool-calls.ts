@@ -417,3 +417,17 @@ export function toolUseInputSql(sessionId: Prisma.Sql, toolUseId: Prisma.Sql): P
                       ORDER BY tc_u."created_at" DESC, tc_u."seq" DESC
                       LIMIT 1)`;
 }
+
+/**
+ * SQL, the seq the call named by `sessionId` and `toolUseId` (expressions of the enclosing query) sits at in its
+ * transcript: its first tool_use event, or, for a call whose use is not in the stream, its first result; NULL when the
+ * session has neither. A transcript link to a call (`?around=<tool_use id>`, sessions/transcript-around.ts). Reads the
+ * two indexes, no payload.
+ */
+export function toolCallSeqSql(sessionId: Prisma.Sql, toolUseId: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`coalesce(
+    (SELECT min(tc_u."seq") FROM "run_event" tc_u
+      WHERE tc_u."session_id" = ${sessionId} AND tc_u."type" = 'tool_use' AND tc_u."payload"->>'id' = ${toolUseId}),
+    (SELECT min(tc_r."seq") FROM "run_event" tc_r
+      WHERE tc_r."session_id" = ${sessionId} AND tc_r."type" = 'tool_result' AND tc_r."payload"->>'toolUseId' = ${toolUseId}))`;
+}
