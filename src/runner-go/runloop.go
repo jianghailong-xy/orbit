@@ -1960,7 +1960,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		hbCommands, hbSkills = commands, skills
 		assetMu.Unlock()
 	}
+	// Which engines are installed and signed in here (started below). Made before the quota probes,
+	// since they read by it while idle, and before the startup work below that spawns engine CLIs of its
+	// own: that work waits for the first probe (awaitFirstEngineProbe).
+	engineHealth := &engineHealthProbe{}
+	firstProbe := engineHealth.probed()
 	go func() {
+		// After the first engine probe, as below: this spawns `claude`, and beside the probe that starts a second
+		// CLI on a Cloud runner's two CPUs for what the probe alone does in a second.
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		// Publish the disk scan first — it's local and instant, so the first heartbeat carries
 		// the machine's own commands/skills without waiting on a process spawn. The CLI's own
 		// registry (built-ins, plugin skills, namespaced commands) is invisible to that scan and
@@ -1983,9 +1991,6 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 
-	// Which engines are installed and signed in here (started below). Made before the quota probes,
-	// since they read by it while idle.
-	engineHealth := &engineHealthProbe{}
 	// Default sign-outs in flight, one per engine (default_sign_out.go).
 	var signOuts defaultSignOuts
 	// Set as default for Claude Code (claude_account_swap_relay.go): once a swap has ended either way the
@@ -2104,6 +2109,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		modelSnapshotMu.Unlock()
 	}
 	go func() {
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		refreshModelCatalog()
 		ticker := time.NewTicker(time.Duration(modelCatalogRefreshHeartbeatTicks) * heartbeatInterval)
 		defer ticker.Stop()
@@ -2117,6 +2123,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 	go func() {
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		refreshRuntimeDefaults()
 		ticker := time.NewTicker(time.Duration(runtimeDefaultRefreshHeartbeatTicks) * heartbeatInterval)
 		defer ticker.Stop()
