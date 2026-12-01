@@ -104,8 +104,8 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"description": "Create an Orbit Cloud sandbox: a Linux machine with root, Docker-free services such as Postgres, and its own " +
 				"disk, for a check that needs root, another OS or a service. Returns at once with state RESOLVING and its id; this " +
 				"session is woken when it is RUNNING (or FAILED). Then run commands in it with bg_run {sandbox: id}, which records " +
-				"the job you cite as evidence. seed 'checkout' copies this session's checkout (a git bundle of HEAD plus uncommitted " +
-				"and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
+				"the job you cite as evidence. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
+				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
 				"Stop it when you are done. " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes.",
 			"inputSchema": obj(map[string]interface{}{
@@ -228,6 +228,11 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 	if err != nil {
 		return nil, err
 	}
+	seedCheckout := name == "sandbox_create" && getString(args, "seed") == "checkout"
+	if seedCheckout && strings.TrimSpace(sessionID) == "" {
+		// The seed is a session's checkout, copied by the runner hosting it (§7.1). Not one from the owner's own shell.
+		return nil, errors.New("seed checkout copies a session's checkout, and this is not a session: create it without --seed and copy files in with orbit sandbox cp")
+	}
 	var raw json.RawMessage
 	var reqBody interface{}
 	if body != nil {
@@ -248,6 +253,11 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 	}
 	if name == "sandbox_list" {
 		return map[string]interface{}{"sandboxes": data}, nil
+	}
+	if view, ok := data.(map[string]interface{}); ok && seedCheckout {
+		if id, _ := view["id"].(string); id != "" {
+			view["seed"] = requestSandboxSeed(id)
+		}
 	}
 	return data, nil
 }

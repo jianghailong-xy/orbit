@@ -278,6 +278,10 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	case "owner_wait":
 		return s.startOwnerWait(args)
 
+	case sandboxSeedOp:
+		// sandbox_create {seed: checkout} from this session: the runner seeds it once it takes commands (sandbox_seed.go).
+		return s.startSandboxSeed(args)
+
 	case "subagent_start", "subagent_wait", "subagent_detach", "subagent_send":
 		return s.handleSubagent(req.Op, args)
 	case "workflow_start":
