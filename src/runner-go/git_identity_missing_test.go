@@ -83,6 +83,7 @@ func sessionWorld(t *testing.T) (string, *Worktree) {
 // the branch does not: a merge or replay has something to write.
 func branchWorld(t *testing.T) (repo, base, source string) {
 	t.Helper()
+	t.Setenv("ORBIT_HOME", t.TempDir())
 	repo = realRepo(t)
 	base = headSha(repo)
 	mustGit(t, repo, "checkout", "-q", "-b", "orbit/identity")
