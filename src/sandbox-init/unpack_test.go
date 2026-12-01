@@ -336,11 +336,11 @@ func TestUnpackKeepsUserXattrsAndCountsWhatGVisorRefuses(t *testing.T) {
 	if !reflect.DeepEqual(rep.XattrsDropped, want) {
 		t.Errorf("xattrsDropped %v, want %v", rep.XattrsDropped, want)
 	}
-	if os.Getuid() == 0 {
-		for _, k := range []string{"security.capability ENOTSUP", "trusted.* ENOTSUP"} {
-			if rep.XattrsDropped[k] != 1 {
-				t.Errorf("%s not counted: %v", k, rep.XattrsDropped)
-			}
+	// As root on a filesystem that takes them (not gVisor's, where the source cannot hold them either), a file
+	// capability and a trusted.* attribute must be among the dropped.
+	for name, key := range map[string]string{"security.capability": "security.capability ENOTSUP", "trusted.orbit": "trusted.* ENOTSUP"} {
+		if _, ok := set[name]; ok && rep.XattrsDropped[key] != 1 {
+			t.Errorf("%s not counted: %v", key, rep.XattrsDropped)
 		}
 	}
 	if _, ok := set["system.posix_acl_access"]; ok && rep.XattrsDropped["system.* ENOTSUP"] != 1 {
