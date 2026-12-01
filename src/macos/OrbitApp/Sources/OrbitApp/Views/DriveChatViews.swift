@@ -152,9 +152,11 @@ struct DriveChatColumn: View {
                     // The whole column, so the button sits at its bottom right whatever the column draws (board ④).
                     base
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        #if os(iOS)
                         .overlay(alignment: .bottomTrailing) {
                             if shown { DriveChatButton(chat: chat, compact: false) }
                         }
+                        #endif
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)

@@ -60,8 +60,16 @@ private struct DriveListColumn: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            table
-            if dropTargeted { dropBand }
+            header
+            HStack(spacing: 0) {
+                DriveTreeColumn(model: model)
+                    .frame(width: 220)
+                Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
+                VStack(spacing: 0) {
+                    table
+                    if dropTargeted { dropBand }
+                }
+            }
         }
         // While the Drive chat holds the third column, a file's details overlay the list's right side (board
         // drive-chat 02 ③): 280 wide, with a shadow, closed by ✕ or Esc with the selection kept; never for a
@@ -108,10 +116,7 @@ private struct DriveListColumn: View {
             Self.loadFileURLs(providers) { urls in model.upload(urls) }
             return true
         }
-        .navigationTitle(model.searching ? "Search" : model.folderTitle)
-        .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search")
         .onChange(of: model.searchText) { _, _ in model.searchChanged() }
-        .toolbar { toolbar }
         .task(id: model.folderID) {
             if model.listing == nil { await model.reload() }
         }
@@ -142,35 +147,44 @@ private struct DriveListColumn: View {
         return DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))
     }
 
+    /// The web's file row is 48 tall; the table adds its own padding around the cell.
+    private static let rowHeight: CGFloat = 40
+
     private var table: some View {
         Table(of: DriveEntry.self, selection: $model.selection) {
-            TableColumn("Name") { entry in nameCell(entry).modifier(MarkedCell(marked: marked(entry))) }
-                .width(min: 160, ideal: 240)
-            TableColumn(model.searching ? "Folder" : "Last written by") { entry in
+            TableColumn("Name") { entry in
+                nameCell(entry).frame(minHeight: Self.rowHeight).modifier(MarkedCell(marked: marked(entry)))
+            }
+            .width(min: 160, ideal: 320)
+            // The web's list has Name, Size and Modified; a search adds the folder each hit is in.
+            TableColumn(model.searching ? "Folder" : "") { entry in
                 Group {
                     if model.searching {
                         Text(DriveLogic.searchFolder(entry.folderPath)).foregroundStyle(.secondary)
-                    } else if entry.isFolder {
-                        Text("—").foregroundStyle(.tertiary)
-                    } else {
-                        DriveWriterLabel(model: model, writer: entry.lastWriter)
                     }
                 }
+                .font(.orbitListTitle)
+                .frame(minHeight: Self.rowHeight)
                 .modifier(MarkedCell(marked: marked(entry)))
             }
-            .width(min: 110, ideal: 170)
+            .width(min: model.searching ? 110 : 0, ideal: model.searching ? 170 : 0, max: model.searching ? nil : 0)
             TableColumn("Size") { entry in
                 Text(DriveLogic.sizeColumn(entry, folderCount: model.folderCounts[entry.id]))
-                    .foregroundStyle(.secondary)
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
                     .monospacedDigit()
+                    .frame(minHeight: Self.rowHeight)
                     .modifier(MarkedCell(marked: marked(entry)))
             }
-            .width(min: 56, ideal: 70)
+            .width(min: 56, ideal: 90)
             TableColumn("Modified") { entry in
-                Text(DriveLogic.formatWhen(entry.mtime)).foregroundStyle(.secondary)
+                Text(DriveLogic.formatWhen(entry.mtime))
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .frame(minHeight: Self.rowHeight)
                     .modifier(MarkedCell(marked: marked(entry)))
             }
-            .width(min: 64, ideal: 80)
+            .width(min: 64, ideal: 110)
         } rows: {
             ForEach(model.rows) { entry in
                 TableRow(entry)
@@ -182,6 +196,8 @@ private struct DriveListColumn: View {
                     }
             }
         }
+        // No zebra stripes, as the web's list.
+        .alternatingRowBackgrounds(.disabled)
         .contextMenu(forSelectionType: String.self) { ids in
             rowMenu(ids)
         } primaryAction: { ids in
@@ -209,8 +225,9 @@ private struct DriveListColumn: View {
     private func nameCell(_ entry: DriveEntry) -> some View {
         HStack(spacing: 6) {
             Image(systemName: DriveLogic.systemImage(entry))
-                .foregroundStyle(entry.isFolder ? Color.accentColor : .secondary)
-                .frame(width: 16)
+                .font(.orbitSidebarIcon)
+                .foregroundStyle(entry.isFolder ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                .frame(width: 22)
             if renaming == entry.id {
                 TextField("Name", text: $renameText)
                     .textFieldStyle(.plain)
@@ -218,7 +235,7 @@ private struct DriveListColumn: View {
                     .onSubmit { commitRename(entry) }
                     .onExitCommand { renaming = nil }
             } else {
-                Text(entry.name).lineLimit(1).truncationMode(.middle)
+                Text(entry.name).font(.orbitListTitle).lineLimit(1).truncationMode(.middle)
                 // What a Drive chat made, moved in or renamed, until the row is opened (board drive-chat 02 ②).
                 if let mark = app.driveChat?.mark(entry.id) { DriveMarkPill(mark: mark) }
                 if model.link(of: entry) != nil {
@@ -259,22 +276,32 @@ private struct DriveListColumn: View {
         }
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
-            Button { model.goBack() } label: { Label("Back", systemImage: "chevron.left") }
-                .disabled(model.backStack.isEmpty)
-                .help("Back")
-            Button { model.goForward() } label: { Label("Forward", systemImage: "chevron.right") }
-                .disabled(model.forwardStack.isEmpty)
-                .help("Forward")
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
+    /// The page's head, as the web's: "Drive" at 20 semibold, the search field, New folder, Upload, the gear (Trash and
+    /// Storage, which the web keeps in its settings) and the brand Agents button that opens the chat. The keyboard
+    /// shortcuts ride on these buttons; Share Link and Move to Trash stay in a row's menu (⌘⌫ deletes the selection).
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text("Drive")
+                .font(.orbitPageTitle)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 12)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3)
+                TextField("Search Drive", text: $model.searchText)
+                    .textFieldStyle(.plain)
+                    .font(.orbitListTitle)
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 280, height: 32)
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
                 Button { showTray.toggle() } label: {
                     DriveProgressRing(fraction: DriveLogic.trayTotals(model.uploads, model.syncs).fraction,
-                                          finished: DriveLogic.trayTotals(model.uploads, model.syncs).allFinished)
+                                      finished: DriveLogic.trayTotals(model.uploads, model.syncs).allFinished)
                 }
+                .buttonStyle(.plain)
                 .help("Uploads")
                 .accessibilityLabel("Uploads")
                 .accessibilityIdentifier("drive-uploads")
@@ -282,22 +309,77 @@ private struct DriveListColumn: View {
                     DriveUploadsPopover(model: model)
                 }
             }
-            Button { Task { await newFolder() } } label: { Label("New Folder", systemImage: "folder.badge.plus") }
+            headButton("New folder", glyph: "folder.badge.plus") { Task { await newFolder() } }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .help("New Folder (⇧⌘N)")
                 .disabled(model.searching)
-            Button { pickUploads() } label: { Label("Upload", systemImage: "square.and.arrow.up") }
+            headButton("Upload", glyph: "square.and.arrow.up") { pickUploads() }
                 .keyboardShortcut("u", modifiers: .command)
                 .help("Upload (⌘U)")
-            Button { sharing = selectedEntries.first } label: { Label("Share Link…", systemImage: "link") }
-                .disabled(selectedEntries.count != 1 || selectedEntries.first?.isFile != true)
-                .help("Share Link…")
-            Button { Task { await model.moveToTrash(Array(model.selection)) } } label: {
-                Label("Move to Trash", systemImage: "trash")
+            Menu {
+                Button(DriveLogic.trash) { model.place = .trash }
+                Button(DriveLogic.storage) { model.place = .storage }
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14))
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(width: 32, height: 32)
+                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             }
-            .keyboardShortcut(.delete, modifiers: .command)
-            .disabled(model.selection.isEmpty)
-            .help("Move to Trash (⌘⌫)")
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Drive settings")
+            agentsButton
+        }
+        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        // The selection's trash shortcut, without a toolbar button to carry it.
+        .background {
+            Button("") { Task { await model.moveToTrash(Array(model.selection)) } }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(model.selection.isEmpty)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func headButton(_ title: String, glyph: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: glyph).font(.system(size: 13))
+                Text(title).font(.orbitSidebarLabel)
+            }
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The brand "Agents" button: opens the Drive chat's column, or folds it away again.
+    @ViewBuilder private var agentsButton: some View {
+        if let chat = app.driveChat {
+            Button {
+                if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "ellipsis.bubble").font(.system(size: 13))
+                    Text("Agents").font(.orbitSidebarLabel.weight(.medium))
+                }
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("drive-chat-fab")
         }
     }
 
@@ -356,6 +438,81 @@ private struct DriveListColumn: View {
             }
         }
         group.notify(queue: .main) { if !urls.isEmpty { done(urls) } }
+    }
+}
+
+/// The web's folder tree, left of the list: Drive and the folders under it, each opening on its chevron, the folder on
+/// show lit in the brand tint. Children are read when a node opens (`DriveModel.folders(in:)`) and again when a write
+/// changes something.
+private struct DriveTreeColumn: View {
+    let model: DriveModel
+
+    var body: some View {
+        ScrollView {
+            DriveTreeNode(model: model, id: nil, name: DriveLogic.title, depth: 0, startsOpen: true)
+                .padding(8)
+        }
+        .accessibilityIdentifier("drive-tree")
+    }
+}
+
+private struct DriveTreeNode: View {
+    let model: DriveModel
+    /// The folder's id; nil is the root.
+    let id: String?
+    let name: String
+    let depth: Int
+    var startsOpen = false
+
+    @State private var open: Bool?
+    @State private var children: [DriveEntry]?
+
+    private var isOpen: Bool { open ?? startsOpen }
+    private var lit: Bool { model.folderID == id }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Button { open = !isOpen } label: {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(width: 16, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(children?.isEmpty == true ? 0 : 1)
+                .accessibilityLabel(isOpen ? "Collapse" : "Expand")
+                Button { model.open(folder: id) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder")
+                            .font(.orbitSidebarIcon)
+                            .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                        Text(name)
+                            .font(.orbitListTitle)
+                            .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.trailing, 8)
+                    .frame(height: 34)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.leading, CGFloat(depth) * 14 + 2)
+            .background(lit ? OrbitTokens.Palette.brandTint : Color.clear,
+                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
+            if isOpen, let children {
+                ForEach(children) { folder in
+                    DriveTreeNode(model: model, id: folder.id, name: folder.name, depth: depth + 1)
+                }
+            }
+        }
+        // The children are read once the node is shown, then again after each write the app made.
+        .task(id: model.changes) {
+            children = await model.folders(in: id)?.children
+        }
     }
 }
 
