@@ -35,6 +35,7 @@ struct WikiContentsColumn: View {
                 }
             }
             .listStyle(.plain)
+            .softTopEdgeEffect()
             #if os(macOS)
             // The web's column: no system row separators or striping, a foot of Settings and Share under it.
             .scrollContentBackground(.hidden)
@@ -45,7 +46,6 @@ struct WikiContentsColumn: View {
                 }
             }
             #endif
-            .softTopEdgeEffect()
             .navigationTitle("")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -72,13 +72,24 @@ struct WikiContentsColumn: View {
     /// among several (design §12.3.4, board docs/mocks/wiki-rail-name B). Another space starts at its home.
     private func head(_ space: WikiSpace, _ wiki: WikiModel) -> some View {
         HStack(spacing: 10) {
-            WikiSpacePicker(space: space, spaces: wiki.spaces, title: headFont,
+            #if os(macOS)
+            // The web column's page title.
+            WikiSpacePicker(space: space, spaces: wiki.spaces, title: .orbitPageTitle,
                             pick: { slug in
                                 model.nav.popToRoot()
                                 wiki.selectedSlug = slug
                             },
                             manage: { open(.wikiSettings) },
                             create: { wiki.creating = true })
+            #else
+            WikiSpacePicker(space: space, spaces: wiki.spaces, title: .title3.weight(.semibold),
+                            pick: { slug in
+                                model.nav.popToRoot()
+                                wiki.selectedSlug = slug
+                            },
+                            manage: { open(.wikiSettings) },
+                            create: { wiki.creating = true })
+            #endif
             Spacer(minLength: 0)
         }
         .padding(.vertical, 4)
@@ -90,15 +101,6 @@ struct WikiContentsColumn: View {
         true
         #else
         false
-        #endif
-    }
-
-    /// The space's name: the web column's page title on the Mac.
-    private var headFont: Font {
-        #if os(macOS)
-        .orbitPageTitle
-        #else
-        .title3.weight(.semibold)
         #endif
     }
 

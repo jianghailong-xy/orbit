@@ -42,7 +42,7 @@ private struct DriveChatLive: ViewModifier {
                 }
             }
             .onChange(of: choices) { _, choices in chat.setWorkspaceChoices(choices) }
-            .onChange(of: sheet, initial: true) { _, sheet in
+            .onChange(of: foldedUntilOpened, initial: true) { _, sheet in
                 chat.asSheet = sheet
                 // A panel the page opened folds away at a phone's width and comes back at a wide one.
                 chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)
@@ -53,6 +53,16 @@ private struct DriveChatLive: ViewModifier {
             .onChange(of: chat.focusedSessionID) { _, _ in app.syncConsoleFocus() }
             .onAppear { app.syncConsoleFocus() }
             .onDisappear { app.syncConsoleFocus() }
+    }
+
+    /// Where the web keeps the Drive chat closed until its button opens it: a window narrower than 1200
+    /// (`WIKI_CHAT_WIDTH.docked`), measured on the Mac by the detail column's right edge. The iPad always docks it.
+    private var foldedUntilOpened: Bool {
+        #if os(macOS)
+        return sheet || (chat.windowWidth > 0 && chat.windowWidth < 1200)
+        #else
+        return sheet
+        #endif
     }
 
     /// The owner's workspaces, as Runs in lists them (`driveChatWorkspace`).
@@ -164,20 +174,10 @@ struct DriveChatColumn: View {
             // The detail column's right edge is the window's: what decides whether details stand beside the chat.
             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { chat.windowWidth = $0 }
             #endif
-            .driveChatLive(chat, sheet: foldedUntilOpened(chat), shown: shown)
+            .driveChatLive(chat, sheet: false, shown: shown)
         } else {
             base
         }
-    }
-
-    /// Where the web keeps the Drive chat closed until its button opens it: a window narrower than 1200
-    /// (`WIKI_CHAT_WIDTH.docked`). The Mac measures the window by this column's right edge; the iPad always docks it.
-    private func foldedUntilOpened(_ chat: WikiChatModel) -> Bool {
-        #if os(macOS)
-        return chat.windowWidth > 0 && chat.windowWidth < 1200
-        #else
-        return false
-        #endif
     }
 
     private func panel(_ chat: WikiChatModel) -> some View {
