@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 package main
 
@@ -255,7 +255,7 @@ func writeUnder(t *testing.T, path, rel, content string) string {
 	return file
 }
 
-// startProcess runs sleep with the given directory, and stops it when the test ends.
+// startProcess starts cmd, a sleeper, and stops it when the test ends.
 func startProcess(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
 	if err := cmd.Start(); err != nil {
@@ -265,29 +265,6 @@ func startProcess(t *testing.T, cmd *exec.Cmd) {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
-}
-
-// standOnFakeProcessTable has the sweep read a process table with no processes, and these mount points.
-func standOnFakeProcessTable(t *testing.T, mounts ...string) {
-	t.Helper()
-	fake := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(fake, "self"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("/", filepath.Join(fake, "self", "cwd")); err != nil {
-		t.Fatal(err)
-	}
-	var table strings.Builder
-	table.WriteString("22 1 8:3 / / rw,relatime shared:1 - ext4 /dev/sda3 rw\n")
-	for i, mount := range mounts {
-		table.WriteString(strconv.Itoa(100+i) + " 22 8:3 /scratch " + strings.ReplaceAll(mount, " ", `\040`) + " rw,relatime shared:1 - ext4 /dev/sda3 rw\n")
-	}
-	if err := os.WriteFile(filepath.Join(fake, "self", "mountinfo"), []byte(table.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	previous := procDir
-	procDir = fake
-	t.Cleanup(func() { procDir = previous })
 }
 
 func sweepOnFullDisk(f *resumableFixture) {
@@ -485,9 +462,7 @@ func TestResumableSweepKeeps(t *testing.T) {
 		{name: "a process working in it", prepare: func(t *testing.T, f *resumableFixture, path, session string) {
 			dir := filepath.Dir(writeUnder(t, path, "sub/tracked.txt", "x\n"))
 			commitAndPush(t, path, "sub/tracked.txt", "x\n")
-			cmd := exec.Command("sleep", "600")
-			cmd.Dir = dir
-			startProcess(t, cmd)
+			startProcess(t, sleeper(dir))
 			ageCheckout(t, path, 20)
 		}},
 		{name: "a process holding one of its files open from elsewhere", prepare: func(t *testing.T, f *resumableFixture, path, session string) {
@@ -496,8 +471,7 @@ func TestResumableSweepKeeps(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command("sleep", "600")
-			cmd.Dir = t.TempDir()
+			cmd := sleeper(t.TempDir())
 			cmd.Stdout = held
 			startProcess(t, cmd)
 			_ = held.Close()
@@ -505,19 +479,16 @@ func TestResumableSweepKeeps(t *testing.T) {
 		}},
 		{name: "a process running an executable from it", prepare: func(t *testing.T, f *resumableFixture, path, session string) {
 			ignoring(t, path, "dist/")
-			sleep, err := exec.LookPath("sleep")
-			if err != nil {
-				t.Fatal(err)
-			}
+			sleep, args := sleeperProgram(t)
 			content, err := os.ReadFile(sleep)
 			if err != nil {
 				t.Fatal(err)
 			}
-			copied := writeUnder(t, path, "dist/sleep", string(content))
+			copied := writeUnder(t, path, "dist/"+filepath.Base(sleep), string(content))
 			if err := os.Chmod(copied, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command(copied, "600")
+			cmd := exec.Command(copied, args...)
 			cmd.Dir = t.TempDir()
 			startProcess(t, cmd)
 			ageCheckout(t, path, 20)
@@ -707,9 +678,7 @@ func TestResumableSweepReadsAMountPointWithASpaceInItsPath(t *testing.T) {
 	if err := os.Rename(root, spaced); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(spaced, root); err != nil {
-		t.Fatal(err)
-	}
+	linkDirectory(t, spaced, root)
 	resolved, err := filepath.EvalSymlinks(spaced)
 	if err != nil {
 		t.Fatal(err)
@@ -994,18 +963,11 @@ func TestResumableSweepStopsAtAFirstQuestionThatFails(t *testing.T) {
 // A machine that cannot say which processes are in a checkout, as on any without Linux's /proc, keeps
 // them all, on the first look and on the second.
 func TestResumableSweepTakesNothingWhereItCannotSeeProcesses(t *testing.T) {
-	blind := func(t *testing.T) {
-		previous := procDir
-		procDir = filepath.Join(t.TempDir(), "no-proc")
-		t.Cleanup(func() { procDir = previous })
-	}
+	blind := func(t *testing.T) { blindToProcesses(t) }
 	t.Run("with no mount table", func(t *testing.T) {
 		f := newResumableFixture(t)
 		path := f.checkout(t, "sess-resumable")
-		standOnFakeProcessTable(t)
-		if err := os.Remove(filepath.Join(procDir, "self", "mountinfo")); err != nil {
-			t.Fatal(err)
-		}
+		standWithoutMountTable(t)
 
 		sweepOnFullDisk(f)
 
@@ -1097,9 +1059,7 @@ func TestResumableSweepLooksAgainImmediatelyBeforeItRemoves(t *testing.T) {
 			}
 		}},
 		{"a process moved in", func(t *testing.T, f *resumableFixture, path string) {
-			cmd := exec.Command("sleep", "600")
-			cmd.Dir = path
-			startProcess(t, cmd)
+			startProcess(t, sleeper(path))
 			ageCheckout(t, path, 20)
 		}},
 	}
@@ -2557,12 +2517,7 @@ func TestResumableSweepWaitLeavesTheFirstHalfItsFiveMinutes(t *testing.T) {
 // A look that could not run says nothing about what can go, so the next sweep looks, and takes what it finds.
 func TestResumableLookThatCouldNotRunStartsNoWait(t *testing.T) {
 	const session = "sess-parked"
-	blind := func(t *testing.T) func() {
-		previous := procDir
-		procDir = filepath.Join(t.TempDir(), "no-proc")
-		t.Cleanup(func() { procDir = previous })
-		return func() { procDir = previous }
-	}
+	blind := blindToProcesses
 	cases := []struct {
 		name string
 		// inTheWay stands in the way of this one look, and answers what clears it.
@@ -2720,9 +2675,7 @@ func TestResumableLookThatTheSecondLookKeptStartsAWait(t *testing.T) {
 			s.set(func() { s.answers[session] = "kept" })
 		}},
 		{"a process moved in", func(t *testing.T, s *resumableSchedule, path string) {
-			cmd := exec.Command("sleep", "600")
-			cmd.Dir = path
-			startProcess(t, cmd)
+			startProcess(t, sleeper(path))
 		}},
 		{"a repository turned up in a dependency directory, which only this look searches", func(t *testing.T, s *resumableSchedule, path string) {
 			ignoring(t, path, "node_modules/")
