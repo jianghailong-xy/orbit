@@ -69,14 +69,20 @@ public struct SignInMethods: Codable, Equatable, Sendable {
     public let password: Bool
     public let google: Bool
     public let googleSignup: Bool
+    /// Sign in with Apple is on (the server's APPLE_SIGN_IN_CLIENT_IDS): the iOS app offers it.
+    public let apple: Bool
+    /// …and opens an account for an Apple ID that has none.
+    public let appleSignup: Bool
 
     /// Every server from before Google sign-in, and any server that has it switched off.
     public static let passwordOnly = SignInMethods(password: true, google: false, googleSignup: false)
 
-    public init(password: Bool, google: Bool, googleSignup: Bool) {
+    public init(password: Bool, google: Bool, googleSignup: Bool, apple: Bool = false, appleSignup: Bool = false) {
         self.password = password
         self.google = google
         self.googleSignup = googleSignup
+        self.apple = apple
+        self.appleSignup = appleSignup
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,7 +90,30 @@ public struct SignInMethods: Codable, Equatable, Sendable {
         password = try c.decodeIfPresent(Bool.self, forKey: .password) ?? true
         google = try c.decodeIfPresent(Bool.self, forKey: .google) ?? false
         googleSignup = try c.decodeIfPresent(Bool.self, forKey: .googleSignup) ?? false
+        apple = try c.decodeIfPresent(Bool.self, forKey: .apple) ?? false
+        appleSignup = try c.decodeIfPresent(Bool.self, forKey: .appleSignup) ?? false
     }
+}
+
+/// `POST /auth/apple`: what Apple gave the app — the identity token, the raw nonce whose sha256 the
+/// request carried, the one-time authorization code, and the name Apple shares only the first time.
+public struct AppleSignInRequest: Codable, Equatable, Sendable {
+    public let identityToken: String
+    public let nonce: String
+    public let authorizationCode: String?
+    public let name: String?
+    public init(identityToken: String, nonce: String, authorizationCode: String?, name: String?) {
+        self.identityToken = identityToken
+        self.nonce = nonce
+        self.authorizationCode = authorizationCode
+        self.name = name
+    }
+}
+
+/// `DELETE /users/me`: the account is closed, and its content erased by `purgeBy`.
+public struct AccountClosed: Codable, Equatable, Sendable {
+    public let closed: Bool
+    public let purgeBy: String
 }
 
 /// `POST /auth/google/exchange` (§4.3): the ticket the callback brought back, and the PKCE verifier

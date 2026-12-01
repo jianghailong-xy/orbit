@@ -101,6 +101,10 @@ struct SettingsHomeView: View {
     /// This device's own answer to "may Orbit alert you" — nil until asked.
     @State private var alertsAllowed: Bool?
     @State private var confirmingSignOut = false
+    /// Delete Account: asked first, then the request under way, then why it failed if it did.
+    @State private var confirmingDelete = false
+    @State private var deletingAccount = false
+    @State private var deleteFailure: String?
     /// The avatar and name are the page's title while they are on screen; the bar names the page
     /// once they have scrolled under it.
     @State private var headerScrolledAway = false
@@ -125,6 +129,7 @@ struct SettingsHomeView: View {
                 }
             }
             signOutSection
+            deleteAccountSection
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -138,6 +143,19 @@ struct SettingsHomeView: View {
         .orbitConfirmation(SettingsCopy.signOutTitle, isPresented: $confirmingSignOut) {
             Button(SettingsCopy.signOut, role: .destructive) { model.logout() }
             Button(SharePanelCopy.cancel, role: .cancel) {}
+        }
+        // Deleting the account (App Store Review Guideline 5.1.1(v)) says what it does before it is done.
+        .orbitConfirmation(SettingsCopy.deleteAccountTitle, isPresented: $confirmingDelete) {
+            Button(SettingsCopy.deleteAccountConfirm, role: .destructive) { deleteAccount() }
+            Button(SharePanelCopy.cancel, role: .cancel) {}
+        } message: {
+            Text(SettingsCopy.deleteAccountMessage)
+        }
+        .alert(SettingsCopy.deleteAccountFailed, isPresented: Binding(
+            get: { deleteFailure != nil }, set: { if !$0 { deleteFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deleteFailure ?? "")
         }
         .sheet(isPresented: $editingProfile) {
             ProfileEditSheet(name: model.user?.name ?? "")
@@ -274,6 +292,33 @@ struct SettingsHomeView: View {
             return SettingsHome.githubValue(model.github)
         default:
             return nil
+        }
+    }
+
+    /// Delete Account, last and apart from Sign out: the account and everything in it, for good.
+    private var deleteAccountSection: some View {
+        Section {
+            Button(role: .destructive) { confirmingDelete = true } label: {
+                Label {
+                    Text(deletingAccount ? SettingsCopy.deletingAccount : SettingsCopy.deleteAccount)
+                } icon: {
+                    if deletingAccount {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "person.crop.circle.badge.xmark").foregroundStyle(Color.red)
+                    }
+                }
+            }
+            .disabled(deletingAccount)
+        }
+    }
+
+    private func deleteAccount() {
+        deletingAccount = true
+        Task {
+            let failure = await model.deleteAccount()
+            deletingAccount = false
+            deleteFailure = failure
         }
     }
 
