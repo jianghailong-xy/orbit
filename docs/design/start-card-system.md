@@ -28,9 +28,11 @@ The preview is the card in the conversation. It has three states.
 
 | State | Content |
 | --- | --- |
-| Live (waiting for the owner) | Heading `Start this project?`; one line `<project> · N criteria · N tasks`; a footer row `View details & act` with a `›` at the right, drawn in the accent colour. |
-| Stale (the request changed after the card was drawn) | The same heading and project line; one reason line under it (`The request changed after this was drawn.`); a footer row `View details` with `›`, drawn in the muted colour. Pressing it still opens the review. |
-| Started | The record, not a question: heading `Started`; one line `<project> · T0 running · <age> ago` (the first started task and how long ago); a footer row `View project` with `›`, drawn neutral. |
+| Live (waiting for the owner) | Heading `START_PROJECT_TITLE`; the summary line `startPreviewSummary(project, criteria, tasks)` (`<project> · N criteria · N tasks`); a footer row `START_VIEW_DETAILS_AND_ACT` with a `›` at the right, drawn in the accent colour. |
+| Stale (the request changed after the card was drawn) | The same heading and summary line; one reason line under it, `START_REQUEST_GONE`; a footer row `START_VIEW_DETAILS` with `›`, drawn in the muted colour. Pressing it still opens the review. |
+| Started | The record the conversation already draws after a start, not a question; drawn neutral (grey border, white fill). It is not redefined here. |
+
+All copy comes from the named constants and functions in `src/web/src/lib/projectStart.ts` (and its OrbitKit and Android counterparts); a client never invents new text. Strings quoted in this document in backticks that are not such names are illustrative. |
 
 A live preview is accented (blue border, tinted fill); the started record is neutral (grey border, white fill). The whole preview is one press target.
 
@@ -46,7 +48,7 @@ Rules for the surface:
 
 - It is a dialog or sheet (see section 8 for the container per client).
 - **No nested framed card.** Inside the review there is no card border, no card heading, no second title. The content is drawn straight on the surface.
-- **One heading**: the surface's own title `Start this project?`, with the `FROM ORBIT` badge next to it.
+- **One heading**: the surface's own title `START_PROJECT_TITLE`, with the `FROM ORBIT` badge next to it.
 - The close control is `✕` on desktop dialogs and `Close` on a phone sheet.
 
 ## 2. Three zones, one order
@@ -55,8 +57,8 @@ The document inside the review always has these zones in this order (top to bott
 
 | Zone | Name | Content |
 | --- | --- | --- |
-| A | Header | Project name; who asked and when (`The coordinator asked 42m ago`). |
-| B | Decision | The coordinator's own words (quote, with `More`); `Done when · N criteria` (criteria list, at most 4 shown, each clamped to 2 lines, then `Read all N in full`); `How it runs` (the settings, section 5). |
+| A | Header | Project name; who asked and when: `startAskedLine(ago)` (`START_COORDINATOR_ASKED` + age). |
+| B | Decision | The coordinator's own words (quote, with `More`); `startDoneWhenHead(N)` (every criterion is listed, each clamped to 2 lines; the `Read all N in full` link appears only while a clamp hides text, so a folded list never invites signing unread); `How it runs` (the settings, section 5). |
 | C | Plan | `Plan · N tasks`, the graph or the list (section 4), and `View tasks ›`. |
 
 The **footer is pinned** to the bottom of the surface and never scrolls with the content. It holds, top to bottom: the stale reason (only when stale), the buttons, and one note line `Starts <first tasks> now · confirms these N criteria · seal <id>`.
@@ -77,7 +79,7 @@ Boundaries: 720 belongs to regular; 1100 belongs to wide.
 
 Units are each platform's layout unit and the numbers are the same: **px** on web, **pt** on iOS, iPadOS and macOS, **dp** on Android. The widths are the shared constants in section 7, with a parity test on each client.
 
-In the wide layout the left column is `min(680, 52% of the surface width)`; at 1100 and above the 680 normally applies.
+In the wide layout the plan column is exactly 680 and the decision column takes the rest (web: `grid-template-columns: minmax(0, 680px) minmax(0, 1fr)`).
 
 ## 4. The plan rule
 
@@ -85,10 +87,10 @@ One rule decides how zone C draws. The inputs are: does the client have drawable
 
 **Plan area** is the width of the plan's own container (the wide left column, or the single column) less its padding.
 
-1. **Fits → fitted whole.** If the whole graph can be drawn at a scale of `>= 0.7` of the plan area width (that is, the scale needed to fit the widest level into the area is at least 0.7), draw the whole graph, as tall as it needs to be, no scrolling inside the plan. The scale is capped at 0.85. A `⤢` control opens the full-screen graph.
+1. **Fits → fitted whole.** If the whole graph can be drawn at a scale of `>= 0.7` of the plan area width (that is, the scale needed to fit the widest level into the area is at least 0.7), draw the whole graph, as tall as it needs to be, no scrolling inside the plan. The scale is `min(1, fit scale)`: never above natural size (web `planStripHeight` uses `Math.min(1, …)`, the graph `maxZoom` is 1). A `⤢` control opens the full-screen graph.
 2. **Wide and not fitting → pannable graph.** In the wide layout the graph is drawn in the left column at scale `0.75`, panned and zoomable, opened at its **frontier** (the ready tasks) near the top, filling the column's height. It carries the chip `N tasks · N ready to run · zoom out for the whole plan`, the `⤢` control, and zoom controls `+`, `−`, fit.
 3. **One column and not fitting → fixed-height preview.** In compact and regular layouts the graph is drawn as a preview of fixed height **260** (px, pt, dp), opened at its frontier, not pannable inside (it scrolls with the page, so an in-canvas drag would fight the sheet's scroll). It shows `Tap to open the whole graph ⤢` at the bottom, and a press anywhere on it opens the full-screen graph.
-4. **No drawable graph → level list.** Only when the client cannot draw the graph: no graph data (an older server), a folded or truncated read of the plan, or the graph code failed to load. The list shows `Plan · N tasks in N levels`, at most 7 levels (`1  T1 · T6  2 in parallel`, or `2  T2  <title>`), then `View tasks ›   Task graph ⤢`.
+4. **No drawable graph → level list.** Only when the client cannot draw the graph: no graph data (an older server), a folded or truncated read of the plan, or the graph code failed to load. The list shows `startPlanHead(N, levels)`, every level (`1  T1 · T6  2 in parallel`, or `2  T2  <title>`, illustrative), then `START_VIEW_TASKS` and `START_TASK_GRAPH ⤢`.
 
 The list is never chosen because the graph is big or the screen is small; only because there is no graph to draw. Every graph variant ends with `View tasks ›`.
 
@@ -110,14 +112,14 @@ This restores the one-row-per-setting change that was earlier withdrawn; the own
 - **Buttons** are `Chat about this` (secondary, left) and `Start the project` (primary, rightmost). The order is the same at every width; it never flips.
 - On a **phone** (compact layout) the two buttons sit side by side and are **equal width**. On wider surfaces they are right-aligned at natural width and the primary carries the key hint `⏎`.
 - **Enter / Return starts the project only while the review is open** (and Start is enabled). It does nothing from the conversation preview or elsewhere.
-- **The owner's own `Start…`** (from the project page; nobody asked) has **no `Chat about this`**, and zone A says `Nobody asked yet · opens a coordinator when it starts` instead of `The coordinator asked <age> ago`. The coordinator's quote is not drawn.
-- **Stale**: the reason `The request changed after this was drawn: read the new one before starting.` is drawn **above the footer buttons** (left-aligned, warning colour); `Start the project` is **disabled** (dimmed); the owner can still read everything and may still use Chat.
+- **The owner's own `Start…`** (from the project page; nobody asked) has **no `Chat about this`**, and zone A says `startNobodyAskedLine(hasCoordinator)` (`START_NOBODY_ASKED`, plus `START_NO_COORDINATOR_YET` when there is no coordinator) instead of `startAskedLine(ago)`. The coordinator's quote is not drawn.
+- **Stale**: the reason `START_REQUEST_GONE` (the same text as in the preview) is drawn **above the footer buttons** (left-aligned, warning colour); `Start the project` is **disabled** (dimmed); the owner can still read everything and may still use Chat.
 
 | State | Chat about this | Start the project | Zone A line | Extra |
 | --- | --- | --- | --- | --- |
-| Coordinator asked | yes | enabled | `The coordinator asked <age> ago` | coordinator quote shown |
-| Owner's own `Start…` | no | enabled | `Nobody asked yet · opens a coordinator when it starts` | no quote |
-| Stale | yes | disabled | as above | reason above the footer |
+| Coordinator asked | yes | enabled | `startAskedLine(ago)` | coordinator quote shown |
+| Owner's own `Start…` | no | enabled | `startNobodyAskedLine(hasCoordinator)` | no quote |
+| Stale | yes | disabled | as the state it was drawn in | `START_REQUEST_GONE` above the footer |
 
 ## 7. Shared numbers
 
@@ -127,13 +129,10 @@ Every client names these as constants and a parity test pins them to this table.
 | --- | --- | --- |
 | Compact upper bound | `720` | Layout is compact below it; regular from it. |
 | Wide lower bound | `1100` | Layout is wide from it; regular below it. |
-| Wide plan column | `680` | Width of the left (plan) column in the wide layout (also `min` with 52% of the surface). |
+| Wide plan column | `680` | Width of the left (plan) column in the wide layout. |
 | Fit scale | `0.7` | A whole-graph fit is accepted at this scale of the plan area or larger. |
-| Fit scale cap | `0.85` | The largest scale a fitted graph is drawn at. |
 | Pannable scale | `0.75` | The starting scale of the pannable graph. |
 | Preview height | `260` | Fixed height of the one-column plan preview. |
-| Criteria shown | `4` | Criteria listed before `Read all N in full`; each clamps to 2 lines. |
-| List levels shown | `7` | Levels listed in the fallback plan list. |
 
 Units: px (web), pt (iOS, iPadOS, macOS), dp (Android).
 
