@@ -54,7 +54,13 @@ Docker, run another OS, or be one the owner does not want an agent to install th
   Nothing in that profile changes; this design adds Pods beside it.
 - **Production, on .3** ([deployment record](managed-runner-k3s-xfs-deployment.md)):
   - single-node k3s v1.37;
-  - Ceph Tentacle with two HDD OSDs on that same host, pool `kubernetes` at size 2 / min_size 1;
+  - Ceph Tentacle with one monitor, one manager and two HDD OSDs, pool `kubernetes` at size 2 / min_size 1. They run
+    on **10.66.0.2** (LAN 192.168.1.12), not on .3: a probe on 2026-12-01 found no Ceph port open on .3, although the
+    deployment record says Ceph shares the runner node;
+  - no NetworkPolicy in any namespace, although kube-router's policy chains are loaded. From a runner Pod the probe
+    reached the Ceph monitor, the Kubernetes API, the kubelet, the registry at 10.66.0.1:5000, SSH on other hosts and
+    the LAN router. Runner egress is outside this design (Q9), but it is why §4.4 must hold from a sandbox's first
+    second;
   - Ceph-CSI v3.18.2 with Orbit's XFS reflink patch, mounted with `rbd-nbd`;
   - StorageClass `runner-data-xfs`, with `reclaimPolicy: Retain`;
   - runners in namespace `orbit-cloud`, with 10 TiB usable and 1 TiB headroom budgeted for runner volumes;
@@ -198,8 +204,8 @@ deletes the Pod; the PVC, and with it every file the agent installed or wrote an
 - **The manager reads nothing from the PVC.** What it needs from the image (environment, working directory) comes from
   the registry and is kept on the row (§4.5). A sandbox can rewrite anything on its own volume, and no decision
   outside the sandbox ever depends on it.
-- **Durability is the runners' durability.** On .3, Ceph keeps two copies on two disks of the one host. A disk can fail
-  without loss; the host cannot. A sandbox's storage is no safer than a runner's, and nothing backs it up.
+- **Durability is the runners' durability.** Ceph keeps two copies on two disks of one host (10.66.0.2). A disk can
+  fail without loss; that host cannot. A sandbox's storage is no safer than a runner's, and nothing backs it up.
 - **On a stop,** the Pod is deleted and the PVC kept. Before a wake creates the next Pod, the manager waits until the
   volume's previous VolumeAttachment is gone, as it does for a runner's volume.
 
@@ -240,7 +246,8 @@ with `IMAGE_TOO_LARGE`.
    `tmpfs` on `/run`; and the container's `/etc/resolv.conf` and `/etc/hosts`, bound over the image's.
 2. **It proves its egress before it accepts any command.** A connection to every target in `sandboxProbeTargets`
    must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
-   (6443) on the node's private and public addresses. A refusal at an address where nothing listens would prove
+   (6443) on the node's private and public addresses, the Ceph monitor (10.66.0.2:3300 and :6789) and the registry
+   (10.66.0.1:5000). A refusal at an address where nothing listens would prove
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
    sandbox's network is not yet confined". If they are not refused within 60 s, the supervisor exits, and the sandbox
    fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules.
@@ -333,7 +340,7 @@ start:
   - Ceph bytes (`diskGiB`) are reserved on create, and released in the transaction that purges it, or that deletes the
     PVC of a sandbox that failed before it first ran (§6).
 - **The node.** Each running sandbox adds a gVisor sandbox process and an `rbd-nbd` daemon on the node. Their memory
-  counts against the node, beside Ceph's own. The spike measures both (§12), and the profile's per-sandbox memory
+  counts against the node. The spike measures both (§12), and the profile's per-sandbox memory
   request includes them.
 - **Per account:**
   - at most **2 running** and **5 kept** (running plus stopped);
@@ -616,10 +623,11 @@ constraint. Purged rows are kept 30 days, then deleted.
     mount inside the sandbox and drops it from every command it runs. It is still more power next to a gVisor flaw
     than a container without it, which is the cost S16 accepted for keeping the whole filesystem.
   - **The chroot** is a convenience, not a boundary (§4.3).
-- **The node runs Ceph.** On .3, a sandbox shares its host with the Ceph daemons that hold every account's data. That
-  makes gVisor and the NetworkPolicy (§4.4) the two locks between a hostile image and all of it. The NetworkPolicy
-  refuses the node by every address, and is proven by the canary and by each Pod's own probe before a command runs.
-  Neither lock may be turned off for a sandbox.
+- **Ceph is one network hop away.** The Ceph daemons that hold every account's data run on 10.66.0.2, which .3's Pods
+  reach over the private network today (§1). A sandbox shares .3's kernel with the runners, through gVisor. That makes
+  gVisor and the NetworkPolicy (§4.4) the two locks between a hostile image and that data. The NetworkPolicy refuses
+  every private address, so 10.66.0.2 and 192.168.1.12 among them, and the node by every address. It is proven by the
+  canary and by each Pod's own probe before a command runs. Neither lock may be turned off for a sandbox.
 - **Who may use sandboxes (S18).** Every enabled account, open sign-up included, on any machine it registers (S15).
   The per-account caps and the sandboxes' budget bound what one account can take.
 - **The account is the boundary between people (S9).** Any session of an account, and its owner, can use any of its
@@ -724,7 +732,7 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
   WebSocket upgrades, duration or idle time.
 - **Q7.** Which RBAC verb a WebSocket `pods/exec` needs on k3s v1.37.
 - **Q8.** The sandbox budget on .3: how much of the 10 TiB usable goes to sandboxes, and the CPU, memory, Pods and
-  attachments all running sandboxes may hold. The node has 8 CPU and 62 GiB and also runs Ceph. A starting point for
+  attachments all running sandboxes may hold. The node has 8 CPU and 62 GiB and runs up to 32 runners. A starting point for
   the owner and operator to correct: 1 TiB of Ceph, 4 CPU and 16 GiB of requests, 8 Pods and 8 attachments. The canary (§3) counts in them, and
   in the namespace's ResourceQuota.
 - **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
