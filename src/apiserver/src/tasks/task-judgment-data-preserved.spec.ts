@@ -3695,7 +3695,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2010 sets fastupdate = on and gin_pending_list_limit = 256 on run_event's trigram index (1220 had turned
       // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
       // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
-      '2010_run_event_text_trgm_small_pending_list'],
+      '2010_run_event_text_trgm_small_pending_list',
+      // 2047 adds the nullable workspace.system_purpose with a CHECK (NULL, or DRIVE_CHAT with a runner) and a partial
+      // unique index on (owner_id, system_purpose) over live rows. Only `workspace` is touched, catalog only (every row
+      // holds NULL): no task, preserved relation, trigger, function or DONE fence changes, and no row is written.
+      '2047_workspace_system_purpose'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

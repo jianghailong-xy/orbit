@@ -1696,6 +1696,14 @@ model Workspace {
   // Sidebar display order set by drag-to-reorder; NULL sorts last (after positioned
   // workspaces, by createdAt) so existing/new ones stay oldest-first until reordered.
   position            Int?      @map("position")
+  /// A workspace Orbit made for itself (migration 2047); NULL for every workspace a person made. DRIVE_CHAT is the
+  /// owner's one Drive-chat workspace on their Orbit Cloud runner, workDir /home/orbit/Drive
+  /// (docs/drive-chat-runs-on-cloud.md): hidden from every owner-facing workspace read (workspaces/visible-workspace.ts)
+  /// and taking no session but a Drive chat. The CHECK (`workspace_system_purpose_chk`: DRIVE_CHAT, with a runner) and
+  /// the partial unique index (`workspace_owner_system_purpose_key` on (owner_id, system_purpose) WHERE system_purpose
+  /// IS NOT NULL AND deleted_at IS NULL: one per owner) live in the migration because schema.prisma cannot express a
+  /// partial index, as `Agent.name`'s does.
+  systemPurpose       String?   @map("system_purpose")
 
   sessions      Session[]
   subagentRuns  SubagentRun[] // remote SubAgent runs that ran here (docs/subagent-design.md §10)
