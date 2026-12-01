@@ -418,6 +418,19 @@ and both apiservers restarted, the running Pod kept its image; the runner's next
 message, ran the previous image and resumed its session from the volume; rolling forward the same way gave the current
 image back.
 
+**A standing image skew.** During a gapless deploy two apiserver processes may pin different runner images; the manager
+then creates, rolls and updates nothing until they agree, and a waking runner shows `RUNNER_IMAGE_SKEW` (no deadline
+runs). The lines to look for in the apiserver log:
+
+- warn, once per mapping: `managed runner <id>: RUNNER_IMAGE_SKEW: live apiserver processes pin other runner images: …; nothing is started until they agree`
+- error, once per process after 10 minutes of skew, then hourly: `managed runners: RUNNER_IMAGE_SKEW since <time>: live apiserver processes pin other runner images: …; nothing is created, rolled or updated until they agree`
+
+A skew normally ends within the deploy's overlap (S7: waiters came up READY once the old process stopped). The error
+line means it did not: the peers it names are still alive. Find the process it lists, finish the deploy or stop the stale
+process (a deploy killed midway leaves `-next` running), and the next read agrees and work resumes with no manual
+unpin. Do not edit `runner.image` to force it. Drive any rollback from a checkout that has the current `deploy-stage.sh`,
+and roll back only to the pinned or previous image (docs/managed-runner-image-skew-design.md, "What stays open").
+
 **Roll the apiserver back.** Migrations only go forward. An apiserver from before the managed-runner feature ignores the
 managed tables, but it also does not hold managed runners to their generation, so do not roll back past it with a managed
 Pod running: put every runner to sleep, switch the feature off, and leave the admission webhook in place (answered by
