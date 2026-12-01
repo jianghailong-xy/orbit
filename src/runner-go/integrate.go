@@ -264,7 +264,7 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 	// project's FIRST landing hits. Same expansion the session path does in sessionExecDir, done
 	// once so the checkout check and the scratch worktree both work from the resolved path.
 	workDir := expandTilde(cmd.WorkDir)
-	repoRoot, err := git(workDir, "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(workDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": fmt.Sprintf("%s is not a git checkout: %v", workDir, err),
@@ -2342,7 +2342,7 @@ func sweepIntegrationScratch(roots []string, active func(jobID string) bool) {
 // directory itself names; one whose repository is gone, or that is not a worktree at all, is
 // removed as a plain directory.
 func removeIntegrationScratch(path string) {
-	if common, err := git(path, "rev-parse", "--git-common-dir"); err == nil && common != "" {
+	if common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir")); err == nil && common != "" {
 		if !filepath.IsAbs(common) {
 			common = filepath.Join(path, common)
 		}

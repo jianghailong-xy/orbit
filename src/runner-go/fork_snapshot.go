@@ -106,7 +106,7 @@ func forkCheckoutDir(sessionID string) (string, error) {
 	}
 	cwd, err := os.Getwd()
 	if err == nil {
-		if top, err := git(cwd, "rev-parse", "--show-toplevel"); err == nil && top != "" {
+		if top, err := gitPathOut(git(cwd, "rev-parse", "--show-toplevel")); err == nil && top != "" {
 			return top, nil
 		}
 	}
@@ -226,7 +226,7 @@ func checkForkSubmodules(dir string) error {
 	readEnv := append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	for _, p := range paths {
 		sub := filepath.Join(dir, p)
-		if top, err := git(sub, "rev-parse", "--show-toplevel"); err != nil || filepath.Clean(top) != filepath.Clean(sub) {
+		if top, err := gitPathOut(git(sub, "rev-parse", "--show-toplevel")); err != nil || !samePath(top, sub) {
 			continue
 		}
 		status, err := gitEnv(sub, readEnv, "status", "--porcelain", "--ignore-submodules=none")
@@ -258,7 +258,7 @@ func forkSubmoduleRefusal(path, why string) error {
 // forkWorkDirOf is the main checkout of the repository dir belongs to: the workDir itself for the
 // workDir, its main worktree for a session's linked worktree.
 func forkWorkDirOf(dir string) string {
-	common, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := gitPathOut(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 	if err != nil || common == "" {
 		return dir
 	}
@@ -335,7 +335,7 @@ func (g *forkRefGC) sweep(repoDirs []string, open []string, now time.Time) []str
 		if dir == "" || !isGitRepo(dir) {
 			continue
 		}
-		common, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		common, err := gitPathOut(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 		if err != nil || seenRepo[common] {
 			continue
 		}

@@ -1447,7 +1447,7 @@ func TestARestartLeavesAMissingCheckoutAwayHoweverItWent(t *testing.T) {
 					t.Fatalf("restart %d: execDir %q, refusal %+v", restart, execDir, job.SourceRefusal)
 				}
 				if job.WT == nil || job.WT.Path != path || job.WT.Branch != "orbit/sess-away" || job.WT.Session != "sess-away" ||
-					job.WT.RepoDir != mustGit(t, f.repo, "rev-parse", "--show-toplevel") || job.IsolationStatus != isoWorktree {
+					job.WT.RepoDir != mustGitPath(t, f.repo, "rev-parse", "--show-toplevel") || job.IsolationStatus != isoWorktree {
 					t.Fatalf("restart %d: a supervisor must know the checkout it will stand on: %+v, isolation %q", restart, job.WT, job.IsolationStatus)
 				}
 				if job.WT.BaseSha != fork {

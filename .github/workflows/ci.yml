@@ -337,6 +337,11 @@ jobs:
         shell: bash
         working-directory: src/runner-go
     steps:
+      # The runner image's Git ships core.autocrlf=true, which would check every source file out with CRLF; the
+      # tests that read the runner's own source match it line by line, as on Linux and macOS.
+      - name: Check out with the repository's own line endings
+        working-directory: .
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

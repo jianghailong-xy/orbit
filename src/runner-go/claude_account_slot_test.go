@@ -15,7 +15,7 @@ func claudeAccountSlotTestHomes(t *testing.T) (home, orbitHome string) {
 	t.Helper()
 	root := t.TempDir()
 	home, orbitHome = filepath.Join(root, "home"), filepath.Join(root, "orbit")
-	t.Setenv("HOME", home)
+	setTestUserHome(t, home)
 	t.Setenv("ORBIT_HOME", orbitHome)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	return home, orbitHome
@@ -32,6 +32,9 @@ func assertClaudeAccountSlotPrivateDir(t *testing.T, dir string) {
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 		t.Fatalf("%s mode = %04o, want 0700", dir, info.Mode().Perm())
+	}
+	if err := privateACLProblem(dir); err != nil {
+		t.Fatal(err)
 	}
 }
 
