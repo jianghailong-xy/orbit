@@ -776,7 +776,7 @@ public enum StartProject {
     /// The pannable plan's chip: the graph's own summary, and while the plan is opened at a scale
     /// the fit scale would not show whole, how to see it whole (web's `ProjectCanvas` panel).
     public static func pannableChip(_ summary: String, zoom: Double) -> String {
-        zoom >= planGraphMinFit ? "\(summary) · zoom out for the whole plan" : summary
+        zoom >= planGraphMinFit ? "\(summary) · \(zoomOutForWholePlan)" : summary
     }
 
     /// How far below the preview's top edge its frontier sits.
