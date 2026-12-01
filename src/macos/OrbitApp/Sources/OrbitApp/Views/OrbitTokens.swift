@@ -40,6 +40,8 @@ enum OrbitTokens {
         static let brandTintHover = Color(light: OrbitTokens.hex(0xE1EBFF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.24))
         /// `--warning-solid`: the sidebar's waiting counts.
         static let warningSolid = Color(light: OrbitTokens.hex(0xFA8C16), dark: OrbitTokens.hex(0xE0902B))
+        /// `--error-solid`: a failed count, a cancelled prerequisite's lock.
+        static let errorSolid = Color(light: OrbitTokens.hex(0xD4380D), dark: OrbitTokens.hex(0xE5613C))
         /// `--success-solid`: an online dot.
         static let successSolid = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x3FB45B))
         /// `.app-shell --canvas`: the window behind the panel, which the sidebar sits on. Light is
@@ -98,6 +100,8 @@ enum OrbitTokens {
         static let listRowH: CGFloat = 8
         /// A list's inset from the panel's edge.
         static let listInset: CGFloat = 8
+        /// `.app-view--doc`: a page's side padding (Projects, a project, Tasks).
+        static let pageSide: CGFloat = 32
     }
 
     // MARK: Radii (points)
@@ -109,6 +113,10 @@ enum OrbitTokens {
         static let row: CGFloat = 6
         /// A status pill.
         static let pill: CGFloat = 10
+        /// A card, a button and a segmented track.
+        static let card: CGFloat = 10
+        /// A field, a banner and a segment inside its track.
+        static let field: CGFloat = 8
         /// The composer's box.
         static let composer: CGFloat = 24
         /// An inline code chip.

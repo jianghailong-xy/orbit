@@ -28,11 +28,11 @@ struct MacTasksTable<Banners: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             // The window's toolbar band already holds the web's 24pt above the page.
             header
-                .padding(.horizontal, 32)
+                .padding(.horizontal, OrbitTokens.Space.pageSide)
             banners
                 .padding(.horizontal, 20)
             columnHead
-                .padding(.horizontal, 32)
+                .padding(.horizontal, OrbitTokens.Space.pageSide)
             rows
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -127,7 +127,7 @@ struct MacTasksTable<Banners: View>: View {
             GeometryReader { geo in
                 let total = CGFloat(max(overview.total, 1))
                 HStack(spacing: 0) {
-                    Color.green.frame(width: geo.size.width * CGFloat(overview.done) / total)
+                    OrbitTokens.Palette.successSolid.frame(width: geo.size.width * CGFloat(overview.done) / total)
                     OrbitTokens.Palette.brand.frame(width: geo.size.width * CGFloat(overview.running) / total)
                     Spacer(minLength: 0)
                 }
@@ -278,7 +278,7 @@ struct MacTasksTable<Banners: View>: View {
             .foregroundStyle(OrbitTokens.Palette.text3)
             .padding(.horizontal, 8)
             .frame(height: 22)
-            .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
     }
 
     private func initial(_ name: String, diameter: CGFloat) -> some View {
@@ -380,7 +380,7 @@ struct MacTasksTable<Banners: View>: View {
                 }
                 if tasks.visible.isEmpty && tasks.visiblePinned.isEmpty { empty.padding(.top, 48) }
             }
-            .padding(.horizontal, 32)
+            .padding(.horizontal, OrbitTokens.Space.pageSide)
             .padding(.bottom, 16)
         }
     }
@@ -540,7 +540,7 @@ private struct MacTaskRow: View {
                 if TaskListLogic.isBlocked(task) {
                     Image(systemName: "lock.fill")
                         .font(.orbitLabel)
-                        .foregroundStyle(task.dependencyState == "BLOCKED_FAILED" ? Color.red : OrbitTokens.Palette.text3)
+                        .foregroundStyle(task.dependencyState == "BLOCKED_FAILED" ? OrbitTokens.Palette.errorSolid : OrbitTokens.Palette.text3)
                         .help(task.dependencyState == "BLOCKED_FAILED"
                               ? "A prerequisite failed or was cancelled"
                               : "Waiting for prerequisites")

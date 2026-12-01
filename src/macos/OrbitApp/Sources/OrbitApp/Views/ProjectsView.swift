@@ -745,7 +745,7 @@ struct ProjectDetailView: View {
             .labeledContentStyle(MacTrailingValueStyle())
             .frame(maxWidth: 1040, alignment: .leading)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 32)
+            .padding(.horizontal, OrbitTokens.Space.pageSide)
             // The window's toolbar band already holds the web's 24pt above the page.
             .padding(.bottom, 24)
         }
@@ -830,8 +830,8 @@ struct ProjectDetailView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                     .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
                 .padding(.top, 10)
             }
@@ -912,7 +912,7 @@ struct ProjectDetailView: View {
             .font(.orbitNote)
             .padding(.horizontal, 12)
             .padding(.vertical, 11)
-            .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
         }
     }
     #endif

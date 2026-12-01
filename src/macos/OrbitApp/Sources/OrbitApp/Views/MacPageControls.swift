@@ -25,7 +25,7 @@ private struct MacWebButtonBody: View {
     @State private var hovering = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: small ? 6 : 10, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: small ? OrbitTokens.Radius.row : OrbitTokens.Radius.card, style: .continuous)
         configuration.label
             .font(small ? .orbitLabel : .orbitListTitle)
             .lineLimit(1)
@@ -44,7 +44,7 @@ private struct MacWebButtonBody: View {
         switch kind {
         case .primary: return .white
         case .bordered, .text: return OrbitTokens.Palette.text1
-        case .danger: return .red
+        case .danger: return OrbitTokens.Palette.errorSolid
         case .link: return OrbitTokens.Palette.brand
         }
     }
@@ -81,7 +81,7 @@ struct MacSegmented<Value: Hashable>: View {
             }
         }
         .padding(2)
-        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
     }
 
     private func segment(_ option: Option) -> some View {
@@ -95,7 +95,7 @@ struct MacSegmented<Value: Hashable>: View {
                     Text(count.formatted())
                         .font(.orbitBadge)
                         .monospacedDigit()
-                        .foregroundStyle(option.alarm ? Color.red : (on ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3))
+                        .foregroundStyle(option.alarm ? OrbitTokens.Palette.errorSolid : (on ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3))
                         .padding(.horizontal, 5)
                         .frame(minWidth: 16, minHeight: 16)
                         .background(on ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.borderSubtle, in: Capsule())
@@ -106,7 +106,7 @@ struct MacSegmented<Value: Hashable>: View {
             .frame(maxWidth: equalWidths ? .infinity : nil, minHeight: 28)
             .background {
                 if on {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
                         .fill(OrbitTokens.Palette.bgBase)
                         .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
                 }
@@ -141,7 +141,7 @@ struct MacSearchField: View {
         }
         .padding(.horizontal, 10)
         .frame(height: height)
-        .overlay(RoundedRectangle(cornerRadius: height < 30 ? 6 : 8, style: .continuous)
+        .overlay(RoundedRectangle(cornerRadius: height < 30 ? OrbitTokens.Radius.row : OrbitTokens.Radius.field, style: .continuous)
             .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
         .accessibilityElement(children: .contain)
     }
@@ -158,8 +158,8 @@ struct MacCard<Content: View>: View {
         }
         .padding(padding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
             .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
     }
 }

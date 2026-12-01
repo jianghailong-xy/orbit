@@ -26,7 +26,7 @@ struct MacProjectsPage: View {
                 }
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 32)
+                .padding(.horizontal, OrbitTokens.Space.pageSide)
                 // The window's toolbar band already holds the web's 24pt above the page.
                 .padding(.bottom, 24)
             }
@@ -250,7 +250,7 @@ private struct MacProjectRow: View {
             if let chip = ProjectAttention.chip(of: project, now: now) {
                 let warning = chip.tone == .warning
                 badge(chip.text, ink: warning ? ProjectPalette.warningInk : OrbitTokens.Palette.brandStrong,
-                      fill: warning ? Color.orange.opacity(0.14) : OrbitTokens.Palette.brandTint)
+                      fill: warning ? OrbitTokens.Palette.warningSolid.opacity(0.14) : OrbitTokens.Palette.brandTint)
             }
             if let line = ProjectAttention.integrationChip(of: project) {
                 Label(line.text, systemImage: line.isBranch ? "arrow.triangle.branch" : "arrow.down.to.line")
