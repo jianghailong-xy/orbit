@@ -309,6 +309,8 @@ final class StartProjectWiringTests: XCTestCase {
                       "it opens at the drawing's own scale, 0.75")
         XCTAssertTrue(pannable.contains(".defaultScrollAnchor(opening(in: geo.size, width: width, height: height + Self.chipRoom))"),
                       "at the drawing's origin, the frontier near the top")
+        XCTAssertTrue(pannable.contains(".frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .top)"),
+                      "a plan shorter than the column opens at its top, not centred in it")
         XCTAssertTrue(pannable.contains("Text(StartProject.pannableChip(summary, zoom: Double(scale)))"))
         XCTAssertTrue(pannable.contains("private func clamp(_ value: CGFloat) -> CGFloat { min(1, max(Self.minZoom, value)) }"),
                       "never above natural size")

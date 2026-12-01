@@ -4506,6 +4506,9 @@ private struct StartPannablePlan: View {
                 .scaleEffect(scale, anchor: .topLeading)
                 .frame(width: width, height: height, alignment: .topLeading)
                 .padding(.top, Self.chipRoom)
+                // At least the area itself, the drawing at its top: a scroll view centres content
+                // smaller than itself, which would open a short plan's frontier mid-column.
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .top)
             }
             .defaultScrollAnchor(opening(in: geo.size, width: width, height: height + Self.chipRoom))
             .simultaneousGesture(
