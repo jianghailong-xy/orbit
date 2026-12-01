@@ -48,10 +48,10 @@ final class TranslationWiringTests: XCTestCase {
         // "Hide original" (docs/mocks/translation-hide-original): each bubble hides its own original.
         XCTAssertEqual(bubbles.components(separatedBy: "case .hideOriginal: originalHidden.toggle()").count - 1, 2)
         XCTAssertTrue(bubbles.contains("SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)"))
-        XCTAssertTrue(bubbles.contains("BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true)"))
+        XCTAssertTrue(bubbles.contains("BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)"))
         // A reply whose blocks pair is drawn block by block, its originals under them (03-interleaved.png).
         XCTAssertTrue(bubbles.contains("if bubble.isFinalized, let pairs {"))
-        XCTAssertTrue(bubbles.contains("InterleavedReplyView(pairs: pairs)"))
+        XCTAssertTrue(bubbles.contains("InterleavedReplyView(pairs: pairs, tail: tail)"))
         let views = try source(app + "Views/Console/TranslationViews.swift")
         XCTAssertTrue(views.contains("struct InterleavedReplyView: View {"))
         XCTAssertTrue(views.contains("Text(BilingualEnglishView.inline(original))"))
@@ -61,6 +61,17 @@ final class TranslationWiringTests: XCTestCase {
         // Inline code in the English is drawn as code, not as backticks.
         XCTAssertTrue(views.contains("Text(Self.inline(english))"))
         XCTAssertTrue(views.contains("interpretedSyntax: .inlineOnlyPreservingWhitespace"))
+        // "Translated · Hide original" ends the reply's last line (docs/mocks/translation-bilingual-hover):
+        // shown on hover (macOS) or after a tap (iOS), and always once the original is hidden.
+        XCTAssertTrue(bubbles.contains("url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden)"))
+        XCTAssertTrue(bubbles.contains(".simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })"))
+        XCTAssertTrue(bubbles.contains("} else if url == Self.hideOriginalURL {\n                originalHidden.toggle()"))
+        XCTAssertTrue(views.contains("(Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text(\"\") : Text(\"\")))"))
+        XCTAssertTrue(views.contains("(Text(Self.inline(english)) + (collapsed ? Text(\"\") : tail?.text ?? Text(\"\")))"))
+        let markdown = try source(app + "Views/MarkdownView.swift")
+        XCTAssertTrue(markdown.contains("tail: tailInline && i == groups.count - 1 ? tail : nil)"), "iOS draws the tail too")
+        let selectable = try source(app + "Views/Console/SelectableText.swift")
+        XCTAssertTrue(selectable.contains("if url.scheme == MarkdownTail.scheme {"))
         let console = try source(app + "Views/Console/ConsoleView.swift")
         XCTAssertTrue(console.contains("bilingual: SessionTranslation.bilingual(appModel.user?.preferences),"))
         XCTAssertTrue(console.contains("agentLanguage: SessionTranslation.agentLanguage(appModel.user?.preferences),"))
