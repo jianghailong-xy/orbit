@@ -19,7 +19,9 @@
 #                            profile's runner.image is set to it before the apiserver is replaced, and the apiserver's
 #                            manager moves each runner onto it once that runner is idle (rollPreviousImage). A deploy
 #                            that changes runner.image writes the one it replaces to runner.previousImage in the same
-#                            rename, so that the admission guard still admits its Pods; otherwise that field is left alone
+#                            rename, so that the admission guard still admits its Pods; otherwise that field is left alone.
+#                            One that is not pinned by digest is not written, and any previousImage there goes: the
+#                            apiserver refuses a profile with such a previousImage
 #   ORBIT_MANAGED_RUNNER_REVISION
 #                            the source commit that image was built from (ORBIT_SOURCE_SHA), 40 hex: the commit of the
 #                            release tag it was published for. Written to the profile's runner.imageRevision in the same
@@ -478,6 +480,8 @@ MR_FROM=""
 declare -A MR_WANT=([imageRevision]="$MR_REV" [imageVersion]="$MR_VER" [previousImage]="") MR_HAS=() MR_CHANGES=()
 MR_FIELDS=(imageRevision imageVersion previousImage)
 MR_ANY_CHANGE=0
+# 1 when the image being replaced is not pinned by digest, so the profile is to be left with no previousImage.
+MR_DROP_PREVIOUS=0
 if [ -n "$MR_IMAGE" ] && [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]; then
   mr_dir="$(env_value ORBIT_MANAGED_RUNNERS_DIR)"
   case "$mr_dir" in
@@ -498,7 +502,10 @@ if [ -n "$MR_IMAGE" ] && [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]
     done
     MR_PROFILE="$mr_dir/profile.json"
     MR_FROM="$(sed -nE 's/.*"image"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$MR_PROFILE")"
-    if [ "$MR_FROM" != "$MR_IMAGE" ]; then MR_WANT[previousImage]="$MR_FROM"; fi
+    if [ "$MR_FROM" != "$MR_IMAGE" ]; then
+      # The shape the apiserver's profile check asks of previousImage (PINNED_IMAGE, managed-runner-profile.ts).
+      if [[ "$MR_FROM" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then MR_WANT[previousImage]="$MR_FROM"; else MR_DROP_PREVIOUS=1; fi
+    fi
     for field in "${MR_FIELDS[@]}"; do
       MR_HAS[$field]="$(sed -nE "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\\1/p" "$MR_PROFILE")"
       MR_CHANGES[$field]=0
@@ -520,6 +527,9 @@ if [ -n "$MR_IMAGE" ] && [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]
         printf '    %-16s unchanged\n' "$field"
       fi
     done
+    if [ "$MR_DROP_PREVIOUS" = 1 ]; then
+      printf '    %-16s %s\n' previousImage "none: $MR_FROM is not pinned by digest"
+    fi
     if [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE" = 1 ]; then
       echo "    The profile is changed before the apiserver is replaced, which reads it as it starts. Each hosted runner"
       echo "    moves onto it once it is idle: drained, and woken at once on the new image, on the same volume."
@@ -586,7 +596,14 @@ if [ -n "$MR_PROFILE" ] && { [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE"
       if [ "$(wc -l <"$MR_PROFILE.new")" = $((want_lines + 1)) ]; then want_lines=$((want_lines + 1)); fi
     fi
   done
+  if [ "$MR_DROP_PREVIOUS" = 1 ]; then
+    # With the comma after it, or, as the last of its object, the one before it; -z lets a match cross the lines.
+    member='"previousImage"[[:space:]]*:[[:space:]]*("[^"]*"|[^],}"[:space:]]+)'
+    sed -z -E -i -e "s/$member[[:space:]]*,[[:space:]]*//" -e t -e "s/,[[:space:]]*$member//" "$MR_PROFILE.new"
+    if [ "$(wc -l <"$MR_PROFILE.new")" = $((want_lines - 1)) ]; then want_lines=$((want_lines - 1)); fi
+  fi
   written=1
+  if [ "$MR_DROP_PREVIOUS" = 1 ] && grep -qE '"previousImage"[[:space:]]*:' "$MR_PROFILE.new"; then written=0; fi
   if [ "$(grep -cF "\"$MR_IMAGE\"" "$MR_PROFILE.new")" != 1 ] || [ "$(wc -l <"$MR_PROFILE.new")" != "$want_lines" ]; then written=0; fi
   for field in "${MR_FIELDS[@]}"; do
     want="${MR_WANT[$field]}"

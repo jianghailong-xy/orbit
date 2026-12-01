@@ -1134,6 +1134,26 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
     assert.equal(runnerOf().previousImage, from);
     assert.equal(profile().split('"previousImage"').length, 2, profile());
   }
+
+  // A runner.image set by hand and not pinned by digest never becomes previousImage: the apiserver would refuse the whole
+  // profile for it. Whatever previousImage the profile had goes too, wherever it sits, and the deploy says why.
+  const unpinned = `${REGISTRY}/orbit-cloud-runner:latest`;
+  const had = `"previousImage": "${OLD}"`;
+  for (const text of [
+    profileText(unpinned),
+    profileText(unpinned, undefined, undefined, OLD),
+    profileText(unpinned).replace('"maxConcurrent": 2\n', `"maxConcurrent": 2,\n    ${had}\n`),
+    `{"backend":"kubernetes","runner":{"image":"${unpinned}",${had},"maxConcurrent":2}}\n`,
+    `{"backend":"kubernetes","runner":{"image":"${unpinned}","maxConcurrent":2,${had}}}\n`,
+  ]) {
+    writeFileSync(profilePath, text);
+    rmSync(renames, { force: true });
+    run = fixture.run(upgrade, ['--deploy', c2], { FAKE_MV_LOG: renames });
+    assert.equal(run.status, 0, run.output);
+    assert.deepEqual(runnerOf(), { image: digestOf(image('0.1.0')), imageRevision: c1, imageVersion: '0.1.0', maxConcurrent: 2 }, text);
+    assert.deepEqual(renamed(), [profile()], 'in one rename');
+    assert.match(run.stdout, new RegExp(` {4}previousImage +none: ${escaped(unpinned)} is not pinned by digest\n`));
+  }
 });
 
 test('publishing the hosted runners\' image refuses what is no release, and pushes nothing it could not check', { skip: !realDocker && 'needs docker on PATH for the fixture' }, (t) => {
