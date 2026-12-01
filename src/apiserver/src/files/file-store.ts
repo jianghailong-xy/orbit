@@ -82,8 +82,11 @@ export interface FilesConfig {
   s3?: S3FilesConfig;
   /** The deployment mirrors its bucket off host (ORBIT_DRIVE_S3_MIRROR=1), so s3 bytes are in the off-host copy as local ones are. */
   s3Mirror?: boolean;
-  /** The most one account may keep (ORBIT_DRIVE_QUOTA_BYTES). Unset: no limit, a self-hosted deployment's default. */
-  quotaBytes?: number;
+  /**
+   * The most one account's Drive may keep (ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES) unless an administrator gave it its own. Unset:
+   * no limit, a self-hosted deployment's default. Attachments are never limited.
+   */
+  accountQuotaBytes?: number;
   /** Configured capacity of the S3 store, shared by all accounts. */
   storeQuotaBytes?: number;
   /**
@@ -131,13 +134,13 @@ function positiveIntegerFrom(env: NodeJS.ProcessEnv, name: string, fallback?: nu
 }
 
 /** What the file limits read from the environment, whichever store is in use. */
-function fileLimitsFrom(env: NodeJS.ProcessEnv): Pick<FilesConfig, 'quotaBytes' | 'backupRetentionMs'> {
+function fileLimitsFrom(env: NodeJS.ProcessEnv): Pick<FilesConfig, 'accountQuotaBytes' | 'backupRetentionMs'> {
   // The sidecar's own defaults (scripts/pg-backup.sh), so that the two agree when neither is set.
   const interval = positiveIntegerFrom(env, 'ORBIT_BASE_BACKUP_INTERVAL', 86_400);
   const keep = positiveIntegerFrom(env, 'ORBIT_BASE_BACKUP_KEEP', 2);
-  const quotaBytes = positiveIntegerFrom(env, driveSettingName(env, 'QUOTA_BYTES'));
+  const accountQuotaBytes = positiveIntegerFrom(env, 'ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES');
   return {
-    ...(quotaBytes ? { quotaBytes } : {}),
+    ...(accountQuotaBytes ? { accountQuotaBytes } : {}),
     backupRetentionMs: interval * (keep + 1) * 1000,
     ...(driveSetting(env, 'S3_MIRROR') === '1' ? { s3Mirror: true } : {}),
   };

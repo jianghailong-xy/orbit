@@ -4,14 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { driveUsageQuery, storageUsageQuery, type DriveUsage, type StorageUsage } from '../../lib/queries';
+import { driveUsageQuery, type DriveUsage } from '../../lib/queries';
 import { DriveSettingsMenu } from './DriveSettingsMenu';
 
 const GB = 1000 * 1000 * 1000;
+const GIB = 1024 ** 3;
 
-/** Shaped as GET /attachments/usage answers: what the per-account limit counts, attachments only. */
-const stored = (totalBytes: number, quotaBytes: number | null): StorageUsage => ({ totalBytes, fileCount: 0, quotaBytes, projects: [], tasks: [], weeks: [] });
-/** Shaped as GET /drive/usage answers; driveBytes includes Trash. */
+/** Shaped as GET /drive/usage answers; driveBytes includes Trash, and is what the account's Drive quota counts. */
 const drive = (extra: Partial<DriveUsage> = {}): DriveUsage => ({
   totalBytes: 47.1 * GB, driveBytes: 44.7 * GB, trashBytes: 3.1 * GB, otherBytes: 2.4 * GB, ...extra,
 });
@@ -24,11 +23,10 @@ function Where() {
   return null;
 }
 
-/** The attachments total is the drive payload's otherBytes, as the server counts them. */
+/** The page over this Drive usage, with the account's Drive quota where it has one. */
 async function render(usage: DriveUsage, quotaBytes: number | null) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  qc.setQueryData(driveUsageQuery().queryKey, usage);
-  qc.setQueryData(storageUsageQuery().queryKey, stored(usage.otherBytes, quotaBytes));
+  qc.setQueryData(driveUsageQuery().queryKey, quotaBytes === null ? usage : { ...usage, quotaBytes });
   await act(async () => {
     root.render(
       <QueryClientProvider client={qc}>
@@ -73,32 +71,39 @@ describe('Drive Settings gear menu', () => {
     expect(bar().classList.contains('has-track')).toBe(false);
   });
 
-  it('attachments at 47% of the quota: a second line, the bar still a plain split, no dot', async () => {
-    await render(drive({ otherBytes: 2.36 * GB }), 5 * GB);
+  it('the Drive at 42% of its quota: a second line in binary units, the bar still a plain split, no dot', async () => {
+    await render(drive({ driveBytes: 21 * GIB }), 50 * GIB);
     expect(dot()).toBeNull();
     await openMenu();
     expect(meter()).toContain('Storage 47 GB');
-    expect(meter()).toContain('Other files 2.4 GB of 5 GB Open Storage');
+    expect(meter()).toContain('Drive 21 GiB of 50 GiB Open Storage');
     expect(meter()).not.toContain('%');
     expect(meter()).not.toContain('stop');
     expect(bar().classList.contains('has-track')).toBe(false);
   });
 
-  it('attachments at 92%: amber, new attachments stop at the quota; an amber dot', async () => {
-    await render(drive({ otherBytes: 4.6 * GB }), 5 * GB);
+  it('the Drive at 92%: amber, uploads stop at the quota; an amber dot', async () => {
+    await render(drive({ driveBytes: 46 * GIB }), 50 * GIB);
     expect(dot()).toBe('amber');
     await openMenu();
-    expect(meter()).toContain('Other files 4.6 GB of 5 GB. New attachments stop at 5 GB.');
+    expect(meter()).toContain('Drive 46 GiB of 50 GiB. Uploads stop at 50 GiB.');
     expect(meter()).not.toContain('Empty Trash');
     expect(document.querySelector('.drive-meter-note[data-level="amber"]')).toBeTruthy();
   });
 
-  it('attachments full: red, new attachments refused; a red dot', async () => {
-    await render(drive({ otherBytes: 5 * GB }), 5 * GB);
+  it('the Drive full: red, new uploads refused with the remedy; a red dot', async () => {
+    await render(drive({ driveBytes: Math.round(52.1 * GIB) }), 50 * GIB);
     expect(dot()).toBe('red');
     await openMenu();
-    expect(meter()).toContain('Other files 5 GB of 5 GB. New attachments are refused.');
+    expect(meter()).toContain('Drive 52.1 GiB of 50 GiB. New uploads are refused: empty Trash or delete files to make room.');
     expect(document.querySelector('.drive-meter-note[data-level="red"]')).toBeTruthy();
+  });
+
+  it('attachments are never limited: much other data with no Drive quota reads as no limit', async () => {
+    await render(drive({ otherBytes: 900 * GB }), null);
+    expect(dot()).toBeNull();
+    await openMenu();
+    expect(meter()).toContain('No limit set');
   });
 
   it("the server store near full: amber with the operator's remedy; an amber dot", async () => {
@@ -108,8 +113,8 @@ describe('Drive Settings gear menu', () => {
     expect(meter()).toContain('Drive storage is 94% full. Uploads stop at 100%. Ask the operator to raise the limit.');
   });
 
-  it('the server store full: red; a red dot even with attachments well under their quota', async () => {
-    await render(drive({ nearQuota: true, storeUsedBytes: 100 * GB, storeQuotaBytes: 100 * GB, otherBytes: 1 * GB }), 5 * GB);
+  it('the server store full: red; a red dot even with the Drive well under its quota', async () => {
+    await render(drive({ nearQuota: true, storeUsedBytes: 100 * GB, storeQuotaBytes: 100 * GB }), 500 * GIB);
     expect(dot()).toBe('red');
     await openMenu();
     expect(meter()).toContain("The drive's storage is full. Ask the operator to raise the limit.");

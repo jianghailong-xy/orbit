@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { DriveModule } from '../drive/drive.module';
 import { AccountClosure } from './account-closure';
 import { AccountPurge } from './account-purge';
 import { AdminRoleGuard } from './admin-role.guard';
@@ -7,6 +8,8 @@ import { TranslationStatusAnnouncer } from './translation-status-announcer';
 import { UsersController } from './users.controller';
 
 @Module({
+  // DriveQuotaService: each account's Drive quota and usage on the admin list, and the route that sets the quota.
+  imports: [DriveModule],
   controllers: [UsersController, AdminController],
   providers: [AdminRoleGuard, TranslationStatusAnnouncer, AccountClosure, AccountPurge],
 })
