@@ -340,6 +340,17 @@ export const APISERVER_PROCESS_QUIET_AFTER_MS = 3 * APISERVER_PROCESS_REPORT_EVE
  */
 const APISERVER_PROCESS_REPORT_SPACING_MS = 1_000;
 
+/**
+ * The `held` CTE of a statement that asks which apiserver processes are connected: the session-level advisory locks
+ * held now, by key, pg_locks read once however many processes there are. Used as `WITH ${HELD_ADVISORY_LOCKS_CTE}`,
+ * and matched with `held."key" = hashtextextended(<APISERVER_PROCESS_LOCK_PREFIX> || p."id"::text, 0)`.
+ */
+export const HELD_ADVISORY_LOCKS_CTE = Prisma.sql`held AS MATERIALIZED (
+        SELECT ((l."classid"::bigint << 32) | l."objid"::bigint) AS "key"
+          FROM pg_locks l
+         WHERE l."locktype" = 'advisory' AND l."granted" AND l."objsubid" = 1
+      )`;
+
 /** Another apiserver process as the reaper reads it (RunnerPresenceService.otherProcesses). */
 export interface ApiserverProcessReport {
   id: string;
@@ -480,12 +491,7 @@ export class RunnerPresenceService implements OnModuleInit, OnModuleDestroy {
     const rows = await this.prisma.$queryRaw<Array<{
       id: string; beatLostAgoMs: number | null; seenAgoMs: number; connected: boolean;
     }>>(Prisma.sql`
-      WITH held AS MATERIALIZED (
-        -- The session-level advisory locks held now, by key: pg_locks read once, however many processes there are.
-        SELECT ((l."classid"::bigint << 32) | l."objid"::bigint) AS "key"
-          FROM pg_locks l
-         WHERE l."locktype" = 'advisory' AND l."granted" AND l."objsubid" = 1
-      )
+      WITH ${HELD_ADVISORY_LOCKS_CTE}
       SELECT p."id",
              (extract(epoch FROM (now() - p."beat_lost_at")) * 1000)::float8 AS "beatLostAgoMs",
              (extract(epoch FROM (now() - p."seen_at")) * 1000)::float8 AS "seenAgoMs",
