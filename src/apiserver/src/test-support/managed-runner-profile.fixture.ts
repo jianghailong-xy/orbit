@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { ManagedRunnerProfile } from '../managed-runners/managed-runner-profile';
+import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from '../managed-runners/managed-runner-profile';
 
 /** The Kubernetes identity the fake cluster gives the manager's client, and the profile admits. */
 export const TEST_MANAGER_USERNAME = 'system:serviceaccount:orbit-cloud-test:orbit-runner-manager';
@@ -19,6 +19,8 @@ export function testManagedRunnerProfile(overrides: {
   clusterKey?: string;
   /** The Drive: runner Pods receive it, and the manager writes mount Secrets in `orbit-drive-test`. */
   files?: boolean;
+  /** Orbit Cloud sandboxes (docs/sandbox-design.md): the profile carries the sandbox section. */
+  sandbox?: boolean;
 } = {}): ManagedRunnerProfile {
   return {
     schemaVersion: 1,
@@ -34,6 +36,7 @@ export function testManagedRunnerProfile(overrides: {
     },
     storage: { className: 'runner-data', capacity: '20Gi' },
     ...(overrides.files ? { files: { namespace: 'orbit-drive-test' } } : {}),
+    ...(overrides.sandbox ? { sandbox: testSandboxProfile() } : {}),
     runner: {
       image: `registry.invalid/orbit-cloud-runner@sha256:${'a'.repeat(64)}`,
       serverUrl: 'https://orbit.invalid',
@@ -71,5 +74,24 @@ export function testManagedRunnerProfile(overrides: {
       drainSeconds: 600,
       ...overrides.lifecycle,
     },
+  };
+}
+
+/** The sandbox section of a complete test profile: another namespace and identity than the runners', public resolvers. */
+export function testSandboxProfile(): ManagedRunnerSandboxProfile {
+  return {
+    context: {
+      kubeconfig: '/nonexistent/orbit-cloud-sandbox-test/kubeconfig.json',
+      context: 'orbit-fake',
+      apiServer: 'https://kube.invalid:6443',
+      namespace: 'orbit-cloud-sandboxes',
+      username: 'system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager',
+    },
+    runtimeClass: 'gvisor',
+    storageClass: 'sandbox-data-xfs',
+    budget: { cpu: '16', memory: '64Gi', ephemeralStorage: '100Gi', pods: 8, attachments: 8, storage: '2Ti' },
+    sandboxBlockedCidrs: ['203.0.113.10/32', '198.51.100.0/24'],
+    sandboxProbeTargets: ['10.0.0.1:6443', '192.168.1.5:22', '169.254.169.254:80'],
+    sandboxResolvers: ['1.1.1.1', '8.8.8.8'],
   };
 }

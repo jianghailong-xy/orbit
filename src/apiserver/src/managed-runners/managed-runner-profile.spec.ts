@@ -114,3 +114,60 @@ test('the loader reads only the explicit path, and refuses none, a relative one,
   assert.equal(loadManagedRunnerProfile('/etc/orbit/profile.json', reader).ok, true);
   assert.deepEqual(read, ['/etc/orbit/missing.json', '/etc/orbit/profile.json']);
 });
+
+// The sandbox section (docs/sandbox-design.md §3-§5): optional, and when present every field is checked.
+
+test('the sandbox section is optional, and a complete one is accepted as it is', () => {
+  const profile = testManagedRunnerProfile({ sandbox: true });
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(profile)), { ok: true, profile });
+  const without = parseManagedRunnerProfile(structuredClone(testManagedRunnerProfile()));
+  assert.ok(without.ok && without.profile.backend !== 'docker' && without.profile.sandbox === undefined, 'absent: no sandboxes');
+});
+
+test('every sandbox field is checked, and a malformed value is refused', () => {
+  const withSandbox = (change: (sandbox: Record<string, any>, profile: Record<string, any>) => void) => {
+    const profile = structuredClone(testManagedRunnerProfile({ sandbox: true })) as unknown as Record<string, any>;
+    change(profile.sandbox, profile);
+    return parseManagedRunnerProfile(profile);
+  };
+  const cases: Array<[string, (s: Record<string, any>, p: Record<string, any>) => void, RegExp]> = [
+    ['not an object', (_s, p) => (p.sandbox = 'on'), /sandbox\.context\.kubeconfig must be a non-empty string/],
+    ['a relative kubeconfig', (s) => (s.context.kubeconfig = 'kube.json'), /sandbox\.context\.kubeconfig must be an absolute path/],
+    ['no context', (s) => delete s.context.context, /sandbox\.context\.context must be a non-empty string/],
+    ['a plain-http API server', (s) => (s.context.apiServer = 'http://kube.invalid'), /sandbox\.context\.apiServer must be an https URL/],
+    ['another namespace', (s) => (s.context.namespace = 'sandboxes'), /sandbox\.context\.namespace must be orbit-cloud-sandboxes/],
+    ['the runners\' namespace', (_s, p) => (p.kubernetes.namespace = 'orbit-cloud-sandboxes'), /must not be kubernetes\.namespace/],
+    ['no identity', (s) => (s.context.username = ''), /sandbox\.context\.username must be a non-empty string/],
+    ['the runner manager\'s identity', (s, p) => (s.context.username = p.admission.managerUsername), /must not be admission\.managerUsername/],
+    ['no runtime class', (s) => delete s.runtimeClass, /sandbox\.runtimeClass must be a non-empty string/],
+    ['a runtime class that is no DNS subdomain', (s) => (s.runtimeClass = 'G Visor'), /sandbox\.runtimeClass must be a DNS subdomain/],
+    ['another StorageClass', (s) => (s.storageClass = 'runner-data'), /sandbox\.storageClass must be sandbox-data-xfs/],
+    ['a placeholder', (s) => (s.runtimeClass = 'REPLACE_ME'), /sandbox\.runtimeClass is still a placeholder/],
+    ['a budget cpu that is no quantity', (s) => (s.budget.cpu = 'many'), /sandbox\.budget\.cpu is not a quantity/],
+    ['a budget memory that is no quantity', (s) => (s.budget.memory = '64 GB'), /sandbox\.budget\.memory is not a quantity/],
+    ['no ephemeral budget', (s) => delete s.budget.ephemeralStorage, /sandbox\.budget\.ephemeralStorage must be a non-empty string/],
+    ['zero pods', (s) => (s.budget.pods = 0), /sandbox\.budget\.pods must be an integer from 1/],
+    ['fractional attachments', (s) => (s.budget.attachments = 1.5), /sandbox\.budget\.attachments must be an integer/],
+    ['a storage budget that is no quantity', (s) => (s.budget.storage = 'lots'), /sandbox\.budget\.storage is not a quantity/],
+    ['no blocked CIDRs', (s) => (s.sandboxBlockedCidrs = []), /sandbox\.sandboxBlockedCidrs must be a list of 1 to 256 entries/],
+    ['a CIDR without a prefix', (s) => (s.sandboxBlockedCidrs = ['203.0.113.10']), /sandboxBlockedCidrs\[0\] is not an IPv4 CIDR/],
+    ['a CIDR with a prefix past 32', (s) => (s.sandboxBlockedCidrs = ['10.0.0.0/33']), /sandboxBlockedCidrs\[0\] is not an IPv4 CIDR/],
+    ['an IPv6 CIDR', (s) => (s.sandboxBlockedCidrs = ['fd00::/8']), /sandboxBlockedCidrs\[0\] is not an IPv4 CIDR/],
+    ['a repeated CIDR', (s) => (s.sandboxBlockedCidrs = ['203.0.113.10/32', '203.0.113.10/32']), /sandboxBlockedCidrs must not repeat/],
+    ['a CIDR that is not a string', (s) => (s.sandboxBlockedCidrs = [7]), /sandboxBlockedCidrs\[0\] must be a non-empty string/],
+    ['no probe targets', (s) => delete s.sandboxProbeTargets, /sandbox\.sandboxProbeTargets must be a list/],
+    ['a probe target without a port', (s) => (s.sandboxProbeTargets = ['10.0.0.1']), /sandboxProbeTargets\[0\] is not host:port/],
+    ['a probe target with a port of 0', (s) => (s.sandboxProbeTargets = ['10.0.0.1:0']), /sandboxProbeTargets\[0\] is not host:port/],
+    ['a probe target with a port past 65535', (s) => (s.sandboxProbeTargets = ['10.0.0.1:65536']), /sandboxProbeTargets\[0\] is not host:port/],
+    ['a public probe target', (s) => (s.sandboxProbeTargets = ['8.8.8.8:53']), /sandboxProbeTargets\[0\] must name a private/],
+    ['no resolvers', (s) => (s.sandboxResolvers = []), /sandbox\.sandboxResolvers must be a list of 1 to 3 entries/],
+    ['four resolvers', (s) => (s.sandboxResolvers = ['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4']), /sandbox\.sandboxResolvers must be a list of 1 to 3 entries/],
+    ['a private resolver', (s) => (s.sandboxResolvers = ['10.0.0.2']), /sandboxResolvers\[0\] is not a public IPv4 address/],
+    ['a resolver by name', (s) => (s.sandboxResolvers = ['dns.google']), /sandboxResolvers\[0\] is not a public IPv4 address/],
+  ];
+  for (const [what, change, expected] of cases) {
+    const result = withSandbox(change);
+    assert.equal(result.ok, false, what);
+    assert.ok(!result.ok && result.problems.some((p) => expected.test(p)), `${what}: ${JSON.stringify(!result.ok && result.problems)}`);
+  }
+});
