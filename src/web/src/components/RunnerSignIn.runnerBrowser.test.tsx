@@ -102,6 +102,15 @@ async function mount(initial: RunnerLoginState, { engine = 'claude', declares = 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const useButton = (card: Element) =>
   [...card.querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === "In the runner's browser");
+/** Its text once the card has drawn it: on a loaded CI runner a part can arrive later than mount's flushes. */
+async function waitForText(card: Element, selector: string): Promise<string> {
+  for (let i = 0; i < 200; i++) {
+    const value = text(card.querySelector(selector));
+    if (value) return value;
+    await settle();
+  }
+  return text(card.querySelector(selector));
+}
 /** The button once the card has drawn it: on a loaded CI runner it can arrive later than mount's flushes. */
 async function waitForButton(card: Element): Promise<HTMLButtonElement | undefined> {
   for (let i = 0; i < 200; i++) {
@@ -221,7 +230,7 @@ describe("Use the runner's browser on the sign-in card", () => {
     const card = await mount(claudeLink({ browser: 'opened' }), { autoStart: true });
     const starts = apiMock.mock.calls.filter(([path, options]) => path === `/runners/${RUNNER}/login` && (options as { method?: string })?.method === 'POST');
     expect(starts).toEqual([]);
-    expect(text(card.querySelector('.rsi-runner-browser .rsi-row'))).toBe("Finish signing in in the runner's browser. Orbit takes the code from there.");
+    expect(await waitForText(card, '.rsi-runner-browser .rsi-row')).toBe("Finish signing in in the runner's browser. Orbit takes the code from there.");
   });
 
   it('closes the viewer tab it opened once the card says Signed in', async () => {
