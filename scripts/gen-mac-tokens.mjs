@@ -86,6 +86,11 @@ const COLORS = [
 
 // ---- scalars (px = points): [enum, swift name, css selector or '--var' owner, property, index in a shorthand, doc] ----
 const SCALARS = [
+  ['TypeSize', 'listTitle', '.session-title', 'font-size', 0, 'A list row\'s title (session rows).'],
+  ['TypeSize', 'listSubtitle', '.session-preview', 'font-size', 0, 'A list row\'s second line, grey.'],
+  ['TypeSize', 'pageTitle', '.page-title', 'font-size', 0, 'A page\'s title in its header: semibold.'],
+  ['TypeSize', 'composer', '.composer-field textarea.orbit-textarea', 'font-size', 0, 'The composer\'s field.'],
+  ['TypeSize', 'shortcutHint', '.tp-nav-shortcut', 'font-size', 0, 'A sidebar row\'s shortcut hint (⌘P, ⌘1).'],
   ['TypeSize', 'sidebarLabel', '.tp-item', 'font-size', 0, '`.tp-item`: a sidebar row\'s label.'],
   ['TypeSize', 'sidebarGroup', '.tp-group-name', 'font-size', 0, '`.tp-group-name`: a sidebar group\'s head, semibold.'],
   ['TypeSize', 'brandName', '.tp-brand-name', 'font-size', 0, '`.tp-brand-name`: the brand row\'s "Orbit", semibold.'],
@@ -93,13 +98,19 @@ const SCALARS = [
   ['TypeSize', 'sidebarIcon', '.tp-ico', 'font-size', 0, '`.tp-ico`: a sidebar row\'s icon.'],
   ['Space', 'panelGap', '.app-shell', '--panel-gap', 0, '`--panel-gap`: the canvas between the window\'s edge and the panel.'],
   ['Space', 'paneGutter', '.workspace-split', '--pane-gutter', 0, null],
+  ['Space', 'listRowV', '.session-row', 'padding', 0, 'A list row\'s vertical padding.'],
+  ['Space', 'listRowH', '.session-row', 'padding', 1, 'A list row\'s side padding.'],
   ['Space', 'sidebarInset', '.tp-section', 'padding', 1, '`.tp-section`: a sidebar block\'s side inset.'],
   ['Space', 'sidebarRowPadding', '.tp-item', 'padding', 1, '`.tp-item`: a sidebar row\'s inner side padding.'],
   ['Space', 'sidebarRowGap', '.tp-item', 'gap', 0, '`.tp-item`: the gap between a row\'s icon and label.'],
   ['Space', 'sidebarDividerV', '.tp-divider', 'margin', 0, '`.tp-divider`: margins of the line under the fixed rows.'],
   ['Space', 'sidebarDividerH', '.tp-divider', 'margin', 1, null],
   ['Radius', 'panel', '.app-shell', '--panel-radius', 0, '`--panel-radius`.'],
+  ['Radius', 'composer', '.composer-box', 'border-radius', 0, 'The composer\'s box.'],
+  ['Radius', 'inlineCode', '.md code', 'border-radius', 0, 'An inline code chip.'],
   ['Radius', 'row', '.tp-item', 'border-radius', 0, '`.tp-item`: a sidebar row\'s selection.'],
+  ['ListRow', 'sessionHeight', '.session-row', 'min-height', 0, 'A session row: title and preview.'],
+  ['ListRow', 'taskHeight', '.task-row', 'height', 0, 'A task row (one line in the web\'s table).'],
   ['Sidebar', 'rowHeight', '.tp-item', 'height', 0, '`.tp-item`.'],
   ['Sidebar', 'groupHeadHeight', '.tp-group-head', 'height', 0, '`.tp-group-head`.'],
   ['Sidebar', 'brandHeight', '.tp-brand', 'height', 0, '`.tp-brand`.'],
@@ -141,10 +152,12 @@ const render = () => {
     add(`Palette.${name}`, `        static let ${name} = ${t[`Palette.${name}`]}`);
   }
   L.push('    }');
-  for (const e of ['TypeSize', 'Space', 'Radius', 'Sidebar']) {
+  for (const e of ['TypeSize', 'Space', 'Radius', 'ListRow', 'Sidebar']) {
     L.push('', `    // MARK: ${e} (points) — the web's px`, '', `    enum ${e} {`);
     for (const s of SCALARS.filter((x) => x[0] === e)) {
-      L.push(`        /// ${s[5] ?? `\`${s[3]}\` of \`${s[2]}\`.`}`);
+      const desc = (s[5] ?? '').replace(/^`[^`]*`:?\s*/, '').replace(/\.$/, '');
+      const src = `\`${s[2]}\` \`${s[3]}\`${s[4] ? ` (value ${s[4] + 1} of the shorthand)` : ''}`;
+      L.push(`        /// ${src}${desc ? `: ${desc}.` : '.'}`);
       add(`${e}.${s[1]}`, `        static let ${s[1]}: ${t[`${e}.${s[1]}`]}`);
     }
     L.push('    }');
@@ -166,8 +179,10 @@ if (!check) {
 const stale = [];
 const region = swift.slice(b, e);
 for (const { key, line } of entries) {
-  const name = key.split('.')[1];
-  const m = region.match(new RegExp(`^ +static let ${name}\\b.*$`, 'm'));
+  const [enumName, name] = key.split('.');
+  const start = region.indexOf(`enum ${enumName} {`);
+  const body = region.slice(start, region.indexOf('\n    }', start));
+  const m = body.match(new RegExp(`^ +static let ${name}\\b.*$`, 'm'));
   if (!m) stale.push(`${key}: missing from the Swift file`);
   else if (m[0] !== line) stale.push(`${key}: Swift has \`${m[0].trim()}\`, index.css gives \`${line.trim()}\``);
 }

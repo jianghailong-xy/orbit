@@ -57,56 +57,83 @@ enum OrbitTokens {
     // MARK: TypeSize (points) — the web's px
 
     enum TypeSize {
-        /// `.tp-item`: a sidebar row's label.
+        /// `.session-title` `font-size`: A list row's title (session rows).
+        static let listTitle: CGFloat = 14
+        /// `.session-preview` `font-size`: A list row's second line, grey.
+        static let listSubtitle: CGFloat = 13
+        /// `.page-title` `font-size`: A page's title in its header: semibold.
+        static let pageTitle: CGFloat = 20
+        /// `.composer-field textarea.orbit-textarea` `font-size`: The composer's field.
+        static let composer: CGFloat = 15
+        /// `.tp-nav-shortcut` `font-size`: A sidebar row's shortcut hint (⌘P, ⌘1).
+        static let shortcutHint: CGFloat = 12
+        /// `.tp-item` `font-size`: a sidebar row's label.
         static let sidebarLabel: CGFloat = 14
-        /// `.tp-group-name`: a sidebar group's head, semibold.
+        /// `.tp-group-name` `font-size`: a sidebar group's head, semibold.
         static let sidebarGroup: CGFloat = 13
-        /// `.tp-brand-name`: the brand row's "Orbit", semibold.
+        /// `.tp-brand-name` `font-size`: the brand row's "Orbit", semibold.
         static let brandName: CGFloat = 18
-        /// `.tp-brand-logo`.
+        /// `.tp-brand-logo` `font-size`.
         static let brandLogo: CGFloat = 22
-        /// `.tp-ico`: a sidebar row's icon.
+        /// `.tp-ico` `font-size`: a sidebar row's icon.
         static let sidebarIcon: CGFloat = 16
     }
 
     // MARK: Space (points) — the web's px
 
     enum Space {
-        /// `--panel-gap`: the canvas between the window's edge and the panel.
+        /// `.app-shell` `--panel-gap`: the canvas between the window's edge and the panel.
         static let panelGap: CGFloat = 8
-        /// `--pane-gutter` of `.workspace-split`.
+        /// `.workspace-split` `--pane-gutter`.
         static let paneGutter: CGFloat = 20
-        /// `.tp-section`: a sidebar block's side inset.
+        /// `.session-row` `padding`: A list row's vertical padding.
+        static let listRowV: CGFloat = 6
+        /// `.session-row` `padding` (value 2 of the shorthand): A list row's side padding.
+        static let listRowH: CGFloat = 8
+        /// `.tp-section` `padding` (value 2 of the shorthand): a sidebar block's side inset.
         static let sidebarInset: CGFloat = 8
-        /// `.tp-item`: a sidebar row's inner side padding.
+        /// `.tp-item` `padding` (value 2 of the shorthand): a sidebar row's inner side padding.
         static let sidebarRowPadding: CGFloat = 8
-        /// `.tp-item`: the gap between a row's icon and label.
+        /// `.tp-item` `gap`: the gap between a row's icon and label.
         static let sidebarRowGap: CGFloat = 10
-        /// `.tp-divider`: margins of the line under the fixed rows.
+        /// `.tp-divider` `margin`: margins of the line under the fixed rows.
         static let sidebarDividerV: CGFloat = 8
-        /// `margin` of `.tp-divider`.
+        /// `.tp-divider` `margin` (value 2 of the shorthand).
         static let sidebarDividerH: CGFloat = 16
     }
 
     // MARK: Radius (points) — the web's px
 
     enum Radius {
-        /// `--panel-radius`.
+        /// `.app-shell` `--panel-radius`.
         static let panel: CGFloat = 12
-        /// `.tp-item`: a sidebar row's selection.
+        /// `.composer-box` `border-radius`: The composer's box.
+        static let composer: CGFloat = 24
+        /// `.md code` `border-radius`: An inline code chip.
+        static let inlineCode: CGFloat = 4
+        /// `.tp-item` `border-radius`: a sidebar row's selection.
         static let row: CGFloat = 6
+    }
+
+    // MARK: ListRow (points) — the web's px
+
+    enum ListRow {
+        /// `.session-row` `min-height`: A session row: title and preview.
+        static let sessionHeight: CGFloat = 64
+        /// `.task-row` `height`: A task row (one line in the web's table).
+        static let taskHeight: CGFloat = 44
     }
 
     // MARK: Sidebar (points) — the web's px
 
     enum Sidebar {
-        /// `.tp-item`.
+        /// `.tp-item` `height`.
         static let rowHeight: CGFloat = 36
-        /// `.tp-group-head`.
+        /// `.tp-group-head` `height`.
         static let groupHeadHeight: CGFloat = 32
-        /// `.tp-brand`.
+        /// `.tp-brand` `height`.
         static let brandHeight: CGFloat = 52
-        /// `.tp-user-trigger`.
+        /// `.tp-user-trigger` `height`.
         static let accountHeight: CGFloat = 44
     }
 
@@ -120,64 +147,44 @@ enum OrbitTokens {
 }
 
 // MARK: - Mac-only values (hand-written; scripts/gen-mac-tokens.mjs --check ignores everything below)
-// These have no variable or single rule in index.css to read from: sizes the board measured on the
-// built web, or values the web composes from several rules.
+// A value is here only because no web rule sets it, or the rule's value is not the one the Mac draws.
+// Where the web rule disagrees with the Mac, the rule is named so the difference is visible; the Mac's
+// value was not changed (the board's measurements of the built web at 1100×720 are the Mac's reference).
 
 extension OrbitTokens.TypeSize {
-    /// `body`: 14/22.
+    /// `body` 14/22: no rule sets a font-size on body, html or :root; the 14 is what the board measured.
     static let base: CGFloat = 14
-    /// A list row's title (session, task, project, watch rows).
-    static let listTitle: CGFloat = 14
-    /// A list row's second line, grey.
-    static let listSubtitle: CGFloat = 13
-    /// Glance metadata: times, counts, badges.
+    /// Glance metadata. The web's `.session-time` is 12.5; the Mac draws 12.
     static let meta: CGFloat = 12
-    /// A page's title in its header (`All tasks`, `Projects`, `Drive`): semibold.
-    static let pageTitle: CGFloat = 20
-    /// A column's or a session's header (a session's title, a workspace's name): semibold.
+    /// A column's or a session's header. The web's `.session-col-title` is 15; the Mac draws 17.
     static let header: CGFloat = 17
-    /// The composer's field.
-    static let composer: CGFloat = 15
-    /// Inline `code` in a message: `.md code { font-size: 0.88em }` of the 14 base.
+    /// Inline `code` in a message: `.md code { font-size: 0.88em }` of the 14 base. An em, which the
+    /// generator does not resolve.
     static let inlineCode: CGFloat = 12.3
-    /// A sidebar row's shortcut hint (⌘P, ⌘1).
-    static let shortcutHint: CGFloat = 12
 }
 
 extension OrbitTokens.Space {
-    /// A list row's padding (session rows: 6×8).
-    static let listRowV: CGFloat = 6
-    static let listRowH: CGFloat = 8
-    /// A list's inset from the panel's edge.
+    /// A list's inset from the panel's edge: no single web rule sets it.
     static let listInset: CGFloat = 8
 }
 
 extension OrbitTokens.Radius {
-    /// A status pill.
+    /// A status pill. The web's `.status-pill` is fully round (999px); the Mac draws 10.
     static let pill: CGFloat = 10
-    /// The composer's box.
-    static let composer: CGFloat = 24
-    /// An inline code chip.
-    static let inlineCode: CGFloat = 4
+}
+
+extension OrbitTokens.ListRow {
+    /// A project row: title, goal, progress. Its height comes from its contents on the web.
+    static let projectHeight: CGFloat = 67
 }
 
 extension OrbitTokens.Sidebar {
-    /// The rail's width as the web draws it at 1100.
+    /// The rail's width as the web draws it at 1100. The web's `.app-nav` is 264; the Mac draws 280.
     static let width: CGFloat = 280
+    /// The web's sidebar is fixed width; the Mac's rail is resizable between these.
     static let minWidth: CGFloat = 220
     static let maxWidth: CGFloat = 360
-    /// The avatar in `.tp-user-trigger`.
+    /// The avatar in `.tp-user-trigger`: no web rule sets the avatar's size.
     static let avatar: CGFloat = 32
-}
-
-extension OrbitTokens {
-    enum ListRow {
-        /// A session row: title and preview.
-        static let sessionHeight: CGFloat = 64
-        /// A task row (one line in the web's table).
-        static let taskHeight: CGFloat = 44
-        /// A project row: title, goal, progress.
-        static let projectHeight: CGFloat = 67
-    }
 }
 #endif
