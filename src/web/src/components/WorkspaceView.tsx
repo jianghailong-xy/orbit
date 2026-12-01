@@ -11526,10 +11526,11 @@ export function WorkspaceView({
   // The engine's guess at the next message (lib/promptSuggestion): offered in an idle, empty
   // composer as a grey line where "Reply…" would be, taken with Tab (a double-tap on a touch
   // screen). Only the placeholders above that explain why the box cannot send outrank it — and
-  // those states never offer one.
+  // those states never offer one. Read off the transcript as drawn: a message accepted but not yet
+  // echoed (a full runner) is a user row there, and hides the queued tail that `queuedTurns` counts.
   const waitingSummary = selectedSession as { pendingApprovals?: number; waitingKind?: string | null } | null;
   const offeredSuggestion = offeredPromptSuggestion(
-    eventsSessionId === selectedId ? currentPromptSuggestion(events) : null,
+    eventsSessionId === selectedId ? currentPromptSuggestion(transcriptEvents) : null,
     {
       idle,
       queuedTurns: visibleQueuedTurns.length,
