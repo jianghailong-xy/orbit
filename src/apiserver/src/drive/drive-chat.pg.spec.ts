@@ -468,7 +468,8 @@ test('the Drive chat: made as a session of the Drive-chat workspace on Orbit Clo
     const ids: string[] = (await sql.query(
       `SELECT "id"::text AS id FROM "session" WHERE "owner_id" = $1::uuid AND "opened_by" = 'DRIVE_CHAT' ORDER BY "created_at", "id"`, [owner.id],
     )).rows.map((row: { id: string }) => row.id);
-    assert.ok(ids.length >= 55, `the owner's chats: ${ids.length}`);
+    // Case 1's two and these 52: more than a page.
+    assert.ok(ids.length >= 54, `the owner's chats: ${ids.length}`);
     // Every chat parked and spoken in a minute apart, oldest first; then the facts the order reads. The facts, not the
     // stored word: since 1671 session.status is written from turn_state by its trigger.
     const base = Date.parse('2026-11-01T00:00:00.000Z');
