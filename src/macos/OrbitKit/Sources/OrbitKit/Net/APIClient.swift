@@ -528,6 +528,12 @@ public final class APIClient: @unchecked Sendable {
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
     public func purgeSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)/purge") }
+    /// Empty Trash: permanently delete every session one workspace's Trash lists. Answers how many went.
+    public func emptySessionTrash(workspaceID: String) async throws -> Int {
+        struct Purged: Decodable { let purged: Int }
+        let answer: Purged = try await delete("sessions/trash", query: [URLQueryItem(name: "workspaceId", value: workspaceID)])
+        return answer.purged
+    }
     /// Pin/unpin: personal ordering that floats the session to the top of every list (POST to set,
     /// DELETE to clear). After either the caller refetches the list to pick up the new order.
     public func pinSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/pin", body: Optional<Empty>.none) }
@@ -1973,6 +1979,12 @@ public final class APIClient: @unchecked Sendable {
     /// Every provider with its models' SubAgent tiers and prices (GET /providers/subagent-tiers): the
     /// Providers page's Model tiers table and the SubAgents settings' provider list.
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
+    /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
+    /// page's runs beside each model's tier. Nil `since` is All time.
+    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
+        try await get("tasks/model-routing/report/subagents",
+                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.
     public func setModelTier(path: String, model: String, tier: String?) async throws {
