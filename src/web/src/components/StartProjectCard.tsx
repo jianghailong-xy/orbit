@@ -1253,6 +1253,16 @@ function OwnerStartProjectCard({
 
   const unread = standingRead.isError || documentRead.isError || integrationRead.isError;
   const stale = unread ? CONFIRMATION_UNREAD_EXPLANATION : null;
+  const press = (): void => {
+    if (!request || !draft || stale !== null || !startDraftComplete(draft)) return;
+    start.mutate(startBody(request, draft, null));
+  };
+  const anchor = useRef<HTMLDivElement>(null);
+  const keys = useDecisionCardKeys({
+    confirmEnabled: !start.isPending && stale === null && draft !== null && request !== null && startDraftComplete(draft),
+    onConfirm: press,
+    anchor,
+  });
   if (!request || !draft) {
     return unread ? (
       <Alert type="error" title={CONFIRMATION_UNREAD_EXPLANATION} />
@@ -1265,6 +1275,8 @@ function OwnerStartProjectCard({
   const criteria = document?.acceptanceCriteriaItems ?? null;
   return (
     <StartProjectCard
+      ref={anchor}
+      keys={keys}
       projectId={projectId}
       projectTitle={document?.title || projectId}
       askedAt={null}
@@ -1282,10 +1294,7 @@ function OwnerStartProjectCard({
       error={start.isError ? start.error : null}
       projectHref={`/projects/${encodeURIComponent(projectId)}`}
       onDraft={setEdited}
-      onStart={() => {
-        if (stale !== null || !startDraftComplete(draft)) return;
-        start.mutate(startBody(request, draft, null));
-      }}
+      onStart={press}
       onViewTasks={onViewTasks}
     />
   );
@@ -1335,10 +1344,11 @@ const StartReviewLayoutContext = createContext<StartReviewLayout>('compact');
 /**
  * The review surface's content: it measures its own width and says which layout that is, to the
  * stylesheet (`data-layout`, which index.css lays the wide grid out by) and to the card it holds (the
- * order of its presses, the graph's column). A width of nothing — a dialog kept mounted while it is
- * closed — keeps the layout it had.
+ * graph's column). A width of nothing — a dialog kept mounted while it is closed — keeps the layout it
+ * had. While open it is a review form to the keyboard (`CardHotkey.ts`): the cards behind it wait, and
+ * Enter is its card's.
  */
-function StartReviewSurface({ children }: { children: ReactNode }): JSX.Element {
+function StartReviewSurface({ open, children }: { open: boolean; children: ReactNode }): JSX.Element {
   const surface = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<StartReviewLayout>('compact');
   useLayoutEffect(() => {
@@ -1355,8 +1365,13 @@ function StartReviewSurface({ children }: { children: ReactNode }): JSX.Element 
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+  useEffect(() => {
+    refreshCardKeys();
+    // Told again once it is out of the document, which is what the cards read.
+    return () => queueMicrotask(refreshCardKeys);
+  }, [open]);
   return (
-    <div ref={surface} className="start-review" data-layout={layout}>
+    <div ref={surface} className="start-review review-card-content" data-layout={layout} data-review-open={open}>
       <StartReviewLayoutContext.Provider value={layout}>{children}</StartReviewLayoutContext.Provider>
     </div>
   );
@@ -1406,7 +1421,7 @@ function StartDialog({
     }
     if (pathname !== openedAt.current) onClose();
   }, [onClose, open, pathname]);
-  const content = <StartReviewSurface>{children}</StartReviewSurface>;
+  const content = <StartReviewSurface open={open}>{children}</StartReviewSurface>;
   return narrow ? (
     <Drawer open={open} onClose={onClose} title={<StartReviewTitle />} placement="bottom" height="92%"
       className="start-card-sheet" returnFocus={returnFocus} keepMounted={keepMounted}>

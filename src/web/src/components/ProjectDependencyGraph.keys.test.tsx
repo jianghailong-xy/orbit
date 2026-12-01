@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act } from 'react';
+import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,8 +48,9 @@ afterEach(() => {
 });
 
 function Card({ onConfirm }: { onConfirm: () => void }) {
-  const keys = useDecisionCardKeys({ confirmEnabled: true, onConfirm });
-  return <p data-testid="card">{keys ? 'holds the keys' : 'waits'}</p>;
+  const anchor = useRef<HTMLParagraphElement>(null);
+  const keys = useDecisionCardKeys({ confirmEnabled: true, onConfirm, anchor });
+  return <p ref={anchor} data-testid="card">{keys ? 'holds the keys' : 'waits'}</p>;
 }
 
 const enter = (): Promise<void> =>
@@ -69,7 +70,10 @@ describe('the full-screen graph and the card under it', () => {
         root!.render(
           <MemoryRouter>
             <QueryClientProvider client={client}>
-              <Card onConfirm={confirmed} />
+              {/* Inside a review form of its own, as the start card is: the graph opened over it is on top. */}
+              <div className="review-card-content" data-review-open="true">
+                <Card onConfirm={confirmed} />
+              </div>
               {open ? <ProjectDependencyGraph data={data} fullScreenOnly /> : null}
             </QueryClientProvider>
           </MemoryRouter>,
