@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DriveChatList, DriveChatRow } from '@orbit/shared';
+import type { DriveChatCloud, DriveChatList, DriveChatRow } from '@orbit/shared';
 
 // The conversation is the session page's own, whose tests own it: here a stand-in that names the session shown.
 vi.mock('../lib/useSessionStream', () => ({
@@ -32,12 +32,15 @@ const { DrivePage } = await import('./DrivePage');
  * The Drive chat (board docs/mocks/drive-chat/01-board.html ② ⑤, owner Q1 A and Q3 A) on the real Drive page over a fake
  * API: the Wiki's chat host, open by default as the right-hand panel at ≥ 1200 on the chat that needs the owner, else
  * the most recent open one, else New chat; ✕ remembered per account on this device until Agents is pressed;
- * the button's four looks; a new chat's Runs in with the server's default workspace, gone once the first message went;
+ * the button's four looks; a new chat on Orbit Cloud with no workspace picker, its frames drawn from cloud.state;
  * the folder open as a removable chip `Folder · <name>`; and the history of Drive chats.
  */
 
 const AT = '2026-11-26T09:00:00.000Z';
+// The Drive chat's own workspace is hidden: it is in no list but this one's `workspace`, and null before the first chat.
 const CLOUD = { id: 'w-cloud', name: 'Orbit Cloud', runner: 'Orbit Cloud', online: true };
+const SEED = { engine: 'claude', provider: 'claude', providerBuiltin: true, model: null, effort: null };
+const READY: DriveChatCloud = { state: 'READY', runner: 'Orbit Cloud', online: true, runnerId: 'r-cloud', seed: SEED };
 
 const folders: Record<string, { id: string; parentId: string | null; name: string }> = {
   root: { id: 'root', parentId: null, name: '' },
@@ -54,6 +57,7 @@ const row = (over: Partial<DriveChatRow> & { sessionId: string }): DriveChatRow 
 });
 
 let chats: DriveChatList;
+let sessionRunState = 'AWAITING_INPUT';
 let me: { id: string };
 let writes: Array<{ method: string; path: string; body: Record<string, unknown> }>;
 let chatReads: string[];
@@ -95,8 +99,8 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (path === '/api/drive/syncs') return reply(200, { syncs: [] });
   if (path === '/api/users/me') return reply(200, { ...me, preferences: { defaultPermissionMode: 'default' } });
   if (path === '/api/workspaces') {
+    // The hidden Drive-chat workspace is in no list.
     return reply(200, [
-      { id: 'w-cloud', name: 'Orbit Cloud', runnerId: 'r-cloud', provider: null, model: null },
       { id: 'w-hpc', name: 'orbit-develop', runnerId: 'r-hpc', provider: null, model: null },
     ]);
   }
@@ -110,7 +114,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   const session = /^\/api\/sessions\/([^/]+)$/.exec(path);
   if (session) {
     return reply(200, {
-      id: session[1], title: `Chat ${session[1]}`, runState: 'AWAITING_INPUT', status: 'AWAITING_INPUT', workspace: { id: 'w-cloud', name: 'Orbit Cloud' },
+      id: session[1], title: `Chat ${session[1]}`, runState: sessionRunState, status: sessionRunState, workspace: { id: 'w-cloud', name: 'Orbit Cloud' },
       assignedRunnerId: 'r-cloud', engine: 'claude', provider: 'claude', model: 'claude-opus-5-5', permissionMode: 'default',
     });
   }
@@ -133,7 +137,8 @@ function windowWidth(width: number): void {
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  chats = { workspace: CLOUD, workspaceFrom: 'ORBIT_CLOUD', fab: { needsYou: 0, working: false }, chats: [], more: false };
+  sessionRunState = 'AWAITING_INPUT';
+  chats = { workspace: null, workspaceFrom: null, cloud: READY, fab: { needsYou: 0, working: false }, chats: [], more: false };
   me = { id: 'u1' };
   writes = [];
   chatReads = [];
@@ -366,13 +371,12 @@ describe('the Agents button (board drive-web 01 ①④)', () => {
   });
 });
 
-describe('a new chat (board ②)', () => {
-  it('shows Runs in with the server’s default workspace, the empty state and three examples that fill the box without sending', async () => {
+describe('a new chat (board ②, drive-chat 02)', () => {
+  it('says it runs on Orbit Cloud with no picker, shows the empty state and three examples that fill the box without sending', async () => {
     await open('/drive?folder=scans');
     const run = document.querySelector('.wk-chat-run')!;
-    expect(run.querySelector('.k')?.textContent).toBe('Runs in');
-    expect(run.querySelector<HTMLSelectElement>('select')?.value).toBe('w-cloud');
-    expect([...run.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Orbit Cloud · Orbit Cloud', 'orbit-develop · HPC']);
+    expect(run.querySelector('.k')?.textContent).toBe('Runs on Orbit Cloud');
+    expect(document.querySelector('.wk-chat-run select, .wk-chat-choose, .wk-chat-pick'), 'no workspace picker').toBeNull();
     expect(document.querySelector('.wk-chat-empty')?.textContent).toContain('Ask about your files, or say how to sort them.');
     expect(document.querySelector('.wk-chat-empty')?.textContent).toContain('Every change it makes shows here, and can be undone.');
     expect(field().getAttribute('placeholder')).toBe('Ask about your files, or say how to sort them');
@@ -388,13 +392,18 @@ describe('a new chat (board ②)', () => {
     expect(document.querySelectorAll('.wk-chat-example'), 'gone once the box holds words').toHaveLength(0);
   });
 
-  it('goes to POST /api/drive/chats with the folder and the workspace, and Runs in is gone after the first message', async () => {
+  it('works on the first chat, before the hidden workspace exists: no workspace read, the seed\'s model, and a create that names no workspace', async () => {
+    expect(chats.workspace).toBeNull();
     await open('/drive?folder=scans');
+    // The composer is drawn from cloud.seed (Claude Code's models), not from a workspace row.
+    expect(document.querySelector('.wk-chat-composer')).not.toBeNull();
+    expect(document.body.textContent).toContain('Claude Opus 5.5');
     await type('Sort these scans by month');
     await press(byLabel('Send'));
     const created = writes.find((w) => w.path === '/api/drive/chats')!;
     expect(created.method).toBe('POST');
-    expect(created.body).toMatchObject({ text: 'Sort these scans by month', workspaceId: 'w-cloud', folderId: 'scans' });
+    expect(created.body).toMatchObject({ text: 'Sort these scans by month', folderId: 'scans' });
+    expect(created.body).not.toHaveProperty('workspaceId');
     expect(created.body).not.toHaveProperty('noFolder');
     expect(typeof created.body.clientTurnId).toBe('string');
     expect(shownSession()).toBe('S1');
@@ -402,17 +411,127 @@ describe('a new chat (board ②)', () => {
     expect(where()).toBe('/drive?folder=scans&chat=S1');
   });
 
-  it('runs where the owner picks instead', async () => {
+  it('works with the hidden workspace made and absent from GET /workspaces, and still names none', async () => {
+    chats.workspace = { ...CLOUD };
     await open('/drive');
-    const picker = document.querySelector<HTMLSelectElement>('.wk-chat-run select')!;
-    await act(async () => {
-      picker.value = 'w-hpc';
-      picker.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    await settle();
+    expect(document.querySelector('.wk-chat-run select')).toBeNull();
     await type('What is here?');
     await press(byLabel('Send'));
-    expect(writes.find((w) => w.path === '/api/drive/chats')?.body).toMatchObject({ workspaceId: 'w-hpc' });
+    const body = writes.find((w) => w.path === '/api/drive/chats')?.body;
+    expect(body).toMatchObject({ text: 'What is here?' });
+    expect(body).not.toHaveProperty('workspaceId');
+  });
+});
+
+/** Each frame of the board (docs/mocks/drive-chat/02-runs-on-cloud.html), drawn from the list's `cloud`. */
+describe('the frames of cloud.state (board drive-chat 02)', () => {
+  const frameOf = (cloud: Partial<DriveChatCloud> & Pick<DriveChatCloud, 'state'>) => {
+    chats.cloud = { ...READY, online: false, ...cloud };
+  };
+  const text = (): string => document.querySelector('[data-testid="drive-cloud-frame"]')?.textContent ?? '';
+  const noComposer = (): void => {
+    expect(document.querySelector('.wk-chat-composer'), 'no composer in a frame that cannot start a chat').toBeNull();
+    expect(document.querySelector('.wk-chat-empty .wk-chat-example')).toBeNull();
+  };
+
+  it('b1 OFF: one sentence, no button', async () => {
+    frameOf({ state: 'OFF', runnerId: null, seed: null, reason: { code: 'DRIVE_CHAT_CLOUD_OFF', message: 'Drive chat is not available on this server' } });
+    await open('/drive');
+    expect(text()).toBe('Drive chat is not available on this server');
+    expect(document.querySelector('[data-testid="drive-cloud-frame"] button')).toBeNull();
+    noComposer();
+  });
+
+  it('b2 UNAVAILABLE: one sentence, no button', async () => {
+    frameOf({ state: 'UNAVAILABLE', runnerId: null, seed: null });
+    await open('/drive');
+    expect(text()).toBe('Drive chat needs Orbit Cloud, which is not available for this account');
+    expect(document.querySelector('[data-testid="drive-cloud-frame"] button')).toBeNull();
+    noComposer();
+  });
+
+  it('b3 FAILED: the status as the title, the server’s reason, and Open Orbit Cloud to its machine page', async () => {
+    frameOf({
+      state: 'FAILED',
+      reason: {
+        code: 'DRIVE_CHAT_CLOUD_FAILED',
+        message: 'Drive chat runs on Orbit Cloud, which stopped. Orbit Cloud is FAILED (MANAGED_RUNNER_STARTUP_TIMEOUT: The runner did not report in before its startup deadline. It can be retried.).',
+      },
+    });
+    await open('/drive');
+    expect(text()).toBe('Orbit Cloud failedThe runner did not report in before its startup deadline. It can be retried.Open Orbit Cloud');
+    noComposer();
+    await press([...document.querySelectorAll('[data-testid="drive-cloud-frame"] button')].find((b) => b.textContent === 'Open Orbit Cloud'));
+    expect(where()).toMatch(/^\/settings\/machines\/./);
+  });
+
+  it('b3 FENCING keeps Open Orbit Cloud; DELETING has no link', async () => {
+    frameOf({ state: 'FAILED', reason: { code: 'DRIVE_CHAT_CLOUD_FAILED', message: 'It stopped. Orbit Cloud is FENCING.' } });
+    await open('/drive');
+    expect(text()).toBe('Orbit Cloud is waiting for an operatorIt stopped. Orbit Cloud is FENCING.Open Orbit Cloud');
+    frameOf({ state: 'FAILED', reason: { code: 'DRIVE_CHAT_CLOUD_FAILED', message: 'It stopped. Orbit Cloud is DELETING.' } });
+    await open('/drive');
+    expect(text()).toBe('Orbit Cloud is being removedIt stopped. Orbit Cloud is DELETING.');
+  });
+
+  it('b4 UPDATING: one sentence, no composer', async () => {
+    frameOf({ state: 'UPDATING', online: true });
+    await open('/drive');
+    expect(text()).toBe('Orbit Cloud is updating; try again in a few minutes');
+    noComposer();
+  });
+
+  it('b5 NO_MODEL: asks for a model and links Add a model', async () => {
+    frameOf({ state: 'NO_MODEL', online: true });
+    await open('/drive');
+    expect(text()).toBe('Orbit Cloud needs a modelSign in to an engine or add a model key to chat about your files.Add a model');
+    noComposer();
+    await press([...document.querySelectorAll('[data-testid="drive-cloud-frame"] button')].find((b) => b.textContent === 'Add a model'));
+    expect(where()).toMatch(/^\/settings\/machines\/./);
+  });
+
+  it('b6 NOT_PROVISIONED: Set up Orbit Cloud opens the existing setup', async () => {
+    frameOf({ state: 'NOT_PROVISIONED', runnerId: null, seed: null });
+    await open('/drive');
+    expect(text()).toBe('Drive chat runs on Orbit CloudOrbit runs a runner for you on this server.Set up Orbit Cloud');
+    noComposer();
+    await press([...document.querySelectorAll('[data-testid="drive-cloud-frame"] button')].find((b) => b.textContent === 'Set up Orbit Cloud'));
+    expect(where()).toBe('/settings/machines/managed');
+  });
+
+  it('a READY: the composer under Runs on Orbit Cloud, no asleep note', async () => {
+    await open('/drive');
+    expect(text()).toBe('');
+    expect(document.querySelector('.wk-chat-asleep')).toBeNull();
+    expect(field()).toBeTruthy();
+  });
+
+  it('c1 ASLEEP: the composer works and says sending wakes it; the first message is created', async () => {
+    frameOf({ state: 'ASLEEP' });
+    await open('/drive');
+    expect(document.querySelector('.wk-chat-asleep')?.textContent).toBe('Orbit Cloud is asleep. Sending wakes it.');
+    await type('What’s taking up the most space?');
+    await press(byLabel('Send'));
+    expect(writes.find((w) => w.path === '/api/drive/chats')?.body).toMatchObject({ text: 'What’s taking up the most space?' });
+  });
+
+  it('c2 after sending while asleep: the chat waits and says it is waking Orbit Cloud', async () => {
+    frameOf({ state: 'ASLEEP' });
+    chats.chats = [row({ sessionId: 'S1', working: true })];
+    sessionRunState = 'QUEUED';
+    await open('/drive?chat=S1');
+    expect(document.querySelector('.wk-chat-waking')?.textContent).toBe('Waking Orbit Cloud…Your message runs once it is up.');
+    // Once it is up the note goes.
+    frameOf({ state: 'READY', online: true });
+    await reread();
+    expect(document.querySelector('.wk-chat-waking')).toBeNull();
+  });
+
+  it('keeps the Drive chat’s composer for an older chat on a workspace that is in no list', async () => {
+    chats.chats = [row({ sessionId: 'S1', workspaceId: 'w-hidden' })];
+    await open('/drive?chat=S1');
+    expect(shownSession()).toBe('S1');
+    expect(document.querySelector('.wk-chat-composer')).not.toBeNull();
   });
 });
 
@@ -455,7 +574,7 @@ describe('the folder chip on a new chat (board ② note 3: what is not shown is 
     await type('What is taking up the most space?');
     await press(byLabel('Send'));
     const created = writes.find((w) => w.path === '/api/drive/chats')!;
-    expect(created.body).toMatchObject({ text: 'What is taking up the most space?', workspaceId: 'w-cloud', noFolder: true });
+    expect(created.body).toMatchObject({ text: 'What is taking up the most space?', noFolder: true });
     expect(created.body).not.toHaveProperty('folderId');
   });
 
