@@ -36,6 +36,8 @@ func main() {
 	switch os.Args[1] {
 	case "copy-self":
 		os.Exit(copySelfMain(args))
+	case "install": // the unpack Pod's init container, as the manager builds it (pod_argv.go)
+		os.Exit(installMain(args))
 	case "unpack":
 		os.Exit(unpackMain(args))
 	case "serve":
