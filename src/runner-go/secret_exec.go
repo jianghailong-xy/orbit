@@ -390,8 +390,9 @@ func (s *bgJobService) serveSecretLease(conn net.Conn, args map[string]interface
 	}
 }
 
-// secretScan answers secret_scan: whether the file at path holds a value this runner holds. `orbit mcp` asks it for a
-// file it is about to upload (local_file.go), since only the runner process holds the values.
+// secretScan answers secret_scan: whether the file at path holds a value this runner holds, or a removed value still
+// pending or recorded. `orbit mcp` asks it for a file it is about to upload (local_file.go), since only the runner
+// process holds the values. `orbit mcp` takes an error for "nothing to refuse", so every "holds" travels as holds.
 func (s *bgJobService) secretScan(path string) bgSocketResponse {
 	holds, err := secretFileHoldsValue(s.secrets, path)
 	if err != nil {
@@ -400,14 +401,9 @@ func (s *bgJobService) secretScan(path string) bgSocketResponse {
 	return bgSocketResponse{OK: true, Result: map[string]interface{}{"holds": holds}}
 }
 
+// secretFileHoldsValue is fileHoldsSecretValue for the file at path. With no grant held it still checks the pending
+// values and the record: a removal leaves the store empty while its value is pending.
 func secretFileHoldsValue(store *secretStore, path string) (bool, error) {
-	// While a removal's record is still to be written, the runner cannot say what is safe, so nothing is.
-	if secretTaintIsPending() {
-		return true, nil
-	}
-	if store.scrubber() == nil {
-		return false, nil
-	}
 	file, err := os.Open(path)
 	if err != nil {
 		return false, err
@@ -420,5 +416,5 @@ func secretFileHoldsValue(store *secretStore, path string) (bool, error) {
 	if !info.Mode().IsRegular() {
 		return false, errors.New("not a regular file")
 	}
-	return store.readerHolds(file)
+	return fileHoldsSecretValue(store, file)
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -786,15 +785,6 @@ func (s *secretStore) scrubPayload(payload map[string]interface{}) map[string]in
 	}
 	scrubbed, _ := scrubSecretMap(payload, r)
 	return scrubbed
-}
-
-// readerHolds reports whether what r reads holds a value this runner holds.
-func (s *secretStore) readerHolds(r io.Reader) (bool, error) {
-	red := s.scrubber()
-	if red == nil {
-		return false, nil
-	}
-	return readerHoldsSecret(r, red)
 }
 
 // errSecretLeaseRefused is a lease the store will not give, worded for the command that asked.

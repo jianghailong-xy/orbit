@@ -617,10 +617,12 @@ func TestTaintEntryIsKeptWhenGitCannotAnswer(t *testing.T) {
 }
 
 // Review 7, OPEN 1: a removal whose record cannot be written does not forget what the value was in. Until a retry
-// records it, patches are checked against the pending value; uploads and commit-message calls still fail closed.
-func TestRemovalWhoseRecordFailsKeepsEverythingRefusedUntilItIsWritten(t *testing.T) {
+// records it, patches and uploads are checked against the pending value; commit-message calls still fail closed.
+func TestRemovalWhoseRecordFailsKeepsTheValueRefusedUntilItIsWritten(t *testing.T) {
 	wt := sessionWorktree(t, "sSecretPending")
 	holdTestSecret(t, testSecretValue)
+	t.Setenv(envBgSocket, "")
+	t.Setenv(envBgToken, "")
 	commitFile(t, wt.Path, "leak.env", "KEY="+testSecretValue+"\n", "add key")
 	runnerSecretStore.Store(nil)
 
@@ -658,8 +660,16 @@ func TestRemovalWhoseRecordFailsKeepsEverythingRefusedUntilItIsWritten(t *testin
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err := refuseFileHoldingSecret(f, clean); !errors.Is(err, errFileHoldsOwnerSecret) {
-		t.Fatalf("an upload was allowed while a removal's record was unwritten: %v", err)
+	if err := refuseFileHoldingSecret(f, clean); err != nil {
+		t.Fatalf("a clean upload was refused while a removal's record was unwritten: %v", err)
+	}
+	leak, err := os.Open(filepath.Join(wt.Path, "leak.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer leak.Close()
+	if err := refuseFileHoldingSecret(leak, leak.Name()); !errors.Is(err, errFileHoldsOwnerSecret) {
+		t.Fatalf("an upload of the pending value was allowed while its record was unwritten: %v", err)
 	}
 
 	// The disk is free again: the retry records the commit, and only what held the value stays refused.
@@ -731,8 +741,9 @@ func TestPendingTaintStaysPendingWhileItIsRetried(t *testing.T) {
 	}
 }
 
-// Review 8, OPEN 2: the runner answers `orbit mcp`'s scan with "holds" while a removal's record is pending.
-func TestSecretScanRefusesWhileARecordIsPending(t *testing.T) {
+// Review 8, OPEN 2: the runner answers `orbit mcp`'s scan against the pending value while a removal's record is
+// pending, with no grant held: a file holding it is refused, and a clean one is not.
+func TestSecretScanChecksThePendingValueWhileARecordIsPending(t *testing.T) {
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	path := filepath.Join(t.TempDir(), "clean.txt")
 	if err := os.WriteFile(path, []byte("nothing secret here\n"), 0o600); err != nil {
@@ -750,8 +761,15 @@ func TestSecretScanRefusesWhileARecordIsPending(t *testing.T) {
 		secretTaintPending.list = nil
 		secretTaintPending.Unlock()
 	}()
-	if holds, _ := secretFileHoldsValue(store, path); !holds {
-		t.Fatal("the scan said a file was safe while a removal's record was pending")
+	if holds, err := secretFileHoldsValue(store, path); err != nil || holds {
+		t.Fatalf("a clean file was refused while a removal's record was pending: holds=%v err=%v", holds, err)
+	}
+	leak := filepath.Join(t.TempDir(), "run.env")
+	if err := os.WriteFile(leak, []byte("KEY="+testSecretValue+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if holds, err := secretFileHoldsValue(store, leak); err != nil || !holds {
+		t.Fatalf("the scan said a file holding the pending value was safe: holds=%v err=%v", holds, err)
 	}
 }
 

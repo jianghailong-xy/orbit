@@ -389,29 +389,20 @@ var errFileHoldsOwnerSecret = errors.New("the file holds the value of a secret t
 // A runner that cannot be asked, or is too old to know the question, does not stop the file: this check is the
 // accident net (level B), and a failure to reach the runner fails open.
 func refuseFileHoldingSecret(file *os.File, path string) error {
-	// After its grant has gone the value is not known here, but a file that was held back for holding it is: its blob
-	// id is recorded (secret_taint.go). Asked first, in the runner and in `orbit mcp` alike, which read the same record.
-	recorded, err := fileIsRecordedSecretBlob(file)
+	// In the runner process this is the whole check: held values, pending ones, then the record. In `orbit mcp` the
+	// store is nil and nothing is pending, so it reads the record (the same file the runner writes) before asking.
+	store := runnerSecrets()
+	holds, err := fileHoldsSecretValue(store, file)
 	if _, seekErr := file.Seek(0, io.SeekStart); err == nil {
 		err = seekErr
 	}
 	if err != nil {
 		return err
 	}
-	if recorded {
+	if holds {
 		return errFileHoldsOwnerSecret
 	}
-	if store := runnerSecrets(); store != nil {
-		holds, err := store.readerHolds(file)
-		if _, seekErr := file.Seek(0, io.SeekStart); err == nil {
-			err = seekErr
-		}
-		if err != nil {
-			return err
-		}
-		if holds {
-			return errFileHoldsOwnerSecret
-		}
+	if store != nil {
 		return nil
 	}
 	socket, token := os.Getenv(envBgSocket), os.Getenv(envBgToken)
@@ -431,12 +422,45 @@ func refuseFileHoldingSecret(file *os.File, path string) error {
 	return nil
 }
 
+// fileHoldsSecretValue reports whether file holds a value store holds, a removed value whose record is still pending
+// (secretTaintPending), or is a blob the record names. They are read in the order a value moves in, held, then pending,
+// then recorded (secretPushRefusal does the same), so a value moving during the call is in the stage read after it,
+// and a pending removal is answered exactly instead of refusing every file. store may be nil.
+func fileHoldsSecretValue(store *secretStore, file *os.File) (bool, error) {
+	matchers := []*integrationOutputRedactor{store.scrubber()}
+	matchers = append(matchers, pendingTaintMatchers()...)
+	for _, r := range matchers {
+		if r == nil {
+			continue
+		}
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return false, err
+		}
+		if holds, err := readerHoldsSecret(file, r); err != nil || holds {
+			return holds, err
+		}
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return false, err
+	}
+	return fileIsRecordedSecretBlob(file)
+}
+
 // fileIsRecordedSecretBlob reports whether file's content is a blob the taint record names, in either object format
-// git uses. A record that cannot be read, or that a removal has not finished writing, counts as naming every file.
+// git uses. A record file that cannot be read counts as naming every file. It reads the record as it stands, a removal
+// still pending included: its caller has checked the pending values first (fileHoldsSecretValue).
 func fileIsRecordedSecretBlob(file *os.File) (bool, error) {
-	ids, readable := taintObjectsChecked("")
-	if !readable {
+	secretTaintMu.Lock()
+	entries, err := readSecretTaint()
+	secretTaintMu.Unlock()
+	if err != nil {
 		return true, nil
+	}
+	ids := map[string]bool{}
+	for _, entry := range entries {
+		for _, object := range entry.Objects {
+			ids[object.ID] = true
+		}
 	}
 	if len(ids) == 0 {
 		return false, nil
@@ -453,7 +477,7 @@ func fileIsRecordedSecretBlob(file *os.File) (bool, error) {
 		return false, err
 	}
 	for _, id := range rawBlobIDsOf(data) {
-		if _, ok := ids[id]; ok {
+		if ids[id] {
 			return true, nil
 		}
 	}
