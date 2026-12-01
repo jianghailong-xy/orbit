@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -846,7 +848,10 @@ func writeCapabilityViewText(v capabilityView) string {
 func shellJoin(argv []string) string {
 	words := make([]string, len(argv))
 	for i, word := range argv {
-		if word != "" && shellWordSafe(word) {
+		if i == 0 && runtime.GOOS == "windows" && filepath.IsAbs(word) {
+			// The Orbit CLI's own path, as the agent's shell runs it (orbitCLICommandWord).
+			words[i] = orbitCLICommandWord(word)
+		} else if word != "" && shellWordSafe(word) {
 			words[i] = word
 		} else {
 			words[i] = shellQuote(word)
