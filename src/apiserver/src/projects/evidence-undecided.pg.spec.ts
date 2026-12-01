@@ -55,6 +55,7 @@ import { ProjectOpenItemEscalationService } from './open-item-escalation.service
 import { ProjectOpenItemService } from './project-open-item.service';
 import { ownerItemKind } from './project-open-item';
 import { completionEvidenceWakeKey } from './completion-input';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -145,9 +146,7 @@ async function fixture(
     },
   });
   await session(workerSessionId, taskId, 'the run that did the work');
-  await db.toolCall.create({
-    data: { sessionId: workerSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false },
-  });
+  await seedToolCalls(db, { sessionId: workerSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
   return { ownerId, workspaceId, projectId, taskId, workerSessionId, coordinatorSessionId, toolUseId };
 }
 

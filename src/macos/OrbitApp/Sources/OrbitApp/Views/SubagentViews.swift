@@ -149,6 +149,8 @@ struct SubagentProvidersSheet: View {
 struct InfrastructureModelTiersSection: View {
     let agents: AgentsModel
     @Environment(AppModel.self) private var app
+    /// The models whose accounts are open; every model starts closed.
+    @State private var open: Set<String> = []
 
     var body: some View {
         let providers = SubagentSettings.tableProviders(agents.subagentTiers?.providers ?? [])
@@ -161,12 +163,12 @@ struct InfrastructureModelTiersSection: View {
                 }
             } else {
                 columnHeads
-                // One block per model (as web's Model routing): its first row names it and carries its Quality, the
-                // rows under it name only their provider, with no rule between them.
-                ForEach(SubagentSettings.tableRows(providers)) { entry in
-                    row(entry)
-                        .listRowSeparator(entry.continues ? .hidden : .automatic, edges: .top)
-                        .listRowSeparator(entry.continued ? .hidden : .automatic, edges: .bottom)
+                // One row per model, by name (as web's Model routing); a model on several accounts opens to a row each.
+                ForEach(SubagentSettings.tableModels(providers)) { block in
+                    modelRow(block)
+                    if block.single == nil, open.contains(block.key) {
+                        ForEach(block.accounts) { account in accountRow(account) }
+                    }
                 }
             }
         } header: {
@@ -189,15 +191,12 @@ struct InfrastructureModelTiersSection: View {
     private static let tierWidth: CGFloat = 110
     #endif
 
+    /// The room the open/closed chevron takes; a model that does not open keeps it, so every name lines up.
+    private static let chevronWidth: CGFloat = 14
+
     private var columnHeads: some View {
         HStack(spacing: 10) {
-            #if os(iOS)
-            Text(SubagentSettings.columnProvider + " / " + SubagentSettings.columnModel)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            #else
-            Text(SubagentSettings.columnProvider).frame(width: 110, alignment: .leading)
             Text(SubagentSettings.columnModel).frame(maxWidth: .infinity, alignment: .leading)
-            #endif
             Text(SubagentSettings.columnTier).frame(width: Self.tierWidth, alignment: .leading)
             #if !os(iOS)
             Text(SubagentSettings.columnQuality).frame(width: 250, alignment: .leading)
@@ -208,47 +207,101 @@ struct InfrastructureModelTiersSection: View {
         .foregroundStyle(.secondary)
     }
 
-    @ViewBuilder private func row(_ entry: ModelTierTableRow) -> some View {
-        let provider = entry.provider
-        let model = entry.model
+    /// A model: its name, its provider (or how many accounts list it), Tier, Quality and Price. With one account its tier
+    /// is that account's, a menu where the owner may set it; with several, Tier and Price are theirs when they agree,
+    /// else "Varies", and a tap on the name opens a row per account.
+    @ViewBuilder private func modelRow(_ block: ModelTierBlock) -> some View {
         #if os(iOS)
-        // A phone has no room for four columns: the model runs the row's full width under the rest. A block's later
-        // rows are the provider's line alone.
+        // A phone has no Quality column: the provider and the Quality line run under the name.
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
-                Text(provider.label).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                tierCell(provider, model).frame(width: Self.tierWidth, alignment: .leading)
-                priceCell(provider, model)
+                nameCell(block).frame(maxWidth: .infinity, alignment: .leading)
+                blockTierCell(block).frame(width: Self.tierWidth, alignment: .leading)
+                blockPriceCell(block)
             }
-            if !entry.continues {
-                Text(entry.name)
-                    .font(.orbitListSubtitle.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                // The Quality lines under the model name (board docs/mocks/model-quality/01-board.png, note E).
-                ModelQualityCell(quality: model.quality, pooledWith: entry.pooledWith)
-                    .font(.orbitListSubtitle)
-                    .padding(.top, 2)
+            Group {
+                Text(SubagentSettings.accountsText(block)).foregroundStyle(.secondary).lineLimit(1)
+                ModelQualityCell(quality: block.accounts[0].model.quality)
             }
+            .font(.orbitListSubtitle)
+            .padding(.leading, Self.chevronWidth + 4)
         }
         #else
         HStack(spacing: 10) {
-            Text(provider.label).lineLimit(1).frame(width: 110, alignment: .leading)
-            Text(entry.continues ? "" : entry.name)
+            HStack(spacing: 6) {
+                nameCell(block)
+                Text(SubagentSettings.accountsText(block)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            blockTierCell(block).frame(width: Self.tierWidth, alignment: .leading)
+            ModelQualityCell(quality: block.accounts[0].model.quality).frame(width: 250, alignment: .leading)
+            blockPriceCell(block)
+        }
+        #endif
+    }
+
+    /// The chevron and the model's name: a button that opens its accounts when it has several.
+    @ViewBuilder private func nameCell(_ block: ModelTierBlock) -> some View {
+        let isOpen = open.contains(block.key)
+        let label = HStack(spacing: 4) {
+            Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .frame(width: Self.chevronWidth)
+                .opacity(block.single == nil ? 1 : 0)
+            Text(block.name)
                 .font(.body.monospaced())
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            tierCell(provider, model).frame(width: Self.tierWidth, alignment: .leading)
-            Group {
-                if entry.continues { Color.clear.frame(height: 1) }
-                else { ModelQualityCell(quality: model.quality, pooledWith: entry.pooledWith) }
-            }
-            .frame(width: 250, alignment: .leading)
-            priceCell(provider, model)
         }
-        #endif
+        if block.single == nil {
+            Button {
+                if isOpen { open.remove(block.key) } else { open.insert(block.key) }
+            } label: { label.contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            .accessibilityIdentifier("model.\(block.key)")
+        } else {
+            label
+        }
+    }
+
+    @ViewBuilder private func blockTierCell(_ block: ModelTierBlock) -> some View {
+        if let single = block.single {
+            tierCell(single.provider, single.model)
+        } else {
+            let text = SubagentSettings.blockTierText(block)
+            Text(text).foregroundStyle(text == SubagentSettings.varies ? .secondary : .primary)
+        }
+    }
+
+    @ViewBuilder private func blockPriceCell(_ block: ModelTierBlock) -> some View {
+        if let single = block.single {
+            priceCell(single.provider, single.model)
+        } else {
+            let text = SubagentSettings.blockPriceText(block)
+            Text(text)
+                .monospacedDigit()
+                .foregroundStyle(text == SubagentSettings.varies ? .secondary : .primary)
+                .frame(width: 96, alignment: .trailing)
+        }
+    }
+
+    /// One account of an open model: its provider, indented under the name, its own tier (a menu where the owner may
+    /// set it) and its price.
+    private func accountRow(_ account: ModelTierBlock.Account) -> some View {
+        HStack(spacing: 10) {
+            Text(account.provider.label)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.leading, Self.chevronWidth + 4 + 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            tierCell(account.provider, account.model).frame(width: Self.tierWidth, alignment: .leading)
+            #if !os(iOS)
+            Color.clear.frame(width: 250, height: 1)
+            #endif
+            priceCell(account.provider, account.model)
+        }
     }
 
     private func priceCell(_ provider: ProviderTierRow, _ model: ProviderModelTier) -> some View {
@@ -313,90 +366,36 @@ struct InfrastructureModelTiersSection: View {
     }
 }
 
-/// A model's Quality cell (docs/subagent-design.md §7.1, board docs/mocks/model-quality/01-board.png, owner's
-/// A1·B1·C1): a SubAgents line and a Tasks line, each its figure or why there is none, or "No runs yet". Who rated
-/// is the SubAgents line's tooltip on the Mac, and a popover a tap opens on the phone.
+/// A model's Quality cell (docs/subagent-design.md §7.1), on one line as web draws it (SubagentSettings.qualitySummary):
+/// the figures there are, "Not enough data" or "No runs yet". Both lines in full and who rated are its tooltip on the
+/// Mac and a popover a tap opens on the phone.
 struct ModelQualityCell: View {
     let quality: ModelQuality
-    /// The other providers listing the same model: its figures count their runs too.
-    var pooledWith: [String] = []
-    @State private var showsRaters = false
-    @State private var showsPooled = false
-
-    #if os(iOS)
-    private static let sourceWidth: CGFloat = 80
-    #else
-    private static let sourceWidth: CGFloat = 70
-    #endif
+    @State private var showsDetail = false
 
     var body: some View {
-        let lines = SubagentSettings.qualityLines(quality)
-        if lines.empty {
-            Text(SubagentSettings.noRunsYet).foregroundStyle(.secondary)
-        } else {
-            VStack(alignment: .leading, spacing: 1) {
-                raters(line(SubagentSettings.qualitySubagents, lines.subagents), lines.raters)
-                line(SubagentSettings.qualityTasks, lines.tasks)
-                if let pooled = SubagentSettings.pooledText(lines, pooledWith: pooledWith) {
-                    pooledLine(pooled, SubagentSettings.pooledTip(pooledWith))
-                }
-            }
-        }
-    }
-
-    private func line(_ source: String, _ line: QualityLine) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            // One line, never "Sub-/Agents": as wide as the source word at the phone's larger label size.
-            Text(source)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .fixedSize()
-                .frame(width: Self.sourceWidth, alignment: .leading)
-            Text(line.text)
-                .monospacedDigit()
-                .foregroundStyle(line.muted ? .secondary : .primary)
-                .lineLimit(1)
-        }
-    }
-
-    /// "Pooled across N providers", the providers named in its tooltip on the Mac and a popover a tap opens on the phone.
-    @ViewBuilder private func pooledLine(_ text: String, _ tip: String) -> some View {
-        let content = Text(text).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(1)
-        #if os(iOS)
-        content
-            .contentShape(Rectangle())
-            .onTapGesture { showsPooled.toggle() }
-            .accessibilityHint(tip)
-            .popover(isPresented: $showsPooled) {
-                Text(tip)
-                    .font(.orbitListSubtitle)
-                    .padding(10)
-                    .presentationCompactAdaptation(.popover)
-            }
-        #else
-        content.help(tip)
-        #endif
-    }
-
-    @ViewBuilder private func raters(_ content: some View, _ raters: String?) -> some View {
-        if let raters {
+        let summary = SubagentSettings.qualitySummary(quality)
+        let text = Text(summary.text)
+            .monospacedDigit()
+            .foregroundStyle(summary.muted ? .secondary : .primary)
+            .lineLimit(1)
+        if let detail = summary.detail {
             #if os(iOS)
-            content
+            text
                 .contentShape(Rectangle())
-                .onTapGesture { showsRaters.toggle() }
-                .accessibilityHint(raters)
-                .popover(isPresented: $showsRaters) {
-                    Text(raters)
+                .onTapGesture { showsDetail.toggle() }
+                .accessibilityHint(detail)
+                .popover(isPresented: $showsDetail) {
+                    Text(detail)
                         .font(.orbitListSubtitle)
                         .padding(10)
                         .presentationCompactAdaptation(.popover)
                 }
             #else
-            content.help(raters)
+            text.help(detail)
             #endif
         } else {
-            content
+            text
         }
     }
 }

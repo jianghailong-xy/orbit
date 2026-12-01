@@ -146,7 +146,6 @@ export class RunnerWikiController {
       ownerId: runner.ownerId,
       userId: null,
       sessionId,
-      toolCallId: null,
     };
     // A wiki chat's proposal is a card the owner may press (contract `agentSurface.chat.propose`): nothing is filed.
     const chat = await this.chatOf(runner.ownerId, sessionId, spaceId);
@@ -195,7 +194,7 @@ export class RunnerWikiController {
       });
     }
     return this.chatDrafts().draftInChat(
-      { origin: 'agent', ownerId: runner.ownerId, userId: null, sessionId, toolCallId: null },
+      { origin: 'agent', ownerId: runner.ownerId, userId: null, sessionId },
       chat.spaceId,
       body,
     );
@@ -286,7 +285,7 @@ export class RunnerWikiController {
     }
     await this.assertNotExcluded(sessionId);
     const spaceId = await this.wiki.resolveSpaceForCall(runner.ownerId, sessionId, null);
-    const principal = { origin: 'agent' as const, ownerId: runner.ownerId, userId: null, sessionId, toolCallId: null };
+    const principal = { origin: 'agent' as const, ownerId: runner.ownerId, userId: null, sessionId };
     // In a wiki chat, `corrects` drafts its challenge as a card (contract `agentSurface.chat.note`); the note is kept as anywhere.
     const chat = dto.corrects ? await this.chatOf(runner.ownerId, sessionId, spaceId) : null;
     return writeSessionNote(this.prisma, this.wiki, principal, spaceId, dto, chat
@@ -514,7 +513,7 @@ export class RunnerWikiController {
       );
     }
     await this.assertNotExcluded(sessionId);
-    return { origin: 'agent', ownerId: runner.ownerId, userId: null, sessionId, toolCallId: null };
+    return { origin: 'agent', ownerId: runner.ownerId, userId: null, sessionId };
   }
 
   /**

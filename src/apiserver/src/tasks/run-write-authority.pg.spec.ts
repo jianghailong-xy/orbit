@@ -42,6 +42,7 @@ import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-te
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -219,7 +220,7 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
   /** One revision of evidence on a task, the way its run submits it. */
   const submitted = async (work: Work, on: Project | null, key = on ? on.definitionId : work.taskId) => {
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId: work.sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+    await seedToolCalls(db, { sessionId: work.sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
     ok(await call(api, 'POST', `/api/runner/tasks/${b62(work.taskId)}/evidence`, token, {
       evidence: { claim: 'the suite passed', criterion: { key: b62(key), text: STANDARD }, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },
     }, header(work.sessionId)), 'the evidence');
