@@ -287,7 +287,7 @@ private struct DriveListColumn: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 12)
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(OrbitTokens.Palette.text3)
+                Image(systemName: "magnifyingglass").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                 TextField("Search Drive", text: $model.searchText)
                     .textFieldStyle(.plain)
                     .font(.orbitListTitle)
@@ -321,7 +321,7 @@ private struct DriveListColumn: View {
                 Button(DriveLogic.storage) { model.place = .storage }
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 14))
+                    .font(.orbitControl)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(width: 32, height: 32)
                     .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
@@ -349,7 +349,7 @@ private struct DriveListColumn: View {
     private func headButton(_ title: String, glyph: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: glyph).font(.system(size: 13))
+                Image(systemName: glyph).font(.orbitSubtext)
                 Text(title).font(.orbitSidebarLabel)
             }
             .foregroundStyle(OrbitTokens.Palette.text1)
@@ -369,7 +369,7 @@ private struct DriveListColumn: View {
                 if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "ellipsis.bubble").font(.system(size: 13))
+                    Image(systemName: "ellipsis.bubble").font(.orbitSubtext)
                     Text("Agents").font(.orbitSidebarLabel.weight(.medium))
                 }
                 .foregroundStyle(Color.white)
@@ -475,7 +475,7 @@ private struct DriveTreeNode: View {
             HStack(spacing: 6) {
                 Button { open = !isOpen } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.orbitChevronFine)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .frame(width: 16, height: 28)
                         .contentShape(Rectangle())

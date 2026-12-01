@@ -120,7 +120,7 @@ struct WikiContentsColumn: View {
     private func footButton(_ title: String, glyph: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: glyph).font(.system(size: 13))
+                Image(systemName: glyph).font(.orbitSubtext)
                 Text(title).font(.orbitSidebarLabel)
             }
             .foregroundStyle(OrbitTokens.Palette.text1)

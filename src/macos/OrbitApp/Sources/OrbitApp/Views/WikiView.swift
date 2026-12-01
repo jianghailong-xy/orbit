@@ -377,7 +377,7 @@ struct WikiHomePage: View {
         Section {
             VStack(spacing: 0) {
                 Text(group.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.orbitCardTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 18)
@@ -387,11 +387,11 @@ struct WikiHomePage: View {
                     Button { actions.openArticle(topic.slug) } label: {
                         HStack {
                             Text(topic.title)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.orbitListTitle.weight(.semibold))
                                 .foregroundStyle(OrbitTokens.Palette.text1)
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.orbitChevron)
                                 .foregroundStyle(OrbitTokens.Palette.text4)
                         }
                         .padding(.horizontal, 18)

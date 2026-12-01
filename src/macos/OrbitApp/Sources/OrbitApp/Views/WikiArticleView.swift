@@ -230,7 +230,7 @@ struct WikiContentsRows: View {
                 }
                 if count > 0 {
                     Text("\(count)")
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .font(.orbitLabel.weight(.semibold).monospacedDigit())
                         .foregroundStyle(OrbitTokens.Palette.warningSolid)
                         .padding(.horizontal, 7)
                         .frame(minWidth: 20, minHeight: 20)
