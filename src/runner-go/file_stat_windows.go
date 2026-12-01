@@ -60,3 +60,14 @@ func fileLinksOf(path string, _ os.FileInfo) (unixStat, bool) {
 		nlink: uint64(d.NumberOfLinks),
 	}, true
 }
+
+// fileApparentSize is the size of the file at path as a Unix stat gives it. Windows gives a symbolic link none, where
+// Unix gives it the length of its target, which is also what git stores for it.
+func fileApparentSize(path string, fi os.FileInfo) int64 {
+	if fi.Mode()&os.ModeSymlink != 0 {
+		if target, err := os.Readlink(path); err == nil {
+			return int64(len(target))
+		}
+	}
+	return fi.Size()
+}

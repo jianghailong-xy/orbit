@@ -204,7 +204,11 @@ func checkoutBytes(path string) uint64 {
 			return nil
 		}
 		info, err := d.Info()
-		if err != nil || info.Size() <= 0 {
+		if err != nil {
+			return nil
+		}
+		size := fileApparentSize(p, info)
+		if size <= 0 {
 			return nil
 		}
 		st, ok := fileLinksOf(p, info)
@@ -218,7 +222,7 @@ func checkoutBytes(path string) uint64 {
 				return nil
 			}
 		}
-		total += uint64(info.Size())
+		total += uint64(size)
 		return nil
 	})
 	return total

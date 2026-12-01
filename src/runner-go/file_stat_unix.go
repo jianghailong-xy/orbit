@@ -40,3 +40,8 @@ func canReadAndSearch(path string) bool {
 func fileLinksOf(_ string, fi os.FileInfo) (unixStat, bool) {
 	return unixStatOf(fi)
 }
+
+// fileApparentSize is the size stat gives the file at path, a symbolic link's being the length of its target.
+func fileApparentSize(_ string, fi os.FileInfo) int64 {
+	return fi.Size()
+}

@@ -34,7 +34,10 @@ var occupiedLookStuck atomic.Bool
 // An error means this machine cannot say, and the caller keeps every checkout: the handle table or the process list
 // could not be read, the look did not finish in time, or a process of this account could not be looked into (an
 // elevated one, seen from a runner that is not). Another account's process cannot be opened at all and is not looked
-// for, as on Linux: its processes have no business in a checkout this runner owns.
+// for, as on Linux: its processes have no business in a checkout this runner owns. Nor is a protected process, which
+// no account may look into, its own included: Windows starts those (Defender's DefenderSessionHelper runs as the
+// signed-in account), only its image is read, and a file one holds open still stops the sweep's move-aside
+// (moveCheckoutAside), which keeps the checkout.
 func occupiedCheckouts(root string) (map[string]bool, error) {
 	if occupiedLookStuck.Load() {
 		return nil, errors.New("an earlier look into what is open in the checkouts is still waiting on a handle")
@@ -145,11 +148,11 @@ func lookIntoCheckouts(root string) (map[string]bool, error) {
 		mark(image)
 		process, err := windows.OpenProcess(windows.PROCESS_DUP_HANDLE, false, pid)
 		if err != nil {
-			if processOfAccount(pid, me.User.Sid) {
+			if processOfAccount(pid, me.User.Sid) && !processProtected(pid) {
 				return nil, fmt.Errorf("process %d (%s) is this account's and what it has open cannot be read: %w",
 					pid, windows.UTF16ToString(entry.ExeFile[:]), err)
 			}
-			continue // another account's, or exited since the snapshot
+			continue // another account's, a protected one, or exited since the snapshot
 		}
 		for _, value := range byProcess[pid] {
 			mark(openHandlePath(process, windows.Handle(value)))
@@ -186,6 +189,19 @@ func processOfAccount(pid uint32, sid *windows.SID) bool {
 	defer token.Close()
 	user, err := token.GetTokenUser()
 	return err == nil && windows.EqualSid(user.User.Sid, sid)
+}
+
+// processProtected reports whether pid is a protected process, whose handles no other process may read whatever its
+// account. One whose protection cannot be read is not counted as protected.
+func processProtected(pid uint32) bool {
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(process)
+	var protection byte // PS_PROTECTION: zero for an unprotected process
+	err = windows.NtQueryInformationProcess(process, windows.ProcessProtectionInformation, unsafe.Pointer(&protection), 1, nil)
+	return err == nil && protection != 0
 }
 
 // openHandlePath names the file or directory a handle of process is open on, or "" for one that is gone, not on a
