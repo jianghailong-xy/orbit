@@ -100,8 +100,9 @@ RUN --mount=type=bind,from=previous-release,target=/previous-release \
     sh /tmp/retain-runner-release.sh /previous-release/usr/share/nginx/html/dl /usr/share/nginx/html/dl
 # install.sh is a static asset (Vite copies it verbatim, no substitution), so rewrite its
 # baked-in default BASE_URL to this deployment's origin — then `curl .../install.sh | bash`
-# pulls the runner from here with no ORBIT_BASE_URL override.
+# pulls the runner from here with no ORBIT_BASE_URL override. runner-setup.md, the runbook
+# Add a runner's prompt sends an agent to, names the same origin and is rewritten with it.
 RUN if [ -n "$PUBLIC_ORIGIN" ]; then \
-      sed -i "s|https://orbitd.io|$PUBLIC_ORIGIN|g" /usr/share/nginx/html/install.sh; \
+      sed -i "s|https://orbitd.io|$PUBLIC_ORIGIN|g" /usr/share/nginx/html/install.sh /usr/share/nginx/html/runner-setup.md; \
     fi
 EXPOSE 80
