@@ -340,7 +340,10 @@ export function useSessionStream({
   // True from the moment a session with no cached transcript is selected until its tail page
   // lands (or gives up). Drives the skeleton: without it an unvisited session paints a blank
   // pane for the whole fetch, since an ended session matches none of the empty-state notes.
-  const [seeding, setSeeding] = useState(false);
+  // A session opened on mount has nothing cached yet, so its first render is already seeding — the
+  // session effect would say so a render later. Starting there means no render reads "loaded" early
+  // (the boot splash waits on it, see reportChatOnScreen).
+  const [seeding, setSeeding] = useState(() => !!selectedId && !landingSession);
   // Re-opens the transcript SSE after a `final` event paused it and the session was
   // resumed in place (set by the SSE effect, called by the liveness watcher below).
   const resumeStreamRef = useRef<(() => void) | null>(null);
