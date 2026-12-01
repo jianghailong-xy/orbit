@@ -755,7 +755,7 @@ export function StartProjectCard({
         <div className="start-card-plan">
           {graph ? (
             <LazyBoundary fallback={levels}>
-              <LazyStartPlanGraph projectId={projectId} data={graph} fallback={levels} onDrawn={setGraphDrawn} />
+              <LazyStartPlanGraph projectId={projectId} data={graph} fallback={levels} onDrawn={setGraphDrawn} column={wide} />
             </LazyBoundary>
           ) : (
             levels

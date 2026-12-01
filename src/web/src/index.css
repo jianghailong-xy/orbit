@@ -14146,7 +14146,15 @@ button.chat-jump-start:hover {
   .start-card-dialog .start-card-main {
     grid-row: 2; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 14px 12px;
   }
-  .start-card-dialog .start-card-side { grid-column: 1; border-right: 1px solid var(--border-subtle); }
+  .start-card-dialog .start-card-side {
+    grid-column: 1; border-right: 1px solid var(--border-subtle); display: flex; flex-direction: column;
+  }
+  /* A plan too big to draw whole (StartPlanGraph's `is-explorable`) is drawn to pan and zoom: its canvas
+     fills the column's height rather than the page strip's fixed one, with View tasks under it. */
+  .start-card-dialog .start-card-side > .start-card-plan { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .start-card-dialog .start-card-plan > .start-card-link { align-self: flex-start; }
+  .start-card-dialog .start-card-graph.is-explorable { display: flex; flex-direction: column; flex: 1; min-height: 320px; }
+  .start-card-dialog .start-card-graph.is-explorable > .pdg-canvas { flex: 1; height: auto !important; }
   .start-card-dialog .start-card-main { grid-column: 2; }
   .start-card-dialog .start-card-side > .start-card-section:first-child,
   .start-card-dialog .start-card-main > :first-child { margin-top: 14px; }
