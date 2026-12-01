@@ -28,7 +28,7 @@ import {
   sandboxUnpackPodName,
 } from './managed-sandbox-pods';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
-import { parseImageReference, SandboxImageRefused, type SandboxImageResolver } from './sandbox-registry';
+import { parseImageReference, resolvedDefaultImage, SandboxImageRefused, type ResolvedSandboxImage, type SandboxImageResolver } from './sandbox-registry';
 
 /**
  * A sandbox's lifecycle (docs/sandbox-design.md §4.2, §4.3, §4.5, §6), as the manager drives it:
@@ -38,7 +38,8 @@ import { parseImageReference, SandboxImageRefused, type SandboxImageResolver } f
  *   STOPPED ─(30 days, or delete)─▶ PURGED;  any state before RUNNING may go to FAILED
  *
  *   RESOLVING     the image resolved to a digest; its Env, WorkingDir and compressed size read from the registry, the
- *                 4 GiB ceiling enforced (sandbox-registry.ts)
+ *                 4 GiB ceiling enforced (sandbox-registry.ts); the default image is read from the profile instead,
+ *                 which names it by digest with all three
  *   PROVISIONING  the PVC `sandbox-<id>` of `diskGiB`, labelled with the sandbox and the deployment, until it is Bound
  *   UNPACKING     the unpack Pod: only Orbit's copier, under its pinned command, with an ephemeral-storage limit; its
  *                 image pulled within the pull allowance (§4.5)
@@ -98,7 +99,8 @@ export interface SandboxCreateRequest {
   /** Null: the owner's own terminal (S17). */
   runsForSessionId: string | null;
   createdByRunnerId: string | null;
-  imageRef: string;
+  /** Absent: the profile's default image, `orbit-sandbox` (§4.5, §7.1). */
+  imageRef?: string;
   cpuMillis?: number;
   memoryMiB?: number;
   diskGiB?: number;
@@ -162,8 +164,9 @@ export class SandboxLifecycle {
    * once; the worker takes it from there.
    */
   async create(request: SandboxCreateRequest): Promise<ManagedSandbox> {
+    const imageRef = request.imageRef ?? this.sandbox.defaultImage.image;
     try {
-      parseImageReference(request.imageRef);
+      parseImageReference(imageRef);
     } catch (error) {
       if (error instanceof SandboxImageRefused) throw new BadRequestException({ code: SANDBOX_IMAGE_INVALID, message: error.message });
       throw error;
@@ -177,7 +180,7 @@ export class SandboxLifecycle {
       runsForSessionId: request.runsForSessionId,
       createdByRunnerId: request.createdByRunnerId,
       deploymentId: this.deploymentId,
-      imageRef: request.imageRef,
+      imageRef,
       pvcName: sandboxPvcName(id),
       stateDeadlineAt: deadlineOf(this.deadlines, 'RESOLVING', this.now()),
       seedRequested: request.seed === true,
@@ -336,11 +339,15 @@ export class SandboxLifecycle {
     }
   }
 
-  /** RESOLVING: what the image is, from its registry, before anything is made for it (§4.5). */
+  /**
+   * RESOLVING: what the image is, from its registry, before anything is made for it (§4.5). The default image is the
+   * profile's, digest and description both, and no registry is asked about it: it lives in the deployment's own
+   * registry, where an agent's reference is never resolved.
+   */
   private async resolve(row: ManagedSandbox): Promise<boolean> {
-    let image;
+    let image: ResolvedSandboxImage;
     try {
-      image = await this.images.resolve(row.imageRef);
+      image = row.imageRef === this.sandbox.defaultImage.image ? resolvedDefaultImage(this.sandbox.defaultImage) : await this.images.resolve(row.imageRef);
     } catch (error) {
       if (error instanceof SandboxImageRefused) {
         await this.fail(row, `RESOLVING: ${error.message}`);

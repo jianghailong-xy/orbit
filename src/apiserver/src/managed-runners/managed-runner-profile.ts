@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path';
 import { MANAGED_RUNNER_BACKENDS } from './managed-runner-backend';
 import { capacityBudget, computeShare, quantityUnits, storageShare } from './managed-runner-capacity';
 import { parseSandboxDeadlines, type SandboxDeadlineProfile } from './sandbox-deadlines';
+import { parseSandboxDefaultImage, type SandboxDefaultImage } from './sandbox-registry';
 
 /**
  * The environment a managed runner manager may act in: one authorized test environment, named in a
@@ -166,6 +167,11 @@ export interface ManagedRunnerSandboxProfile {
    * `/.orbit/init`, shipped with each release (§4.3). The run Pod, the unpack Pod's init container and the canary run it.
    */
   baseImage: string;
+  /**
+   * `orbit-sandbox`, the image of a sandbox_create that names none (§4.5): pinned by digest in the deployment's own
+   * registry, with its Env, WorkingDir and compressed size, so it is never resolved from a registry (sandbox-registry.ts).
+   */
+  defaultImage: SandboxDefaultImage;
   /** Always `sandbox-data-xfs`. */
   storageClass: string;
   /** The sandboxes' share, carved out of the runners' (§5): every dimension the pool counts, and the Ceph bytes kept. */
@@ -497,6 +503,7 @@ function sandboxOf(
     },
     runtimeClass: text('sandbox.runtimeClass', DNS_SUBDOMAIN, 'must be a DNS subdomain'),
     baseImage: text('sandbox.baseImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
+    defaultImage: parseSandboxDefaultImage(at('sandbox.defaultImage'), problems),
     storageClass: text('sandbox.storageClass', new RegExp(`^${SANDBOX_STORAGE_CLASS}$`), `must be ${SANDBOX_STORAGE_CLASS}`),
     budget: {
       cpu: text('sandbox.budget.cpu', QUANTITY, 'is not a quantity'),

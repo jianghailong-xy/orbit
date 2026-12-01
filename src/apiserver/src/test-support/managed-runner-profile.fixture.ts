@@ -89,6 +89,12 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
     },
     runtimeClass: 'gvisor',
     baseImage: `registry.invalid/orbit-sandbox-base@sha256:${'b'.repeat(64)}`,
+    defaultImage: {
+      image: `registry.invalid/orbit-sandbox@sha256:${'e'.repeat(64)}`,
+      env: ['PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LANG=C.UTF-8'],
+      workingDir: '/work',
+      sizeBytes: 1_100_000_000,
+    },
     storageClass: 'sandbox-data-xfs',
     budget: { cpu: '16', memory: '64Gi', ephemeralStorage: '100Gi', pods: 8, attachments: 8, storage: '2Ti' },
     sandboxBlockedCidrs: ['203.0.113.10/32', '198.51.100.0/24'],

@@ -20,7 +20,9 @@
  *       a supervisor whose egress is not confined, a stop before the first run;
  *   (6) the purge 30 days on, the clock moved: PURGED, its PVC deleted and no Pod started, and a wake refused after
  *       it; sandbox_delete does the same at once, of a stopped sandbox and of a running one;
- *   (7) after all of it, each environment's pool holds exactly the sum of its rows' reservations.
+ *   (7) after all of it, each environment's pool holds exactly the sum of its rows' reservations;
+ *   (8) a create that names no image takes the profile's default image with no registry call, and an agent's
+ *       reference to a private registry, the default's own included, is refused before any connection.
  *
  * Each case has an environment of its own (deployment, pool and namespace), and accounts of its own.
  */
@@ -45,7 +47,7 @@ import { reviewSandboxPodAdmission } from './managed-runner-admission.controller
 import { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_DEFAULTS } from './managed-sandbox-capacity';
 import { canonicalCpu, canonicalMiB, SANDBOX_SERVE_COMMAND, SANDBOX_UNPACK_COMMAND, sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
 import { SANDBOX_KEEP_DAYS, SandboxLifecycle } from './sandbox-lifecycle';
-import { RegistryUnavailable, SandboxImageRefused, type ResolvedSandboxImage, type SandboxImageResolver } from './sandbox-registry';
+import { RegistryImageResolver, RegistryUnavailable, SandboxImageRefused, type ResolvedSandboxImage, type SandboxImageResolver } from './sandbox-registry';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const quiet = { warn: () => undefined, error: () => undefined, log: () => undefined };
@@ -114,7 +116,7 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
   await verifyCoordinatorPgIdentity(sql);
 
   /** An environment of the case's own: its deployment, pool and namespace, its clock, and the supervisor's answer. */
-  const environment = async () => {
+  const environment = async (options: { realRegistry?: boolean } = {}) => {
     const profile = testManagedRunnerProfile({ clusterKey: `sandbox-lifecycle-${randomUUID()}`, sandbox: true });
     profile.environmentId = `sbx-${randomUUID().slice(0, 8)}`;
     const sandbox = profile.sandbox!;
@@ -167,7 +169,8 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
         },
       },
     };
-    const lifecycle = new SandboxLifecycle(db, kube, profile, images, { now: () => clock.now, log: quiet });
+    // The real resolver, for a reference it must refuse before it connects anywhere; otherwise the registry in memory.
+    const lifecycle = new SandboxLifecycle(db, kube, profile, options.realRegistry ? new RegistryImageResolver() : images, { now: () => clock.now, log: quiet });
 
     const account = async () => (await db.user.create({ data: { email: `sandbox-life-${randomUUID()}@example.invalid`, name: 'sandbox-life' } })).id;
     /** A live session of the account, on a runner of its own. */
@@ -736,5 +739,43 @@ test('the sandbox lifecycle: transitions, deadlines, failure rules, purge and de
     const { pool, rows } = await w.ledger();
     assert.deepEqual(pool, rows);
     assert.deepEqual(rows, [0, 0, 0, 0, 0, 10 * 2 ** 30], 'only the stopped sandbox\'s disk is held');
+  });
+
+  await t.test('(8) a create that names no image takes the profile\'s default with no registry call; a private reference is refused', async () => {
+    const w = await environment();
+    const accountId = await w.account();
+    const preset = w.sandbox.defaultImage;
+    const made = await w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null });
+    assert.equal(made.imageRef, preset.image, 'the default image, by its digest');
+    await w.lifecycle.advance(made.id);
+    const resolved = await w.row(made.id);
+    assert.deepEqual(
+      [resolved.state, resolved.imageDigest, resolved.imageEnv, resolved.imageWorkingDir, resolved.imageSizeBytes],
+      ['PROVISIONING', `sha256:${'e'.repeat(64)}`, preset.env, preset.workingDir, BigInt(preset.sizeBytes)],
+      'what the profile says of it, as a registry would have said it',
+    );
+    assert.equal(w.images.calls, 0, 'no registry was asked');
+    assert.equal(w.cluster.calls.length, 0);
+    await w.lifecycle.advance(made.id);
+    const unpacking = await w.row(made.id);
+    assert.equal(unpacking.stateDeadlineAt?.toISOString(), new Date(w.clock.now.getTime() + (300 + 110) * SECOND).toISOString(), 'its size scales UNPACKING as any image\'s');
+    await w.lifecycle.advance(made.id);
+    const unpack = w.cluster.object<Pod>('pods', sandboxUnpackPodName(made.id))!;
+    assert.equal((unpack.spec.containers as Array<{ image: string }>)[0].image, preset.image, 'pulled by its digest from the deployment\'s registry');
+    w.cluster.stopPod(sandboxUnpackPodName(made.id), 0);
+    await w.drive(made.id, 'RUNNING');
+    assert.equal(w.images.calls, 0);
+
+    // An agent's reference is never resolved in a private registry, the one the default image lives in included: the
+    // real resolver refuses it before it connects anywhere.
+    const real = await environment({ realRegistry: true });
+    const other = await real.account();
+    for (const imageRef of ['10.66.0.1:5000/orbit-sandbox:latest', `10.66.0.1:5000/orbit-cloud-runner@sha256:${'1'.repeat(64)}`]) {
+      const refused = await real.lifecycle.create({ accountId: other, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, imageRef });
+      await real.lifecycle.advance(refused.id);
+      const failed = await real.row(refused.id);
+      assert.deepEqual([failed.state, failed.failure], ['FAILED', 'RESOLVING: 10.66.0.1 is not a public address; private registries are not in v1'], imageRef);
+      assert.equal(real.cluster.count('create'), 0, 'and nothing is made for it');
+    }
   });
 });

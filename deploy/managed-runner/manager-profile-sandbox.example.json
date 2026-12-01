@@ -8,6 +8,12 @@
   },
   "runtimeClass": "REPLACE_ME",
   "baseImage": "REPLACE_ME/orbit-sandbox-base@sha256:REPLACE_ME",
+  "defaultImage": {
+    "image": "REPLACE_ME/orbit-sandbox@sha256:REPLACE_ME",
+    "env": ["REPLACE_ME"],
+    "workingDir": null,
+    "sizeBytes": null
+  },
   "storageClass": "sandbox-data-xfs",
   "budget": {
     "cpu": "REPLACE_ME",

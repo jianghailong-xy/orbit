@@ -38,6 +38,49 @@ export interface SandboxImageResolver {
   resolve(imageRef: string): Promise<ResolvedSandboxImage>;
 }
 
+/**
+ * The default image (`sandbox.defaultImage` in the profile): `orbit-sandbox`, shipped with each release to the
+ * deployment's own registry (deploy/two-stage/publish-sandbox-images.sh prints this section). It is named by digest and
+ * described here, with what RESOLVING would otherwise read from a registry, so a create that names no image makes no
+ * registry call: the deployment's registry is private, and an agent's reference is never resolved there.
+ */
+export interface SandboxDefaultImage {
+  /** `<repository>@sha256:<64 hex>`, as the unpack Pod pulls it. */
+  image: string;
+  /** Its configuration's `Env`. */
+  env: string[];
+  /** Its configuration's `WorkingDir`, or null for none. */
+  workingDir: string | null;
+  /** Its compressed layers' bytes: within SANDBOX_IMAGE_MAX_COMPRESSED_BYTES. */
+  sizeBytes: number;
+}
+
+const PINNED_IMAGE = /^[^\s@]+@sha256:[0-9a-f]{64}$/;
+
+/** Check `sandbox.defaultImage` as a profile gives it. Every problem is reported; the value is returned as written. */
+export function parseSandboxDefaultImage(value: unknown, problems: string[]): SandboxDefaultImage {
+  const where = 'sandbox.defaultImage';
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    problems.push(`${where} must be an object (image, env, workingDir, sizeBytes)`);
+    return value as SandboxDefaultImage;
+  }
+  const { image, env, workingDir, sizeBytes } = value as Record<string, unknown>;
+  if (typeof image !== 'string' || !PINNED_IMAGE.test(image)) problems.push(`${where}.image must be pinned by digest (<repository>@sha256:<64 hex>)`);
+  if (!Array.isArray(env) || env.length > 1000 || env.some((e) => typeof e !== 'string' || !/^[^=]+=/.test(e))) {
+    problems.push(`${where}.env must be a list of NAME=value strings, as the image's configuration has them`);
+  }
+  if (workingDir !== null && (typeof workingDir !== 'string' || !workingDir.startsWith('/'))) problems.push(`${where}.workingDir must be an absolute path, or null`);
+  if (typeof sizeBytes !== 'number' || !Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > SANDBOX_IMAGE_MAX_COMPRESSED_BYTES) {
+    problems.push(`${where}.sizeBytes must be its compressed layers' bytes, from 1 to ${SANDBOX_IMAGE_MAX_COMPRESSED_BYTES} (4 GiB)`);
+  }
+  return value as SandboxDefaultImage;
+}
+
+/** What RESOLVING takes from the profile for the default image, instead of from a registry. */
+export function resolvedDefaultImage(preset: SandboxDefaultImage): ResolvedSandboxImage {
+  return { digest: preset.image.slice(preset.image.indexOf('@') + 1), env: [...preset.env], workingDir: preset.workingDir, sizeBytes: preset.sizeBytes };
+}
+
 /** Why an image cannot be a sandbox, for certain: the create fails at once, with this message (in English). */
 export class SandboxImageRefused extends Error {
   constructor(
