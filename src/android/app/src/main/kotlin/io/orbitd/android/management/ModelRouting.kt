@@ -64,9 +64,8 @@ internal object ModelRouting {
     const val SUBAGENTS_FOOT =
         "Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they " +
         "were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the " +
-        "next model. No size: the call gave no size, so its type's default tier applied. A subscription that reports no " +
-        "price adds $0. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every " +
-        "model whose tier fits."
+        "next model. No size: the call gave no size, so its type's default tier applied. Preset tiers and prices follow " +
+        "the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits."
     /** The tiers in order; a tier the model is not set to now is marked with this as well as the flag colour. */
     const val OUTSIDE_MARK = "⚑"
     private const val DAY_MS = 86_400_000L

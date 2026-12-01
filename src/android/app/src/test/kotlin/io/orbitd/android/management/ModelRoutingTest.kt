@@ -146,13 +146,15 @@ class ModelRoutingTest {
         assertTrue("ModelRoutingPage.tsx no longer says Retry", Regex(""">\s*${ModelRouting.RETRY}\s*</Button>""").containsMatchIn(page))
         says(page, "ModelRoutingPage.tsx", "No SubAgents ran {periodPhrase(period)}.")
         says(page, "ModelRoutingPage.tsx", "{showIdle ? '▾' : '▸'} No tier, no runs · {plural(sections.idle.length, 'model')}")
-        says(page, "ModelRoutingPage.tsx", "`No tier set, but routed \${plural(row.outsideRuns, 'time')}`")
-        says(page, "ModelRoutingPage.tsx", "`\${plural(row.outsideRuns, 'run')} at \${outsideTiers.join(' · ')}, outside \${tierText(row.model?.levels ?? [])}`")
+        says(page, "ModelRoutingPage.tsx", "`No tier set, but routed \${plural(account.outsideRuns, 'time')}`")
+        says(page, "ModelRoutingPage.tsx", "`\${plural(account.outsideRuns, 'run')} at \${at.join(' · ')}, outside \${tierText(account.model?.levels ?? [])}`")
         says(page, "ModelRoutingPage.tsx", "{tier.outside ? ' (outside its tier)' : ''}")
         // The two footnotes under the list, one after the other.
         assertTrue("ModelRoutingPage.tsx's footnotes moved",
             Regex("""<p className="routing-report-foot">\{SUBAGENTS_FOOT}</p>\s*<p className="routing-report-foot">\{QUALITY_FOOT}</p>""").containsMatchIn(page))
-        says(report, "routingReport.ts", "SUBAGENTS_FOOT =\n  '${ModelRouting.SUBAGENTS_FOOT}'")
+        // The web's foot says one sentence more: its blocks open to their accounts, and Android lists each account's row already.
+        says(report, "routingReport.ts", "SUBAGENTS_FOOT =\n  '" + ModelRouting.SUBAGENTS_FOOT.replace(
+            "applied. Preset", "applied. A model on several accounts opens to each. Preset") + "'")
         says(tiers, "subagentTiers.ts", "QUALITY_FOOT = '${Subagents.QUALITY_FOOTER}'")
         ReportPeriod.entries.forEach { says(report, "routingReport.ts", "label: '${it.label}'") }
         says(report, "routingReport.ts", "`in the last \${PERIOD_DAYS[period]} days`")
