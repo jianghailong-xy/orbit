@@ -3753,6 +3753,10 @@ struct StartProjectCard: View {
         #if os(iOS)
         // The heading is drawn by the surface itself, beside its badge and the phone's Close.
         .toolbar(.hidden, for: .navigationBar)
+        #else
+        // The same on a desktop sheet: the card's header carries the title and the Close, so no
+        // second title and no ✕ bar under the footer.
+        .toolbar(inReview ? .hidden : .automatic, for: .windowToolbar)
         #endif
         #if os(iOS)
         .fullScreenCover(isPresented: $graphOpen) { graphFullScreen }
@@ -3849,6 +3853,14 @@ struct StartProjectCard: View {
                 Spacer(minLength: 8)
                 #if os(iOS)
                 Button("Close") { dismissReview() }
+                #else
+                // The one header holds the Close, so the sheet's own bar is hidden (`review`); Esc
+                // closes the sheet as before.
+                if inReview {
+                    Button("Close", systemImage: "xmark") { dismissReview() }
+                        .labelStyle(.iconOnly)
+                        .keyboardShortcut(.cancelAction)
+                }
                 #endif
             }
             .padding(.horizontal)
