@@ -9,6 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
@@ -115,6 +117,18 @@ abstract class SubagentsShots {
         compose.onNodeWithTag("tier:my-endpoint:qwen-coder", useUnmergedTree = true).performClick()
         compose.waitUntil(60_000) { compose.onAllNodesWithText("XL").fetchSemanticsNodes().isNotEmpty() }
         shot("d-model-tier-menu")
+    }
+
+    /** One row per model (as web's Model routing), closed at first; Claude Sonnet 5.5 opened to its three accounts. */
+    @Test fun modelRowsAndAnOpenModel() {
+        fixture.subagentTiers = SubagentFixtures.ROUTING
+        val api = api()
+        page { Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) { ModelTiersSection(api, 0) } }
+        await("Qwen3.7 Max")
+        shot("i-model-rows")
+        compose.onNodeWithTag("model:claude-sonnet-5-5", useUnmergedTree = true).performClick()
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("account:antigravity:claude-sonnet-5-5", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("j-model-rows-open")
     }
 
     @Test fun olderModelTiers() {
