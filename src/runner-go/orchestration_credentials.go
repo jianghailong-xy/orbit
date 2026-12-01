@@ -42,7 +42,7 @@ func validatePrivateDirectory(path string) error {
 	if runtime.GOOS != "windows" && info.Mode().Perm() != orchestrationCredentialDirPerm {
 		return fmt.Errorf("%s has permissions %04o, want 0700", path, info.Mode().Perm())
 	}
-	return nil
+	return privateACLProblem(path)
 }
 
 func ensureOrchestrationCredentialsDir() error {
@@ -55,8 +55,8 @@ func ensureOrchestrationCredentialsDir() error {
 	if err != nil && !os.IsExist(err) {
 		return err
 	}
-	if err == nil && runtime.GOOS != "windows" {
-		// Make the intended mode independent of the process umask.
+	if err == nil {
+		// Make the intended mode independent of the process umask (on Windows: the owner-only DACL).
 		if err := chmodPrivate(dir, orchestrationCredentialDirPerm); err != nil {
 			return err
 		}
@@ -74,6 +74,9 @@ func validatePrivateCredentialFile(path string) (os.FileInfo, error) {
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm() != orchestrationCredentialFilePerm {
 		return nil, fmt.Errorf("%s has permissions %04o, want 0600", path, info.Mode().Perm())
+	}
+	if err := privateACLProblem(path); err != nil {
+		return nil, err
 	}
 	return info, nil
 }

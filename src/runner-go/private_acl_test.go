@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -58,5 +59,21 @@ func TestSavedConfigIsPrivateAndCheckedAsPrivate(t *testing.T) {
 	}
 	if err := configStoragePrivate(); err != nil {
 		t.Fatalf("hardening did not make the config private again: %v", err)
+	}
+}
+
+// notADirectoryText is what this system says of a path that goes through a file: ENOTDIR on Unix, "not found" on
+// Windows.
+var notADirectoryText = map[bool]string{true: "not a directory", false: "cannot find the path"}[runtime.GOOS != "windows"]
+
+// loosen opens path to other accounts as mode would on Unix: the mode there, an Everyone entry on Windows.
+func loosen(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if !modeBitsMeanAccess {
+		loosenForEveryone(t, path)
+		return
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
 	}
 }

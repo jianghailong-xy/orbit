@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -204,14 +203,9 @@ func TestCLIIdentityFollowsTheOrderSessionServiceUserRunner(t *testing.T) {
 // A saved login that cannot be used is the problem it is: the CLI does not fall through to the
 // runner's credential, which would quietly make a person's commands the machine's.
 func TestCLIIdentityReportsAnUnusableSavedLoginRatherThanFallingBackToTheRunner(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("file modes are not enforced on Windows")
-	}
 	for name, spoil := range map[string]func(t *testing.T, path string){
 		"readable by others": func(t *testing.T, path string) {
-			if err := os.Chmod(path, 0o644); err != nil {
-				t.Fatal(err)
-			}
+			loosen(t, path, 0o644)
 		},
 		"not JSON": func(t *testing.T, path string) {
 			if err := os.WriteFile(path, []byte("orbit_pat_x"), 0o600); err != nil {
@@ -229,6 +223,9 @@ func TestCLIIdentityReportsAnUnusableSavedLoginRatherThanFallingBackToTheRunner(
 				t.Fatal(err)
 			}
 			if err := os.Symlink(target, path); err != nil {
+				if symlinkRefused(err) {
+					t.Skip(err)
+				}
 				t.Fatal(err)
 			}
 		},
@@ -281,14 +278,9 @@ func TestSessionIgnoresThePersonalAccessTokenAndSaysSoOnce(t *testing.T) {
 }
 
 func TestSavedLoginIsPrivateAndReplacedWhole(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("file modes are not enforced on Windows")
-	}
 	home := userModeEnv(t)
 	// An older machine home that is not private yet: logging in makes it so.
-	if err := os.Chmod(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	loosen(t, home, 0o755)
 	first := userLogin{ServerURL: "https://orbit.test", Token: userTokenPrefix + "first", TokenID: "pat-1", Name: "first", Email: "me@example.test"}
 	if err := saveUserLogin(first); err != nil {
 		t.Fatal(err)
@@ -299,13 +291,7 @@ func TestSavedLoginIsPrivateAndReplacedWhole(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]os.FileMode{home: 0o700, userLoginFile(): 0o600} {
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if info.Mode().Perm() != want {
-			t.Errorf("%s has mode %04o, want %04o", path, info.Mode().Perm(), want)
-		}
+		checkPrivateMode(t, path, want)
 	}
 	loaded, err := loadUserLogin()
 	if err != nil || loaded == nil || *loaded != second {
