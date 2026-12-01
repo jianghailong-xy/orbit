@@ -679,7 +679,7 @@ func (s *secretStore) scanThenOwe(id string, r *integrationOutputRedactor, note 
 		s.scanMu.Lock()
 		err := recordPendingTaint(r)
 		s.scanMu.Unlock()
-		logPendingTaintFailure(err)
+		logPendingTaintFailure(r, err)
 		s.mu.Lock()
 		if s.scanning[id]--; s.scanning[id] <= 0 {
 			delete(s.scanning, id)

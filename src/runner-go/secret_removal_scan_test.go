@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,7 +106,7 @@ func TestMergeDuringARemovalScanIsDecidedAndAValueStaysRefusedAfterIt(t *testing
 func TestTurnPatchesDuringARemovalScan(t *testing.T) {
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	secretWarned.Range(func(key, _ interface{}) bool { secretWarned.Delete(key); return true })
-	if err := recordTaintObjects(initRepo(t), []secretTaintObject{{ID: "abcdef1234567890", Path: "recorded.env"}}); err != nil {
+	if err := recordTaintObjects(secretRepoKey(initRepo(t)), []secretTaintObject{{ID: "abcdef1234567890", Path: "recorded.env"}}); err != nil {
 		t.Fatal(err)
 	}
 	store, _ := blockedRemovalScan(t, testSecretValue, func(*integrationOutputRedactor) error { return nil })
@@ -221,5 +222,196 @@ func TestMultiLineSecretIndentationLinesAreNotPatterns(t *testing.T) {
 	}
 	if !r.holds([]byte("x" + value + "y")) {
 		t.Fatal("the whole value is no longer matched")
+	}
+}
+
+// deadCheckoutFixture makes a checkout named name under this test's worktrees directory whose .git file names a git
+// directory that does not exist, as a checkout of a deleted repository has, with files.
+func deadCheckoutFixture(t *testing.T, name string, files map[string]string) string {
+	t.Helper()
+	dir := filepath.Join(worktreesDir(), name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gone := filepath.Join(t.TempDir(), "deleted-repo", ".git", "worktrees", name)
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+gone+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for rel, content := range files {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if isGitRepo(dir) {
+		t.Fatal("fixture: git can read the dead checkout")
+	}
+	return dir
+}
+
+// A checkout whose git directory is gone, holding nothing of the value, does not fail a removal scan: the
+// _rebase-scratch-002-* directories of orbit-ws01 kept a removal pending forever.
+func TestRemovalScanPassesADanglingGitDirCheckoutWithCleanFiles(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	deadCheckoutFixture(t, "_rebase-scratch-002-dead01", map[string]string{
+		"base.txt": "base\n", "other.txt": "other\n", "work.txt": "work\n",
+	})
+	if err := taintAllCheckouts(newSecretRedactor([]string{testSecretValue})); err != nil {
+		t.Fatalf("taintAllCheckouts = %v, want nil", err)
+	}
+	if ids, ok := taintObjectsChecked(""); !ok || len(ids) != 0 {
+		t.Fatalf("recorded for clean files: %v (readable %v)", ids, ok)
+	}
+}
+
+// A file of a dead checkout that holds the value is recorded by its raw blob ids, so the upload door refuses it once
+// the value is forgotten (no grant held, nothing pending), and still refuses a copy of it after the checkout is gone.
+func TestRemovalScanRecordsADanglingGitDirCheckoutFileSoItIsRefusedAfterTheValueIsForgotten(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	runnerSecretStore.Store(nil)
+	dir := deadCheckoutFixture(t, "_rebase-scratch-002-dead02", map[string]string{
+		"clean.txt":       "clean\n",
+		"config/leak.env": "KEY=" + testSecretValue + "\r\n",
+	})
+	if err := taintAllCheckouts(newSecretRedactor([]string{testSecretValue})); err != nil {
+		t.Fatalf("taintAllCheckouts = %v, want nil", err)
+	}
+	// The value is forgotten: nothing holds it and nothing is pending, so only the record can refuse the file.
+	if runnerSecrets() != nil || secretTaintIsPending() {
+		t.Fatal("fixture: the value is still known")
+	}
+	ids, ok := taintObjectsChecked("")
+	if !ok || len(ids) != 2 {
+		t.Fatalf("recorded ids: %v (readable %v), want the file's SHA-1 and SHA-256 blob ids", ids, ok)
+	}
+	for _, path := range ids {
+		if path != filepath.Join("config", "leak.env") {
+			t.Fatalf("recorded path %q", path)
+		}
+	}
+	raw, _ := os.ReadFile(secretTaintPath())
+	if strings.Contains(string(raw), testSecretValue) {
+		t.Fatal("the record holds the value")
+	}
+	if !strings.Contains(string(raw), `"repo": "checkout:`+realPath(dir)+`"`) {
+		t.Fatalf("the entry is not keyed by the checkout: %s", raw)
+	}
+	// No repository's own reader takes the dead checkout's key for its own.
+	if got := taintObjectIDs(initRepo(t)); len(got) != 0 {
+		t.Fatalf("a repository's reader sees the dead checkout's objects: %v", got)
+	}
+
+	refused := func(path string) bool {
+		t.Helper()
+		holds, err := secretFileHoldsValue(nil, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return holds
+	}
+	if !refused(filepath.Join(dir, "config", "leak.env")) {
+		t.Fatal("the upload door allows the dead checkout's file holding the forgotten value")
+	}
+	if refused(filepath.Join(dir, "clean.txt")) {
+		t.Fatal("the upload door refuses the dead checkout's clean file")
+	}
+
+	// The checkout is removed and a later removal scan runs: a copy of the file is still refused.
+	copied := filepath.Join(t.TempDir(), "leak.env")
+	if err := os.WriteFile(copied, []byte("KEY="+testSecretValue+"\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := taintAllCheckouts(newSecretRedactor([]string{"another-removed-value-0123456789"})); err != nil {
+		t.Fatal(err)
+	}
+	if !refused(copied) {
+		t.Fatal("the file is allowed once its dead checkout is removed")
+	}
+}
+
+// Only a git directory that does not exist lets a checkout be scanned by its files. One that exists and still cannot
+// be read fails the scan as before, and every checkout that fails is named, not only the first.
+func TestRemovalScanStillFailsACheckoutGitCannotReadForAnotherReason(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	broken := []string{}
+	for _, name := range []string{"broken-a", "broken-b"} {
+		dir := deadCheckoutFixture(t, name, map[string]string{"work.txt": "work\n"})
+		// The git directory it names is there, but is no git directory.
+		there := filepath.Join(t.TempDir(), "not-a-gitdir")
+		if err := os.MkdirAll(there, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: "+there+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if isGitRepo(dir) || checkoutGitDirGone(dir) {
+			t.Fatal("fixture: the checkout is readable, or its git directory is gone")
+		}
+		broken = append(broken, dir)
+	}
+	deadCheckoutFixture(t, "_rebase-scratch-002-dead03", map[string]string{"work.txt": "work\n"})
+
+	err := taintAllCheckouts(newSecretRedactor([]string{testSecretValue}))
+	if err == nil {
+		t.Fatal("taintAllCheckouts = nil for checkouts git cannot read")
+	}
+	msg := err.Error()
+	for _, dir := range broken {
+		if !strings.Contains(msg, "the checkout "+dir+" could not be read by git") {
+			t.Fatalf("the failure does not name %s: %q", dir, msg)
+		}
+	}
+	if strings.Contains(msg, "dead03") || !strings.HasPrefix(msg, "2 checkouts could not be scanned: ") || strings.Contains(msg, "\n") {
+		t.Fatalf("the failure: %q", msg)
+	}
+}
+
+// A pending matcher's retried scan is logged when its failure text changes, and an unchanged one only every
+// pendingTaintRelogEvery, not every minute.
+func TestRetryPendingTaintLogsAFailureWhenItsTextChanges(t *testing.T) {
+	r := newSecretRedactor([]string{testSecretValue})
+	failures := []string{"disk full", "disk full", "the checkout /x could not be read by git", "the checkout /x could not be read by git"}
+	next := 0
+	old, oldEvery := secretBeforeForget, pendingTaintRelogEvery
+	secretBeforeForget = func(*integrationOutputRedactor) error {
+		err := errors.New(failures[next])
+		next++
+		return err
+	}
+	t.Cleanup(func() {
+		secretBeforeForget, pendingTaintRelogEvery = old, oldEvery
+		secretTaintPending.Lock()
+		secretTaintPending.list = nil
+		secretTaintPending.running = nil
+		secretTaintPending.Unlock()
+		logPendingTaintFailure(r, nil)
+	})
+	logs := captureLogs(t, func() {
+		recordBeforeForget(r) // disk full: logged
+		retryPendingTaint()   // disk full again: not logged
+		retryPendingTaint()   // a new failure: logged
+	})
+	if n := strings.Count(logs, "disk full"); n != 1 {
+		t.Fatalf("an unchanged failure was logged %d times: %q", n, logs)
+	}
+	if n := strings.Count(logs, "the checkout /x could not be read by git"); n != 1 {
+		t.Fatalf("a changed failure was logged %d times: %q", n, logs)
+	}
+	if strings.Contains(logs, "publishes nothing") || !strings.Contains(logs, "checks uploads, merges and pushes against it") {
+		t.Fatalf("the log line: %q", logs)
+	}
+	// Its repeat is due: the same failure is logged again.
+	pendingTaintRelogEvery = 0
+	if logs := captureLogs(t, retryPendingTaint); !strings.Contains(logs, "the checkout /x could not be read by git") {
+		t.Fatalf("an unchanged failure past its repeat interval was not logged: %q", logs)
+	}
+	if !secretTaintIsPending() {
+		t.Fatal("a failed matcher left the pending list")
 	}
 }

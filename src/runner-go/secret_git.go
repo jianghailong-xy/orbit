@@ -66,7 +66,7 @@ func unstageHeldSecrets(dir string, env []string, sessionID string) {
 			}
 		}
 	}
-	recordTaintObjects(dir, record)
+	recordTaintObjects(secretRepoKey(dir), record)
 	var err error
 	if _, headErr := gitEnv(dir, env, "rev-parse", "--verify", "--quiet", "HEAD"); headErr == nil {
 		_, err = gitEnv(dir, env, append([]string{"reset", "--quiet", "--"}, paths...)...)
