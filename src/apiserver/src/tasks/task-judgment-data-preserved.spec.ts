@@ -3662,7 +3662,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1943 builds three partial indexes on run_event CONCURRENTLY (a tool call by session and tool_use id, its result
       // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
       // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
-      '1943_run_event_tool_call_lookup_idx'],
+      '1943_run_event_tool_call_lookup_idx',
+      // 1963 sets two autovacuum storage parameters on `run_event` (insert threshold 50000, insert scale factor 0),
+      // catalog only. No column, index, trigger, function, preserved relation or DONE fence changes, and no row is
+      // read or written.
+      '1963_run_event_autovacuum_insert'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
