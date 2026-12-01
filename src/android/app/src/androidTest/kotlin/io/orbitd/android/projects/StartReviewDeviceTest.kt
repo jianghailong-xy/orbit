@@ -13,6 +13,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -143,9 +144,24 @@ class StartReviewDeviceTest {
     /** Each view is drawn afresh: nothing opened in one (a setting's editor) carries into the next. */
     private var generation by mutableStateOf(0)
 
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    /** The views under test, on the activity. MainActivity can be recreated under the test (the display's size, density and night
+     * mode the script set reach it late), which puts its own shell back: set again whenever the host is not on screen. */
+    private fun host() {
+        if (exists("start-review-host")) return
+        scenario.onActivity { activity -> activity.setContent { OrbitTheme(darkTheme = theme == "dark") {
+            Surface(Modifier.fillMaxSize().testTag("start-review-host"), color = MaterialTheme.colorScheme.background) {
+                key(generation) { content?.invoke() }
+            }
+        } } }
+        settle()
+    }
+
     private fun show(body: @Composable () -> Unit) {
         content = body; generation++
         settle()
+        host()
     }
 
     private fun review(card: InteractionCard, reads: Map<String, JsonElement>) = show {
@@ -164,10 +180,9 @@ class StartReviewDeviceTest {
 
     @Test fun theStartReview() {
         instrumentation.sendStatus(0, android.os.Bundle().apply { putString("start_review_pid", android.os.Process.myPid().toString()) })
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario.onActivity { activity -> activity.setContent { OrbitTheme(darkTheme = theme == "dark") {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { key(generation) { content?.invoke() } }
-        } } }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        // Let a late configuration change land before the first view is set.
+        SystemClock.sleep(3_000); settle()
         val (small, smallReads) = startCard("Runner disconnects keep their work", 7, seven)
         val (big, bigReads) = startCard("Orbit Cloud sandboxes v1", 10, twentyOne)
         if (form == "phone") {
@@ -176,18 +191,18 @@ class StartReviewDeviceTest {
             capture("01-phone-preview")
             review(small, smallReads)
             expect("FROM ORBIT", "The coordinator asked 42m ago", "Chat about this", "Start the project")
-            assertTrue(exists("item-1-layout:compact"))
+            assertTrue(exists("start:item-1-layout:compact"))
             capture("02-phone-review-top")
-            scrollTo("item-1-plan-fitted")
+            scrollTo("start:item-1-plan-fitted")
             capture("03-phone-plan-7-fitted")
-            click("item-1-merge-check")
-            scrollTo("item-1-merge-check-editor")
+            click("start:item-1-merge-check")
+            scrollTo("start:item-1-merge-check-editor")
             capture("05-phone-setting-open")
             review(big, bigReads)
-            scrollTo("item-1-plan-preview")
+            scrollTo("start:item-1-plan-preview")
             expect("Tap to open the whole graph ⤢")
             capture("04-phone-plan-21-preview")
-            click("item-1-plan-preview")
+            click("start:item-1-plan-preview")
             assertTrue(exists("project-graph-fullscreen"))
             capture("04b-phone-plan-21-full-screen")
             val (gone, goneReads) = startCard("Runner disconnects keep their work", 7, seven, live = false)
@@ -195,20 +210,23 @@ class StartReviewDeviceTest {
             expect("View details")
             capture("06-phone-stale-preview")
             review(gone, goneReads)
-            assertTrue(exists("item-1-stale"))
+            assertTrue(exists("start:item-1-stale"))
             capture("07-phone-stale-review")
         } else {
+            // The first sheet on a freshly launched activity was photographed before it drew: host the views with the preview first,
+            // as the phone pass does.
+            preview(small, smallReads)
             review(small, smallReads)
-            assertTrue(exists("item-1-layout:wide"))
+            assertTrue(exists("start:item-1-layout:wide"))
             capture("08-tablet-wide-7")
             review(big, bigReads)
-            assertTrue(exists("item-1-plan-fitted"))
+            assertTrue(exists("start:item-1-plan-fitted"))
             capture("09-tablet-wide-21")
             val (wide, wideReads) = startCard("Orbit Cloud sandboxes v1", 10, nineWide)
             review(wide, wideReads)
-            assertTrue(exists("item-1-plan-pannable"))
+            assertTrue(exists("start:item-1-plan-pannable"))
             capture("10-tablet-wide-pannable")
-            click("item-1-merge-check")
+            click("start:item-1-merge-check")
             capture("11-tablet-wide-setting-open")
         }
         scenario.close()
@@ -227,12 +245,18 @@ class StartReviewDeviceTest {
         settle()
     }
     private fun settle() {
-        compose.waitForIdle()
+        // Once under load the Compose–Espresso link timed out while a sheet came in; one more wait is not a retry of the test.
+        try { compose.waitForIdle() } catch (_: androidx.compose.ui.test.junit4.android.ComposeNotIdleException) { SystemClock.sleep(2_000); compose.waitForIdle() }
         instrumentation.waitForIdleSync()
     }
     private fun capture(name: String) {
         settle()
-        SystemClock.sleep(800)
+        if (!exists("start-review-host")) File(evidence, "$name.recreated").writeText("the activity was recreated before this shot\n")
+        check(exists("start-review-host")) { "$name: the activity was recreated under the test" }
+        // A sheet slides in on the rule's clock, and the display draws it on its own frames: move the clock on in steps, giving the
+        // display time to draw each one.
+        repeat(8) { compose.mainClock.advanceTimeBy(250); compose.waitForIdle(); SystemClock.sleep(250) }
+        SystemClock.sleep(1_000)
         var bitmap: Bitmap? = null
         repeat(3) { if (bitmap == null) bitmap = instrumentation.uiAutomation.takeScreenshot() ?: run { SystemClock.sleep(500); null } }
         val shot = bitmap ?: run { File(evidence, "$name.missing").writeText("takeScreenshot returned null 3 times\n"); return }

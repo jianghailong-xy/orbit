@@ -94,9 +94,10 @@ for form in phone tablet; do
       -e start_review_form "$form" "$runner" > "$output/instrumentation-$form-$theme.txt" 2>&1 || true
     pid="$(sed -n 's/.*start_review_pid=\([0-9]*\).*/\1/p' "$output/instrumentation-$form-$theme.txt" | head -1)"
     if [[ -n "$pid" ]]; then adb logcat -d -v threadtime --pid="$pid" -T "$start" > "$output/logcat-$form-$theme.txt" || true; fi
-    adb shell run-as "$package" tar -cf files/start-review.tar -C files start-review > "$output/capture-create-$form-$theme.txt" 2>&1
-    adb exec-out run-as "$package" cat files/start-review.tar > "$output/captures-$form-$theme.tar"
-    tar --no-same-owner -xf "$output/captures-$form-$theme.tar" -C "$output"
+    # A pass that failed before its first capture has nothing to pull; the next pass still runs.
+    adb shell run-as "$package" tar -cf files/start-review.tar -C files start-review > "$output/capture-create-$form-$theme.txt" 2>&1 || true
+    adb exec-out run-as "$package" cat files/start-review.tar > "$output/captures-$form-$theme.tar" || true
+    tar --no-same-owner -xf "$output/captures-$form-$theme.tar" -C "$output" || true
     if grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "$output/instrumentation-$form-$theme.txt" || \
        ! grep -F 'OK (1 test)' "$output/instrumentation-$form-$theme.txt" >/dev/null; then failed=1; fi
   done
