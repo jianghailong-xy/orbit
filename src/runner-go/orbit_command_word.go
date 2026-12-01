@@ -44,3 +44,28 @@ func windowsWordSafe(word string) bool {
 	}
 	return true
 }
+
+// orbitHookCommandWord is the Orbit CLI at exe at the head of a hook command an engine runs through its shell: as
+// it always was on Unix, and on Windows the word both its shells run (orbitCLICommandWord), since Git Bash, which
+// Claude Code runs hooks with there, drops the backslashes of a bare Windows path.
+func orbitHookCommandWord(exe string) string {
+	if runtime.GOOS != "windows" {
+		return exe
+	}
+	return orbitCLICommandWord(exe)
+}
+
+// orbitCLIArgvExecutable is the Orbit CLI at exe as argv[0] of the commands the capabilities document and the guide
+// offer: as it is on Unix, and on Windows with forward slashes, the word an agent is told to type
+// (windowsCommandWord). Windows starts a program by such a path as by the other, and an agent that joins the argv
+// into a command line then runs the command its instructions name and its permission rules pre-approve, where a
+// bare backslashed path loses its backslashes in Git Bash.
+func orbitCLIArgvExecutable(exe string) string {
+	if runtime.GOOS != "windows" || exe == "" {
+		return exe
+	}
+	if word := windowsCommandWord(exe); word != "" {
+		return word
+	}
+	return filepath.ToSlash(exe)
+}

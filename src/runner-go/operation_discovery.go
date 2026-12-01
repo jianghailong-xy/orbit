@@ -191,6 +191,7 @@ type cliDiscovery struct {
 }
 
 func newCLIDiscovery(executable string) *cliDiscovery {
+	executable = orbitCLIArgvExecutable(executable)
 	doc := buildCLICapabilities(executable)
 	offered := make(map[string]cliCapability, len(doc.Capabilities))
 	for _, capability := range doc.Capabilities {
