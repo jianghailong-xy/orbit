@@ -48,6 +48,10 @@ const (
 	// The reconnect backoff: exponential from linkBackoffMin to linkBackoffMax, with full jitter (§7).
 	linkBackoffMin = time.Second
 	linkBackoffMax = time.Minute
+	// linkStartupBackoffMax caps that backoff until a connection has been had once: a runner whose gateway is being
+	// replaced as it starts waits at most this, not a minute (2026-12-01: a Pod that started inside a deploy's
+	// link-gateway replacement went 83 s without a link, and its first heartbeat with it).
+	linkStartupBackoffMax = 5 * time.Second
 	// linkLongWait is how long a runner waits before asking again when asking sooner cannot help: the server has no
 	// runner link (POST /api/runner/link-token answers 404), or the gateway speaks no protocol version this binary
 	// does (CLOSE_CODE_UPGRADE_REQUIRED, which a self-update ends).
@@ -159,21 +163,29 @@ func linkBackoff(n int) time.Duration {
 // linkRetryWait is the wait before reconnect attempt n after err: the backoff, never sooner than a refusal's
 // Retry-After or a Close's retry_after_ms, and about linkLongWait when asking sooner cannot help.
 func linkRetryWait(err error, n int) time.Duration {
+	if linkAsksLater(err) {
+		return linkLongWaitJittered()
+	}
 	wait := linkBackoff(n)
 	var refused *linkHTTPError
 	var closed *linkCloseError
 	switch {
-	case linkNotConfigured(err):
-		return linkLongWaitJittered()
 	case errors.As(err, &refused):
 		wait = max(wait, refused.retryAfter)
 	case errors.As(err, &closed):
-		if closed.code == linkpb.CloseCode_CLOSE_CODE_UPGRADE_REQUIRED {
-			return linkLongWaitJittered()
-		}
 		wait = max(wait, closed.retryAfter)
 	}
 	return wait
+}
+
+// linkAsksLater reports whether err is one asking again sooner cannot improve: the control plane has no runner link,
+// or the gateway speaks no protocol version this binary does (a self-update ends that).
+func linkAsksLater(err error) bool {
+	if linkNotConfigured(err) {
+		return true
+	}
+	var closed *linkCloseError
+	return errors.As(err, &closed) && closed.code == linkpb.CloseCode_CLOSE_CODE_UPGRADE_REQUIRED
 }
 
 // linkLongWaitJittered is linkLongWait give or take a quarter, so runners that started together do not keep asking
