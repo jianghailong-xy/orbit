@@ -172,7 +172,7 @@ func TestRecoveryReportIsTheSameOverMCPAndCLIForEveryFixture(t *testing.T) {
 				return
 			}
 			// The same step on each surface: the tool and its input, or the absolute argv for that command.
-			if cliReport.Next.Argv[0] != exe || cliReport.Next.Stdin != nil {
+			if cliReport.Next.Argv[0] != orbitCLIArgvExecutable(exe) || cliReport.Next.Stdin != nil {
 				t.Fatalf("CLI invoke = %+v", cliReport.Next)
 			}
 			switch *mcpReport.Error.ActionCode {
