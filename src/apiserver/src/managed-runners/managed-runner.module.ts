@@ -13,13 +13,18 @@ import {
   createManagedRunnerRuntime,
   type DockerChannelFactory,
   type KubeClientFactory,
+  type ManagedRunnerRuntime,
 } from './managed-runner-runtime';
 import { MANAGED_RUNNER_DEMAND, ManagedRunnerDemandService } from './managed-runner-demand';
+import { MANAGED_RUNNER_SANDBOX_GATE, MANAGED_RUNNER_SANDBOX_OFF, type ManagedRunnerSandboxGate } from './managed-runner-sandbox-gate';
 import { MANAGED_RUNNER_SIGN_IN } from './managed-runner-sign-in';
 import { ManagedRunnerAdminController } from './managed-runner-admin.controller';
 import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard } from './managed-runner-admission.controller';
 import { ManagedRunnerController } from './managed-runner.controller';
 import { ManagedRunnerService } from './managed-runner.service';
+import type { SandboxKubeClient } from './kube-client';
+import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, SandboxWorkerHost } from './sandbox-worker';
 
 /**
  * Managed runners (docs/managed-runner-design.md). The runtime — profile, run backend (the Kubernetes
@@ -29,11 +34,12 @@ import { ManagedRunnerService } from './managed-runner.service';
  * guard are all there is.
  * The gate itself comes from the global ManagedRunnerGateModule.
  *
- * Global for three exports, so their callers' modules need no import of this one: the sign-in step
+ * Global for four exports, so their callers' modules need no import of this one: the sign-in step
  * AuthService.completeLogin calls (MANAGED_RUNNER_SIGN_IN), the demand hook the session paths
- * call where work for a runner is recorded (MANAGED_RUNNER_DEMAND, managed-runner-demand.ts), and the
+ * call where work for a runner is recorded (MANAGED_RUNNER_DEMAND, managed-runner-demand.ts), the
  * runtime, whose profile a managed runner's concurrency ceiling is read from where its row is written
- * and where its heartbeat is answered (MANAGED_RUNNER_RUNTIME, managed-runner-concurrency.ts).
+ * and where its heartbeat is answered (MANAGED_RUNNER_RUNTIME, managed-runner-concurrency.ts), and the
+ * sandbox lifecycle, built only while the sandbox switch is on (SANDBOX_RUNTIME, sandbox-worker.ts).
  */
 @Global()
 @Module({
@@ -67,7 +73,19 @@ import { ManagedRunnerService } from './managed-runner.service';
     { provide: MANAGED_RUNNER_SIGN_IN, useExisting: ManagedRunnerService },
     ManagedRunnerDemandService,
     { provide: MANAGED_RUNNER_DEMAND, useExisting: ManagedRunnerDemandService },
+    {
+      provide: SANDBOX_RUNTIME,
+      inject: [
+        PrismaService,
+        { token: MANAGED_RUNNER_SANDBOX_GATE, optional: true },
+        { token: MANAGED_RUNNER_RUNTIME, optional: true },
+        { token: SANDBOX_KUBE_CLIENT_FACTORY, optional: true },
+      ],
+      useFactory: (prisma: PrismaService, gate?: ManagedRunnerSandboxGate, runtime?: ManagedRunnerRuntime | null, kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient) =>
+        createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, runtime, prisma, kubeClient }),
+    },
+    SandboxWorkerHost,
   ],
-  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME],
+  exports: [MANAGED_RUNNER_SIGN_IN, MANAGED_RUNNER_DEMAND, MANAGED_RUNNER_RUNTIME, SANDBOX_RUNTIME],
 })
 export class ManagedRunnerModule {}

@@ -2757,7 +2757,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount',
     shape: 'TX_RETRIED',
-    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s and a release\'s UPDATE by id), then the sandbox pool row of managed_runner_capacity by one conditional UPDATE. Always account, sandbox row, pool row.',
+    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s, a lifecycle state change\'s and a release\'s UPDATE by id), then the sandbox pool row of managed_runner_capacity by one conditional UPDATE, then, when a stop or a delete ends them, that sandbox\'s running managed_sandbox_exec rows. Always account, sandbox row, pool row, command rows.',
     identity: 'The account and the closure its caller passes: createSandbox, wakeSandbox, and the manager\'s state changes with the releases. A create\'s row is written once by the attempt that commits; a wake and a release match only a row still in the state and holding the share they read.',
     isolation: '',
     attempts: 4,
@@ -3722,6 +3722,12 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'managed-runners/managed-sandbox-capacity.ts#wakeSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxCompute', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxDisk', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  // The sandbox lifecycle (docs/sandbox-design.md §6, task T10): every change of a sandbox row is one conditional
+  // UPDATE by its id and the state it was read in, run only inside the account's unit, so a step, a stop and a delete
+  // of one account never interleave; a re-run re-reads the state and matches nothing once another moved it. A stop's
+  // commands still recorded as running end in the same unit, by one UPDATE of that sandbox's managed_sandbox_exec rows.
+  { at: 'managed-runners/sandbox-lifecycle.ts#move', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/sandbox-lifecycle.ts#endExecs', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'wiki-worker/wiki-repo-ops.ts#settleRead', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult' },
   { at: 'wiki-worker/wiki-repo-ops.ts#notifyRepoOpSettled', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult and #failWikiRepoOp' },
   // What waits on a job that ended for good — its calls, its repository operations, its run or plan job — settled
