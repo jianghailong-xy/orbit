@@ -67,6 +67,9 @@ export interface ManagedRunnerProfile {
   runner: {
     /** Pinned by digest: `<repository>@sha256:<64 hex>`. */
     image: string;
+    /** The image `image` replaced, pinned the same way: the admission guard also admits a Pod wholly on it, so an
+     *  apiserver that still pins it can create Pods during a deploy. Nothing makes a Pod from it by this profile. */
+    previousImage?: string;
     /** That image's `org.opencontainers.image.revision` label, the source commit it was built from: what the status
      *  names as the current build when a runner runs an older one. Optional: without it the status cannot tell. */
     imageRevision?: string;
@@ -409,6 +412,9 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, count, https, at, problems) }),
     runner: {
       image: text('runner.image', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
+      ...(at('runner.previousImage') !== undefined
+        ? { previousImage: text('runner.previousImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)') }
+        : {}),
       ...(at('runner.imageRevision') !== undefined
         ? { imageRevision: text('runner.imageRevision', SOURCE_REVISION, 'must be a git commit SHA (7 to 40 lowercase hex)') }
         : {}),

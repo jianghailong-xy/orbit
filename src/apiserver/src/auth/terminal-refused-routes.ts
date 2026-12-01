@@ -259,6 +259,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'PATCH /admin/providers/:id',
   'PATCH /admin/users/:id/disabled',
   'PATCH /admin/users/:id/role',
+  'PATCH /admin/users/:id/drive-quota',
   'PATCH /agents/:id',
   'PATCH /integrations/feishu',
   'PATCH /integrations/feishu/chats/:id',
