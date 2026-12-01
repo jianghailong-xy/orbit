@@ -16,7 +16,7 @@ summary: 在 Mac、Linux 主机或服务器上安装 Runner，并把它注册到
      curl -fsSL https://your-orbit-server/install.sh | bash
      ```
 
-     在 Windows 上，用 PowerShell：`irm https://your-orbit-server/install.ps1 | iex`。
+     Windows 暂不支持。如果你使用 WSL，请在其中运行同样的 Linux 命令。
 3. 用应该运行 Agent 的用户账户运行它（让 Agent 来做时，它用 Agent 自己所在的账户运行）。Agent 会获得该账户对文件和凭据的访问权限，所以在共享机器上使用专用账户是个好主意。
 4. 浏览器会打开以确认这台机器属于你。批准它。批准永远由你来做：Agent 不能替你批准。如果那台机器没有浏览器，比如你通过 SSH 连接的服务器，就在任意设备上打开它打印的链接，或者在 **Add a machine** 页面上按 **No browser on that machine? Enter its code**，在那里批准。
 5. 页面会逐步打勾。机器上线后，页面列出它的编程 CLI 以及各自是否已登录。按 **Start a session**，或按 **Machine settings** 查看它。

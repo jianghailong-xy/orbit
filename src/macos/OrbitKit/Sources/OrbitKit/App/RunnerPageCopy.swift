@@ -357,7 +357,7 @@ public enum RunnerPageCopy {
         "curl -fsSL \(origin)/install.sh | bash"
     }
     public static func runnerInstallCommandWindows(origin: String) -> String {
-        "irm \(origin)/install.ps1 | iex"
+        "# Windows isn't supported yet. Use WSL and run this Linux command inside it:\n" + runnerInstallCommandUnix(origin: origin)
     }
 
     public static let RUNNER_LOGIN_CLAUDE = "Claude"

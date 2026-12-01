@@ -33,7 +33,7 @@ where it would stop at a prompt you cannot answer.
 The installer ends with `✓ Orbit <version> installed to <path>`. If `orbit` is not on your `PATH`
 afterwards, use that `<path>` in the commands below.
 
-Windows is not supported yet: tell the person, and stop.
+Windows is not supported yet: tell the person, and stop. They can use WSL and run this same Linux command inside it.
 
 ## 3. Register, in the background
 

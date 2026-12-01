@@ -10,6 +10,7 @@ import { machineDraftPath } from '../lib/machineSetup';
 import { useManagedRunner } from '../lib/managedRunner';
 import { REGISTER_NEXT, REGISTER_NEXT_IN_SETTINGS, START_A_SESSION } from '../lib/machineSetupCopy';
 import { ENGINE_CLI_NAME } from '../lib/runnerEngines';
+import { runnerInstallCommandWindows } from '../lib/runnerCopy';
 import {
   ADD_RUNNER_LEAD,
   ADD_RUNNER_TITLE,
@@ -90,7 +91,7 @@ function buildInstallCommands(origin: string): Record<OS, string> {
   return {
     macOS: `curl -fsSL ${origin}/install.sh | bash`,
     Linux: `curl -fsSL ${origin}/install.sh | bash`,
-    Windows: `irm ${origin}/install.ps1 | iex`,
+    Windows: runnerInstallCommandWindows(origin),
   };
 }
 
