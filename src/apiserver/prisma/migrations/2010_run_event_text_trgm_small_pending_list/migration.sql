@@ -1,4 +1,4 @@
--- 1940 — run_event's trigram index queues its new entries again, in a pending list a sixteenth of the default.
+-- 2010 — run_event's trigram index queues its new entries again, in a pending list a sixteenth of the default.
 --
 -- WHAT WAS WRONG
 -- --------------

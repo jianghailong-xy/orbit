@@ -1368,8 +1368,8 @@ evidence 23). [The load test's README](../scripts/runner-link/README.md#re-testi
 runs, the arithmetic, and how to repeat both.
 
 On 2026-12-01 the criterion's hour was run again at a newer code base (task 356ufaRkBDYN9f33iep3p), on the same kind
-of machine and the cell's size, with two gateway nodes behind a balancer, migration 1900's index, and migrations 1930
-and 1940 (below, "The database's share"). The database's 10-second peak was 57.5% of 11 cores (6.32 cores; 4.99 on
+of machine and the cell's size, with two gateway nodes behind a balancer, migration 1900's index, and migrations 2000
+and 2010 (below, "The database's share"). The database's 10-second peak was 57.5% of 11 cores (6.32 cores; 4.99 on
 average), the EventAck p99 411 ms, and no caller saw an error. The live deltas' hour was not repeated.
 
 | Part | For a cell | Measured | Projected, at the peak |
@@ -1387,8 +1387,8 @@ average), the EventAck p99 411 ms, and no caller saw an error. The live deltas' 
   to 1.91 ms, and the cell's peak to 74% of 11 cores. Two changes made since did it: the trigram index over events' text
   had been set to take every entry inside the insert (migration 1220), which a merged link call's insert of about 100
   events pays for all at once; and the Open list's counters (migrations 0484 to 1464) compared every changed session row
-  as JSON and bumped each owner's counter one statement at a time. Migration 1940 lets that index queue its entries
-  again, in a pending list of 256 kB, and 1930 compares the columns the ingest writes first and bumps every counter in
+  as JSON and bumped each owner's counter one statement at a time. Migration 2010 lets that index queue its entries
+  again, in a pending list of 256 kB, and 2000 compares the columns the ingest writes first and bumps every counter in
   one statement. After them an event costs the database 1.226 ms and a heartbeat 5.07 ms (3.35 at C2b; 5.91 before
   them). The headroom is thinner than C2b's: projected from these costs with the live deltas and the peak taken as 1.5
   times the mean, as `cell-inputs.json` does, the cell would need 14 database cores and 7 apiservers; the hour measured

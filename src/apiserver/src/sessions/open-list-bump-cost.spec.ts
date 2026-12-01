@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { OPEN_LIST_INGEST_DRAWN_SESSION_COLUMNS, OPEN_LIST_UNDRAWN_SESSION_COLUMNS } from './open-list-version';
 
 /**
- * Migration 1930: `open_list_bump_session` compares the drawn columns the event ingest writes before it turns a row
+ * Migration 2000: `open_list_bump_session` compares the drawn columns the event ingest writes before it turns a row
  * into jsonb. That is only a shortcut while each of them is a column the jsonb compare counts, and one that differs as
  * jsonb exactly when it differs as itself. This keeps the function, the list and the schema saying the same thing.
  */

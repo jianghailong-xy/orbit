@@ -405,7 +405,7 @@ export const LOCK_ORDER_COMPATIBLE = [
       'per-workspace sources bump a key naming the workspace (`<source>@w:<ws>`, `<source>@c:<ws>`), found by ' +
       'lock-free reads of the transition tables and the session rows they name; `open_list_bump` is unchanged, ' +
       'so each of those keys is taken the same way, a statement in k workspaces takes k such rows, and none waits. ' +
-      'Since 1930 a session UPDATE takes its keys through `open_list_bump_keys`, one statement that takes each ' +
+      'Since 2000 a session UPDATE takes its keys through `open_list_bump_keys`, one statement that takes each ' +
       'as `open_list_bump` does: the first shard row no one holds, SKIP LOCKED, or a new one keyed from the sequence.',
   },
 ] as const;

@@ -240,7 +240,7 @@ export const OPEN_LIST_UNDRAWN_SESSION_COLUMNS = [
 
 /**
  * Drawn `session` columns the runner link's event ingest moves on nearly every write (writeCallSessions; `phase` is
- * what `session_zz_phase` derives from them). Migration 1930's `open_list_bump_session` compares these before it
+ * what `session_zz_phase` derives from them). Migration 2000's `open_list_bump_session` compares these before it
  * turns a row into jsonb: a row moved in one of them moved in a drawn column, so the jsonb compare is needed only for
  * the rest. Each is text, boolean or timestamp, which differ as jsonb exactly when they differ as themselves, and none
  * may be in OPEN_LIST_UNDRAWN_SESSION_COLUMNS (`open-list-bump-cost.spec.ts`).

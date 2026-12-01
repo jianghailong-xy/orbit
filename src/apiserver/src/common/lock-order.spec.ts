@@ -436,7 +436,7 @@ function lastFunctionBody(name: string): string {
 }
 
 test('the Open-list counters are taken without waiting, as their compatibility argument says', () => {
-  // open_list_bump takes one counter; open_list_bump_keys (1930) takes a statement's set of them, each the same way.
+  // open_list_bump takes one counter; open_list_bump_keys (2000) takes a statement's set of them, each the same way.
   for (const taker of ['open_list_bump', 'open_list_bump_keys']) {
     const bump = lastFunctionBody(taker);
     assert.match(bump, /FROM open_list_epoch[\s\S]*FOR UPDATE SKIP LOCKED/, `${taker} takes a counter row in a way that can wait`);
