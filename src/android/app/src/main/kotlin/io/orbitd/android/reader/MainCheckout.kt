@@ -49,7 +49,13 @@ internal object MainCheckout {
         val head: String? = null, val subject: String? = null, val upstream: String? = null, val remoteBefore: String? = null,
         val remoteAfter: String? = null, val targetSessionId: String? = null, val targetBranch: String? = null,
         val paths: List<String> = emptyList(), val state: String? = null, val ahead: Int? = null, val behind: Int? = null,
-        val gitMessage: String? = null, val runnerName: String? = null, val minutes: Int? = null)
+        val gitMessage: String? = null, val runnerName: String? = null, val minutes: Int? = null,
+        /** GIT_IDENTITY_MISSING: what git already has for `root`; the form starts with these and nothing else. */
+        val identityName: String? = null, val identityEmail: String? = null)
+
+    /** A GIT_IDENTITY_MISSING notice's `retry`: the refused request minus its requestId, sent again once set_identity is done. */
+    data class Retry(val kind: String, val root: String, val fingerprint: String, val files: List<String>? = null,
+        val message: String? = null, val targetSessionId: String? = null)
 
     // -----------------------------------------------------------------------------------------------------------
     // Reading the wire.
@@ -78,7 +84,14 @@ internal object MainCheckout {
             o.str("branch"), o.int("fileCount"), o.int("remaining"), o.str("rescueBranch"), o.str("head"), o.str("subject"), o.str("upstream"),
             o.str("remoteBefore"), o.str("remoteAfter"), o.str("targetSessionId"), o.str("targetBranch"),
             (o["paths"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }, o.str("state"), o.int("ahead"),
-            o.int("behind"), o.str("gitMessage"), o.str("runnerName"), o.int("minutes"))
+            o.int("behind"), o.str("gitMessage"), o.str("runnerName"), o.int("minutes"), o.str("identityName"), o.str("identityEmail"))
+    }
+
+    /** A result notice's `retry` (GIT_IDENTITY_MISSING only); null from an older server. */
+    fun retryOf(fields: JsonObject): Retry? {
+        val o = fields["retry"] as? JsonObject ?: return null
+        return Retry(o.str("kind") ?: return null, o.str("root") ?: return null, o.str("fingerprint") ?: return null,
+            (o["files"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }, o.str("message"), o.str("targetSessionId"))
     }
 
     /** A `main-checkout-action-result` notice's result. */
@@ -135,7 +148,8 @@ internal object MainCheckout {
 
     data class Request(val kind: String, val root: String, val fingerprint: String, val requestId: String,
         val files: List<String>? = null, val message: String? = null, val targetSessionId: String? = null,
-        val initiatedFromSessionId: String? = null)
+        val initiatedFromSessionId: String? = null,
+        val name: String? = null, val email: String? = null)
 
     fun move(root: String, fingerprint: String, files: List<String>, targetSessionId: String, requestId: String, from: String?) =
         Request("move", root, fingerprint, requestId, files = files, targetSessionId = targetSessionId, initiatedFromSessionId = from)
@@ -146,6 +160,13 @@ internal object MainCheckout {
     fun discard(root: String, fingerprint: String, files: List<String>, requestId: String, from: String?) =
         Request("discard", root, fingerprint, requestId, files = files, initiatedFromSessionId = from)
 
+    /** set_identity: the name and email for `root`'s own .git/config; `fingerprint` is the refused action's. */
+    fun setIdentity(root: String, fingerprint: String, name: String, email: String, requestId: String, from: String?) =
+        Request("set_identity", root, fingerprint, requestId, initiatedFromSessionId = from, name = name.trim(), email = email.trim())
+    /** The refused action again, as it was asked, under a new request id. */
+    fun retrying(r: Retry, requestId: String, from: String?) =
+        Request(r.kind, r.root, r.fingerprint, requestId, files = r.files, message = r.message, targetSessionId = r.targetSessionId, initiatedFromSessionId = from)
+
     /** The body, in the contract's field order; fields a kind does not take are never sent (the server answers them with 400). */
     fun encode(r: Request): JsonObject = buildJsonObject {
         put("kind", r.kind)
@@ -154,6 +175,7 @@ internal object MainCheckout {
         if (r.kind == "move" || r.kind == "commit" || r.kind == "discard") r.files?.let { files -> putJsonArray("files") { files.forEach { add(it) } } }
         if (r.kind == "commit") r.message?.let { put("message", it) }
         if (r.kind == "move") r.targetSessionId?.let { put("targetSessionId", it) }
+        if (r.kind == "set_identity") { r.name?.let { put("name", it) }; r.email?.let { put("email", it) } }
         put("requestId", r.requestId)
         r.initiatedFromSessionId?.let { put("initiatedFromSessionId", it) }
     }
@@ -280,10 +302,14 @@ internal object MainCheckout {
     data class Line(val tone: Tone, val lead: String, val text: String, val link: Link? = null)
 
     private val NOTHING = mapOf("move" to "Nothing moved", "commit" to "Nothing committed", "push" to "Nothing pushed", "rescue" to "Nothing saved",
-        "discard" to "Nothing discarded")
-    private val GIT_VERB = mapOf("move" to "move", "commit" to "commit", "push" to "push", "rescue" to "save", "discard" to "discard")
+        "discard" to "Nothing discarded", "set_identity" to "Nothing set")
+    private val GIT_VERB = mapOf("move" to "move", "commit" to "commit", "push" to "push", "rescue" to "save", "discard" to "discard",
+        "set_identity" to "set the name and email")
+    /** GIT_IDENTITY_MISSING: the git write the action needed first. */
+    private val IDENTITY_NEEDED_FOR = mapOf("move" to "save a rescue branch", "commit" to "commit", "push" to "commit", "rescue" to "save a rescue branch",
+        "discard" to "save a rescue branch", "set_identity" to "commit")
     private val CANT = mapOf("move" to "Can't move right now", "commit" to "Can't commit right now", "push" to "Can't push right now",
-        "rescue" to "Can't save right now", "discard" to "Can't discard right now")
+        "rescue" to "Can't save right now", "discard" to "Can't discard right now", "set_identity" to "Can't set the name and email right now")
 
     private fun line(tone: Tone, lead: String, rest: String, link: Link? = null) = Line(tone, lead, lead + rest, link)
 
@@ -329,6 +355,8 @@ internal object MainCheckout {
                     else " The main checkout is clean again."
                 return line(Tone.OK, "Discarded $n from the main checkout.", "$after A copy of what it held is on ${r.rescueBranch}.")
             }
+            "set_identity" -> return line(Tone.OK, "Saved the git name and email for ${r.root}",
+                " on ${r.runnerName ?: "the runner"} to that repository's .git/config only.")
         }
         val reviewAgain = Link("review-again", "Review again")
         val cant = CANT[r.kind] ?: "Can't do that right now"
@@ -369,6 +397,9 @@ internal object MainCheckout {
                 reviewAgain)
             else line(Tone.REFUSED, "$nothing:",
                 " git couldn't ${GIT_VERB[r.kind] ?: r.kind}${quoted(r.gitMessage)}. The main checkout was left as it was.")
+            "GIT_IDENTITY_MISSING" -> line(Tone.REFUSED, "$nothing:",
+                " git on ${r.runnerName ?: "the runner"} has no name or email for ${r.root}, so Orbit couldn't " +
+                    "${IDENTITY_NEEDED_FOR[r.kind] ?: "commit"}. Nothing was changed. Add a name and email to continue.")
             "ACTION_IN_FLIGHT" -> line(Tone.REFUSED, "$nothing:", " another action on this main checkout is still running. Try again when it finishes.")
             "CHECKOUT_NOT_REPORTED" -> line(Tone.REFUSED, "$nothing:",
                 " ${r.runnerName ?: "the runner"} hasn't reported this main checkout yet. Try again in a minute.")
@@ -382,6 +413,29 @@ internal object MainCheckout {
             else -> line(Tone.REFUSED, "$nothing.", "")
         }
     }
+
+    // -----------------------------------------------------------------------------------------------------------
+    // The form under a GIT_IDENTITY_MISSING line (shared `MAIN_CHECKOUT_IDENTITY_COPY` and helpers).
+
+    const val COPY_IDENTITY_NAME = "Name"
+    const val COPY_IDENTITY_EMAIL = "Email"
+    const val COPY_IDENTITY_SUBMIT = "Save and try again"
+    const val COPY_IDENTITY_SAVING = "Saving…"
+
+    /** Under the fields: what is written, and where. */
+    fun identityNote(root: String) = "Saved as user.name and user.email in $root/.git/config only, not your global git config."
+
+    /** Why a value can't be git's user.name / user.email, or null when it can: non-blank, one line. */
+    fun identityFieldError(field: String, value: String): String? {
+        val name = field == "name"
+        if (value.isBlank()) return if (name) "Enter a name." else "Enter an email."
+        if (value.any { it == '\r' || it == '\n' || it == '\u0000' }) return if (name) "The name must be one line." else "The email must be one line."
+        return null
+    }
+
+    /** Whether a GIT_IDENTITY_MISSING line is answered: a later set_identity on the same checkout is done. */
+    fun identityAnswered(refusal: Result, laterResults: List<Result>) =
+        laterResults.any { it.kind == "set_identity" && it.status == "done" && it.root == refusal.root }
 
     // -----------------------------------------------------------------------------------------------------------
     // A handled card (shared `mainCheckoutCardHandled`): kept as history, its buttons held, one muted line saying why.

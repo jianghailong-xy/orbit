@@ -302,7 +302,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         }
         // The main checkout's card (board 01) and an action's outcome line (board 03).
         if (event.type == MainCheckout.ROW_CARD) { MainCheckout.changedNotice(shown.fields)?.let { Box(Modifier.conversationCard()) { MainCheckoutCard(it, row.key, event.seq, event.ts) } }; return@Column }
-        if (event.type == MainCheckout.ROW_RESULT) { MainCheckout.resultNotice(shown.fields)?.let { MainCheckoutResultRow(it) }; return@Column }
+        if (event.type == MainCheckout.ROW_RESULT) { MainCheckout.resultNotice(shown.fields)?.let { MainCheckoutResultRow(it, MainCheckout.retryOf(shown.fields), event.seq) }; return@Column }
         // A person's turn as iOS draws it (`UserBubbleView`, UserBubble.kt): images and files over the bubble, the English the agent got
         // inside it under the words, then copy · time · the translation's press on the trailing edge.
         if (userBubble) {

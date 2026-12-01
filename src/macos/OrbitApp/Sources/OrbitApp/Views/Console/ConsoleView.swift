@@ -2891,7 +2891,7 @@ struct TranscriptItemView: View {
             if let console, let changed = item.changed {
                 MainCheckoutCardView(console: console, item: item, notice: changed).orbitCardWidth()
             } else if let console, let result = item.result {
-                MainCheckoutResultRow(console: console, result: result)
+                MainCheckoutResultRow(console: console, result: result, retry: item.retry, item: item)
             } else {
                 Label(item.notice, systemImage: "exclamationmark.triangle.fill")
                     .font(.orbitLabel).foregroundStyle(.orange).textSelection(.enabled)
