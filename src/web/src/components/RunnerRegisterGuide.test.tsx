@@ -224,8 +224,11 @@ describe('Add a machine, as it opens', () => {
     const ways = [...page.querySelectorAll('.runner-way')];
     expect(ways.map((way) => said(way.querySelector('.runner-way-title')))).toEqual([
       '✦Ask the agent on that machine',
-      'Or run the command yourself',
+      'Run the command yourself',
     ]);
+    // Either one, not both: an "or" stands between them.
+    expect(said(page.querySelector('.runner-way-agent + .runner-ways-or'))).toBe('or');
+    expect(page.querySelector('.runner-ways-or + .runner-way-command')).not.toBeNull();
     expect(said(ways[0].querySelector('.runner-prompt-text'))).toBe(
       'Add this machine to my Orbit at http://localhost:2086. Follow http://localhost:2086/runner-setup.md and tell me ' +
         'when it needs my approval.',
