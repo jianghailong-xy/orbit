@@ -12,25 +12,28 @@ final class StartCardSystemTests: XCTestCase {
     /// The board's small plan: T1 and T6 ready, two side by side on four levels, T7 last.
     static func sevenTasks(edges: [(String, String)] = [("t1", "t2"), ("t1", "t3"), ("t6", "t3"), ("t2", "t4"),
                                                          ("t3", "t5"), ("t4", "t7"), ("t5", "t7")]) -> ProjectDependencyGraph {
-        let titles = [("t1", "T1 · Pin today's reap-then-reconnect behaviour"),
+        let titles: [(String, String)] = [("t1", "T1 · Pin today's reap-then-reconnect behaviour"),
                       ("t6", "T6 · Document why managed runners keep reclaim"),
                       ("t2", "T2 · Keep the spool on a revived session"),
                       ("t3", "T3 · Conversations survive runner silence"),
                       ("t4", "T4 · Retry on the same session"),
                       ("t5", "T5 · Released signal and WIP commit"),
                       ("t7", "T7 · End-to-end walk: cut a real runner's link")]
-        let ready: Set = ["t1", "t6"]
-        return ProjectDependencyGraph(
-            marks: titles.map { .task(id: $0.0, title: $0.1, status: "OPEN",
-                                      workState: ready.contains($0.0) ? "READY" : "BLOCKED",
-                                      completionCriterion: "EVIDENCE_JUDGMENT", autoRunWhenReady: true) },
-            edges: edges.map { ProjectGraphEdge(sourceMarkId: $0.0, targetMarkId: $0.1) })
+        let ready: Set<String> = ["t1", "t6"]
+        var marks: [ProjectGraphMark] = []
+        for (id, title) in titles {
+            let state: String = ready.contains(id) ? "READY" : "BLOCKED"
+            marks.append(ProjectGraphMark.task(id: id, title: title, status: "OPEN", workState: state,
+                                               completionCriterion: "EVIDENCE_JUDGMENT", autoRunWhenReady: true))
+        }
+        let links: [ProjectGraphEdge] = edges.map { ProjectGraphEdge(sourceMarkId: $0.0, targetMarkId: $0.1) }
+        return ProjectDependencyGraph(marks: marks, edges: links)
     }
 
     /// The board's big plan: T0 first, then up to four side by side, eleven levels deep.
     static func twentyOneTasks() -> ProjectDependencyGraph {
-        let levels = [["T0"], ["T3", "T2", "T1"], ["T8", "T7", "T9", "T4"], ["T10", "T6", "T5"], ["T12", "T11"],
-                      ["T15", "T13", "T17"], ["T14"], ["T16"], ["T18"], ["T19"], ["T20"]]
+        let levels: [[String]] = [["T0"], ["T3", "T2", "T1"], ["T8", "T7", "T9", "T4"], ["T10", "T6", "T5"],
+                                  ["T12", "T11"], ["T15", "T13", "T17"], ["T14"], ["T16"], ["T18"], ["T19"], ["T20"]]
         var edges: [ProjectGraphEdge] = []
         for (at, level) in levels.enumerated() where at > 0 {
             for (n, id) in level.enumerated() {
@@ -38,11 +41,14 @@ final class StartCardSystemTests: XCTestCase {
                 edges.append(ProjectGraphEdge(sourceMarkId: above[n % above.count], targetMarkId: id))
             }
         }
-        let marks = levels.flatMap { $0 }.map { id -> ProjectGraphMark in
-            .task(id: id, title: "\(id) · Sandbox work item \(id.dropFirst())", status: "OPEN",
-                  workState: id == "T0" ? "READY" : "BLOCKED",
-                  completionCriterion: id == "T19" || id == "T20" ? "OWNER_CONFIRMED" : "EVIDENCE_JUDGMENT",
-                  autoRunWhenReady: true)
+        var marks: [ProjectGraphMark] = []
+        for id in levels.joined() {
+            let ready: String = id == "T0" ? "READY" : "BLOCKED"
+            let owner: Bool = id == "T19" || id == "T20"
+            let criterion: String = owner ? "OWNER_CONFIRMED" : "EVIDENCE_JUDGMENT"
+            marks.append(ProjectGraphMark.task(id: id, title: "\(id) · Sandbox work item \(id.dropFirst())",
+                                               status: "OPEN", workState: ready,
+                                               completionCriterion: criterion, autoRunWhenReady: true))
         }
         return ProjectDependencyGraph(marks: marks, edges: edges)
     }
