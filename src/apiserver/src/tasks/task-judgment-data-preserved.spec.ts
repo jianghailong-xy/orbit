@@ -3654,7 +3654,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1900 builds the index session_assigned_runner_idx on session.assigned_runner_id CONCURRENTLY (catalog only, no
       // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
       // changes.
-      '1900_session_assigned_runner_idx'],
+      '1900_session_assigned_runner_idx',
+      // 1903 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
+      // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
+      // touched; no trigger, function, preserved relation or DONE fence changes. 1860 and 1890 were taken on other
+      // branches when it was written.
+      '1903_apiserver_process_runner_image'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

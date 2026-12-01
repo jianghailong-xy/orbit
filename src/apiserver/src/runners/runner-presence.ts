@@ -1,6 +1,7 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { classifyTransactionFault } from '../common/transaction-retry';
+import { APISERVER_RUNNER_IMAGE } from '../managed-runners/apiserver-runner-image';
 import { PrismaService } from '../prisma/prisma.service';
 import { APISERVER_PROCESS_LOCK_PREFIX, ControlPlaneLeader } from '../realtime/control-plane-leader';
 
@@ -384,6 +385,12 @@ export class RunnerPresenceService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     /** This process's id, and the sign that there may be others (realtime/control-plane-leader.ts). */
     @Optional() private readonly leader?: ControlPlaneLeader,
+    /**
+     * The runner image this process pins (managed-runners/apiserver-runner-image.ts), written in its row beside
+     * its report. Absent only where no ManagedRunnerModule is built (specs); the row then says NULL, as a process
+     * from a release before the column does.
+     */
+    @Optional() @Inject(APISERVER_RUNNER_IMAGE) private readonly runnerImage?: string,
   ) {}
 
   onModuleInit(): void {
@@ -446,10 +453,11 @@ export class RunnerPresenceService implements OnModuleInit, OnModuleDestroy {
     this.lostUnreported = false;
     try {
       await this.prisma.$executeRaw`
-        INSERT INTO "apiserver_process" ("id", "started_at", "seen_at", "beat_lost_at")
-        VALUES (${processId}::uuid, now(), now(), CASE WHEN ${lost}::boolean THEN now() END)
+        INSERT INTO "apiserver_process" ("id", "started_at", "seen_at", "beat_lost_at", "runner_image")
+        VALUES (${processId}::uuid, now(), now(), CASE WHEN ${lost}::boolean THEN now() END, ${this.runnerImage ?? null}::text)
         ON CONFLICT ("id") DO UPDATE
           SET "seen_at" = now(),
+              "runner_image" = EXCLUDED."runner_image",
               "beat_lost_at" = CASE WHEN ${lost}::boolean THEN now() ELSE "apiserver_process"."beat_lost_at" END`;
       this.reportedAt = Date.now();
       return true;
