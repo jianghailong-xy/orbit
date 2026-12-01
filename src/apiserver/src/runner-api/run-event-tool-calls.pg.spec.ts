@@ -116,6 +116,17 @@ function fromHelper(call: RunEventToolCall): CallAnswer {
   };
 }
 
+interface PlanNode {
+  'Node Type': string;
+  'Relation Name'?: string;
+  'Index Name'?: string;
+  Plans?: PlanNode[];
+}
+
+function planNodes(node: PlanNode): PlanNode[] {
+  return [node, ...(node.Plans ?? []).flatMap(planNodes)];
+}
+
 const sorted = <T>(items: T[]): T[] => [...items].sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
 
 test('the run_event tool-call helper answers what tool_call holds', { skip, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -324,21 +335,51 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
   await t.test('by tool_use id across an owner\'s sessions, with and without the task', async () => {
     const cases: Array<[string, string, string | undefined]> = [
       ['toolu_shared', a.ownerId, task.id],
-      ['toolu_only_s2', a.ownerId, task.id],
+      ['toolu_only_s2', a.ownerId, task.id], //    the owner's, of no session of the task
+      ['toolu_shared', a.ownerId, undefined], //   two sessions of the owner: the first stored
       ['toolu_only_s2', a.ownerId, undefined],
-      ['toolu_only_b', a.ownerId, undefined],
+      ['toolu_twice', a.ownerId, undefined], //    two results: the later one
+      ['toolu_only_b', a.ownerId, undefined], //   foreign: another owner's call
+      ['toolu_only_b', a.ownerId, task.id],
       ['toolu_only_b', b.ownerId, undefined],
+      ['toolu_never', a.ownerId, undefined], //    miss
+      ['toolu_never', a.ownerId, task.id],
       ['toolu_error', a.ownerId, task.id],
     ];
     for (const [toolUseId, ownerId, taskId] of cases) {
+      const label = `${toolUseId} for owner ${ownerId === a.ownerId ? 'a' : 'b'}${taskId ? ' in the task' : ''}`;
       // task-evidence-envelope.ts resolveToolCall: the owned row's name, input and error flag; then the foreign check.
       const owned = await prisma.toolCall.findFirst({
         where: { toolUseId, session: { ownerId, ...(taskId ? { taskId } : {}) } },
         select: { name: true, input: true, isError: true },
       });
       const call = await toolCallOfOwner(prisma, toolUseId, { ownerId, ...(taskId ? { taskId } : {}) });
-      assert.deepEqual(call && { name: call.name, input: call.input, isError: call.isError }, owned,
-        `${toolUseId} for owner ${ownerId === a.ownerId ? 'a' : 'b'}${taskId ? ' in the task' : ''}`);
+      assert.deepEqual(call && { name: call.name, input: call.input, isError: call.isError }, owned, label);
+      // The whole answer, its session and result included, is the first tool_call row of the owner's (by row id).
+      const [first] = await rows({ toolUseId, session: { ownerId, ...(taskId ? { taskId } : {}) } });
+      assert.deepEqual(call && fromHelper(call), first ?? null, `${label}: the whole call`);
+      const withOutput = await toolCallOfOwner(prisma, toolUseId, { ownerId, ...(taskId ? { taskId } : {}) }, { output: true });
+      assert.deepEqual(withOutput && fromHelper(withOutput), first ?? null, `${label}: the whole call, with its output`);
+    }
+
+    // The plan of the SQL the helper sends: its candidates come through run_event_tool_use_call_idx, and it never walks
+    // run_event_pkey in id order for `ORDER BY id LIMIT 1`, which took 10-60 s on production for the owner alone.
+    // Sequential scans are off so that the few seeded rows do not make one cheaper than any index.
+    for (const scope of [{ ownerId: a.ownerId }, { ownerId: a.ownerId, taskId: task.id }]) {
+      let sent: Prisma.Sql | undefined;
+      await toolCallOfOwner({ $queryRaw: async (q: Prisma.Sql) => { sent = q; return []; } } as never, 'toolu_shared', scope, { output: true });
+      const plan = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
+        const [row] = await tx.$queryRaw<Array<{ 'QUERY PLAN': Array<{ Plan: PlanNode }> }>>(Prisma.sql`EXPLAIN (FORMAT JSON) ${sent!}`);
+        return planNodes(row['QUERY PLAN'][0].Plan);
+      });
+      const onRunEvent = plan.filter((node) => node['Relation Name'] === 'run_event' || (node['Index Name'] ?? '').startsWith('run_event'));
+      const shown = JSON.stringify(onRunEvent.map((node) => [node['Node Type'], node['Index Name'] ?? null]));
+      const label = scope.taskId ? 'in the task' : 'the owner alone';
+      assert.ok(onRunEvent.some((node) => node['Index Name'] === 'run_event_tool_use_call_idx'),
+        `${label}: candidates come through run_event_tool_use_call_idx (${shown})`);
+      assert.deepEqual(onRunEvent.filter((node) => node['Index Name'] === 'run_event_pkey' || node['Node Type'] === 'Seq Scan'), [],
+        `${label}: no scan of run_event_pkey and no sequential scan of run_event (${shown})`);
     }
 
     // wiki.service.ts citedToolCall: the sessions that carry an id, at most two, and only calls stored before an op.
