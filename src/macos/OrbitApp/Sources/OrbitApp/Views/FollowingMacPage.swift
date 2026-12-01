@@ -120,7 +120,17 @@ private struct WatchCardMac: View {
                     row("Watching") { target(watch.targets[index]) }
                 }
                 row("Progress") {
-                    Text(WatchProjection.progress(for: watch)).font(.orbitListTitle)
+                    let progress = WatchProgress(watch.targets)
+                    HStack(spacing: 10) {
+                        Capsule().fill(OrbitTokens.Palette.fillMuted)
+                            .frame(width: 90, height: 4)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(OrbitTokens.Palette.brand)
+                                    .frame(width: 90 * (progress.live == 0 ? 0 : CGFloat(progress.met) / CGFloat(progress.live)),
+                                           height: 4)
+                            }
+                        Text(WatchProjection.progress(for: watch)).font(.orbitListTitle)
+                    }
                 }
                 row("Updated") {
                     Text(updated).font(.orbitListTitle)

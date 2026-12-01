@@ -29,6 +29,11 @@ struct MainView: View {
     @State private var folded = false
     /// The window is taller than wide: an iPad turned to portrait, or a tall Stage Manager window.
     @State private var portrait = false
+    #if os(macOS)
+    /// Settings and its machines are one full page on the web: its own sidebar, its own pages (`SettingsMacShell`).
+    @State private var settingsNav = SettingsMacNav()
+    private var inSettings: Bool { model.selectedSection == .settings || model.selectedSection == .runners }
+    #endif
 
     var body: some View {
         @Bindable var model = model
@@ -66,12 +71,23 @@ struct MainView: View {
             // one white panel holding the section's list and, once something is selected, its detail (`MacPagePanel`,
             // which keeps the page mounted under a task opened over it).
             NavigationSplitView(columnVisibility: macColumns) {
-                sidebar
+                Group {
+                    if inSettings {
+                        SettingsMacSidebar(nav: settingsNav)
+                    } else {
+                        sidebar
+                    }
+                }
                     // The web's rail is 280 wide at the default window (`.app-nav`).
                     .navigationSplitViewColumnWidth(min: OrbitTokens.Sidebar.minWidth, ideal: OrbitTokens.Sidebar.width,
                                                     max: OrbitTokens.Sidebar.maxWidth)
             } detail: {
-                MacPagePanel(section: model.selectedSection)
+                MacPagePanel(section: model.selectedSection, settingsNav: inSettings ? settingsNav : nil)
+            }
+            .onChange(of: model.selectedSection) { old, now in
+                // "Back to Orbit" returns to what was showing when Settings (or one of its machines) opened.
+                let was = old == .settings || old == .runners
+                if (now == .settings || now == .runners) && !was { settingsNav.back = old }
             }
             .orbitWebWindowChrome()
             // The web's brand blue, not the reader's system accent, for links, controls and the selection.
@@ -788,6 +804,8 @@ struct AccountFooter: View {
 struct MacPagePanel: View {
     @Environment(AppModel.self) private var model
     let section: AppSection
+    /// Set while Settings or a machine is open: the panel is then the web's settings page, with no list and no detail.
+    var settingsNav: SettingsMacNav? = nil
     /// The list's width per section while a detail is beside it, as the reader dragged it.
     @State private var listWidths: [AppSection: CGFloat] = [:]
 
@@ -797,9 +815,13 @@ struct MacPagePanel: View {
         let width = listWidths[section] ?? range.ideal
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                MacPageHeader(section: section)
-                SectionContent(section: section)
-                    .frame(maxHeight: .infinity)
+                if let settingsNav {
+                    SettingsMacContent(nav: settingsNav)
+                } else {
+                    MacPageHeader(section: section)
+                    SectionContent(section: section)
+                        .frame(maxHeight: .infinity)
+                }
             }
             .frame(width: detail && fixedDetail == nil ? width : nil)
             .frame(maxWidth: detail && fixedDetail == nil ? nil : .infinity)
@@ -864,6 +886,7 @@ struct MacPagePanel: View {
     /// stand beside their lists, as before; Settings and Skills have no detail.
     private var showsDetail: Bool {
         if model.taskOverPageID != nil { return true }
+        if settingsNav != nil { return false }
         switch section {
         case .agents:
             return model.guestSessionID != nil || model.machineDraftRunnerID != nil

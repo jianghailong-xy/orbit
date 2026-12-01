@@ -213,7 +213,7 @@ struct ScheduledMacPage: View {
                                 .fixedSize()
                                 .accessibilityIdentifier("schedule-row-reading")
                         } else if !row.time.isEmpty {
-                            Text(row.time).font(.orbitLabel).foregroundStyle(.secondary).monospacedDigit()
+                            Text(row.time).font(.orbitListTitle).foregroundStyle(.secondary).monospacedDigit()
                                 .fixedSize()
                         }
                     }

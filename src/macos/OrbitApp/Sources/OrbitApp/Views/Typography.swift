@@ -107,6 +107,8 @@ extension Font {
     static let orbitShortcutHint: Font = .system(size: OrbitTokens.TypeSize.shortcutHint)
     /// A page's large head inside the panel (Scheduled's title and count): 30 bold.
     static let orbitDisplayTitle: Font = .system(size: 30, weight: .bold)
+    /// A Settings page's title (General, Profile): 22 semibold.
+    static let orbitSettingsTitle: Font = .system(size: 22, weight: .semibold)
     /// A machine's name on its page: 24 semibold.
     static let orbitMachineName: Font = .system(size: 24, weight: .semibold)
     /// A card's small caps label (Following's WATCHING, PROGRESS): 11 semibold.

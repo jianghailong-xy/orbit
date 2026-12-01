@@ -53,32 +53,10 @@ struct SettingsView: View {
     /// What the last photo or name write went wrong with, under the account's rows.
     @State private var accountMessage: String?
 
-    /// The page showing beside the Mac's settings list (the web's Settings sidebar, one page per entry).
-    @State private var page: SettingsMacPage = .general
+    /// The page the Mac's Settings sidebar chose (`SettingsMacSidebar`); nil shows every section, as the Settings window does.
+    var macPage: SettingsMacPage? = nil
 
     var body: some View {
-        #if os(macOS)
-        if inSettingsWindow {
-            form
-                .fileImporter(isPresented: $choosingPhoto, allowedContentTypes: [.image], onCompletion: photoChosen)
-                .task { await model.accessTokens?.load() }
-                .task { await model.runners?.load() }
-                .onAppear(perform: loadPreferences)
-                .onChange(of: name) { accountMessage = nil }
-        } else {
-            HStack(spacing: 0) {
-                SettingsMacNav(page: $page)
-                form
-                    .frame(maxWidth: 860)
-                    .frame(maxWidth: .infinity)
-            }
-            .fileImporter(isPresented: $choosingPhoto, allowedContentTypes: [.image], onCompletion: photoChosen)
-            .task { await model.accessTokens?.load() }
-            .task { await model.runners?.load() }
-            .onAppear(perform: loadPreferences)
-            .onChange(of: name) { accountMessage = nil }
-        }
-        #else
         form
         // The photo is cut to its middle square and scaled down here, then sent at once — a form
         // takes effect as it is used, as the web Profile page's photo does.
@@ -87,7 +65,6 @@ struct SettingsView: View {
         .task { await model.runners?.load() }
         .onAppear(perform: loadPreferences)
         .onChange(of: name) { accountMessage = nil }
-        #endif
     }
 
     /// The chosen photo, sent as the account's avatar. Apart from `body`, as `loadPreferences` is:
@@ -163,7 +140,7 @@ struct SettingsView: View {
         .onChange(of: model.user?.preferences?.translationBilingual) { bilingual = model.user?.preferences?.translationBilingual == true }
     }
     /// The page the main window's Settings shows; nil in the Settings window (⌘,), which lists every section.
-    private var visiblePage: SettingsMacPage? { inSettingsWindow ? nil : page }
+    private var visiblePage: SettingsMacPage? { inSettingsWindow ? nil : macPage }
 
     @ViewBuilder
     private var accountSection: some View {
@@ -289,6 +266,7 @@ struct SettingsView: View {
             if PromptOptimizer.unavailable(model.user) {
                 Text(PromptOptimizerCopy.unavailable)
                     .font(.orbitLabel).foregroundStyle(.orange)
+                    .orbitAmberNotice()
             }
         }
         .disabled(PromptOptimizer.unavailable(model.user))
@@ -321,6 +299,7 @@ struct SettingsView: View {
         if SessionTranslation.unavailable(model.user) {
             Text(TranslationCopy.unavailable)
                 .font(.orbitLabel).foregroundStyle(.orange)
+                .orbitAmberNotice()
         }
         Group {
             Picker(TranslationCopy.yourLanguage, selection: $translationLanguage) {
@@ -725,60 +704,31 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         }
     }
 
-    var group: String {
+    /// The line under the page's title, as the web's pages have one.
+    var subtitle: String {
         switch self {
-        case .general, .profile, .accessTokens: return "Personal"
-        case .github: return "Integrations"
-        case .machines, .updates: return "Machines"
+        case .general: return "How new sessions start, account-wide."
+        case .profile: return "Your name, photo and password."
+        case .accessTokens: return "Tokens that let scripts and other tools use your account."
+        case .github: return "Clone your repositories into workspaces, and land work back to them."
+        case .machines: return "Where your agents run, and whose model quota they spend."
+        case .updates: return "How this app keeps itself up to date."
         }
     }
 }
 
 extension View {
+    /// The web's amber notice: the line in a tinted, rounded box.
+    func orbitAmberNotice() -> some View {
+        padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
+    }
+
     /// Draws this section only while its page is the one showing (`shown` nil shows every page).
     @ViewBuilder func macPage(_ own: SettingsMacPage, shown: SettingsMacPage?) -> some View {
         if shown == nil || shown == own { self }
     }
 }
 
-/// The web's Settings sidebar inside the Settings page: group heads (13 pt semibold grey) over 36 pt rows
-/// with the brand-tint selection, the shell sidebar's own metrics.
-struct SettingsMacNav: View {
-    @Binding var page: SettingsMacPage
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(["Personal", "Integrations", "Machines"], id: \.self) { group in
-                    Text(group)
-                        .font(.orbitSidebarGroup)
-                        .foregroundStyle(OrbitTokens.Palette.text2)
-                        .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 4)
-                    ForEach(SettingsMacPage.allCases.filter { $0.group == group }) { item in
-                        Button { page = item } label: {
-                            HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
-                                Image(systemName: item.symbol)
-                                    .font(.orbitSidebarIcon)
-                                    .frame(width: 18)
-                                Text(item.title).font(.orbitSidebarLabel)
-                                Spacer(minLength: 0)
-                            }
-                            .foregroundStyle(page == item ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
-                            .padding(.horizontal, OrbitTokens.Space.sidebarRowPadding)
-                            .frame(height: OrbitTokens.Sidebar.rowHeight)
-                            .background(page == item ? OrbitTokens.Palette.brandTint : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, OrbitTokens.Space.sidebarInset)
-                    }
-                }
-            }
-            .padding(.bottom, 12)
-        }
-        .frame(width: 240)
-        .overlay(alignment: .trailing) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
-    }
-}
 #endif

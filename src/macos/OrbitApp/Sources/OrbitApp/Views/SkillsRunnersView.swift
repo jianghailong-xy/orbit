@@ -783,7 +783,13 @@ struct RunnerDetailContent: View {
     /// tone's colour.
     @ViewBuilder private func head(now: Date) -> some View {
         // The country its IP is in, ahead of the host and version.
-        let host = [RunnerPageFormat.location(runner), RunnerPageFormat.hostLine(runner, managed: managedRow != nil)]
+        #if os(macOS)
+        // The web's head ends with when the machine last checked in.
+        let checkIn = RunnerPageFormat.lastCheckIn(runner, now: now).map { RunnerPageCopy.RUNNER_ABOUT_LAST_CHECK_IN + " " + $0 }
+        #else
+        let checkIn: String? = nil
+        #endif
+        let host = [RunnerPageFormat.location(runner), RunnerPageFormat.hostLine(runner, managed: managedRow != nil), checkIn]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
         Section {
@@ -1429,6 +1435,20 @@ struct RunnerDetailContent: View {
     /// An engine the machine has opens its page, as does one it lacks whose page installs it; any other is
     /// only a line.
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 0) {
+            RunnerEngineTableRow(health: health, runner: runner, offline: offline, now: now,
+                                 open: RunnerEngineRow.opensPage(health, runner: runner)
+                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil)
+            if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
+                Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
+                    .buttonStyle(RunnerCapsuleButtonStyle())
+                    .disabled(offline || runners.regionChecking.contains(runner.id))
+                    .padding(.leading, RunnerEngineRow.textInset)
+                    .padding(.bottom, 4)
+            }
+        }
+        #else
         let row = RunnerEngineRow(health: health, runner: runner, offline: offline, now: now)
         if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
             // Check Again stands where Sign In would (board 03), and is a press of its own: the row's
@@ -1458,6 +1478,7 @@ struct RunnerDetailContent: View {
         } else {
             row
         }
+        #endif
     }
 
     @ViewBuilder private func aboutRow(_ label: String, _ value: String?) -> some View {
