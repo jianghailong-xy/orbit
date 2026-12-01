@@ -1142,6 +1142,18 @@ object StartProjectCopy {
     /** The shrink below which the card lists the plan by level rather than drawing it (iOS `planGraphMinFit`, the browser's
      * `MIN_FIT_ZOOM`; docs/mocks/start-card-web-width, board 02). */
     const val planGraphMinFit = 0.7
+    // The start card's other shared numbers (docs/design/start-card-system.md, section 7), in dp, with the fit scale above;
+    // StartCardSystemParityTest pins all six across the clients.
+    /** The review's layout is compact below this surface width, and regular from it. */
+    const val reviewCompactBelow = 720.0
+    /** The review's layout is wide from this surface width, and regular below it. */
+    const val reviewWideFrom = 1100.0
+    /** The plan column in the wide layout. */
+    const val reviewPlanColumn = 680.0
+    /** The scale the pannable plan graph opens at. */
+    const val planGraphReadableScale = 0.75
+    /** The fixed height of the one-column plan preview. */
+    const val planPreviewHeight = 260.0
     /** The plan drawn as the project page's task graph: its layout, the edges it routes and the shrink it is drawn at. */
     data class PlanGraph(val layout: ProjectGraphLayout.Layout, val edges: List<GraphEdge>, val scale: Double)
     /** The plan as the task graph, top to bottom, for a card [availableWidth] dp wide (iOS `planGraph`) — or null, and the card lists
