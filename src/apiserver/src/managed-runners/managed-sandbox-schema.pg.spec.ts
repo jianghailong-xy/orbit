@@ -26,7 +26,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATION = path.resolve(__dirname, '../../../prisma/migrations/2020_managed_sandbox/migration.sql');
+const MIGRATION = path.resolve(__dirname, '../../prisma/migrations/2020_managed_sandbox/migration.sql');
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
   const url = URL!;
@@ -60,7 +60,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
       'attached_count', 'ended_at', 'exit_code', 'heartbeat_at', 'id', 'sandbox_id', 'session_id', 'started_at', 'state', 'tty',
     ].sort());
     const enums = (await sql.query<{ typname: string; labels: string[] }>(
-      `SELECT t.typname, array_agg(e.enumlabel ORDER BY e.enumsortorder) AS labels FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
+      `SELECT t.typname, array_agg(e.enumlabel::text ORDER BY e.enumsortorder) AS labels FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid
         WHERE t.typname LIKE 'managed_sandbox%' GROUP BY t.typname`)).rows;
     const labels = (name: string) => enums.find((e) => e.typname === name)?.labels;
     assert.deepEqual(labels('managed_sandbox_exec_state'), ['RUNNING', 'EXITED', 'KILLED', 'KILLED_UNATTACHED', 'LOST']);
