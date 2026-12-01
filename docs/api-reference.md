@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 42 |
 | `user` | 597 |
 | `admin` | 31 |
-| `runner` | 260 |
+| `runner` | 261 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **934** |
+| **Total** | **935** |
 
 ## Public routes
 
@@ -957,6 +957,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/orchestration-credential` | path `id` | `RunnerApiController.refreshOrchestrationCredential` |
 | `POST` | `/api/runner/sessions/:id/release` | body `Object`; path `id` | `RunnerApiController.release` |
 | `POST` | `/api/runner/sessions/:id/release-leases` | body `Object`; path `id` | `RunnerApiController.releaseLeases` |
+| `POST` | `/api/runner/sessions/:id/reply-file-wake` | body `ReplyFileWakeDto`; path `id` | `RunnerApiController.replyFileWake` |
 | `POST` | `/api/runner/sessions/:id/return-slot` | body `Object`; path `id` | `RunnerApiController.returnSlot` |
 | `POST` | `/api/runner/sessions/:id/scheduled-wakeup` | body `ScheduledWakeupDto`; path `id` | `RunnerApiController.scheduledWakeup` |
 | `POST` | `/api/runner/sessions/:id/source/pin` | body `Object`; path `id` | `RunnerApiController.pinSessionSource` |

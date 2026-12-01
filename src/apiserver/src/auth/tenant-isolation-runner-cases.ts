@@ -453,6 +453,15 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     as: RUNNER,
     request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { message: 'from the census' } }),
   },
+  // A turn id that names no turn of the session is answered DROPPED by the owner's runner; another account's runner
+  // is refused the session first.
+  'POST /runner/sessions/:id/reply-file-wake': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { id: of.runner.machineSessionId },
+      body: { turnId: '00000000-0000-7000-8000-00000000c0de', message: 'from the census' },
+    }),
+  },
   'POST /runner/sessions/:id/scheduled-wakeup': {
     as: RUNNER,
     request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { delaySeconds: 120, reason: 'the census' } }),
@@ -1157,6 +1166,14 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/sessions/:id/turn-complete body turnId': {
     as: RUNNER,
     request: (of, mine) => ({ params: { id: mine.runner.turnSessionId }, body: { turnId: of.runner.shellTurnId, status: 'SUCCEEDED' } }),
+  },
+  // Another account's turn names no turn of the caller's session: answered DROPPED, and nothing is queued.
+  'POST /runner/sessions/:id/reply-file-wake body turnId': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: mine.runner.machineSessionId },
+      body: { turnId: of.runner.shellTurnId, message: 'from the census' },
+    }),
   },
   'POST /runner/sessions/:id/events body events[].turnId': {
     as: RUNNER,

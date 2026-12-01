@@ -19,7 +19,7 @@ Mac 应用是你 Orbit 账户的原生窗口：项目、任务、工作区和会
 
 ## 也在这台 Mac 上运行 Agent
 
-要让 Agent 在这台 Mac 上工作，把它添加为机器：在 **Settings** 中打开 **Register a machine**，在终端中运行命令。Runner 是与应用分离的服务，所以应用关闭后 Agent 仍会继续工作。参见 [添加机器](orbit:/help/machines-and-engines/add-a-machine)。
+要让 Agent 在这台 Mac 上工作，把它添加为机器：在 **Settings** 中打开 **Add a machine**，在终端中运行命令。Runner 是与应用分离的服务，所以应用关闭后 Agent 仍会继续工作。参见 [添加机器](orbit:/help/machines-and-engines/add-a-machine)。
 
 ::: platform macos
 Mac 上的 Runner 是一个名为 `com.orbit.runner` 的 launchd 服务；它的日志是 `~/.orbit/runner.log`。

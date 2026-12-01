@@ -1140,6 +1140,7 @@ func prepareKimiPrompt(ctx context.Context, t *Transport, job *ClaimedSession, r
 	if len(pendingShellCtx) > 0 {
 		feedText = strings.Join(pendingShellCtx, "\n") + "\n\n" + feedText
 	}
+	feedText = leadWithReplyFileCorrection(job.SessionID, resp, feedText)
 	if len(writtenPaths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(writtenPaths), strings.Join(writtenPaths, ", "))
