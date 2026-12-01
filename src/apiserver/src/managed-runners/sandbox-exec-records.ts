@@ -1,4 +1,4 @@
-import type { ManagedSandboxExecState, PrismaClient } from '@prisma/client';
+import type { ManagedSandboxExecState, Prisma, PrismaClient } from '@prisma/client';
 
 import { inSandboxAccount } from './managed-sandbox-capacity';
 
@@ -58,45 +58,52 @@ export async function attachExec(
   input: { accountId: string; sandboxId: string; sessionId: string | null; tty: boolean; commandId?: string },
   now: Date,
 ): Promise<ExecAttachment> {
+  return inSandboxAccount(prisma as PrismaClient, input.accountId, (tx) => takeAttachment(tx, input, now));
+}
+
+/** attachExec's unit, in the account's transaction: the state and the cap read, then the row and the sandbox written. */
+async function takeAttachment(
+  tx: Prisma.TransactionClient,
+  input: { accountId: string; sandboxId: string; sessionId: string | null; tty: boolean; commandId?: string },
+  now: Date,
+): Promise<ExecAttachment> {
   const fresh = new Date(now.getTime() - EXEC_STALE_MS);
-  return inSandboxAccount(prisma as PrismaClient, input.accountId, async (tx) => {
-    const sandbox = await tx.managedSandbox.findFirst({ where: { id: input.sandboxId, accountId: input.accountId }, select: { state: true } });
-    if (!sandbox || !(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state)) {
-      throw new ExecAttachRefused(409, SANDBOX_NOT_RUNNING, `The sandbox is ${sandbox?.state ?? 'gone'}: only a running sandbox takes commands.`);
-    }
-    const attached = await tx.managedSandboxExec.aggregate({
-      _sum: { attachedCount: true },
-      where: { sandboxId: input.sandboxId, attachedCount: { gt: 0 }, heartbeatAt: { gt: fresh } },
-    });
-    if ((attached._sum.attachedCount ?? 0) >= SANDBOX_EXEC_MAX_ATTACHED) {
-      throw new ExecAttachRefused(
-        429,
-        SANDBOX_EXEC_TOO_MANY,
-        `This sandbox already has ${SANDBOX_EXEC_MAX_ATTACHED} clients attached, the most it takes. Wait for one to end, or detach one.`,
-      );
-    }
-    let execId: string;
-    if (input.commandId === undefined) {
-      execId = (
-        await tx.managedSandboxExec.create({
-          data: { sandboxId: input.sandboxId, sessionId: input.sessionId, tty: input.tty, attachedCount: 1, heartbeatAt: now, startedAt: now },
-          select: { id: true },
-        })
-      ).id;
-    } else {
-      const row = await tx.managedSandboxExec.findFirst({
-        where: { sandboxId: input.sandboxId, commandId: input.commandId },
-        select: { id: true, attachedCount: true, heartbeatAt: true },
-      });
-      if (!row) throw new ExecAttachRefused(404, SANDBOX_EXEC_UNKNOWN_COMMAND, `This sandbox has no command ${input.commandId}.`);
-      // Attachments on a row that stopped beating were held by an apiserver that is gone: they count for nothing.
-      const live = row.heartbeatAt !== null && row.heartbeatAt > fresh ? row.attachedCount : 0;
-      await tx.managedSandboxExec.update({ where: { id: row.id }, data: { attachedCount: live + 1, heartbeatAt: now } });
-      execId = row.id;
-    }
-    await tx.managedSandbox.update({ where: { id: input.sandboxId }, data: { lastExecAt: now } });
-    return { execId, sandboxId: input.sandboxId };
+  const sandbox = await tx.managedSandbox.findFirst({ where: { id: input.sandboxId, accountId: input.accountId }, select: { state: true } });
+  if (!sandbox || !(EXEC_SANDBOX_STATES as readonly string[]).includes(sandbox.state)) {
+    throw new ExecAttachRefused(409, SANDBOX_NOT_RUNNING, `The sandbox is ${sandbox?.state ?? 'gone'}: only a running sandbox takes commands.`);
+  }
+  const attached = await tx.managedSandboxExec.aggregate({
+    _sum: { attachedCount: true },
+    where: { sandboxId: input.sandboxId, attachedCount: { gt: 0 }, heartbeatAt: { gt: fresh } },
   });
+  if ((attached._sum.attachedCount ?? 0) >= SANDBOX_EXEC_MAX_ATTACHED) {
+    throw new ExecAttachRefused(
+      429,
+      SANDBOX_EXEC_TOO_MANY,
+      `This sandbox already has ${SANDBOX_EXEC_MAX_ATTACHED} clients attached, the most it takes. Wait for one to end, or detach one.`,
+    );
+  }
+  let execId: string;
+  if (input.commandId === undefined) {
+    execId = (
+      await tx.managedSandboxExec.create({
+        data: { sandboxId: input.sandboxId, sessionId: input.sessionId, tty: input.tty, attachedCount: 1, heartbeatAt: now, startedAt: now },
+        select: { id: true },
+      })
+    ).id;
+  } else {
+    const row = await tx.managedSandboxExec.findFirst({
+      where: { sandboxId: input.sandboxId, commandId: input.commandId },
+      select: { id: true, attachedCount: true, heartbeatAt: true },
+    });
+    if (!row) throw new ExecAttachRefused(404, SANDBOX_EXEC_UNKNOWN_COMMAND, `This sandbox has no command ${input.commandId}.`);
+    // Attachments on a row that stopped beating were held by an apiserver that is gone: they count for nothing.
+    const live = row.heartbeatAt !== null && row.heartbeatAt > fresh ? row.attachedCount : 0;
+    await tx.managedSandboxExec.update({ where: { id: row.id }, data: { attachedCount: live + 1, heartbeatAt: now } });
+    execId = row.id;
+  }
+  await tx.managedSandbox.update({ where: { id: input.sandboxId }, data: { lastExecAt: now } });
+  return { execId, sandboxId: input.sandboxId };
 }
 
 /** The supervisor named the command: its id, by which a client reattaches. */
