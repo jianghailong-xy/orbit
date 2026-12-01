@@ -270,6 +270,7 @@ extension View {
         #if os(macOS)
         self.background(WebWindowChrome())
             .toolbarBackground(.hidden, for: .windowToolbar)
+            .modifier(WindowTitleRemoved())
         #else
         self
         #endif
@@ -365,16 +366,33 @@ private struct TitlebarSeparatorRemover: NSViewRepresentable {
 /// bar see-through, and the window's own fill the canvas the sidebar and the panel sit on.
 private struct WebWindowChrome: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { HookView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    // SwiftUI sets the window's title again as pages change; hide it again with them.
+    func updateNSView(_ nsView: NSView, context: Context) { (nsView as? HookView)?.apply() }
 
     private final class HookView: NSView {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
             guard let window else { return }
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.titlebarSeparatorStyle = .none
             window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
+        }
+    }
+}
+
+/// The toolbar's title item, which SwiftUI draws from each page's `navigationTitle` whatever the window's own
+/// title visibility says (macOS 15 and later can remove it; macOS 14 keeps it).
+private struct WindowTitleRemoved: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.toolbar(removing: .title)
+        } else {
+            content
         }
     }
 }

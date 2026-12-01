@@ -62,7 +62,7 @@ final class MachineSetupWiringTests: XCTestCase {
     }
 
     /// The Mac: the drawer's flat order, the Set up rows after every workspace, selected through the
-    /// source list's one selection (docs/mocks/macos-sidebar, 01).
+    /// rail's one selection (docs/mocks/macos-sidebar, 01).
     func testTheMacsSidebarListsTheSetUpRowsLast() throws {
         let main = try app("Views/MainView.swift")
         let sidebar = try slice(main, from: "private func workspaceRows(", to: "struct AccountFooter")
@@ -71,7 +71,7 @@ final class MachineSetupWiringTests: XCTestCase {
         let rows = try slice(sidebar, from: "private func workspaceRows(", to: "private func setUpRow(")
         try assertInOrder(rows, ["ForEach(AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: agents?.machinesToSetUp ?? []))",
                                  "case .agent(let agent):", "case .setUp(let machine):", "setUpRow(machine, separates:",
-                                 ".tag(SidebarSelection.machine(machine.id))", "case .placeholder:"],
+                                 ".sidebarRow(.machine(machine.id), selection: $selection)", "case .placeholder:"],
                           "the workspaces, then the machines to set up")
         XCTAssertEqual(rows.components(separatedBy: "ForEach(").count - 1, 1, "one ForEach under the section")
         XCTAssertFalse(rows.contains("} else {"), "no if/else swapping the placeholder for the rows")
@@ -259,8 +259,8 @@ final class MachineSetupWiringTests: XCTestCase {
         try assertInOrder(drawer, ["Text(AppSection.agents.title)",
                                    "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { runnerID in",
                                    "model.openNewWorkspace(runnerID)", "close()"], "the drawer's +")
-        let sidebar = try slice(try app("Views/MainView.swift"), from: "Section(isExpanded: $workspacesExpanded) {", to: "if !projects.isEmpty {")
-        try assertInOrder(sidebar, ["workspaceRows(", "} header: {", "Text(AppSection.agents.title)",
+        let sidebar = try slice(try app("Views/MainView.swift"), from: "SidebarGroup(title: AppSection.agents.title", to: "if !spaces.isEmpty {")
+        try assertInOrder(sidebar, ["expanded: $workspacesExpanded", "workspaceRows(", "} trailing: {",
                                     "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? []) { model.openNewWorkspace($0) }"],
                           "the sidebar's +")
         let page = try slice(try app("Views/SkillsRunnersView.swift"), from: "private func workspacesSection(", to: "} header: {")

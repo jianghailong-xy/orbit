@@ -309,10 +309,10 @@ struct SessionFolderPage: View {
             }
         }
         .listStyle(.plain)
-        .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
         // The Sessions list's soft top edge, not the hard strip iOS 26 picks here (the owner,
         // 2026-11-12, docs/mocks/ios-header-soft-edge/04-board.html).
         .softTopEdgeEffect()
+        .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
         #if os(iOS)
         .rowSwipeList(rowSwipe)
         #endif

@@ -30,25 +30,54 @@ struct MainView: View {
     /// The window is taller than wide: an iPad turned to portrait, or a tall Stage Manager window.
     @State private var portrait = false
 
-    /// The visibility that folds the first column away: a three-column split keeps its list with
-    /// `.doubleColumn` (iOS); the Mac's two-column split folds its sidebar with `.detailOnly`.
-    #if os(iOS)
-    private static let sidebarFolded: NavigationSplitViewVisibility = .doubleColumn
-    #else
-    private static let sidebarFolded: NavigationSplitViewVisibility = .detailOnly
-    #endif
-
-    /// Whether `visibility` has the first column on screen.
-    private static func sidebarShown(_ visibility: NavigationSplitViewVisibility) -> Bool {
-        #if os(iOS)
-        visibility == .all
-        #else
-        visibility != .detailOnly
-        #endif
-    }
-
     var body: some View {
-        splitView
+        @Bindable var model = model
+        Group {
+            #if os(iOS)
+            NavigationSplitView(columnVisibility: $columnVisibility) {
+                sidebar
+                    // Wide enough that a workspace and its runner both survive: two rows can share a
+                    // name ("orbit" on two different runners) and the runner is what tells them apart,
+                    // so truncating it costs the only distinguishing text on the row.
+                    .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
+            } content: {
+                SectionContent(section: model.selectedSection)
+                    .orbitPaneBackground()
+                    // The regular-iPad session column carries a visible three-way scope control and
+                    // two-line rows — but SwiftUI reads *this column's own* width for the size class
+                    // the column sees. At the previous 330 ideal it settled near 282pt and reported
+                    // `.compact`, which quietly routed the column through the iPhone layout: large
+                    // title instead of inline, no scope control, iPhone row density. Ask for width
+                    // that clears the regular threshold, and leave SwiftUI free to collapse the split
+                    // when the window narrows.
+                    .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
+            } detail: {
+                // The page is kept mounted under the task, so the conversation's scroll position and
+                // its live transcript are exactly what closing returns to.
+                ZStack {
+                    SectionDetail(section: model.selectedSection)
+                        .orbitPaneBackground()
+                        .accessibilityHidden(model.taskOverPageID != nil)
+                    if model.taskOverPageID != nil { TaskOverPagePanel() }
+                }
+            }
+            #else
+            // The web's shell (board docs/mocks/macos-web-alignment, Shared foundation): the sidebar on the canvas, then
+            // one white panel holding the section's list and, once something is selected, its detail (`MacPagePanel`,
+            // which keeps the page mounted under a task opened over it).
+            NavigationSplitView(columnVisibility: macColumns) {
+                sidebar
+                    // The web's rail is 280 wide at the default window (`.app-nav`).
+                    .navigationSplitViewColumnWidth(min: OrbitTokens.Sidebar.minWidth, ideal: OrbitTokens.Sidebar.width,
+                                                    max: OrbitTokens.Sidebar.maxWidth)
+            } detail: {
+                MacPagePanel(section: model.selectedSection)
+            }
+            .orbitWebWindowChrome()
+            // The web's brand blue, not the reader's system accent, for links, controls and the selection.
+            .tint(OrbitTokens.Palette.brand)
+            #endif
+        }
         .task { model.startPolling() }
         // The wide shells' pages all open a pressed task over themselves (owner decision
         // 2026-11-12): said once here, so a conversation, a wiki entry and every card in them give
@@ -65,7 +94,7 @@ struct MainView: View {
         }
         #endif
         .onAppear {
-            columnVisibility = sidebarVisible ? .all : Self.sidebarFolded
+            columnVisibility = sidebarVisible ? .all : .doubleColumn
             refold()
         }
         .onChange(of: columnVisibility) { _, now in
@@ -83,8 +112,8 @@ struct MainView: View {
             }
             #endif
             // Brought back by hand while folded: the reader's again, nothing to restore.
-            if Self.sidebarShown(now) { folded = false }
-            if !folded { sidebarVisible = Self.sidebarShown(now) }
+            if now == .all { folded = false }
+            if !folded { sidebarVisible = (now == .all) }
         }
         .onChange(of: wikiChatColumn) { _, _ in refold() }
         // Stream lifecycle: start exactly the focused session's SSE and stop any other, from the
@@ -93,61 +122,23 @@ struct MainView: View {
         .toastHost()
     }
 
-    /// The split. iOS: three columns, the section's list in the middle one. macOS: the web's shell (board
-    /// docs/mocks/macos-web-alignment, Shared foundation) — the sidebar on the canvas, then one white panel holding the
-    /// section's list and, once something is selected, its detail (`MacPagePanel`).
-    @ViewBuilder
-    private var splitView: some View {
-        #if os(iOS)
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-                // Wide enough that a workspace and its runner both survive: two rows can share a
-                // name ("orbit" on two different runners) and the runner is what tells them apart,
-                // so truncating it costs the only distinguishing text on the row.
-                .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
-        } content: {
-            SectionContent(section: model.selectedSection)
-                .orbitPaneBackground()
-                // The regular-iPad session column carries a visible three-way scope control and
-                // two-line rows — but SwiftUI reads *this column's own* width for the size class
-                // the column sees. At the previous 330 ideal it settled near 282pt and reported
-                // `.compact`, which quietly routed the column through the iPhone layout: large
-                // title instead of inline, no scope control, iPhone row density. Ask for width
-                // that clears the regular threshold, and leave SwiftUI free to collapse the split
-                // when the window narrows.
-                .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
-        } detail: {
-            // The page is kept mounted under the task, so the conversation's scroll position and
-            // its live transcript are exactly what closing returns to.
-            ZStack {
-                SectionDetail(section: model.selectedSection)
-                    .orbitPaneBackground()
-                    .accessibilityHidden(model.taskOverPageID != nil)
-                if model.taskOverPageID != nil { TaskOverPagePanel() }
-            }
-        }
-        #else
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            sidebar
-                // The web's rail is 280 wide at the default window (`.app-nav`).
-                .navigationSplitViewColumnWidth(min: OrbitTokens.Sidebar.minWidth, ideal: OrbitTokens.Sidebar.width,
-                                                max: OrbitTokens.Sidebar.maxWidth)
-        } detail: {
-            MacPagePanel(section: model.selectedSection)
-        }
-        .orbitWebWindowChrome()
-        // The web's brand blue, not the reader's system accent, for links, controls and the selection.
-        .tint(OrbitTokens.Palette.brand)
-        #endif
+    #if os(macOS)
+    /// The Mac's split has two columns, where `.doubleColumn` would still show the sidebar. The shell keeps the
+    /// three-column words (`.all` open, `.doubleColumn` folded); this hands the two-column split `.detailOnly` for
+    /// folded, and reads its answers back the same way.
+    private var macColumns: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { columnVisibility == .all ? .all : .detailOnly },
+                set: { columnVisibility = $0 == .detailOnly ? .doubleColumn : .all })
     }
+    #endif
 
     /// Folds an open first column while the chat column or a portrait window wants the width, and brings it back once
     /// neither does — only if the shell folded it; one hidden by hand stays hidden.
     private func refold() {
         let wantsFold = wikiChatColumn || portrait
-        if wantsFold, Self.sidebarShown(columnVisibility) {
+        if wantsFold, columnVisibility == .all {
             folded = true
-            columnVisibility = Self.sidebarFolded
+            columnVisibility = .doubleColumn
         } else if !wantsFold, folded {
             columnVisibility = .all
         }
@@ -297,18 +288,13 @@ struct SectionSidebar: View {
                 }
                 .padding(.bottom, 12)
             }
+            .scrollIndicators(.never)
         }
+        // The brand row stands in the window's top band, beside the traffic lights and the sidebar toggle, where the
+        // web's rail starts; the band keeps no search button (the web's rail has none: ⌘K and Go ▸ Search Sessions…).
+        .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .navigationTitle("Orbit")
-        .toolbar {
-            ToolbarItem {
-                Button { model.searchOpen = true } label: {
-                    Label("Search Sessions", systemImage: "magnifyingglass")
-                }
-                .help("Search Sessions (⌘K)")
-                .disabled(!model.signedIn)
-            }
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
@@ -536,10 +522,16 @@ struct SectionSidebar: View {
     }
 }
 
-/// The web's brand row at the top of the rail (`.tp-brand`): the app's mark and "Orbit".
+/// The web's brand row at the top of the rail (`.tp-brand`): the app's mark and "Orbit", 52 tall — drawn in the
+/// window's top band, after the traffic lights and the sidebar toggle the Mac keeps there (owner ruling 4).
 private struct SidebarBrandRow: View {
+    /// The traffic lights (to x≈72) and the system sidebar toggle (to x≈116), less the row's own 16pt inset.
+    static let trafficLightsAndToggle: CGFloat = 112
+
     var body: some View {
         HStack(spacing: 10) {
+            // Past the traffic lights and the sidebar toggle the window keeps at the band's leading edge.
+            Spacer().frame(width: Self.trafficLightsAndToggle)
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: OrbitTokens.TypeSize.brandLogo, height: OrbitTokens.TypeSize.brandLogo)
@@ -692,7 +684,7 @@ struct AccountFooter: View {
             } label: {
                 // `.tp-user-trigger`: 44 tall, the 32pt avatar, the name at 14 medium.
                 HStack(spacing: 10) {
-                    AccountAvatar(name: display, diameter: OrbitTokens.Sidebar.avatar)
+                    AccountAvatar(name: display)
                     Text(display ?? "Account")
                         .font(.orbitSidebarLabel.weight(.medium))
                         .lineLimit(1)
@@ -822,7 +814,8 @@ struct MacPagePanel: View {
     private static func listWidth(_ section: AppSection) -> (min: CGFloat, ideal: CGFloat, max: CGFloat) {
         switch section {
         case .scheduled: return (400, 520, 760)
-        case .drive: return (600, 700, 1000)
+        // 600 at 1100 leaves the chat column the width it had beside the old 320 sidebar without squeezing the 280 one.
+        case .drive: return (480, 600, 1000)
         default: return (240, 320, 480)
         }
     }
