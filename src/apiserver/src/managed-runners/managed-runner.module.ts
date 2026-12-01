@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ModuleRef } from '@nestjs/core';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from '../users/admin-role.guard';
@@ -25,7 +26,7 @@ import { ManagedRunnerController } from './managed-runner.controller';
 import { ManagedRunnerService } from './managed-runner.service';
 import type { SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
-import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, SandboxWorkerHost } from './sandbox-worker';
+import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, SandboxWorkerHost, sandboxSessionNotifier } from './sandbox-worker';
 
 /**
  * Managed runners (docs/managed-runner-design.md). The runtime — profile, run backend (the Kubernetes
@@ -40,7 +41,8 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
  * call where work for a runner is recorded (MANAGED_RUNNER_DEMAND, managed-runner-demand.ts), the
  * runtime, whose profile a managed runner's concurrency ceiling is read from where its row is written
  * and where its heartbeat is answered (MANAGED_RUNNER_RUNTIME, managed-runner-concurrency.ts), and the
- * sandbox lifecycle, built only while the sandbox switch is on (SANDBOX_RUNTIME, sandbox-worker.ts).
+ * sandbox lifecycle and its sweep, built while managed runners are on with a sandbox section, the sandbox
+ * switch on or off (SANDBOX_RUNTIME, sandbox-worker.ts; `enabled` is the switch).
  * A fifth, the runner image this process pins (APISERVER_RUNNER_IMAGE, apiserver-runner-image.ts), is what
  * RunnerPresenceService writes in this process's apiserver_process row.
  */
@@ -85,12 +87,13 @@ import { createSandboxRuntime, SANDBOX_KUBE_CLIENT_FACTORY, SANDBOX_RUNTIME, San
       provide: SANDBOX_RUNTIME,
       inject: [
         PrismaService,
+        ModuleRef,
         { token: MANAGED_RUNNER_SANDBOX_GATE, optional: true },
         { token: MANAGED_RUNNER_RUNTIME, optional: true },
         { token: SANDBOX_KUBE_CLIENT_FACTORY, optional: true },
       ],
-      useFactory: (prisma: PrismaService, gate?: ManagedRunnerSandboxGate, runtime?: ManagedRunnerRuntime | null, kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient) =>
-        createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, runtime, prisma, kubeClient }),
+      useFactory: (prisma: PrismaService, moduleRef: ModuleRef, gate?: ManagedRunnerSandboxGate, runtime?: ManagedRunnerRuntime | null, kubeClient?: (profile: ManagedRunnerProfile) => SandboxKubeClient) =>
+        createSandboxRuntime({ gate: gate ?? MANAGED_RUNNER_SANDBOX_OFF, runtime, prisma, kubeClient, notifier: sandboxSessionNotifier(moduleRef) }),
     },
     SandboxWorkerHost,
   ],
