@@ -5342,3 +5342,40 @@ export interface IntegrationJobResultResponse {
   /** The exception item a failure opened, when it opened one. */
   openItemId: string | null;
 }
+
+/** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
+export type SandboxState =
+  | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
+  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED';
+
+/** Why a sandbox stopped (§6); the stop always keeps the storage. */
+export type SandboxStopReason =
+  | 'AGENT' | 'OWNER' | 'ADMIN' | 'SESSION_ENDED' | 'TTL' | 'IDLE' | 'ACCOUNT_DISABLED' | 'SWITCHED_OFF' | 'LOST'
+  | 'OUT_OF_MEMORY';
+
+/**
+ * One sandbox of the account as `GET /sandboxes` (the owner's door) and `GET /runner/sandboxes` answer it
+ * (apiserver managed-runners/sandbox-control.ts `SandboxView`, ids public). `diskUsedBytes` is a decimal string
+ * (a BigInt on the server) and null until the supervisor has measured the disk; `runsForSessionId` is null for a
+ * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
+ * has stopped.
+ */
+export interface SandboxView {
+  id: string;
+  state: SandboxState;
+  imageRef: string;
+  imageDigest: string | null;
+  cpuMillis: number;
+  memoryMiB: number;
+  diskGiB: number;
+  runsForSessionId: string | null;
+  createdBySessionId: string | null;
+  ttlMinutes: number;
+  stopsAt: string | null;
+  stopReason: SandboxStopReason | null;
+  purgeAt: string | null;
+  diskUsedBytes: string | null;
+  failure: string | null;
+  seedFailure: string | null;
+  createdAt: string;
+}

@@ -24,6 +24,7 @@ import type {
 } from '@orbit/shared';
 import type {
   BackgroundJobStopResponse,
+  SandboxView,
   BackgroundJobTailResponse,
   BgShell,
   ConfirmationAnswersCard,
@@ -515,6 +516,17 @@ export const getBackgroundJobTail = (id: string, jobId: string): Promise<Backgro
 /** The owner's stop of one running bg_run job: its end arrives as the job's terminal report. */
 export const stopBackgroundJob = (id: string, jobId: string): Promise<BackgroundJobStopResponse> =>
   api<BackgroundJobStopResponse>(`/sessions/${id}/background/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
+
+/** The account's sandboxes, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
+export const listSandboxes = (): Promise<SandboxView[]> => api<SandboxView[]>('/sandboxes');
+
+/** Stops a running sandbox: its storage is kept and it can be woken (§6). */
+export const stopSandbox = (id: string): Promise<SandboxView> =>
+  api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}/stop`, { method: 'POST' });
+
+/** Deletes a sandbox and its storage at once (§6). */
+export const deleteSandbox = (id: string): Promise<SandboxView> =>
+  api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
