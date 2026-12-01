@@ -34,6 +34,8 @@ class State:
         # Drive and its chat (board docs/mocks/drive-chat/02-native.html frames 9–12): the chats read's chats and button counts, each
         # chat's change groups and overwrite questions, and the chats made and presses taken through /api/drive/chats.
         self.driveChats=[]; self.driveFab={'needsYou':0,'working':False}; self.driveGroups=[]; self.driveQuestions=[]; self.drivePosts=[]
+        # Files → Storage's two reads (GET /drive/usage, GET /attachments/usage), which a scenario sets.
+        self.driveUsage={'totalBytes':0,'driveBytes':0,'trashBytes':0,'otherBytes':0}; self.storageUsage={'totalBytes':0,'fileCount':0,'projects':[],'tasks':[],'weeks':[]}
         # The task card's state (task_card_states.STATES): the task the conversation runs, and the reads beside it, by path.
         self.taskReads={}
         # The main checkout (docs/mocks/main-checkout-unpushed-commits): `{'files':N}` makes the workspace report it, 4 commits not pushed.
@@ -89,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get('reset'): state.reset()
                 for k in ['losses','uploadFailures','uploadDelay','denial','status','expired','discussion','rejectTurnOnce','rejectTurnStatus','postDelay','createDelay',
                           'extraDetail','runnerExtra','providers','pools','retryMessage','rows','me','queuedTurns',
-                          'driveChats','driveFab','driveGroups','driveQuestions','mainCheckout']:
+                          'driveChats','driveFab','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage']:
                     if k in body: setattr(state,k,body[k])
                 # The task card: this conversation becomes a run of a task in that state, on a branch of its own.
                 if body.get('taskCard'):
@@ -249,6 +251,7 @@ class Handler(BaseHTTPRequestHandler):
             'clientRequestId':'x','accountFingerprint':'x','status':'PENDING','consumeState':'PENDING','refreshState':'PENDING',
             'createdAt':'2026-10-09T00:00:00Z','updatedAt':'2026-10-09T00:00:00Z'})
         if path=='/api/providers/pools': return self.reply(state.pools)
+        if path=='/api/attachments/usage': return self.reply(state.storageUsage)
         if path.startswith('/api/attachments/'):
             att=state.attachments.get(path.split('/')[-1])
             if att: state.downloads.append({'path':path,'sha256':att['sha256']})
@@ -280,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('entries/') and path.endswith('/versions'): return self.reply({'entry':drive_entry(path.split('/')[1]),'versions':[]})
         if path=='trash': return self.reply({'groups':[],'nextCursor':None})
         if path=='syncs': return self.reply({'syncs':[]})
-        if path=='usage': return self.reply({'totalBytes':0,'driveBytes':0,'trashBytes':0,'otherBytes':0})
+        if path=='usage': return self.reply(state.driveUsage)
         return self.reply({'message':'unsupported drive path'},404)
 
 # The drive the Drive chat's captures browse, as the board draws it: id → (parent, kind, name, size, writer session or None, when).
