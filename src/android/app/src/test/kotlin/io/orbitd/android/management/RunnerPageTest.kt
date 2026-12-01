@@ -399,7 +399,7 @@ class RunnerPageTest {
     @Test fun theWindowsTabOffersTheLinuxCommandAndSaysWindowsIsNotSupportedYet() {
         assertEquals("curl -fsSL https://orbitd.io/install.sh | bash", RunnerPage.installCommand("Windows", "https://orbitd.io"))
         assertEquals(RunnerPage.installCommand("Linux", "https://orbitd.io"), RunnerPage.installCommand("Windows", "https://orbitd.io"))
-        assertEquals("Windows isn't supported yet. Use WSL, and run this Linux command inside it.", RunnerCopy.WINDOWS_NOTE)
+        assertEquals("Windows isn’t supported yet. Use WSL, and run this Linux command inside it.", RunnerCopy.WINDOWS_NOTE)
     }
 
     @Test fun usageRowsLabelWindowsAsIosDoes() {

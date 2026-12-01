@@ -570,7 +570,7 @@ describe('runnerCopy', () => {
     expect(copy.runnerInstallCommandUnix('https://orbitd.io')).toBe(
       'curl -fsSL https://orbitd.io/install.sh | bash',
     );
-    expect(copy.RUNNER_WINDOWS_NOTE).toBe("Windows isn't supported yet. Use WSL, and run this Linux command inside it.");
+    expect(copy.RUNNER_WINDOWS_NOTE).toBe("Windows isn’t supported yet. Use WSL, and run this Linux command inside it.");
     expect(copy.runnerNamesTwo('orbit', 'site')).toBe('orbit and site');
     expect(copy.runnerNamesMore('orbit', 2)).toBe('orbit and 2 more');
     expect(copy.attentionOfflineFor(14, copy.RUNNER_UNIT_DAYS)).toBe('Offline for 14 days');

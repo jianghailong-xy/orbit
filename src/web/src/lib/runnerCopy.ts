@@ -392,7 +392,7 @@ export function runnerInstallCommandUnix(origin: string): string {
 }
 
 /** Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL. */
-export const RUNNER_WINDOWS_NOTE = "Windows isn't supported yet. Use WSL, and run this Linux command inside it.";
+export const RUNNER_WINDOWS_NOTE = 'Windows isn’t supported yet. Use WSL, and run this Linux command inside it.';
 
 // MARK: Needs Attention — words shared by several items
 
