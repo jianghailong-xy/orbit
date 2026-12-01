@@ -62,6 +62,8 @@ import { bootDriveChatApp, type DriveChatApp } from '../test-support/drive-chat-
 import { isOwnerTurn } from '../wiki/wiki.service';
 import { appendDriveChatNotes, driveChatGuidanceDigest } from './drive-chat-notes';
 import { DriveService } from './drive.service';
+// The runner's routes answered over plain HTTP in this process, as a link gateway forwards them (no gateway here).
+import '../test-support/daemon-routes-over-http';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
