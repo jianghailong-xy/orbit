@@ -1,4 +1,4 @@
-import { LANDING_CHECK_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
+import { LANDING_CHECK_COPY, LANDING_MODE_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
 import {
   createContext,
   lazy,
@@ -40,6 +40,7 @@ import {
   RUN_DELIVERY,
   RUN_DELIVERY_AGENT_PUSH,
   RUN_DELIVERY_PLATFORM,
+  RUN_LANDING_CHECK_NOT_USED,
   RUN_LINE_PROJECT_BRANCH,
   RUN_LINE_PROJECT_BRANCH_HINT,
   RUN_MAIN_BRANCH,
@@ -78,7 +79,6 @@ import {
   runAutomaticSays,
   runAutomaticSaysAgentPush,
   runDeliveryAgentPushHint,
-  runDeliveryNeedsMainLine,
   runDeliveryPlatformHint,
   runLastChoiceFor,
   runLineMain,
@@ -393,7 +393,9 @@ export function StartProjectCard({
   const wide = useContext(StartReviewLayoutContext) === 'wide';
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
-  const [mergeCheckOpen, setMergeCheckOpen] = useState(false);
+  // The setting whose editor stands open under its row: one at a time. The two choices made in a menu
+  // (Tasks land on, Delivery) are their rows' own menus, and opening one closes the editor.
+  const [editing, setEditing] = useState<'upstream' | 'landing' | 'merge' | 'count' | null>(null);
   const [graphDrawn, setGraphDrawn] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const items = [...(criteria ?? [])].sort((a, b) => a.ordinal - b.ordinal);
@@ -440,6 +442,33 @@ export function StartProjectCard({
     { value: 'PLATFORM' as const, label: RUN_DELIVERY_PLATFORM, hint: runDeliveryPlatformHint(main) },
     { value: 'AGENT_PUSH' as const, label: RUN_DELIVERY_AGENT_PUSH, hint: runDeliveryAgentPushHint(main) },
   ];
+  // The landing check's value: its command is set, switched off, or the merge check's stands in for it.
+  const landingValue = draft.line === 'MAIN'
+    ? RUN_LANDING_CHECK_NOT_USED
+    : draft.landingCheckCommand === 'NONE'
+      ? LANDING_MODE_COPY.NONE
+      : draft.landingCheckCommand?.trim() ? RUN_MERGE_CHECK_SET : LANDING_CHECK_COPY.INHERITS;
+  // One setting's row: its name, its current value, and the chevron a press turns.
+  const rowHead = (name: ReactNode, value: ReactNode, open = false) => (
+    <>
+      {name}
+      <span className="start-card-row-value">
+        <span>{value}</span>
+        <span aria-hidden="true">{open ? '⌄' : '›'}</span>
+      </span>
+    </>
+  );
+  // A row whose editor is not a menu of its own opens it in place, under itself.
+  const editorRow = (key: NonNullable<typeof editing>, name: ReactNode, value: ReactNode) => (
+    <button
+      type="button"
+      className="start-card-row-head start-card-row-button"
+      aria-expanded={editing === key}
+      onClick={() => setEditing((open) => (open === key ? null : key))}
+    >
+      {rowHead(name, value, editing === key)}
+    </button>
+  );
   // The plan by level: what starts now, what runs together, and the task that needs the owner.
   const levels = plan.levels ? (
     <ol className="start-card-levels">
@@ -534,7 +563,9 @@ export function StartProjectCard({
         <p className="start-card-note">{startExplanation(items.length)}</p>
 
         {/* How it runs: Automatic first, with what still comes to the owner under it — the switch's
-            consequence, listed — then the three settings that can change later, one row each. */}
+            consequence, listed — then one row per setting: its name, its current value and a chevron.
+            A press opens that setting's editor where the row is; every hint is inside an editor or a
+            menu, none stands under a row (docs/design/start-card-system.md §5). */}
         <div className="start-card-section">{START_HOW_IT_RUNS}</div>
         <div className="start-card-settings">
           <div className="start-card-row">
@@ -571,65 +602,72 @@ export function StartProjectCard({
             </div>
           ) : <>
           <div className="start-card-row">
-            <div className="start-card-row-head">
-              <span>{RUN_TASKS_LAND_ON}</span>
-              <Select
-                className="start-card-line"
-                aria-label={RUN_TASKS_LAND_ON}
-                value={draft.line}
-                disabled={!editable}
-                matchTriggerWidth={false}
-                onValueChange={(line) => {
-                  // Off a main line the agent cannot push, so the delivery goes back to Orbit's.
-                  if (line) set({ line, ...(line !== 'MAIN' && draft.deliveryMode ? { deliveryMode: 'PLATFORM' } : {}) });
-                }}
-                options={lines.map(({ value, label }) => ({ value, label }))}
-                renderOption={(option) => {
-                  const line = lines.find((entry) => entry.value === option.value);
-                  return (
-                    <div className="start-card-line-option">
-                      <b>{option.label}</b>
-                      {line?.branch ? <code className="start-card-branch">{line.branch}</code> : null}
-                      <div className="start-card-hint">{line?.hint}</div>
-                    </div>
-                  );
-                }}
-              />
-            </div>
+            <Select
+              className="start-card-setting-select"
+              aria-label={RUN_TASKS_LAND_ON}
+              value={draft.line}
+              disabled={!editable}
+              matchTriggerWidth={false}
+              align="end"
+              showArrow={false}
+              variant="borderless"
+              onOpenChange={(open) => { if (open) setEditing(null); }}
+              onValueChange={(line) => {
+                // Off a main line the agent cannot push, so the delivery goes back to Orbit's.
+                if (line) set({ line, ...(line !== 'MAIN' && draft.deliveryMode ? { deliveryMode: 'PLATFORM' } : {}) });
+              }}
+              options={lines.map(({ value, label }) => ({ value, label }))}
+              renderValue={(value) => (
+                <span className="start-card-row-head">
+                  {rowHead(<span>{RUN_TASKS_LAND_ON}</span>, lines.find((entry) => entry.value === value)?.label)}
+                </span>
+              )}
+              renderOption={(option) => {
+                const line = lines.find((entry) => entry.value === option.value);
+                return (
+                  <div className="start-card-line-option">
+                    <b>{option.label}</b>
+                    {line?.branch ? <code className="start-card-branch">{line.branch}</code> : null}
+                    <div className="start-card-hint">{line?.hint}</div>
+                  </div>
+                );
+              }}
+            />
           </div>
           </>}
           {/* How the work reaches main (§10.5 O-L1, A-Q21): Orbit lands it, or the agent pushes it
-              there itself — a choice only a project landing directly into main has. On a project
-              branch the menu stays on Orbit's and the line under it says why. */}
-          {draft.line !== null && draft.deliveryMode !== null ? (
+              there itself — a choice only a project landing directly into main has, so the row is
+              drawn only there. */}
+          {draft.line === 'MAIN' && draft.deliveryMode !== null ? (
             <div className="start-card-row">
-              <div className="start-card-row-head">
-                <span>{RUN_DELIVERY}</span>
-                <Select
-                  className="start-card-line start-card-delivery"
-                  aria-label={RUN_DELIVERY}
-                  value={agentPushes ? 'AGENT_PUSH' : 'PLATFORM'}
-                  disabled={!editable || draft.line !== 'MAIN'}
-                  matchTriggerWidth={false}
-                  onValueChange={(deliveryMode) => {
-                    if (deliveryMode) set({ deliveryMode });
-                  }}
-                  options={deliveries.map(({ value, label }) => ({ value, label }))}
-                  renderOption={(option) => (
-                    <div className="start-card-line-option">
-                      <b>{option.label}</b>
-                      <div className="start-card-hint">
-                        {deliveries.find((entry) => entry.value === option.value)?.hint}
-                      </div>
+              <Select
+                className="start-card-setting-select start-card-delivery"
+                aria-label={RUN_DELIVERY}
+                value={agentPushes ? 'AGENT_PUSH' : 'PLATFORM'}
+                disabled={!editable}
+                matchTriggerWidth={false}
+                align="end"
+                showArrow={false}
+                variant="borderless"
+                onOpenChange={(open) => { if (open) setEditing(null); }}
+                onValueChange={(deliveryMode) => {
+                  if (deliveryMode) set({ deliveryMode });
+                }}
+                options={deliveries.map(({ value, label }) => ({ value, label }))}
+                renderValue={(value) => (
+                  <span className="start-card-row-head">
+                    {rowHead(<span>{RUN_DELIVERY}</span>, deliveries.find((entry) => entry.value === value)?.label)}
+                  </span>
+                )}
+                renderOption={(option) => (
+                  <div className="start-card-line-option">
+                    <b>{option.label}</b>
+                    <div className="start-card-hint">
+                      {deliveries.find((entry) => entry.value === option.value)?.hint}
                     </div>
-                  )}
-                />
-              </div>
-              <div className="start-card-hint">
-                {draft.line !== 'MAIN'
-                  ? runDeliveryNeedsMainLine(main)
-                  : agentPushes ? runDeliveryAgentPushHint(main) : runDeliveryPlatformHint(main)}
-              </div>
+                  </div>
+                )}
+              />
             </div>
           ) : null}
           {/* Which branch "main" is for this project: where its tasks start and its work ends up.
@@ -637,53 +675,50 @@ export function StartProjectCard({
               and lock together. A project with no repository has no branch to name, and no row. */}
           {draft.upstream !== null ? (
             <div className="start-card-row">
-              <div className="start-card-row-head">
-                <span>{RUN_MAIN_BRANCH}</span>
-                <MainBranchSelect
-                  className="start-card-line"
-                  value={draft.upstream}
-                  branches={branches}
-                  remembered={lastMainBranch?.branch ?? null}
-                  disabled={!editable}
-                  onChange={(upstream) => set({ upstream })}
-                />
-              </div>
-              {lastMainBranch && draft.upstream === lastMainBranch.branch ? (
-                <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+              {editorRow('upstream', <span>{RUN_MAIN_BRANCH}</span>,
+                <span className="main-branch-option">{draft.upstream}</span>)}
+              {editing === 'upstream' ? (
+                <div className="start-card-editor">
+                  <MainBranchSelect
+                    className="start-card-editor-field"
+                    value={draft.upstream}
+                    branches={branches}
+                    remembered={lastMainBranch?.branch ?? null}
+                    disabled={!editable}
+                    onChange={(upstream) => set({ upstream })}
+                  />
+                  {lastMainBranch && draft.upstream === lastMainBranch.branch ? (
+                    <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           ) : null}
           {draft.line !== null ? <div className="start-card-row" data-landing-check="true">
-            <div className="start-card-row-head"><span>{LANDING_CHECK_COPY.LABEL}</span></div>
-            {draft.line === 'MAIN' ? <div className="start-card-hint">{LANDING_CHECK_COPY.MAIN}</div> : <>
-              <Textarea value={draft.landingCheckCommand ?? ''} disabled={!editable}
-                aria-label={LANDING_CHECK_COPY.LABEL} placeholder={LANDING_CHECK_COPY.COMMAND_PLACEHOLDER}
-                onChange={(event) => set({ landingCheckCommand: event.target.value })} />
-              <div className="start-card-hint">{LANDING_CHECK_COPY.HINT}</div>
-              {!draft.landingCheckCommand && <div className="start-card-hint">{inheritedLandingCommand(draft.mergeCheckCommand || null)}</div>}
-              <NumberInput className="project-check-timeout" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
-                aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
-                placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
-                onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
-              <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
-              {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
-            </>}
+            {editorRow('landing', <span>{LANDING_CHECK_COPY.LABEL}</span>, landingValue)}
+            {editing === 'landing' ? (
+              <div className="start-card-editor">
+                {draft.line === 'MAIN' ? <div className="start-card-hint">{LANDING_CHECK_COPY.MAIN}</div> : <>
+                  <Textarea className="start-card-mono" value={draft.landingCheckCommand ?? ''} disabled={!editable}
+                    aria-label={LANDING_CHECK_COPY.LABEL} placeholder={LANDING_CHECK_COPY.COMMAND_PLACEHOLDER}
+                    autoSize={{ minRows: 1, maxRows: 6 }}
+                    onChange={(event) => set({ landingCheckCommand: event.target.value })} />
+                  <div className="start-card-hint">{LANDING_CHECK_COPY.HINT}</div>
+                  {!draft.landingCheckCommand && <div className="start-card-hint">{inheritedLandingCommand(draft.mergeCheckCommand || null)}</div>}
+                  <NumberInput className="project-check-timeout start-card-budget" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
+                    aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
+                    placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
+                    onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
+                  <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
+                  {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
+                </>}
+              </div>
+            ) : null}
           </div> : null}
           <div className="start-card-row">
-            <button
-              type="button"
-              className="start-card-row-head start-card-row-button"
-              aria-expanded={mergeCheckOpen}
-              onClick={() => setMergeCheckOpen((open) => !open)}
-            >
-              <span>{RUN_MERGE_CHECK}</span>
-              <span className="start-card-row-value">
-                {hasMergeCheck ? RUN_MERGE_CHECK_SET : RUN_MERGE_CHECK_NONE} ›
-              </span>
-            </button>
-            {!hasMergeCheck && !mergeCheckOpen ? <div className="start-card-hint">{RUN_MERGE_CHECK_NONE_SAYS}</div> : null}
-            {mergeCheckOpen ? (
-              <>
+            {editorRow('merge', <span>{RUN_MERGE_CHECK}</span>, hasMergeCheck ? RUN_MERGE_CHECK_SET : RUN_MERGE_CHECK_NONE)}
+            {editing === 'merge' ? (
+              <div className="start-card-editor">
                 <Textarea
                   className="start-card-mono"
                   value={draft.mergeCheckCommand}
@@ -693,6 +728,7 @@ export function StartProjectCard({
                   autoSize={{ minRows: 1, maxRows: 6 }}
                   onChange={(event) => set({ mergeCheckCommand: event.target.value })}
                 />
+                {!hasMergeCheck ? <div className="start-card-hint">{RUN_MERGE_CHECK_NONE_SAYS}</div> : null}
                 {agentPushes ? (
                   <div className="start-card-hint">{runMergeCheckHintAgentPush(main)}</div>
                 ) : (
@@ -714,26 +750,29 @@ export function StartProjectCard({
                   </span>
                 </div>
                 <div className="start-card-hint">{RUN_MERGE_CHECK_TIMEOUT_HINT}</div>
-              </>
+              </div>
             ) : null}
           </div>
           <div className="start-card-row">
-            <div className="start-card-row-head">
-              <span>{RUN_AT_MOST}</span>
-              <span className="start-card-inline">
-                <NumberInput
-                  className="start-card-count"
-                  min={1}
-                  max={START_MAX_CONCURRENT_TASKS}
-                  precision={0}
-                  value={draft.maxConcurrentTasks}
-                  disabled={!editable}
-                  aria-label={RUN_AT_MOST}
-                  onValueChange={(value) => set({ maxConcurrentTasks: value })}
-                />
-                <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
-              </span>
-            </div>
+            {editorRow('count', <span>{RUN_AT_MOST}</span>,
+              `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks)}`)}
+            {editing === 'count' ? (
+              <div className="start-card-editor">
+                <span className="start-card-inline">
+                  <NumberInput
+                    className="start-card-count"
+                    min={1}
+                    max={START_MAX_CONCURRENT_TASKS}
+                    precision={0}
+                    value={draft.maxConcurrentTasks}
+                    disabled={!editable}
+                    aria-label={RUN_AT_MOST}
+                    onValueChange={(value) => set({ maxConcurrentTasks: value })}
+                  />
+                  <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
+                </span>
+              </div>
+            ) : null}
           </div>
         </div>
         <p className="start-card-note">

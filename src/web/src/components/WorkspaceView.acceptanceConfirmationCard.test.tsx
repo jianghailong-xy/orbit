@@ -655,6 +655,9 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
         .toEqual(['1Athe sealNow', '2Bthe card']);
     });
     // One setting changed on the card before the press: at most 5 tasks, not the suggested 3.
+    const atMost = (): HTMLButtonElement => [...card().querySelectorAll<HTMLButtonElement>('.start-card-row-button')]
+      .find((row) => row.textContent?.startsWith('At most'))!;
+    await act(async () => atMost().click());
     const count5 = card().querySelector<HTMLInputElement>('.start-card-count input')!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -673,7 +676,7 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
       });
       await openSettlementReview();
     }
-    expect(card().querySelector<HTMLInputElement>('.start-card-count input')?.value).toBe('5');
+    expect(atMost().textContent).toContain('At most5 tasks at a time');
     const start = [...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button')]
       .find((button) => labelOf(button) === START_PROJECT_ACTION)!;
     await act(async () => {

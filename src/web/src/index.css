@@ -14389,20 +14389,58 @@ button.chat-jump-start:hover {
   font-size: 13.5px;
   color: var(--text-1);
 }
+/* A setting's row is pressed anywhere on it: the button takes the row's padding as its own. */
 .start-card-row-button {
+  box-sizing: content-box;
   width: 100%;
-  padding: 0;
+  margin: -10px -12px;
+  padding: 10px 12px;
   border: none;
   background: none;
   font: inherit;
+  font-size: 13.5px;
   text-align: left;
   cursor: pointer;
 }
 .start-card-row-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-3);
+  text-align: right;
+}
+.start-card-row-value > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A choice's row is its menu's trigger: the same row, with the house select's box taken off. */
+.start-card-row .start-card-setting-select {
+  display: flex;
+  height: auto;
+  margin: -10px -12px;
+  padding: 0;
+  border-radius: 0;
+  font-size: 13.5px;
+}
+.start-card-setting-select .orbit-select-trigger {
+  padding: 10px 12px;
+}
+.start-card-setting-select .orbit-choice-value {
+  white-space: normal;
+}
+.start-card-setting-select.orbit-select:not([data-empty]) .orbit-select-trigger[aria-expanded='true'] .orbit-choice-value {
+  opacity: 1;
+}
+.start-card-setting-select.orbit-select[data-disabled] {
   color: var(--text-3);
 }
-.start-card-row .start-card-mono {
-  margin-top: 8px;
+/* The editor a press opens in place, under its row. */
+.start-card-editor {
+  padding-top: 18px;
+}
+.start-card-editor-field {
+  width: 100%;
 }
 .start-card-hint {
   margin-top: 3px;
@@ -14417,9 +14455,6 @@ button.chat-jump-start:hover {
   font-size: 13.5px;
   color: var(--text-1);
   background: color-mix(in srgb, var(--brand) 9%, transparent);
-}
-.start-card-line {
-  min-width: 170px;
 }
 .start-card-line-option {
   max-width: 340px;
