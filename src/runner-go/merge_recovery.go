@@ -87,7 +87,7 @@ func recoveryError(r *MergeRecovery, code, message string) mergeOutcome {
 
 // Called under mergeLock, the same lock shared with cleanup and integration ref writes.
 func recoverMerge(req MergeCommand) mergeOutcome {
-	root, err := git(expandTilde(req.WorkDir), "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(git(expandTilde(req.WorkDir), "rev-parse", "--show-toplevel"))
 	target := req.TargetBranch
 	if target == "" && req.Recovery != nil {
 		target = req.Recovery.TargetBranch
@@ -448,7 +448,7 @@ func gcRecoveryCheckouts(root string, entries []os.DirEntry) {
 			continue
 		}
 		path := filepath.Join(home, e.Name())
-		common, err := git(path, "rev-parse", "--git-common-dir")
+		common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir"))
 		if err != nil || common == "" {
 			continue
 		}
