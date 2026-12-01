@@ -3721,7 +3721,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // managed_sandbox.image_size_bytes, seed_requested and ttl_minutes. The sandbox tables only: no task, preserved
       // relation, trigger, function or DONE fence changes, and no row is rewritten. Written as 2047, renumbered to
       // 2063 after main took 2050 and project/drive-chat-runs-on-orbit-cloud-in-home its own 2047.
-      '2063_managed_sandbox_lifecycle'],
+      '2063_managed_sandbox_lifecycle',
+      // 2074 adds managed_sandbox_exec.command_id with a unique index on (sandbox_id, command_id), and
+      // managed_sandbox.last_exec_at. The sandbox tables only: no task, preserved relation, trigger, function or DONE
+      // fence changes, and no row is rewritten.
+      '2074_managed_sandbox_exec_relay'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
