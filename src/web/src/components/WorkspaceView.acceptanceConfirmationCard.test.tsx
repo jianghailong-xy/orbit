@@ -909,13 +909,13 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
     const actions = (): HTMLButtonElement[] => [
       ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
     ];
-    // Exactly two, and it is the second one that hands the reply over.
-    expect(actions().map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
+    // Exactly two, and it is the first one that hands the reply over.
+    expect(actions().map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
     expect(count('.composer-replyto'), 'the composer was already armed').toBe(0);
     const requestedBefore = requested.length;
 
     await act(async () => {
-      actions()[1]!.click();
+      actions()[0]!.click();
     });
 
     // replyTo is set: the bar names this plan, and the composer asks for what should change.
@@ -937,7 +937,7 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       expect(document.activeElement).toBe(mounted().querySelector('.composer-box textarea'));
     });
     await openSettlementReview();
-    expect(actions()[0]!.disabled, 'Start the project went dead with the handoff').toBe(false);
+    expect(actions()[1]!.disabled, 'Start the project went dead with the handoff').toBe(false);
     // No text box grew inside the card — the sentence is typed in the one composer at the bottom —
     // and nothing was written anywhere.
     expect(card().querySelectorAll('textarea:not([aria-label="Landing check"])')).toHaveLength(0);
@@ -967,12 +967,12 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
     ];
     await waitForUi(() => {
-      expect(actions()[0]!.querySelector('.approval-kbd')?.textContent, 'Start the project holds no key')
+      expect(actions()[1]!.querySelector('.approval-kbd')?.textContent, 'Start the project holds no key')
         .toBe(ENTER_HINT);
     });
 
     await act(async () => {
-      actions()[1]!.click();
+      actions()[0]!.click();
     });
     await waitForUi(() => {
       expect(count('.composer-replyto')).toBe(1);
@@ -1012,7 +1012,7 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
     expect(sendTurnMock).toHaveBeenCalledTimes(1);
     await openSettlementReview();
     await waitForUi(() => {
-      expect(actions()[0]!.querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
+      expect(actions()[1]!.querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
       expect(reviewDialog()!.contains(document.activeElement)).toBe(true);
     });
     await act(async () => {
