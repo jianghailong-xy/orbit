@@ -29,7 +29,7 @@ Delete the probe branch afterwards.
 3. The shots app (`project.yml`, XcodeGen): the iOS app's own shell and shared sources with `ios/StartShotsApp.swift`
    in place of `OrbitiOSApp.swift`. It signs in through the app's own login and opens one coordinator conversation.
 4. `UITests/StartCardShotTests.swift` drives it on an iPhone Pro simulator and photographs:
-   `01-conversation-preview`, `02-review-top`, `03-plan-7-fitted`, `04-plan-21-preview` (and
+   `01-conversation-preview`, `02-review-top`, `03-plan-7-fitted` (and `03b-plan-7-fitted-foot`), `04-plan-21-preview` (and
    `04b-plan-21-full-screen`), `05-setting-open` (Merge check), `06-stale-preview`, `07-stale-review`.
    The stale pair is made the way it happens: the test adds a task to the project at the owner's door while the
    card is on screen, and the review re-reads as it opens.

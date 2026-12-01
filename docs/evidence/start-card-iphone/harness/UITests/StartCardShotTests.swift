@@ -37,9 +37,13 @@ final class StartCardShotTests: XCTestCase {
         shot(app, "02-review-top")
 
         let plan = element(app, "Plan · 7")
-        bring(app, plan, between: 150, and: 470, "p7-plan")
+        bring(app, plan, between: 140, and: 230, "p7-plan")
         settle(1.5)
         shot(app, "03-plan-7-fitted")
+        // The foot of the plan drawn whole: T7 and View tasks above the pinned footer.
+        bring(app, element(app, "View tasks"), between: 380, and: 720, "p7-plan-foot")
+        settle(1.5)
+        shot(app, "03b-plan-7-fitted-foot")
 
         let merge = buttons(app, beginning: "Merge check").first ?? element(app, "Merge check")
         bring(app, merge, between: 230, and: 420, "p7-merge-check")
