@@ -674,6 +674,8 @@ import {
   sessionReleasedByMove,
   sessionRowIcons,
   sessionRowMarks,
+  sessionRunnerStopped,
+  RUNNER_STOPPED_LINE,
   type SessionRowIcon,
 } from '../lib/sessionDisplay';
 import { SessionCreatedTasksIcon, SessionMarkChips, SessionRowIcons, SessionStateGlyph } from './SessionStateDisplay';
@@ -1579,6 +1581,9 @@ export const sessionLine = (
   // produced nothing since the wait began, so that preview would echo the message back as though it
   // were being answered (see waitingNoticeFor). Blue, because this is progress — just not the
   // agent's yet.
+  // Its runner stopped cleanly (the server's runnerAway): nothing runs, so no running line; it resumes when the
+  // runner starts again.
+  if (live && sessionRunnerStopped(s)) return { text: RUNNER_STOPPED_LINE, tone: 'queued' };
   // A claim a full runner keeps waiting for its slot reads as the queued wait it is, in the queued row's own words.
   const slotWait = live ? slotWaitGate(s) : null;
   if (slotWait) return { text: CAPACITY_HELD_LINE, tone: 'queued', hint: capacityHeldHint(slotWait, machine, Date.now()) };
@@ -6167,7 +6172,12 @@ export function WorkspaceView({
   const overflowSeq = overflow && !selectedTrashed && sessionRunStateOf(selectedSession) === 'RUNNING'
     ? lastUserEventSeq(transcriptEvents, true)
     : null;
-  const turnFoot = overflow && overflowSeq !== null
+  // Its runner stopped cleanly while the turn ran: the turn's foot says so in place of a running turn (§15.18).
+  const selectedRunnerStopped = !!selectedSession && !selectedTrashed && sessionRunnerStopped(selectedSession);
+  const stoppedSeq = selectedRunnerStopped ? lastUserEventSeq(transcriptEvents) : null;
+  const turnFoot = stoppedSeq !== null
+    ? { seq: stoppedSeq, tag: <span className="chat-runner-updating">{RUNNER_STOPPED_LINE}</span> }
+    : overflow && overflowSeq !== null
     ? { seq: overflowSeq, tag: <RunningOverLimitFoot overflow={overflow} />, running: true }
     : queuedFoot;
   // What stands in for an empty transcript — exactly one of these, so the loading skeleton can't
@@ -12775,8 +12785,9 @@ export function WorkspaceView({
                 sessionId={selectedId}
                 stream={stream}
                 // Held for the region or by its runner's update, or not claimed by any runner yet:
-                // nothing is working on its message, which waits under the Queued state.
-                live={live && !selectedRegionHeld && !runnerUpdatingGate && !selectedIsQueued}
+                // nothing is working on its message, which waits under the Queued state. Nor on a runner that
+                // stopped cleanly: its turn's foot says so instead of "Working…".
+                live={live && !selectedRegionHeld && !runnerUpdatingGate && !selectedIsQueued && !selectedRunnerStopped}
                 turnImages={turnImages}
                 inserts={transcriptInserts}
                 authErrorHelp={authErrorHelp}
