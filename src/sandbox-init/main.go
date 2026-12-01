@@ -1,6 +1,7 @@
 // orbit-sandbox-init is a sandbox's supervisor (docs/sandbox-design.md §2, §4.3): a static binary that is PID 1
 // of a sandbox's run Pod, and the copier of its unpack Pod.
 //
+//	init copy-self --to PATH                   copy this binary to PATH (the unpack Pod's init container)
 //	init unpack --to DIR                       copy this container's / onto the PVC (the unpack Pod)
 //	init serve --probe HOST:PORT [--probe ...]  PID 1 of the run Pod: mounts, egress proof, commands, stop
 //	init ctl run [--cwd DIR] [--env K=V]... -- CMD [ARG...]
@@ -11,6 +12,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 )
 
@@ -19,6 +21,7 @@ import (
 func init() { runtime.LockOSThread() }
 
 const usage = `usage:
+  init copy-self --to PATH
   init unpack --to DIR
   init serve --probe HOST:PORT [--probe HOST:PORT]... [--reprobe-every DURATION]
   init ctl run [--cwd DIR] [--env K=V]... -- CMD [ARG...]
@@ -31,6 +34,8 @@ func main() {
 	}
 	args := os.Args[2:]
 	switch os.Args[1] {
+	case "copy-self":
+		os.Exit(copySelfMain(args))
 	case "unpack":
 		os.Exit(unpackMain(args))
 	case "serve":
@@ -54,4 +59,24 @@ func fatal(code int, reason string) int {
 	fmt.Fprintln(os.Stderr, "orbit-sandbox-init: "+reason)
 	_ = os.WriteFile(terminationLog, []byte(reason+"\n"), 0o644)
 	return code
+}
+
+// copySelfMain puts this binary where the unpack Pod's main container runs it: orbit-sandbox-base is scratch, with
+// no cp, so its init container copies the binary into the shared emptyDir with this.
+func copySelfMain(args []string) int {
+	if len(args) != 2 || args[0] != "--to" || !filepath.IsAbs(args[1]) {
+		fmt.Fprintln(os.Stderr, "usage: init copy-self --to PATH (an absolute path)")
+		return 2
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return fatal(1, "COPY_FAILED: "+err.Error())
+	}
+	if err := copyFileData(exe, args[1]); err != nil {
+		return fatal(1, "COPY_FAILED: "+err.Error())
+	}
+	if err := os.Chmod(args[1], 0o755); err != nil {
+		return fatal(1, "COPY_FAILED: "+err.Error())
+	}
+	return 0
 }
