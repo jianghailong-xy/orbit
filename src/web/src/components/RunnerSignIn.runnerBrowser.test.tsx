@@ -102,6 +102,15 @@ async function mount(initial: RunnerLoginState, { engine = 'claude', declares = 
 const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const useButton = (card: Element) =>
   [...card.querySelectorAll<HTMLButtonElement>('button')].find((b) => text(b) === "In the runner's browser");
+/** Its text once the card has drawn it: on a loaded CI runner a part can arrive later than mount's flushes. */
+async function waitForText(card: Element, selector: string): Promise<string> {
+  for (let i = 0; i < 200; i++) {
+    const value = text(card.querySelector(selector));
+    if (value) return value;
+    await settle();
+  }
+  return text(card.querySelector(selector));
+}
 /** The button once the card has drawn it: on a loaded CI runner it can arrive later than mount's flushes. */
 async function waitForButton(card: Element): Promise<HTMLButtonElement | undefined> {
   for (let i = 0; i < 200; i++) {
@@ -150,7 +159,7 @@ describe("Use the runner's browser on the sign-in card", () => {
 
   it('for Claude Code, waits for the code from the runner’s browser, with the paste a press away', async () => {
     const card = await mount(claudeLink({ browser: 'opened' }));
-    expect(text(card.querySelector('.rsi-runner-browser .rsi-row'))).toBe(
+    expect(await waitForText(card, '.rsi-runner-browser .rsi-row')).toBe(
       "Finish signing in in the runner's browser. Orbit takes the code from there.",
     );
     expect(card.querySelector('.rsi-input')).toBeNull();
@@ -177,7 +186,7 @@ describe("Use the runner's browser on the sign-in card", () => {
 
   it('says so when the runner could not open it, and can be pressed again', async () => {
     const card = await mount(claudeLink({ browser: 'failed' }));
-    expect(text(card.querySelector('.rsi-runner-browser .rsi-warn'))).toBe(
+    expect(await waitForText(card, '.rsi-runner-browser .rsi-warn')).toBe(
       "Couldn't open the sign-in page in the runner's browser. Open it in this browser instead.",
     );
     expect(await waitForButton(card)).toBeDefined();
@@ -188,7 +197,7 @@ describe("Use the runner's browser on the sign-in card", () => {
       state({ status: 'awaiting_code', engine: 'antigravity', url: 'https://accounts.google.com/o/oauth2/auth?state=G', browser: 'opened' }),
       { engine: 'antigravity' },
     );
-    expect(text(card.querySelector('.rsi-runner-browser .rsi-row'))).toBe(
+    expect(await waitForText(card, '.rsi-runner-browser .rsi-row')).toBe(
       "Finish signing in in the runner's browser. Orbit takes the code from there.",
     );
     expect(card.querySelector('.rsi-input')).toBeNull();
@@ -199,8 +208,8 @@ describe("Use the runner's browser on the sign-in card", () => {
       state({ status: 'awaiting_approval', engine: 'codex', url: 'https://auth.openai.com/codex/device', userCode: 'ABCD-1234', browser: 'opened' }),
       { engine: 'codex' },
     );
+    expect(await waitForText(card, '.rsi-runner-browser .rsi-row')).toBe("Finish signing in in the runner's browser.");
     expect(text(card.querySelector('.rsi-usercode'))).toBe('ABCD-1234');
-    expect(text(card.querySelector('.rsi-runner-browser .rsi-row'))).toBe("Finish signing in in the runner's browser.");
   });
 
   it('started from the row, opens no tab, and offers both browsers once the link is there', async () => {
@@ -221,7 +230,7 @@ describe("Use the runner's browser on the sign-in card", () => {
     const card = await mount(claudeLink({ browser: 'opened' }), { autoStart: true });
     const starts = apiMock.mock.calls.filter(([path, options]) => path === `/runners/${RUNNER}/login` && (options as { method?: string })?.method === 'POST');
     expect(starts).toEqual([]);
-    expect(text(card.querySelector('.rsi-runner-browser .rsi-row'))).toBe("Finish signing in in the runner's browser. Orbit takes the code from there.");
+    expect(await waitForText(card, '.rsi-runner-browser .rsi-row')).toBe("Finish signing in in the runner's browser. Orbit takes the code from there.");
   });
 
   it('closes the viewer tab it opened once the card says Signed in', async () => {

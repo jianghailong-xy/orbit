@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -58,5 +59,32 @@ func TestEngineProbeTimingLine(t *testing.T) {
 	want := "engine probe: first answer in 6.1s: claude 412ms, kimi 6.002s (accounts 5s), codex 30ms"
 	if got != want {
 		t.Fatalf("line = %q\nwant   %q", got, want)
+	}
+}
+
+// awaitFirstEngineProbe holds startup work until the probe answers, and gives it up when the runner stops.
+func TestAwaitFirstEngineProbe(t *testing.T) {
+	probed := make(chan struct{})
+	done := make(chan struct{})
+	go func() { awaitFirstEngineProbe(context.Background(), probed); close(done) }()
+	select {
+	case <-done:
+		t.Fatal("startup work went ahead before the probe answered")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(probed)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("startup work did not go once the probe answered")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	release := make(chan struct{})
+	go func() { awaitFirstEngineProbe(ctx, make(chan struct{})); close(release) }()
+	select {
+	case <-release:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a stopping runner left startup work waiting on a probe it will never get")
 	}
 }
