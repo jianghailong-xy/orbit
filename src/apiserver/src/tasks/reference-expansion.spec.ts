@@ -536,6 +536,8 @@ test('the cap of 8 references still holds with anchored URLs', () => {
 const WORKSPACE_ID = '0198b0a1-7c3e-7d2a-9b11-5f2e8c4d6a06';
 const WORKSPACE_PUBLIC_ID = uuidToBase62(WORKSPACE_ID);
 const HPC_PUBLIC_ID = uuidToBase62(HPC_RUNNER);
+/** A heartbeat a moment ago: what makes an ONLINE row read online. */
+const BEAT = new Date(Date.now() - 5_000);
 
 function makeInfraService(opts: { offline?: boolean } = {}) {
   const asked: any[] = [];
@@ -555,7 +557,7 @@ function makeInfraService(opts: { offline?: boolean } = {}) {
               effort: 'high',
               maxConcurrentTasks: 3,
               runnerId: HPC_RUNNER,
-              runner: { name: 'hpc', status: opts.offline ? 'OFFLINE' : 'ONLINE' },
+              runner: { name: 'hpc', displayName: null, status: opts.offline ? 'OFFLINE' : 'ONLINE', lastHeartbeatAt: new Date(), presence: null },
               // What the block must never carry, were the select ever widened.
               env: { SECRET_TOKEN: 'sk-live-123' },
             }
@@ -567,10 +569,12 @@ function makeInfraService(opts: { offline?: boolean } = {}) {
           ? {
               id: HPC_RUNNER,
               name: 'hpc',
+              displayName: null,
               hostname: 'hpc-01',
               status: opts.offline ? 'OFFLINE' : 'ONLINE',
               version: '0.1.261',
-              lastHeartbeatAt: new Date('2026-12-01T08:00:00.000Z'),
+              lastHeartbeatAt: opts.offline ? new Date('2026-12-01T08:00:00.000Z') : BEAT,
+              presence: null,
               maxConcurrent: 8,
               burstConcurrent: 10,
               capabilities: ['provider:claude', 'os:linux'],
@@ -625,10 +629,20 @@ test('an @machine chip appends whether it can take work', async () => {
 
   assert.ok(out.includes(`<referenced-machine id="${HPC_PUBLIC_ID}">`), out);
   assert.match(out, /Name {8}hpc \(hostname hpc-01\) · linux · not this runner/);
-  assert.match(out, /State {7}online · last heartbeat 2026-12-01T08:00:00.000Z · runner 0.1.261/);
+  assert.match(out, new RegExp(`State {7}online · last heartbeat ${BEAT.toISOString()} · runner 0.1.261`));
   assert.match(out, /Slots {7}5 of 8 busy \(burst 10\) · 2 queued/);
   assert.match(out, /Workspaces {2}2: orbit-data, orbit-ws01/);
   assert.match(out, /Engines {5}claude 2.4.1, codex 0.98 \(signed out\)/);
+});
+
+test('a machine whose heartbeat went quiet reads offline, as every client draws it', async () => {
+  const { service } = makeInfraService();
+  const r = await (service as any).prisma.runner.findFirst({ where: { ownerId: OWNER, id: HPC_RUNNER } });
+  (service as any).prisma.runner.findFirst = async () => ({ ...r, lastHeartbeatAt: new Date('2026-11-01T08:00:00.000Z') });
+
+  const out = (await service.expand(OWNER, `[@hpc](orbit-machine:${HPC_PUBLIC_ID})`, OWNER_OPTS))!;
+
+  assert.match(out, /State {7}offline since 2026-11-01T08:00:00.000Z/);
 });
 
 test('an offline machine says since when, and has no slots line', async () => {

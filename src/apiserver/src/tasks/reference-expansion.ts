@@ -7,6 +7,7 @@ import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-l
 import { countTaskWorkCarriers } from '../sessions/task-work-carrier';
 import { readProjectPanorama } from '../projects/project-panorama';
 import { runnerOs } from '../common/runner-platform';
+import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 
 /**
@@ -364,7 +365,7 @@ export class ReferenceExpansionService {
         effort: true,
         maxConcurrentTasks: true,
         runnerId: true,
-        runner: { select: { name: true, status: true } },
+        runner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS } },
       },
     });
     if (!ws) return null;
@@ -380,7 +381,7 @@ export class ReferenceExpansionService {
     ]);
     const count = (phase: string): number => byPhase.find((r) => r.phase === phase)?._count._all ?? 0;
     const machine = ws.runner
-      ? `${ws.runner.name} · ${ws.runner.status.toLowerCase()}` +
+      ? `${ws.runner.displayName || ws.runner.name} · ${runnerIsOnline(ws.runner) ? 'online' : 'offline'}` +
         (runnerId == null ? '' : ws.runnerId === runnerId ? ' (this runner)' : ' (not this runner)')
       : 'none bound';
     const dir = ws.workDir
@@ -418,10 +419,11 @@ export class ReferenceExpansionService {
       select: {
         id: true,
         name: true,
+        displayName: true,
         hostname: true,
         status: true,
         version: true,
-        lastHeartbeatAt: true,
+        ...RUNNER_BEATS,
         maxConcurrent: true,
         burstConcurrent: true,
         capabilities: true,
@@ -435,17 +437,17 @@ export class ReferenceExpansionService {
       this.prisma.session.count({ where: { assignedRunnerId: id, turnState: 'QUEUED', finishedAt: null } }),
     ]);
     const os = runnerOs(r.capabilities);
-    const online = r.status !== 'OFFLINE';
-    const beat = r.lastHeartbeatAt ? r.lastHeartbeatAt.toISOString() : 'never';
+    const online = runnerIsOnline(r);
+    const beat = runnerPresentAt(r)?.toISOString() ?? 'never';
     const names = r.workspaces.map((w) => w.name);
     const engines = (sanitizeRunnerEngines(r.engines) ?? [])
       .map((e) => `${e.engine}${e.version ? ` ${e.version}` : ''}${e.auth === 'no' ? ' (signed out)' : ''}`)
       .join(', ');
     return [
       `<referenced-machine id="${uuidToBase62(r.id)}">`,
-      `  Name        ${r.name}${r.hostname && r.hostname !== r.name ? ` (hostname ${r.hostname})` : ''}${os ? ` · ${os}` : ''}` +
+      `  Name        ${r.displayName || r.name}${r.hostname && r.hostname !== r.name ? ` (hostname ${r.hostname})` : ''}${os ? ` · ${os}` : ''}` +
         (runnerId == null ? '' : r.id === runnerId ? ' · this runner' : ' · not this runner'),
-      `  State       ${online ? `${r.status.toLowerCase()} · last heartbeat ${beat}` : `offline since ${beat}`}` +
+      `  State       ${online ? `${r.status === 'DRAINING' ? 'online, draining for an update' : 'online'} · last heartbeat ${beat}` : `offline since ${beat}`}` +
         ` · runner ${r.version ?? 'version unknown'}`,
       ...(online ? [`  Slots       ${inFlight} of ${r.maxConcurrent} busy (burst ${r.burstConcurrent}) · ${queued} queued`] : []),
       `  Workspaces  ${names.length}${names.length ? `: ${names.slice(0, 8).join(', ')}${names.length > 8 ? ', …' : ''}` : ''}`,
