@@ -596,6 +596,17 @@ purged sandbox, get 404.
 which session (or the owner), which sandbox, when, exit code. The command line is not recorded, since it may hold a
 secret.
 
+**As built (T13).** The protocol, query and frames are in `src/apiserver/src/managed-runners/sandbox-exec-protocol.ts`:
+- `op` is `run` (default), `attach` (`id`, `offset`), `kill` (`id`: `ctl kill`, for `bg_kill`), `tar-in` or `tar-out`
+  (`path`). Control messages are `started`, `exit`, `killed` (with the code the CLI exits with), `kill` and `error`.
+- A client's offset is the `started` offset plus 5 + the payload length of every stdout and stderr message after it.
+- A socket closed 1000 is the end; 1011 (the connection to the sandbox was lost) and 1012 (the apiserver is stopping)
+  mean reattach.
+- The command's id is the supervisor's, kept on its `ManagedSandboxExec` row (`commandId`) beside
+  `ManagedSandbox.lastExecAt` (migration 2074).
+- A row's live attachments are those that beat in the last 90 s.
+- Each apiserver settles, every minute, the rows no relay holds against `ctl status`.
+
 ## 9. Owner surfaces
 
 - **The session panel** has a **Sandboxes** row per sandbox of the account (running first, then stopped). Each shows:
