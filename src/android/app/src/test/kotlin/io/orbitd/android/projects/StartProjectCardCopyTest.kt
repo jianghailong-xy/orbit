@@ -48,6 +48,10 @@ class StartProjectCardCopyTest {
             "eachMergeIntoMain" to StartProjectCopy.eachMergeIntoMain, "criteriaChanges" to StartProjectCopy.criteriaChanges,
             "automaticByDefault" to StartProjectCopy.automaticByDefault, "coordinatorSuggestedOff" to StartProjectCopy.coordinatorSuggestedOff,
             "restSuggested" to StartProjectCopy.restSuggested, "changeLater" to StartProjectCopy.changeLater,
+            // The review's words (docs/design/start-card-system.md): the badge and the preview's foot under the iOS sheet's names.
+            "provenance" to StartProjectCopy.fromOrbit, "tapToOpenGraph" to StartProjectCopy.openWholeGraph,
+            "zoomOutForWholePlan" to StartProjectCopy.zoomOutForWholePlan, "openGraph" to StartProjectCopy.openGraph,
+            "openGraphLabel" to StartProjectCopy.openGraphLabel, "enterHint" to StartProjectCopy.enterHint,
         ).forEach { (name, value) -> assertDeclares(start, name, value) }
         // How it runs, as the start card draws it.
         listOf("tasksLandOn" to RunSettings.tasksLandOn, "lineProjectBranch" to RunSettings.lineProjectBranch, "lineProjectBranchHint" to RunSettings.lineProjectBranchHint,
@@ -58,6 +62,7 @@ class StartProjectCardCopyTest {
             "automaticOnChecked" to RunSettings.automaticOnChecked, "automaticOnUnchecked" to RunSettings.automaticOnUnchecked,
             "automaticOnMain" to RunSettings.automaticOnMain, "automaticOff" to RunSettings.automaticOff, "automaticOffMain" to RunSettings.automaticOffMain,
             "mergeCheckSet" to RunSettings.mergeCheckSet, "mergeCheckNone" to RunSettings.mergeCheckNone, "mergeCheckNoneSays" to RunSettings.mergeCheckNoneSays,
+            "landingCheckNotUsed" to RunSettings.landingCheckNotUsed,
         ).forEach { (name, value) -> assertDeclares(start, name, value) }
         // The page's half: the start's row and the tag of a project nobody has started.
         listOf("notStarted" to StartProjectCopy.notStarted, "rowAsked" to StartProjectCopy.rowAsked, "rowOwn" to StartProjectCopy.rowOwn,

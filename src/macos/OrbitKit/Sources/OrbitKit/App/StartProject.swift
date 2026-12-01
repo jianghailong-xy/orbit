@@ -355,13 +355,9 @@ public enum StartProject {
     public static let viewTasks = "View tasks ›"
     /// Beside it, while the plan is drawn as levels: the project page's task graph, full screen.
     public static let taskGraph = "Task graph"
-    // The review's words (docs/design/start-card-system.md, sections 1.2, 4 and 6), declared here with
-    // Android's `StartProjectCopy`, whose parity test holds every one of its words to this file.
-    /// Beside the review's one heading.
-    public static let fromOrbit = "FROM ORBIT"
-    /// At the foot of the one-column plan preview: a press anywhere on it opens the whole graph (web
-    /// `START_OPEN_WHOLE_GRAPH`).
-    public static let openWholeGraph = "Tap to open the whole graph ⤢"
+    // The review's words (docs/design/start-card-system.md, sections 4 and 6), declared here with
+    // Android's `StartProjectCopy`, whose parity test holds every one of its words to this file. Its
+    // badge and the plan preview's foot are `provenance` and `tapToOpenGraph` below.
     /// The pannable graph's chip ends with this, after the graph's own tally.
     public static let zoomOutForWholePlan = "zoom out for the whole plan"
     /// The control that opens the full-screen graph, and what it says to a screen reader.
@@ -1438,8 +1434,6 @@ public enum RunSettings {
     /// The landing check row's value on a main line, which has no landing step; its editor says why.
     public static let landingCheckNotUsed = "Not used"
     public static let mergeCheckNone = "None"
-    /// The landing check row's value on a main line, which has no landing step (web `RUN_LANDING_CHECK_NOT_USED`).
-    public static let landingCheckNotUsed = "Not used"
     public static let mergeCheckNoneSays = "Work lands once it rebases cleanly."
 
     /// The words after the number: "At most 3 tasks at a time".
