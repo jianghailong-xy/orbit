@@ -4,6 +4,7 @@ import { isAbsolute } from 'node:path';
 
 import { MANAGED_RUNNER_BACKENDS } from './managed-runner-backend';
 import { capacityBudget, computeShare, quantityUnits, storageShare } from './managed-runner-capacity';
+import { parseSandboxDeadlines, type SandboxDeadlineProfile } from './sandbox-deadlines';
 
 /**
  * The environment a managed runner manager may act in: one authorized test environment, named in a
@@ -183,6 +184,11 @@ export interface ManagedRunnerSandboxProfile {
   sandboxProbeTargets: string[];
   /** The public DNS resolvers a sandbox Pod gets in place of the cluster's (`dnsPolicy: None`; at most three). */
   sandboxResolvers: string[];
+  /**
+   * How long each lifecycle state may last (sandbox-deadlines.ts, §6), as the operator wrote it: absent, or any of its
+   * fields; §6's default applies to the rest.
+   */
+  deadlines?: SandboxDeadlineProfile;
 }
 
 /**
@@ -511,7 +517,8 @@ function sandboxOf(
     }),
     sandboxResolvers: list('sandbox.sandboxResolvers', 1, 3, (entry) => (publicIpv4(entry) ? null : 'is not a public IPv4 address')),
   };
-  return sandbox;
+  const deadlines = parseSandboxDeadlines(at('sandbox.deadlines'), problems);
+  return deadlines === undefined ? sandbox : { ...sandbox, deadlines };
 }
 
 /** The retry backoff of the lifecycle, read first: its two bounds are compared before the rest. */

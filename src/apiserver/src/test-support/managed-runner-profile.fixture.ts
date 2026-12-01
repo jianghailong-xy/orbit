@@ -94,5 +94,15 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
     sandboxBlockedCidrs: ['203.0.113.10/32', '198.51.100.0/24'],
     sandboxProbeTargets: ['10.0.0.1:6443', '192.168.1.5:22', '169.254.169.254:80'],
     sandboxResolvers: ['1.1.1.1', '8.8.8.8'],
+    // §6's defaults, written out as an operator would (sandbox-deadlines.ts).
+    deadlines: {
+      resolvingSeconds: 60,
+      provisioningSeconds: 300,
+      unpacking: { pullSeconds: 300, megabytesPerSecond: 10 },
+      startingSeconds: 300,
+      seeding: { stallSeconds: 120, capSeconds: 3600 },
+      wakingSeconds: 600,
+      stoppingSeconds: 300,
+    },
   };
 }

@@ -120,6 +120,12 @@ test('the loader reads only the explicit path, and refuses none, a relative one,
 test('the sandbox section is optional, and a complete one is accepted as it is', () => {
   const profile = testManagedRunnerProfile({ sandbox: true });
   assert.deepEqual(parseManagedRunnerProfile(structuredClone(profile)), { ok: true, profile });
+  // Its deadlines are optional too, whole or in part: what is absent is §6's default where it is read.
+  const { deadlines: _all, ...noDeadlines } = profile.sandbox!;
+  const withoutDeadlines = { ...profile, sandbox: noDeadlines };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(withoutDeadlines)), { ok: true, profile: withoutDeadlines });
+  const someDeadlines = { ...profile, sandbox: { ...noDeadlines, deadlines: { unpacking: { megabytesPerSecond: 34.8 } } } };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(someDeadlines)), { ok: true, profile: someDeadlines });
   const without = parseManagedRunnerProfile(structuredClone(testManagedRunnerProfile()));
   assert.ok(without.ok && without.profile.backend !== 'docker' && without.profile.sandbox === undefined, 'absent: no sandboxes');
 });
@@ -166,6 +172,14 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['four resolvers', (s) => (s.sandboxResolvers = ['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4']), /sandbox\.sandboxResolvers must be a list of 1 to 3 entries/],
     ['a private resolver', (s) => (s.sandboxResolvers = ['10.0.0.2']), /sandboxResolvers\[0\] is not a public IPv4 address/],
     ['a resolver by name', (s) => (s.sandboxResolvers = ['dns.google']), /sandboxResolvers\[0\] is not a public IPv4 address/],
+    ['deadlines that are no object', (s) => (s.deadlines = 600), /sandbox\.deadlines must be an object/],
+    ['an unknown deadline', (s) => (s.deadlines.runningSeconds = 60), /sandbox\.deadlines\.runningSeconds is not a sandbox deadline/],
+    ['a deadline of no time', (s) => (s.deadlines.startingSeconds = 0), /sandbox\.deadlines\.startingSeconds must be a whole number of seconds/],
+    ['a fractional deadline', (s) => (s.deadlines.wakingSeconds = 1.5), /sandbox\.deadlines\.wakingSeconds must be a whole number of seconds/],
+    ['a deadline past a day', (s) => (s.deadlines.seeding.capSeconds = 86_401), /sandbox\.deadlines\.seeding\.capSeconds must be a whole number/],
+    ['an unpack rate of zero', (s) => (s.deadlines.unpacking.megabytesPerSecond = 0), /sandbox\.deadlines\.unpacking\.megabytesPerSecond must be a positive number/],
+    ['an unknown unpack field', (s) => (s.deadlines.unpacking.copySeconds = 60), /sandbox\.deadlines\.unpacking\.copySeconds is not one of/],
+    ['a seeding that is no object', (s) => (s.deadlines.seeding = 120), /sandbox\.deadlines\.seeding must be an object/],
   ];
   for (const [what, change, expected] of cases) {
     const result = withSandbox(change);

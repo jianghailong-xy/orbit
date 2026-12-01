@@ -19,5 +19,14 @@
   },
   "sandboxBlockedCidrs": ["REPLACE_ME"],
   "sandboxProbeTargets": ["REPLACE_ME"],
-  "sandboxResolvers": ["REPLACE_ME"]
+  "sandboxResolvers": ["REPLACE_ME"],
+  "deadlines": {
+    "resolvingSeconds": 60,
+    "provisioningSeconds": 300,
+    "unpacking": { "pullSeconds": 300, "megabytesPerSecond": 10 },
+    "startingSeconds": 300,
+    "seeding": { "stallSeconds": 120, "capSeconds": 3600 },
+    "wakingSeconds": 600,
+    "stoppingSeconds": 300
+  }
 }
