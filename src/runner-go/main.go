@@ -993,6 +993,8 @@ func cmdRun() {
 	// Before anything reads HOME, ORBIT_HOME or PATH — loadConfig below is already one
 	// such reader — settle what this process's environment actually is.
 	resolveRunnerEnv()
+	// Every git this runner and its sessions start reads paths longer than MAX_PATH (git_long_paths_windows.go).
+	enableGitLongPaths()
 	// Runner startup is a trusted path (unlike an agent-invoked read-only CLI
 	// command), so migrate the legacy 0755/0644 credential storage before use.
 	if err := hardenConfigStorage(); err != nil && !os.IsNotExist(err) {
