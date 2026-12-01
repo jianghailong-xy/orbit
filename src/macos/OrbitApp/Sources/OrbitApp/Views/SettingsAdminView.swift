@@ -131,15 +131,16 @@ struct SettingsView: View {
     /// run 43775274262).
     private var form: some View {
         Form {
-            #if os(macOS)
-            if inSettingsWindow {
-                allSections
-            } else {
-                pageSections
-            }
-            #else
-            allSections
-            #endif
+            accountSection.macPage(.profile, shown: visiblePage)
+            machinesSection.macPage(.machines, shown: visiblePage)
+            // Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations page, as groups of this form.
+            GithubSettingsSections().macPage(.github, shown: visiblePage)
+            preferencesSection.macPage(.general, shown: visiblePage)
+            translationSection.macPage(.general, shown: visiblePage)
+            orchestrationSection.macPage(.general, shown: visiblePage)
+            passwordSection.macPage(.profile, shown: visiblePage)
+            AccessTokensSection().macPage(.accessTokens, shown: visiblePage)
+            updatesSection.macPage(.updates, shown: visiblePage)
         }
         .orbitRevealSurface()   // reveal the unified `orbitSurface` behind the grouped form
         .formStyle(.grouped)
@@ -161,43 +162,8 @@ struct SettingsView: View {
         // Another client changed it: follow the account.
         .onChange(of: model.user?.preferences?.translationBilingual) { bilingual = model.user?.preferences?.translationBilingual == true }
     }
-    @ViewBuilder
-    private var allSections: some View {
-        accountSection
-        machinesSection
-        // Settings → GitHub (docs/github-workspace-design.md §8): the web's Integrations page, as groups of this form.
-        GithubSettingsSections()
-        preferencesSection
-        translationSection
-        orchestrationSection
-        passwordSection
-        AccessTokensSection()
-        updatesSection
-    }
-
-    #if os(macOS)
-    /// One page of the web's Settings sidebar at a time (`SettingsMacNav`).
-    @ViewBuilder
-    private var pageSections: some View {
-        switch page {
-        case .general:
-            preferencesSection
-            translationSection
-            orchestrationSection
-        case .profile:
-            accountSection
-            passwordSection
-        case .accessTokens:
-            AccessTokensSection()
-        case .github:
-            GithubSettingsSections()
-        case .machines:
-            machinesSection
-        case .updates:
-            updatesSection
-        }
-    }
-    #endif
+    /// The page the main window's Settings shows; nil in the Settings window (⌘,), which lists every section.
+    private var visiblePage: SettingsMacPage? { inSettingsWindow ? nil : page }
 
     @ViewBuilder
     private var accountSection: some View {
@@ -765,6 +731,13 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .github: return "Integrations"
         case .machines, .updates: return "Machines"
         }
+    }
+}
+
+extension View {
+    /// Draws this section only while its page is the one showing (`shown` nil shows every page).
+    @ViewBuilder func macPage(_ own: SettingsMacPage, shown: SettingsMacPage?) -> some View {
+        if shown == nil || shown == own { self }
     }
 }
 
