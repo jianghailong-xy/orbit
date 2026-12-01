@@ -14120,6 +14120,40 @@ button.chat-jump-start:hover {
 .start-card-dialog .orbit-overlay-title:empty {
   display: none;
 }
+/* From 1200px the start dialog is wide and two columns (docs/mocks/start-review-graph-left, board 02):
+   the card's head, then the project's name and who asked across the top, the plan's graph on the left
+   and the coordinator's words, the criteria and how it runs on the right, each column scrolling on
+   its own, and the presses at the right under them. The graph's column is 680px: wide enough for it
+   to keep the fit the start-card-web-width board ruled (0.7x or more, else the plan by level) and to
+   draw larger than that. Keep the breakpoint identical to START_REVIEW_WIDE_QUERY. */
+@media (min-width: 1200px) {
+  .orbit-dialog-viewport:has(> .start-card-dialog) {
+    --start-review-width: min(1320px, calc(100vw - 48px));
+    padding: 24px 0;
+  }
+  .start-card-dialog { display: flex; flex-direction: column; height: min(820px, calc(100dvh - 48px)); }
+  .start-card-dialog > .orbit-overlay-body { display: flex; flex: 1; min-height: 0; }
+  .start-card-dialog .start-card { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+  .start-card-dialog .start-card > .approval-body {
+    flex: 1; min-height: 0; max-height: none;
+    display: grid; grid-template-columns: minmax(0, 680px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: 0; overflow: hidden;
+  }
+  .start-card-dialog .start-card-head {
+    grid-column: 1 / -1; grid-row: 1; padding: 10px 14px 12px; border-bottom: 1px solid var(--border-subtle);
+  }
+  .start-card-dialog .start-card-side,
+  .start-card-dialog .start-card-main {
+    grid-row: 2; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 14px 12px;
+  }
+  .start-card-dialog .start-card-side { grid-column: 1; border-right: 1px solid var(--border-subtle); }
+  .start-card-dialog .start-card-main { grid-column: 2; }
+  .start-card-dialog .start-card-side > .start-card-section:first-child,
+  .start-card-dialog .start-card-main > :first-child { margin-top: 14px; }
+  .start-card-dialog .start-card > .approval-body > .settlement-card-error { grid-column: 1 / -1; grid-row: 3; margin: 8px 14px; }
+  .start-card-dialog .start-card-bar .card-actions { justify-content: flex-end; }
+  .start-card-dialog .start-card-caption { text-align: right; }
+}
 /* The plan as the project page's task graph (`StartPlanGraph`), drawn only while it fits. */
 .start-card-graph {
   margin: 2px 0 6px;
