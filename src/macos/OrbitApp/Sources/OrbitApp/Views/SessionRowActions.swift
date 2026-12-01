@@ -40,6 +40,27 @@ enum SessionRowAction {
     }
 }
 
+/// What can be done to the rows picked with Shift/⌘-click on the Mac's list, all at once.
+enum SessionPickAction { case trash, restore, purge }
+
+/// The rows picked on the Mac's list (more than one) and what acts on them: a picked row's menu offers
+/// the bulk actions in place of its own (docs/mocks/session-multi-select-trash).
+struct SessionPick {
+    let ids: [String]
+    let act: (SessionPickAction) -> Void
+}
+
+private struct SessionPickKey: EnvironmentKey {
+    static let defaultValue: SessionPick? = nil
+}
+
+extension EnvironmentValues {
+    var sessionPick: SessionPick? {
+        get { self[SessionPickKey.self] }
+        set { self[SessionPickKey.self] = newValue }
+    }
+}
+
 /// A plain session's row: `AgentSessionRow` through the shared shell (`SessionListRow`), with this
 /// session's actions. The rename editor and the purge confirmation live here, at the row's level.
 struct SessionRow: View {
@@ -81,6 +102,8 @@ struct SessionRow: View {
     @State private var renaming = false
     @State private var renameDraft = ""
     @State private var completionConfirmation: SessionCompletionConfirmation?
+    /// The Mac list's picked rows, when there are several (`SessionPick`).
+    @Environment(\.sessionPick) private var pick
     private var isCompleted: Bool { scope == .completed }
     private var isTrash: Bool { scope == .trash }
     private var canComplete: Bool { session.capabilities?.canComplete ?? true }
@@ -110,6 +133,28 @@ struct SessionRow: View {
     }
 
     @ViewBuilder private var menu: some View {
+        if let pick, pick.ids.contains(session.id) {
+            pickedMenu(pick)
+        } else {
+            rowMenu
+        }
+    }
+
+    /// A picked row's menu: what the picked rows can do together.
+    @ViewBuilder private func pickedMenu(_ pick: SessionPick) -> some View {
+        let n = pick.ids.count
+        if isTrash {
+            Button { pick.act(.restore) } label: { Label("Move \(n) to Open", systemImage: "tray.and.arrow.up") }
+            Divider()
+            Button(role: .destructive) { pick.act(.purge) } label: {
+                Label("Delete \(n) Permanently…", systemImage: "trash.slash")
+            }
+        } else {
+            Button(role: .destructive) { pick.act(.trash) } label: { Label("Move \(n) to Trash", systemImage: "trash") }
+        }
+    }
+
+    @ViewBuilder private var rowMenu: some View {
         // The project's sessions, in a group of their own above this session's actions.
         if let onSessions {
             Section {
