@@ -196,7 +196,8 @@ final class OwnerRequestsTests: XCTestCase {
         XCTAssertEqual(BrowserSignInCopy.fromSessionLine(request), "From session Release notes")
         XCTAssertEqual(BrowserSignInCopy.note,
                        "You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it.")
-        XCTAssertEqual([BrowserSignInCopy.openBrowser, BrowserSignInCopy.notNow], ["Open browser", "Not now"])
+        XCTAssertEqual([BrowserSignInCopy.openBrowser, BrowserSignInCopy.imSignedIn, BrowserSignInCopy.notNow],
+                       ["Open browser", "I’m signed in", "Not now"])
         XCTAssertEqual(BrowserSignInCopy.browserURL(baseURL: URL(string: "https://orbit.example.com/")!, runnerId: "runner-1")?.absoluteString,
                        "https://orbit.example.com/runners/runner-1/browser?control=1")
         XCTAssertNil(BrowserSignInCopy.browserURL(baseURL: URL(string: "https://orbit.example.com")!, runnerId: nil))
