@@ -357,7 +357,7 @@ class RealStackDeviceTest {
         signIn(); open("orbit-project:$id"); awaitTag("project-detail"); awaitIn("project-detail", unstarted.text("title")!!)
         awaitTag("project-start-own"); capture("stack-project-not-started")
         tap("project-start-own"); awaitTag("project-start-confirm"); capture("stack-project-start-sheet")
-        compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+        compose.onNodeWithTag("project-start-confirm").performClick()
         // The server decides what this project can start on: one with no repository is refused a project branch
         // and told how it can start. The sheet keeps the owner's choices and shows the server's own words.
         val refusal = hasText("That start was not recorded", substring = true)
@@ -365,11 +365,11 @@ class RealStackDeviceTest {
         if (projectRecord(id).text("startedAt") == null) {
             record("refused (shown in the sheet)", compose.onAllNodes(refusal).fetchSemanticsNodes().first().config.getOrNull(SemanticsProperties.Text)?.joinToString())
             record("startedAt after the refusal", projectRecord(id)["startedAt"])
-            compose.onNode(refusal).performScrollTo(); capture("stack-project-start-refused")
+            compose.onNode(refusal).assertExists(); capture("stack-project-start-refused")
             compose.onNodeWithTag("project-start-line").performScrollTo().performClick()
             compose.waitUntil(30_000) { compose.onAllNodesWithText(RunSettings.lineMain).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodesWithText(RunSettings.lineMain).onFirst().performClick()
-            compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+            compose.onNodeWithTag("project-start-confirm").performClick()
         }
         compose.waitUntil(60_000) { projectRecord(id).text("startedAt") != null }
         val started = projectRecord(id)
@@ -507,10 +507,10 @@ class RealStackDeviceTest {
         capture("stack-start-asked-1-top")
         compose.onNodeWithTag("$card-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = true, suggestedOff = true))
         capture("stack-start-asked-2-how-it-runs")
-        compose.onNodeWithTag("$card-level:1").performScrollTo().assertTextContains(StartProjectCopy.now)
-        compose.onNodeWithTag("$card-level:4").performScrollTo().assertTextContains(StartProjectCopy.you)
-        compose.onNodeWithTag("$card-caption").performScrollTo(); capture("stack-start-asked-3-plan-and-start")
-        compose.onNodeWithTag("$card:START").performScrollTo().performClick()
+        // The plan is drawn by the review's rule: the graph whole, or the fixed-height preview of one column (start-card-system.md §4).
+        compose.onNode(hasTestTag("$card-plan-fitted") or hasTestTag("$card-plan-preview")).performScrollTo()
+        compose.onNodeWithTag("$card-caption").assertExists(); capture("stack-start-asked-3-plan-and-start")
+        compose.onNodeWithTag("$card:START").performClick()
         compose.waitUntil(90_000) { projectRecord(id).text("startedAt") != null }
         record("after Start", projectRecord(id).let { "startedAt=${it.text("startedAt")} coordinatorEnabled=${it["coordinatorEnabled"]} coordinatorSessionId=${it.text("coordinatorSessionId")}" })
         val startedWith = record("GET /projects/$id/acceptance/confirmation → startedWith",
@@ -530,19 +530,19 @@ class RealStackDeviceTest {
         compose.onNodeWithTag("project-start-asked").assertTextEquals(StartProjectCopy.nobodyAskedLine(hasCoordinator = false))
         compose.onNodeWithTag("project-start-opens").performScrollTo().assertTextEquals(StartProjectCopy.opensCoordinator)
         capture("stack-start-own-1-top")
-        compose.onNodeWithTag("project-start-level:4").performScrollTo().assertTextContains(StartProjectCopy.you)
-        compose.onNodeWithTag("project-start-caption").performScrollTo().assertTextContains("Opens a coordinator", substring = true)
+        compose.onNode(hasTestTag("project-start-plan-fitted") or hasTestTag("project-start-plan-preview")).performScrollTo()
+        compose.onNodeWithTag("project-start-caption").assertTextContains("Opens a coordinator", substring = true)
         compose.onNodeWithTag("project-start-sheet").performTouchInput { swipeUp() }; capture("stack-start-own-2-plan-and-start")
-        compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+        compose.onNodeWithTag("project-start-confirm").performClick()
         // As in s07: the server decides what the project can start on, and a refusal stays on the card in its words.
         val refusal = hasText(StartProjectCopy.notRecorded, substring = true)
         compose.waitUntil(90_000) { projectRecord(id).text("startedAt") != null || compose.onAllNodes(refusal).fetchSemanticsNodes().isNotEmpty() }
         if (projectRecord(id).text("startedAt") == null) {
             record("refused (shown on the card)", compose.onAllNodes(refusal).fetchSemanticsNodes().first().config.getOrNull(SemanticsProperties.Text)?.joinToString())
-            compose.onNode(refusal).performScrollTo(); capture("stack-start-own-2b-refused")
+            compose.onNode(refusal).assertExists(); capture("stack-start-own-2b-refused")
             compose.onNodeWithTag("project-start-line").performScrollTo().performClick()
             compose.onNodeWithTag("project-start-line:MAIN").performClick()
-            compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+            compose.onNodeWithTag("project-start-confirm").performClick()
         }
         // The start commits, then opens the coordinator before it answers: a read between the two sees only the first.
         compose.waitUntil(90_000) { projectRecord(id).let { it.text("startedAt") != null && it.text("coordinatorSessionId") != null } }
