@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 41 |
-| `user` | 596 |
+| `public` | 42 |
+| `user` | 597 |
 | `admin` | 31 |
 | `runner` | 260 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **932** |
+| **Total** | **934** |
 
 ## Public routes
 
@@ -100,6 +100,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- | --- | --- |
 | `POST` | `/api/access-tokens/device/poll` | body `PollPatDeviceLoginDto` | `PatDeviceLoginController.poll` |
 | `POST` | `/api/access-tokens/device/start` | body `StartPatDeviceLoginDto` | `PatDeviceLoginController.start` |
+| `POST` | `/api/auth/apple` | body `AppleSignInDto` | `AppleAuthController.signIn` |
 | `POST` | `/api/auth/bootstrap` | body `BootstrapDto` | `AuthController.bootstrap` |
 | `GET` | `/api/auth/google/callback` | query `code`, `error`, `state` | `GoogleAuthController.callback` |
 | `POST` | `/api/auth/google/exchange` | body `GoogleExchangeDto` | `GoogleAuthController.exchange` |
@@ -652,6 +653,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/terminals/requests/:id/deny` | path `id` | `TerminalsController.deny` |
 | `DELETE` | `/api/terminals/self` | — | `TerminalsController.revokeSelf` |
 | `GET` | `/api/terminals/self` | — | `TerminalsController.self` |
+| `DELETE` | `/api/users/me` | — | `UsersController.closeAccount` |
 | `GET` | `/api/users/me` | — | `UsersController.me` |
 | `PATCH` | `/api/users/me` | body `UpdateProfileDto` | `UsersController.updateProfile` |
 | `DELETE` | `/api/users/me/avatar` | — | `UsersController.removeAvatar` |

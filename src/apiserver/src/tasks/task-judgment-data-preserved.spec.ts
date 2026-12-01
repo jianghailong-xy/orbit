@@ -3654,7 +3654,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 1900 builds the index session_assigned_runner_idx on session.assigned_runner_id CONCURRENTLY (catalog only, no
       // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
       // changes.
-      '1900_session_assigned_runner_idx'],
+      '1900_session_assigned_runner_idx',
+      // 1913 adds the nullable user.closed_at and user_identity.refresh_token_enc (catalog only, no default, no row
+      // rewritten) and widens user_identity_provider_chk to admit 'apple'. Only `user` and `user_identity` are touched;
+      // no trigger, function, preserved relation or DONE fence changes.
+      '1913_account_closure_apple_sign_in'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

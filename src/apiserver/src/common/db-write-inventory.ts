@@ -1089,6 +1089,18 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "None inside. After commit, the exchange issues the session through AuthService.completeLogin.",
     answer: "A unique violation (P2002) is read again once by the exchange. Anything else — a second violation included — reaches the global boundary, a typed 503 for a transient conflict and a 500 otherwise, with nothing written; the ticket was spent at its first presentation, so the person signs in again.",
   },
+  // Signing in with Apple (auth/apple-login.service.ts): a first sign-in links its account, as Google's does.
+  {
+    at: 'auth/apple-login.service.ts#link',
+    shape: 'TX_BARE',
+    locks: "The same as auth/google-login.service.ts#link: inserts only — for a SIGNUP one `user` row under its unique email index; one user_identity row under (provider, subject) and (user_id, provider), FOR KEY SHARE on the `user` row it names; one `activity` row; for a SIGNUP a read of email_settings and one email_outbox row. None of these tables has a trigger.",
+    identity: "The Apple ID's (provider, subject); for a SIGNUP also the email the account is opened under, and for an AUTO link the (user_id, provider) of the account linked.",
+    isolation: '',
+    attempts: 1,
+    replay: "Not retried: a unique violation is the answer. The loser rolls back whole and AppleLoginService.signIn resolves once more, where it finds the identity the winner linked.",
+    effects: "None inside. After commit, the refresh token is kept (keepRefreshToken) and the session issued through AuthService.completeLogin.",
+    answer: "A unique violation (P2002) is resolved again once. Anything else reaches the global boundary — a typed 503 for a transient conflict, a 500 otherwise — with nothing written; the person signs in again.",
+  },
   // An administrator creating an account, or resetting its password (users.util.ts): the account and its welcome email row.
   {
     at: 'users/users.util.ts#createOrResetUser',
@@ -1147,6 +1159,18 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     replay: "Not retried, and nothing to retry: the UPDATE is conditional on the state it changes, so asking again does nothing and records nothing. The refusals before the transaction — the administrator's own account, the last administrator not disabled — are reads, not locks: two administrators disabling each other at the same instant can both pass them, as two demotions or deletions of the last administrators can.",
     effects: "After commit: DisabledAccounts.reload reads the disabled accounts again for this server's JwtAuthGuard and pool gateways. It writes nothing; every other server reads them within 30 seconds.",
     answer: "A conflict reaches the global boundary — a typed 503 for a transient one, a 500 otherwise — with nothing written; the administrator can simply ask again.",
+  },
+  // Deleting one's own account (DELETE /users/me, users/account-closure.ts).
+  {
+    at: 'users/account-closure.ts#close',
+    shape: 'TX_RETRIED',
+    locks: "The `user` row FOR UPDATE first (the owner graph mutex, rank 10), then an unlocked count of enabled administrators and a read of the account's Apple identities, then the UPDATE of that same `user` row, then DELETEs of rows that only reference it — refresh_token, personal_access_token, pat_device_login, user_identity, oauth_login_flow, device_token, client_version, user_avatar, service_token, enrollment_token, terminal_login, terminal_credential, key_gateway_token, model_provider (cascading to its aliases, pool memberships, gateway tokens and usage, and account health), account_secret (owner_request_secret SET NULL), github_connection, drive_mount_credential, share_link, session_guest — and one `activity` row. Each DELETE re-checks nothing upward: the `user` row it points at is already held FOR UPDATE.",
+    identity: "The account's id. The row is re-read under its own lock: an account already closed is answered as it is, with nothing written.",
+    isolation: '',
+    attempts: 4,
+    replay: "Every read is inside the closure, under the `user` row's lock; the deletes are by owner and remove whatever is there at that moment, so a re-run after a rolled-back attempt does the same work once.",
+    effects: "None inside. After commit: DisabledAccounts.reload, and each kept Apple refresh token revoked at Apple's endpoint; a failure there is logged and the closure stands.",
+    answer: "Typed 503 from the global boundary once the retries are spent; nothing was written, and the person can ask again.",
   },
   {
     at: 'providers/pool-login-gateway.service.ts#rotate',
@@ -3595,7 +3619,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'schedules/schedules.service.ts#lockSchedule', under: 'schedules.update, .undo, .decide and the controls: the one schedule row FOR UPDATE, after the advisory key' },
   // A new account's welcome email row (docs/welcome-email-design.md §3.3): a plain read of email_settings, then one
   // INSERT into email_outbox under its unique (kind, user_id) and its foreign key to the account just inserted.
-  { at: 'email/email-outbox.ts#enqueueWelcome', under: 'auth/google-login.service.ts#link (a SIGNUP) and users/users.util.ts#createOrResetUser (a new account)' },
+  { at: 'email/email-outbox.ts#enqueueWelcome', under: 'auth/google-login.service.ts#link and auth/apple-login.service.ts#link (a SIGNUP) and users/users.util.ts#createOrResetUser (a new account)' },
   { at: 'runners/claude-account-swap.ts#swapClaudeAccountRecords', under: "sessions/sessions.service.ts#applyClaudeAccountSwap: the runner row FOR UPDATE fenced on the pending swap, then its UPDATE, the workspace UPDATE of claude_account on that runner, the session UPDATE of claude_account on that runner, a session UPDATE per session whose account nothing chose, and the reload turns of the live ones" },
   // A session guest's invitation email row (migration 0618): a plain read of email_settings, then one INSERT into
   // email_outbox ... ON CONFLICT DO NOTHING under its unique NULLS NOT DISTINCT (kind, user_id, session_id).
@@ -4256,6 +4280,8 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "auth/google-login.service.ts#burn", class: "ONE_ROW_CAS", statements: 1, note: "Ends a flow whose callback was refused, guarded on PENDING: an AUTHENTICATED flow's ticket stays its client's, and a flow already ended is left ended. A DELETE: the LINK flow's user foreign key is only read, and nothing points at the row." },
   { at: "auth/google-login.service.ts#authenticate", class: "ONE_ROW_CAS", statements: 1, note: "Writes the verified identity and the ticket's hash onto a flow, guarded on PENDING, so of two callbacks presenting one state only one is handed a ticket; the other is told GOOGLE_FLOW_EXPIRED." },
   { at: "auth/google-login.service.ts#redeem", class: "ONE_ROW_CAS", statements: 1, note: "The DELETE … WHERE ticket_hash = $1 AND status = 'AUTHENTICATED' RETURNING that the exchange (§4.3) and a link's confirmation (§5.3) take their flow with: the ticket is spent by the statement that reads it, so of two presentations at once one gets the row and the other none. Hand-written because Prisma's delete answers a row by reading it first." },
+  { at: "auth/apple-login.service.ts#signInLinked", class: "ONE_ROW_BY_KEY", statements: 1, note: "Brings a linked Apple identity up to date at sign-in — the email Apple reported and the time — by its primary key. The `user_id` foreign key is not written, so it takes no parent lock." },
+  { at: "auth/apple-login.service.ts#keepRefreshToken", class: "ONE_ROW_BY_KEY", statements: 1, note: "After a sign-in, the refresh token Apple traded for the authorization code, sealed, onto the identity found by its unique (provider, subject) and the account it signed in. Writing it twice writes the newer token; no foreign key is written." },
   { at: "auth/google-login.service.ts#signInLinked", class: "ONE_ROW_BY_KEY", statements: 1, note: "Brings a linked Google identity up to date at sign-in — the email, Workspace domain and time Google reported — by its primary key. The `user_id` foreign key is not written, so it takes no parent lock." },
   { at: "auth/sign-in-providers.service.ts#updateGoogle", class: "ONE_ROW_BY_KEY", statements: 1, note: "An administrator's save of the Google sign-in setting: one INSERT … ON CONFLICT (provider) DO UPDATE of the one `google` row, keyed by its primary key. `sign_in_provider` has no foreign key and no trigger, so the statement takes that row and nothing else. Two saves racing both land, the later one whole, as two saves one after the other would." },
   { at: "github/github-app-config.service.ts#update", class: "ONE_ROW_BY_KEY", statements: 1, note: "An administrator's save of the GitHub App (PUT /admin/integrations/github, docs/github-workspace-design.md §5.1), after GitHub's GET /app vouched for it outside any transaction: one INSERT … ON CONFLICT (id) DO UPDATE of the one `github` row of github_app_config. The table has no foreign key and no trigger, so the statement takes that row and nothing else. Two saves racing both land, the later one whole, as two saves one after the other would." },

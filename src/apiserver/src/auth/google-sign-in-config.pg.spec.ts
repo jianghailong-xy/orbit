@@ -65,7 +65,7 @@ const MIGRATION = readFileSync(
 );
 const CLIENT_ID = `1234-${RUN}.apps.googleusercontent.com`;
 const SECRET = `GOCSPX-${RUN}-not-a-real-secret`;
-const OFF = { password: true, google: false, googleSignup: false };
+const OFF = { password: true, google: false, googleSignup: false, apple: false, appleSignup: false };
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
@@ -333,9 +333,9 @@ test('Google sign-in configuration: off until an administrator turns it on, the 
     stored.add(onRow.client_secret_enc);
     assert.notEqual(onRow.client_secret_enc, withSecret.client_secret_enc, 'a fresh IV each time the secret is saved');
     assert.equal(decryptSecret(onRow.client_secret_enc), SECRET);
-    assert.deepEqual((await ask('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: false });
+    assert.deepEqual((await ask('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: false, apple: false, appleSignup: false });
     await ask('PUT', '/api/admin/sign-in/google', admin.accessToken, { enabled: true, clientId: CLIENT_ID, signupPolicy: 'OPEN' });
-    assert.deepEqual((await ask('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: true });
+    assert.deepEqual((await ask('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: true, apple: false, appleSignup: false });
     const started = await ask('GET', `/api/auth/google/start?client=web&code_challenge=${'a'.repeat(43)}`);
     assert.notEqual(started.headers.location, '/login?google_error=GOOGLE_NOT_CONFIGURED', started.text);
 
@@ -360,7 +360,7 @@ test('Google sign-in configuration: off until an administrator turns it on, the 
       enabled: true, clientId: CLIENT_ID, hasSecret: true, secretUnreadable: true,
       signupPolicy: 'OPEN', redirectUri: REDIRECT_URI,
     }, 'the rotated secret is reported unreadable, in one answer the admin area can act on');
-    assert.deepEqual((await ask('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: true });
+    assert.deepEqual((await ask('GET', '/api/auth/methods')).json, { password: true, google: true, googleSignup: true, apple: false, appleSignup: false });
 
     // Entering the secret again clears it, as the admin area's warning tells an administrator to.
     const again = await ask('PUT', '/api/admin/sign-in/google', admin.accessToken,

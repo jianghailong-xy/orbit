@@ -280,6 +280,13 @@ services:
       APNS_PRODUCTION_KEY_ID: "${APNS_PRODUCTION_KEY_ID:-}"
       APNS_TEAM_ID: "${APNS_TEAM_ID:-}"
       APNS_BUNDLE_ID: "${APNS_BUNDLE_ID:-io.orbitd.app}"
+      # Optional Sign in with Apple for the iOS and macOS apps (docs/configuration.md): off while CLIENT_IDS is empty.
+      # The key (base64 of the Sign in with Apple .p8) lets a deleted account's Apple sign-in be revoked at Apple.
+      APPLE_SIGN_IN_CLIENT_IDS: "${APPLE_SIGN_IN_CLIENT_IDS:-}"
+      APPLE_SIGN_IN_SIGNUP: "${APPLE_SIGN_IN_SIGNUP:-}"
+      APPLE_SIGN_IN_TEAM_ID: "${APPLE_SIGN_IN_TEAM_ID:-}"
+      APPLE_SIGN_IN_KEY_ID: "${APPLE_SIGN_IN_KEY_ID:-}"
+      APPLE_SIGN_IN_KEY: "${APPLE_SIGN_IN_KEY:-}"
       # FCM HTTP v1 for GMS Android. PRIVATE_KEY is base64 of the service account PEM.
       FCM_PROJECT_ID: "${FCM_PROJECT_ID:-}"
       FCM_CLIENT_EMAIL: "${FCM_CLIENT_EMAIL:-}"
