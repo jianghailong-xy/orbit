@@ -38,7 +38,6 @@ func standOnFakeProcessTable(t *testing.T, mounts ...string) {
 	t.Cleanup(func() { procDir = previous })
 }
 
-
 // standWithoutMountTable has the sweep read a process table with no processes and no mount table.
 func standWithoutMountTable(t *testing.T) {
 	t.Helper()

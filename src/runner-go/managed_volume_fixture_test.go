@@ -15,7 +15,7 @@ type managedVolume struct {
 func newManagedVolume(t *testing.T) managedVolume {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setTestUserHome(t, home)
 	t.Setenv("ORBIT_HOME", filepath.Join(home, ".orbit"))
 	repo := filepath.Join(reposRoot(), "default")
 	if err := os.MkdirAll(repo, 0o755); err != nil {

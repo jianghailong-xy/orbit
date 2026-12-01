@@ -199,7 +199,7 @@ func checkoutBytes(path string) uint64 {
 	type inode struct{ dev, ino uint64 }
 	var total uint64
 	linksSeen := map[inode]uint64{}
-	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
@@ -207,7 +207,7 @@ func checkoutBytes(path string) uint64 {
 		if err != nil || info.Size() <= 0 {
 			return nil
 		}
-		st, ok := unixStatOf(info)
+		st, ok := fileLinksOf(p, info)
 		if !ok {
 			return nil
 		}

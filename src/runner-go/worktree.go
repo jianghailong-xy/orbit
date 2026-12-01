@@ -4018,7 +4018,7 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 	repo := gitCommonDir(path)
 	aside := filepath.Join(root, reclaimingCheckoutPrefix+name)
 	removal := storage.removing(path)
-	if err := os.Rename(path, aside); err != nil {
+	if err := moveCheckoutAside(path, aside); err != nil {
 		_, _ = git(path, "update-ref", "-d", absentRefName(name))
 		logln("gc: keeping checkout", name+": moving it aside failed:", err)
 		return false, err

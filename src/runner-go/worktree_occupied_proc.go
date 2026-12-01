@@ -70,3 +70,8 @@ func occupiedCheckouts(root string) (map[string]bool, error) {
 	}
 	return occupied, nil
 }
+
+// moveCheckoutAside renames a checkout out of its path, before it is removed under the other name.
+func moveCheckoutAside(path, aside string) error {
+	return os.Rename(path, aside)
+}

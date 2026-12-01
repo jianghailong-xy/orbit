@@ -316,3 +316,19 @@ func readVolumeMountPoints() ([]string, error) {
 		}
 	}
 }
+
+// moveCheckoutAside renames a checkout out of its path, before it is removed under the other name. Windows renames no
+// directory while anything holds a file or directory under it open, however briefly: an antivirus scan or the search
+// indexer opening a file it has just noticed is enough. Such a hold is tried again for a second; one that lasts is a
+// holder the look did not see, and the checkout stays.
+func moveCheckoutAside(path, aside string) error {
+	var err error
+	for range 10 {
+		err = os.Rename(path, aside)
+		if err == nil || !(errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)) {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return err
+}
