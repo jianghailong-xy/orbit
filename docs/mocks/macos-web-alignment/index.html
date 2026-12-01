@@ -278,12 +278,12 @@ modifier): the iPhone app compiles the same views.</p>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Layout</td><td>One full-width timeline in the panel.</td><td>Timeline column (400–760 px) plus an empty "Select a scheduled task" detail column.</td><td>Timeline full width while nothing is selected (Foundation: empty detail columns).</td>
-      <td><code>Views/ScheduledMacPage.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/ScheduledMacPage.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: the timeline takes the panel's full width while nothing is selected (foundation), with the web's 44 pt side margins.</td></tr>
     <tr><td>2</td><td>Timeline</td><td>Title 30 px bold brand, rows 14 px with a 13 px grey rule line, composer field at the foot with a workspace menu.</td><td>The same structure and copy at slightly smaller sizes (title 22 pt, rows 13 pt).</td><td>Type sizes only.</td>
-      <td><code>Views/ScheduledMacPage.swift</code><br><code>Views/ScheduleCards.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/ScheduledMacPage.swift</code><br><code>Views/ScheduleCards.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: title and count 30 pt bold (brand and grey), group heads 17 pt bold with a rule under them, hairline row rules, the filter pill's border in the web's grey, selection in the brand tint. Left: the row time reads 13 pt grey where the web uses 14.</td></tr>
   </tbody></table>
 </section>
 
@@ -302,12 +302,12 @@ modifier): the iPhone app compiles the same views.</p>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Layout</td><td>A full-width page: title 20 px, an explanatory line, Active / Needs attention / Triggered history tabs with counts, then a card per watch (Watching badge, what it waits for, the target as a link, progress, updated, then, expires, Pause / Stop / Details).</td><td>A list column ("Active", "History") with compact rows and a "Select a watch" placeholder.</td><td>Tabs and full cards in the page; the detail column only for Details.</td>
-      <td><code>Views/FollowingView.swift</code><br><code>Views/WatchViews.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/FollowingView.swift</code><br><code>Views/WatchViews.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: the page is the web's: intro line, Active / Needs attention / Triggered history tabs with counts, and a card per watch (Watching badge, what it waits for, the target as a link with its kind, progress, updated, then, expires, Pause / Stop / Details). Details opens the record in the detail column. Left: no progress bar under PROGRESS.</td></tr>
     <tr><td>2</td><td>Watch title</td><td>"When the task finishes" (what it waits for), target named.</td><td>"Watching 1 target" with the condition as a grey line.</td><td>Lead with the condition and name the target, as the web.</td>
-      <td><code>Views/FollowingView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/FollowingView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: cards lead with "When the task finishes" (the condition) and name the target as a link.</td></tr>
   </tbody></table>
 </section>
 
@@ -326,12 +326,12 @@ modifier): the iPhone app compiles the same views.</p>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Navigation</td><td>Settings replaces the app sidebar with its own: Back to Orbit, Search settings, Personal (General, Notifications, Appearance, Profile, Shared links, Access tokens, Secrets), Integrations, Machines, Providers, Workspaces.</td><td>Settings is one long scrolling column in the app sidebar's section (Account, Machines &amp; models, GitHub, Preferences…) with a placeholder detail column; ⌘, opens a separate native Settings window.</td><td>A settings sidebar with the web's groups and one page per entry in the detail column (open decision: native Settings window).</td>
-      <td><code>Views/SettingsAdminView.swift</code><br><code>Views/MainView.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/SettingsAdminView.swift</code><br><code>Views/MainView.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Partly done: the Settings page has the web's grouped list (Personal, Integrations, Machines) and shows one page per entry: General, Profile, Access tokens, GitHub, Machines &amp; models, Updates. The native Settings window (⌘,) keeps its single column (open decision). Left: pages the Mac does not have yet (Notifications, Appearance, Shared links, Secrets, Feishu, Providers, Workspaces), the machine list inside the sidebar, Back to Orbit and Search settings. These need the owner's call or a follow-up task.</td></tr>
     <tr><td>2</td><td>General page</td><td>Title "General" 22 px semibold; grouped cards (New sessions, Translation, 15 px semibold group titles) with 14 px labels, 13 px grey descriptions, switches on the right, warnings in an amber box.</td><td>Account first (photo, name, email, role); the General options sit lower under Preferences.</td><td>Order and grouping as the web's General page.</td>
-      <td><code>Views/SettingsAdminView.swift</code><br><code>Views/SettingsSheet.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/SettingsAdminView.swift</code><br><code>Views/SettingsSheet.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Partly done: General now opens first and groups Preferences, Translation and Orchestration, and Profile carries the account. Left: the web's card titles, 13 pt descriptions under every label and the amber warning boxes are still the grouped form's look.</td></tr>
   </tbody></table>
 </section>
 
@@ -350,14 +350,14 @@ modifier): the iPhone app compiles the same views.</p>
   </div>
   <h3 class="diff-h">Differences</h3>
   <table class="diff">
-  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th></tr></thead>
+  <thead><tr><th>#</th><th>Area</th><th>Web</th><th>Mac before</th><th>Change on the Mac</th><th>Swift file(s)</th><th>Scope</th><th>After</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>Navigation</td><td>A machine is a Settings page (/settings/machines/:id) reached from the Settings sidebar's Machines group; no machines list page.</td><td>"Machines &amp; models": a list column (Needs you, Machines, Add Runner, API keys, Model tiers) and the machine in the detail column; reached from Settings.</td><td>Follows Settings (open decision: keep Machines &amp; models as a Mac list page).</td>
-      <td><code>Views/SkillsRunnersView.swift</code><br><code>Views/MachinesAndModelsSections.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/SkillsRunnersView.swift</code><br><code>Views/MachinesAndModelsSections.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Not changed: the Mac keeps Machines &amp; models as a list page (open decision). The Settings page links to it.</td></tr>
     <tr><td>2</td><td>Machine header</td><td>Name 24 px semibold, status pill "Offline · last seen …", host and version line, ⋯ button.</td><td>Machine icon tile with status dot, name 15 pt, status and host lines.</td><td>Header as the web (no icon tile, status pill).</td>
-      <td><code>Views/RunnerPageParts.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/RunnerPageParts.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: no icon tile; the name at 24 pt semibold, a status pill ("Online · 0 of 6 running" with the dot) and the host and version line. Left: the ⋯ button and "Last check-in".</td></tr>
     <tr><td>3</td><td>Sections</td><td>Resources (CPU, Memory, Disk tiles), Engines table (engine, sign-in, quota, Add account, ⋯), then Capacity.</td><td>Resources, then Capacity before Engines; engines as disclosure rows.</td><td>Section order and the engines table layout.</td>
-      <td><code>Views/RunnerPageParts.swift</code><br><code>Views/RunnerEnginePage.swift</code></td><td><span class="scope scope-p">page-specific</span></td></tr>
+      <td><code>Views/RunnerPageParts.swift</code><br><code>Views/RunnerEnginePage.swift</code></td><td><span class="scope scope-p">page-specific</span></td><td class="after">Done: Resources, Engines, then Capacity (Mac only; the iPhone keeps its order). Left: the engines table (sign-in, quota and Add account columns) is still disclosure rows.</td></tr>
   </tbody></table>
 </section>
 <div class="block" id="decisions">
