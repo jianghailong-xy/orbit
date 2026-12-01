@@ -1,0 +1,366 @@
+/**
+ * No Pod is created while live apiserver processes pin different runner images (docs/managed-runner-image-skew-plan.md,
+ * S3, the create half). Two managers on one database, each with its own profile and an `imageAgreement` bound to its
+ * own image, as the runtime builds them on Kubernetes: process A pins the world's image, process B a new one. The
+ * processes are real ControlPlaneLeaders, whose connection holds the advisory lock that is liveness, with the rows
+ * their presence would write inserted by hand. The in-memory Kubernetes namespace with the admission guard installed,
+ * over a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty; the clock is the test's, the liveness
+ * Postgres's.
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/managed-runner-image-skew.pg.spec.ts
+ *
+ *   (1) a restart already in STARTING, its deadline running, when a peer pinning another image appears: neither
+ *       manager creates; it waits RUNNER_IMAGE_SKEW with no deadline, past the old one without STARTUP_TIMEOUT, its
+ *       attempt and restart reason unchanged, its revision bumped once; within one pass of the peer's lock going it
+ *       creates, POD_RESTARTING again, with a fresh deadline, and is READY;
+ *   (2) a peer whose row is NULL (a release before the pin) holds the new side's creates; the NULL peer itself, an
+ *       old binary with no gate, creates;
+ *   (3) VOLUME_IN_USE to RUNNER_IMAGE_SKEW and back keeps the restart reason and no deadline;
+ *   (4) an agreement read that throws creates nothing and writes nothing;
+ *   (5) the error line after 10 minutes of standing skew on the test clock, and once more an hour later;
+ *   (6) a manager whose own leader has dropped its lock still holds while the peer lives.
+ *
+ * Not destructive: every row belongs to a user this run creates, and each world has a pool of its own;
+ * `apiserver_process` is emptied before each case, in the run's own database.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import type { ManagedRunner, PrismaClient } from '@prisma/client';
+import { Client } from 'pg';
+
+import { prismaClientFor } from '../prisma/prisma-client';
+import type { PrismaService } from '../prisma/prisma.service';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { APISERVER_PROCESS_LOCK_PREFIX, ControlPlaneLeader } from '../realtime/control-plane-leader';
+import { installManagedRunnerAdmission } from '../test-support/managed-runner-admission.fixture';
+import { managedRunnerWorld, type ManagedRunnerWorld } from '../test-support/managed-runner-world';
+import type { PersistentVolumeClaim, Pod } from './kube-client';
+import { podImages } from './managed-runner-admission';
+import { runnerImageAgreement } from './managed-runner-image-agreement';
+import { ManagedRunnerManager, type ManagedRunnerManagerOptions, type ReconcileOutcome } from './managed-runner-manager';
+import type { ManagedRunnerProfile } from './managed-runner-profile';
+import { managedPodName } from './managed-runner-resources';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const NEW_IMAGE = `registry.invalid/orbit-cloud-runner@sha256:${'c'.repeat(64)}`;
+const SKEW_MESSAGE = 'A new version of Orbit is being deployed, so this runner starts once it is in place.';
+
+type Agreement = ReturnType<typeof runnerImageAgreement>;
+
+async function until(what: string, holds: () => boolean | Promise<boolean>, withinMs = 10_000): Promise<void> {
+  const started = Date.now();
+  while (!(await holds())) {
+    assert.ok(Date.now() - started < withinMs, `${what}: not within ${withinMs} ms`);
+    await sleep(25);
+  }
+}
+
+const codeOf = (m: ManagedRunner) => (m.lastError as { code?: string } | null)?.code ?? null;
+const restartOf = (m: ManagedRunner) => (m.lastError as { restart?: { code?: string } } | null)?.restart?.code ?? null;
+
+test('no Pod is created while live apiserver processes pin different runner images', { skip: !URL, concurrency: 1, timeout: 600_000 }, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const db: PrismaClient = prismaClientFor(url);
+  const prisma = db as unknown as PrismaService;
+  const leaders: ControlPlaneLeader[] = [];
+  t.after(async () => {
+    for (const leader of leaders) await leader.onModuleDestroy().catch(() => undefined);
+    await db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+
+  t.beforeEach(async () => {
+    for (const leader of leaders.splice(0)) await leader.onModuleDestroy().catch(() => undefined);
+    await db.$executeRaw`DELETE FROM "apiserver_process"`;
+  });
+
+  const holdsLock = async (id: string) => {
+    const { rows: [row] } = await sql.query<{ held: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM pg_locks l
+                       WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+                         AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended($1, 0)) AS "held"`,
+      [APISERVER_PROCESS_LOCK_PREFIX + id],
+    );
+    return row.held;
+  };
+
+  /** A live apiserver process: its leader holds its lock, and its row says the image it pins. */
+  async function apiserver(image: string | null): Promise<ControlPlaneLeader> {
+    const leader = new ControlPlaneLeader({ databaseUrl: url, processId: randomUUID(), pollMs: 100 });
+    leaders.push(leader);
+    await leader.tick();
+    await until('the process holds its lock', () => holdsLock(leader.processId));
+    await db.$executeRaw`
+      INSERT INTO "apiserver_process" ("id", "started_at", "seen_at", "runner_image")
+      VALUES (${leader.processId}::uuid, now(), now(), ${image})`;
+    return leader;
+  }
+
+  /** The process stops: its leader lets its lock go. */
+  async function gone(leader: ControlPlaneLeader): Promise<void> {
+    await leader.onModuleDestroy();
+    await until('the lock is let go', async () => !(await holdsLock(leader.processId)));
+  }
+
+  /**
+   * A manager as the runtime builds one on Kubernetes, over `profile`, its agreement read bound to that profile's
+   * image (or to `agreement`). Built from a variable, so that it compiles against a manager without the option.
+   */
+  function managerOf(w: ManagedRunnerWorld, profile: ManagedRunnerProfile, holder: string, opts: { logs?: string[]; agreement?: () => Agreement } = {}) {
+    const logs = opts.logs;
+    const options: ManagedRunnerManagerOptions & { imageAgreement?: () => Agreement } = {
+      holder,
+      now: w.now,
+      random: () => 0.5,
+      ownLocationOnly: true,
+      log: { warn: (line: string) => void logs?.push(`warn ${line}`), error: (line: string) => void logs?.push(`error ${line}`) },
+      imageAgreement: opts.agreement ?? (() => runnerImageAgreement(prisma, profile.runner.image)),
+    };
+    return new ManagedRunnerManager(prisma, w.cluster.client(), profile, options);
+  }
+
+  /** One world, with process A on its own image and process B's profile pinning NEW_IMAGE. */
+  function setup(label: string) {
+    const w = managedRunnerWorld(db);
+    const profileB: ManagedRunnerProfile = { ...w.profile, runner: { ...w.profile.runner, image: NEW_IMAGE } };
+    const logsA: string[] = [];
+    const logsB: string[] = [];
+    const a = managerOf(w, w.profile, `${label}-process-a`, { logs: logsA });
+    const b = managerOf(w, profileB, `${label}-process-b`, { logs: logsB });
+    const creates = () => w.cluster.count('create', 'pods');
+    const claimOf = (m: ManagedRunner) => w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', m.pvcName)!;
+    const imagesOf = (m: ManagedRunner) => podImages(w.cluster.object<Pod>('pods', managedPodName(m.runnerId)));
+    return { w, profileB, a, b, logsA, logsB, creates, claimOf, imagesOf };
+  }
+
+  /** A READY runner whose Pod has crashed: REQUESTED, POD_RESTARTING, its next attempt due now. */
+  async function crashed(w: ManagedRunnerWorld, label: string): Promise<ManagedRunner> {
+    const { ownerId, mapping } = await w.readyRunner(label);
+    w.cluster.stopPod(managedPodName(mapping.runnerId), 1);
+    assert.equal(await w.primary.reconcile(mapping.id), 'BACKOFF');
+    const down = await w.mappingOf(ownerId);
+    assert.deepEqual([down.managementState, codeOf(down)], ['REQUESTED', 'POD_RESTARTING']);
+    w.clock.ms = down.nextAttemptAt!.getTime() + 1;
+    return down;
+  }
+
+  /**
+   * The crashed runner's restart in STARTING with its startup deadline running and no Pod: the create of its first
+   * pass could not reach the API server (nothing spent), with no other process alive.
+   */
+  async function startingWithDeadline(w: ManagedRunnerWorld, manager: ManagedRunnerManager, label: string): Promise<ManagedRunner> {
+    const down = await crashed(w, label);
+    w.cluster.inject({ op: 'create', kind: 'pods', mode: 'unreachable' });
+    assert.equal(await manager.reconcile(down.id), 'BACKOFF');
+    const starting = await w.mappingOf(down.ownerId);
+    assert.deepEqual(
+      { state: starting.managementState, podUid: starting.podUid, deadline: !!starting.startupDeadlineAt, attempt: starting.attempt, restart: restartOf(starting) },
+      { state: 'STARTING', podUid: null, deadline: true, attempt: down.attempt, restart: 'POD_RESTARTING' },
+      'set up: STARTING with no Pod, its deadline running',
+    );
+    w.clock.ms = starting.nextAttemptAt!.getTime() + 1;
+    return starting;
+  }
+
+  /** Drive with `manager` until READY, heartbeating a Pod that starts. */
+  async function toReady(w: ManagedRunnerWorld, manager: ManagedRunnerManager, ownerId: string): Promise<ReconcileOutcome[]> {
+    const outcomes: ReconcileOutcome[] = [];
+    for (let i = 0; i < 20 && outcomes.at(-1) !== 'READY' && outcomes.at(-1) !== 'FAILED'; i += 1) {
+      const after = await w.mappingOf(ownerId);
+      if (after.podUid && after.managementState === 'STARTING') {
+        w.advance(1_000);
+        await w.heartbeat(after.runnerId);
+      }
+      outcomes.push(await manager.reconcile(after.id));
+    }
+    return outcomes;
+  }
+
+  await t.test('(1) a restart in STARTING when a peer pinning another image appears waits RUNNER_IMAGE_SKEW, then goes on with a fresh deadline within one pass of the peer going', async () => {
+    const { w, profileB, a, b, logsA, logsB, creates, imagesOf } = setup('skew');
+    const starting = await startingWithDeadline(w, b, 'skew');
+    const oldDeadline = starting.startupDeadlineAt!;
+
+    // The deploy's overlap: -next (B) beside the old process (A), each with its own pin.
+    const processA = await apiserver(w.profile.runner.image);
+    await apiserver(NEW_IMAGE);
+    const made = creates();
+
+    assert.equal(await b.reconcile(starting.id), 'WAITING', 'the new process waits');
+    const waiting = await w.mappingOf(starting.ownerId);
+    assert.deepEqual(
+      {
+        state: waiting.managementState, code: codeOf(waiting), message: (waiting.lastError as { message?: string }).message,
+        restart: restartOf(waiting), deadline: waiting.startupDeadlineAt, attempt: waiting.attempt, nextAttemptAt: waiting.nextAttemptAt,
+        podUid: waiting.podUid, revision: waiting.revision,
+      },
+      {
+        state: 'STARTING', code: 'RUNNER_IMAGE_SKEW', message: SKEW_MESSAGE,
+        restart: 'POD_RESTARTING', deadline: null, attempt: starting.attempt, nextAttemptAt: starting.nextAttemptAt,
+        podUid: null, revision: starting.revision + 1,
+      },
+      'no Pod, no deadline, the attempt, retry time and restart reason left alone; one revision',
+    );
+    assert.equal(creates(), made, 'no Pod create was sent');
+    assert.equal((await w.service.status(starting.ownerId)).reason?.code, 'RUNNER_IMAGE_SKEW', 'the owner is told why');
+    assert.deepEqual(logsB.filter((line) => line.includes('RUNNER_IMAGE_SKEW')).map((line) => line.split(' ')[0]), ['warn'], 'one warning on entering');
+    assert.ok(logsB.find((line) => line.includes('RUNNER_IMAGE_SKEW'))!.includes(`${processA.processId} (${w.profile.runner.image})`), 'it names the peer and its pin');
+
+    // Past the deadline it had: still waiting, not failed STARTUP_TIMEOUT, and the old process holds too.
+    w.clock.ms = oldDeadline.getTime() + 60_000;
+    for (const [name, manager] of [['B', b], ['A', a], ['B', b]] as const) {
+      assert.equal(await manager.reconcile(starting.id), 'WAITING', `process ${name} waits`);
+    }
+    const still = await w.mappingOf(starting.ownerId);
+    assert.deepEqual(
+      { state: still.managementState, code: codeOf(still), restart: restartOf(still), deadline: still.startupDeadlineAt, attempt: still.attempt, revision: still.revision },
+      { state: 'STARTING', code: 'RUNNER_IMAGE_SKEW', restart: 'POD_RESTARTING', deadline: null, attempt: starting.attempt, revision: waiting.revision },
+      'passes that look again write nothing',
+    );
+    assert.equal(creates(), made, 'neither process created a Pod');
+    assert.equal(logsB.filter((line) => line.startsWith('warn ') && line.includes('RUNNER_IMAGE_SKEW')).length, 1, 'said once by B');
+    assert.equal(logsA.filter((line) => line.startsWith('warn ') && line.includes('RUNNER_IMAGE_SKEW')).length, 0, 'A found it already waiting');
+
+    // The old process stops; the gateway points at B, whose pin the webhook now answers with.
+    await gone(processA);
+    installManagedRunnerAdmission(w.cluster, prisma, profileB);
+    const at = w.now();
+    assert.equal(await b.reconcile(starting.id), 'WAITING', 'one pass');
+    const resumed = await w.mappingOf(starting.ownerId);
+    assert.deepEqual(
+      { state: resumed.managementState, code: codeOf(resumed), deadline: resumed.startupDeadlineAt?.getTime(), attempt: resumed.attempt, made: !!resumed.podUid, creates: creates() },
+      { state: 'STARTING', code: 'POD_RESTARTING', deadline: at.getTime() + w.profile.lifecycle.startupDeadlineSeconds * 1000, attempt: starting.attempt, made: true, creates: made + 1 },
+      'within one pass of the peer going: created, the restart reason back, a fresh deadline',
+    );
+    assert.deepEqual(imagesOf(resumed).every((image) => image === NEW_IMAGE), true, 'on the new pin');
+    const outcomes = await toReady(w, b, starting.ownerId);
+    assert.equal(outcomes.at(-1), 'READY', outcomes.join(' → '));
+  });
+
+  await t.test('(2) a peer whose row is NULL holds the new side\'s creates; the NULL peer itself, with no gate, creates', async () => {
+    const { w, b, creates } = setup('null');
+    const down = await crashed(w, 'null');
+    await apiserver(null);
+    await apiserver(NEW_IMAGE);
+    const made = creates();
+    assert.equal(await b.reconcile(down.id), 'WAITING');
+    const waiting = await w.mappingOf(down.ownerId);
+    assert.deepEqual(
+      { state: waiting.managementState, code: codeOf(waiting), restart: restartOf(waiting), deadline: waiting.startupDeadlineAt, attempt: waiting.attempt, creates: creates() },
+      { state: 'STARTING', code: 'RUNNER_IMAGE_SKEW', restart: 'POD_RESTARTING', deadline: null, attempt: down.attempt, creates: made },
+    );
+    // The old binary: no gate at all. What part 1 alone leaves open.
+    assert.equal(await w.primary.reconcile(down.id), 'WAITING');
+    const old = await w.mappingOf(down.ownerId);
+    assert.deepEqual([old.managementState, !!old.podUid, creates()], ['STARTING', true, made + 1], 'the NULL peer creates');
+  });
+
+  await t.test('(3) VOLUME_IN_USE to RUNNER_IMAGE_SKEW and back keeps the restart reason, with no deadline', async () => {
+    const { w, profileB, b, creates, claimOf } = setup('held');
+    // In STARTING with no Pod before anything holds the volume, as in managed-runner-recovery.pg.spec.ts (15).
+    const down = await startingWithDeadline(w, b, 'held');
+    const attachment = `csi-${claimOf(down).spec.volumeName}-maintenance-node`;
+    const hold = () => w.cluster.volumeAttachments.set(attachment, {
+      apiVersion: 'storage.k8s.io/v1', kind: 'VolumeAttachment', metadata: { name: attachment, uid: randomUUID() },
+      spec: { attacher: 'rbd.csi.ceph.com', nodeName: 'maintenance-node', source: { persistentVolumeName: claimOf(down).spec.volumeName! } }, status: { attached: true },
+    });
+    const release = () => void w.cluster.volumeAttachments.delete(attachment);
+    const state = async () => {
+      const m = await w.mappingOf(down.ownerId);
+      return { state: m.managementState, code: codeOf(m), restart: restartOf(m), deadline: m.startupDeadlineAt, attempt: m.attempt, podUid: m.podUid };
+    };
+    const made = creates();
+
+    hold();
+    assert.equal(await b.reconcile(down.id), 'WAITING');
+    assert.deepEqual(await state(), { state: 'STARTING', code: 'VOLUME_IN_USE', restart: 'POD_RESTARTING', deadline: null, attempt: down.attempt, podUid: null });
+
+    const peer = await apiserver(w.profile.runner.image);
+    await apiserver(NEW_IMAGE);
+    release();
+    assert.equal(await b.reconcile(down.id), 'WAITING');
+    assert.deepEqual(await state(), { state: 'STARTING', code: 'RUNNER_IMAGE_SKEW', restart: 'POD_RESTARTING', deadline: null, attempt: down.attempt, podUid: null }, 'volume free, the processes disagree');
+
+    hold();
+    assert.equal(await b.reconcile(down.id), 'WAITING');
+    assert.deepEqual(await state(), { state: 'STARTING', code: 'VOLUME_IN_USE', restart: 'POD_RESTARTING', deadline: null, attempt: down.attempt, podUid: null }, 'held again');
+
+    release();
+    await gone(peer);
+    installManagedRunnerAdmission(w.cluster, prisma, profileB);
+    const at = w.now();
+    assert.equal(await b.reconcile(down.id), 'WAITING');
+    const resumed = await w.mappingOf(down.ownerId);
+    assert.deepEqual(
+      [codeOf(resumed), resumed.startupDeadlineAt?.getTime(), resumed.attempt, !!resumed.podUid, creates()],
+      ['POD_RESTARTING', at.getTime() + w.profile.lifecycle.startupDeadlineSeconds * 1000, down.attempt, true, made + 1],
+      'both waits over: created, the restart reason back, a fresh deadline',
+    );
+  });
+
+  await t.test('(4) an agreement read that throws creates nothing and writes nothing', async () => {
+    const { w, creates } = setup('throws');
+    let reads = 0;
+    const failing = managerOf(w, w.profile, 'throws-process', {
+      agreement: () => {
+        reads += 1;
+        return Promise.reject(new Error('the coordination database is not answering'));
+      },
+    });
+    const ok = managerOf(w, w.profile, 'throws-ok');
+    const starting = await startingWithDeadline(w, ok, 'throws');
+    // The pass's own lease, taken and given back, touches `updated_at`; the gate writes nothing else.
+    const stored = async () => {
+      const { updatedAt: _touched, ...row } = await w.mappingOf(starting.ownerId);
+      return row;
+    };
+    const before = await stored();
+    const made = creates();
+    await assert.rejects(failing.reconcile(starting.id), /the coordination database is not answering/);
+    assert.equal(reads, 1, 'it read');
+    assert.deepEqual(await stored(), before, 'nothing written');
+    assert.equal(creates(), made, 'nothing created');
+  });
+
+  await t.test('(5) a skew that stands 10 minutes is logged as an error, and once more an hour later', async () => {
+    const { w, b, logsB } = setup('standing');
+    const starting = await startingWithDeadline(w, b, 'standing');
+    await apiserver(w.profile.runner.image);
+    await apiserver(NEW_IMAGE);
+    const errors = () => logsB.filter((line) => line.startsWith('error ') && line.includes('RUNNER_IMAGE_SKEW'));
+    const pass = async (afterMs: number) => {
+      w.advance(afterMs);
+      assert.equal(await b.reconcile(starting.id), 'WAITING');
+    };
+    await pass(0);
+    await pass(9 * 60_000);
+    assert.equal(errors().length, 0, 'not before 10 minutes');
+    await pass(60_000);
+    assert.equal(errors().length, 1, 'at 10 minutes');
+    await pass(30 * 60_000);
+    await pass(29 * 60_000);
+    assert.equal(errors().length, 1, 'not again within the hour');
+    await pass(60_000);
+    assert.equal(errors().length, 2, 'once more an hour later');
+    assert.equal((await w.mappingOf(starting.ownerId)).revision, starting.revision + 1, 'only entering the wait bumped the revision');
+  });
+
+  await t.test('(6) a manager whose own leader has dropped its lock still holds while the peer lives', async () => {
+    const { w, b, creates } = setup('own-gone');
+    const down = await crashed(w, 'own-gone');
+    await apiserver(w.profile.runner.image);
+    const own = await apiserver(NEW_IMAGE);
+    await gone(own);
+    const made = creates();
+    assert.equal(await b.reconcile(down.id), 'WAITING');
+    const waiting = await w.mappingOf(down.ownerId);
+    assert.deepEqual([waiting.managementState, codeOf(waiting), creates()], ['STARTING', 'RUNNER_IMAGE_SKEW', made]);
+  });
+});
