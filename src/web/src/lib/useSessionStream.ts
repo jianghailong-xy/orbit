@@ -5,6 +5,7 @@ import type { SessionReach } from './sessionReach';
 import {
   type ActiveSessionTurn,
   type ApprovalInfo,
+  type EventPage,
   getBackgroundShells,
   getSessionEventFull,
   getSessionEventPage,
@@ -52,7 +53,7 @@ import { settleThinking } from './thinkingDraft';
 import { useToast } from './toast';
 import { RECORD_NOT_FOUND } from './transcriptDeepLink';
 import { firstPaintSlice } from './transcriptPaint';
-import { loadTranscript, saveTranscript } from './transcriptStore';
+import { loadTranscript, saveTranscript, type TranscriptSnapshot } from './transcriptStore';
 import { foldTranslationEvent } from './translation';
 import { turnPlacementOf } from './turnPlacement';
 import { useControlPlaneLive } from './useControlPlane';
@@ -121,6 +122,30 @@ const TRANSCRIPT_CACHE_MAX = 20;
 // any viewport in one shot, so no auto-load fires until the user actually scrolls up.
 const TAIL_PAGE = 200;
 const OLDER_PAGE = 200;
+
+// A head start for the first read of a session opened on a reload: the boot splash (BootGate) starts
+// it with its own warm-up rather than leaving it until the console mounts behind the splash. It is
+// the very read the session effect makes — the copy this browser kept, else the tail page — so the
+// effect takes it in place of its own, once. One slot: only the session a reload opens has one.
+type EarlySeed = { sessionId: string; kept: Promise<TranscriptSnapshot | null>; page: Promise<EventPage | null> };
+let earlySeed: EarlySeed | null = null;
+
+export function prefetchSessionSeed(sessionId: string): void {
+  if (earlySeed?.sessionId === sessionId) return;
+  const kept = loadTranscript(sessionId);
+  const page = kept.then((k) => (k && k.events.length > 0 ? null : getSessionEventPage(sessionId, { tail: TAIL_PAGE })));
+  // A failure is the session effect's to retry, as with its own read; never an unhandled rejection.
+  page.catch(() => undefined);
+  earlySeed = { sessionId, kept, page };
+}
+
+// Only the session it was made for takes it: another stream opening first (the wiki's chat) leaves it.
+function takeEarlySeed(sessionId: string): EarlySeed | null {
+  if (earlySeed?.sessionId !== sessionId) return null;
+  const seed = earlySeed;
+  earlySeed = null;
+  return seed;
+}
 // A link to one record (`?at=`, lib/transcriptDeepLink) opens on the page around it instead: half
 // before the record and half after, the same size as a tail page so it fills the view as well.
 const AROUND_PAGE = 200;
@@ -340,7 +365,10 @@ export function useSessionStream({
   // True from the moment a session with no cached transcript is selected until its tail page
   // lands (or gives up). Drives the skeleton: without it an unvisited session paints a blank
   // pane for the whole fetch, since an ended session matches none of the empty-state notes.
-  const [seeding, setSeeding] = useState(false);
+  // A session opened on mount has nothing cached yet, so its first render is already seeding — the
+  // session effect would say so a render later. Starting there means no render reads "loaded" early
+  // (the boot splash waits on it, see reportChatOnScreen).
+  const [seeding, setSeeding] = useState(() => !!selectedId && !landingSession);
   // Re-opens the transcript SSE after a `final` event paused it and the session was
   // resumed in place (set by the SSE effect, called by the liveness watcher below).
   const resumeStreamRef = useRef<(() => void) | null>(null);
@@ -1308,7 +1336,8 @@ export function useSessionStream({
       // the tail page entirely — catchUp reads what happened since the stored max seq, exactly as
       // on an L1 hit. Not when catchUp itself is here for a gap too wide to close (`fromStore`). A miss (or any error) returns null and falls
       // through to the network below, so this can only save a request, never cost correctness.
-      const kept = fromStore ? await loadTranscript(selectedId) : null;
+      const early = fromStore ? takeEarlySeed(selectedId) : null;
+      const kept = fromStore ? await (early?.kept ?? loadTranscript(selectedId)) : null;
       if (closed) return;
       if (kept && kept.events.length > 0) {
         const stored = reopenWindow(kept);
@@ -1335,7 +1364,8 @@ export function useSessionStream({
       // but still a needless full tail). Stop as soon as a page seeds; on total failure fall through.
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          const page = await getSessionEventPage(selectedId, {
+          // The boot splash's head start, when it made one, is the first attempt; a retry reads anew.
+          const page = (attempt === 0 ? await early?.page : null) ?? await getSessionEventPage(selectedId, {
             tail: TAIL_PAGE,
             signal: seedAbort.signal,
           });
