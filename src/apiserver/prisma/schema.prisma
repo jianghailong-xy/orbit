@@ -1402,7 +1402,7 @@ model ApiserverProcess {
   seenAt      DateTime  @default(now()) @map("seen_at")
   /// When a heartbeat it took last failed to be written, or it last came back from being quiet.
   beatLostAt  DateTime? @map("beat_lost_at")
-  /// The runner image it pins (migration 2030; managed-runners/apiserver-runner-image.ts): the Kubernetes
+  /// The runner image it pins (migration 2050; managed-runners/apiserver-runner-image.ts): the Kubernetes
   /// profile's runner.image, `none` on Docker, `off` when managed runners are off or unavailable. NULL is a
   /// process from a release before the column.
   runnerImage String?   @map("runner_image")

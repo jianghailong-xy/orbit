@@ -25,7 +25,7 @@
  *       themselves and are seen connected; SIGKILL the one that runs them and the other takes them over within
  *       LEADER_POLL_MS and a margin, the killed one's lock gone with it; each reports the runner image it pins as
  *       `off`, managed runners being off on both;
- *   (7) each process's row says the runner image it pins (migration 2030), in the INSERT and in the update of a row
+ *   (7) each process's row says the runner image it pins (migration 2050), in the INSERT and in the update of a row
  *       already there: the pin a process was built with, and NULL for one built without, as an older release says.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/realtime/control-plane-leader.pg.spec.ts
