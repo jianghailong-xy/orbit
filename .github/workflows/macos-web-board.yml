@@ -1,0 +1,74 @@
+# The alignment board's shots (docs/mocks/macos-web-alignment). Not a workflow of the repository:
+# a probe branch carries a copy of this file as .github/workflows/macos-web-board.yml, a push to
+# that branch runs it, and the shots come back as the `macos-web-board-shots` artifact
+# (`gh run download <run> -n macos-web-board-shots`). The parity-check task can promote it.
+name: macOS vs web board shots
+
+on:
+  push:
+    branches: ["probe/macos-web-board-*"]
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: "Comma-separated page keys (pages.mjs); empty for every page"
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-web-board-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    name: Seed a real apiserver, shoot the web and the Mac app
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - name: PostgreSQL, XcodeGen
+        run: |
+          brew install postgresql@16 xcodegen
+          echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
+      - name: Toolchain and screen
+        run: |
+          node --version; swift --version; xcodebuild -version; sw_vers
+          system_profiler SPDisplaysDataType | grep -E "Resolution|Retina|Scale" || true
+      - name: Chromium for the web shots
+        run: |
+          npm ci --no-audit --no-fund
+          cd src/web && npx playwright install chromium
+      - name: Build, seed, shoot
+        id: shoot
+        continue-on-error: true
+        env:
+          PAGES: projects,project,tasks,newproject
+          SHOTS: ${{ github.workspace }}/board-shots
+        run: |
+          bash docs/mocks/macos-web-alignment/harness/run.sh 2>&1 | tee run-output.log
+          exit "${PIPESTATUS[0]}"
+      - name: Keep the logs beside the shots
+        if: always()
+        run: |
+          mkdir -p board-shots
+          cp run-output.log board-shots/ 2>/dev/null || true
+          cp docs/mocks/macos-web-alignment/harness/out/*.log board-shots/ 2>/dev/null || true
+          echo "run=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > board-shots/outcome.txt
+          echo "sha=${{ github.sha }}" >> board-shots/outcome.txt
+          echo "shoot=${{ steps.shoot.outcome }}" >> board-shots/outcome.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: macos-web-board-shots
+          path: board-shots
+      - name: Fail as the shots did
+        if: steps.shoot.outcome != 'success'
+        run: exit 1

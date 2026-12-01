@@ -9,6 +9,7 @@ export const SIZES = [
 export const PAGES = [
   { key: 'shell', title: 'Shell and sidebar', web: () => '/' },
   { key: 'session', title: 'Session console and composer (with cards)', web: (s) => `/sessions/${s.pub.sessions.checkout}` },
+  { key: 'newproject', title: 'New project', web: (s) => `/workspaces/${s.pub.workspaces.web}/new?intent=project` },
   { key: 'projects', title: 'Projects', web: () => '/projects' },
   { key: 'project', title: 'Project page', web: (s) => `/projects/${s.pub.project}` },
   { key: 'tasks', title: 'Tasks', web: () => '/tasks' },

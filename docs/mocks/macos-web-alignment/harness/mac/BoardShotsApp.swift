@@ -258,6 +258,15 @@ enum Board {
                 model.selectedAgentID = seed.id("workspaces.web")
                 model.route(to: .session(id))
             }
+        case "newproject":
+            model.selectedSection = .projects
+            model.selectedProjectID = nil
+            try? await Task.sleep(for: .seconds(4))
+            if let window = mainWindow {
+                click(window, x: window.frame.width < 1300 ? 994 : 1321, yFromTop: 54)
+                try? await Task.sleep(for: .seconds(2))
+                log("newproject pressed: composing=\(model.composingAgentSession) intent=\(model.projectDraftIntent) agent=\(model.agents?.agent(model.selectedAgentID ?? "")?.name ?? "?")")
+            }
         case "projects":
             model.selectedSection = .projects
             model.selectedProjectID = nil
