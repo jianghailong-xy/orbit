@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 41 |
-| `user` | 596 |
-| `admin` | 31 |
-| `runner` | 260 |
+| `public` | 42 |
+| `user` | 597 |
+| `admin` | 32 |
+| `runner` | 261 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **932** |
+| **Total** | **936** |
 
 ## Public routes
 
@@ -100,6 +100,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- | --- | --- |
 | `POST` | `/api/access-tokens/device/poll` | body `PollPatDeviceLoginDto` | `PatDeviceLoginController.poll` |
 | `POST` | `/api/access-tokens/device/start` | body `StartPatDeviceLoginDto` | `PatDeviceLoginController.start` |
+| `POST` | `/api/auth/apple` | body `AppleSignInDto` | `AppleAuthController.signIn` |
 | `POST` | `/api/auth/bootstrap` | body `BootstrapDto` | `AuthController.bootstrap` |
 | `GET` | `/api/auth/google/callback` | query `code`, `error`, `state` | `GoogleAuthController.callback` |
 | `POST` | `/api/auth/google/exchange` | body `GoogleExchangeDto` | `GoogleAuthController.exchange` |
@@ -652,6 +653,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/terminals/requests/:id/deny` | path `id` | `TerminalsController.deny` |
 | `DELETE` | `/api/terminals/self` | — | `TerminalsController.revokeSelf` |
 | `GET` | `/api/terminals/self` | — | `TerminalsController.self` |
+| `DELETE` | `/api/users/me` | — | `UsersController.closeAccount` |
 | `GET` | `/api/users/me` | — | `UsersController.me` |
 | `PATCH` | `/api/users/me` | body `UpdateProfileDto` | `UsersController.updateProfile` |
 | `DELETE` | `/api/users/me/avatar` | — | `UsersController.removeAvatar` |
@@ -769,6 +771,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/admin/users/:id/access-tokens/:tokenId` | path `id`, `tokenId` | `AdminController.revokeAccessToken` |
 | `GET` | `/api/admin/users/:id/avatar` | path `id` | `AdminController.userAvatar` |
 | `PATCH` | `/api/admin/users/:id/disabled` | body `SetDisabledDto`; path `id` | `AdminController.setDisabled` |
+| `PATCH` | `/api/admin/users/:id/drive-quota` | body `SetDriveQuotaDto`; path `id` | `AdminController.setDriveQuota` |
 | `DELETE` | `/api/admin/users/:id/feishu` | path `id` | `FeishuAdminController.removeApp` |
 | `DELETE` | `/api/admin/users/:id/identities/google` | path `id` | `AdminController.unlinkGoogle` |
 | `POST` | `/api/admin/users/:id/impersonate` | body `ImpersonateDto`; path `id` | `AdminController.impersonate` |
@@ -955,6 +958,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sessions/:id/orchestration-credential` | path `id` | `RunnerApiController.refreshOrchestrationCredential` |
 | `POST` | `/api/runner/sessions/:id/release` | body `Object`; path `id` | `RunnerApiController.release` |
 | `POST` | `/api/runner/sessions/:id/release-leases` | body `Object`; path `id` | `RunnerApiController.releaseLeases` |
+| `POST` | `/api/runner/sessions/:id/reply-file-wake` | body `ReplyFileWakeDto`; path `id` | `RunnerApiController.replyFileWake` |
 | `POST` | `/api/runner/sessions/:id/return-slot` | body `Object`; path `id` | `RunnerApiController.returnSlot` |
 | `POST` | `/api/runner/sessions/:id/scheduled-wakeup` | body `ScheduledWakeupDto`; path `id` | `RunnerApiController.scheduledWakeup` |
 | `POST` | `/api/runner/sessions/:id/source/pin` | body `Object`; path `id` | `RunnerApiController.pinSessionSource` |

@@ -214,9 +214,8 @@ async function session(h: Harness, ownerId: string, workspaceId: string, runnerI
 }
 
 async function toolCall(h: Harness, sessionId: string, output: string): Promise<string> {
-  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
-  // run_event names.
-  return (await recordToolCall(h.sql, { sessionId, name: 'Bash', output })).id!;
+  // Its events and its tool_call row, as ingestion records one; a `tool_call` source names the call by its tool_use id.
+  return (await recordToolCall(h.sql, { sessionId, name: 'Bash', output })).toolUseId!;
 }
 
 async function space(h: Harness, owner: Account, title: string): Promise<string> {

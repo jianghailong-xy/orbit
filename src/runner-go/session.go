@@ -1430,6 +1430,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				// What the turn wrote — the engine's transcript, its Git work — is on the volume
 				// before the control plane hears the turn is over.
 				syncManagedVolume("a turn", execDir)
+				// After the flush above, which attached the reply's files and knows the links it left, and before
+				// the completion, which keeps the session running when it finds the turn this queues.
+				requestReplyFileSelfFix(replyFiles, job, req, shutdownCtx.Err() != nil, func(turnID, message string) (replyFileWakeReceipt, error) {
+					return t.replyFileWake(sessionID, turnID, message)
+				})
 				return t.turnComplete(turnCompleteCtx, sessionID, req)
 			},
 		)

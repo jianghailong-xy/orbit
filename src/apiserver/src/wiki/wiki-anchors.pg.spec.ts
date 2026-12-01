@@ -209,9 +209,8 @@ async function session(h: Harness, ownerId: string, workspaceId: string | null, 
 }
 
 async function toolCall(h: Harness, sessionId: string, output: string): Promise<string> {
-  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
-  // run_event names.
-  return (await recordToolCall(h.sql, { sessionId, name: 'Bash', output })).id!;
+  // Its events and its tool_call row, as ingestion records one; a `tool_call` source names the call by its tool_use id.
+  return (await recordToolCall(h.sql, { sessionId, name: 'Bash', output })).toolUseId!;
 }
 
 /** A space the owner makes and binds, with maintenance on, and the server's maintenance run of it. */
@@ -565,7 +564,7 @@ test('Re-confirm resets the baseline, Amend applies the owner\'s changes, Retire
   for (const id of [symbol, twoPaths, moved, unmerged]) assert.deepEqual(await challengesOf(h, m, id), [], 'Review holds none of them now');
 
   // The three answer a challenge and nothing else: a retire waiting for the owner is not re-confirmed.
-  const system: WikiPrincipal = { origin: 'maintenance', ownerId: m.owner.id, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  const system: WikiPrincipal = { origin: 'maintenance', ownerId: m.owner.id, userId: null, sessionId: null, authorKind: 'system' };
   const proposed = await h.service.submitChangeset(system, m.spaceId, {
     rationale: 'a run thinks it stale',
     ops: [{ op: 'retire', entryId: symbol, baseRevision: 2, reason: 'foo is going away' }],
@@ -684,7 +683,7 @@ test('a pitfall Tiered applied as Unreviewed becomes Auto once its anchors verif
   const proposer = await session(h, m.owner.id, m.workspaceId, m.machine.id);
   const first = await toolCall(h, await session(h, m.owner.id, m.workspaceId, m.machine.id), 'exited 0 with every case skipped');
   const second = await toolCall(h, await session(h, m.owner.id, m.workspaceId, m.machine.id), 'the same spec skipped every case again');
-  const agent: WikiPrincipal = { origin: 'agent', ownerId: m.owner.id, userId: null, sessionId: proposer, toolCallId: null };
+  const agent: WikiPrincipal = { origin: 'agent', ownerId: m.owner.id, userId: null, sessionId: proposer };
   const pitfall = (title: string, sources: unknown[]) => ({
     op: 'add',
     entry: {

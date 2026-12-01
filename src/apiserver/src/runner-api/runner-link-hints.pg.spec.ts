@@ -10,7 +10,8 @@
  *      card of the running turn whose call has not returned (or not been reported yet), a card the turn asked that
  *      names no call, a call's card raised with no turn in flight, a card a runner-hosted job asked while that job is
  *      up, and a card asked in a stretch the engine started for itself;
- *   2. it leaves out a card nobody decided, one collected as ABANDONED, one whose call returned, one of an answered
+ *   2. it leaves out a card nobody decided, one collected as ABANDONED, one whose call returned (once, twice, or with
+ *      its result stored before its tool_use; read from run_event, no tool_call row seeded), one of an answered
  *      turn, one that names no reader at all, one of a session that does not generate, one whose job ended, and the
  *      cards of a session that ended; the inbox and the claim it answers beside them are what they were;
  *   3. each card leaves the list when its reader goes: its call returns, its turn is answered, its job ends, the
@@ -111,11 +112,20 @@ test('linkHints.approvals: the decided approvals whose reader is still waiting, 
     });
     return { sessionId, approvalId: row.id };
   };
-  /** The tool call the ingest records from a tool_use, and the result that finishes it. */
+  /** An event as the ingest stores it, at the session's next seq. Events only: no `tool_call` row is written. */
+  const event = async (sessionId: string, type: 'tool_use' | 'tool_result', payload: object) => {
+    await sql.query(
+      `INSERT INTO "run_event" ("id", "session_id", "seq", "type", "payload")
+       SELECT gen_random_uuid(), $1::uuid, coalesce(max("seq"), 0) + 1, $2, $3::jsonb FROM "run_event" WHERE "session_id" = $1::uuid`,
+      [sessionId, type, JSON.stringify(payload)],
+    );
+  };
+  /** A call's result, as the tool_result event that names it. */
+  const result = (sessionId: string, toolUseId: string, content = 'done') => event(sessionId, 'tool_result', { toolUseId, content });
+  /** The tool_use event of a call, and with `returned` the result that finishes it. */
   const call = async (sessionId: string, toolUseId: string, returned: boolean) => {
-    await prisma.toolCall.create({
-      data: { sessionId, name: 'Bash', toolUseId, input: {}, startedAt: new Date(), ...(returned ? { finishedAt: new Date() } : {}) },
-    });
+    await event(sessionId, 'tool_use', { id: toolUseId, name: 'Bash', input: {} });
+    if (returned) await result(sessionId, toolUseId);
   };
   const approvalsOf = async (runnerId: string) => byApproval((await readRunnerLinkHints(prisma, runnerId)).approvals);
 
@@ -124,11 +134,22 @@ test('linkHints.approvals: the decided approvals whose reader is still waiting, 
   const running = await session(runnerA, RunStatus.RUNNING);
   const answeredTurn = await turn(running, 'ANSWERED');
   const liveTurn = await turn(running, 'IN_FLIGHT');
-  const waited = await card(running, 'ALLOWED', { turnId: liveTurn, toolUseId: 'toolu_waited' }); // no tool_call yet
+  const waited = await card(running, 'ALLOWED', { turnId: liveTurn, toolUseId: 'toolu_waited' }); // no tool_use stored yet
   const executing = await card(running, 'DENIED', { turnId: liveTurn, toolUseId: 'toolu_executing' });
   await call(running, 'toolu_executing', false);
   const returned = await card(running, 'ALLOWED', { turnId: liveTurn, toolUseId: 'toolu_returned' });
   await call(running, 'toolu_returned', true);
+  // A result sent twice: the call has returned, once.
+  const returnedTwice = await card(running, 'DENIED', { turnId: liveTurn, toolUseId: 'toolu_returned_twice' });
+  await call(running, 'toolu_returned_twice', true);
+  await result(running, 'toolu_returned_twice', 'the same result again');
+  // The result stored before its tool_use (its batch arrived first): returned all the same, the tool_use being there.
+  const resultFirst = await card(running, 'ALLOWED', { turnId: liveTurn, toolUseId: 'toolu_result_first' });
+  await result(running, 'toolu_result_first');
+  await event(running, 'tool_use', { id: 'toolu_result_first', name: 'Bash', input: {} });
+  // A result whose tool_use was never stored: no call, as there was no tool_call row, so the card is still awaited.
+  const resultAlone = await card(running, 'ALLOWED', { turnId: liveTurn, toolUseId: 'toolu_result_alone' });
+  await result(running, 'toolu_result_alone');
   const undecided = await card(running, 'PENDING', { turnId: liveTurn, toolUseId: 'toolu_undecided' });
   const collected = await card(running, 'ABANDONED', { turnId: liveTurn, toolUseId: 'toolu_collected' });
   const ofAnsweredTurn = await card(running, 'ALLOWED', { turnId: answeredTurn, toolUseId: 'toolu_earlier' });
@@ -154,12 +175,14 @@ test('linkHints.approvals: the decided approvals whose reader is still waiting, 
   const onB = await session(runnerB, RunStatus.RUNNING);
   const turnOnB = await turn(onB, 'IN_FLIGHT');
   const cardOnB = await card(onB, 'ALLOWED', { turnId: turnOnB, toolUseId: 'toolu_on_b' });
+  // The same tool_use id returned in another session says nothing of this one's call.
+  await call(onB, 'toolu_waited', true);
 
   await t.test('1–2. each decided card whose reader is up is named, for its runner alone; nothing else is', async () => {
-    assert.deepEqual(await approvalsOf(runnerA), byApproval([waited, executing, createCard, turnless, jobCard, wakeCard]));
+    assert.deepEqual(await approvalsOf(runnerA), byApproval([waited, executing, resultAlone, createCard, turnless, jobCard, wakeCard]));
     const named = new Set((await approvalsOf(runnerA)).map((a) => a.approvalId));
     for (const [why, left] of Object.entries({
-      undecided, collected, returned, ofAnsweredTurn, readerless, notGenerating, goneJobCard, endedCard, cardOnB,
+      undecided, collected, returned, returnedTwice, resultFirst, ofAnsweredTurn, readerless, notGenerating, goneJobCard, endedCard, cardOnB,
     })) {
       assert.equal(named.has(left.approvalId), false, `${why} is not named`);
     }
@@ -176,7 +199,7 @@ test('linkHints.approvals: the decided approvals whose reader is still waiting, 
   await t.test('3. a card leaves the list when its reader goes', async () => {
     // Its call returns: the tool_result the ingest pairs with the tool_use.
     await call(running, 'toolu_waited', true);
-    assert.deepEqual(await approvalsOf(runnerA), byApproval([executing, createCard, turnless, jobCard, wakeCard]));
+    assert.deepEqual(await approvalsOf(runnerA), byApproval([executing, resultAlone, createCard, turnless, jobCard, wakeCard]));
     // The turn is answered: its cards go, the one raised with no turn stays while its call is out.
     await prisma.conversationTurn.update({ where: { id: liveTurn }, data: { status: 'ANSWERED' } });
     assert.deepEqual(await approvalsOf(runnerA), byApproval([turnless, jobCard, wakeCard]));

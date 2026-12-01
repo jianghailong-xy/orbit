@@ -65,6 +65,7 @@ import {
 } from '@ant-design/icons';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AgentToolsDrawer, agentToolsMenuStatus } from './AgentToolsDrawer';
+import { useReportChatOnScreen } from './BootGate';
 import {
   applyReferencePick,
   chipDeletionRange,
@@ -205,7 +206,9 @@ import {
   folderNameDraft,
   folderPageEmpty,
   folderNameFailure,
+  filedListPage,
   listShowsFolders,
+  placedByOwnFiling,
   sessionsInFolder,
   SCHEDULED_RUNS_COPY,
   SCHEDULED_RUNS_FOLDER,
@@ -3815,7 +3818,14 @@ export function WorkspaceView({
   // does not list takes the list to where it is filed (the effect after `listedSessions`).
   const pageInUrl = !conversationRoute;
   const urlFolder = searchParams.get('folder');
-  const [conversationPage, setConversationPage] = useState<string | null>(urlFolder);
+  // A conversation opened with its row already read (a reload, which the splash read it for) starts on the page it
+  // is filed on, where the effect after `listedSessions` would take it a moment later: the list reads that page
+  // once, the read the splash warmed, instead of the workspace's own list and then the page.
+  const [conversationPage, setConversationPage] = useState<string | null>(() => {
+    if (urlFolder || pageInUrl) return urlFolder;
+    const opened = qc.getQueryData(sessionQuery(selectedId).queryKey);
+    return opened && placedByOwnFiling(opened) ? filedListPage(opened) : null;
+  });
   if (pageInUrl && conversationPage !== urlFolder) setConversationPage(urlFolder);
   const folderParam = pageInUrl ? urlFolder : conversationPage;
   const setListPage = (page: string | null, replace = false): void => {
@@ -4687,8 +4697,7 @@ export function WorkspaceView({
     // task's runs) takes the list to the coordinator's page, where that row is selected for it. A coordinator in
     // another workspace has no row in this list: the member is placed where it is filed itself.
     const filed = headerCoordinator && headerCoordinator.workspaceId === scopeWorkspaceId ? headerCoordinator : selectedSession;
-    const place = filed.runSource === 'SCHEDULE' ? SCHEDULED_RUNS_FOLDER
-      : filed.folderId ? encodeId(filed.folderId) : null;
+    const place = filedListPage(filed);
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
@@ -5841,6 +5850,8 @@ export function WorkspaceView({
     detachedNow,
     backToLatest: streamBackToLatest,
   } = stream;
+  // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
+  useReportChatOnScreen(!!selectedId && eventsSessionId === selectedId && !seeding);
   // The top pill: what is loading above, or the way back up once the reader has left the tail. It is
   // drawn in the header row — centred in it on a wide window, on a line of its own on a phone.
   // A page that lands within LOADING_OLDER_SHOW_AFTER_MS says nothing: only a slow one is announced.

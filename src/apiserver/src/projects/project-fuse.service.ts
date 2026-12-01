@@ -9,6 +9,7 @@ import {
 import { RunEventType } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 
+import { listToolCalls } from '../common/run-event-tool-calls';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -31,7 +32,8 @@ import {
 
 /** The committed row whose arrival made the fuse read itself (§6.1 F5). */
 export interface FuseCrossingFact {
-  table: 'run_event' | 'tool_call' | 'task';
+  /** A tool call's fact is its tool_use event, a `run_event` row. */
+  table: 'run_event' | 'task';
   id: string;
 }
 
@@ -205,7 +207,8 @@ export class ProjectFuseService {
   }
 
   /**
-   * §6.1 F5 (1) and (2): an event batch this conversation committed carried spend of its own.
+   * §6.1 F5 (1) and (2): an event batch this conversation committed carried spend of its own: a turn
+   * nobody delivered (`'run_event'`) or a tool call (`'tool_call'`).
    *
    * The crossing fact is re-read here rather than threaded through the ingest path, because the
    * rows it names are written by `createMany`, which returns no ids. The newest qualifying row IS
@@ -213,7 +216,7 @@ export class ProjectFuseService {
    */
   async afterCoordinatorSpend(
     sessionId: string,
-    table: 'run_event' | 'tool_call',
+    spent: 'run_event' | 'tool_call',
   ): Promise<void> {
     await this.guarded('afterCoordinatorSpend', async () => {
       const project = await this.prisma.project.findUnique({
@@ -221,17 +224,14 @@ export class ProjectFuseService {
         select: { id: true, coordinatorEnabled: true },
       });
       if (!project?.coordinatorEnabled) return;
-      const [row] = table === 'run_event'
-        ? await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      const id = spent === 'run_event'
+        ? (await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
             SELECT "id" FROM "run_event"
              WHERE "session_id" = ${sessionId}::uuid AND "type" = 'turn_end' AND "turn_id" IS NULL
-             ORDER BY "ingested_at" DESC LIMIT 1`)
-        : await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-            SELECT "id" FROM "tool_call"
-             WHERE "session_id" = ${sessionId}::uuid
-             ORDER BY "started_at" DESC LIMIT 1`);
-      if (!row) return;
-      await this.evaluate(project.id, { table, id: row.id });
+             ORDER BY "ingested_at" DESC LIMIT 1`))[0]?.id
+        : (await listToolCalls(this.prisma, [sessionId], { newestFirst: true, limit: 1 }))[0]?.useEventId;
+      if (!id) return;
+      await this.evaluate(project.id, { table: 'run_event', id });
     });
   }
 

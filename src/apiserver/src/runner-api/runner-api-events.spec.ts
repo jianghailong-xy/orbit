@@ -77,7 +77,16 @@ function makeController(
   /** The `tool_call` table, as much of it as the fold reads: what a call was, and its result. */
   const toolCallRows: Array<Record<string, unknown>> = [];
   const tx = {
-    $queryRaw: async () => [{ id: 'session-1', leaseOwnerMatches: true }],
+    $queryRaw: async (...args: unknown[]) => {
+      // The launch read-back pairs tool_use with tool_result in run_event (common/run-event-tool-calls.ts);
+      // the double answers it from the calls this batch wrote, which is what that read finds in the table.
+      if (renderRawQuery(args).text.includes(`u."type" = 'tool_use'`)) {
+        return toolCallRows.map((row) => ({
+          sessionId: 'session-1', toolUseId: row.toolUseId, name: row.name, input: row.input, output: row.output ?? null,
+        }));
+      }
+      return [{ id: 'session-1', leaseOwnerMatches: true }];
+    },
     $executeRaw: async (...args: unknown[]) => {
       calls.executeRaw.push(renderRawQuery(args).text);
       return 1;

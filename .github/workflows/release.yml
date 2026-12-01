@@ -266,6 +266,12 @@ jobs:
               echo "::error::Profile '$name' does not carry the App Group group.io.orbitd.app; regenerate it after enabling the group on its App ID."
               exit 1
             fi
+            # The app (not the share extension) signs in with Apple: its profile must carry the capability.
+            if [ "$2" = PROVISION_PROFILE_NAME ] \
+              && ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesignin' "$RUNNER_TEMP/$2.plist" >/dev/null 2>&1; then
+              echo "::error::Profile '$name' does not carry Sign in with Apple; enable it on the io.orbitd.app App ID, then regenerate the profile."
+              exit 1
+            fi
             cp "$file" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
             echo "$2=$name" >> "$GITHUB_ENV"
             echo "Installed profile '$name' ($uuid)"

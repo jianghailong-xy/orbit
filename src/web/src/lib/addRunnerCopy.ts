@@ -9,11 +9,10 @@ export const ADD_RUNNER_LEAD =
   'Add the computer you want Claude Code, Codex, or Kimi to run tasks on. The agent already on it can set it up for you.';
 
 // The apps' Add a machine sheet says the same (runnerCopy.ts, held to them by their parity tests).
-export {
-  RUNNER_ASK_AGENT as ASK_AGENT_TITLE,
-  RUNNER_ASK_AGENT_HELP as ASK_AGENT_HELP,
-  RUNNER_RUN_YOURSELF as RUN_YOURSELF_TITLE,
-} from './runnerCopy';
+export { RUNNER_ASK_AGENT as ASK_AGENT_TITLE, RUNNER_ASK_AGENT_HELP as ASK_AGENT_HELP } from './runnerCopy';
+// The page sets the two ways in apart with an "or" between them, so its second title drops the apps' "Or …".
+export const WAYS_OR = 'or';
+export const RUN_YOURSELF_TITLE = 'Run the command yourself';
 // The welcome card's prompt and words, so a new account and Settings hand the agent the same sentence.
 export { welcomeAgentPrompt as agentSetupPrompt, WELCOME_COPY_PROMPT as COPY_PROMPT } from './welcomeCopy';
 

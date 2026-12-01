@@ -215,9 +215,8 @@ async function session(h: Harness, ownerId: string, workspaceId: string, runnerI
 }
 
 async function toolCall(h: Harness, sessionId: string, output: string): Promise<string> {
-  // Its events and its tool_call row, as ingestion records one; the row's id is what a source recorded before the move to
-  // run_event names.
-  return (await recordToolCall(h.sql, { sessionId, name: 'Bash', output })).id!;
+  // Its events and its tool_call row, as ingestion records one; a `tool_call` source names the call by its tool_use id.
+  return (await recordToolCall(h.sql, { sessionId, name: 'Bash', output })).toolUseId!;
 }
 
 /** A space the owner makes through the door, in Automatic, bound to the workspace. */
@@ -249,11 +248,11 @@ function draft(kind: WikiKind, title: string, summary = `What the space knows ab
 }
 
 function agent(ownerId: string, sessionId: string): WikiPrincipal {
-  return { origin: 'agent', ownerId, userId: null, sessionId, toolCallId: null };
+  return { origin: 'agent', ownerId, userId: null, sessionId };
 }
 
 function importer(ownerId: string): WikiPrincipal {
-  return { origin: 'import', ownerId, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  return { origin: 'import', ownerId, userId: null, sessionId: null, authorKind: 'system' };
 }
 
 /** Each op that waits for its verification, given the verdict named for it by its position. */
