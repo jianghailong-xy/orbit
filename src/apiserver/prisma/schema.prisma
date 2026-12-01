@@ -11589,6 +11589,9 @@ enum ManagedSandboxStopReason {
   ACCOUNT_DISABLED
   SWITCHED_OFF
   LOST
+  /// Its Pod was OOMKilled at its memory limit: gVisor's sentry is killed whole, so every process and service ended
+  /// with it; the volume is intact (T1b, measured on .3). Read from the Pod's termination, never guessed.
+  OUT_OF_MEMORY
 
   @@map("managed_sandbox_stop_reason")
 }
@@ -11610,6 +11613,8 @@ enum ManagedSandboxExecState {
   KILLED
   KILLED_UNATTACHED
   LOST
+  /// Ended with its sandbox, which ran out of memory (ManagedSandboxStopReason.OUT_OF_MEMORY).
+  OUT_OF_MEMORY
 
   @@map("managed_sandbox_exec_state")
 }
@@ -11636,6 +11641,9 @@ model ManagedSandbox {
   imageDigest           String?                    @map("image_digest")
   imageEnv              Json?                      @map("image_env")
   imageWorkingDir       String?                    @map("image_working_dir")
+  /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
+  /// UNPACKING deadline scales with (migration 2047).
+  imageSizeBytes        BigInt?                    @map("image_size_bytes")
   pvcName               String                     @map("pvc_name")
   podName               String?                    @map("pod_name")
   cpu                   Int
@@ -11656,6 +11664,11 @@ model ManagedSandbox {
   /// Set when its supervisor first accepts a command, at the end of STARTING; §6's failure rule reads it.
   hasRun                Boolean                    @default(false) @map("has_run")
   seedFailure           String?                    @map("seed_failure")
+  /// sandbox_create asked for `seed: checkout`: STARTING ends in SEEDING rather than RUNNING (§6, §7.1; migration 2047).
+  seedRequested         Boolean                    @default(false) @map("seed_requested")
+  /// The TTL the current run asked for (sandbox_create's or sandbox_wake's `ttlMinutes`), counted from the run's start
+  /// into `stopsAt` (§6; migration 2047).
+  ttlMinutes            Int                        @default(120) @map("ttl_minutes")
   diskUsedBytes         BigInt?                    @map("disk_used_bytes")
   diskMeasuredAt        DateTime?                  @map("disk_measured_at") @db.Timestamptz(3)
   createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)

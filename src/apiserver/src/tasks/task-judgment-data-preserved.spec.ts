@@ -3695,7 +3695,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2010 sets fastupdate = on and gin_pending_list_limit = 256 on run_event's trigram index (1220 had turned
       // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
       // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
-      '2010_run_event_text_trgm_small_pending_list'],
+      '2010_run_event_text_trgm_small_pending_list',
+      // 2020 creates the Orbit Cloud sandbox tables managed_sandbox and managed_sandbox_exec with their four enums
+      // (docs/sandbox-design.md §10). Two new tables only: no task, preserved relation, trigger, function or DONE fence
+      // is named, read or written, and no row is written.
+      '2020_managed_sandbox',
+      // 2047 widens managed_sandbox_stop_reason and managed_sandbox_exec_state with OUT_OF_MEMORY and adds
+      // managed_sandbox.image_size_bytes, seed_requested and ttl_minutes. The sandbox tables only: no task, preserved
+      // relation, trigger, function or DONE fence changes, and no row is rewritten.
+      '2047_managed_sandbox_lifecycle'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
