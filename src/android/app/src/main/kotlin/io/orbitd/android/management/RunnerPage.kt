@@ -220,7 +220,7 @@ internal object RunnerCopy {
         "A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
     /** Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL. */
-    const val WINDOWS_NOTE = "Windows isn't supported yet. Use WSL, and run this Linux command inside it."
+    const val WINDOWS_NOTE = "Windows isn’t supported yet. Use WSL, and run this Linux command inside it."
     const val REPAIR = "Repair"
     const val SET_A_RESERVE = "Set a Reserve…"
     const val COPY_COMMAND = "Copy Command"

@@ -357,7 +357,7 @@ public enum RunnerPageCopy {
         "curl -fsSL \(origin)/install.sh | bash"
     }
     /// Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL.
-    public static let RUNNER_WINDOWS_NOTE = "Windows isn't supported yet. Use WSL, and run this Linux command inside it."
+    public static let RUNNER_WINDOWS_NOTE = "Windows isn’t supported yet. Use WSL, and run this Linux command inside it."
 
     public static let RUNNER_LOGIN_CLAUDE = "Claude"
     public static let RUNNER_LOGIN_CODEX = "Codex"
