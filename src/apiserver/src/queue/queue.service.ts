@@ -710,15 +710,13 @@ export class QueueService {
             -- a runner whose heartbeat declares drive-chat-cwd/v1, as the Ask is gated: an older one would make the
             -- drive's mount point when the drive is not mounted, and load engine project config from the drive. It
             -- waits, queued, for the runner's next report of a newer image.
-            AND (
-              s."workspace_id" IS NULL
-              OR NOT EXISTS (
-                SELECT 1 FROM "workspace" dw WHERE dw.id = s."workspace_id" AND dw."system_purpose" IS NOT NULL
-              )
-              OR EXISTS (
-                SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
-                  AND ${DRIVE_CHAT_CWD_V1} = ANY(r.capabilities)
-              )
+            AND NOT EXISTS (
+              SELECT 1 FROM "workspace" dw
+               WHERE dw.id = s."workspace_id" AND dw."system_purpose" IS NOT NULL
+                 AND NOT EXISTS (
+                   SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
+                     AND ${DRIVE_CHAT_CWD_V1} = ANY(r.capabilities)
+                 )
             )
             -- Legacy runners treat an unknown provider as Claude. Require a positive OpenCode
             -- capability advertisement so an upgraded server can never dispatch one of these
