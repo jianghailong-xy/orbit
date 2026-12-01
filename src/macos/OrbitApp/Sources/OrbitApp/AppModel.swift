@@ -2270,7 +2270,30 @@ final class AppModel {
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
         agents?.applyOpenSnapshot(list)
+        #if os(macOS)
+        landOnNewestSession()
+        #endif
     }
+
+    #if os(macOS)
+    /// Set when the launch lands on a workspace, until its newest session is open: the Mac opens it, as the web opens
+    /// the newest session of the workspace it lands on (board docs/mocks/macos-web-alignment, shell row "Landing").
+    private var landsOnNewestSession = false
+
+    /// Open the landed workspace's newest Open session — the first row its list draws — once that list is in. Given
+    /// up the moment anything else is open: another page, or a session the reader or a link opened first.
+    private func landOnNewestSession() {
+        guard landsOnNewestSession else { return }
+        guard selectedSection == .agents, selectedAgentSessionID == nil, !composingAgentSession,
+              let agentID = selectedAgentID else {
+            landsOnNewestSession = false
+            return
+        }
+        guard let newest = SessionFilter.forAgent(sessions, agentID: agentID, view: .open).first else { return }
+        landsOnNewestSession = false
+        selectedAgentSessionID = newest.id
+    }
+    #endif
 
     /// The agent a session runs as, for scoping the composer's `/` autocomplete. Cold Completed /
     /// Trash routes resolve through the exact-detail cache as well as the loaded lists.
@@ -4683,6 +4706,14 @@ final class AppModel {
         case .runners: selectedSection = .runners
         }
         didResolveDefaultLanding = true
+        #if os(macOS)
+        // …on the newest session of the workspace it landed on, once its Open list is in (`landOnNewestSession`).
+        switch landing {
+        case .agent, .keepCurrent: landsOnNewestSession = true
+        default: break
+        }
+        landOnNewestSession()
+        #endif
         // A share waiting on the launch: it goes over the landing, not under it (ShareHandoff.swift).
         drainShareClaim()
         provisionalLandingAgentID = nil
