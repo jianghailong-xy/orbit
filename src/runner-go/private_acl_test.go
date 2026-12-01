@@ -77,3 +77,10 @@ func loosen(t *testing.T, path string, mode os.FileMode) {
 		t.Fatal(err)
 	}
 }
+
+// mustGitPath is a path git prints, in the spelling the runner keeps it in (gitPathOut).
+func mustGitPath(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	p, _ := gitPathOut(mustGit(t, dir, args...), nil)
+	return p
+}

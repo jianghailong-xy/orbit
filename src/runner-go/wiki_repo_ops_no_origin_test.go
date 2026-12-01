@@ -66,7 +66,7 @@ func TestWikiRepoOpNoOriginWithAnAddressIsWrongRepository(t *testing.T) {
 	for _, kind := range []string{"snapshot", "probe"} {
 		cmd := folderCommand(dir, kind, nil)
 		outcome := runWikiRepoOp(cmd, nil)
-		want := dir + " has no origin remote, so it cannot be checked against github.com/x/app"
+		want := mustGitPath(t, dir, "rev-parse", "--show-toplevel") + " has no origin remote, so it cannot be checked against github.com/x/app"
 		if outcome.state != "failed" || outcome.reason != wikiRepoReasonWrongRepository || outcome.err != want {
 			t.Fatalf("%s: outcome = %s reason %q %q, want wrong_repository %q", kind, outcome.state, outcome.reason, outcome.err, want)
 		}
