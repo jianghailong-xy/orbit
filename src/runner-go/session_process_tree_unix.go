@@ -141,3 +141,12 @@ func sessionDescendantPIDs(rootPID int) ([]int, error) {
 	}
 	return result, nil
 }
+
+// askProcessToStop asks cmd's process to end the way it ends cleanly, SIGTERM, which a CLI that handles it
+// answers by tidying up and exiting. The caller still kills the tree when the process takes too long.
+func askProcessToStop(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return os.ErrProcessDone
+	}
+	return cmd.Process.Signal(syscall.SIGTERM)
+}

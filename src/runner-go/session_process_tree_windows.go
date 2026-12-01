@@ -42,3 +42,10 @@ func terminateSessionProcessTree(cmd *exec.Cmd) error {
 func interruptSessionProcessGroup(cmd *exec.Cmd) error {
 	return terminateSessionProcessTree(cmd)
 }
+
+// askProcessToStop ends cmd's tree: Windows delivers no SIGTERM (Process.Signal answers an error and the
+// process runs on), and a console control event reaches only a process that shares the runner's console, which a
+// runner started at logon has none of. What the process would have tidied on SIGTERM is left for the next start.
+func askProcessToStop(cmd *exec.Cmd) error {
+	return terminateSessionProcessTree(cmd)
+}

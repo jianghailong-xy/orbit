@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"syscall"
 	"time"
 )
 
@@ -33,4 +34,12 @@ func interruptSessionProcessGroup(cmd *exec.Cmd) error {
 		return os.ErrProcessDone
 	}
 	return cmd.Process.Signal(os.Interrupt)
+}
+
+// askProcessToStop sends SIGTERM, where these platforms have it.
+func askProcessToStop(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return os.ErrProcessDone
+	}
+	return cmd.Process.Signal(syscall.SIGTERM)
 }
