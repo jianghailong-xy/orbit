@@ -1,0 +1,25 @@
+{
+  "apiVersion": "v1",
+  "kind": "ResourceQuota",
+  "metadata": {
+    "name": "sandbox-budget",
+    "namespace": "orbit-cloud-sandboxes",
+    "labels": {
+      "app.kubernetes.io/name": "orbit-sandbox"
+    }
+  },
+  "spec": {
+    "hard": {
+      "requests.cpu": "__BUDGET_CPU__",
+      "limits.cpu": "__BUDGET_CPU__",
+      "requests.memory": "__BUDGET_MEMORY__",
+      "limits.memory": "__BUDGET_MEMORY__",
+      "requests.ephemeral-storage": "__BUDGET_EPHEMERAL_STORAGE__",
+      "limits.ephemeral-storage": "__BUDGET_EPHEMERAL_STORAGE__",
+      "requests.storage": "__BUDGET_STORAGE__",
+      "sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage": "__BUDGET_STORAGE__",
+      "pods": "__BUDGET_PODS__",
+      "persistentvolumeclaims": "__BUDGET_PVCS__"
+    }
+  }
+}
