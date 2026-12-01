@@ -258,8 +258,9 @@ export class ReferenceExpansionService {
 
   /**
    * The lines for the turn a pasted `?at=<record>` names in session `sessionId`: its prompt, how it
-   * ended, the first line of its error and when. The record may be the turn itself, a run event or a
-   * tool call of it (what a link can name, sessions/transcript-around.ts). Every read is keyed by the
+   * ended, the first line of its error and when. The record may be the turn itself or a run event of
+   * it — a tool call is named by its tool_use event; a link still carrying a `tool_call` row id
+   * names nothing (owner decision 2026-12-01, project 356v5h8LCV5f0GRibgpOd). Every read is keyed by the
    * session the owner was already shown, so a record of another session resolves to nothing; so does a
    * failed lookup, which must cost the section and never the delivery.
    */
@@ -271,10 +272,6 @@ export class ReferenceExpansionService {
         UNION ALL
         SELECT e.turn_id FROM run_event e
          WHERE e.id = ${at}::uuid AND e.session_id = ${sessionId}::uuid AND e.turn_id IS NOT NULL
-        UNION ALL
-        SELECT e.turn_id FROM tool_call c
-          JOIN run_event e ON e.session_id = c.session_id AND e.type = 'tool_use' AND e.payload->>'id' = c.tool_use_id
-         WHERE c.id = ${at}::uuid AND c.session_id = ${sessionId}::uuid AND e.turn_id IS NOT NULL
         LIMIT 1`);
       if (rows.length === 0) return [];
       const turn = await this.prisma.conversationTurn.findFirst({

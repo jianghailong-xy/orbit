@@ -41,6 +41,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import '../test-support/daemon-routes-over-http';
 import { pastCreateAllowance } from '../test-support/past-create-allowance';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -187,7 +188,7 @@ test('who may write the verification relation', { skip: !URL, concurrency: 1, ti
   };
   const toolCallOf = async (sessionId: string) => {
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+    await seedToolCalls(db, { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
     return { kind: 'TOOL_CALL', ref: toolUseId };
   };
   /** A file the subject's run keeps and its evidence cites: what the relation is a grant of. */

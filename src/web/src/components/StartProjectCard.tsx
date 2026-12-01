@@ -1,6 +1,8 @@
-import { LANDING_CHECK_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
+import { LANDING_CHECK_COPY, LANDING_MODE_COPY, inheritedLandingCommand, inheritedLandingTimeout } from '../lib/landingCheck';
 import {
+  createContext,
   lazy,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -38,6 +40,7 @@ import {
   RUN_DELIVERY,
   RUN_DELIVERY_AGENT_PUSH,
   RUN_DELIVERY_PLATFORM,
+  RUN_LANDING_CHECK_NOT_USED,
   RUN_LINE_PROJECT_BRANCH,
   RUN_LINE_PROJECT_BRANCH_HINT,
   RUN_MAIN_BRANCH,
@@ -76,7 +79,6 @@ import {
   runAutomaticSays,
   runAutomaticSaysAgentPush,
   runDeliveryAgentPushHint,
-  runDeliveryNeedsMainLine,
   runDeliveryPlatformHint,
   runLastChoiceFor,
   runLineMain,
@@ -117,7 +119,8 @@ import { MainBranchSelect } from './MainBranchSelect';
 import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import { ago } from '../lib/watches';
 import './ReviewCard.css';
-import { START_REVIEW_WIDE_QUERY, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
+import { useIsMobile } from '../lib/useMediaQuery';
+import { START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM } from '../lib/startCardSystem';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
 import { Dialog } from './ui/Dialog';
@@ -336,7 +339,6 @@ export function StartProjectCard({
   busy = false,
   error = null,
   keys = false,
-  wide = false,
   projectHref,
   onDraft,
   onStart,
@@ -375,9 +377,6 @@ export function StartProjectCard({
   error?: Error | null;
   /** Whether this card holds the keyboard — see `CardHotkey.ts`. */
   keys?: boolean;
-  /** The review is wide enough for two columns (`START_REVIEW_WIDE_QUERY`): its presses then sit at
-   *  the right, Chat about this before Start, in that order for Tab as well as for the eye. */
-  wide?: boolean;
   /** Where "View tasks" goes when there is nothing on this page to open. */
   projectHref: string;
   onDraft: (next: StartSettingsDraft) => void;
@@ -389,9 +388,14 @@ export function StartProjectCard({
   onViewTasks?: () => void;
 }): JSX.Element {
   const listId = useId();
+  // The review is wide enough for two columns (its own width, `StartReviewSurface`): its presses then
+  // sit at the right, Chat about this before Start, in that order for Tab as well as for the eye.
+  const wide = useContext(StartReviewLayoutContext) === 'wide';
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
-  const [mergeCheckOpen, setMergeCheckOpen] = useState(false);
+  // The setting whose editor stands open under its row: one at a time. The two choices made in a menu
+  // (Tasks land on, Delivery) are their rows' own menus, and opening one closes the editor.
+  const [editing, setEditing] = useState<'upstream' | 'landing' | 'merge' | 'count' | null>(null);
   const [graphDrawn, setGraphDrawn] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
   const items = [...(criteria ?? [])].sort((a, b) => a.ordinal - b.ordinal);
@@ -438,6 +442,33 @@ export function StartProjectCard({
     { value: 'PLATFORM' as const, label: RUN_DELIVERY_PLATFORM, hint: runDeliveryPlatformHint(main) },
     { value: 'AGENT_PUSH' as const, label: RUN_DELIVERY_AGENT_PUSH, hint: runDeliveryAgentPushHint(main) },
   ];
+  // The landing check's value: its command is set, switched off, or the merge check's stands in for it.
+  const landingValue = draft.line === 'MAIN'
+    ? RUN_LANDING_CHECK_NOT_USED
+    : draft.landingCheckCommand === 'NONE'
+      ? LANDING_MODE_COPY.NONE
+      : draft.landingCheckCommand?.trim() ? RUN_MERGE_CHECK_SET : LANDING_CHECK_COPY.INHERITS;
+  // One setting's row: its name, its current value, and the chevron a press turns.
+  const rowHead = (name: ReactNode, value: ReactNode, open = false) => (
+    <>
+      {name}
+      <span className="start-card-row-value">
+        <span>{value}</span>
+        <span aria-hidden="true">{open ? '⌄' : '›'}</span>
+      </span>
+    </>
+  );
+  // A row whose editor is not a menu of its own opens it in place, under itself.
+  const editorRow = (key: NonNullable<typeof editing>, name: ReactNode, value: ReactNode) => (
+    <button
+      type="button"
+      className="start-card-row-head start-card-row-button"
+      aria-expanded={editing === key}
+      onClick={() => setEditing((open) => (open === key ? null : key))}
+    >
+      {rowHead(name, value, editing === key)}
+    </button>
+  );
   // The plan by level: what starts now, what runs together, and the task that needs the owner.
   const levels = plan.levels ? (
     <ol className="start-card-levels">
@@ -467,20 +498,15 @@ export function StartProjectCard({
     </CardActionButton>
   ) : null;
   return (
-    <div ref={ref} className="approval-card settlement-card start-card">
-      <div className="approval-head settlement-card-head">
-        <span className="settlement-card-heading">{START_PROJECT_TITLE}</span>
-        <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="criteria-provenance prov-brand">
-            {PROVENANCE_LABEL}
-          </span>
-        </Tooltip>
-      </div>
+    // Drawn straight on the review surface (`StartDialog`), whose title is the one heading: no frame
+    // and no head of its own (docs/design/start-card-system.md §1.2).
+    <div ref={ref} className="start-card">
       <div className="approval-body is-questions settlement-card-body">
         {/* Three parts, one under the other on the card: the project and who asks, the decision (the
-            coordinator's words, the criteria, how it runs) and the plan. A wide review dialog sets the
-            plan's graph on the left of the decision under the project's name, so the graph is in view
-            the moment it opens (`.start-review-dialog`, docs/mocks/start-review-graph-left board 02). */}
+            coordinator's words, the criteria, how it runs) and the plan. A wide review sets the plan's
+            graph on the left of the decision under the project's name, so the graph is in view the
+            moment it opens (`.start-review[data-layout='wide']`, docs/mocks/start-review-graph-left
+            board 02). */}
         <div className="start-card-head">
         {/* Who is asking, and in their own words: the card is the coordinator asking to begin. */}
         <div className="start-card-project">{projectTitle}</div>
@@ -537,7 +563,9 @@ export function StartProjectCard({
         <p className="start-card-note">{startExplanation(items.length)}</p>
 
         {/* How it runs: Automatic first, with what still comes to the owner under it — the switch's
-            consequence, listed — then the three settings that can change later, one row each. */}
+            consequence, listed — then one row per setting: its name, its current value and a chevron.
+            A press opens that setting's editor where the row is; every hint is inside an editor or a
+            menu, none stands under a row (docs/design/start-card-system.md §5). */}
         <div className="start-card-section">{START_HOW_IT_RUNS}</div>
         <div className="start-card-settings">
           <div className="start-card-row">
@@ -574,65 +602,72 @@ export function StartProjectCard({
             </div>
           ) : <>
           <div className="start-card-row">
-            <div className="start-card-row-head">
-              <span>{RUN_TASKS_LAND_ON}</span>
-              <Select
-                className="start-card-line"
-                aria-label={RUN_TASKS_LAND_ON}
-                value={draft.line}
-                disabled={!editable}
-                matchTriggerWidth={false}
-                onValueChange={(line) => {
-                  // Off a main line the agent cannot push, so the delivery goes back to Orbit's.
-                  if (line) set({ line, ...(line !== 'MAIN' && draft.deliveryMode ? { deliveryMode: 'PLATFORM' } : {}) });
-                }}
-                options={lines.map(({ value, label }) => ({ value, label }))}
-                renderOption={(option) => {
-                  const line = lines.find((entry) => entry.value === option.value);
-                  return (
-                    <div className="start-card-line-option">
-                      <b>{option.label}</b>
-                      {line?.branch ? <code className="start-card-branch">{line.branch}</code> : null}
-                      <div className="start-card-hint">{line?.hint}</div>
-                    </div>
-                  );
-                }}
-              />
-            </div>
+            <Select
+              className="start-card-setting-select"
+              aria-label={RUN_TASKS_LAND_ON}
+              value={draft.line}
+              disabled={!editable}
+              matchTriggerWidth={false}
+              align="end"
+              showArrow={false}
+              variant="borderless"
+              onOpenChange={(open) => { if (open) setEditing(null); }}
+              onValueChange={(line) => {
+                // Off a main line the agent cannot push, so the delivery goes back to Orbit's.
+                if (line) set({ line, ...(line !== 'MAIN' && draft.deliveryMode ? { deliveryMode: 'PLATFORM' } : {}) });
+              }}
+              options={lines.map(({ value, label }) => ({ value, label }))}
+              renderValue={(value) => (
+                <span className="start-card-row-head">
+                  {rowHead(<span>{RUN_TASKS_LAND_ON}</span>, lines.find((entry) => entry.value === value)?.label)}
+                </span>
+              )}
+              renderOption={(option) => {
+                const line = lines.find((entry) => entry.value === option.value);
+                return (
+                  <div className="start-card-line-option">
+                    <b>{option.label}</b>
+                    {line?.branch ? <code className="start-card-branch">{line.branch}</code> : null}
+                    <div className="start-card-hint">{line?.hint}</div>
+                  </div>
+                );
+              }}
+            />
           </div>
           </>}
           {/* How the work reaches main (§10.5 O-L1, A-Q21): Orbit lands it, or the agent pushes it
-              there itself — a choice only a project landing directly into main has. On a project
-              branch the menu stays on Orbit's and the line under it says why. */}
-          {draft.line !== null && draft.deliveryMode !== null ? (
+              there itself — a choice only a project landing directly into main has, so the row is
+              drawn only there. */}
+          {draft.line === 'MAIN' && draft.deliveryMode !== null ? (
             <div className="start-card-row">
-              <div className="start-card-row-head">
-                <span>{RUN_DELIVERY}</span>
-                <Select
-                  className="start-card-line start-card-delivery"
-                  aria-label={RUN_DELIVERY}
-                  value={agentPushes ? 'AGENT_PUSH' : 'PLATFORM'}
-                  disabled={!editable || draft.line !== 'MAIN'}
-                  matchTriggerWidth={false}
-                  onValueChange={(deliveryMode) => {
-                    if (deliveryMode) set({ deliveryMode });
-                  }}
-                  options={deliveries.map(({ value, label }) => ({ value, label }))}
-                  renderOption={(option) => (
-                    <div className="start-card-line-option">
-                      <b>{option.label}</b>
-                      <div className="start-card-hint">
-                        {deliveries.find((entry) => entry.value === option.value)?.hint}
-                      </div>
+              <Select
+                className="start-card-setting-select start-card-delivery"
+                aria-label={RUN_DELIVERY}
+                value={agentPushes ? 'AGENT_PUSH' : 'PLATFORM'}
+                disabled={!editable}
+                matchTriggerWidth={false}
+                align="end"
+                showArrow={false}
+                variant="borderless"
+                onOpenChange={(open) => { if (open) setEditing(null); }}
+                onValueChange={(deliveryMode) => {
+                  if (deliveryMode) set({ deliveryMode });
+                }}
+                options={deliveries.map(({ value, label }) => ({ value, label }))}
+                renderValue={(value) => (
+                  <span className="start-card-row-head">
+                    {rowHead(<span>{RUN_DELIVERY}</span>, deliveries.find((entry) => entry.value === value)?.label)}
+                  </span>
+                )}
+                renderOption={(option) => (
+                  <div className="start-card-line-option">
+                    <b>{option.label}</b>
+                    <div className="start-card-hint">
+                      {deliveries.find((entry) => entry.value === option.value)?.hint}
                     </div>
-                  )}
-                />
-              </div>
-              <div className="start-card-hint">
-                {draft.line !== 'MAIN'
-                  ? runDeliveryNeedsMainLine(main)
-                  : agentPushes ? runDeliveryAgentPushHint(main) : runDeliveryPlatformHint(main)}
-              </div>
+                  </div>
+                )}
+              />
             </div>
           ) : null}
           {/* Which branch "main" is for this project: where its tasks start and its work ends up.
@@ -640,53 +675,52 @@ export function StartProjectCard({
               and lock together. A project with no repository has no branch to name, and no row. */}
           {draft.upstream !== null ? (
             <div className="start-card-row">
-              <div className="start-card-row-head">
-                <span>{RUN_MAIN_BRANCH}</span>
-                <MainBranchSelect
-                  className="start-card-line"
-                  value={draft.upstream}
-                  branches={branches}
-                  remembered={lastMainBranch?.branch ?? null}
-                  disabled={!editable}
-                  onChange={(upstream) => set({ upstream })}
-                />
-              </div>
-              {lastMainBranch && draft.upstream === lastMainBranch.branch ? (
-                <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+              {editorRow('upstream', <span>{RUN_MAIN_BRANCH}</span>,
+                <span className="main-branch-option">{draft.upstream}</span>)}
+              {editing === 'upstream' ? (
+                <div className="start-card-editor">
+                  <MainBranchSelect
+                    className="start-card-editor-field"
+                    value={draft.upstream}
+                    branches={branches}
+                    remembered={lastMainBranch?.branch ?? null}
+                    disabled={!editable}
+                    onChange={(upstream) => set({ upstream })}
+                  />
+                  {lastMainBranch && draft.upstream === lastMainBranch.branch ? (
+                    <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           ) : null}
           {draft.line !== null ? <div className="start-card-row" data-landing-check="true">
-            <div className="start-card-row-head"><span>{LANDING_CHECK_COPY.LABEL}</span></div>
-            {draft.line === 'MAIN' ? <div className="start-card-hint">{LANDING_CHECK_COPY.MAIN}</div> : <>
-              <Textarea value={draft.landingCheckCommand ?? ''} disabled={!editable}
-                aria-label={LANDING_CHECK_COPY.LABEL} placeholder={LANDING_CHECK_COPY.COMMAND_PLACEHOLDER}
-                onChange={(event) => set({ landingCheckCommand: event.target.value })} />
-              <div className="start-card-hint">{LANDING_CHECK_COPY.HINT}</div>
-              {!draft.landingCheckCommand && <div className="start-card-hint">{inheritedLandingCommand(draft.mergeCheckCommand || null)}</div>}
-              <NumberInput className="project-check-timeout" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
-                aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
-                placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
-                onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
-              <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
-              {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
-            </>}
+            {editorRow('landing', <span>{LANDING_CHECK_COPY.LABEL}</span>, landingValue)}
+            {editing === 'landing' ? (
+              <div className="start-card-editor">
+                {draft.line === 'MAIN' ? <div className="start-card-hint">{LANDING_CHECK_COPY.MAIN}</div> : <>
+                  <Textarea className="start-card-mono" value={draft.landingCheckCommand ?? ''} disabled={!editable}
+                    aria-label={LANDING_CHECK_COPY.LABEL} placeholder={LANDING_CHECK_COPY.COMMAND_PLACEHOLDER}
+                    autoSize={{ minRows: 1, maxRows: 6 }}
+                    onChange={(event) => set({ landingCheckCommand: event.target.value })} />
+                  <div className="start-card-hint">{LANDING_CHECK_COPY.HINT}</div>
+                  {!draft.landingCheckCommand && <div className="start-card-hint">{inheritedLandingCommand(draft.mergeCheckCommand || null)}</div>}
+                  <div className="start-card-budget">
+                    <NumberInput className="project-check-timeout" value={draft.landingCheckTimeoutSeconds ?? null} min={1} precision={0} disabled={!editable}
+                      aria-label={`${LANDING_CHECK_COPY.LABEL} ${LANDING_CHECK_COPY.TIMEOUT}`}
+                      placeholder={LANDING_CHECK_COPY.INHERITS_TIMEOUT}
+                      onValueChange={(value) => set({ landingCheckTimeoutSeconds: value })} />
+                  </div>
+                  <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
+                  {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
+                </>}
+              </div>
+            ) : null}
           </div> : null}
           <div className="start-card-row">
-            <button
-              type="button"
-              className="start-card-row-head start-card-row-button"
-              aria-expanded={mergeCheckOpen}
-              onClick={() => setMergeCheckOpen((open) => !open)}
-            >
-              <span>{RUN_MERGE_CHECK}</span>
-              <span className="start-card-row-value">
-                {hasMergeCheck ? RUN_MERGE_CHECK_SET : RUN_MERGE_CHECK_NONE} ›
-              </span>
-            </button>
-            {!hasMergeCheck && !mergeCheckOpen ? <div className="start-card-hint">{RUN_MERGE_CHECK_NONE_SAYS}</div> : null}
-            {mergeCheckOpen ? (
-              <>
+            {editorRow('merge', <span>{RUN_MERGE_CHECK}</span>, hasMergeCheck ? RUN_MERGE_CHECK_SET : RUN_MERGE_CHECK_NONE)}
+            {editing === 'merge' ? (
+              <div className="start-card-editor">
                 <Textarea
                   className="start-card-mono"
                   value={draft.mergeCheckCommand}
@@ -696,6 +730,7 @@ export function StartProjectCard({
                   autoSize={{ minRows: 1, maxRows: 6 }}
                   onChange={(event) => set({ mergeCheckCommand: event.target.value })}
                 />
+                {!hasMergeCheck ? <div className="start-card-hint">{RUN_MERGE_CHECK_NONE_SAYS}</div> : null}
                 {agentPushes ? (
                   <div className="start-card-hint">{runMergeCheckHintAgentPush(main)}</div>
                 ) : (
@@ -717,26 +752,29 @@ export function StartProjectCard({
                   </span>
                 </div>
                 <div className="start-card-hint">{RUN_MERGE_CHECK_TIMEOUT_HINT}</div>
-              </>
+              </div>
             ) : null}
           </div>
           <div className="start-card-row">
-            <div className="start-card-row-head">
-              <span>{RUN_AT_MOST}</span>
-              <span className="start-card-inline">
-                <NumberInput
-                  className="start-card-count"
-                  min={1}
-                  max={START_MAX_CONCURRENT_TASKS}
-                  precision={0}
-                  value={draft.maxConcurrentTasks}
-                  disabled={!editable}
-                  aria-label={RUN_AT_MOST}
-                  onValueChange={(value) => set({ maxConcurrentTasks: value })}
-                />
-                <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
-              </span>
-            </div>
+            {editorRow('count', <span>{RUN_AT_MOST}</span>,
+              `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks)}`)}
+            {editing === 'count' ? (
+              <div className="start-card-editor">
+                <span className="start-card-inline">
+                  <NumberInput
+                    className="start-card-count"
+                    min={1}
+                    max={START_MAX_CONCURRENT_TASKS}
+                    precision={0}
+                    value={draft.maxConcurrentTasks}
+                    disabled={!editable}
+                    aria-label={RUN_AT_MOST}
+                    onValueChange={(value) => set({ maxConcurrentTasks: value })}
+                  />
+                  <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
+                </span>
+              </div>
+            ) : null}
           </div>
         </div>
         <p className="start-card-note">
@@ -745,10 +783,10 @@ export function StartProjectCard({
         </div>
         <div className="start-card-side">
 
-        {/* The plan: the project page's task graph while the whole of it fits the card legibly —
-            what waits on what, task by task — and otherwise by level (what starts now, what runs
-            together, the task that needs the owner) with the graph full screen a press away. A
-            drawn graph's rows are its layout's, not levels, so its head counts tasks only. */}
+        {/* The plan: the project page's task graph — what waits on what, task by task — whole, or on
+            its frontier when it does not fit (`StartPlanGraph`). By level (what starts now, what runs
+            together, the task that needs the owner) only where there is no graph to draw. A drawn
+            graph's rows are its layout's, not levels, so its head counts tasks only. */}
         <div className="start-card-section">
           {startPlanHead(plan.count, graphDrawn ? 1 : (plan.levels?.length ?? 1))}
         </div>
@@ -909,7 +947,6 @@ export function SessionStartProjectCard({
   onViewTasks?: () => void;
 }): JSX.Element | null {
   const [reviewOpen, setReviewOpen] = useState(false);
-  const wide = useMediaQuery(START_REVIEW_WIDE_QUERY);
   const trigger = useRef<HTMLButtonElement>(null);
   // Which card holds the keys moves as the review opens and closes (`CardHotkey.ts`).
   useEffect(() => {
@@ -1063,8 +1100,6 @@ export function SessionStartProjectCard({
       // The refusal of a press on THIS request: a newer request starts with a clean card.
       error={start.isError && start.variables?.requestId === shown.itemId ? start.error : null}
       keys={keys}
-      // The project's own sessions page draws the card in its single-column dialog.
-      wide={wide}
       projectHref={`/projects/${encodeURIComponent(project)}`}
       onDraft={(next) => setEdited({ itemId: shown.itemId, draft: next })}
       onStart={press}
@@ -1284,11 +1319,66 @@ export function ProjectStartDialog({
   );
 }
 
-/** The one dialog the whole start card is read and answered in, however it was opened: the
+/** The review's three layouts (docs/design/start-card-system.md §3). */
+export type StartReviewLayout = 'compact' | 'regular' | 'wide';
+
+/** The layout for a review surface `width` wide: 720 belongs to regular, 1100 to wide. */
+export function startReviewLayout(width: number): StartReviewLayout {
+  if (width < START_REVIEW_COMPACT_BELOW) return 'compact';
+  return width < START_REVIEW_WIDE_FROM ? 'regular' : 'wide';
+}
+
+/** The layout of the review a card is drawn in (docs/design/start-card-system.md §3): chosen by the
+ *  review surface's own measured width, never the window's. Outside a review, compact. */
+const StartReviewLayoutContext = createContext<StartReviewLayout>('compact');
+
+/**
+ * The review surface's content: it measures its own width and says which layout that is, to the
+ * stylesheet (`data-layout`, which index.css lays the wide grid out by) and to the card it holds (the
+ * order of its presses, the graph's column). A width of nothing — a dialog kept mounted while it is
+ * closed — keeps the layout it had.
+ */
+function StartReviewSurface({ children }: { children: ReactNode }): JSX.Element {
+  const surface = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<StartReviewLayout>('compact');
+  useLayoutEffect(() => {
+    const node = surface.current;
+    if (!node) return undefined;
+    const measure = (width: number): void => {
+      if (width > 0) setLayout(startReviewLayout(width));
+    };
+    measure(node.getBoundingClientRect().width);
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) measure(entry.contentRect.width);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={surface} className="start-review" data-layout={layout}>
+      <StartReviewLayoutContext.Provider value={layout}>{children}</StartReviewLayoutContext.Provider>
+    </div>
+  );
+}
+
+/** The review's one heading, with Orbit's mark beside it: the card inside has no head of its own. */
+function StartReviewTitle(): JSX.Element {
+  return (
+    <span className="start-review-title">
+      <span className="start-review-heading">{START_PROJECT_TITLE}</span>
+      <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="criteria-provenance prov-brand">{PROVENANCE_LABEL}</span>
+      </Tooltip>
+    </span>
+  );
+}
+
+/** The one review surface the whole start card is read and answered in, however it was opened: the
  *  conversation's preview, the project panel's "Review and start", the project page's "Start…". A
- *  dialog on a wide screen — two columns from 1200px, the plan's graph on the left
- *  (docs/mocks/start-review-graph-left, board 02) — and a sheet from the bottom on a phone, as iOS
- *  puts it up. */
+ *  dialog on a wide screen — at most 1320 wide from a 1200px window — and a sheet from the bottom on
+ *  a phone, as iOS puts it up. Its layout (compact, regular, wide: the plan's graph on the left,
+ *  docs/mocks/start-review-graph-left board 02) follows its own width (`StartReviewSurface`). */
 function StartDialog({
   open,
   onClose,
@@ -1316,16 +1406,16 @@ function StartDialog({
     }
     if (pathname !== openedAt.current) onClose();
   }, [onClose, open, pathname]);
+  const content = <StartReviewSurface>{children}</StartReviewSurface>;
   return narrow ? (
-    <Drawer open={open} onClose={onClose} title={START_PROJECT_TITLE} placement="bottom" height="92%"
+    <Drawer open={open} onClose={onClose} title={<StartReviewTitle />} placement="bottom" height="92%"
       className="start-card-sheet" returnFocus={returnFocus} keepMounted={keepMounted}>
-      {children}
+      {content}
     </Drawer>
   ) : (
-    // No title of its own on a wide screen: the card's head is its heading.
-    <Dialog open={open} onClose={onClose} title={null} width="var(--start-review-width, 640px)"
+    <Dialog open={open} onClose={onClose} title={<StartReviewTitle />} width="var(--start-review-width, 640px)"
       className="start-card-dialog" returnFocus={returnFocus} keepMounted={keepMounted}>
-      {children}
+      {content}
     </Dialog>
   );
 }

@@ -42,6 +42,8 @@ export const START_NO_LINE = 'Lands on the project’s branch when a task commit
 export const START_VIEW_TASKS = 'View tasks ›';
 /** Beside it, while the plan is drawn as levels: the project page's task graph, full screen. */
 export const START_TASK_GRAPH = 'Task graph';
+/** Along the foot of the one-column preview of a plan too big to draw whole, which is one press. */
+export const START_OPEN_WHOLE_GRAPH = 'Tap to open the whole graph ⤢';
 export const START_PROJECT_ACTION = 'Start the project';
 /** The conversation's preview of the card, in iOS's words (`ApprovalReviewLayout`): the project
  *  and its tally, and the press that opens the whole card — only to look, once Start is dead. */
@@ -313,6 +315,8 @@ export const RUN_MERGE_CHECK_TIMEOUT_HINT =
 /** The merge check's row on the start card, folded to its value, and what an empty one means. */
 export const RUN_MERGE_CHECK_SET = 'Set';
 export const RUN_MERGE_CHECK_NONE = 'None';
+/** The landing check row's value on a main line, which has no landing step; its editor says why. */
+export const RUN_LANDING_CHECK_NOT_USED = 'Not used';
 export const RUN_MERGE_CHECK_NONE_SAYS = 'Work lands once it rebases cleanly.';
 /** Said under an empty merge check while Automatic would merge the branch into main unchecked. */
 export const RUN_NO_MERGE_CHECK_WARNING =
