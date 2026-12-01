@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -1985,7 +1984,7 @@ func TestFileUploadOfAFolderSendsOnlyWhatItFound(t *testing.T) {
 		},
 		"a named pipe": func(t *testing.T, host fileScopeHost, next string) {
 			mustRemove(t, next)
-			if err := syscall.Mkfifo(next, 0o644); err != nil {
+			if err := testMkfifo(next, 0o644); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -2075,7 +2074,7 @@ func TestFileUploadOfANamedPipeDoesNotHang(t *testing.T) {
 	host := newFileScopeHost(t)
 	s := api.inHost(t)
 	pipe := filepath.Join(host.checkout, "pipe")
-	if err := syscall.Mkfifo(pipe, 0o644); err != nil {
+	if err := testMkfifo(pipe, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan string, 1)
