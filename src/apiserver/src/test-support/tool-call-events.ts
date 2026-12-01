@@ -29,7 +29,7 @@ export async function seedToolCalls(db: RunEventWriter, calls: SeededToolCall | 
   for (const call of list) {
     const { sessionId } = call;
     let seq = seqs.get(sessionId)
-      ?? (await db.runEvent.aggregate({ where: { sessionId }, _max: { seq: true } }))._max.seq
+      ?? (await db.runEvent.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } }))?.seq
       ?? 0;
     const id = call.toolUseId === undefined ? `toolu_${randomUUID()}` : call.toolUseId;
     const startedAt = call.startedAt ?? new Date();

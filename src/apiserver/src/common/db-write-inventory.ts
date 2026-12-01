@@ -5051,6 +5051,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
     why: 'A PostgreSQL-spec fixture helper. It creates the task a spec about the reaper binds its run to, so a runner\'s silence still reaps that run (a plain conversation is kept through it, realtime/unreachable-conversation.ts). Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
+    path: 'test-support/tool-call-events.ts',
+    why: 'A PostgreSQL-spec fixture helper. It appends the tool_use and tool_result run_event rows a runner\'s batch would have stored to sessions the specs created, so the specs of the tool-call readers seed events rather than tool_call rows. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
     path: 'test-support/past-create-allowance.ts',
     why: 'A PostgreSQL-spec fixture helper. It seeds tasks a session already created, so the specs about the card a person answers start past the session\'s card-free creates (session-create-allowance.ts). Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
