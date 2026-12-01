@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 42 |
 | `user` | 598 |
-| `admin` | 31 |
+| `admin` | 32 |
 | `runner` | 261 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **936** |
+| **Total** | **937** |
 
 ## Public routes
 
@@ -772,6 +772,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/admin/users/:id/access-tokens/:tokenId` | path `id`, `tokenId` | `AdminController.revokeAccessToken` |
 | `GET` | `/api/admin/users/:id/avatar` | path `id` | `AdminController.userAvatar` |
 | `PATCH` | `/api/admin/users/:id/disabled` | body `SetDisabledDto`; path `id` | `AdminController.setDisabled` |
+| `PATCH` | `/api/admin/users/:id/drive-quota` | body `SetDriveQuotaDto`; path `id` | `AdminController.setDriveQuota` |
 | `DELETE` | `/api/admin/users/:id/feishu` | path `id` | `FeishuAdminController.removeApp` |
 | `DELETE` | `/api/admin/users/:id/identities/google` | path `id` | `AdminController.unlinkGoogle` |
 | `POST` | `/api/admin/users/:id/impersonate` | body `ImpersonateDto`; path `id` | `AdminController.impersonate` |

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import io.orbitd.android.directory.QueuedCapacity
 import io.orbitd.android.directory.QueuedClone
@@ -192,6 +193,8 @@ internal fun openTurnUserSeq(events: List<RunEvent>): Long? {
 @Composable
 internal fun RunningOverLimitFoot(overflow: RunningOverLimit, modifier: Modifier = Modifier) {
     val style = MaterialTheme.typography.labelSmall
+    // A step smaller than `Running` and nearly flat, as on the board (docs/mocks/queued-run-now, frame 2) and the web.
+    val tag = style.copy(fontSize = 10.sp, lineHeight = 13.sp)
     // The web's --warning, --warning-bg and --warning-border.
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val ink = if (light) Color(0xFFC2710C) else Color(0xFFE0A23B)
@@ -205,7 +208,7 @@ internal fun RunningOverLimitFoot(overflow: RunningOverLimit, modifier: Modifier
             tooltip = { PlainTooltip { Text(QueuedCapacity.overLimitHint(overflow), Modifier.testTag("over-limit:hint")) } }, state = hint) {
             Text(QueuedCapacity.overLimitTag(overflow), Modifier.clickable(role = Role.Button) { scope.launch { hint.show() } }
                 .background(fill, RoundedCornerShape(5.dp)).border(1.dp, edge, RoundedCornerShape(5.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp).testTag("over-limit"), style = style, color = ink)
+                .padding(horizontal = 6.dp, vertical = 1.dp).testTag("over-limit"), style = tag, color = ink)
         }
     }
 }

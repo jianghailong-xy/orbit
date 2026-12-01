@@ -1192,6 +1192,18 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: "None.",
     answer: "A conflict reaches the global boundary — a typed 503 for a transient one, a 500 otherwise — with nothing written; the unlink can simply be asked again.",
   },
+  // An account's Drive quota set by an administrator (docs/mocks/drive-account-quota).
+  {
+    at: 'users/admin.controller.ts#setDriveQuota',
+    shape: 'TX_BARE',
+    locks: "One `user` row read by its primary key without a lock, then, only when the quota asked for differs from what it read, UPDATEd by its primary key: a FOR NO KEY UPDATE row lock, since drive_quota_bytes and drive_quota_unlimited are in no key, so it waits on a transaction holding that row FOR UPDATE (the owner graph mutex, rank 10) and never on a FOR KEY SHARE. Then one `activity` row, which has no foreign key and no trigger. The `user` table has no trigger these columns fire.",
+    identity: "The account's id and the quota asked for: a request for the quota already set writes nothing. Two administrators setting different quotas at the same instant both write, the later commit's standing, each recorded in Activity.",
+    isolation: '',
+    attempts: 1,
+    replay: "Not retried: asking again for the same quota reads it already set and writes nothing.",
+    effects: "After commit: DriveQuotaService.forget drops this server's cached usage of the account; then a plain read of its Drive usage for the answer. Other servers use the new quota on their next Drive write, with usage cached for at most 10 seconds.",
+    answer: "A conflict reaches the global boundary — a typed 503 for a transient one, a 500 otherwise — with nothing written; the administrator can simply ask again.",
+  },
   // Disabling an account, and enabling it again (docs/google-sign-in-design.md §5.5).
   {
     at: 'users/admin.controller.ts#setDisabled',
