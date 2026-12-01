@@ -379,7 +379,7 @@ interface CitedFile {
 
 type FoundRow = {
   found: true;
-  toolCall?: { name: string; input: unknown; isError: boolean };
+  call?: { name: string; input: unknown; isError: boolean };
   file?: CitedFile;
 };
 
@@ -397,7 +397,7 @@ async function resolveToolCall(
   if (owned) {
     return {
       found: true,
-      toolCall: { name: owned.name, input: owned.input, isError: owned.isError },
+      call: { name: owned.name, input: owned.input, isError: owned.isError },
     };
   }
   // Asked separately, and only within this owner: "does this id exist somewhere else of MINE" is
@@ -571,11 +571,11 @@ function fileLabel(file: CitedFile, check: EvidenceCheck): string {
  */
 function citationLabel(row: FoundRow, check: EvidenceCheck): string | null {
   if (row.file) return fileLabel(row.file, check);
-  if (!row.toolCall) return null;
-  const command = citedCommand(row.toolCall.input);
-  if (command === null) return row.toolCall.name;
+  if (!row.call) return null;
+  const command = citedCommand(row.call.input);
+  if (command === null) return row.call.name;
   const line = labelLine(command, MAX_LABEL_COMMAND);
-  return line === '' ? row.toolCall.name : `${row.toolCall.name} · ${line}`;
+  return line === '' ? row.call.name : `${row.call.name} · ${line}`;
 }
 
 /** A citation that resolved. A file's is spelled by its public id whichever spelling `check` used. */
@@ -661,7 +661,7 @@ export async function resolveEvidenceCitations(
       continue;
     }
     if (check.command !== undefined) {
-      const actual = citedCommand(row.toolCall?.input);
+      const actual = citedCommand(row.call?.input);
       if (actual !== check.command) {
         refuseCitation(
           'EVIDENCE_CITATION_COMMAND_MISMATCH',
@@ -671,7 +671,7 @@ export async function resolveEvidenceCitations(
         );
       }
     }
-    if (check.succeeded === true && row.toolCall?.isError) {
+    if (check.succeeded === true && row.call?.isError) {
       refuseCitation(
         'EVIDENCE_CITATION_CONTRADICTS_TOOL_RESULT',
         `evidence.checks[${index}] declares success over a tool call Orbit recorded as failed; `

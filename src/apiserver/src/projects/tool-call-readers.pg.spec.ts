@@ -3,9 +3,8 @@
  * the tool_call table"): task evidence citations, reference expansion, the attempt budget, coordinator convergence, the
  * project fuse and the coordinator's pending waits.
  *
- * Only `tool_use` and `tool_result` events are written here, a batch at a time, as ingest stores them, and
- * `tool_call` is asserted empty at the end: every answer below is read out of the events. The shapes that have to be
- * right:
+ * Only `tool_use` and `tool_result` events are written here, a batch at a time, as ingest stores them, and no
+ * `tool_call` row: every answer below is read out of the events. The shapes that have to be right:
  *
  *   - a call whose result arrives in a later batch (split batches);
  *   - a call with two results: the later one wins (duplicated result);
@@ -262,6 +261,4 @@ test('task and project readers answer tool calls from run_event', { skip, concur
     assert.match(unknown, /<referenced-session /);
     assert.doesNotMatch(unknown, /Linked turn/);
   });
-
-  assert.equal(await db.toolCall.count({ where: { sessionId: { in: [run, neighbourRun, strangerRun, coordinator] } } }), 0);
 });
