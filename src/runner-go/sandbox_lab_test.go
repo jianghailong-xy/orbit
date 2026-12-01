@@ -134,7 +134,7 @@ func TestSandboxLab(t *testing.T) {
 	if !strings.Contains(out, "pwd=/work\n") || !strings.Contains(out, "branch="+want+"\n") {
 		t.Errorf("/work is not the checkout's branch %s", want)
 	}
-	gotStatus := strings.TrimSpace(between(out, "--- status\n", "--- probe"))
+	gotStatus := strings.Trim(between(out, "--- status\n", "--- probe"), "\n")
 	t.Logf("the checkout's status:\n%s", wantStatus)
 	if gotStatus != wantStatus {
 		t.Errorf("/work's status is not the checkout's:\n%s\nwant:\n%s", gotStatus, wantStatus)
@@ -213,7 +213,7 @@ func sandboxLabExit(st bgJobStatus) string {
 }
 
 func sandboxLabSorted(lines string) string {
-	list := strings.Split(strings.TrimSpace(lines), "\n")
+	list := strings.Split(strings.Trim(lines, "\n"), "\n")
 	sort.Strings(list)
 	return strings.Join(list, "\n")
 }
