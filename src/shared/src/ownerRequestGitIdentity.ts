@@ -23,26 +23,38 @@ export const GIT_IDENTITY_SET_ACTION = 'set_identity';
 /** The longest name or email an answer may carry. */
 export const MAX_GIT_IDENTITY_VALUE = 256;
 
-/** What was paused: a session's commit (its Commit, a checkpoint or the commit at its end), a merge, or a landing. */
-export type GitIdentityPausedKind = 'COMMIT' | 'MERGE' | 'LANDING';
+/**
+ * What was paused: a session's commit (its Commit, a checkpoint or the commit at its end), a merge, a task's landing, or
+ * a promotion's check or landing into the upstream.
+ */
+export type GitIdentityPausedKind = 'COMMIT' | 'MERGE' | 'LANDING' | 'PROMOTION';
 
-/** What became of a paused write once the identity was saved. */
+/**
+ * What became of a paused write once the identity was saved.
+ *   QUEUED   it was asked for again through its own door, which took it.
+ *   WAITING  its door could not take it yet (`message` says why: a turn running, say); it is still paused, and Orbit
+ *            asks again until the door takes it. The owner is not asked again.
+ *   SETTLED  it no longer needs running: the work was committed, merged or landed meanwhile, or moved on (`message`).
+ */
 export interface GitIdentityResumed {
   at: string;
-  /** QUEUED: it was asked for again through its own door. REFUSED: that door refused it, for `message`. */
-  outcome: 'QUEUED' | 'REFUSED';
+  outcome: 'QUEUED' | 'WAITING' | 'SETTLED';
   message?: string;
+  /** How many times its door was asked, the answer's included. */
+  attempts?: number;
 }
 
 /** One write waiting for the identity. */
 export interface GitIdentityPausedWrite {
   kind: GitIdentityPausedKind;
-  /** COMMIT and MERGE: the session whose write it is. LANDING: the task's work session. */
+  /** COMMIT and MERGE: the session whose write it is. LANDING: the task's work session. PROMOTION: null. */
   sessionId: string | null;
   taskId: string | null;
   projectId: string | null;
-  /** LANDING: the stopped LAND_TASK generation a retry reruns. */
+  /** LANDING and PROMOTION: the stopped generation a retry reruns. */
   jobId?: string;
+  /** PROMOTION: the candidate whose check or landing it was. */
+  promotionId?: string;
   /** MERGE: the branch it was merging into, and who asked for it. */
   mergeTarget?: string | null;
   requestedBy?: 'USER' | 'AGENT' | null;

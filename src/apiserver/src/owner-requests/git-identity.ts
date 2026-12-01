@@ -57,6 +57,11 @@ function sameWrite(a: Pick<GitIdentityPausedWrite, 'kind' | 'sessionId' | 'jobId
   return a.kind === b.kind && a.sessionId === b.sessionId && (a.jobId ?? null) === (b.jobId ?? null);
 }
 
+/** A write whose resume is over: its door took it, or it no longer needs running. WAITING and unanswered are not. */
+export function gitIdentityResumeSettled(write: GitIdentityPausedWrite): boolean {
+  return write.resumed?.outcome === 'QUEUED' || write.resumed?.outcome === 'SETTLED';
+}
+
 /** The payload's paused writes; an unreadable payload has none. */
 export function gitIdentityPausedWrites(payload: unknown): GitIdentityPausedWrite[] {
   const paused = (payload as Partial<GitIdentityPayload> | null)?.paused;
@@ -95,7 +100,7 @@ export async function pauseForGitIdentity(
          FOR UPDATE`;
     if (!pending) return null;
     const paused = gitIdentityPausedWrites(pending.payload);
-    if (!paused.some((w) => !w.resumed && sameWrite(w, write))) {
+    if (!paused.some((w) => !gitIdentityResumeSettled(w) && sameWrite(w, write))) {
       const blocksTaskIds = [...new Set([...(pending.blocks ?? []), ...blocks])];
       await tx.ownerRequest.update({
         where: { id: pending.id },
@@ -117,8 +122,15 @@ export async function pauseForGitIdentity(
     where: { id: { in: [...new Set([write.sessionId, input.askingSessionId].filter((id): id is string => !!id))] } },
     select: { id: true, workspaceId: true },
   });
+  // A landing's or a promotion's session may be a record with no workspace: any workspace of the owner on that runner
+  // serves, since the action is addressed to the repository by its root.
   const workspaceId = sessions.find((s) => s.id === write.sessionId)?.workspaceId
     ?? sessions.find((s) => s.id === input.askingSessionId)?.workspaceId
+    ?? (await tx.workspace.findFirst({
+      where: { ownerId: input.ownerId, runnerId: input.runnerId, deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true },
+    }))?.id
     ?? null;
   if (!workspaceId) return null;
   const payload: GitIdentityPayload = {

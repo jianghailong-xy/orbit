@@ -15,7 +15,12 @@ import { seedPromotionRequest } from '../test-support/promotion-request';
  *   (4) answering sends the main-checkout set_identity action to that runner with the name and email; once it reports
  *       done the request is DONE and the paused Commit and Merge are queued again, then committed and merged;
  *   (5) a task's landing refused the same way leaves the task DONE with no integration item and its landing open, raises
- *       one request, and answering it queues the next generation, which lands.
+ *       one request, and answering it queues the next generation, which lands;
+ *   (6) a commit whose door refuses the resume (a turn is running when the owner answers) stays paused, WAITING, and the
+ *       sweep queues it once the session is idle — committed with no second answer;
+ *   (7) a promotion's check, and then its confirmed landing into main, refused the same way: the candidate stays
+ *       CHECKING, then CONFIRMED with the owner's confirmation kept, no integration item is opened, and each answer
+ *       resumes it through the candidate's own door until it is MERGED.
  * That the commit made afterwards carries the answered identity is the runner's to show:
  * src/runner-go/git_identity_resume_test.go.
  *
@@ -50,7 +55,7 @@ import {
   assertCoordinatorPgUrlIsIsolated,
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
-import { INTEGRATION_JOB_CLAIM } from '../projects/project-integration-job';
+import { INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND } from '../projects/project-integration-job';
 import { configureProjectIntegration } from '../projects/project-integration-line';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { ProjectPromotionService } from '../projects/project-promotion.service';
@@ -70,7 +75,7 @@ import { WORD_SELECT, wordOf } from '../test-support/session-word';
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
 
-const CAPABLE = [INTEGRATION_JOB_CLAIM, GIT_IDENTITY_CAPABILITY, MAIN_CHECKOUT_GIT_CAPABILITY];
+const CAPABLE = [INTEGRATION_JOB_CLAIM, PROMOTION_AUTOMATIC_LAND, GIT_IDENTITY_CAPABILITY, MAIN_CHECKOUT_GIT_CAPABILITY];
 const LEASE = randomUUID();
 const SOURCE = 'a'.repeat(40);
 const TARGET_BEFORE = 'b'.repeat(40);
@@ -79,6 +84,10 @@ const LANDED = '3'.repeat(40);
 const LANDED_TREE = '4'.repeat(40);
 const LINE_BEFORE = '2'.repeat(40);
 const TASK_TIP = '1'.repeat(40);
+const MAIN_CHECKED = '5'.repeat(40);
+const CHECK_MERGE = '6'.repeat(40);
+const CHECKED_TREE = '7'.repeat(40);
+const MERGE_COMMIT = '8'.repeat(40);
 
 type Result = Omit<IntegrationJobResultRequest, 'claimGeneration' | 'leaseOwner'>;
 
@@ -92,6 +101,7 @@ interface Stack {
   mainCheckout: MainCheckoutService;
   requests: OwnerRequestsService;
   gitIdentity: GitIdentityRequestsService;
+  promotions: ProjectPromotionService;
 }
 
 function connect(url: string): Stack {
@@ -104,18 +114,19 @@ function connect(url: string): Stack {
   const openItems = new ProjectOpenItemService(prisma, sessions);
   const tasks = new TasksService(prisma, sessions, realtime, undefined, undefined, undefined, openItems);
   const jobs = new IntegrationJobRelay(prisma, openItems);
+  const promotions = new ProjectPromotionService(prisma);
   const api = new RunnerApiController(
     prisma, queue, realtime, push, {} as never,
     { expand: async (_ownerId: string, content?: string) => content } as never,
     { appendFor: async (_tx: unknown, _sessionId: string, content?: string) => content } as never,
-    undefined, undefined, tasks, undefined, undefined, openItems, jobs, undefined, new ProjectPromotionService(prisma),
+    undefined, undefined, tasks, undefined, undefined, openItems, jobs, undefined, promotions,
   );
   const requests = new OwnerRequestsService(prisma, new OwnerSecretsService(prisma));
   const gitIdentity = new GitIdentityRequestsService(prisma, requests, sessions, realtime);
   gitIdentity.timeoutMs = 30_000;
   return {
     db, sessions, tasks, jobs, api, drain: new RealtimeService(prisma, push), mainCheckout: new MainCheckoutService(prisma),
-    requests, gitIdentity,
+    requests, gitIdentity, promotions,
   };
 }
 
@@ -288,12 +299,18 @@ async function doneCodeTask(s: Stack, w: ProjectWorld, label: string): Promise<{
   return { taskId: declared.id, sessionId };
 }
 
-async function onlyClaim(s: Stack, w: World): Promise<IntegrationJobCommand> {
+async function onlyClaim(s: Stack, w: World, kind = 'LAND_TASK'): Promise<IntegrationJobCommand> {
   const claimed = await s.jobs.dispatch({ runnerId: w.runnerId, leaseOwner: `lease-${w.label}`, draining: false, capabilities: CAPABLE });
-  assert.equal(claimed.length, 1, 'expected one LAND_TASK to be handed out');
-  assert.equal(claimed[0]!.kind, 'LAND_TASK');
+  assert.equal(claimed.length, 1, `expected one ${kind} to be handed out`);
+  assert.equal(claimed[0]!.kind, kind);
   return claimed[0]!;
 }
+
+/** What a runner answers for an integration job on a repository git has no identity for (integrationIdentityResult). */
+const identityRefused = (root: string): Result => ({
+  state: 'ERROR', phase: 'FETCH', errorCode: GIT_IDENTITY_MISSING_CODE,
+  errorDetail: { root, detail: `GIT_IDENTITY_MISSING: git has no user name or email for ${root}` },
+});
 
 async function report(s: Stack, w: World, job: IntegrationJobCommand, result: Result): Promise<void> {
   const row = await s.db.projectIntegrationJob.findUniqueOrThrow({ where: { id: job.jobId } });
@@ -479,6 +496,145 @@ test('an unattended git write that hits a missing identity pauses, asks the owne
     assert.equal(await s.db.sessionMergeReceipt.count({ where: { taskId, result: { in: ['MERGED', 'ALREADY_MERGED'] } } }), 1,
       'the landing is recorded');
   });
+});
+
+
+test('a paused write whose door refuses the first resume stays paused and runs once it can, with no second answer', {
+  skip, concurrency: 1, timeout: 600_000,
+}, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const s = connect(url);
+  t.after(async () => {
+    await s.db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+
+  const w = await world(s.db, 'waiting');
+  const root = '/srv/waiting';
+  // A live session, parked between turns, whose Commit was refused for want of an identity.
+  const id = randomUUID();
+  await s.db.session.create({
+    data: {
+      id, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId, assignedRunnerId: w.runnerId,
+      title: 'live', prompt: 'ship the feature', provider: 'claude', providerBuiltin: true,
+      dispatchOrigin: SessionDispatchOrigin.USER, turnState: null, startedAt: new Date(Date.now() - 600_000),
+      inboxLeaseOwner: LEASE, numTurns: 1, branch: `orbit/live-${id.slice(0, 8)}`, isolationStatus: 'worktree',
+      worktreeDirty: true,
+    },
+  });
+  await s.sessions.commitWorktree(w.ownerId, id);
+  await commitRefused(s, w, id, root);
+  const [request] = await pendingRequests(s.db, w.ownerId);
+  assert.ok(request, 'the request is raised');
+
+  // The session starts its next turn before the owner answers: Commit cannot be pressed while it runs.
+  await s.db.session.update({ where: { id }, data: { turnState: 'IN_FLIGHT' } });
+  const { answered } = await answerWithRunner(s, w, request!.id, 'Ada Lovelace', 'ada@example.invalid');
+  assert.equal((answered as { ok: boolean }).ok, true, `answered: ${String((answered as { error?: unknown }).error)}`);
+  let row = await s.db.ownerRequest.findUniqueOrThrow({ where: { id: request!.id } });
+  assert.equal(row.state, 'DONE', 'the identity is saved and the request answered');
+  let resumed = (row.payload as unknown as GitIdentityPayload).paused[0]!.resumed;
+  assert.equal(resumed?.outcome, 'WAITING', 'the commit is still paused, not dropped');
+  assert.match(resumed?.message ?? '', /wait for the current turn to finish/);
+  assert.equal((await s.db.session.findUniqueOrThrow({ where: { id } })).commitStatus, 'error', 'nothing was queued yet');
+
+  // The sweep asks again while the turn still runs: still waiting, nothing lost.
+  assert.equal(await s.gitIdentity.resumeWaiting(), 1);
+  row = await s.db.ownerRequest.findUniqueOrThrow({ where: { id: request!.id } });
+  resumed = (row.payload as unknown as GitIdentityPayload).paused[0]!.resumed;
+  assert.deepEqual([resumed?.outcome, resumed?.attempts], ['WAITING', 2]);
+
+  // The turn ends and the session is idle again: the next sweep queues the commit, and the runner commits it.
+  await s.db.session.update({ where: { id }, data: { turnState: null } });
+  assert.equal(await s.gitIdentity.resumeWaiting(), 1);
+  row = await s.db.ownerRequest.findUniqueOrThrow({ where: { id: request!.id } });
+  resumed = (row.payload as unknown as GitIdentityPayload).paused[0]!.resumed;
+  assert.deepEqual([resumed?.outcome, resumed?.attempts], ['QUEUED', 3]);
+  assert.equal((await s.db.session.findUniqueOrThrow({ where: { id } })).commitStatus, 'pending');
+  const [commit] = await s.drain.drainCommitRequests(w.runnerId, LEASE, false);
+  assert.equal(commit?.sessionId, id, 'the heartbeat hands out the resumed commit');
+  await s.api.commitResult({ id: w.runnerId, ownerId: w.ownerId } as never, id, {
+    operationId: commit!.operationId, leaseOwner: LEASE, status: 'committed',
+  });
+  assert.equal((await s.db.session.findUniqueOrThrow({ where: { id } })).commitStatus, 'committed');
+  assert.equal(await s.db.ownerRequest.count({ where: { ownerId: w.ownerId, kind: GIT_IDENTITY_KIND } }), 1,
+    'the owner was asked once');
+  assert.equal(await s.gitIdentity.resumeWaiting(), 0, 'nothing is left waiting');
+});
+
+test('a promotion check and a promotion landing pause on a missing identity, and land once answered, on PostgreSQL', {
+  skip, concurrency: 1, timeout: 600_000,
+}, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const s = connect(url);
+  t.after(async () => {
+    await s.db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+
+  const w = await projectWorld(s, 'promotion');
+  const root = '/srv/promotion';
+  const { taskId } = await doneCodeTask(s, w, 'promotion');
+  await report(s, w, await onlyClaim(s, w), {
+    state: 'LANDED', phase: 'VERIFY', sourceSha: TASK_TIP, targetShaBefore: LINE_BEFORE, testedSha: LANDED,
+    testedTreeSha: LANDED_TREE, landedSha: LANDED, landedTreeSha: LANDED_TREE, aheadOfUpstream: 1,
+  });
+  const integrationItems = () => s.db.projectOpenItem.count({
+    where: { projectId: w.projectId, state: 'OPEN', kind: { in: ['INTEGRATION_CONFLICT', 'INTEGRATION_CHECK_FAILED', 'INTEGRATION_ERROR'] } },
+  });
+
+  // (a) The candidate's check is refused for want of an identity: the candidate stays CHECKING, nothing is filed.
+  const check = await onlyClaim(s, w, 'CHECK_PROMOTION');
+  await report(s, w, check, identityRefused(root));
+  const candidate = await s.db.projectPromotion.findFirstOrThrow({ where: { projectId: w.projectId } });
+  assert.equal(candidate.state, 'CHECKING', 'the candidate is not blocked');
+  assert.equal(await integrationItems(), 0, 'no integration item: nobody has a fix to make');
+  let [request] = await pendingRequests(s.db, w.ownerId);
+  assert.ok(request, 'one request is raised');
+  assert.equal((request!.payload as unknown as GitIdentityPayload).root, root);
+  assert.deepEqual((request!.payload as unknown as GitIdentityPayload).paused.map((p) => [p.kind, p.promotionId, p.jobId]),
+    [['PROMOTION', candidate.id, check.jobId]]);
+  let answered = (await answerWithRunner(s, w, request!.id, 'Ada Lovelace', 'ada@example.invalid')).answered;
+  assert.equal((answered as { ok: boolean }).ok, true, `answered: ${String((answered as { error?: unknown }).error)}`);
+  const recheck = await onlyClaim(s, w, 'CHECK_PROMOTION');
+  assert.notEqual(recheck.jobId, check.jobId, 'the answer queued the next check');
+  assert.equal((await s.db.projectIntegrationJob.findUniqueOrThrow({ where: { id: recheck.jobId } })).retryOfJobId, check.jobId);
+  await report(s, w, recheck, {
+    state: 'READY', phase: 'CHECK', sourceSha: LANDED, targetShaBefore: MAIN_CHECKED, upstreamSha: MAIN_CHECKED,
+    testedSha: CHECK_MERGE, testedTreeSha: CHECKED_TREE, aheadOfUpstream: 1, filesChanged: 3, conflicts: [],
+    checks: [{ name: 'MERGE_CHECK', command: 'npm test', expectedExitCode: 0, exitCode: 0, timedOut: false, durationMs: 1_200, outputTail: 'ok\n' }],
+  });
+  assert.equal((await s.db.projectPromotion.findUniqueOrThrow({ where: { id: candidate.id } })).state, 'READY');
+
+  // (b) The owner confirms, and the landing into main is refused the same way: it keeps the confirmation.
+  await s.promotions.confirm({ userId: w.ownerId }, w.projectId, candidate.id, LANDED);
+  const land = await onlyClaim(s, w, 'LAND_PROMOTION');
+  await report(s, w, land, identityRefused(root));
+  const confirmed = await s.db.projectPromotion.findUniqueOrThrow({ where: { id: candidate.id } });
+  assert.equal(confirmed.state, 'CONFIRMED', 'the candidate keeps the owner\'s confirmation');
+  assert.equal(confirmed.confirmedByUserId, w.ownerId);
+  assert.equal(await integrationItems(), 0);
+  [request] = await pendingRequests(s.db, w.ownerId);
+  assert.ok(request, 'a request is raised again: the earlier one was answered');
+  answered = (await answerWithRunner(s, w, request!.id, 'Ada Lovelace', 'ada@example.invalid')).answered;
+  assert.equal((answered as { ok: boolean }).ok, true, `answered: ${String((answered as { error?: unknown }).error)}`);
+  const reland = await onlyClaim(s, w, 'LAND_PROMOTION');
+  assert.notEqual(reland.jobId, land.jobId, 'the answer queued the next landing under the same confirmation');
+  await report(s, w, reland, {
+    state: 'LANDED', phase: 'VERIFY', sourceSha: LANDED, targetShaBefore: MAIN_CHECKED, upstreamSha: MAIN_CHECKED,
+    testedSha: MERGE_COMMIT, testedTreeSha: CHECKED_TREE, landedSha: MERGE_COMMIT, landedTreeSha: CHECKED_TREE,
+  });
+  assert.equal((await s.db.projectPromotion.findUniqueOrThrow({ where: { id: candidate.id } })).state, 'MERGED',
+    'the paused promotion landed');
+  assert.equal((await s.db.task.findUniqueOrThrow({ where: { id: taskId } })).status, TaskStatus.DONE);
 });
 
 // Keep Prisma's namespace import used by the type-only helpers above when a later edit drops them.
