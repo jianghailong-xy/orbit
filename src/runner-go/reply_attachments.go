@@ -264,7 +264,25 @@ func requestReplyFileSelfFix(memo *replyAttachmentIDs, job *ClaimedSession, req 
 	if receipt.Outcome != replyFileWakeQueued {
 		return
 	}
+	logln("queued a turn for", job.SessionID, "to fix the files its reply linked:", receipt.TurnID)
 	memo.selfFixQueued(receipt.TurnID)
+}
+
+// leadWithReplyFileCorrection is text, a message's words as its engine is to read them, led by the correction when
+// the session's replies since its last turn linked a file that could not be attached: what Claude's loop does where
+// it feeds a message (runClaudeSessionProcess), for the engines whose prompts are built elsewhere. Only a message
+// is led: a steer joins a turn already running, and a SubAgent's prompt, built by the same functions for a session
+// of the same id, is no turn of the inbox and has no kind. A session with no memo, which only a running supervisor
+// keeps, is told nothing.
+func leadWithReplyFileCorrection(sessionID string, resp *RunInboxResponse, text string) string {
+	if resp.Kind != "message" {
+		return text
+	}
+	memo, ok := replyFileMemos.Load(sessionID)
+	if !ok {
+		return text
+	}
+	return withReplyFileCorrection(text, memo.(*replyAttachmentIDs).takeCorrection())
 }
 
 // replyFileMemos is each running session's replyAttachmentIDs: the flush that attaches a reply's files and the loop
