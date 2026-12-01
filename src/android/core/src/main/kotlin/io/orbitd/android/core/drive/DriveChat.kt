@@ -320,7 +320,9 @@ object DriveChatLogic {
      * exist before the first chat, so the composer starts from `cloud.seed` on the Orbit Cloud runner (`lastEngine`, `lastProvider`, `lastModel`).
      */
     fun composerDetail(cloud: DriveChatCloud, workspace: DriveChatWorkspace?): JsonObject = buildJsonObject {
-        val seed = cloud.seed ?: DriveChatSeed()
+        // The composer's menu is fixed to the engine its draft starts on, so a seed that names an engine Drive chats do not run on
+        // (the server never sends one) still starts on Claude Code, with that engine's provider and default model.
+        val seed = cloud.seed?.takeIf { it.engine in ENGINES } ?: DriveChatSeed(engine = ENGINES.first())
         put("id", workspace?.id ?: "")
         put("name", workspace?.name ?: "Drive")
         cloud.runnerId?.let { put("runnerId", it) }

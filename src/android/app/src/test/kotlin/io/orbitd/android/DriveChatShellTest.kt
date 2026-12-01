@@ -40,8 +40,21 @@ internal object DriveChatFake {
     @Volatile var cloudState = "READY"
     @Volatile var cloudReason: String? = null
     @Volatile var hiddenWorkspace = false
+    /** The seed the server names, and whether the owner's runner has Codex and DeepSeek beside Claude Code (the engine menu's catalog). */
+    @Volatile var seedEngine = "claude"
+    @Volatile var seedModel = "claude-opus-5-5"
+    @Volatile var richCatalog = false
 
-    fun reset() { posts.clear(); chats = "[]"; needsYou = 0; groups = "[]"; questions = "[]"; cloudState = "READY"; cloudReason = null; hiddenWorkspace = false }
+    private val richRunner = """[{"id":"r1","name":"Fixture runner","online":true,"status":"ONLINE","capabilities":["provider:dsh"],
+        "engines":[{"engine":"claude","installed":true,"auth":"yes"},{"engine":"codex","installed":true,"auth":"yes"},
+          {"engine":"opencode","installed":true},{"engine":"dsh","installed":true,"dsh":{"versionCompatible":true}}],
+        "modelCatalog":{"claude":[{"value":"claude-opus-5-5","label":"Opus 5.5"},{"value":"claude-sonnet-5-5","label":"Sonnet 5.5"}],
+          "codex":[{"value":"gpt-6","label":"GPT-6"},{"value":"gpt-7","label":"GPT-7"}],"dsh":[{"value":"deepseek-v4-pro","label":"DeepSeek V4 Pro"}]}}]"""
+    private val richProviders = """[{"slug":"deepseek","label":"DeepSeek","runtime":"claude","presetSlug":"deepseek","engines":["claude","opencode","dsh"],
+        "models":[{"value":"deepseek-chat","label":"DeepSeek Chat"}]}]"""
+
+    fun reset() {
+        seedEngine = "claude"; seedModel = "claude-opus-5-5"; richCatalog = false; posts.clear(); chats = "[]"; needsYou = 0; groups = "[]"; questions = "[]"; cloudState = "READY"; cloudReason = null; hiddenWorkspace = false }
 
     /** One open chat, [NavShell.SESSION], whose turn moved two folders in, renamed a file and holds an overwrite for the owner. */
     fun withAChat() {
@@ -67,6 +80,11 @@ internal object DriveChatFake {
 
     fun answer(api: ApiRequest): ApiResponse? {
         val p = api.path
+        if (richCatalog && api.method.name == "GET") when (p) {
+            listOf("runners") -> return ok(richRunner)
+            listOf("providers") -> return ok(richProviders)
+            listOf("providers", "pools"), listOf("providers", "shared-pools") -> return ok("[]")
+        }
         if (p.take(2) != listOf("drive", "chats")) return DriveFake.answer(api)
         val body = api.body?.let { Wire.json.parseToJsonElement(it.decodeToString()) as JsonObject }
         if (api.method.name == "POST") posts += p.drop(2).joinToString("/") to body
@@ -76,7 +94,7 @@ internal object DriveChatFake {
                 "workspaceFrom":${if (hiddenWorkspace) "\"ORBIT_CLOUD\"" else "null"},
                 "cloud":{"state":"$cloudState","runner":"Orbit Cloud","online":${cloudState == "READY"},"runnerId":"r1",
                 ${cloudReason?.let { """"reason":{"code":"X","message":"$it"},""" } ?: ""}
-                "seed":{"engine":"claude","provider":"claude","providerBuiltin":true,"model":"claude-opus-5-5","effort":null}},
+                "seed":{"engine":"$seedEngine","provider":"$seedEngine","providerBuiltin":true,"model":"$seedModel","effort":null}},
                 "fab":{"needsYou":$needsYou,"working":false},"chats":$chats,"more":false}""")
             rest.isEmpty() -> ok("""{"sessionId":"${NavShell.SESSION}","chat":${chats.removePrefix("[").removeSuffix("]").ifBlank {
                 """{"sessionId":"${NavShell.SESSION}"}""" }},"workspace":{"id":"${NavShell.ALPHA}","name":"Drive"}}""")
@@ -246,6 +264,65 @@ class DriveChatShellTest {
     @Test fun updatingHasNoButton() = blocked("UPDATING", "x", "Orbit Cloud is updating; try again in a few minutes", null, null)
     @Test fun noModelLinksToAddingOne() = blocked("NO_MODEL", "x", "Orbit Cloud needs a model", "Sign in to an engine or add a model key to chat about your files.", "Add a model")
     @Test fun notProvisionedOffersSetUp() = blocked("NOT_PROVISIONED", "x", "Drive chat runs on Orbit Cloud", "Orbit runs a runner for you on this server.", "Set up Orbit Cloud")
+
+    private fun openNewChatModelMenu() {
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-runs-on") && exists("composer-model") }
+        compose.onNodeWithTag("composer-model").performClick()
+        await { compose.onAllNodes(hasText("Provider") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun assertOnlyClaudeCodeIsOffered() {
+        compose.onNodeWithTag("composer-engine-title").assertTextEquals("Claude Code")
+        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(1)
+        compose.onAllNodes(hasText("GPT", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasText("Codex", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasText("DeepSeek V4", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag("new-session-engine")).assertCountEquals(0)
+    }
+
+    /** The owner's runner also has Codex and DeepSeek Harness signed in: the new Drive chat's model menu still offers Claude Code's alone. */
+    @Test fun theNewChatsModelMenuOffersOnlyClaudeCodeWhereCodexAndDeepSeekAreAvailable() {
+        DriveChatFake.richCatalog = true
+        openNewChatModelMenu()
+        assertOnlyClaudeCodeIsOffered()
+    }
+
+    /** A seed that names another engine (the server never sends one) still starts the composer on Claude Code, and the chat is created without it. */
+    @Test fun aSeedNamingAnotherEngineStillStartsTheComposerOnClaudeCode() {
+        DriveChatFake.richCatalog = true; DriveChatFake.seedEngine = "codex"; DriveChatFake.seedModel = "gpt-6"
+        openNewChatModelMenu()
+        assertOnlyClaudeCodeIsOffered()
+        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
+        compose.onAllNodesWithTag("chat-example")[0].performClick()
+        await { compose.onAllNodes(hasTestTag("composer-send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-send").performClick()
+        val until = System.currentTimeMillis() + 60_000
+        while (DriveChatFake.posts.none { it.first == "" } && System.currentTimeMillis() < until) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(50)
+        }
+        val sent = DriveChatFake.posts.first { it.first == "" }.second!!
+        assertTrue("no other engine is asked for", sent["engine"]?.jsonPrimitive?.content.let { it == null || it == "claude" })
+        assertNotEquals("gpt-6", sent["model"]?.jsonPrimitive?.content)
+    }
+
+    /** An older Drive chat on another workspace keeps its own engine: its composer is the session's, with Codex's models, not Claude Code's. */
+    @Test fun anExistingChatOnAnotherEngineKeepsItsOwnEngineChoices() {
+        DriveChatFake.richCatalog = true; NavShell.sessionEngine = "codex"
+        DriveChatFake.withAChat()
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("chat-sheet-half") && exists("composer-model") }
+        compose.onNodeWithTag("composer-model").performClick()
+        await { exists("composer-engine-title") }
+        compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
+        await { compose.onAllNodes(hasText("GPT-6", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+    }
 
     @Test fun aChatsCardsUndoAndKeepBothAndItsChangesMarkTheList() {
         DriveChatFake.withAChat()

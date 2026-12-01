@@ -207,6 +207,15 @@ class DriveChatLogicTest {
         assertEquals(listOf("claude"), DriveChatLogic.ENGINES)
     }
 
+    @Test fun aSeedThatNamesAnotherEngineStillStartsTheComposerOnClaudeCode() {
+        val codex = DriveChatLogic.composerDetail(cloud("READY", seed = """{"engine":"codex","provider":"codex","providerBuiltin":true,"model":"gpt-6","effort":null}"""), null)
+        assertEquals("claude", codex["lastEngine"]!!.jsonPrimitive.content)
+        assertEquals("claude", codex["lastProvider"]!!.jsonPrimitive.content)
+        assertFalse("the other engine's model is not carried over", "lastModel" in codex)
+        val unknown = DriveChatLogic.composerDetail(cloud("READY", seed = """{"engine":null,"provider":"my-key","providerBuiltin":false,"model":null,"effort":null}"""), null)
+        assertEquals("claude", unknown["lastEngine"]!!.jsonPrimitive.content)
+    }
+
     @Test fun theNoteUnderTheMessageNamesTheFolderAndTheSelection() {
         assertEquals("Folder · Scans", DriveChatLogic.noteLabel("<orbit_drive_chat folder=\"/Scans\" selected=\"0\">\nThe owner has the folder /Scans open.\n</orbit_drive_chat>"))
         assertEquals("Folder · Drive · 12 files", DriveChatLogic.noteLabel("<orbit_drive_chat folder=\"/\" selected=\"12\">\n…\n</orbit_drive_chat>"))
