@@ -1,0 +1,63 @@
+/**
+ * Every sentence of Add a runner outside the new account's welcome card: the two ways in (the agent's prompt
+ * and today's command), the four steps, the code fallback and the trouble prompts. The words are the board's
+ * (docs/mocks/add-runner-with-agent) unless a note says otherwise.
+ */
+
+export const ADD_RUNNER_TITLE = 'Add a runner';
+export const ADD_RUNNER_LEAD =
+  'A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.';
+
+export const ASK_AGENT_TITLE = 'Ask the agent on that machine';
+export const ASK_AGENT_HELP =
+  'Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you.';
+export const agentSetupPrompt = (origin: string) =>
+  `Add this machine to my Orbit at ${origin}. Follow ${origin}/runner-setup.md and tell me when it needs my approval.`;
+export const COPY_PROMPT = 'Copy prompt';
+
+export const RUN_YOURSELF_TITLE = 'Or run the command yourself';
+// Today's wording for the command, kept as it was.
+export const RUN_YOURSELF_HELP =
+  'Run this on the machine you want to add. It installs the orbit CLI, then opens your browser to confirm the machine belongs to you.';
+
+export const STEP_SET_UP = 'Set up on the machine';
+export const STEP_SET_UP_WAITING = 'Your agent, or the command, installs Orbit and asks to join your account.';
+export const STEP_APPROVE = 'Approve it';
+export const STEP_APPROVE_HELP = 'Confirm it in the browser tab that opens.';
+export const STEP_APPROVED = 'Approved';
+export const STEP_ONLINE = 'Online';
+export const stepOnline = (machine: string) => `“${machine}” is online`;
+export const STEP_ENGINES = 'Engines checked';
+// Not on the board: a runner online a moment ago that has not reported its engines yet.
+export const STEP_ENGINES_WAITING = 'Waiting for it to report its coding CLIs…';
+
+export const NO_BROWSER_LINK = 'No browser on that machine? Enter its code';
+export const CODE_PLACEHOLDER = 'XXXXX-XXXXX';
+export const CHECK_CODE = 'Check code';
+// Not on the board: what the fallback says when the code finds nothing, or nothing it may decide.
+export const CODE_NOT_FOUND = 'No request with this code. Codes last 10 minutes — run orbit register again for a new one.';
+export const CODE_REQUEST_LEAD = 'Wants to join your account as a runner';
+export const CODE_APPROVE = 'Approve this machine';
+export const CODE_REREGISTER = 'Re-register';
+export const CODE_DENY = 'Deny';
+export const CODE_WARNING = 'Only approve a code you just got from your own agent or terminal.';
+export const codeNameConflict = (machine: string) =>
+  `“${machine}” is already on your account. Approving gives it a new credential and the old one stops working.`;
+// Not on the board: after Deny, the fallback goes back to its box.
+export const CODE_DENIED = 'Request denied. Nothing was added to your account.';
+
+export const HAVING_TROUBLE = 'Having trouble?';
+export const TROUBLE_HELP = 'Ask the agent on that machine to look:';
+export const troubleSetupPrompt = (origin: string) =>
+  `Adding this machine to my Orbit at ${origin} isn't working. Follow ${origin}/runner-setup.md#troubleshooting and fix it.`;
+export const notOnlineTitle = (machine: string) => `“${machine}” hasn't come online yet`;
+export const NOT_ONLINE_HELP = 'Its background service may not have started. Ask the agent on that machine to look:';
+export const troubleOnlinePrompt = (origin: string) =>
+  `My Orbit runner on this machine was approved but isn't coming online. Follow ${origin}/runner-setup.md#troubleshooting and fix it.`;
+/** How long an approved machine may stay offline before the step says so. */
+export const NOT_ONLINE_AFTER_MS = 2 * 60_000;
+
+export const ENGINE_SIGNED_IN = 'Signed in';
+export const ENGINE_SIGNED_OUT = 'Signed out';
+export const ENGINE_UNKNOWN = 'Unknown';
+export const ENGINE_MISSING = 'Not installed · ask your agent to add it';
