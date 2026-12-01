@@ -726,7 +726,7 @@ test.describe('P4.2 runners', () => {
     trace.push(await observe(page, fixtures, 'open'));
     await capture('p42-register', { os: page.locator('.runner-os') });
     await page.locator('.runner-os').getByText('Windows', { exact: true }).click();
-    await expect(page.locator('.runner-cmd-text')).toContainText('WSL');
+    await expect(page.locator('.runner-cmd-text')).toContainText('install.sh');
     await frames(page);
     trace.push(await observe(page, fixtures, 'windows'));
     await capture('p42-register-windows', { os: page.locator('.runner-os') });
