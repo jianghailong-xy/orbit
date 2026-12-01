@@ -897,7 +897,6 @@ struct AgentPanes: View {
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
         .padding(.top, 2)
-        .padding(.bottom, 8)
     }
 
     /// The web's view menu at the head's right edge: Open, Completed or Trash, then New Folder… where folders show

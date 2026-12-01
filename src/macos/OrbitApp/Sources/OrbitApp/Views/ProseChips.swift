@@ -48,11 +48,12 @@ enum ProseChips {
         }
         var text = Text(verbatim: "")
         var cursor = attributed.startIndex
-        for chip in chips {
+        for (index, chip) in chips.enumerated() {
             if cursor < chip.range.lowerBound {
                 text = text + Text(AttributedString(attributed[cursor..<chip.range.lowerBound]))
             }
-            text = text + Text(AttributedString(attributed[chip.range])).customAttribute(ProseChip(kind: chip.kind))
+            text = text + Text(AttributedString(attributed[chip.range]))
+                .customAttribute(ProseChip(id: index, kind: chip.kind))
             cursor = chip.range.upperBound
         }
         if cursor < attributed.endIndex {
@@ -87,6 +88,9 @@ enum ProseChipKind: Hashable {
 
 @available(macOS 15, *)
 struct ProseChip: TextAttribute {
+    /// Which chip of the text: the runs one chip's words are laid in (its kerned last character is a run of its
+    /// own) are drawn as one chip.
+    let id: Int
     let kind: ProseChipKind
 }
 
@@ -97,16 +101,26 @@ struct ProseChip: TextAttribute {
 struct ProseChipUnderlay: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
+            // One chip per run of the line's runs that carry the same chip, over their bounds together.
+            var spans: [(chip: ProseChip, bounds: CGRect)] = []
             for run in line {
                 guard let chip = run[ProseChip.self] else { continue }
                 let bounds = run.typographicBounds.rect
-                // Out over the kerned room before the run; the room after it is inside the run already.
-                let rect = CGRect(x: bounds.minX - chip.kind.padding, y: bounds.minY - 1.5,
-                                  width: bounds.width + chip.kind.padding, height: bounds.height + 3)
-                let shape = RoundedRectangle(cornerRadius: chip.kind.radius, style: .continuous)
+                if let last = spans.last, last.chip.id == chip.id {
+                    spans[spans.count - 1].bounds = last.bounds.union(bounds)
+                } else {
+                    spans.append((chip, bounds))
+                }
+            }
+            for span in spans {
+                let kind = span.chip.kind
+                // Out over the kerned room before the words; the room after them is inside their last run.
+                let rect = CGRect(x: span.bounds.minX - kind.padding, y: span.bounds.minY - 1.5,
+                                  width: span.bounds.width + kind.padding, height: span.bounds.height + 3)
+                let shape = RoundedRectangle(cornerRadius: kind.radius, style: .continuous)
                     .path(in: rect.insetBy(dx: 0.5, dy: 0.5))
-                context.fill(shape, with: .color(chip.kind.fill))
-                context.stroke(shape, with: .color(chip.kind.ring), lineWidth: 1)
+                context.fill(shape, with: .color(kind.fill))
+                context.stroke(shape, with: .color(kind.ring), lineWidth: 1)
             }
         }
     }
