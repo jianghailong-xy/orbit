@@ -4,9 +4,8 @@
 //	init copy-self --to PATH                   copy this binary to PATH (the unpack Pod's init container)
 //	init unpack --to DIR                       copy this container's / onto the PVC (the unpack Pod)
 //	init serve --probe HOST:PORT [--probe ...]  PID 1 of the run Pod: mounts, egress proof, commands, stop
-//	init ctl run [--cwd DIR] [--env K=V]... -- CMD [ARG...]
-//	                                           run a command in the sandbox through PID 1 (what pods/exec runs)
-//	init ctl status                            PID 1's state as JSON
+//	init ctl run|attach|kill|status|tar-in|tar-out|df ...
+//	                                           act through PID 1 (what pods/exec runs); see ctl.go
 package main
 
 import (
@@ -20,12 +19,11 @@ import (
 // from that same thread, so main runs on the process's first thread throughout.
 func init() { runtime.LockOSThread() }
 
-const usage = `usage:
+var usage = `usage:
   init copy-self --to PATH
   init unpack --to DIR
-  init serve --probe HOST:PORT [--probe HOST:PORT]... [--reprobe-every DURATION]
-  init ctl run [--cwd DIR] [--env K=V]... -- CMD [ARG...]
-  init ctl status`
+  init serve --probe HOST:PORT [--probe HOST:PORT]... [--reprobe-every DURATION] [--unattached-kill DURATION]
+` + ctlUsage[len("usage:\n"):]
 
 func main() {
 	if len(os.Args) < 2 {
@@ -44,6 +42,8 @@ func main() {
 		os.Exit(ctlMain(args))
 	case execHelperArg:
 		os.Exit(execHelperMain(args))
+	case tarInArg, tarOutArg:
+		os.Exit(tarHelperMain(os.Args[1], args))
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)

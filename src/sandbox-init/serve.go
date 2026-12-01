@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -36,21 +37,48 @@ type breach struct {
 }
 
 type supervisor struct {
-	rootfs  string
-	exe     string
-	targets []string
+	vol      string // the sandbox's volume
+	rootfs   string // the sandbox's root, on the volume
+	execRoot string // the commands' output files, on the volume and outside the root
+	exe      string
+	targets  []string
+	direct   bool // tests only: run commands without the helper (no chroot, no privileges to give up)
+
+	outputCap       int64
+	unattachedLimit time.Duration
+	retention       time.Duration
+	sweepEvery      time.Duration
 
 	mu          sync.Mutex
 	state       string // proving, confined, stopping
 	provenAfter time.Duration
 	lastReprobe time.Time
 	breaches    []breach
-	running     map[int]chan unix.WaitStatus // command pid -> its exit status
+	running     map[int]chan unix.WaitStatus // child pid -> its exit status
+	commands    map[string]*command          // by id, running and ended
+}
+
+func newSupervisor(vol, exe string, targets []string) *supervisor {
+	return &supervisor{
+		vol:             vol,
+		rootfs:          filepath.Join(vol, "rootfs"),
+		execRoot:        filepath.Join(vol, "orbit", "exec"),
+		exe:             exe,
+		targets:         targets,
+		outputCap:       defaultOutputCap,
+		unattachedLimit: defaultUnattachedLimit,
+		retention:       defaultRetention,
+		sweepEvery:      defaultSweepEvery,
+		state:           "proving",
+		running:         map[int]chan unix.WaitStatus{},
+		commands:        map[string]*command{},
+	}
 }
 
 func serveMain(args []string) int {
 	var targets []string
 	reprobe := defaultReprobe
+	unattached := defaultUnattachedLimit
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "--probe" && i+1 < len(args):
@@ -63,6 +91,13 @@ func serveMain(args []string) int {
 				return fatal(2, "CONFIG: --reprobe-every needs a duration of at least 1s")
 			}
 			reprobe = d
+		case args[i] == "--unattached-kill" && i+1 < len(args):
+			i++
+			d, err := time.ParseDuration(args[i])
+			if err != nil || d < time.Second {
+				return fatal(2, "CONFIG: --unattached-kill needs a duration of at least 1s")
+			}
+			unattached = d
 		default:
 			return fatal(2, "CONFIG: unknown argument "+args[i]+"\n"+usage)
 		}
@@ -74,13 +109,8 @@ func serveMain(args []string) int {
 	if err != nil {
 		return fatal(1, "CONFIG: cannot find this binary: "+err.Error())
 	}
-	s := &supervisor{
-		rootfs:  filepath.Join(volRoot, "rootfs"),
-		exe:     exe,
-		targets: targets,
-		state:   "proving",
-		running: map[int]chan unix.WaitStatus{},
-	}
+	s := newSupervisor(volRoot, exe, targets)
+	s.unattachedLimit = unattached
 	// Nothing in the sandbox may read or trace PID 1 through /proc/1 (its root, its exe, its memory).
 	_ = unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0)
 
@@ -95,6 +125,10 @@ func serveMain(args []string) int {
 		return fatal(4, reason)
 	}
 	logf("mounts ready under %s", s.rootfs)
+	s.loadCommands()
+	sweepStop := make(chan struct{})
+	defer close(sweepStop)
+	go s.sweepLoop(sweepStop)
 
 	ln, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: ctlSocket, Net: "unixpacket"})
 	if err != nil {
@@ -262,35 +296,22 @@ func (s *supervisor) othersAlive() int {
 	return n
 }
 
-// ctlRequest is one call on the control socket. run passes the caller's stdin, stdout and stderr with it, so the
-// command reads and writes the pods/exec stream directly.
-type ctlRequest struct {
-	Op   string   `json:"op"`
-	Argv []string `json:"argv,omitempty"`
-	Cwd  string   `json:"cwd,omitempty"`
-	Env  []string `json:"env,omitempty"`
-}
-
-type ctlReply struct {
-	Error   string  `json:"error,omitempty"`
-	Started int     `json:"started,omitempty"`
-	Exit    *int    `json:"exit,omitempty"`
-	Signal  int     `json:"signal,omitempty"`
-	Status  *status `json:"status,omitempty"`
-}
-
 type status struct {
-	State           string   `json:"state"`
-	ProvenAfterMs   int64    `json:"provenAfterMs,omitempty"`
-	ProbeTargets    []string `json:"probeTargets"`
-	LastReprobeAt   string   `json:"lastReprobeAt,omitempty"`
-	Breaches        []breach `json:"breaches"`
-	CommandsRunning int      `json:"commandsRunning"`
+	State           string          `json:"state"`
+	ProvenAfterMs   int64           `json:"provenAfterMs,omitempty"`
+	ProbeTargets    []string        `json:"probeTargets"`
+	LastReprobeAt   string          `json:"lastReprobeAt,omitempty"`
+	Breaches        []breach        `json:"breaches"`
+	CommandsRunning int             `json:"commandsRunning"`
+	Commands        []commandStatus `json:"commands"`
 }
 
 func (s *supervisor) acceptLoop(ln *net.UnixListener) {
 	for {
 		c, err := ln.AcceptUnix()
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
 		if err != nil {
 			time.Sleep(100 * time.Millisecond)
 			continue
@@ -299,9 +320,8 @@ func (s *supervisor) acceptLoop(ln *net.UnixListener) {
 	}
 }
 
-func send(c *net.UnixConn, r ctlReply) {
-	b, _ := json.Marshal(r)
-	_, _ = c.Write(b)
+func send(c *net.UnixConn, m control) {
+	_, _ = c.Write(controlPacket(m))
 }
 
 func (s *supervisor) handle(c *net.UnixConn) {
@@ -316,18 +336,45 @@ func (s *supervisor) handle(c *net.UnixConn) {
 	var req ctlRequest
 	if err := json.Unmarshal(buf[:n], &req); err != nil {
 		closeFds(fds)
-		send(c, ctlReply{Error: "bad request: " + err.Error()})
+		send(c, control{Error: "bad request: " + err.Error()})
 		return
+	}
+	if req.Op != "tar-in" && req.Op != "tar-out" {
+		closeFds(fds)
 	}
 	switch req.Op {
 	case "status":
-		closeFds(fds)
-		send(c, ctlReply{Status: s.status()})
+		send(c, control{Status: s.status()})
+	case "df":
+		d, err := statDf(s.vol)
+		if err != nil {
+			send(c, control{Error: err.Error()})
+			return
+		}
+		send(c, control{Df: d})
 	case "run":
-		s.run(c, req, fds) // closes fds
+		cmd, err := s.startCommand(req)
+		if err != nil {
+			send(c, control{Error: err.Error()})
+			return
+		}
+		s.attach(c, cmd, 0)
+	case "attach", "kill":
+		cmd := s.lookup(req.ID)
+		if cmd == nil {
+			send(c, control{Error: fmt.Sprintf("no command %q in this sandbox", req.ID)})
+			return
+		}
+		if req.Op == "attach" {
+			s.attach(c, cmd, req.Offset)
+			return
+		}
+		k := s.kill(cmd, killedByCtl)
+		send(c, control{Kill: &k})
+	case "tar-in", "tar-out":
+		s.spawnWithFds(c, req, fds) // closes fds
 	default:
-		closeFds(fds)
-		send(c, ctlReply{Error: "unknown operation " + req.Op})
+		send(c, control{Error: "unknown operation " + req.Op})
 	}
 }
 
@@ -352,9 +399,10 @@ func receivedFds(oob []byte) []int {
 }
 
 func (s *supervisor) status() *status {
+	cmds := s.commandStatuses()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := &status{State: s.state, ProbeTargets: s.targets, Breaches: s.breaches, CommandsRunning: len(s.running)}
+	st := &status{State: s.state, ProbeTargets: s.targets, Breaches: s.breaches, CommandsRunning: len(s.running), Commands: cmds}
 	if st.Breaches == nil {
 		st.Breaches = []breach{}
 	}
@@ -367,47 +415,37 @@ func (s *supervisor) status() *status {
 	return st
 }
 
-// run starts one command and answers with its exit status. It owns fds: the command keeps its own copies, and the
-// supervisor's are closed once it has started, so the caller's stream ends when the command's does.
-func (s *supervisor) run(c *net.UnixConn, req ctlRequest, fds []int) {
-	defer func() { closeFds(fds) }() // fds is cleared once the command holds its own copies
+// spawnWithFds runs tar-in or tar-out in the sandbox with the caller's own stdin, stdout and stderr, and answers
+// with its exit status. It owns fds: the helper keeps its own copies, and the supervisor's are closed once it has
+// started, so the caller's stream ends when the helper's does.
+func (s *supervisor) spawnWithFds(c *net.UnixConn, req ctlRequest, fds []int) {
+	defer func() { closeFds(fds) }() // fds is cleared once the helper holds its own copies
 	if len(fds) != 3 {
-		send(c, ctlReply{Error: "run needs the caller's stdin, stdout and stderr"})
+		send(c, control{Error: req.Op + " needs the caller's stdin, stdout and stderr"})
 		return
 	}
-	if len(req.Argv) == 0 {
-		send(c, ctlReply{Error: "run needs a command"})
+	if !filepath.IsAbs(req.Path) {
+		send(c, control{Error: req.Op + " needs an absolute path in the sandbox"})
 		return
 	}
-	cwd := req.Cwd
-	if cwd == "" {
-		cwd = "/"
-	}
-	if !filepath.IsAbs(cwd) {
-		send(c, ctlReply{Error: "the working directory must be an absolute path"})
+	if err := s.acceptingCommands(); err != nil {
+		send(c, control{Error: err.Error()})
 		return
+	}
+	mode := tarInArg
+	if req.Op == "tar-out" {
+		mode = tarOutArg
 	}
 	s.mu.Lock()
-	switch s.state {
-	case "proving":
-		s.mu.Unlock()
-		send(c, ctlReply{Error: "the sandbox's network is not yet confined"})
-		return
-	case "stopping":
-		s.mu.Unlock()
-		send(c, ctlReply{Error: "the sandbox is stopping"})
-		return
-	}
-	argv := append([]string{"orbit-sandbox-init", execHelperArg, s.rootfs, cwd, "--"}, req.Argv...)
 	// Under the lock, so the reaper cannot collect this pid before it is in the table.
-	pid, err := syscall.ForkExec(s.exe, argv, &syscall.ProcAttr{
-		Env:   commandEnv(req.Env),
+	pid, err := syscall.ForkExec(s.exe, []string{"orbit-sandbox-init", mode, s.rootfs, req.Path}, &syscall.ProcAttr{
+		Env:   commandEnv(nil),
 		Files: []uintptr{uintptr(fds[0]), uintptr(fds[1]), uintptr(fds[2])},
 		Sys:   &syscall.SysProcAttr{Setpgid: true},
 	})
 	if err != nil {
 		s.mu.Unlock()
-		send(c, ctlReply{Error: "starting the command: " + err.Error()})
+		send(c, control{Error: "starting " + req.Op + ": " + err.Error()})
 		return
 	}
 	done := make(chan unix.WaitStatus, 1)
@@ -415,14 +453,15 @@ func (s *supervisor) run(c *net.UnixConn, req ctlRequest, fds []int) {
 	s.mu.Unlock()
 	closeFds(fds)
 	fds = nil
-	send(c, ctlReply{Started: pid})
 
 	ws := <-done
+	e := &ended{At: time.Now().UTC().Format(time.RFC3339Nano)}
 	switch {
 	case ws.Exited():
 		code := ws.ExitStatus()
-		send(c, ctlReply{Exit: &code})
+		e.Code = &code
 	case ws.Signaled():
-		send(c, ctlReply{Signal: int(ws.Signal())})
+		e.Signal = int(ws.Signal())
 	}
+	send(c, control{Exit: e})
 }
