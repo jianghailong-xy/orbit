@@ -518,6 +518,7 @@ struct AgentPanes: View {
             #endif
         }
         .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
+        .orbitListSelectionByRows()   // macOS: the rows draw the web's brand-tint selection (`SessionListRow`)
         #if os(iOS)
         // Plain style so the sections read as light headers over full-width rows (matching the
         // current list), not boxed inset-grouped cards.
@@ -628,19 +629,10 @@ struct AgentPanes: View {
             if let scheduledAddress { await app.pollScheduledRuns(scheduledAddress) }
         }
         #if os(macOS)
-        // The scope over the list it filters, centred and content-width; the pane's own surface
-        // shows behind it, so it adds no band of chrome.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                scopePicker
-                    .fixedSize()
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                pickedBar
-                trashLine
-            }
-        }
+        // The list heads itself as the web's does: name, view menu, New session, search (`macListHeader`).
+        // No window-toolbar items: New session, the view menu (with New Folder… and the workspace's settings)
+        // and search are that head's, where the web has them.
+        .safeAreaInset(edge: .top, spacing: 0) { macListHeader }
         // Picked rows act through a picked row's own menu too (`SessionRow`).
         .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
         // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them.
@@ -681,9 +673,8 @@ struct AgentPanes: View {
                  ? "The 1 session in \(agent.name)'s Trash and its full transcript will be permanently deleted. It can't be recovered."
                  : "All \(n) sessions in \(agent.name)'s Trash and their full transcripts will be permanently deleted. They can't be recovered.")
         }
-        #endif
+        #else
         .toolbar {
-            #if os(iOS)
             // iPhone keeps scope in this compact menu. Regular iPad exposes scope in the persistent
             // segmented control above the list, so this menu narrows to tag filter/group + settings.
             ToolbarItem(placement: .topBarTrailing) {
@@ -731,33 +722,8 @@ struct AgentPanes: View {
                     listTitle
                 }
             }
-            #else
-            // macOS: New Session (leading) and a settings gear; the scope is over the list (above).
-            ToolbarItem(placement: .navigation) {
-                Button {
-                    app.startComposingSession()
-                } label: {
-                    Label("New session", systemImage: "square.and.pencil")
-                }
-                .help("Start a new session with \(agent.name)")
-            }
-            // New Folder…, as the iPhone's ≡ menu offers it: not in Trash, where no folder row is
-            // drawn — the new folder would appear nowhere on screen.
-            ToolbarItem(placement: .primaryAction) {
-                Button { namingFolder = true } label: {
-                    Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
-                }
-                .help("New folder in \(agent.name)")
-                .disabled(view == .trash)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button { showSettings = true } label: {
-                    Label("Settings", systemImage: "gearshape")
-                }
-                .help("Edit this agent")
-            }
-            #endif
         }
+        #endif
         .sheet(isPresented: $showSettings) {
             AgentSettingsSheet(agents: agents, agent: agent)
         }
@@ -863,7 +829,7 @@ struct AgentPanes: View {
     private func timeSection(index: Int, section: SessionTimeSection, foldersEmpty: Bool,
                              projectRows: [String: SessionProjectRow],
                              projectMarks: [String: SessionProjectMark]) -> some View {
-        if index == 0, section.title == "Today" {
+        if index == 0, section.title == "Today", !Self.titlesToday {
             // The list draws a hairline at the top of its first row — the title used to
             // sit over it. With the title gone it reads as a stray rule above the first
             // session, so that one row drops its top separator (measured on an iOS 26.2
@@ -898,6 +864,14 @@ struct AgentPanes: View {
         }
     }
 
+    /// Whether the leading "Today" draws its title. The Mac groups its list under the web's day headers from the
+    /// first one (board docs/mocks/macos-web-alignment, shell row "Date groups"); the phone keeps its first title off.
+    #if os(macOS)
+    private static let titlesToday = true
+    #else
+    private static let titlesToday = false
+    #endif
+
     private var emptyList: some View {
         ContentUnavailableView(
             agents.sessionsLoading ? "Loading…" : "No \(view.title.lowercased()) sessions",
@@ -913,6 +887,108 @@ struct AgentPanes: View {
                        status: view == .open ? app.openListStatus : nil,
                        empty: agents.agentSessions.isEmpty,
                        retry: { app.retryOpenList() })
+    }
+    #endif
+
+    #if os(macOS)
+    /// The list's head (board docs/mocks/macos-web-alignment, shell row "Session column header"): the workspace's
+    /// name at 17 semibold with its machine's dot and, at the right, the view menu ("Open ⌄"); a full-width New session
+    /// button in the brand tint; and the search field with its ⌘K, which opens the app's session search.
+    private var macListHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(agents.runnerIsOffline(agent.runnerId) ? OrbitTokens.Palette.text4
+                          : OrbitTokens.Palette.successSolid)
+                    .frame(width: 8, height: 8)
+                Text(agent.name)
+                    .font(.orbitHeader)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                scopeMenu
+            }
+            .frame(height: 24)
+            .padding(.bottom, 6)
+            Button { app.startComposingSession() } label: {
+                Label("New session", systemImage: "plus")
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                        .fill(OrbitTokens.Palette.brandTint))
+                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.brand.opacity(0.3)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Start a new session with \(agent.name)")
+            // Rows picked with Shift/⌘-click: the field gives way to what can be done to them all, as on web.
+            if pickedSessionIDs.isEmpty {
+                Button { app.searchOpen = true } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search sessions")
+                        Spacer(minLength: 8)
+                        Text("⌘K")
+                            .font(.orbitMeta)
+                            .padding(.horizontal, 5)
+                            .frame(height: 18)
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                    }
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+                    .background(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                        .fill(OrbitTokens.Palette.bgSunken))
+                    .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row + 2, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.borderSubtle))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Search every session (⌘K)")
+            } else {
+                pickedBar
+            }
+            trashLine
+        }
+        .padding(.horizontal, OrbitTokens.Space.paneGutter)
+        .padding(.top, 2)
+    }
+
+    /// The web's view menu at the head's right edge: Open, Completed or Trash, then New Folder… where folders show
+    /// and the workspace's settings.
+    private var scopeMenu: some View {
+        Menu {
+            Picker("View", selection: $view) {
+                ForEach(SessionView.pickerCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            if view != .trash {
+                Button { namingFolder = true } label: {
+                    Label(SessionFolderCopy.newFolder, systemImage: "folder.badge.plus")
+                }
+            }
+            Button { showSettings = true } label: {
+                Label("Workspace Settings…", systemImage: "gearshape")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(view.title)
+                Image(systemName: "chevron.down").font(.orbitMeta)
+            }
+            .font(.orbitListSubtitle)
+            .foregroundStyle(OrbitTokens.Palette.text3)
+            .contentShape(Rectangle())
+        }
+        .macPlainMenu()
+        .accessibilityLabel("Session view, \(view.title)")
+        .help("Switch view, make a folder, or edit this workspace")
     }
     #endif
 
@@ -1026,8 +1102,6 @@ struct AgentPanes: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-            .padding(.horizontal, 12)
-            .padding(.bottom, 6)
         }
     }
 
@@ -1043,7 +1117,7 @@ struct AgentPanes: View {
                     .foregroundStyle(.red)
             }
             .font(.callout)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 4)
             .padding(.bottom, 6)
         }
     }
@@ -1435,10 +1509,14 @@ struct TitledListSection<Rows: View, Title: View>: View {
             rows
         }
         #else
+        // The web's day headers ("Today", 12 in `--text-4`), on the list's own row inset.
         Section {
             rows
         } header: {
             title
+                .font(.orbitMeta)
+                .foregroundStyle(OrbitTokens.Palette.text4)
+                .padding(.leading, OrbitTokens.Space.listInset)
         }
         #endif
     }
@@ -1679,6 +1757,9 @@ struct NewSessionView: View {
                     retryEnabled: !draft.sending))
             } else if draft.localStatusCards.isEmpty {
                 VStack(spacing: 18) {
+                    #if os(macOS)
+                    if app.projectDraftIntent { projectIntentTitle }
+                    #endif
                     // Which engine runs this session is the hero — the native port of web's
                     // `NewSessionProviderHero`: the vendor's own mark, then the engine's name as the
                     // one tappable identity. Which provider of it the session spends is the
@@ -1816,9 +1897,22 @@ struct NewSessionView: View {
                     }
                     .padding(.bottom, .composerBandGap)
                 }
+                #if os(macOS)
+                if app.projectDraftIntent { projectIntentStrip }
+                #endif
                 ComposerView(console: draft, autoFocus: focusesComposer)
             }
         }
+        #if os(macOS)
+        // The project intent is one-shot: gone once the first message is sent, and when the draft is left (a rebuild of
+        // this same draft keeps it).
+        .onChange(of: draft.draftPendingBubble != nil) { _, sent in
+            if sent { app.projectDraftIntent = false }
+        }
+        .onDisappear {
+            if !app.composingAgentSession { app.projectDraftIntent = false }
+        }
+        #endif
         #if os(iOS)
         // The title names the workspace this draft will run in.
         .toolbar {
@@ -1876,6 +1970,47 @@ struct NewSessionView: View {
                 } })
         }
     }
+
+    #if os(macOS)
+    /// The web's project framing of this same new session (`?intent=project`), in its words: the title and line over
+    /// the engine (`NewSessionProviderHero`), and the strip over the composer (`.composer-project-intent`).
+    private var projectIntentTitle: some View {
+        VStack(spacing: 5) {
+            Text("Start a new project")
+                .font(.orbitHeader)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+            Text("Describe what you want done — define the goal, acceptance criteria, and task breakdown together.")
+                .font(.orbitNote)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    private var projectIntentStrip: some View {
+        HStack(spacing: 8) {
+            Text("◧ This will create a new project")
+                .fontWeight(.semibold)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .fixedSize()
+            Text("— Describe the outcome you want; Orbit will read the repository before working out the plan with you")
+                .foregroundStyle(OrbitTokens.Palette.text2)
+            Spacer(minLength: 0)
+            Button { app.projectDraftIntent = false } label: { Text("✕") }
+                .buttonStyle(.plain)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .help("Dismiss project intent")
+                .accessibilityLabel("Dismiss project intent")
+        }
+        .font(.orbitNote)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(OrbitTokens.Palette.brandTint,
+                    in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+            .strokeBorder(OrbitTokens.Palette.brandBorder, lineWidth: 1))
+        .padding(.bottom, 8)
+    }
+    #endif
 
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the

@@ -1,7 +1,9 @@
 package io.orbitd.android.projects
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.SideEffect
@@ -64,7 +66,7 @@ class MainBranchCardTest {
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             var draft by remember(view, request) { mutableStateOf(StartProjectCopy.Draft.of(request.settings, view)) }
             SideEffect { drawn = draft }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxSize()) {
                 StartProjectCard(project, "Order service on the new payment gateway", asked = false, askedAgo = null, request = request,
                     criteria = listOf(StartCriterion(1, "Payments settle through the new gateway.")), plan = StartProjectCopy.planView(null, 3),
                     hasCoordinator = true, escalationSeconds = 7_200, draft = draft, onDraft = { draft = it }, standing = standing, enabled = true,
@@ -78,75 +80,80 @@ class MainBranchCardTest {
     private fun shows(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
     private fun picker(name: String) = compose.onNodeWithTag("$tag-main-branch-picker:$name")
     private fun openPicker() { compose.onNodeWithTag("$tag-main-branch").performScrollTo().performClick(); compose.waitForIdle() }
+    private fun value() = compose.onNodeWithTag("$tag-main-branch-value", useUnmergedTree = true)
 
     @Test fun theCardOpensOnTheLastChoiceForTheRepositoryAndEverySentenceNamesIt() {
         card(view(), request(suggested = "refs/heads/develop"))
         shows(RunSettings.mainBranch)
         // The owner's last choice for the repository outranks the coordinator's suggestion, and the row says where it came from.
-        compose.onNodeWithTag("$tag-main-branch").assertTextEquals("master")
+        value().assertTextEquals("master")
+        // Where it came from is said in its editor, not under the row.
+        compose.onNodeWithTag("$tag-main-branch-last", useUnmergedTree = true).assertDoesNotExist()
+        openPicker()
         compose.onNodeWithTag("$tag-main-branch-last", useUnmergedTree = true).performScrollTo().assertTextEquals("Your last choice for acme/payments-api")
-        compose.onNodeWithTag("$tag-automatic-says", useUnmergedTree = true).assertTextEquals(
-            "The coordinator decides when each task is done and merges into master once the merge check passes — with a receipt you can revert.")
         compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
-        compose.onNodeWithText("Directly into master").assertIsDisplayed()
+        compose.onNodeWithTag("$tag-main-branch-editor").assertDoesNotExist()
+        compose.onNodeWithText("Directly into master").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("For a single task or an urgent fix. Every merge into master asks you.").assertIsDisplayed()
         compose.onNodeWithTag("$tag-line:MAIN").performClick()
-        shows("Directly into master ▾"); shows("Each merge into master")
+        compose.onNodeWithTag("$tag-line-value", useUnmergedTree = true).assertTextEquals("Directly into master"); shows("Each merge into master")
         assertEquals("master", drawn?.upstream)
     }
 
     @Test fun thePickerListsTheReportedBranchesTicksTheValueAndTagsTheLastChoice() {
         card(view(), request())
         openPicker()
-        compose.onNodeWithTag("$tag-main-branch-picker").assertIsDisplayed()
+        compose.onNodeWithTag("$tag-main-branch-editor").assertExists()
         compose.onNodeWithTag("$tag-main-branch-picker-head", useUnmergedTree = true).assertTextEquals(RunSettings.branchesIn("payments-api"))
-        compose.onNodeWithText(RunSettings.typeABranch, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText(RunSettings.mainBranchHint).assertIsDisplayed()
+        compose.onNodeWithText(RunSettings.typeABranch, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(RunSettings.mainBranchHint).performScrollTo().assertIsDisplayed()
         picker("master").assertTextContains("master").assertTextContains(RunSettings.lastChosen).assertTextContains("✓")
         listOf("develop", "release/2.4").forEach { name ->
             val texts = picker(name).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].map { it.text }
             assertEquals(name, listOf(name), texts)
         }
-        picker("develop").performClick()
+        picker("develop").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("$tag-main-branch-picker").assertDoesNotExist()
-        compose.onNodeWithTag("$tag-main-branch").assertTextEquals("develop")
-        // A branch that is not the last choice says nothing about where it came from, and the sentences follow it.
+        compose.onNodeWithTag("$tag-main-branch-editor").assertDoesNotExist()
+        value().assertTextEquals("develop")
+        // A branch that is not the last choice says nothing about where it came from.
+        openPicker()
         compose.onNodeWithTag("$tag-main-branch-last", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithTag("$tag-automatic-says", useUnmergedTree = true).assertTextEquals(RunSettings.automaticSays(true, "PROJECT_BRANCH", true, "develop"))
         assertEquals("refs/heads/develop", StartProjectCopy.body(request(), drawn!!, null).text("upstreamRef"))
     }
 
     @Test fun aNameTheRunnerNeverReportedIsTypedAndUsed() {
         card(view(), request())
         openPicker()
-        compose.onNodeWithTag("$tag-main-branch-picker-field").performTextInput("release/3.0")
+        compose.onNodeWithTag("$tag-main-branch-picker-field").performScrollTo().performTextInput("release/3.0")
         compose.waitForIdle()
         listOf("develop", "master", "release/2.4").forEach { picker(it).assertDoesNotExist() }
-        compose.onNodeWithTag("$tag-main-branch-picker-use").assertTextEquals("Use “release/3.0”").performClick()
+        compose.onNodeWithTag("$tag-main-branch-picker-use").performScrollTo().assertTextEquals("Use “release/3.0”").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("$tag-main-branch").assertTextEquals("release/3.0")
+        value().assertTextEquals("release/3.0")
         assertEquals("refs/heads/release/3.0", StartProjectCopy.body(request(), drawn!!, null).text("upstreamRef"))
         // A name that cannot be a branch is not offered; one the list holds is picked from the list.
         openPicker()
-        compose.onNodeWithTag("$tag-main-branch-picker-field").performTextInput("two words")
+        compose.onNodeWithTag("$tag-main-branch-picker-field").performScrollTo().performTextInput("two words")
         compose.waitForIdle()
         compose.onNodeWithTag("$tag-main-branch-picker-use").assertDoesNotExist()
         compose.onNodeWithTag("$tag-main-branch-picker-field").performTextReplacement("mast")
         compose.waitForIdle()
         picker("master").assertExists()
         compose.onNodeWithTag("$tag-main-branch-picker-use").assertTextEquals("Use “mast”")
-        compose.onNodeWithTag("$tag-main-branch-picker-cancel").performClick()
+        // Pressing the row again closes its editor with nothing picked.
+        compose.onNodeWithTag("$tag-main-branch").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("$tag-main-branch").assertTextEquals("release/3.0")
+        compose.onNodeWithTag("$tag-main-branch-editor").assertDoesNotExist()
+        value().assertTextEquals("release/3.0")
     }
 
     /** With no branch reported the picker asks for a name, and lists only the value. */
     @Test fun withNothingReportedThePickerAsksForAName() {
         card(view(last = null, names = null), request(suggested = "refs/heads/trunk"))
-        compose.onNodeWithTag("$tag-main-branch").assertTextEquals("trunk")
-        compose.onNodeWithTag("$tag-main-branch-last", useUnmergedTree = true).assertDoesNotExist()
+        value().performScrollTo().assertTextEquals("trunk")
         openPicker()
+        compose.onNodeWithTag("$tag-main-branch-last", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("$tag-main-branch-picker-head", useUnmergedTree = true).assertTextEquals(RunSettings.typeABranch)
         picker("trunk").assertTextContains("✓")
         compose.onAllNodes(hasTestTag("$tag-main-branch-picker:develop")).assertCountEquals(0)
@@ -157,7 +164,6 @@ class MainBranchCardTest {
             card(read, request(suggested = "refs/heads/master"))
             compose.onNodeWithText(RunSettings.mainBranch).assertDoesNotExist()
             compose.onNodeWithTag("$tag-main-branch").assertDoesNotExist()
-            compose.onNodeWithTag("$tag-automatic-says", useUnmergedTree = true).assertTextEquals(RunSettings.automaticOnChecked)
             assertFalse(StartProjectCopy.body(request(), drawn!!, null).containsKey("upstreamRef"))
         }
     }
@@ -183,14 +189,14 @@ class MainBranchCardTest {
             val sent = mutableListOf<CardInput>()
             val withRead = if (integration == null) reads else reads + ("integration" to integration)
             compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Box(Modifier.fillMaxSize()) {
                     CoordinatorStartCard(card, withRead, fresh = true, result = CardActionState(), open = {}, discuss = {}) { _, input -> sent += input }
                 }
             } } }
             compose.waitForIdle()
             if (expected == null) compose.onNodeWithTag("start:item-1-main-branch").assertDoesNotExist()
-            else compose.onNodeWithTag("start:item-1-main-branch").assertTextEquals(expected.removePrefix("refs/heads/"))
-            compose.onNodeWithTag("start:item-1:START").performScrollTo().performClick()
+            else compose.onNodeWithTag("start:item-1-main-branch-value", useUnmergedTree = true).performScrollTo().assertTextEquals(expected.removePrefix("refs/heads/"))
+            compose.onNodeWithTag("start:item-1:START").performClick()
             assertEquals(expected, sent.single().settings?.upstreamRef)
         }
     }

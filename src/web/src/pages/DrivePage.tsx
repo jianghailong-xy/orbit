@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
@@ -30,7 +30,7 @@ import { DriveMoveDialog } from '../components/drive/DriveMoveDialog';
 import { DriveShareDialog } from '../components/drive/DriveShareDialog';
 import { DriveAgentsButton } from '../components/drive/DriveAgentsButton';
 import { DrivePendingActions, pendingStatus } from '../components/drive/DrivePendingActions';
-import { DriveStoragePill, DriveTrashLink } from '../components/drive/DriveStorage';
+import { DriveStoragePill } from '../components/drive/DriveStorage';
 import { DriveTrash } from '../components/drive/DriveTrash';
 import { Button } from '../components/ui/Button';
 import { ImagePreview } from '../components/ui/ImagePreview';
@@ -75,6 +75,7 @@ import { addUploads, useDriveUploads, type UploadRequest } from '../lib/driveUpl
 import { showToast } from '../lib/toastStore';
 import { useToast } from '../lib/toast';
 import { userFileUrl } from '../lib/userFile';
+import { useColumnWidth } from '../lib/wikiDirectoryWidth';
 import './DrivePage.css';
 
 // ── drag and drop ──────────────────────────────────────────────────────────────────────────────
@@ -930,6 +931,8 @@ function DriveBrowser() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedIds.join(','), listing.data]);
   const windowWidth = useWindowWidth();
+  // The folder column's border drags its width, as the wiki directory's does; until dragged, the stylesheet's.
+  const [sideWidth, startSideResize] = useColumnWidth('orbit:drive-folders-width', '.files-page', '.files-list-wrap');
   // The search box looks through the whole drive; each result names the folder it is in.
   const searching = search.trim() !== '';
   const settled = useSettled(search.trim());
@@ -1078,7 +1081,10 @@ function DriveBrowser() {
       {({ chatOpen, agents }) => {
       const overlay = driveDetailsOverlay(chatOpen, windowWidth);
       return (
-      <div className={`files-page${overlay ? ' details-over' : ''}`}>
+      <div
+        className={`files-page${overlay ? ' details-over' : ''}`}
+        style={sideWidth === null ? undefined : ({ '--files-side-w': `${sideWidth}px` } as CSSProperties)}
+      >
         <header className="files-head">
           <h1 className="files-title">
             {crumbs.length === 0 ? (
@@ -1119,7 +1125,6 @@ function DriveBrowser() {
             <Button icon={<UploadOutlined />} onClick={() => picker.current?.click()}>
               Upload
             </Button>
-            <DriveTrashLink compact />
             <DriveAgentsButton agents={agents} />
             <input
               ref={picker}
@@ -1151,7 +1156,7 @@ function DriveBrowser() {
                 />
               )}
             </nav>
-            <DriveTrashLink />
+            <div className="files-side-resizer" role="separator" aria-orientation="vertical" aria-label="Resize folders" onMouseDown={startSideResize} />
           </div>
           <section
             className={`files-list-wrap${dropOver ? ' drop-over' : ''}`}

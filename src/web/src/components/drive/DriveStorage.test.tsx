@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { driveUsageQuery, type DriveUsage } from '../../lib/queries';
-import { DriveStoragePill, DriveTrashLink } from './DriveStorage';
+import { DriveStoragePill } from './DriveStorage';
 
 const GB = 1000 * 1000 * 1000;
 const GIB = 1024 ** 3;
@@ -23,7 +23,7 @@ function Where() {
   return null;
 }
 
-/** The pill and both Trash links over this Drive usage, with the account's Drive quota where it has one. */
+/** The pill over this Drive usage, with the account's Drive quota where it has one. */
 async function render(usage: DriveUsage, quotaBytes: number | null) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(driveUsageQuery().queryKey, quotaBytes === null ? usage : { ...usage, quotaBytes });
@@ -32,8 +32,6 @@ async function render(usage: DriveUsage, quotaBytes: number | null) {
       <QueryClientProvider client={qc}>
         <MemoryRouter initialEntries={['/drive']}>
           <DriveStoragePill />
-          <DriveTrashLink />
-          <DriveTrashLink compact />
           <Where />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -97,21 +95,5 @@ describe('Drive storage pill (docs/mocks/drive-settings-to-settings ④)', () =>
     await render(drive({ driveBytes: 46 * GIB }), 50 * GIB);
     await act(async () => pill()!.click());
     expect(where.path).toBe('/settings/storage');
-  });
-});
-
-describe('Drive Trash links (docs/mocks/drive-settings-to-settings ③)', () => {
-  it('the tree row shows what Trash holds and opens /drive/trash', async () => {
-    await render(drive(), null);
-    const row = document.querySelector<HTMLButtonElement>('.drive-trash-row')!;
-    expect(row.textContent).toBe('Trash3.1 GB');
-    await act(async () => row.click());
-    expect(where.path).toBe('/drive/trash');
-  });
-
-  it('the header icon opens /drive/trash', async () => {
-    await render(drive(), null);
-    await act(async () => document.querySelector<HTMLButtonElement>('button.drive-trash-icon[aria-label="Trash"]')!.click());
-    expect(where.path).toBe('/drive/trash');
   });
 });

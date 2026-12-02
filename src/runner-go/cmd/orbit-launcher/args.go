@@ -3,7 +3,8 @@
 // Task Scheduler opens no console window for it: the task's Hidden setting does not hide a console program's
 // window. It starts the runner with a console that has no window (CREATE_NO_WINDOW), which the runner's own
 // children inherit; appends the runner's output to its log; ties the runner's life to its own with a job that
-// ends the runner when the launcher is ended; and exits with the runner's exit code.
+// ends the runner when the launcher is ended; starts the runner again when it exits to restart into a
+// self-update; and otherwise exits with the runner's exit code.
 //
 //	orbit-launcher.exe -log <file> [-env NAME=VALUE]... -- <program> [args...]
 package main

@@ -163,7 +163,6 @@ class DriveChatLogicTest {
     @Test fun anEmptyChatIsDrawnForReadyAndAsleepAndAsleepSaysSendingWakesIt() {
         assertEquals(DriveChatFrame.Open(asleep = false), DriveChatLogic.frame(cloud("READY")))
         assertEquals(DriveChatFrame.Open(asleep = true), DriveChatLogic.frame(cloud("ASLEEP")))
-        assertEquals("Runs on Orbit Cloud", DriveChatCopy.RUNS_ON_CLOUD)
         assertEquals("Orbit Cloud is asleep. Sending wakes it.", DriveChatCopy.CLOUD_ASLEEP)
         assertEquals("Waking Orbit Cloud…", DriveChatCopy.CLOUD_WAKING)
         assertEquals("Your message runs once it is up.", DriveChatCopy.CLOUD_WAKING_NOTE)
@@ -226,8 +225,17 @@ class DriveChatLogicTest {
         assertNull(DriveChatLogic.noteLabel(null))
     }
 
-    @Test fun theChipsReadAsTheBoardWritesThem() {
+    @Test fun theNoteLabelNamesTheFolderAsTheBoardWritesIt() {
         assertEquals("Folder · Scans", DriveChatCopy.folder("Scans"))
         assertEquals("Folder · Drive", DriveChatCopy.folder(DriveLogic.TITLE))
+    }
+
+    @Test fun theScopeLineUnderTheBoxSaysWhatAMessageCarries() {
+        assertEquals("In all of Drive", DriveChatCopy.scope(DriveLogic.TITLE, topLevel = true, selected = 0))
+        assertEquals("In Scans", DriveChatCopy.scope("Scans", topLevel = false, selected = 0))
+        assertEquals("In Scans · 1 file selected", DriveChatCopy.scope("Scans", topLevel = false, selected = 1))
+        assertEquals("In all of Drive · 3 files selected", DriveChatCopy.scope(DriveLogic.TITLE, topLevel = true, selected = 3))
+        assertEquals("only a selection, no folder", "2 files selected", DriveChatCopy.scope(null, topLevel = false, selected = 2))
+        assertNull("nothing known yet: no line", DriveChatCopy.scope(null, topLevel = false, selected = 0))
     }
 }

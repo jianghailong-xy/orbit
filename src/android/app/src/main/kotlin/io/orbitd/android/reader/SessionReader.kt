@@ -163,7 +163,8 @@ import kotlinx.serialization.json.*
 @Composable
 fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, api: DirectoryApi,
     data: DirectoryData, open: (OrbitRoute) -> Unit, leave: () -> Unit = {}, swap: (OrbitRoute) -> Unit = open,
-    /** Drawn inside a page's chat sheet (PageChat): no page bar of its own, the chat's cards with their turns, its composer's chips. */
+    /** Drawn inside a page's chat sheet (PageChat): no page bar of its own, the chat's cards with their turns, the session page's composer and the
+     *  chat's line under it. */
     chat: ReaderChat? = null) {
     // This page shows a conversation, and the store streams the one it shows: selecting it is the reader's own act, so a
     // landing session — which SessionDestination never sends here — is never subscribed to (§2.9 LS6). A reader leaving
@@ -1248,7 +1249,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     openTask = { open(OrbitRoute(Destination.TASK, it)) },
                     openRunner = { runner, engine -> open(OrbitRoute(Destination.RUNNER, runner, recordId = "engine:$engine")) },
                     openTranslationSettings = { open(OrbitRoute(Destination.SETTINGS, "sessions")) },
-                    placeholder = chat?.placeholder, chips = chat?.chips) }
+                    placeholder = chat?.placeholder) }
+                    chat?.scope?.invoke()
                 }
             }
         }

@@ -191,10 +191,8 @@ data class DriveChatContext(val folderId: String?, val entryIds: List<String> = 
 
 /** The words of the Drive chat, as the web says them (lib/driveChat.ts, lib/driveChanges.ts). */
 object DriveChatCopy {
-    const val EMPTY_HINT = "Ask about your files, or say how to sort them."
-    const val EMPTY_NOTE = "Every change it makes shows here, and can be undone."
     const val PLACEHOLDER = "Ask about your files, or say how to sort them"
-    /** Under a new chat's empty state while its box is empty; a press fills the box and sends nothing. */
+    /** A new chat's rows over the box while it is empty; a press fills the box and sends nothing. */
     val EXAMPLES = listOf(
         "Sort these receipts into Receipts 2026 by month",
         "What’s taking up the most space?",
@@ -202,7 +200,6 @@ object DriveChatCopy {
     )
     const val HISTORY = "Drive chats"
     const val NO_HISTORY = "No Drive chats yet"
-    const val RUNS_ON_CLOUD = "Runs on Orbit Cloud"
     // Board docs/mocks/drive-chat/02-runs-on-cloud.html, the copy table (owner ruling 2026-12-01: c1 has no "(about 10 s)").
     const val CLOUD_ASLEEP = "Orbit Cloud is asleep. Sending wakes it."
     const val CLOUD_WAKING = "Waking Orbit Cloud…"
@@ -221,7 +218,6 @@ object DriveChatCopy {
     const val NOT_PROVISIONED_NOTE = "Orbit runs a runner for you on this server."
     const val SET_UP = "Set up Orbit Cloud"
     const val NEW_CHAT = "New chat"
-    const val OPEN_SESSION = "Open as a session"
     const val CLOSE = "Close chat"
     const val SEND_FAILED = "The message couldn’t be sent. Check the connection, then try again."
     fun offline(machine: String): String = "$machine is offline. The chat waits for it to come back."
@@ -234,7 +230,16 @@ object DriveChatCopy {
     fun fabNeedsYou(n: Int): String = if (n == 1) "1 needs you" else "$n need you"
 
     fun folder(name: String): String = "Folder · $name"
-    fun remove(what: String): String = "Remove $what"
+
+    /**
+     * The grey line under the box (web `driveChatScope`, board drive-chat 03 ② ④): what a message carries — the folder open and the
+     * files selected — as `In all of Drive`, `In Scans`, `In Scans · 3 files selected`. Null while nothing is known.
+     */
+    fun scope(folderName: String?, topLevel: Boolean, selected: Int): String? {
+        val files = if (selected <= 0) null else "$selected ${if (selected == 1) "file" else "files"} selected"
+        val where = if (topLevel) "In all of Drive" else folderName?.let { "In $it" } ?: return files
+        return if (files != null) "$where · $files" else where
+    }
 
     // The cards.
     const val CHANGES_TITLE = "Drive changes"

@@ -421,6 +421,7 @@ private struct MarkdownBlockView: View {
 
         case .paragraph(let text):
             (inlineMarkdown(text) + tailText)
+                .proseChipped()
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: proseWidth, alignment: .leading)
 
@@ -430,6 +431,7 @@ private struct MarkdownBlockView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         marker(items[i]).foregroundStyle(.secondary)
                         (inlineMarkdown(items[i].text) + (i == items.count - 1 ? tailText : Text("")))
+                            .proseChipped()
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: proseWidth, alignment: .leading)
                     }
@@ -1128,6 +1130,7 @@ func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
     // so this is a flat tint — kept faint so a code-dense paragraph doesn't read as speckled, rather
     // than web's rounded, bordered pill. Headings pass codeBackground: false: a tint bar behind a
     // filename in a large bold heading reads as clutter, and the monospace run alone sets it apart.
+    #if os(iOS)
     if codeBackground {
         let codeRanges = attributed.runs
             .filter { $0.inlinePresentationIntent?.contains(.code) == true }
@@ -1136,6 +1139,7 @@ func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
             attributed[range].backgroundColor = Color.secondary.opacity(0.08)
         }
     }
+    #endif
     // A file reference in a block that cannot host a SwiftUI file card (a table cell or heading) is
     // still drawn as muted prose instead of a tinted link whose click could only do nothing. The
     // iOS selectable renderer adds the matching paperclip glyph. The same goes for a reference this
@@ -1149,7 +1153,12 @@ func inlineMarkdown(_ s: String, codeBackground: Bool = true) -> Text {
     for range in deadRanges {
         attributed[range].link = nil
     }
+    #if os(macOS)
+    // The Mac draws the web's chips: inline code, and a link to an Orbit object (`ProseChips`).
+    return ProseChips.text(LinkDetection.linkifying(attributed), codeChips: codeBackground)
+    #else
     return Text(LinkDetection.linkifying(attributed))
+    #endif
 }
 
 /// The same inline-Markdown parse as `inlineMarkdown`, but returning the raw `AttributedString` so the
@@ -1190,6 +1199,29 @@ struct MarkdownTail: Hashable {
             action.swiftUI.foregroundColor = .clear
         }
         return Text(lead + action).font(.orbitMeta)
+    }
+}
+
+extension Text {
+    /// macOS 15: the prose chips (`ProseChips`) — inline code's and an Orbit link's — drawn under these words by an
+    /// unselectable copy of them laid out at the same size (`ProseChipUnderlay`): the selectable text the transcript
+    /// draws takes no custom renderer. The words themselves stay selectable. As it was elsewhere.
+    @ViewBuilder func proseChipped() -> some View {
+        #if os(macOS)
+        if #available(macOS 15, *) {
+            self.background(alignment: .topLeading) {
+                self.textRenderer(ProseChipUnderlay())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.disabled)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }
 

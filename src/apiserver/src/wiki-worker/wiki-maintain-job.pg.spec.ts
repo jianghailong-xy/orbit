@@ -3251,7 +3251,7 @@ function sessionOn(heldOut: boolean): string {
   }
 }
 
-/** The tool call the runner would record: its two events and its row. Answers the tool_use event, what a note's op names. */
+/** The tool call the runner would record: its two events. Answers the tool_use event, what a note's op names. */
 async function recordCall(h: Harness, sessionId: string, name: string, input: Record<string, unknown>, output: string, isError = false): Promise<string> {
   const toolUseId = `toolu_${randomUUID().replace(/-/gu, '')}`;
   const use = randomUUID();
@@ -3259,9 +3259,6 @@ async function recordCall(h: Harness, sessionId: string, name: string, input: Re
     VALUES ($1,$2,(SELECT COALESCE(MAX("seq"), 0) + 1 FROM "run_event" WHERE "session_id" = $2),$3,$4)`;
   await h.sql.query(insert, [use, sessionId, 'tool_use', JSON.stringify({ id: toolUseId, name, input })]);
   await h.sql.query(insert, [randomUUID(), sessionId, 'tool_result', JSON.stringify({ toolUseId, isError, content: output })]);
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","tool_use_id","input","output") VALUES ($1,$2,$3,$4,$5,$6)`, [
-    randomUUID(), sessionId, name, toolUseId, JSON.stringify(input), JSON.stringify(output),
-  ]);
   return use;
 }
 
