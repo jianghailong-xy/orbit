@@ -1,6 +1,7 @@
 package io.orbitd.android
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
@@ -19,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -178,14 +180,34 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
     // An owner request's link (its push's action) names the request only: it waits here, through a sign-in, for the read that says
     // which conversation asked, and that conversation opens on its card (iOS 0efaa61e4).
     var ownerRequestLink by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    // A page link of the site (an App Link, AndroidManifest.xml) is read against the server signed in to, so one that arrives
+    // signed out waits for the sign-in.
+    var webLink by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(incoming) {
         incoming?.second?.let { raw ->
             if (OrbitLinks.ownerRequest(raw) != null) { ownerRequestLink = incoming; return@LaunchedEffect }
+            if (OrbitLinks.isWebLink(raw)) { webLink = raw; return@LaunchedEffect }
             OrbitLinks.parse(raw, signedIn?.handle?.account?.server, Origin.EXTERNAL)?.let { route ->
                 if (navigation.current != route) LastPageMarks.arrived(route, raw)
                 // The upload notification's Show lands on Drive, its uploads sheet open, whatever was showing.
                 navigation = if (route.isDrive && navigation.account != null) navigation.land(DRIVE_SECTION, route) else navigation.receive(route)
             }
+        }
+    }
+    val context = LocalContext.current
+    LaunchedEffect(webLink, signedIn?.handle) {
+        val raw = webLink ?: return@LaunchedEffect
+        val handle = signedIn?.handle ?: return@LaunchedEffect
+        webLink = null
+        val route = OrbitLinks.parse(raw, handle.account.server, Origin.EXTERNAL)
+        if (route == null) {
+            // Another server's page, or one this app has no page for: the browser — named outright, since the link itself
+            // would come straight back here.
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(raw)).addCategory(Intent.CATEGORY_BROWSABLE)
+                .apply { selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER) }) }
+        } else {
+            if (navigation.current != route) LastPageMarks.arrived(route, raw)
+            navigation = navigation.receive(route)
         }
     }
     LaunchedEffect(ownerRequestLink, signedIn?.handle) {

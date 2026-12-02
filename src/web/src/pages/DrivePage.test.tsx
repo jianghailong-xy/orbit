@@ -395,6 +395,85 @@ describe('the folder tree and the list', () => {
     await until(() => expect(document.querySelector<HTMLImageElement>('.files-preview-picture')?.getAttribute('src')).toBe('blob:picture'));
   });
 
+  describe('the full-window picture viewer (board drive-image-preview 01 ③)', () => {
+    const viewer = () => document.querySelector<HTMLElement>('.orbit-image-preview');
+    const shown = () => viewer()?.querySelector<HTMLImageElement>('.orbit-image-preview-img');
+    const caption = () => viewer()?.querySelector('.files-viewer-caption')?.textContent ?? '';
+    const dblclick = async (element: Element) => {
+      await act(async () => element.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+      await settle();
+    };
+    beforeEach(() => {
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${b.size}`, revokeObjectURL: () => {} }));
+      entries.push(
+        { id: 'home', parentId: 'f-ui', kind: 'FILE', name: 'home.png', sizeBytes: 4, bytes: 'home' },
+        { id: 'huge', parentId: 'f-ui', kind: 'FILE', name: 'zz-huge.jpg', sizeBytes: 40_000_000, bytes: 'huge-bytes' },
+      );
+    });
+
+    it('opens a picture row on a double-click and pages the folder’s pictures, leaving the last one selected', async () => {
+      await visit('/drive?folder=f-ui');
+      await dblclick(row('migration-notes.md'));
+      expect(viewer()).toBeNull();
+      await dblclick(row('home.png'));
+      await until(() => expect(shown()?.getAttribute('src')).toBe('blob:4'));
+      expect(location).toBe('/drive?folder=f-ui&file=home');
+      expect(viewer()!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('1 / 3');
+      expect(caption()).toContain('home.png');
+      expect(caption()).toContain('4 B · You ·');
+      // The next picture was read ahead; the one after it was not, nor any file that is not a picture.
+      const reads = () => vi.mocked(authedFetch).mock.calls.map(([input]) => String(input));
+      await until(() => expect(reads()).toContain('/api/drive/entries/sign-in/content'));
+      expect(reads()).not.toContain('/api/drive/entries/huge/content');
+
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('sign-in-v3.png');
+      expect(location).toBe('/drive?folder=f-ui&file=sign-in');
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('Too large to preview (40 MB). Download it to open.');
+      expect(reads()).not.toContain('/api/drive/entries/huge/content');
+
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-ui&file=huge');
+    });
+
+    it('opens the selected picture on Enter or Space, but not from a field', async () => {
+      await visit('/drive?folder=f-ui&file=home');
+      await until(() => expect(document.querySelector('.files-preview-picture')).not.toBeNull());
+      await key(document.querySelector('.files-search-box input')!, 'Enter');
+      expect(viewer()).toBeNull();
+      await key(document.body, ' ');
+      await until(() => expect(viewer()).not.toBeNull());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      await key(document.body, 'Enter');
+      await until(() => expect(viewer()).not.toBeNull());
+
+      // A file that is not a picture opens nothing.
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await click(row('migration-notes.md'));
+      await key(document.body, 'Enter');
+      expect(viewer()).toBeNull();
+    });
+
+    it('opens from the pane’s picture and from the row menu, and shares from the viewer', async () => {
+      await visit('/drive?folder=f-ui&file=home');
+      await until(() => expect(document.querySelector('.files-preview-picture')).not.toBeNull());
+      await click(document.querySelector('button[aria-label="Open home.png"]')!);
+      await until(() => expect(caption()).toContain('home.png'));
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+
+      await menu('sign-in-v3.png', 'Open');
+      await until(() => expect(caption()).toContain('sign-in-v3.png'));
+      expect(location).toBe('/drive?folder=f-ui&file=sign-in');
+      await click(viewer()!.querySelector('[aria-label="Share link…"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('sign-in-v3.png');
+    });
+  });
+
   it('previews text and code as written, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
     const made: Blob[] = [];
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:file-${made.push(b)}`, revokeObjectURL: () => {} }));

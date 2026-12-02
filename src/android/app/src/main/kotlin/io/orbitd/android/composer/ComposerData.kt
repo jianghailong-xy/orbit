@@ -758,9 +758,10 @@ internal fun hasSomethingToStop(detail: JsonObject): Boolean {
 /** The engine's guess at the next message, if the empty box offers it (docs/prompt-suggestions-design.md
  * §4.4; web `offeredPromptSuggestion`, OrbitKit `ComposerLogic.offeredPromptSuggestion`): nothing typed,
  * staged or pending, a conversation that can take a message, no turn in flight — the engine's own
- * included — no card waiting on the reader, and not after a run that failed. */
-internal fun offeredPromptSuggestion(suggestion: String?, detail: JsonObject, draftEmpty: Boolean, usable: Boolean): String? {
-    if (suggestion.isNullOrBlank() || !draftEmpty || !usable) return null
+ * included — no card waiting on the reader, not after a run that failed, and not while a message already sent waits for its
+ * turn ([heldTurns], `turnsOnTheirWay`): one held for a full runner leaves the session parked and lands no `user` event yet. */
+internal fun offeredPromptSuggestion(suggestion: String?, detail: JsonObject, draftEmpty: Boolean, usable: Boolean, heldTurns: Boolean): String? {
+    if (suggestion.isNullOrBlank() || !draftEmpty || !usable || heldTurns) return null
     val state = detail.text("runState") ?: detail.text("runStatus") ?: detail.text("status")
     if (state !in PARKED_STATES || detail.flag("engineTurnActive") == true) return null
     val waiting = (detail["pendingApprovals"] as? JsonPrimitive)?.intOrNull ?: 0

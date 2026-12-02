@@ -40,6 +40,7 @@ import {
   TASK_EXCEPTION_CONSUMER,
   TaskExceptionInputProducer,
 } from './task-exception-input.producer';
+import { ProjectMergedProducer } from './project-merged.producer';
 import { TaskRunStoppedProducer, type RunStop } from './task-run-stopped.producer';
 import { WakeDispositionService, type WakeSpend } from './wake-disposition.service';
 
@@ -136,6 +137,12 @@ export class CompletionInputRouter {
      * could not ask about (`considerPromotionAfterSettledWork`).
      */
     @Optional() private readonly moduleRef?: ModuleRef,
+    /**
+     * The tenth door's producer, `PROJECT_MERGED_INTO_UPSTREAM`'s. `@Optional()` and last, for the
+     * reason the seventh gives: for a router built by hand without it, a merge tells nobody, as it
+     * did before. The module provides it.
+     */
+    @Optional() private readonly merges?: ProjectMergedProducer,
   ) {}
 
   /**
@@ -520,6 +527,17 @@ export class CompletionInputRouter {
     projectIds: ReadonlyArray<string | null | undefined>,
   ): Promise<SettledUnmergedDelivery[]> {
     return this.unmerged ? this.unmerged.afterCommit(projectIds) : [];
+  }
+
+  /**
+   * The tenth door: one of the project's promotions reached MERGED.
+   *
+   * Not through `spend`, for the eighth door's reason: whether the coordinator hears of a merge does
+   * not turn on any one criterion's coverage. Every merge is told, and the producer hands it to the
+   * conversation coordinating the project under its own authorizer.
+   */
+  async routeMergedPromotion(promotionId: string): Promise<CoordinatorDeliveryOutcome | null> {
+    return this.merges ? this.merges.afterMerge(promotionId) : null;
   }
 }
 

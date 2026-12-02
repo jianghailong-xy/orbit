@@ -355,6 +355,10 @@ final class AppModel {
     /// The terminal request a push or the needs-you line opened, lit on Machines & models' Needs you
     /// section for two seconds (board `docs/mocks/waiting-on-you-removal/02` ③④).
     private(set) var terminalRequestToLight: String?
+    /// The machine code an `/enroll?code=…` link of this deployment carried, while the approve sheet for it
+    /// is up (`enrollSheet`): the app approves the machine itself instead of sending the owner to the
+    /// browser's /enroll page. Nil when no such sheet is showing.
+    var enrollCode: String?
     /// Workspace ids with at least one Session that draws the shared running spinner. Cached beside
     /// `agentNeedsYou` so the drawer, the iPad sidebar and the Mac sidebar never rescan Open once per row/render.
     private(set) var runningWorkspaceIDs: Set<String> = []
@@ -4469,14 +4473,17 @@ final class AppModel {
         nav.path = [.wikiEntry(entryID: id)]
     }
 
-    /// A drive file (or folder) a reply links, opened in Drive (docs/mocks/drive, 01-ios ⑮): on the phone and
-    /// the iPad its page on the section's stack, on the Mac its folder with it selected.
-    func openDriveEntry(_ entry: DriveEntry) {
+    /// A drive file (or folder) a reply links (docs/mocks/drive, 01-ios ⑮). In a phone's conversation
+    /// (`overConsole`) its page is pushed over that console, so the back swipe returns to it; otherwise it opens
+    /// in Drive: on the iPad its page on the section's stack, on the Mac its folder with it selected.
+    func openDriveEntry(_ entry: DriveEntry, overConsole: Bool = false) {
+        let node: NavNode = entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)
+        if overConsole { return push(node) }
         selectedSection = .drive
         #if os(macOS)
         if entry.isFolder { drive?.open(folder: entry.id) } else { drive?.reveal(entry) }
         #else
-        nav.path = [entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)]
+        nav.path = [node]
         #endif
     }
 
