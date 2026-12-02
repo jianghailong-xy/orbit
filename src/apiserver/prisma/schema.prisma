@@ -11116,6 +11116,10 @@ model Schedule {
   envelopeRunsPerWeek      Int                 @map("envelope_runs_per_week")
   /// A WHEN rule's approved probe command, as its sha256 (migration 1040); NULL for a timed schedule.
   envelopeCommandHash      String?             @map("envelope_command_hash")
+  /// A WHEN rule's approved diagnostic commands (migration 2137, docs/condition-triggers-design.md §7): the exact
+  /// read-only commands a run its condition started may run with no card. Written only by the owner's press, like the
+  /// rest of the envelope; empty for a timed schedule and a WHEN rule with none.
+  envelopeDiagnosticCommands String[]          @default([]) @map("envelope_diagnostic_commands")
   state                    ScheduleState       @default(ACTIVE)
   heldReason               String?             @map("held_reason")
   endedReason              ScheduleEndedReason? @map("ended_reason")
@@ -11200,6 +11204,9 @@ model ScheduleRun {
   /// When the watch pass first found the delivered run's session idle with nothing to wake it (§7.1, migration 1643):
   /// the run is failed NO_REPORT once it has read so for SCHEDULE_IDLE_SETTLE_MS; any other reading clears it.
   idleSeenAt       DateTime?          @map("idle_seen_at") @db.Timestamptz(3)
+  /// The commands a CONDITION run asked to run that were not among its schedule's diagnostic commands, refused at the
+  /// approval door with no card (migration 2137, docs/condition-triggers-design.md §7), in the order asked.
+  refusedCommands  String[]           @default([]) @map("refused_commands")
   createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions         Session[]
 
