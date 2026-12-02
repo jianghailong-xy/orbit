@@ -346,10 +346,10 @@ final class StartProjectWiringTests: XCTestCase {
         // One header (section 6): on a desktop sheet the card's header holds the Close (Esc closes
         // it) and hides the window toolbar; the project page's sheets keep their own bar only
         // until the card is drawn, so a drawn card has no second Close.
-        let card = try section(try source(Self.cardPath), from: "struct StartProjectCard: View",
-                               to: "private struct CriteriaChangeCardView: View")
-        XCTAssertTrue(card.contains(".toolbar(inReview ? .hidden : .automatic, for: .windowToolbar)"))
-        XCTAssertTrue(card.contains(".keyboardShortcut(.cancelAction)"))
+        let surface = try section(try source(Self.cardPath), from: "struct StartProjectCard: View",
+                                  to: "private struct CriteriaChangeCardView: View")
+        XCTAssertTrue(surface.contains(".toolbar(inReview ? .hidden : .automatic, for: .windowToolbar)"))
+        XCTAssertTrue(surface.contains(".keyboardShortcut(.cancelAction)"))
         let owner = try section(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift"),
                                 from: "struct OwnerStartProjectSheet: View {", to: "private var cardDrawn: Bool {")
         XCTAssertTrue(owner.contains(".toolbar { if !cardDrawn { ApprovalReviewCloseButton { dismiss() } } }"))
