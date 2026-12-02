@@ -11,7 +11,7 @@ import {
 
 import { LOGIN_ENGINES, usedRunnerEngines } from '../common/runner-engines';
 import { usableProviderScope } from '../providers/custom-provider';
-import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
+import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
 import { openCodeFreeTrialCloudOn } from './free-model-trial-cloud-switch';
 
@@ -25,7 +25,8 @@ import { openCodeFreeTrialCloudOn } from './free-model-trial-cloud-switch';
  *     Only the CLI's own `auth: yes` counts, for the engine or any one of its accounts, read as Orbit uses them
  *     (usedRunnerEngines): `unknown` is a probe that could not answer, as managed-runner-supply.ts reads it;
  *   - an enabled model key they can run: their own, or for an administrator a shared one too, the rule every
- *     door that resolves a key applies (usableProviderScope). The LANDING row is the platform's, no key;
+ *     door that resolves a key applies (usableProviderScope). The compatibility guard rows the migrations seed among
+ *     the shared ones are no key (COMPATIBILITY_GUARD_SLUGS);
  *   - an account pool: one they own, or a shared pool they are a person in.
  * Then the workspace, when one is asked about: an engine credential typed into its environment is a real model too, as
  * the engine sign-in preflight reads it (bringsOwnEnvCredential, any login engine's), so a session there is not moved
@@ -62,7 +63,7 @@ export async function ownerModels(db: ModelFactsDb, ownerId: string) {
   const [runners, key, ownPool, sharedPool] = await Promise.all([
     db.runner.findMany({ where: { ownerId }, select: { id: true, engines: true, accountNames: true, defaultRemoved: true } }),
     db.modelProvider.findFirst({
-      where: { AND: [await usableProviderScope(db, ownerId), { enabled: true, slug: { not: LANDING_PROVIDER_SLUG } }] },
+      where: { AND: [await usableProviderScope(db, ownerId), { enabled: true, slug: { notIn: COMPATIBILITY_GUARD_SLUGS } }] },
       select: { id: true },
     }),
     db.providerPool.findFirst({ where: { ownerId }, select: { id: true } }),
