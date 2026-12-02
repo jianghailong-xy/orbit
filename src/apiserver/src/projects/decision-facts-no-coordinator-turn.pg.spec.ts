@@ -98,6 +98,7 @@ import { DependentReadyProducer } from './dependent-ready.producer';
 import { criterionKeyOf } from './project-acceptance';
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { ProjectOpenItemService } from './project-open-item.service';
+import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectSettledUnmergedProducer } from './project-settled-unmerged.producer';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { PushService } from '../push/push.service';
@@ -188,6 +189,7 @@ function connect(url: string): Stack {
     [DependentReadyProducer, new DependentReadyProducer(prisma, convergence, deliveries)],
     [ProjectSettledUnmergedProducer,
       new ProjectSettledUnmergedProducer(prisma, convergence, deliveries)],
+    [ProjectMergedProducer, new ProjectMergedProducer(prisma, convergence, deliveries)],
     [CompletionEvidenceProducer, producer],
     [CoordinatorEvidenceQueueService, new CoordinatorEvidenceQueueService(prisma, producer)],
     [PushService, push],
