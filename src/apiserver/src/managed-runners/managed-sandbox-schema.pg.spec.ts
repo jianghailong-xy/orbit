@@ -67,7 +67,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     const labels = (name: string) => enums.find((e) => e.typname === name)?.labels;
     assert.deepEqual(labels('managed_sandbox_exec_state'), ['RUNNING', 'EXITED', 'KILLED', 'KILLED_UNATTACHED', 'LOST', 'OUT_OF_MEMORY']);
     assert.deepEqual(labels('managed_sandbox_stop_reason'), [
-      'AGENT', 'OWNER', 'ADMIN', 'SESSION_ENDED', 'TTL', 'IDLE', 'ACCOUNT_DISABLED', 'SWITCHED_OFF', 'LOST', 'OUT_OF_MEMORY', 'NETWORK_UNCONFINED',
+      'AGENT', 'OWNER', 'ADMIN', 'SESSION_ENDED', 'TTL', 'IDLE', 'ACCOUNT_DISABLED', 'SWITCHED_OFF', 'LOST', 'OUT_OF_MEMORY', 'NETWORK_UNCONFINED', 'NO_CAPACITY',
     ]);
     assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED']);
     assert.deepEqual(labels('managed_sandbox_state'), [

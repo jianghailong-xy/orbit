@@ -49,7 +49,7 @@ Module._load = function (request) {
       const quiet = { log() {}, warn() {}, error() {} };
       const profile = testManagedRunnerProfile({ sandbox: true });
       const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet });
-      return { lifecycle, worker: { start() {}, async stop() {} } };
+      return { enabled: true, lifecycle, readiness: null, sweep: null, worker: { start() {}, async stop() {} } };
     };
   }
   return exported;
