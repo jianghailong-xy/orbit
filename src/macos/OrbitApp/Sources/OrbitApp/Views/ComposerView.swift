@@ -436,7 +436,9 @@ struct ComposerView: View {
             waitingOnReader: !console.state.pendingApprovals.isEmpty
                 || (session?.pendingApprovals ?? 0) > 0 || session?.waitingKind != nil,
             sendable: console.sendBlockedMessage == nil && console.runnerOnline != false
-                && session?.effectiveLifecycleState == .open)
+                && session?.effectiveLifecycleState == .open,
+            // A message sent and still waiting for its turn (a full runner) has said something already.
+            heldTurns: !console.state.accepted.isEmpty || !console.state.queued.isEmpty)
     }
 
     /// Frame 2's ✦ Optimize: the account has it on and the box holds a draft it can improve (the

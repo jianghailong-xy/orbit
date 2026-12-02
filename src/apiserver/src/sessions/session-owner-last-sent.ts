@@ -1,5 +1,5 @@
 /**
- * `session.owner_last_sent_at` (migration 2097): when the account owner last sent this session a message of their
+ * `session.owner_last_sent_at` (migration 2101): when the account owner last sent this session a message of their
  * own. The share sheet orders a workspace's sessions by it; `updated_at`, `last_turn_at` and `listed_at` all move on
  * agent activity too, so a busy task run or coordinator sat above the conversations the person works in.
  *

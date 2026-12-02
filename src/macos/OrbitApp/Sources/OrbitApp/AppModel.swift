@@ -358,6 +358,10 @@ final class AppModel {
     /// The terminal request a push or the needs-you line opened, lit on Machines & models' Needs you
     /// section for two seconds (board `docs/mocks/waiting-on-you-removal/02` ③④).
     private(set) var terminalRequestToLight: String?
+    /// The machine code an `/enroll?code=…` link of this deployment carried, while the approve sheet for it
+    /// is up (`enrollSheet`): the app approves the machine itself instead of sending the owner to the
+    /// browser's /enroll page. Nil when no such sheet is showing.
+    var enrollCode: String?
     /// Workspace ids with at least one Session that draws the shared running spinner. Cached beside
     /// `agentNeedsYou` so the drawer, the iPad sidebar and the Mac sidebar never rescan Open once per row/render.
     private(set) var runningWorkspaceIDs: Set<String> = []

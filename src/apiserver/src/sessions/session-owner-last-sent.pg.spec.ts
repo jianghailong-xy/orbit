@@ -1,5 +1,5 @@
 /**
- * `session.owner_last_sent_at` (migration 2097, session-owner-last-sent.ts), against a real PostgreSQL.
+ * `session.owner_last_sent_at` (migration 2101, session-owner-last-sent.ts), against a real PostgreSQL.
  *
  * The share sheet orders a workspace's sessions by when the account owner last sent in them, so it moves on the
  * owner's own message and on nobody else's:
@@ -50,7 +50,7 @@ const skip = !URL;
 const silent = (): never =>
   new Proxy({}, { get: (_target, key) => (key === 'then' ? undefined : () => undefined) }) as never;
 
-const MIGRATION = join(__dirname, '..', '..', 'prisma', 'migrations', '2097_session_owner_last_sent_at', 'migration.sql');
+const MIGRATION = join(__dirname, '..', '..', 'prisma', 'migrations', '2101_session_owner_last_sent_at', 'migration.sql');
 
 test('owner_last_sent_at moves on the owner\'s own message and on nobody else\'s', {
   skip, concurrency: 1, timeout: 300_000,

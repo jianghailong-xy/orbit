@@ -5541,7 +5541,7 @@ export class SessionsService {
         -- The list's order key (migration 1490): moved only when the session changes for its owner. NULL only on a row
         -- an older server inserted mid-deploy, which is read as its creation.
         COALESCE(s.listed_at, s.created_at) AS "listedAt",
-        -- When the owner last sent it a message of their own (migration 2097, session-owner-last-sent.ts); NULL when never.
+        -- When the owner last sent it a message of their own (migration 2101, session-owner-last-sent.ts); NULL when never.
         s.owner_last_sent_at AS "ownerLastSentAt",
         -- When the turn now in flight was handed to the runner. last_turn_at cannot answer this:
         -- it is rewritten on every state move (turn delivered, awaiting input, the reaper's

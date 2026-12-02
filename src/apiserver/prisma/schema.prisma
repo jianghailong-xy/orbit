@@ -2330,7 +2330,7 @@ model Session {
   // when the session changes for its owner: created, a person's message, a turn ending on the owner, ended or completed
   // (the last two by the session_listed_at_settle trigger). Null only on a row an older server inserted mid-deploy.
   listedAt             DateTime? @default(now()) @map("listed_at")
-  // When the account owner last sent this session a message of their own (migration 2097,
+  // When the account owner last sent this session a message of their own (migration 2101,
   // sessions/session-owner-last-sent.ts): a person's turn at the owner's doors, or the opening prompt of a
   // conversation they opened. Another session's, a coordinator's, a SubAgent's, a guest's, a Feishu
   // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
@@ -3921,6 +3921,8 @@ model DriveStagingChunk {
 
   @@id([stagingId, idx], map: "drive_staging_chunk_pkey")
   @@index([sha256], map: "drive_staging_chunk_sha256_idx")
+  /// INCLUDE ("size_bytes") in the migration only (2100), for Drive usage's per-account reads.
+  @@index([ownerId, sha256], map: "drive_staging_chunk_owner_sha256_idx")
   @@map("drive_staging_chunk")
 }
 
@@ -3940,6 +3942,8 @@ model DriveVersionChunk {
 
   @@id([versionId, idx], map: "drive_version_chunk_pkey")
   @@index([sha256], map: "drive_version_chunk_sha256_idx")
+  /// INCLUDE ("size_bytes") in the migration only (2090), for Drive usage's per-account reads.
+  @@index([ownerId, sha256], map: "drive_version_chunk_owner_sha256_idx")
   @@map("drive_version_chunk")
 }
 

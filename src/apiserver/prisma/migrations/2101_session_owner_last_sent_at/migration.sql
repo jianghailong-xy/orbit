@@ -1,4 +1,4 @@
--- 2097 — `session.owner_last_sent_at`: when the account owner last sent this session a message of their own.
+-- 2101 — `session.owner_last_sent_at`: when the account owner last sent this session a message of their own.
 --
 -- WHY
 -- ===
