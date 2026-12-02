@@ -318,7 +318,26 @@ func runTests(names []string, built map[string]bool) error {
 		}()
 	}
 	wg.Wait()
+	retryFileLockFailures(binary, results)
 	return report(names, results)
+}
+
+// retryFileLockFailures runs once more, alone, each test that failed because git could not write into its
+// repository ("unable to write file ... Permission denied"): Windows refuses that while another process,
+// such as the virus scanner, holds the new file, which happens under the parallel load of this run and not
+// when the test runs alone. A test that fails again, or fails for any other reason, stays failed.
+func retryFileLockFailures(binary string, results map[string]*result) {
+	for name, r := range results {
+		if r.outcome != "fail" || !strings.Contains(strings.Join(r.output, ""), "unable to write file") ||
+			!strings.Contains(strings.Join(r.output, ""), "Permission denied") {
+			continue
+		}
+		again, _ := runChunk(binary, []string{name})
+		if len(again) == 1 && again[0].outcome == "pass" {
+			fmt.Printf("%s failed on a file git could not write and passed alone\n", name)
+			results[name] = again[0]
+		}
+	}
 }
 
 func runChunk(binary string, chunk []string) ([]*result, []string) {
