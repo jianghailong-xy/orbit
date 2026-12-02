@@ -4958,27 +4958,6 @@ export function WorkspaceView({
   // (docs/mocks/session-multi-select-trash). Only the workspace's own list, and never a project row: what is
   // picked is what `pickableIds` still shows, in its order, so a row that leaves the list leaves the pick.
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
-  // Shift held, outside a field: the rows' checkboxes show in their icons' place (SessionListRow), and a
-  // click on one picks the run to it. Typing a capital in the composer shows nothing.
-  const [shiftHeld, setShiftHeld] = useState(false);
-  useEffect(() => {
-    if (isMobile) return undefined;
-    const editable = (t: EventTarget | null): boolean => {
-      const el = t as HTMLElement | null;
-      return !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
-    };
-    const down = (e: KeyboardEvent): void => { if (e.key === 'Shift' && !editable(e.target)) setShiftHeld(true); };
-    const up = (e: KeyboardEvent): void => { if (e.key === 'Shift') setShiftHeld(false); };
-    const off = (): void => setShiftHeld(false);
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
-    window.addEventListener('blur', off);
-    return () => {
-      window.removeEventListener('keydown', down);
-      window.removeEventListener('keyup', up);
-      window.removeEventListener('blur', off);
-    };
-  }, [isMobile]);
   const pickAnchor = useRef<string | null>(null);
   const pickableIds = useMemo(
     () => listProjectId ? [] : sections.flatMap((sec) => sec.sessions.flatMap((e) => (
@@ -12535,7 +12514,7 @@ export function WorkspaceView({
           </div>
         )}
         <div
-          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}${shiftHeld && !listProjectId ? ' shift-held' : ''}`}
+          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}`}
           ref={listRef}
           {...listDragProps}
         >

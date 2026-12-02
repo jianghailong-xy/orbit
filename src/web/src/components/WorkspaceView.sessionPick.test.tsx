@@ -309,24 +309,11 @@ describe('picking session rows with Shift and ⌘', () => {
     expect(pickedTitles()).toEqual([]);
   });
 
-  it('the row checkboxes show only while Shift is held, never for a plain hover', async () => {
+  it('rows carry no checkbox: the tint is the pick; select-all on the bar takes every row, then none', async () => {
     await mount();
-    const list = () => container!.querySelector('.session-col-list')!;
-    expect(list().classList.contains('shift-held')).toBe(false);
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true })); });
-    await until(() => expect(list().classList.contains('shift-held')).toBe(true));
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift' })); });
-    await until(() => expect(list().classList.contains('shift-held')).toBe(false));
-  });
-
-  it("a row's checkbox picks it without opening it, Shift on one picks the run, and select-all takes every row", async () => {
-    await mount();
-    const box = (id: string) => row(id).querySelector<HTMLElement>('.session-pick-box [role="checkbox"]');
-    await click(box(TARGET_ID));
+    expect(container!.querySelector('.session-row [role="checkbox"]')).toBeNull();
+    await pick(TARGET_ID, 'metaKey');
     await until(() => expect(pickedTitles()).toEqual(['Menu target']));
-    expect(location).toBe(`/sessions/${OPEN_ID}`);
-    await act(async () => { box(FOURTH_ID)!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); });
-    await until(() => expect(pickedTitles()).toEqual(['Menu target', 'Third', 'Fourth']));
     const all = () => bar()!.querySelector<HTMLElement>('.session-picked-all [role="checkbox"]');
     expect(all()?.getAttribute('aria-checked')).toBe('mixed');
     await click(all());

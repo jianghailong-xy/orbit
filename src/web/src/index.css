@@ -3332,20 +3332,6 @@ button.toast--pill:focus-visible {
     white-space: nowrap;
   }
 }
-/* The row checkbox (docs/mocks/session-pick-checkbox): it takes the row icon's place only while Shift is
-   held over the list (owner 2026-12-02: a hover stays as it was). */
-.session-pick-box {
-  display: none;
-  width: 16px;
-  flex: none;
-  justify-content: center;
-}
-.session-col-list.shift-held .session-pick-box {
-  display: flex;
-}
-.session-col-list.shift-held .session-swipe:has(> .session-pick-box) > .session-icon {
-  display: none;
-}
 /* Trash's own line: what it holds, and Empty Trash… */
 .session-trash-line {
   display: flex;

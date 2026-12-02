@@ -1,6 +1,5 @@
 import { memo, useRef, type DragEvent as ReactDragEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { EllipsisOutlined } from '@ant-design/icons';
-import { Checkbox } from './ui/Checkbox';
 import { Menu, type MenuItem } from './ui/Menu';
 import { actionWidths, restingOffset, swipeActionsOnScreen, type SwipeSide } from '../lib/sessionSwipe';
 
@@ -248,18 +247,6 @@ export const SessionListRow = memo(function SessionListRow({
         className={`session-swipe${swiping ? ' dragging' : ''}`}
         style={offset ? { transform: `translateX(${offset}px)` } : undefined}
       >
-        {/* The row's checkbox, in the icon's place only while Shift is held over a list that picks
-            (docs/mocks/session-pick-checkbox; owner 2026-12-02): a press on it picks, as a Shift-click does. */}
-        {onPick && (
-          <span className="session-pick-box" onClick={(e) => e.stopPropagation()}>
-            <Checkbox
-              checked={picked}
-              tabIndex={-1}
-              aria-label={`Select ${title}`}
-              onCheckedChange={(_, event) => onPick((event as MouseEvent).shiftKey === true)}
-            />
-          </span>
-        )}
         {children}
       </div>
       <div className="session-right">
