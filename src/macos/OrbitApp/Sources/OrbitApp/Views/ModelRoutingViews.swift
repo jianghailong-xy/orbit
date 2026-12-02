@@ -883,7 +883,9 @@ private struct RoutingMacTable<Rows: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            table.frame(minWidth: minimumWidth, maxWidth: .infinity, alignment: .leading)
+            // The ideal width is the minimum, so the table takes the column whenever its columns fit, not only when
+            // every model name would fit untruncated.
+            table.frame(minWidth: minimumWidth, idealWidth: minimumWidth, maxWidth: .infinity, alignment: .leading)
             ScrollView(.horizontal) { table.frame(width: minimumWidth) }
         }
     }
@@ -953,7 +955,8 @@ private struct RoutingMacModelRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    name
+                    // The model's name keeps its room; the provider beside it gives way first.
+                    name.layoutPriority(1)
                     Text(block.single.map { $0.providerLabel ?? "" } ?? ModelRouting.plural(block.accounts.count, "account"))
                         .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
                 }
