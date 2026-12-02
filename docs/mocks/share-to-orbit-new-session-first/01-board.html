@@ -1,0 +1,327 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Add to Orbit: new session first</title>
+<style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:Mono;src:url(/var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf)}
+*{box-sizing:border-box}
+body{margin:0;background:#fff;font-family:Inter,sans-serif;color:#1f2329}
+.b-part{padding:28px 32px 34px;width:2000px;font:15px/1.6 Inter,sans-serif}
+.b-h{display:flex;align-items:center;gap:12px;margin:0 0 18px;font-size:19px;font-weight:600;color:#3b3f45}
+.b-h b{background:#e8efff;color:#1d4fd8;padding:3px 12px;border-radius:6px;font-size:16px}
+.b-row{display:flex;gap:30px;align-items:flex-start}
+.b-cap{width:393px;font-size:14px;color:#646a73;margin:10px 2px 0;line-height:1.55}
+.b-cap strong{color:#1f2329}
+.b-notes{margin-top:22px;background:#f5f6f8;border-radius:12px;padding:16px 22px;font-size:15px;line-height:1.95}
+.b-n{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#f08c00;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;margin-right:8px;vertical-align:1px}
+.b-n.r{background:#e5484d}
+code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px;border-radius:4px}
+
+/* iPhone, dark, iOS 26 sheet */
+.ph{width:393px;height:852px;border-radius:52px;border:10px solid #1c1c1e;position:relative;overflow:hidden;background:#000;flex:none;color:#fff}
+.sb{height:50px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 30px 6px;font-weight:600;font-size:15px}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:58px;background:#1c1c1e;border-radius:34px 34px 0 0;padding:16px 16px 0}
+.nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+.gl{height:40px;padding:0 16px;border-radius:20px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;font-size:16px;color:#fff}
+.gl.p{background:#0a84ff;border-color:#0a84ff;font-weight:600}
+.gl.back{padding:0 14px 0 10px}
+.nav .t{font-weight:600;font-size:16px}
+.card{background:#2c2c2e;border-radius:22px;overflow:hidden}
+.lbl{font-size:13px;color:#8e8e93;margin:18px 16px 7px;font-weight:500}
+.att{display:flex;gap:10px;padding:12px 12px 0;overflow:hidden}
+.tile{flex:none;display:flex;align-items:center;gap:9px;background:#3a3a3c;border-radius:12px;padding:7px 11px 7px 7px;font-size:13.5px;max-width:300px}
+.tile .fi{width:34px;height:40px;border-radius:7px;background:#16325c;color:#4c9dff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.tile .img{width:40px;height:40px;border-radius:8px;background:linear-gradient(135deg,#5b7fb8,#c98e6a);flex:none}
+.tile .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .sz{color:#8e8e93;font-size:12px}
+.tile.bad .nm{text-decoration:line-through;color:#8e8e93}
+.tile.bad .sz{color:#ff6961}
+.msg{padding:12px 16px 14px;font-size:16px;color:#8e8e93;min-height:112px}
+.msg.typed{color:#fff}
+.caret{display:inline-block;width:2px;height:19px;background:#0a84ff;vertical-align:-3px;margin-left:1px}
+.row{display:flex;align-items:center;gap:12px;padding:0 16px;min-height:58px;border-top:1px solid #38383a;font-size:16px}
+.row:first-child{border-top:0}
+.row .sub{font-size:13px;color:#8e8e93;margin-top:1px}
+.row .tx{min-width:0;flex:1}
+.row .tt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .r{margin-left:auto;color:#8e8e93;font-size:15px;display:flex;align-items:center;gap:6px;flex:none}
+.row .r.blue{color:#0a84ff}
+.radio{width:22px;height:22px;border-radius:50%;border:2px solid #5a5a5e;flex:none}
+.radio.on{border:0;background:#0a84ff;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;font-weight:800}
+.ic{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px;flex:none}
+.ic.new{background:#0a84ff;color:#fff;font-weight:700}
+.ic.ex{background:#3a3a3c;color:#c7c7cc}
+.indent{padding-left:58px}
+.chev{color:#5a5a5e;font-size:18px}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.35)}
+.menu{position:absolute;width:250px;background:rgba(58,58,60,.97);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.6);overflow:hidden;font-size:16px}
+.menu div{padding:11px 16px;border-top:1px solid #4a4a4c;display:flex;align-items:center;gap:10px}
+.menu div:first-child{border-top:0}
+.menu .ck{width:16px;color:#fff;font-weight:700}
+.menu .h{font-size:12.5px;color:#9a9aa0;padding:9px 16px}
+.search{margin:0 0 14px;background:#2c2c2e;border-radius:20px;height:40px;display:flex;align-items:center;gap:8px;padding:0 14px;color:#8e8e93;font-size:16px}
+.kb{position:absolute;left:0;right:0;bottom:0;height:300px;background:#2b2b2d;border-top:1px solid #3a3a3c}
+.kb .keys{display:grid;grid-template-columns:repeat(10,1fr);gap:7px;padding:12px 5px}
+.kb .keys span{height:42px;border-radius:7px;background:#6b6b6f}
+.home{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:140px;height:5px;border-radius:3px;background:#fff;opacity:.85}
+.pin{position:absolute;width:24px;height:24px;border-radius:50%;background:#f08c00;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;z-index:5}
+.pin.r{background:#e5484d}
+.ring{outline:2.5px dashed #f5a524;outline-offset:3px;overflow:visible!important}
+.ring.r{outline-color:#e5484d}
+/* app screen */
+.scr{position:absolute;inset:50px 0 0;background:#000}
+.tb{display:flex;align-items:center;gap:10px;padding:8px 16px;font-weight:600;font-size:16px}
+.tb .s{font-size:12px;color:#8e8e93;font-weight:400}
+.empty{position:absolute;top:240px;left:0;right:0;text-align:center;color:#8e8e93;font-size:15px}
+.cmp{position:absolute;left:10px;right:10px;bottom:30px;border-radius:26px;padding:10px 12px;background:#1c1c1e;border:1px solid #38383a}
+.cmp .tx{font-size:16px;margin:10px 4px 12px;line-height:1.45}
+.cmp .bar{display:flex;align-items:center;gap:12px;color:#8e8e93;font-size:13px}
+.send{margin-left:auto;width:34px;height:34px;border-radius:50%;background:#0a84ff;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:250px;background:#3a3a3c;color:#fff;border-radius:18px;padding:7px 14px;font-size:13px;white-space:nowrap}
+/* mac */
+.mac{width:560px;height:560px;border-radius:12px;background:#1e1e1e;border:1px solid #3a3a3a;box-shadow:0 14px 40px rgba(0,0,0,.25);color:#fff;font-size:13px;position:relative;overflow:hidden;flex:none}
+.mac .pad{padding:16px}
+.mac .card{border-radius:10px;background:#2a2a2a}
+.mac .row{min-height:40px;font-size:13px;padding:0 12px;gap:10px;border-color:#3a3a3a}
+.mac .row .sub{font-size:11px}
+.mac .radio{width:16px;height:16px}
+.mac .radio.on{font-size:10px}
+.mac .msg{font-size:13px;min-height:84px;padding:10px 12px}
+.mac .tile{font-size:12px;padding:5px 9px 5px 5px}
+.mac .tile .fi{width:26px;height:30px;font-size:8px}
+.mac .att{padding:10px 10px 0}
+.mac .lbl{font-size:11px;margin:14px 4px 6px}
+.mbtn{display:inline-flex;align-items:center;height:24px;padding:0 14px;border-radius:6px;background:#3a3a3c;font-size:13px}
+.mbtn.p{background:#0a84ff}
+.foot{position:absolute;left:0;right:0;bottom:0;border-top:1px solid #333;padding:12px 16px;display:flex;justify-content:flex-end;gap:8px}
+/* compare */
+.dec{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-top:22px}
+.dec>div{border:1px solid #dee0e3;border-radius:12px;padding:14px 18px;font-size:14.5px;line-height:1.7}
+.dec h5{margin:0 0 6px;font-size:16px}
+.rec{color:#1a7f37;font-weight:600}
+</style></head><body>
+
+<!-- ───────── 0 Today ───────── -->
+<section class="b-part">
+<div class="b-h"><b>⓪ Today</b> Problems with the current sheet (redrawn from the iPhone screenshot)</div>
+<div class="b-row">
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl">Add</span></div>
+      <div class="card ring r" style="padding:10px;position:relative"><span class="pin r" style="right:-12px;top:-12px">1</span>
+        <div class="tile" style="background:transparent;border:1px solid #48484a"><span class="fi" style="width:30px;height:22px">IPS</span><span class="nm">Orbit-2026-12-02-005326.ips · 26 KB</span></div></div>
+      <div class="search ring r" style="margin-top:16px;position:relative"><span class="pin r" style="right:-12px;top:-12px">2</span>⌕ Search sessions</div>
+      <div class="card ring r" style="position:relative"><span class="pin r" style="right:-12px;top:-12px">3</span>
+        <div class="row">New session<span class="r blue">orbit-ws01 ⌃⌄ <b>✓</b></span></div></div>
+      <div class="lbl">Recent</div>
+      <div class="card">
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, socke…</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Native apps answer the missing git id…</div><div class="sub">orbit-ws01 · 47m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: S7: lab runs of gapless deploys that c…</div><div class="sub">orbit-ws01 · 51m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: T1b Suites, memory limit and through…</div><div class="sub">orbit-ws03 · 1h ago</div></div></div>
+      </div>
+      <div style="position:absolute;left:16px;right:16px;bottom:22px;text-align:center;font-size:13px;color:#ff6961;position:absolute">
+        <span class="pin r" style="position:relative;display:inline-flex;margin-right:6px">4</span>The note field is under up to 40 rows</div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>Today.</strong> The sheet is a session list with a file on top. Most shares start something new, yet the screen spends almost all its space on choosing an old session.</div>
+  </div>
+  <div style="flex:1;max-width:900px">
+  <div class="b-notes" style="margin-top:0">
+  <span class="b-n r">1</span>One 26 KB file gets a whole card, and the chip draws an outline inside it, so it looks like a button.<br>
+  <span class="b-n r">2</span>Search comes before the choice. It only helps someone looking for an old session, and they are the minority.<br>
+  <span class="b-n r">3</span><b>New session</b> looks like any other row in the list. Its workspace is small blue text with a ✓ next to it, which reads as "orbit-ws01 is checked", not "New session is checked".
+  The code also picks the <b>first recent session</b> as the default (<code>ShareModel.init</code>), so the default changes with whatever you touched last.<br>
+  <span class="b-n r">4</span>The note, which becomes your first message in the new session, is <b>below the whole Recent list</b> (up to 40 rows). Almost nobody scrolls to it.
+  </div>
+  </div>
+</div>
+</section>
+
+<!-- ───────── 1 Proposed ───────── -->
+<section class="b-part">
+<div class="b-h"><b>① Proposed</b> Write first, then choose where. New session is selected by default, and existing sessions are one row away.</div>
+<div class="b-row">
+
+  <!-- A default -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl p ring" style="position:relative">Add<span class="pin" style="right:-14px;top:-14px">5</span></span></div>
+      <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">1</span>
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+        <div class="msg">Message (optional)</div>
+      </div>
+      <div class="lbl">Send to</div>
+      <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">2</span>
+        <div class="row"><span class="radio on">✓</span><span class="ic new">＋</span><div class="tx">New session</div></div>
+        <div class="row indent ring" style="position:relative;outline-offset:-3px"><span class="pin" style="right:6px;top:-10px">3</span>Workspace<span class="r">orbit-ws01 <span class="chev">⌃⌄</span></span></div>
+        <div class="row ring" style="position:relative;outline-offset:-3px"><span class="pin" style="right:6px;top:-10px">4</span><span class="radio"></span><span class="ic ex">☰</span><div class="tx">Existing session</div><span class="r">6 recent <span class="chev">›</span></span></div>
+      </div>
+      <div class="home"></div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>A · Opens like this every time.</strong> The file, then a message box right under it, then a short "Send to" card with <b>New session</b> already selected. There is nothing to scroll, and Add is enabled straight away, so one tap is enough.</div>
+  </div>
+
+  <!-- B typing -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl p">Add</span></div>
+      <div class="card">
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+        <div class="msg typed">Orbit crashed on my iPhone right after I opened a session. Find the cause in this report and fix it.<span class="caret"></span></div>
+      </div>
+      <div class="lbl">Send to</div>
+      <div class="card">
+        <div class="row"><span class="radio on">✓</span><span class="ic new">＋</span><div class="tx">New session <span style="color:#8e8e93;font-size:14px">· orbit-ws01</span></div></div>
+      </div>
+      <div class="kb"><div class="keys"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>B · Typing.</strong> The keyboard opens only when you tap the box (no autofocus, so A stays fully visible). While it is up, "Send to" shrinks to one line so the destination stays visible above the keyboard. The box grows up to 6 lines, then scrolls.</div>
+  </div>
+
+  <!-- C workspace menu -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl p">Add</span></div>
+      <div class="card">
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+        <div class="msg">Message (optional)</div>
+      </div>
+      <div class="lbl">Send to</div>
+      <div class="card">
+        <div class="row"><span class="radio on">✓</span><span class="ic new">＋</span><div class="tx">New session</div></div>
+        <div class="row indent">Workspace<span class="r">orbit-ws01 <span class="chev">⌃⌄</span></span></div>
+        <div class="row"><span class="radio"></span><span class="ic ex">☰</span><div class="tx">Existing session</div><span class="r">6 recent <span class="chev">›</span></span></div>
+      </div>
+      <div class="dim"></div>
+      <div class="menu" style="right:16px;top:430px">
+        <div><span class="ck">✓</span>orbit-ws01</div>
+        <div><span class="ck"></span>orbit-ws03</div>
+        <div><span class="ck"></span>orbit-ws04</div>
+        <div><span class="ck"></span>orbit-ws05</div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>C · Workspace.</strong> A normal iOS menu opens in place. The row has a "Workspace" label, so the value no longer looks like a checked item. With one workspace the row shows the name without chevrons.</div>
+  </div>
+
+  <!-- D existing page -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl back">‹ Back</span><span class="t">Existing session</span><span style="width:70px"></span></div>
+      <div class="search">⌕ Search sessions</div>
+      <div class="card">
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Native apps answer the missing git id…</div><div class="sub">orbit-ws01 · 47m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: S7: lab runs of gapless deploys that c…</div><div class="sub">orbit-ws01 · 51m ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: T1b Suites, memory limit and through…</div><div class="sub">orbit-ws03 · 1h ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Judgment: Orbit Cloud sandboxes v1</div><div class="sub">orbit-ws01 · 1h ago</div></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>D · Existing session</strong> opens as a pushed page: search on top, then the recent list (the same snapshot and filter as today). Tapping a row picks it and goes back to A. Nothing is checked here because nothing was picked yet.</div>
+  </div>
+
+</div>
+<div class="b-notes">
+<span class="b-n">1</span>The shared items and the message share one card, like a composer. Items are tiles in a row that scrolls sideways (up to 10). A file that cannot go stays struck out, with its reason in red where the size goes.<br>
+<span class="b-n">2</span><b>Send to</b> is a two-option choice, New session or Existing session, with radio circles on the left, so it is clear what is selected. It opens on <b>New session every time</b>. The last choice is not remembered.<br>
+<span class="b-n">3</span>The workspace belongs to New session (indented under it) and is hidden when Existing session is selected. It defaults to the snapshot's <code>defaultWorkspace</code>, as today.<br>
+<span class="b-n">4</span>"6 recent" is the snapshot's count, capped at 40 like today. With no recent sessions the row is disabled and reads "None yet".<br>
+<span class="b-n">5</span>Add does the same as today: it writes the inbox entry and opens Orbit on it. Nothing is sent. The message goes into the composer, ready to edit.
+</div>
+</section>
+
+<!-- ───────── 2 After picking / hand-off / mac ───────── -->
+<section class="b-part">
+<div class="b-h"><b>② After choosing</b> An existing session you picked shows inside the card. Orbit then opens on a staged composer (same hand-off as today).</div>
+<div class="b-row">
+
+  <!-- E existing picked -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:56</span><span>▂▄▆ 5G 71</span></div>
+    <div class="sheet">
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl p">Add</span></div>
+      <div class="card">
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div>
+          <div class="tile"><span class="img"></span><div><div class="nm">IMG_4410.PNG</div><div class="sz">1.2 MB</div></div></div>
+          <div class="tile bad"><span class="fi">MOV</span><div><div class="nm">Screen recording.mov</div><div class="sz">Too large (max 25 MB)</div></div></div></div>
+        <div class="msg">Message (optional)</div>
+      </div>
+      <div class="lbl">Send to</div>
+      <div class="card">
+        <div class="row"><span class="radio"></span><span class="ic new">＋</span><div class="tx">New session</div></div>
+        <div class="row ring" style="position:relative;outline-offset:-3px"><span class="pin" style="right:6px;top:-10px">6</span><span class="radio on">✓</span><span class="ic ex">☰</span><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago · <span style="color:#0a84ff">Change</span></div></div></div>
+      </div>
+      <div class="home"></div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>E · Existing session picked.</strong> The "Existing session" row turns into the session you picked. Tapping "Change" opens D again, and tapping New session switches back with one tap. Also shown: three items, one of them struck out.</div>
+  </div>
+
+  <!-- F app -->
+  <div>
+  <div class="ph">
+    <div class="sb"><span>12:56</span><span>▂▄▆ 5G 71</span></div>
+    <div class="scr">
+      <div class="tb">‹ <div>New session<div class="s">orbit-ws01</div></div></div>
+      <div class="empty">Send your first message to start.</div>
+      <div class="toast">1 shared file added</div>
+      <div class="cmp">
+        <div class="att" style="padding:0"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+        <div class="tx">Orbit crashed on my iPhone right after I opened a session. Find the cause in this report and fix it.</div>
+        <div class="bar">＋ <span>Opus 5.5 ⌄</span><span>Auto ⌄</span><span class="send">↑</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="b-cap"><strong>F · In Orbit (unchanged).</strong> Add opens the app on a new session draft in orbit-ws01. The file is attached and the message is in the composer. You can still change the model or mode, then send.</div>
+  </div>
+
+  <!-- G mac -->
+  <div>
+  <div class="mac">
+    <div class="pad">
+      <div style="font-weight:600;font-size:14px;margin-bottom:12px">Add to Orbit</div>
+      <div class="card">
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+        <div class="msg">Message (optional)</div>
+      </div>
+      <div class="lbl">Send to</div>
+      <div class="card">
+        <div class="row"><span class="radio on">✓</span><div class="tx">New session</div><span class="r">orbit-ws01 <span class="chev">⌃⌄</span></span></div>
+        <div class="row"><span class="radio"></span><div class="tx">Existing session</div><span class="r">Choose… <span class="chev">⌄</span></span></div>
+      </div>
+    </div>
+    <div class="foot"><span class="mbtn">Cancel</span><span class="mbtn p">Add</span></div>
+  </div>
+  <div class="b-cap" style="width:560px"><strong>G · macOS Share menu (same view).</strong> The popover gets the same structure. There is room to put the workspace on the New session row. "Choose…" opens a searchable list in a popover, then shows the session you picked like E. Return presses Add.</div>
+  </div>
+</div>
+
+<div class="dec">
+  <div><h5>Recommended: one "Send to" choice, recent sessions on a pushed page</h5>
+  A–E above. The common case is one tap, and the message box sits where you can see it. Old sessions are one tap away and keep full search. <span class="rec">Recommended.</span></div>
+  <div><h5>Alternative: a segmented control</h5>
+  <b>[ New session | Existing ]</b> under the message. Picking Existing shows search and the list inline in the same sheet. There is no pushed page, but the sheet scrolls again, and the list pushes the message box off-screen on smaller phones.</div>
+  <div><h5>What changes in code</h5>
+  <code>ShareModel.init</code> defaults to <code>.newSession(defaultWorkspace)</code>. <code>ShareView.picker</code> is rebuilt as composer card + Send to card + pushed list. <code>ShareCopy</code> gets "Message (optional)", "Send to", "Existing session", "Change", "None yet". The inbox entry, hand-off and app-side claim stay as they are. Android's share page is a separate screen and is not covered here.</div>
+</div>
+</section>
+</body></html>
