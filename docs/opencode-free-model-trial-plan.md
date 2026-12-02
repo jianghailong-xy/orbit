@@ -124,3 +124,39 @@ answers, the alternative is a trial on a key Orbit pays for, with a per-account 
    label?
 4. **Default afterwards:** a connected credential always outranks a trial (recommended), or trial sessions
    count like any other?
+
+## Built: trial session create and consent (2026-12-03)
+
+**Consent is a column, `user.free_model_trial_consented_at`** (migration 2144), not a key in `user.preferences`.
+It records an acceptance, not a setting: preferences are shallow-merged from `PATCH /users/me/preferences` and from
+settings cards, and nothing that writes them may erase or forge it. The column is set once, by the trial create that
+carries `freeTrialConsent: true`, with a conditional UPDATE (`… WHERE free_model_trial_consented_at IS NULL`) in the
+transaction that inserts the session, so the first acceptance's time is kept and a refused create records nothing.
+Nothing clears it. An access token cannot send `freeTrialConsent` (it is the owner's own decision, as a permission mode
+is).
+
+**Session create** (`POST /api/sessions` and every door that hands `SessionsService.create` its request, a session that
+makes its workspace included) takes:
+
+- `freeTrial: true`: the session runs on engine `opencode`, provider `opencode` (built-in) and `session.free_trial`
+  true (migration 2144). `engine` and `provider`, when named, have to be `opencode`;
+- `model`: one of `OPENCODE_FREE_MODELS`; omitted is `opencode/deepseek-v4.1-flash-free`, so the model is never blank;
+- `freeTrialConsent: true`: the card's press.
+
+It refuses with nothing written (`FreeTrialCreateRefusal` in `@orbit/shared`):
+
+| Code | Status | When |
+| --- | --- | --- |
+| `FREE_MODEL_NOT_OFFERED` | 400 | `model` is not on the free list |
+| `FREE_TRIAL_NOT_ELIGIBLE` | 409 | `freeModelTrialEligibility` says no; `reason` carries why |
+| `FREE_TRIAL_CONSENT_REQUIRED` | 409 | the account has not accepted the trial and the request does not accept it |
+
+**A workspace credential is a real model.** An engine credential typed into the target workspace's environment
+(whatever `bringsOwnEnvCredential` reads for any login engine: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+`KIMI_MODEL_NAME` with `KIMI_MODEL_API_KEY`, `GEMINI_API_KEY`, `CURSOR_API_KEY` and the rest of its list) makes the
+answer `WORKSPACE_CREDENTIAL`. It is checked after the owner's own reasons and before the runner's. `GET
+/api/free-model-trial` takes an optional `workspaceId`; given one, the answer is about that workspace, and `runnerId`
+may be left out. It also answers `consented`, so the web can skip the card for an account that has accepted already.
+
+`session.free_trial` is on the create answer and on `GET /api/sessions/:id`, which read the whole row. The session list
+does not carry it yet.
