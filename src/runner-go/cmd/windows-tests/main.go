@@ -8,7 +8,8 @@
 // Both run from src/runner-go. A test is left out on Windows either because the file it is in is not built
 // there (a linux or darwin build constraint) or because it is listed and run deselects it. run fails when a
 // test it ran fails, skips itself, or does not finish; it writes every result and, for each one that did
-// not pass, a skip-list line to fill in, to windows-test-results.txt.
+// not pass, a skip-list line to fill in, to windows-test-results.txt. A helper process (a test named
+// Test*HelperProcess, the child half of another test) is never run on its own.
 package main
 
 import (
@@ -103,7 +104,10 @@ func main() {
 	}
 	var toRun []string
 	for name := range onWindows {
-		if !listed[name] {
+		// A helper process (TestXxxHelperProcess) is the child half of another test: that test re-executes the
+		// test binary to run it with an environment variable set, and run directly it skips itself. It is
+		// not run on its own, and it needs no skip-list line, so a helper only Windows builds can be one too.
+		if !listed[name] && !strings.HasSuffix(name, "HelperProcess") {
 			toRun = append(toRun, name)
 		}
 	}
