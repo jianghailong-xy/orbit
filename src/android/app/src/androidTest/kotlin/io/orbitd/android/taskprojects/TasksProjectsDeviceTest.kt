@@ -434,6 +434,7 @@ class TasksProjectsDeviceTest {
         assertEquals(buildJsonObject {
             put("criteriaDigest", "seal1"); put("requestId", "start1"); put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 2)
             put("mergeCheckCommand", "./verify"); put("projectBranchName", "refs/heads/project/cards")
+            put("landingCheckCommand", JsonNull); put("landingCheckTimeoutSeconds", JsonNull); put("mergeCheckTimeoutSeconds", JsonNull)
         }, journal().drop(before).last { it.text("path") == "/api/projects/$projectId/start" }.obj("body"))
         // The review is the record the start made, until it leaves on its own: its settings one line, who started it where Start was.
         compose.waitUntil(20_000) {

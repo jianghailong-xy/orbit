@@ -197,7 +197,14 @@ class StartReviewDeviceTest {
             capture("03-phone-plan-7-fitted")
             click("start:item-1-merge-check")
             scrollTo("start:item-1-merge-check-editor")
+            // Rule 4: the merge check's editor holds the command and its timeout.
+            scrollTo("start:item-1-merge-check-timeout")
+            expect("Times out after (seconds)")
             capture("05-phone-setting-open")
+            // Rule 2: the Automatic sentence under the settings rows.
+            scrollTo("start:item-1-note")
+            expect("Automatic is on by default.", "You can change any of these later on the project page.")
+            capture("05b-phone-automatic-sentence")
             review(big, bigReads)
             scrollTo("start:item-1-plan-preview")
             expect("Open the whole graph ⤢")
