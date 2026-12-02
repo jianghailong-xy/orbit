@@ -6,7 +6,9 @@
 // Reads <dir>/report.json (compare.mjs), uploads report.md and each drifted page's pictures (web | Mac now, and the
 // accepted | now diffs) as attachments, and files the task under ORBIT_PROJECT_ID, assigned to ORBIT_ASSIGNEE_ID,
 // with the report's findings, the web change that set it off (the push event's commits) and the Swift files each page
-// is drawn by (harness/pages.mjs). A page that an open parity task already covers (label `parity:<page>`) is left to
+// is drawn by (harness/pages.mjs). Only drift where the web side changed is filed ("web changed, Mac did not follow"
+// or "both changed"): a page whose Mac alone changed is what a landed Mac alignment leaves until its shots are
+// accepted, so it is listed in the job summary and in report.md, and filed for nobody. A page that an open parity task already covers (label `parity:<page>`) is left to
 // that task. --dry-run sends nothing and prints, in order, every request it would send (the token left out).
 // --probe files it for real but held from running (autoRunWhenReady false), titled and labelled as a probe of this
 // filer (`parity-probe`, never `parity-drift`), for a probe branch to show the whole path; cancel it afterwards.
@@ -48,8 +50,16 @@ const ASSIGNEE = env('ORBIT_ASSIGNEE_ID');
 
 const report = JSON.parse(readFileSync(join(REPORT, 'report.json'), 'utf8'));
 const byKey = Object.fromEntries([...PAGES, ...SETTINGS_PAGES].map((p) => [p.key, p]));
-const drifted = report.pages.filter((p) => p.drift);
-if (!drifted.length) { console.log('no new differences: nothing to file'); process.exit(0); }
+// Drift is filed only where the web moved; a Mac that moved alone is reported, not filed.
+const webMoved = (p) => p.sizes.some((e) => e.drift && e.verdict !== 'Mac changed, web did not');
+const macOnly = report.pages.filter((p) => p.drift && !webMoved(p));
+if (macOnly.length) {
+  const line = `Mac changed, web did not, on ${macOnly.map((p) => p.key).join(', ')}: not filed. Accept those Mac shots if the change was intended (parity/README.md), otherwise restore the Mac.`;
+  console.log(line);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\n**${line}**\n`);
+}
+const drifted = report.pages.filter(webMoved);
+if (!drifted.length) { console.log('no new web-side differences: nothing to file'); process.exit(0); }
 
 // One request to the Orbit API. A dry run prints it instead and answers as the server would, with placeholders.
 async function api(method, path, body) {
