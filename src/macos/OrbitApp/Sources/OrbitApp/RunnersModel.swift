@@ -325,29 +325,37 @@ final class RunnersModel {
         do {
             return .success(try await api.deviceEnrollment(userCode: userCode))
         } catch {
-            return .failure(RunnerPressFailure(reason: APIClient.failureReason(error)))
+            return .failure(Self.deviceFailure(error))
         }
     }
 
     @discardableResult
-    func approveDevice(_ userCode: String) async -> String? {
+    func approveDevice(_ userCode: String) async -> RunnerPressFailure? {
         await press { try await self.api.approveDevice(userCode: userCode) }
     }
 
     /// Nothing is added, and `orbit register` on that machine stops.
     @discardableResult
-    func denyDevice(_ userCode: String) async -> String? {
+    func denyDevice(_ userCode: String) async -> RunnerPressFailure? {
         await press { try await self.api.denyDevice(userCode: userCode) }
     }
 
-    private func press(_ op: @escaping () async throws -> Void) async -> String? {
+    private func press(_ op: @escaping () async throws -> Void) async -> RunnerPressFailure? {
         do {
             try await op()
             await load()
             return nil
         } catch {
-            return APIClient.failureReason(error)
+            return Self.deviceFailure(error)
         }
+    }
+
+    /// A 404 is a request that is gone — past its ten minutes, used, or decided by another account —
+    /// which the sheet a link opened says as the web /enroll page does, not in the server's words.
+    private static func deviceFailure(_ error: Error) -> RunnerPressFailure {
+        var gone = false
+        if case APIError.http(status: 404, _) = error { gone = true }
+        return RunnerPressFailure(reason: APIClient.failureReason(error), gone: gone)
     }
 
     private func friendly(_ error: Error) -> String {
@@ -359,4 +367,6 @@ final class RunnersModel {
 /// Why a press on a runner didn't go through, in a sentence (`APIClient.failureReason`).
 struct RunnerPressFailure: Error {
     let reason: String
+    /// The device request the press named no longer exists (a 404).
+    var gone = false
 }
