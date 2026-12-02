@@ -58,7 +58,9 @@ class DiagnosticsShotsTest {
     private val widenCard = """{"id":"q-diag","kind":"UPDATE","state":"PENDING","askedBy":"SESSION","scheduleId":"s-guard",
         "createdAt":"2026-11-22T11:58:00Z","title":"Ceph capacity guard","proposed":{"rule":$rule},
         "envelope":{"widens":["DIAGNOSTIC_COMMANDS"],"now":$lines,"asked":$lines}}"""
-    private val schedule = """{"id":"s-guard","title":"Ceph capacity guard","rule":$rule,"timezone":"UTC","workspaceId":"a1",
+    // The schedule as approved: no diagnostic commands yet; the proposed rule above carries the two the session adds.
+    private val approvedRule = rule.replace("[\"ceph -s\",\"ceph osd df\"]", "[]")
+    private val schedule = """{"id":"s-guard","title":"Ceph capacity guard","rule":$approvedRule,"timezone":"UTC","workspaceId":"a1",
         "accessLevel":"CHECK_ONLY"}"""
     private val run = """{"id":"r-1","scheduleId":"s-guard","plannedAt":"2026-11-21T03:12:00.000Z","startedAt":"2026-11-21T03:12:20.000Z",
         "trigger":"CONDITION","state":"CHANGED","refusedCommands":["ceph osd purge 3","rm -rf /var/lib/ceph"]}"""

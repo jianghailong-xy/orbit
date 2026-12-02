@@ -62,6 +62,7 @@ final class DiagnosticsShotsTests: XCTestCase {
         let text = try XCTUnwrap(ScheduleDisplay.envelopeCard(widen, scheduleTitle: schedule.title, ruleNow: schedule.rule))
         XCTAssertEqual(text.title, "Let Ceph capacity guard run new diagnostic commands?")
         XCTAssertEqual(text.keep, "Keep the approved commands")
+        XCTAssertEqual(text.now?.text, "No diagnostic commands")
         XCTAssertEqual(text.asked.text, "ceph -s; ceph osd df")
         XCTAssertEqual(ConditionDisplay.refusedText(run), "Refused · ceph osd purge 3; rm -rf /var/lib/ceph")
         for width in [CGFloat(900), 390] {

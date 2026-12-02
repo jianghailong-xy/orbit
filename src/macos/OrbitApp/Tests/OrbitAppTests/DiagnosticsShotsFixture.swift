@@ -37,8 +37,10 @@ enum DiagnosticsShotsFixture {
     static func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T {
         try! JSONDecoder().decode(type, from: Data(json.utf8))
     }
+    /// The schedule as approved: no diagnostic commands yet; the proposed rule in `widenCard` carries the two a session adds.
     static var schedule: ScheduleView {
-        ScheduleView(id: "s-guard", title: "Ceph capacity guard", rule: decode(ScheduleRule.self, rule), timezone: "UTC",
+        let approved = rule.replacingOccurrences(of: "[\"ceph -s\",\"ceph osd df\"]", with: "[]")
+        return ScheduleView(id: "s-guard", title: "Ceph capacity guard", rule: decode(ScheduleRule.self, approved), timezone: "UTC",
                      workspaceId: "a1", accessLevel: "CHECK_ONLY")
     }
 }
