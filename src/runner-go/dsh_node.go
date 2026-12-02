@@ -4,7 +4,7 @@ package main
 //
 // dsh 0.2.0-rc.2 is admitted on Node 26 only: P0 measured it on the official v26.10.0 build with its
 // npm 11.19.1, and on nothing else (docs/deepseek-harness-runtime-contract.md §1). A runner whose
-// service PATH has Node 26 runs dsh on it, as it always has. Any other admitted runner (Linux x64, macOS)
+// service PATH has Node 26 runs dsh on it, as it always has. Any other admitted runner (Linux, macOS)
 // gets Node 26 from the install itself: the official build for its platform, downloaded from nodejs.org, checked against the
 // size and SHA-256 its signed SHASUMS256.txt records, and unpacked into a directory of Orbit's own,
 // <orbit home>/engines/node/v26.10.0, which is never rewritten afterwards.
@@ -43,6 +43,7 @@ const dshNodeVersion = "v26.10.0"
 // the ones DeepSeek Harness is admitted on (dshPlatformAdmission).
 var dshNodeBuilds = map[string]dshNodeTarball{
 	"linux/amd64":  {name: "node-v26.10.0-linux-x64", sha256: "cb5c9ce9c80d7b8821e3a258543c71b939138cf17c74d5cc44bbe85d6dbc5ad8", size: 62659089},
+	"linux/arm64":  {name: "node-v26.10.0-linux-arm64", sha256: "423a41bff8e2a2fa15e702fefe2919ef95823b2378744daccb8439302534b44f", size: 62423797},
 	"darwin/arm64": {name: "node-v26.10.0-darwin-arm64", sha256: "751fdf7439f115d87ee2a8f3f18c065b6151852068e3e666ac60ac2996f75ac9", size: 58175384},
 	"darwin/amd64": {name: "node-v26.10.0-darwin-x64", sha256: "ebbe9ab9b58ad6bb54390d6e2c862c1afa7d4475fb7e8ae8146acde211bf70df", size: 59578150},
 }
