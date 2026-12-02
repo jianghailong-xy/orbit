@@ -539,14 +539,3 @@ func TestMainCheckoutIdentityRefusalCarriesWhatGitHas(t *testing.T) {
 		t.Fatalf("name only: %+v %v", res, err)
 	}
 }
-
-// readFileString is here, built on every platform, because this file runs on Windows too; it used to sit in
-// managed_repo_recovery_test.go, which is linux || darwin only, and Windows vet failed on it.
-func readFileString(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
