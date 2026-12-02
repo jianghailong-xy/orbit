@@ -9,6 +9,7 @@ import type {
   ProjectLandTask,
   TaskIntegrationView,
 } from '@orbit/shared';
+import { GIT_IDENTITY_MISSING_CODE } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { runnerOfflineSql } from '../runners/runner-presence';
 import { branchNameSql, hasWorkToLandSql, lineStartedSql, taskLandingSql } from './project-criterion-landing';
@@ -269,6 +270,10 @@ function reasonSummary(code: LandTaskBlockingReasonCode, row: TaskIntegrationRow
         : `Checks failed on the combined tree: ${name} did not pass`;
     }
     case 'ERROR':
+      if (row.jobErrorCode === GIT_IDENTITY_MISSING_CODE) {
+        return 'Paused: git on the runner has no name or email for this repository, so nothing was landed yet. '
+          + 'Answer the request for a git name and email, and the landing runs again.';
+      }
       return `Landing failed${row.jobPhase ? ` at ${row.jobPhase}` : ''}${row.jobErrorCode ? `: ${row.jobErrorCode}` : ''}`;
     case 'WAITING_FOR_CHECKS':
     case 'WAITING_FOR_REVIEW':
@@ -415,6 +420,9 @@ export function taskIntegrationOf(row: TaskIntegrationRow, now: Date): TaskInteg
   const jobState = row.jobState ? stateForJob(row.jobState) : null;
   if (!jobState) {
     if (row.taskStatus !== 'DONE') return none;
+    // Paused on a missing git identity (owner-requests/git-identity.ts): between attempts, waiting on the owner's request
+    // rather than on the queue. `landTask` says why.
+    if (row.jobState === 'ERROR' && row.jobErrorCode === GIT_IDENTITY_MISSING_CODE) return none;
     // Done code work on a started line with no job yet: the enqueue is the next thing that happens
     // to it (§2.3 J-T1d backfills the ones that predate the line). Queued is what it IS about to
     // be, and the lane it belongs in either way — the alternative, filing it under "Landed", would

@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 42 |
-| `user` | 598 |
+| `user` | 599 |
 | `admin` | 32 |
 | `runner` | 261 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **937** |
+| **Total** | **938** |
 
 ## Public routes
 
@@ -321,6 +321,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/owner-requests/:id/create-wiki` | path `id` | `OwnerRequestsController.createWiki` |
 | `POST` | `/api/owner-requests/:id/decline` | body `DeclineOwnerRequestDto`; path `id` | `OwnerRequestsController.decline` |
 | `POST` | `/api/owner-requests/:id/done` | body `CompleteOwnerRequestDto`; path `id` | `OwnerRequestsController.complete` |
+| `POST` | `/api/owner-requests/:id/git-identity` | body `AnswerGitIdentityDto`; path `id` | `OwnerRequestsController.answerGitIdentity` |
 | `POST` | `/api/owner-requests/:id/reopen-project` | path `id` | `OwnerRequestsController.reopenProject` |
 | `POST` | `/api/owner-requests/:id/secret` | body `SubmitOwnerSecretDto`; path `id` | `OwnerRequestsController.submitSecret` |
 | `POST` | `/api/owner-requests/:id/secret/cancel` | path `id` | `OwnerRequestsController.cancelSecret` |

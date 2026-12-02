@@ -89,4 +89,5 @@ export * from './settingsIndex';
 export * from './settingsTiers';
 export * from './ownerRequestChange';
 export * from './ownerRequestProjectReopen';
+export * from './ownerRequestGitIdentity';
 export * from './taskStatusReason';

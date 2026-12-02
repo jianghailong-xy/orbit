@@ -778,8 +778,12 @@ final class AppModel {
     /// Persist a Mode the user picked when starting a session as the account default (synced across
     /// devices). Sessions created without an explicit mode can inherit it server-side. Task runs
     /// and coordinator judgments ask for Auto. Same fire-and-forget shape as `rememberDefaultEffort`.
+    /// Plan and Default stay on the session they were picked for, as on the web: as the default, every
+    /// session nobody picks a mode for (one an agent opens, a coordinator) would refuse or wait on every
+    /// command. Settings still sets either one.
     func rememberDefaultPermissionMode(_ raw: String) {
-        guard let api, user?.preferences?.defaultPermissionMode != raw else { return }
+        guard let api, raw != "plan", raw != "default",
+              user?.preferences?.defaultPermissionMode != raw else { return }
         Task {
             if let updated = try? await api.updatePreferences(
                 UpdatePreferencesRequest(defaultPermissionMode: raw)) {
@@ -2475,6 +2479,17 @@ final class AppModel {
         if let page = place.page { nav.openSettings(at: page) } else { nav.openSettings() }
         #else
         selectedSection = .settings
+        #endif
+    }
+
+    func openProviders() {
+        #if os(iOS)
+        nav.openSettings(at: .providers)
+        #else
+        settingsPresented = false
+        selectedSection = .runners
+        selectedRunnerID = nil
+        nav.popRunnerPages()
         #endif
     }
 
@@ -4898,13 +4913,7 @@ final class AppModel {
             openTerminalRequests(requestID)
         case .openProviders:
             // The key's or pool's row is on Providers: Settings' page on iOS, Machines & models on the Mac.
-            #if os(iOS)
-            nav.openSettings(at: .providers)
-            #else
-            settingsPresented = false
-            selectedSection = .runners
-            selectedRunnerID = nil
-            #endif
+            openProviders()
         case .openShare(let entryID):
             requestShareClaim(entryID: entryID)
         case let .openSchedule(scheduleID, sessionID):

@@ -51,10 +51,11 @@ export class DriveChatController {
     @Body(PublicIdPipe.forFields('workspaceId', 'attachmentIds')) body: unknown,
     @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
-    // The pipe hands a blank id through as it came; refused here, it never reaches a uuid column as "".
+    // The pipe hands a blank id through as it came; refused here, it never reaches a uuid column as "". A well-formed
+    // one is accepted and ignored: every new Drive chat runs on Orbit Cloud (drive-chat.ts).
     const workspaceId = (body as { workspaceId?: unknown } | null)?.workspaceId;
     if (typeof workspaceId === 'string' && workspaceId.trim() === '') {
-      throw new BadRequestException('workspaceId names one of your workspaces, or is left out for the default');
+      throw new BadRequestException('workspaceId names one of your workspaces, or is left out; a new Drive chat runs on Orbit Cloud either way');
     }
     const attachmentIds = (body as { attachmentIds?: unknown } | null)?.attachmentIds;
     if (typeof attachmentIds === 'string' && attachmentIds.trim() === '') {

@@ -122,6 +122,40 @@ final class MainCheckoutModel {
         }
     }
 
+    /// The form under a GIT_IDENTITY_MISSING line: set_identity first, then — only once it is done — the refused
+    /// action again under a new request id, through its usual fingerprint check. Returns set_identity's own
+    /// result, nil when the runner gave none in time. The outcome lines are written into the session by the server.
+    func setIdentity(workspaceID: String, name: String, email: String, retry: MainCheckoutRetry) async -> MainCheckoutActionResult? {
+        let requestId = PublicID.newToken()
+        let post = MainCheckoutActionPost.setIdentity(root: retry.root, fingerprint: retry.fingerprint, name: name,
+                                                      email: email, requestId: requestId,
+                                                      from: sessionID.isEmpty ? nil : sessionID)
+        sending = true
+        defer { sending = false }
+        do {
+            // A repeat of the same request id returns the first one's outcome, so polling is a re-post.
+            var answer = try await api.mainCheckoutAction(workspaceId: workspaceID, post)
+            let deadline = Date().addingTimeInterval(Double(Self.actionWaitSeconds))
+            while answer.status == "pending", answer.result?.status != "waiting", Date() < deadline {
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                answer = try await api.mainCheckoutAction(workspaceId: workspaceID, post)
+            }
+            sentWorkspace[requestId] = workspaceID
+            guard let result = answer.result else { return nil }
+            if result.status == "done" {
+                await act(workspaceID: workspaceID) { newId, from in .retrying(retry, requestId: newId, from: from) }
+            }
+            return result
+        } catch {
+            onOutcome(ToastRequest(message: MainCheckoutCopy.actionFailed, detail: APIClient.failureReason(error),
+                                   tone: .error))
+            return nil
+        }
+    }
+
+    /// How long set_identity waits for the runner before the form lets go (the server's own timeout is longer).
+    private static let actionWaitSeconds = 90
+
     /// The waiting line's Cancel.
     func cancel(workspaceID: String, requestId: String) async {
         do { _ = try await api.cancelMainCheckoutAction(workspaceId: workspaceID, requestId: requestId) }

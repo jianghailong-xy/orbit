@@ -33,6 +33,7 @@ import { decryptSecret, encryptSecret } from '../providers/provider-crypto';
 import { conflictingUniqueKey } from '../tasks/task-supersession';
 import { checkCredentials, type CredentialCheck } from './feishu-open-platform';
 import { feishuTiming } from './feishu-timing';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /** pg_advisory_xact_lock namespace for the per-account save serializer (`save`): 4,000,000 plus the migration's number. */
 const SAVE_LOCK_NAMESPACE = 4000489;
@@ -223,8 +224,9 @@ export class FeishuAppService {
    */
   async change(ownerId: string, change: FeishuAppChange): Promise<FeishuIntegration> {
     if (change.defaultWorkspaceId) {
+      // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
       const workspace = await this.prisma.workspace.findFirst({
-        where: { id: change.defaultWorkspaceId, ownerId, deletedAt: null },
+        where: { id: change.defaultWorkspaceId, ownerId, ...VISIBLE_WORKSPACE },
         select: { id: true },
       });
       if (!workspace) throw new NotFoundException('workspace not found');
@@ -254,7 +256,7 @@ export class FeishuAppService {
    */
   async saveAccess(ownerId: string, change: FeishuAccessChange): Promise<FeishuIntegration> {
     const live = async (id: string) =>
-      (await this.prisma.workspace.count({ where: { id, ownerId, deletedAt: null } })) > 0;
+      (await this.prisma.workspace.count({ where: { id, ownerId, ...VISIBLE_WORKSPACE } })) > 0;
     if (change.workspaceId && !(await live(change.workspaceId))) throw new NotFoundException('workspace not found');
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { id: true, openWorkspaceId: true } });
     if (!app) throw new NotFoundException('No Feishu app is connected to this account.');

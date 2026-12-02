@@ -130,6 +130,9 @@ func actionFailedResult(cmd MainCheckoutActionCommand, partial MainCheckoutActio
 		secrets = remoteURLSecrets(context.Background(), root, "origin")
 	}
 	r.GitMessage = redactGitMessage(pushReasonLine(err.Error()), secrets)
+	if asGitIdentityError(err) != nil || gitIdentityFailure(err.Error()) {
+		return refuseMainCheckout(r, mainCheckoutGitIdentityMissing)
+	}
 	return refuseMainCheckout(r, mainCheckoutActionFailed)
 }
 
@@ -205,7 +208,68 @@ func mainCheckoutUnpushed(ctx context.Context, snap MainCheckoutSnapshot, sha st
 // runMainCheckoutAction does one action and returns its contract result. An error means no result
 // is to be sent (a kind this runner does not do, a git failure no code names, a deadline passed
 // while waiting for the lock, or a test seam).
+//
+// Every action that commits (Move and Save & clean save a rescue branch first, Discard saves a copy,
+// Commit commits) is refused with GIT_IDENTITY_MISSING before it changes anything when git has no name
+// or email for the checkout; set_identity is how the person's answer is saved.
 func runMainCheckoutAction(cmd MainCheckoutActionCommand, deps mainCheckoutDeps) (MainCheckoutActionResult, error) {
+	switch cmd.Kind {
+	case mainCheckoutSetIdentity:
+		return setMainCheckoutIdentity(cmd, deps)
+	case mainCheckoutMove, mainCheckoutRescue, mainCheckoutDiscard, mainCheckoutCommit:
+		if root, err := mainCheckoutRoot(context.Background(), cmd.Root); err == nil && (deps.owns == nil || deps.owns(root)) && gitIdentityMissing(root) {
+			r := newMainCheckoutResult(cmd)
+			r.Root = root
+			return withKnownGitIdentity(refuseMainCheckout(r, mainCheckoutGitIdentityMissing)), nil
+		}
+	}
+	res, err := runMainCheckoutKind(cmd, deps)
+	// A save that failed part way on git's own identity error says so with the same code.
+	if err == nil && res.Status == mainCheckoutRefused && (res.Code == mainCheckoutRescueFailed || res.Code == mainCheckoutActionFailed) &&
+		gitIdentityFailure(res.GitMessage) {
+		res.Code = mainCheckoutGitIdentityMissing
+	}
+	return withKnownGitIdentity(res), err
+}
+
+// withKnownGitIdentity adds to a GIT_IDENTITY_MISSING refusal the name or email git already has for the checkout
+// (any config git reads there), so the form that asks for the missing one starts with the other filled in. Nothing
+// is guessed: a value git does not have stays empty.
+func withKnownGitIdentity(r MainCheckoutActionResult) MainCheckoutActionResult {
+	if r.Code != mainCheckoutGitIdentityMissing || r.Root == "" {
+		return r
+	}
+	if name, err := git(r.Root, "config", "--get", "user.name"); err == nil && validGitIdentityValue("name", name) == nil {
+		r.IdentityName = name
+	}
+	if email, err := git(r.Root, "config", "--get", "user.email"); err == nil && validGitIdentityValue("email", email) == nil {
+		r.IdentityEmail = email
+	}
+	return r
+}
+
+// setMainCheckoutIdentity is the set_identity action: the git name and email the person gave, written
+// to this checkout's own .git/config and nowhere else. A blank or multi-line value is refused with
+// ACTION_FAILED and its reason; nothing is written then.
+func setMainCheckoutIdentity(cmd MainCheckoutActionCommand, deps mainCheckoutDeps) (MainCheckoutActionResult, error) {
+	r := newMainCheckoutResult(cmd)
+	root, err := mainCheckoutRoot(context.Background(), cmd.Root)
+	if err != nil || (deps.owns != nil && !deps.owns(root)) {
+		r.GitMessage = "that checkout isn't one this runner works in"
+		return refuseMainCheckout(r, mainCheckoutFingerprintStale), nil
+	}
+	defer lockMainCheckout(root)()
+	if pastDeadline(cmd.ExpiresAt) {
+		return r, errMainCheckoutExpired
+	}
+	if err := setGitIdentity(root, cmd.Name, cmd.Email); err != nil {
+		r.GitMessage = firstLine(err.Error())
+		return refuseMainCheckout(r, mainCheckoutActionFailed), nil
+	}
+	return finishMainCheckoutResult(r, mainCheckoutDone, ""), nil
+}
+
+func runMainCheckoutKind(cmd MainCheckoutActionCommand, deps mainCheckoutDeps) (MainCheckoutActionResult, error) {
 	switch cmd.Kind {
 	case mainCheckoutMove:
 		return moveMainCheckoutFiles(cmd, deps)

@@ -36,6 +36,7 @@ import { appliedDecision, fallbackCandidates, noProviderMessage } from './subage
 import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
 import { sessionReleasedSql } from '../common/session-release';
 import { assertEngineSession } from '../sessions/engine-session';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * Cross-workspace SubAgents (docs/subagent-design.md §10): a delegate call that runs on another workspace of the
@@ -179,8 +180,9 @@ export async function chooseSubagentWorkspace(
   const needText = needs.join(', ');
 
   if (named) {
+    // A name the owner gave: never the Drive-chat workspace's (visible-workspace.ts).
     const row = await db.workspace.findFirst({
-      where: { ownerId: args.ownerId, name: named, deletedAt: null },
+      where: { ownerId: args.ownerId, name: named, ...VISIBLE_WORKSPACE },
       orderBy: [{ enabled: 'desc' }, { createdAt: 'asc' }],
       select: CANDIDATE_SELECT,
     });
@@ -223,7 +225,8 @@ export async function chooseSubagentWorkspace(
 
   // By capability: the owner's enabled workspaces in the Agents list's order (position, then creation).
   const rows = await db.workspace.findMany({
-    where: { ownerId: args.ownerId, enabled: true, deletedAt: null },
+    // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
+    where: { ownerId: args.ownerId, enabled: true, ...VISIBLE_WORKSPACE },
     orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
     select: CANDIDATE_SELECT,
   });
