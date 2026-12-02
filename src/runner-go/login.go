@@ -584,7 +584,7 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 	} else if flow.pty {
 		cmd = ptyCommand(ctx, flow.argv...)
 	} else {
-		cmd = exec.CommandContext(ctx, flow.argv[0], flow.argv[1:]...)
+		cmd = engineCommandContext(ctx, flow.argv[0], flow.argv[1:]...)
 	}
 	if google == nil {
 		cmd.Env = env

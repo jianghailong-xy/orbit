@@ -603,7 +603,7 @@ func (a *kimiACPClient) close() {
 
 func startKimiACP(ctx context.Context, t *Transport, job *ClaimedSession, execDir, kimiHome string, emit emitFn) (*kimiACPClient, error) {
 	procCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(procCtx, providerKimi, "acp")
+	cmd := engineCommandContext(procCtx, providerKimi, "acp")
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	cmd.Env = envWithAgent(job.Agent.Env)

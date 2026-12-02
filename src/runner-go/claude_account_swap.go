@@ -411,7 +411,7 @@ func claudeAuthStatusIn(ctx context.Context, f claudeLoginFolder) (claudeAuthSta
 	}
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "claude", "auth", "status")
+	cmd := engineCommandContext(cctx, "claude", "auth", "status")
 	cmd.Env = claudeQuietEnv(env, envAsAgent(env))
 	out, err := cmd.Output()
 	var st claudeAuthStatus
