@@ -1,0 +1,88 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="style.css"></head>
+<body><div class="board" style="width:2200px">
+<h1>The one-tap card: a first message with no model connected</h1>
+<p class="sub">"One tap" means the user answers a single card, once, and their message runs. They don't open Settings, don't fill a form and don't retype the message. The card only appears when the machine has OpenCode and no signed-in engine or key. The user's own runner only, until OpenCode approves Cloud use (board 02). Hand-drawn; not the final layout.</p>
+
+<div class="row">
+  <div class="col">
+    <div class="step today"><b>①</b>Today</div>
+    <div class="f">
+      <div class="f-top"><span class="dot"></span>New session · my-app</div>
+      <div class="f-body">
+        <div class="bubble">Add a dark mode toggle to the settings page</div>
+        <div class="err"><b>This session couldn't start.</b><br>Claude Code isn't signed in on this machine. Sign it in, or connect a model key, then send again.</div>
+      </div>
+      <div class="f-comp"><div class="input">Message…</div><div class="bar"><span class="pill">Claude Code</span><span class="pill none">No model</span></div></div>
+    </div>
+    <p class="cap">A dead end. The first thing a new user sees is an error, and they have to leave and come back.</p>
+  </div>
+
+  <div class="arrow">→</div>
+
+  <div class="col">
+    <div class="step"><b>②</b>Send → the card</div>
+    <div class="f">
+      <div class="f-top"><span class="dot"></span>New session · my-app</div>
+      <div class="f-body">
+        <div class="bubble">Add a dark mode toggle to the settings page</div>
+        <div class="bubble-state">Not sent yet</div>
+        <div class="card">
+          <h3>No model is connected yet</h3>
+          <p>Try it now with a free model: <b>DeepSeek V4.1 Flash</b>, through OpenCode.</p>
+          <p class="fine">Your messages and code go to OpenCode and DeepSeek. They keep nothing and don't train on it. Free models can be slower and less capable.</p>
+          <div class="btns"><span class="btn primary hit">Use the free model</span><span class="btn">Connect your own</span></div>
+        </div>
+      </div>
+      <div class="f-comp"><div class="input">Message…</div><div class="bar"><span class="pill">OpenCode</span><span class="pill none">No model</span></div></div>
+    </div>
+    <p class="cap">The message is <em>held, not lost</em>. The card sits in the conversation, not in a pop-up. It names the model and says where the code goes before anything is sent.</p>
+  </div>
+
+  <div class="arrow">→</div>
+
+  <div class="col">
+    <div class="step"><b>③</b>One tap → it runs</div>
+    <div class="f">
+      <div class="f-top"><span class="dot" style="background:#3a9a5b"></span>New session · my-app</div>
+      <div class="f-body">
+        <div class="bubble">Add a dark mode toggle to the settings page</div>
+        <div class="reply">I'll find the settings page first.
+          <div class="tool">read src/pages/Settings.tsx</div>
+          <div class="tool">edit src/pages/Settings.tsx  +18 −2</div>
+        </div>
+      </div>
+      <div class="f-comp"><div class="input">Message…</div><div class="bar"><span class="pill">OpenCode</span><span class="pill trial">DeepSeek V4.1 Flash · Free trial</span></div></div>
+    </div>
+    <p class="cap">The held message is sent as-is. The model pill says <em>Free trial</em> for the whole session, so weaker results are understood. The card never comes back for this account.</p>
+  </div>
+
+  <div class="arrow">or</div>
+
+  <div class="col">
+    <div class="step"><b>④</b>"Connect your own"</div>
+    <div class="f">
+      <div class="f-top"><span class="dot"></span>New session · my-app</div>
+      <div class="f-body">
+        <div class="bubble">Add a dark mode toggle to the settings page</div>
+        <div class="bubble-state">Not sent yet</div>
+        <div class="card">
+          <h3>Connect a model</h3>
+          <div class="opt">Sign in Claude Code <span>subscription</span></div>
+          <div class="opt">Sign in Codex <span>subscription</span></div>
+          <div class="opt">Add an API key <span>any vendor</span></div>
+          <div class="btns"><span class="btn">Back to the free model</span></div>
+        </div>
+      </div>
+      <div class="f-comp"><div class="input">Message…</div><div class="bar"><span class="pill">Claude Code</span><span class="pill none">No model</span></div></div>
+    </div>
+    <p class="cap">The same card turns into the connect options. Once a sign-in or key works, the held message runs on it. Later sessions start there, never back on the trial.</p>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="note"><h4>When the card appears</h4>Only when the owner has no signed-in engine and no key, and the machine has OpenCode installed. Anyone with a model never sees it.</div>
+  <div class="note"><h4>What "one tap" covers</h4>Agreeing to send this code to OpenCode and DeepSeek, choosing the model, and sending the held message: all in one press. It is asked once per account, not per session.</div>
+  <div class="note"><h4>What it never does</h4>It never picks a model that keeps or trains on the code. It never becomes the default once a real model is connected. It never appears on Orbit Cloud before OpenCode's written approval.</div>
+</div>
+</div></body></html>

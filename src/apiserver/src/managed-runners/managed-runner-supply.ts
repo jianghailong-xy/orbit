@@ -2,6 +2,8 @@ import { ConflictException } from '@nestjs/common';
 import { AgentProvider, ENGINE_CLI_NAMES, MODEL_UNAVAILABLE, defaultEngineOf, type LoginEngine } from '@orbit/shared';
 
 import { usedRunnerEngines } from '../common/runner-engines';
+import { openCodeFreeTrialCloudOn } from '../free-model-trial/free-model-trial-cloud-switch';
+import { openCodeInstallationError } from '../free-model-trial/free-model-trial';
 import type { PrismaService } from '../prisma/prisma.service';
 import { isBuiltinProvider, keyCredential } from '../providers/custom-provider';
 import { ADVERTISED_RUNTIMES } from '../runner-api/runner-provider-support';
@@ -17,7 +19,9 @@ import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
  *
  * Only the CLI's own `auth: yes` counts as a sign-in: `unknown` is a probe that could not answer, not
  * a sign-in. OpenCode and DeepSeek Harness have no sign-in of their own: they count only for a session
- * that brings its own credential, such as one of the owner's model keys (MANAGED_KEY_RUNTIMES).
+ * that brings its own credential, such as one of the owner's model keys (MANAGED_KEY_RUNTIMES) — and,
+ * while the Cloud switch of the free-model trial is on (ORBIT_OPENCODE_FREE_TRIAL_CLOUD, off by default),
+ * OpenCode also for a free-trial session (MANAGED_TRIAL_SUPPLY).
  */
 
 /** The runtimes whose own sign-in counts, in the order a first session takes them: Orbit's own default first. */
@@ -36,6 +40,13 @@ export const MANAGED_KEY_RUNTIMES: readonly ManagedEngine[] = [...MANAGED_SUPPLY
  * are in the linux/amd64 image only, which is what channel hosts run.
  */
 export const MANAGED_IMAGE_ENGINES: readonly ManagedEngine[] = MANAGED_KEY_RUNTIMES;
+
+/**
+ * What READY records as `initialProvider` on a runner whose only supply is the free-model trial: OpenCode, with
+ * no sign-in and no key of the owner's (managedTrialSupply). Nothing else records the bare name: a runtime with a
+ * sign-in of its own is never OpenCode, and a key is recorded by its slug.
+ */
+export const MANAGED_TRIAL_SUPPLY = 'opencode';
 
 /** The runner fields this reads — a subset of the Prisma row. */
 export interface ManagedSupplyRunner {
@@ -56,20 +67,25 @@ const ENGINE_LABELS: Record<string, string> = {
 
 /**
  * Whether `runtime` can start a session on this runner by its last report: installed without an
- * installation error, signed in — or bringing a credential of the session's own — and, for a
- * runtime the claim only hands to a runner that advertises it, advertised.
+ * installation error, signed in — or bringing a credential of the session's own, or a free-trial
+ * session on OpenCode while the Cloud switch is on — and, for a runtime the claim only hands to a
+ * runner that advertises it, advertised.
  */
 export function managedRuntimeReady(
   runner: ManagedSupplyRunner,
   runtime: string,
-  options: { bringsOwnCredentials?: boolean } = {},
+  options: { bringsOwnCredentials?: boolean; freeTrial?: boolean } = {},
 ): boolean {
+  const trial = options.freeTrial === true && runtime === MANAGED_TRIAL_SUPPLY && openCodeFreeTrialCloudOn();
   const counted = options.bringsOwnCredentials ? MANAGED_KEY_RUNTIMES : MANAGED_SUPPLY_RUNTIMES;
-  if (!(counted as readonly string[]).includes(runtime)) return false;
+  if (!trial && !(counted as readonly string[]).includes(runtime)) return false;
   const health = usedRunnerEngines({ engines: runner.engines, accountNames: null, defaultRemoved: runner.defaultRemoved })
     ?.find((engine) => engine.engine === runtime);
   if (!health?.installed || health.installationError) return false;
-  if (health.auth !== 'yes' && !options.bringsOwnCredentials) return false;
+  // The read above keeps an installation error for DeepSeek Harness and Cursor CLI alone; the trial reads
+  // OpenCode's from the report as stored, as the eligibility read does.
+  if (trial && openCodeInstallationError(runner.engines)) return false;
+  if (health.auth !== 'yes' && !options.bringsOwnCredentials && !trial) return false;
   const advertised = ADVERTISED_RUNTIMES.some(({ provider }) => provider === runtime);
   return !advertised || (runner.capabilities ?? []).includes(`provider:${runtime}`);
 }
@@ -87,6 +103,17 @@ export function managedKeyRunnable(runner: ManagedSupplyRunner | null, engine: s
 /** Every runtime ready on this runner, preferred first; empty when none is or nothing was reported. */
 export function managedRuntimeSupply(runner: ManagedSupplyRunner): LoginEngine[] {
   return MANAGED_SUPPLY_RUNTIMES.filter((runtime) => managedRuntimeReady(runner, runtime));
+}
+
+/**
+ * The free-model trial as a managed runner's supply, or null: MANAGED_TRIAL_SUPPLY while the Cloud switch is on
+ * and the runner reports OpenCode ready (installed, without an installation error, advertised). Asked only when
+ * the runner has no runtime signed in and no key of the owner's to run, so a real model always comes first. It is
+ * supply for a free-trial session alone: any other session there still needs a sign-in or a key
+ * (assertManagedFirstSessionRuntime). Off, never: such a runner stays MODEL_UNAVAILABLE, as before the trial.
+ */
+export function managedTrialSupply(runner: ManagedSupplyRunner): typeof MANAGED_TRIAL_SUPPLY | null {
+  return managedRuntimeReady(runner, MANAGED_TRIAL_SUPPLY, { freeTrial: true }) ? MANAGED_TRIAL_SUPPLY : null;
 }
 
 /**
@@ -206,6 +233,9 @@ export async function assertManagedFirstSessionRuntime(
     /** A configured provider's key, an account pool member's or a shared pool's: the CLI's own
      *  sign-in is not what runs it. */
     bringsOwnCredentials: boolean;
+    /** A free-model trial session: OpenCode counts for it without a credential while the Cloud switch is on
+     *  (managedTrialSupply). Any other session is judged as before the trial existed. */
+    freeTrial?: boolean;
     workspaceEnv?: unknown;
     runner: ManagedSupplyRunner;
   },
@@ -213,7 +243,7 @@ export async function assertManagedFirstSessionRuntime(
   const ownCredentials = args.bringsOwnCredentials
     || ((MANAGED_SUPPLY_RUNTIMES as readonly string[]).includes(args.runtime)
       && bringsOwnEnvCredential(args.runtime as LoginEngine, args.workspaceEnv));
-  if (managedRuntimeReady(args.runner, args.runtime, { bringsOwnCredentials: ownCredentials })) return;
+  if (managedRuntimeReady(args.runner, args.runtime, { bringsOwnCredentials: ownCredentials, freeTrial: args.freeTrial })) return;
   // A runner that has never reported its engines — waiting for capacity, being provisioned, or started
   // and not yet heard from; the heartbeat stores a report, an empty one included, as sent — has not said
   // what it lacks. A session that brings its own credential, such as one of the owner's model keys,

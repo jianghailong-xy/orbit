@@ -285,6 +285,10 @@ model User {
   // When a `notify` naming no session last rang this account's devices (0451, PushService.notifyAgentMessage): the
   // once-a-minute limit those calls share, held whichever apiserver took the call.
   agentNotifiedAt       DateTime? @map("agent_notified_at")
+  // When the account accepted the OpenCode free-model trial (migration 2144, docs/opencode-free-model-trial-plan.md):
+  // set once, by the trial session create that carried `freeTrialConsent`, and never cleared. A later trial session of
+  // this owner starts without asking again. A column, not a preferences key: settings writes merge preferences.
+  freeModelTrialConsentedAt DateTime? @map("free_model_trial_consented_at")
   // Access role. MEMBER (default) for everyone; ADMIN unlocks the user-management area.
   role                  String    @default("MEMBER")
   // When an administrator disabled the account; null while it is enabled (docs/google-sign-in-design.md
@@ -2342,6 +2346,9 @@ model Session {
   // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
   // orders a workspace's sessions by it.
   ownerLastSentAt      DateTime? @map("owner_last_sent_at")
+  // A free-model trial session (migration 2144, POST /sessions `freeTrial`): OpenCode's built-in provider on a pinned
+  // free model (OPENCODE_FREE_MODELS), opened by an owner with no real model. Clients label it "<model> · Free trial".
+  freeTrial            Boolean   @default(false) @map("free_trial")
   cancelRequestedAt    DateTime? @map("cancel_requested_at")
   startedAt            DateTime? @map("started_at")
   finishedAt           DateTime? @map("finished_at")
