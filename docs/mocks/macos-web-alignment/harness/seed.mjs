@@ -263,6 +263,10 @@ const looseTasks = [];
 for (const title of ['Renew the TLS certificate for status.example.com', 'Write the Q1 incident review', 'Bump Go to 1.26 in payments-api', 'Archive the 2025 order exports', 'Add a staging smoke test for refunds', 'Document the webhook retry policy']) {
   looseTasks.push(toUuid((await http('POST', '/tasks', { title, description: title, assigneeId: apiWs.id, completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0 })).id));
 }
+// Labels, so the Tasks page has batches to show (its Tasks | Batches switch and the Batches view); the label an
+// agent gives the tasks it files together.
+const looseLabels = ['ops', 'docs', 'payments', 'ops', 'payments', 'docs'];
+for (const [i, id] of looseTasks.entries()) await db.task.update({ where: { id }, data: { labels: [looseLabels[i]] } });
 
 // ── the checkout session's last turn: the cards a run leaves (a question it asked, a task it filed,
 // the plan it kept, and links to Orbit objects, which both clients draw as cards) ───────────────
@@ -387,6 +391,8 @@ const pub = {
   workspaces: { web: pubOf(web.id), api: pubOf(apiWs.id), docs: pubOf(docsWs.id) },
   runners: { studio: pubOf(studio.id), build: pubOf(build.id), laptop: pubOf(laptop.id) },
   tasks: taskIds.map(pubOf),
+  // The loose task the Tasks page opens (`tasks-open`): the list's first row.
+  loose: { open: pubOf(looseTasks[5]) },
 };
 writeFileSync(join(OUT, 'seed.json'), JSON.stringify({
   owner: { ...OWNER, id: ownerId },

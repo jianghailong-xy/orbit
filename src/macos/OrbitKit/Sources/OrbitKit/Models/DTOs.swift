@@ -205,6 +205,11 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
     public var landingMode: String? = nil
     /// The landing setting, on the workspace's own read (`GET /agents/:id`) only.
     public var landing: WorkspaceLandingView? = nil
+    /// When a session here last did anything (ISO 8601), on the list and the workspace's own read; nil for one never
+    /// used, and from an older server. Settings orders its workspaces by it and the page's head says it.
+    public var lastActiveAt: String? = nil
+    /// How many sessions this workspace has, on its own read (`GET /agents/:id`) only.
+    public var sessionCount: Int? = nil
 
     private enum CodingKeys: String, CodingKey {
         case id, name, lastProvider, lastEngine, lastModel, provider, model, permissionMode, effort, workDir, repoUrl
@@ -216,6 +221,7 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         case workDirExists, workDirIsGit
         case workDirFreeBytes, workDirTotalBytes, repoHealth, repoCleanup, mainCheckoutActions
         case landingMode, landing
+        case lastActiveAt, sessionCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -264,6 +270,8 @@ public struct Agent: Codable, Equatable, Sendable, Identifiable {
         repoUrl = try c.decodeIfPresent(String.self, forKey: .repoUrl)
         landingMode = try? c.decodeIfPresent(String.self, forKey: .landingMode)
         landing = try? c.decodeIfPresent(WorkspaceLandingView.self, forKey: .landing)
+        lastActiveAt = (try? c.decodeIfPresent(String.self, forKey: .lastActiveAt)) ?? nil
+        sessionCount = (try? c.decodeIfPresent(Int.self, forKey: .sessionCount)) ?? nil
     }
 }
 

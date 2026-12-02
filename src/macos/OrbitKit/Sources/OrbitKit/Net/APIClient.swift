@@ -1576,6 +1576,15 @@ public final class APIClient: @unchecked Sendable {
     public func createAgent(_ req: CreateAgentRequest) async throws -> Agent { try await post("agents", body: req) }
     public func updateAgent(_ id: String, _ req: UpdateAgentRequest) async throws -> Agent { try await patch("agents/\(id)", body: req) }
     public func deleteAgent(_ id: String) async throws { try await deleteRaw("agents/\(id)") }
+    /// What a workspace's sessions no longer ask about: the "always allow" answers that outlived the session they
+    /// were given in (GET /agents/:id/permission-rules).
+    public func workspacePermissionRules(_ id: String) async throws -> [WorkspacePermissionRule] {
+        try await get("agents/\(id)/permission-rules")
+    }
+    /// Revoke one standing grant: the workspace's sessions ask about that call again.
+    public func removeWorkspacePermissionRule(_ id: String, ruleID: String) async throws {
+        try await deleteRaw("agents/\(id)/permission-rules/\(ruleID)")
+    }
     public func reorderAgents(_ ids: [String]) async throws { try await postRaw("agents/reorder", body: ReorderAgentsRequest(ids: ids)) }
 
     // MARK: tasks
@@ -2033,9 +2042,12 @@ public final class APIClient: @unchecked Sendable {
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
     /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
     /// page's runs beside each model's tier. Nil `since` is All time.
-    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
-        try await get("tasks/model-routing/report/subagents",
-                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    /// `agentId` narrows the runs to one workspace's (the web's Agent filter); nil reads every workspace's.
+    public func subagentRoutingReport(since: String?, agentId: String? = nil) async throws -> SubagentRoutingReport {
+        var query: [URLQueryItem] = []
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
+        return try await get("tasks/model-routing/report/subagents", query: query)
     }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.

@@ -556,3 +556,532 @@ private extension View {
         #endif
     }
 }
+
+#if os(macOS)
+// MARK: - The Mac's Settings page, as the web's (ModelRoutingPage.tsx)
+
+/// Settings → Providers → Model routing on the Mac: the web's page. A Routing card (Route by tier, Optimize For while it
+/// is on, Run pinned tasks elsewhere), then Models with its Period and Agent filters, the SubAgents and Workflows tabs
+/// with their counts, and each one's table. The iPhone keeps `ModelRoutingPage`'s grouped form.
+struct SettingsMacRoutingPage: View {
+    @Environment(AppModel.self) private var model
+
+    enum ReportView: Hashable { case subagents, workflows }
+    /// The Agent filter's value for every workspace: a public id is never this word (web `ALL_AGENTS`).
+    private static let allAgents = "all"
+
+    @State private var modelRouting = true
+    @State private var optimizeFor: OptimizeFor = .balance
+    /// Run pinned tasks elsewhere. Absent on the server means off.
+    @State private var relaxPins = false
+    @State private var seeded = false
+    @State private var period: ModelRoutingPeriod = .default
+    @State private var agentID = SettingsMacRoutingPage.allAgents
+    @State private var view: ReportView = .subagents
+    @State private var report: SubagentRoutingReport?
+    @State private var reportFailure: String?
+    @State private var showsIdle = false
+    @State private var open: Set<String> = []
+
+    private struct ReportKey: Hashable { let period: ModelRoutingPeriod; let agentID: String }
+
+    var body: some View {
+        SettingsMacPageBody {
+            routing
+            models
+        }
+        .settingsAnchorScroll()
+        .onAppear(perform: seed)
+        .onChange(of: modelRouting) { _, value in
+            guard (model.user?.preferences?.smartModelSelection ?? true) != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(modelRouting: value)) }
+        }
+        .onChange(of: optimizeFor) { _, value in
+            guard OptimizeFor(stored: model.user?.preferences?.optimizeFor) != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(optimizeFor: value.rawValue)) }
+        }
+        .onChange(of: relaxPins) { _, value in
+            guard (model.user?.preferences?.relaxBlockedPins ?? false) != value else { return }
+            Task { await model.savePreferences(UpdatePreferencesRequest(relaxBlockedPins: value)) }
+        }
+        .task { await model.agents?.loadSubagentTiers() }
+        .task(id: ReportKey(period: period, agentID: agentID)) { await loadReport() }
+    }
+
+    private func seed() {
+        guard !seeded else { return }
+        seeded = true
+        let p = model.user?.preferences
+        modelRouting = p?.smartModelSelection ?? true
+        optimizeFor = OptimizeFor(stored: p?.optimizeFor)
+        relaxPins = p?.relaxBlockedPins == true
+    }
+
+    private func loadReport() async {
+        guard let agents = model.agents else { return }
+        do {
+            report = try await agents.subagentRoutingReport(period, agentID: agentID == Self.allAgents ? nil : agentID)
+            reportFailure = nil
+        } catch is CancellationError {
+        } catch {
+            reportFailure = APIClient.failureReason(error)
+        }
+    }
+
+    // MARK: Routing
+
+    private var routing: some View {
+        SettingsMacSection(title: ModelRouting.routingHeader) {
+            SettingsMacCard {
+                SettingsMacRow(title: SettingsCopy.smartModelSelection, description: SettingsMacCopy.routeByTierLine, first: true) {
+                    SettingsMacSwitch(label: SettingsCopy.smartModelSelection, isOn: $modelRouting)
+                }
+                .help(SettingsCopy.smartModelSelectionHint)
+                .settingRow("modelRouting")
+                // Only Route by tier reads it, so it shows only while that is on (owner, 2026-11-20).
+                if modelRouting {
+                    SettingsMacRow(title: SettingsCopy.optimizeFor, description: SettingsCopy.optimizeForHint) {
+                        MacSegmented(options: OptimizeFor.allCases.map { MacSegmented<OptimizeFor>.Option(value: $0, label: $0.label) },
+                                     selection: optimizeFor) { optimizeFor = $0 }
+                            .fixedSize()
+                            .accessibilityLabel(SettingsCopy.optimizeFor)
+                    }
+                    .settingRow("optimizeFor")
+                }
+                SettingsMacRow(title: SettingsMacCopy.runPinnedElsewhere, description: SettingsMacCopy.runPinnedElsewhereLine) {
+                    SettingsMacSwitch(label: SettingsMacCopy.runPinnedElsewhere, isOn: $relaxPins)
+                }
+                .settingRow("relaxBlockedPins")
+            }
+        }
+    }
+
+    // MARK: Models
+
+    private var models: some View {
+        let subagents = report?.subagents ?? []
+        let workflows = report?.workflows ?? []
+        return SettingsMacSection(title: ModelRouting.modelsHeader, action: AnyView(filters)) {
+            SettingsMacTabs(tabs: [(ReportView.subagents, "SubAgents", subagents.reduce(0) { $0 + $1.runs }),
+                                   (ReportView.workflows, "Workflows", workflows.reduce(0) { $0 + $1.runs })],
+                            selection: $view)
+                .padding(.bottom, 4)
+            panel
+        }
+    }
+
+    private var filters: some View {
+        let workspaces = model.agents?.items ?? []
+        return HStack(spacing: 8) {
+            MacWebSelect(label: ModelRouting.period,
+                         options: ModelRoutingPeriod.allCases.map { MacWebSelect<ModelRoutingPeriod>.Option(value: $0, label: $0.label) },
+                         selection: $period)
+                .accessibilityIdentifier("modelRouting.period")
+            MacWebSelect(label: "Agent",
+                         options: [MacWebSelect<String>.Option(value: Self.allAgents, label: "All agents")]
+                             + workspaces.map { MacWebSelect<String>.Option(value: $0.id, label: $0.name) },
+                         selection: $agentID)
+                .accessibilityIdentifier("modelRouting.agent")
+        }
+    }
+
+    @ViewBuilder private var panel: some View {
+        let agents = model.agents
+        if let failure = reportFailure ?? (view == .subagents && agents?.subagentTiersFailed == true ? SubagentSettings.providersLoadFailed : nil) {
+            HStack(spacing: 8) {
+                Text(ModelRouting.loadFailed(failure)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                Button(ModelRouting.retry) {
+                    Task {
+                        await agents?.loadSubagentTiers()
+                        await loadReport()
+                    }
+                }
+                .buttonStyle(MacWebButtonStyle(small: true))
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 24)
+        } else if report == nil || (view == .subagents && agents?.subagentTiers == nil) {
+            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+        } else if let report, let agents {
+            switch view {
+            case .subagents: subagentsView(report, agents)
+            case .workflows: workflowsView(report.workflows)
+            }
+        }
+    }
+
+    private func empty(_ text: String) -> some View {
+        Text(text)
+            .font(.orbitSubtext)
+            .foregroundStyle(OrbitTokens.Palette.text3)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+    }
+
+    // MARK: SubAgents
+
+    @ViewBuilder private func subagentsView(_ report: SubagentRoutingReport, _ agents: AgentsModel) -> some View {
+        let groups = report.subagents
+        let sections = ModelRouting.sections(agents.subagentTiers?.providers ?? [], groups)
+        if groups.isEmpty && sections.tiered.isEmpty && sections.idle.isEmpty {
+            empty(ModelRouting.nothingRan(period))
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                if groups.isEmpty {
+                    Text(ModelRouting.nothingRan(period)).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                } else {
+                    totals(groups, sections)
+                }
+                RoutingMacTable(columns: RoutingMacColumns.models) {
+                    if !sections.tiered.isEmpty { band(ModelRouting.routedByTier) }
+                    blocks(sections.tiered, agents, kind: .tiers, section: "tiered")
+                    if !sections.named.isEmpty { band(ModelRouting.calledByName, note: ModelRouting.calledByNameNote) }
+                    blocks(sections.named, agents, kind: .named, section: "named")
+                    if !sections.notRouted.isEmpty { band(ModelRouting.notRouted) }
+                    blocks(sections.notRouted, agents, kind: .notRouted, section: "not-routed")
+                    if !sections.idle.isEmpty {
+                        Button { showsIdle.toggle() } label: {
+                            Text(ModelRouting.noTierNoRuns(sections.idle.count, open: showsIdle).uppercased())
+                                .font(.orbitLabel.weight(.semibold)).kerning(0.4)
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 10).padding(.vertical, 8)
+                                .background(OrbitTokens.Palette.bgSunken)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("modelRouting.idle")
+                        if showsIdle { blocks(sections.idle, agents, kind: .tiers, section: "idle") }
+                    }
+                }
+                foot(ModelRouting.subagentsFoot)
+                foot(SubagentSettings.qualityFooter)
+            }
+        }
+    }
+
+    /// `12 runs, 3 of them workflow calls · 75% done · 1 moved on · 20% without a size · 1 model ran outside its tier`.
+    private func totals(_ groups: [SubagentReportGroup], _ sections: RoutingSections) -> some View {
+        let runs = groups.reduce(0) { $0 + $1.runs }
+        let calls = groups.reduce(0) { $0 + $1.workflowCalls }
+        let done = ModelRouting.percent(groups.reduce(0) { $0 + $1.done }, groups.reduce(0) { $0 + $1.ended })
+        let routed = groups.filter { $0.tier != "named" && $0.tier != "not-routed" }.reduce(0) { $0 + $1.runs }
+        let noSize = ModelRouting.percent(groups.reduce(0) { $0 + $1.noSize }, routed)
+        let movedOn = groups.reduce(0) { $0 + $1.movedOn }
+        let outside = sections.tiered.filter { $0.outsideRuns > 0 }.count
+        var line = Text(ModelRouting.plural(runs, "run")).bold()
+        if calls > 0 { line = line + Text(", \(calls) of them workflow call\(calls == 1 ? "" : "s")") }
+        if let done { line = line + Text(" · ") + Text("\(done)%").bold() + Text(" done") }
+        line = line + Text(" · \(movedOn) moved on")
+        if let noSize { line = line + Text(" · \(noSize)% without a size") }
+        if outside > 0 {
+            line = line + Text(" · ") + Text("\(outside == 1 ? "1 model" : "\(outside) models") ran outside \(outside == 1 ? "its tier" : "their tiers")")
+                .foregroundStyle(Color.orange)
+        }
+        return line.font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+    }
+
+    /// A section's band across the table (web `.model-routing-section`): its name in small capitals, and its note.
+    private func band(_ title: String, note: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(title.uppercased()).font(.orbitLabel.weight(.semibold)).kerning(0.4).foregroundStyle(OrbitTokens.Palette.text2)
+            if let note { Text(note).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(OrbitTokens.Palette.bgSunken)
+    }
+
+    @ViewBuilder private func blocks(_ blocks: [RoutingModelBlock], _ agents: AgentsModel, kind: ModelRoutingBlockRow.Kind,
+                                     section: String) -> some View {
+        ForEach(blocks) { block in
+            let key = section + ":" + block.key
+            let isOpen = open.contains(key)
+            RoutingMacModelRow(agents: agents, block: block, kind: kind, isOpen: isOpen) {
+                if isOpen { open.remove(key) } else { open.insert(key) }
+            }
+            if block.single == nil, isOpen {
+                ForEach(block.accounts) { RoutingMacAccountRow(agents: agents, account: $0, kind: kind) }
+            }
+        }
+    }
+
+    // MARK: Workflows
+
+    @ViewBuilder private func workflowsView(_ groups: [WorkflowReportGroup]) -> some View {
+        if groups.isEmpty {
+            empty("No workflows ran \(period.phrase).")
+        } else {
+            let runs = groups.reduce(0) { $0 + $1.runs }
+            let calls = groups.reduce(0) { $0 + $1.calls }
+            let failed = groups.reduce(0) { $0 + $1.failedCalls }
+            let cost = groups.reduce(0) { $0 + $1.costUsd }
+            VStack(alignment: .leading, spacing: 10) {
+                (Text(ModelRouting.plural(runs, "run")).bold() + Text(" of \(ModelRouting.plural(groups.count, "workflow")) · ")
+                    + Text(ModelRouting.plural(calls, "call")).bold() + Text(", \(failed) failed · ")
+                    + Text(ModelRouting.costText(cost)).bold())
+                    .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+                RoutingMacTable(columns: RoutingMacColumns.workflows) {
+                    ForEach(groups) { group in
+                        HStack(alignment: .top, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(group.name).font(.orbitTableCell.weight(.medium)).foregroundStyle(OrbitTokens.Palette.text1)
+                                    if group.running > 0 {
+                                        Text("\(group.running) running").font(.orbitBadge).foregroundStyle(OrbitTokens.Palette.brand)
+                                            .padding(.horizontal, 6).padding(.vertical, 1)
+                                            .background(OrbitTokens.Palette.brandTint, in: Capsule())
+                                    }
+                                }
+                                if let description = group.description, !description.isEmpty {
+                                    Text(description).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(2)
+                                }
+                            }
+                            .settingsMacColumn(nil)
+                            number("\(group.runs)", RoutingMacColumns.num)
+                            number("\(group.calls)", RoutingMacColumns.num)
+                            number("\(group.failedCalls)", RoutingMacColumns.num,
+                                   tone: group.failedCalls > 0 ? OrbitTokens.Palette.errorSolid : OrbitTokens.Palette.text3)
+                            number(ModelRouting.costText(group.costUsd), 72)
+                            number(Self.durationText(group.durationP50Ms), 80)
+                        }
+                        .settingsMacTableRow()
+                    }
+                }
+                foot("A workflow's calls are SubAgent runs, so they count in SubAgents too. Failed: calls that ended without finishing. Duration: the median of its ended runs.")
+            }
+        }
+    }
+
+    private func number(_ text: String, _ width: CGFloat, tone: Color = OrbitTokens.Palette.text1) -> some View {
+        Text(text).font(.orbitTableCell).monospacedDigit().foregroundStyle(tone).frame(width: width, alignment: .trailing)
+    }
+
+    /// The median run's length (web `durationText`, the wiki's duration words): `—` when none ended.
+    static func durationText(_ ms: Double?) -> String {
+        guard let ms else { return "—" }
+        let s = max(0, Int(ms / 1000))
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return s % 60 == 0 ? "\(s / 60)m" : "\(s / 60)m \(s % 60)s" }
+        if s < 86_400 { return (s % 3600) / 60 == 0 ? "\(s / 3600)h" : "\(s / 3600)h \((s % 3600) / 60)m" }
+        return (s % 86_400) / 3600 == 0 ? "\(s / 86_400)d" : "\(s / 86_400)d \((s % 86_400) / 3600)h"
+    }
+
+    private func foot(_ text: String) -> some View {
+        Text(text).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The routing tables' frame (web `.routing-report-table`): grey heads, numbers right-aligned, then the rows, framed;
+/// it scrolls sideways when the page is narrower than its columns.
+private struct RoutingMacTable<Rows: View>: View {
+    let columns: [RoutingMacColumn]
+    @ViewBuilder let rows: Rows
+
+    private var minimumWidth: CGFloat {
+        columns.reduce(24 + CGFloat(columns.count - 1) * 12) { $0 + ($1.width ?? 160) }
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            // The ideal width is the minimum, so the table takes the column whenever its columns fit, not only when
+            // every model name would fit untruncated.
+            table.frame(minWidth: minimumWidth, idealWidth: minimumWidth, maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal) { table.frame(width: minimumWidth) }
+        }
+    }
+
+    private var table: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                ForEach(Array(columns.enumerated()), id: \.offset) { _, column in
+                    Text(column.title)
+                        .font(.orbitLabel.weight(.medium))
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                        .lineLimit(1)
+                        .frame(width: column.width, alignment: column.trailing ? .trailing : .leading)
+                        .frame(maxWidth: column.width == nil ? .infinity : nil, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            rows
+        }
+        // The web's table has no frame: its head, its bands and its row lines are all it draws.
+        .background(OrbitTokens.Palette.bgBase)
+    }
+}
+
+/// A routing table's column head: its words, its width (nil takes the room left) and whether it holds numbers.
+private struct RoutingMacColumn {
+    let title: String
+    let width: CGFloat?
+    var trailing = false
+}
+
+private enum RoutingMacColumns {
+    // Narrow enough that the table fits the 1100 window's column unscrolled, as the web's auto layout does.
+    static let tier: CGFloat = 130
+    static let quality: CGFloat = 96
+    static let price: CGFloat = 92
+    static let ranAt: CGFloat = 72
+    static let num: CGFloat = 40
+
+    static var models: [RoutingMacColumn] {
+        [RoutingMacColumn(title: SubagentSettings.columnModel, width: nil),
+         RoutingMacColumn(title: SubagentSettings.columnTier, width: tier),
+         RoutingMacColumn(title: SubagentSettings.columnQuality, width: quality),
+         RoutingMacColumn(title: SubagentSettings.columnPrice, width: price),
+         RoutingMacColumn(title: ModelRouting.ranAt, width: ranAt),
+         RoutingMacColumn(title: ModelRouting.columnRuns, width: num, trailing: true),
+         RoutingMacColumn(title: ModelRouting.columnDone, width: num, trailing: true)]
+    }
+
+    static var workflows: [RoutingMacColumn] {
+        [RoutingMacColumn(title: "Workflow", width: nil), RoutingMacColumn(title: "Runs", width: num, trailing: true),
+         RoutingMacColumn(title: "Calls", width: num, trailing: true), RoutingMacColumn(title: "Failed", width: num, trailing: true),
+         RoutingMacColumn(title: "Cost", width: 72, trailing: true), RoutingMacColumn(title: "Duration", width: 80, trailing: true)]
+    }
+}
+
+/// One model as a row of the web's table: its name and provider (or account count), Tier, Quality, Price, Ran at, Runs
+/// and Done, the outside-tier flag under the name.
+private struct RoutingMacModelRow: View {
+    let agents: AgentsModel
+    let block: RoutingModelBlock
+    let kind: ModelRoutingBlockRow.Kind
+    let isOpen: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // The model's name keeps its room; the provider beside it gives way first.
+                    name.layoutPriority(1)
+                    Text(block.single.map { $0.providerLabel ?? "" } ?? ModelRouting.plural(block.accounts.count, "account"))
+                        .font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
+                }
+                if kind == .tiers, let flag = ModelRouting.flag(block) {
+                    Text(flag).font(.orbitLabel).foregroundStyle(Color.orange).padding(.leading, 16)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if let single = block.single, let provider = single.provider, let model = single.model {
+                    ModelTierCell(agents: agents, provider: provider, model: model)
+                } else {
+                    let text = ModelRouting.blockTierText(block)
+                    Text(text).foregroundStyle(text == SubagentSettings.varies || text == "—" ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                }
+            }
+            .frame(width: RoutingMacColumns.tier, alignment: .leading)
+            Group {
+                if let quality = block.quality { ModelQualityCell(quality: quality) } else { Text("—").foregroundStyle(OrbitTokens.Palette.text3) }
+            }
+            .frame(width: RoutingMacColumns.quality, alignment: .leading)
+            Group {
+                if let single = block.single {
+                    ModelPriceCell(account: single)
+                } else {
+                    let text = ModelRouting.blockPriceText(block)
+                    Text(text).foregroundStyle(text == SubagentSettings.varies || text == "—" ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                }
+            }
+            .frame(width: RoutingMacColumns.price, alignment: .leading)
+            RoutingMacRunCells(runs: block, kind: kind)
+        }
+        .font(.orbitTableCell)
+        .lineLimit(1)
+        .settingsMacTableRow()
+    }
+
+    @ViewBuilder private var name: some View {
+        let label = HStack(spacing: 4) {
+            Text(isOpen ? "▾" : "▸").foregroundStyle(OrbitTokens.Palette.text3).opacity(block.single == nil ? 1 : 0)
+            Text(block.modelLabel).font(.orbitInlineCode).foregroundStyle(OrbitTokens.Palette.text1).truncationMode(.middle)
+        }
+        if block.single == nil {
+            Button(action: toggle) { label.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+                .accessibilityIdentifier("model.\(block.key)")
+        } else {
+            label
+        }
+    }
+}
+
+/// One account of an open model: its provider under the name, its own tier, price and runs.
+private struct RoutingMacAccountRow: View {
+    let agents: AgentsModel
+    let account: RoutingModelRow
+    let kind: ModelRoutingBlockRow.Kind
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.providerLabel ?? "—").foregroundStyle(OrbitTokens.Palette.text2)
+                if kind == .tiers, let flag = ModelRouting.flag(account) {
+                    Text(flag).font(.orbitLabel).foregroundStyle(Color.orange)
+                }
+            }
+            .padding(.leading, 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if let provider = account.provider, let model = account.model {
+                    ModelTierCell(agents: agents, provider: provider, model: model)
+                } else {
+                    Text("—").foregroundStyle(OrbitTokens.Palette.text3)
+                }
+            }
+            .frame(width: RoutingMacColumns.tier, alignment: .leading)
+            Color.clear.frame(width: RoutingMacColumns.quality, height: 1)
+            ModelPriceCell(account: account).frame(width: RoutingMacColumns.price, alignment: .leading)
+            RoutingMacRunCells(runs: account, kind: kind)
+        }
+        .font(.orbitTableCell)
+        .lineLimit(1)
+        .settingsMacTableRow()
+    }
+}
+
+/// Ran at, Runs and Done (web `RunCells`): the tiers its runs went to (`S 3 · L 1`, outside its tier in orange), or the
+/// section's word.
+private struct RoutingMacRunCells<Runs: RoutingRuns>: View {
+    let runs: Runs
+    let kind: ModelRoutingBlockRow.Kind
+
+    /// `S 3 · L 1`, a tier the model is not set to now in orange.
+    private var tiersText: Text {
+        var text = Text("")
+        for (index, tier) in runs.tiers.enumerated() {
+            if index > 0 { text = text + Text(" · ").foregroundStyle(OrbitTokens.Palette.text3) }
+            text = text + Text("\(tier.tier) \(tier.figures.runs)")
+                .foregroundStyle(tier.outside ? Color.orange : OrbitTokens.Palette.text1)
+        }
+        return text
+    }
+
+    var body: some View {
+        let done = ModelRouting.percent(runs.figures.done, runs.figures.ended)
+        Group {
+            switch kind {
+            case .named: Text(ModelRouting.named).foregroundStyle(OrbitTokens.Palette.text3)
+            case .notRouted: Text(ModelRouting.notRouted).foregroundStyle(OrbitTokens.Palette.text3)
+            case .tiers:
+                if runs.figures.runs == 0 || runs.tiers.isEmpty {
+                    Text(ModelRouting.noRuns).foregroundStyle(OrbitTokens.Palette.text3)
+                } else {
+                    tiersText.monospacedDigit()
+                }
+            }
+        }
+        .frame(width: RoutingMacColumns.ranAt, alignment: .leading)
+        Text("\(runs.figures.runs)").monospacedDigit()
+            .foregroundStyle(runs.figures.runs == 0 ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+            .frame(width: RoutingMacColumns.num, alignment: .trailing)
+        Text(done.map { "\($0)%" } ?? "—").monospacedDigit()
+            .foregroundStyle(done == nil ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+            .frame(width: RoutingMacColumns.num, alignment: .trailing)
+    }
+}
+#endif
