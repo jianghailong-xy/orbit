@@ -473,6 +473,7 @@ var agentToolsFamilyDefs = []struct {
 	{"owner", "Questions for you", []string{"owner", "account"}},
 	{"wiki", "Wiki", []string{"wiki"}},
 	{"browser", "Orbit Cloud browser", []string{"browser"}},
+	{"sandboxes", "Orbit Cloud sandboxes", []string{"sandbox"}},
 	{"providers", "Providers", []string{"provider"}},
 	{"merge-receipts", "Merge receipts", []string{"merge_receipt"}},
 	{"guide", "Guide", []string{"catalog"}},

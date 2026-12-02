@@ -3,6 +3,15 @@
 # (the signed-off board), and a report naming each page and what changed. The shots, the per-page diff pictures and
 # the report come back as the `macos-web-parity` artifact; the report is also the run's summary.
 # docs/mocks/macos-web-alignment/parity/README.md says how to read it and how to accept a new baseline.
+#
+# It also runs by itself when the web UI (src/web/src/**), the Mac app's sources or the accepted baseline changed: on
+# the project line at every push, on main once a day (the job `web-change` decides, in seconds on Linux, so no other
+# push starts a Mac). A Mac or baseline change counts so that the run after an alignment lands is the next report.
+# When such a run reports new drift, parity/file-task.mjs files an Orbit task for an agent to align the Mac side
+# (the report, the pictures and the Swift files each page uses), authenticated by the repository secret
+# ORBIT_PARITY_TOKEN, a personal access token with tasks:read and tasks:write only. A probe branch prints the task it
+# would file (--dry-run); a probe/macos-web-parity-filer-* branch files it for real, held from running and labelled
+# parity-probe, once the secret exists.
 name: macOS vs web parity
 
 on:
@@ -12,8 +21,12 @@ on:
         description: "Comma-separated page keys (harness/pages.mjs); empty for every page"
         default: ""
   # Until this file is on the default branch, workflow_dispatch cannot start it; a push to a probe branch can.
+  # To check main at every push instead of daily: add "main" to these branches and drop the schedule.
   push:
-    branches: ["probe/macos-web-parity-*"]
+    branches: ["probe/macos-web-parity-*", "project/macos-client-matches-the-web-354BGRo4"]
+  # Daily on main (schedules run on the default branch), when the day's commits changed the paths above.
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: read
@@ -22,9 +35,46 @@ concurrency:
   group: macos-web-parity-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Where a drift task is filed: the project "macOS client matches the web", run on workspace orbit-ws01.
+  ORBIT_SERVER_URL: https://orbitd.io
+  ORBIT_PROJECT_ID: 354BGRo43sBWFQffZVBWg
+  ORBIT_ASSIGNEE_ID: 34ZHGcIxwsZUxkgh2z65V
+
 jobs:
+  web-change:
+    name: Did the web UI, the Mac app or the baseline change?
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'schedule' || (github.event_name == 'push' && !startsWith(github.ref_name, 'probe/'))
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+          WATCHED: src/web/src src/macos/OrbitApp/Sources docs/mocks/macos-web-alignment/parity/baseline
+        run: |
+          case "${{ github.event_name }}:${{ github.ref_name }}" in
+            schedule:*)
+              # The day's change (the cron runs every 24 hours): from main's last commit older than a day to now.
+              git fetch -q --shallow-since="$(date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ)" origin "$GITHUB_REF_NAME"
+              base=$(git rev-list -1 --first-parent --before="24 hours ago" "$GITHUB_SHA")
+              if [ -z "$base" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+              changed=$(git diff --name-only "$base" "$GITHUB_SHA" -- $WATCHED);;
+            push:probe/*|workflow_dispatch:*) echo "run=true" >> "$GITHUB_OUTPUT"; exit 0;;
+            *)
+              # A push whose earlier tip can't be read (a new or rewritten branch) runs the check rather than guessing.
+              if ! git fetch --depth=1 origin "$BEFORE" 2>/dev/null; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+              changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- $WATCHED);;
+          esac
+          echo "$changed"
+          [ -n "$changed" ] && echo "run=true" >> "$GITHUB_OUTPUT" || echo "run=false" >> "$GITHUB_OUTPUT"
+
   parity:
     name: Shoot the web and the Mac app, compare with the baseline
+    needs: web-change
+    if: needs.web-change.outputs.run == 'true'
     runs-on: macos-15
     timeout-minutes: 100
     steps:
@@ -84,6 +134,21 @@ jobs:
         with:
           name: macos-web-parity
           path: parity
+      # New drift: file the Orbit task that aligns the Mac. A probe branch prints it instead, or, on a
+      # probe/macos-web-parity-filer-* branch with the secret stored, files it held from running (--probe).
+      - name: File an alignment task
+        id: file
+        if: steps.check.outputs.code == '1'
+        env:
+          ORBIT_PARITY_TOKEN: ${{ secrets.ORBIT_PARITY_TOKEN }}
+          REF: ${{ github.ref_name }}
+        run: |
+          case "$REF" in
+            probe/macos-web-parity-filer-*) mode=$([ -n "$ORBIT_PARITY_TOKEN" ] && echo --probe || echo --dry-run);;
+            probe/*) mode=--dry-run;;
+            *) mode=;;
+          esac
+          node docs/mocks/macos-web-alignment/parity/file-task.mjs --report parity/report $mode
       - name: Fail on new differences
         if: steps.check.outcome != 'success'
         run: |

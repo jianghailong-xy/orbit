@@ -25,6 +25,37 @@ On a Mac with Xcode, Homebrew `postgresql@16` and `xcodegen`, and sudo for the c
 have: `node parity/compare.mjs --shots <dir> --out <dir>`. Exit codes: 0 no new difference, 1 new differences,
 2 incomplete (a shot is missing or the harness failed).
 
+## When a web change lands
+
+The check also runs by itself when the web UI (`src/web/src/**`), the Mac app's sources
+(`src/macos/OrbitApp/Sources/**`) or `parity/baseline/` changed: at every such push to the project line, and once a
+day on `main` (03:17 UTC) when the day's commits changed them. The workflow's `web-change` job decides, in seconds
+on Linux, so no other push starts a Mac. A Mac or baseline change counts so that the run after an alignment lands is
+the next report. To check `main` at every push instead, add `"main"` to the workflow's `push.branches` and drop its
+`schedule`.
+
+When such a run reports new differences, `file-task.mjs` files one Orbit task under the project for an agent to
+align the Mac. The task carries:
+
+- the report and the drifted pages' pictures (web | Mac now, accepted | now) as attachments;
+- the push's web commits and files;
+- each page's Swift files (`swift` in `../harness/pages.mjs`, beside `SHARED_SWIFT`);
+- the steps to finish: align, re-run on a probe branch, accept the new shots, re-run clean.
+
+Only drift where the web side changed is filed ("web changed, Mac did not follow" or "both changed"). A page whose
+Mac alone changed is listed in the job summary and in `report.md`, and nobody is filed for it: that is what a landed
+Mac alignment leaves behind, so **a Mac alignment task re-accepts the Mac shots for the pages it touched**
+(`compare.mjs --accept`, then commit `parity/baseline/`), and the baseline stays current. A page an open parity
+task already covers (label `parity:<page>`) is left to that task. The workflow's `env` names
+the project and the workspace. The repository secret `ORBIT_PARITY_TOKEN` is a personal access token with
+`tasks:read` and `tasks:write` for all workspaces. A token confined to one workspace is refused on the attachment,
+task-list and project-task routes.
+
+On a probe branch the step only prints, in order, every request it would send (`--dry-run`, token left out). On a
+`probe/macos-web-parity-filer-*` branch, once the secret exists, it files the task for real, held from running and
+labelled `parity-probe` (`--probe`), so the whole path can be shown without an agent picking it up. Cancel that task
+afterwards. Locally: `node parity/file-task.mjs --report <report dir> --dry-run`.
+
 ## What it compares
 
 Each page, size and client is compared with its own accepted shot. Web and Mac pictures differ by design, and the

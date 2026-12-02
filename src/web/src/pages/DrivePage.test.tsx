@@ -21,7 +21,7 @@ vi.mock('../api', async (importOriginal) => ({
   getSession: vi.fn(),
 }));
 const { api, authedFetch, getSession } = await import('../api');
-const { DrivePage } = await import('./DrivePage');
+const { DrivePage, DRIVE_ROWS_DRAG_TYPE } = await import('./DrivePage');
 const { resetDriveUploadsForTest } = await import('../lib/driveUploads');
 
 // ── the drive in memory ────────────────────────────────────────────────────────────────────────
@@ -303,6 +303,31 @@ async function menu(name: string, item: string): Promise<void> {
     if (!found) throw new Error(`no ${item} in the menu`);
   });
   await click(found!);
+}
+
+/** Drag a row (with whatever is picked with it) onto a folder in the tree, as the browser would. */
+async function dragRows(source: string, target: string): Promise<void> {
+  let payload = '';
+  const dataTransfer = {
+    types: [DRIVE_ROWS_DRAG_TYPE],
+    setData: (_type: string, value: string) => { payload = value; },
+    getData: () => payload,
+    effectAllowed: '',
+    dropEffect: '',
+  };
+  const fire = async (element: Element, type: string) => {
+    await act(async () => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+      element.dispatchEvent(event);
+    });
+  };
+  await fire(row(source), 'dragstart');
+  const folder = [...document.querySelectorAll<HTMLElement>('.files-tree-row')]
+    .find((r) => r.querySelector('.files-tree-name')?.textContent === target)!;
+  await fire(folder, 'dragover');
+  expect(folder.className).toContain('drop-over');
+  await fire(folder, 'drop');
 }
 
 async function pick(input: HTMLInputElement, files: File[]): Promise<void> {
@@ -833,6 +858,38 @@ describe('rename and move', () => {
     await click(button('Move to Datasets'));
     expect(calls.find((c) => c.method === 'PATCH')).toEqual({ method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } });
   });
+
+  it('drags a row onto a folder in the tree to move it', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    expect(row('migration-notes.md').getAttribute('draggable')).toBe('true');
+    await dragRows('migration-notes.md', 'Datasets');
+    await until(() =>
+      expect(calls.find((c) => c.method === 'PATCH')).toEqual({
+        method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' },
+      }),
+    );
+    expect(entries.find((e) => e.id === 'notes')!.parentId).toBe('f-data');
+    await until(() => expect(document.body.textContent).toContain('Moved to Datasets'));
+  });
+
+  it('drags the picked rows together: one drop moves all of them', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('migration-notes.md')).toBeTruthy());
+    for (const name of ['migration-notes.md', 'deploy-checklist.docx']) {
+      await act(async () => {
+        row(name).dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+      });
+    }
+    await dragRows('migration-notes.md', 'Datasets');
+    await until(() =>
+      expect(calls.filter((c) => c.method === 'PATCH')).toEqual([
+        { method: 'PATCH', path: '/drive/entries/notes', body: { parentId: 'f-data' } },
+        { method: 'PATCH', path: '/drive/entries/deploy', body: { parentId: 'f-data' } },
+      ]),
+    );
+    await until(() => expect(document.body.textContent).toContain('Moved 2 items to Datasets'));
+  });
 });
 
 describe('Trash', () => {
@@ -847,7 +904,7 @@ describe('Trash', () => {
     expect(calls.some((c) => c.method === 'POST' && c.path === '/drive/trash/groups/group-1/restore')).toBe(true);
   });
 
-  it('groups Trash by folder and time, restores a group whole, and a version as current', async () => {
+  it('lists Trash one row per deletion under day headings; several items open under a chevron and restore one by one', async () => {
     const actor = { kind: 'AGENT', sessionId: null, runnerId: null };
     groups = [
       {
@@ -866,7 +923,7 @@ describe('Trash', () => {
         items: [],
       },
       {
-        id: 'g-data', kind: 'DELETE', folderId: 'f-data', folderPath: '/Datasets', createdAt: AT, itemCount: 2,
+        id: 'g-data', kind: 'DELETE', folderId: 'f-data', folderPath: '/Datasets', createdAt: '2026-11-18T09:00:00.000Z', itemCount: 2,
         sizeBytes: 2_600_000_000, actor: { kind: 'OWNER', sessionId: null, runnerId: null },
         items: [
           view({ id: 'draft', parentId: 'f-data', kind: 'FILE', name: 'eval-runs-draft.zip', sizeBytes: 2_500_000_000 }),
@@ -876,29 +933,69 @@ describe('Trash', () => {
       },
     ];
     await visit('/drive/trash');
-    await until(() => expect(document.querySelectorAll('.files-trash-group')).toHaveLength(3));
-    const heads = [...document.querySelectorAll('.files-trash-group-head')].map((h) => h.textContent);
-    expect(heads[0]).toContain('From Orbit UI migration · deleted');
-    expect(heads[0]).toContain('An agent on Orbit Cloud · 18 items · 46 MB');
-    expect(heads[1]).toContain('From Orbit UI migration · replaced');
-    expect(heads[2]).toContain('From Datasets');
-    const [, versionGroup, dataGroup] = document.querySelectorAll<HTMLElement>('.files-trash-group');
-    // One item out of a group, leaving the rest (rule 3).
-    await click(dataGroup.querySelector('button[aria-label="Restore eval-runs-draft.zip"]')!);
+    await until(() => expect(document.querySelectorAll('.files-trash-list tbody')).toHaveLength(2));
+    // Two days, the first holding the folder and the version, each one row.
+    const days = [...document.querySelectorAll('.files-trash-day')].map((d) => d.textContent);
+    expect(days[1]).toBe('Nov 18');
+    expect(row('old-screens').textContent).toContain('17 items');
+    expect(row('old-screens').textContent).toContain('Orbit UI migration');
+    expect(row('old-screens').textContent).toContain('An agent on Orbit Cloud');
+    expect(row('old-screens').textContent).toContain('46 MB');
+    expect(row('sign-in-v3.png').textContent).toContain('Earlier version');
+    // A deletion of several items is one row; its chevron lists them, each with its own Restore (rule 3).
+    expect(row('eval-runs-draft.zip')).toBeNull();
+    await click(document.querySelector('button[aria-label="Show the 2 items from Datasets"]')!);
+    await click(row('eval-runs-draft.zip').querySelector('button[aria-label="Restore eval-runs-draft.zip"]')!);
     expect(calls.some((c) => c.method === 'POST' && c.path === '/drive/trash/groups/g-data/items/draft/restore')).toBe(true);
     expect(calls.some((c) => c.path === '/drive/trash/groups/g-data/restore')).toBe(false);
-    await click(button('Restore all', dataGroup));
+    await click(row('2 items').querySelector('button[aria-label="Restore 2 items"]')!);
     expect(calls.some((c) => c.method === 'POST' && c.path === '/drive/trash/groups/g-data/restore')).toBe(true);
-    await click(button('Restore as current', versionGroup));
+  });
+
+  it("asks how to restore an earlier version, and opens a row's facts in the pane", async () => {
+    groups = [
+      {
+        id: 'g-ver', kind: 'VERSION', folderId: 'f-ui', folderPath: '/Orbit UI migration', createdAt: AT, itemCount: 1,
+        sizeBytes: 1_100_000, actor: { kind: 'AGENT', sessionId: null, runnerId: null },
+        version: {
+          id: 'ver-1', entryId: 'sign-in', sizeBytes: 1_100_000, chunkCount: 1, createdAt: AT, current: false,
+          writer: { kind: 'OWNER', sessionId: null, runnerId: null }, replacedAt: AT, trashGroupId: 'g-ver',
+          entry: view(entries.find((e) => e.id === 'sign-in')!),
+        },
+        items: [],
+      },
+    ];
+    await visit('/drive/trash');
+    await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
+    // Restore does not overwrite on one click: it asks.
+    await act(async () => row('sign-in-v3.png').querySelector<HTMLButtonElement>('button[aria-label="Restore sign-in-v3.png"]')!.click());
+    let current: HTMLElement | undefined;
+    await until(() => {
+      current = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.trim() === 'Make it the current version');
+      if (!current) throw new Error('no menu');
+    });
+    expect(calls.some((c) => c.path === '/drive/versions/ver-1/restore')).toBe(false);
+    await click(current!);
     expect(calls.find((c) => c.path === '/drive/versions/ver-1/restore')!.body).toEqual({ as: 'CURRENT' });
-    await click(button('Restore as a copy', versionGroup));
+    await until(() => expect(document.body.textContent).toContain('Restored as the current version'));
+    await menu('sign-in-v3.png', 'Restore as a copy');
     expect(calls.filter((c) => c.path === '/drive/versions/ver-1/restore').map((c) => c.body)).toEqual([{ as: 'CURRENT' }, { as: 'COPY' }]);
+    // A click on the row opens its facts: who wrote the version and who replaced it.
+    await click(row('sign-in-v3.png'));
+    const pane = document.querySelector<HTMLElement>('.files-trash-pane')!;
+    expect(pane.textContent).toContain('Earlier version');
+    expect(pane.textContent).toContain('Drive/Orbit UI migration');
+    expect(pane.textContent).toContain('Written');
+    expect(pane.textContent).toContain('Replaced');
+    expect(button('Make it current', pane)).toBeTruthy();
+    await click(document.querySelector('button[aria-label="Close details"]')!);
+    expect(document.querySelector('.files-trash-pane')).toBeNull();
   });
 
   it('leads back to Settings → Storage, where it is opened from', async () => {
     await visit('/drive/trash');
-    await until(() => expect(button('Storage')).toBeTruthy());
-    await click(button('Storage'));
+    await until(() => expect(document.querySelector('a.files-title-parent')?.textContent).toBe('Storage'));
+    await click(document.querySelector('a.files-title-parent')!);
     expect(location).toBe('/settings/storage');
   });
 
@@ -914,8 +1011,8 @@ describe('Trash', () => {
     links = [{ id: 'link-9', token: 't', driveEntryId: 'shared-file', pinnedIsCurrent: true, state: 'PAUSED' }];
     entries.push({ id: 'shared-file', parentId: 'f-data', kind: 'FILE', name: 'labels-old.csv', sizeBytes: 80 });
     await visit('/drive/trash');
-    await until(() => expect(document.querySelectorAll('.files-trash-group')).toHaveLength(1));
-    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More for the group from Datasets"]')!;
+    await until(() => expect(row('labels-old.csv')).toBeTruthy());
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="More for labels-old.csv"]')!;
     await act(async () => trigger.click());
     let item: HTMLElement | undefined;
     await until(() => {

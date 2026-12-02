@@ -45,7 +45,14 @@ class AddRunnerCopyParityTest {
             "RUNNER_DEVICE_DENIED_DETAIL" to RunnerCopy.DEVICE_DENIED_DETAIL,
             "runnerDeviceNameTaken" to RunnerCopy.deviceNameTaken("{name}"),
             "runnerDeviceLastOnline" to RunnerCopy.deviceLastOnline("{when}"),
-            "RUNNER_DEVICE_NAME_TAKEN_DETAIL" to RunnerCopy.DEVICE_NAME_TAKEN_DETAIL)
+            "RUNNER_DEVICE_NAME_TAKEN_DETAIL" to RunnerCopy.DEVICE_NAME_TAKEN_DETAIL,
+            "RUNNER_ENROLL_TITLE" to RunnerCopy.ENROLL_TITLE,
+            "RUNNER_ENROLL_REREGISTER_TITLE" to RunnerCopy.ENROLL_REREGISTER_TITLE,
+            "RUNNER_ENROLL_LEAD" to RunnerCopy.ENROLL_LEAD,
+            "RUNNER_ENROLL_CODE_HINT" to RunnerCopy.ENROLL_CODE_HINT,
+            "RUNNER_ENROLL_NOTE" to RunnerCopy.ENROLL_NOTE,
+            "RUNNER_ENROLL_EXPIRED" to RunnerCopy.ENROLL_EXPIRED,
+            "RUNNER_ENROLL_EXPIRED_DETAIL" to RunnerCopy.ENROLL_EXPIRED_DETAIL)
         val web = templates + constants
         for ((name, said) in android) assertEquals(name, web[name], said)
     }

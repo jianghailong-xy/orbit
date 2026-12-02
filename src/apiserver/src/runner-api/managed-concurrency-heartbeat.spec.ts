@@ -69,11 +69,12 @@ function heartbeatWorld(options: { maxConcurrent: number; concurrencyCap?: numbe
     linkWatchersOf: () => null,
   } as never;
   const listEvents = { appendFor: async (_tx: unknown, _sessionId: unknown, content?: string) => content } as never;
-  // The constructor's arguments by position: the managed runner gate is the 20th, the runtime the last.
+  // The constructor's arguments by position: the managed runner gate is the 20th, the runtime the one before the
+  // sandbox gate, which is last.
   const args: unknown[] = new Array(RunnerApiController.length).fill(undefined);
   args.splice(0, 7, prisma, {}, realtime, {}, {}, {}, listEvents);
   args[19] = options.switchOn === false ? undefined : ON;
-  args[args.length - 1] = options.runtime;
+  args[args.length - 2] = options.runtime;
   const controller = new (RunnerApiController as unknown as new (...a: unknown[]) => RunnerApiController)(...args);
   return { controller };
 }
