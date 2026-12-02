@@ -1,3 +1,4 @@
+import { uuidToBase62 } from '@orbit/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -122,6 +123,18 @@ test('a card about another landing, or filed by another conversation, is not thi
   // A card filed under some other question — an integration retry's, say — is not this door's.
   const wrongTool = refusalOf(facts({ approval: card({ toolName: 'orbit_blocker_resolve' }) }));
   assert.equal(wrongTool.code, INTEGRATION_SKIP_CHECK_APPROVAL_MISMATCHED);
+});
+
+test('a card written with public ids matches the landing held as uuids, and another task still does not', () => {
+  const projectUuid = '0195c1a2-7b3d-7e4f-8a9b-1c2d3e4f5a6b';
+  const taskUuid = '0195c1a2-7b3d-7e4f-8a9b-1c2d3e4f5a6c';
+  const otherUuid = '0195c1a2-7b3d-7e4f-8a9b-1c2d3e4f5a6d';
+  const held = { projectId: projectUuid, taskId: taskUuid };
+  const written = (taskId: string) => card({ input: { projectId: uuidToBase62(projectUuid), taskId } });
+  assert.equal(decideIntegrationSkipCheck(facts({ ...held, approval: written(uuidToBase62(taskUuid)) })).ok, true);
+  assert.equal(decideIntegrationSkipCheck(facts({ ...held, approval: written(taskUuid) })).ok, true);
+  assert.equal(refusalOf(facts({ ...held, approval: written(uuidToBase62(otherUuid)) })).code,
+    'INTEGRATION_SKIP_CHECK_APPROVAL_MISMATCHED');
 });
 
 test('a standing rule is not the account owner\'s yes', () => {
