@@ -172,19 +172,14 @@ describe("a member's status", () => {
     );
   });
 
-  it('says a reset time as HH:MM today, with the day on any other day however near', () => {
+  it('says a reset time as h:mm AM/PM today, with the date on any other day however near', () => {
     // Local dates, so the day the reader sees is the day the test means.
     const now = new Date(2026, 9, 29, 15, 0).getTime(); // Thursday afternoon
-    const hhmm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    const today = new Date(2026, 9, 29, 16, 40);
-    expect(formatResetTime(today.toISOString(), now)).toBe(hhmm(today));
-    // Tomorrow morning is under a day out: a bare `06:00` read as this morning's, already past.
-    const tomorrow = new Date(2026, 9, 30, 6, 0);
-    expect(formatResetTime(tomorrow.toISOString(), now)).toBe(`Fri ${hhmm(tomorrow)}`);
-    const later = new Date(now + 3 * 24 * HOUR);
-    expect(formatResetTime(later.toISOString(), now)).toBe(
-      `${later.toLocaleDateString('en-US', { weekday: 'short' })} ${hhmm(later)}`,
-    );
+    expect(formatResetTime(new Date(2026, 9, 29, 16, 40).toISOString(), now)).toBe('4:40 PM');
+    // Tomorrow morning is under a day out: a bare `6:00 AM` read as this morning's, already past.
+    expect(formatResetTime(new Date(2026, 9, 30, 6, 0).toISOString(), now)).toBe('Fri, Oct 30 at 6:00 AM');
+    expect(formatResetTime(new Date(2026, 10, 1, 0, 5).toISOString(), now)).toBe('Sun, Nov 1 at 12:05 AM');
+    expect(formatResetTime(new Date(2026, 9, 29, 12, 0).toISOString(), now)).toBe('12:00 PM');
   });
 
 });
