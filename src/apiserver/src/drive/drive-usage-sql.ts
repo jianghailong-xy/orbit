@@ -1,4 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { PrismaService } from '../prisma/prisma.service';
 
 /**
  * Drive usage's SQL, in one place so FilesService.driveUsage and DriveQuotaService.usageByOwner cannot drift
@@ -60,4 +62,37 @@ export function otherSql(ownerId: string): Prisma.Sql {
                     AND NOT EXISTS (SELECT 1 FROM drive_staging_chunk sc WHERE sc.owner_id = a.owner_id AND sc.sha256 = a.sha256)))
          GROUP BY COALESCE(a.sha256, a.id::text)
       ) AS o`;
+}
+
+/**
+ * One account's Drive share and what only its Trash holds, as `drive` and `trash`, in one statement so both come from
+ * one snapshot: what DriveUsageWorker stores (docs/drive-usage-snapshot-change-plan.md §B1.3), and the same figures
+ * FilesService.driveUsage answers.
+ */
+export function driveAndTrashSql(ownerId: string): Prisma.Sql {
+  return Prisma.sql`
+    SELECT COALESCE((SELECT bytes FROM (${driveShareSql(ownerId)}) AS d), 0)::bigint AS drive,
+           (${trashOnlySql(ownerId)}) AS trash`;
+}
+
+const flagLog = new Logger('DriveUsage');
+
+/**
+ * After a Drive write committed: the account's stored usage may not count it yet (§B1.3, D1, D6). One autocommit
+ * statement, never inside the writer's transaction. It creates the account's row when there is none (flagged, never
+ * computed), and sets `stale` on one that is not already: a flag that waits on the worker's claim re-checks the row
+ * after it and still sets it. An account already purged selects nothing, so no foreign key can fail.
+ *
+ * Never throws: the write has committed, and a lost flag is covered by the worker's 6-hour refresh.
+ */
+export async function flagDriveUsage(prisma: PrismaService, ownerIds: readonly string[]): Promise<void> {
+  if (!ownerIds.length) return;
+  try {
+    await prisma.$executeRaw`
+      INSERT INTO "drive_usage" ("owner_id", "stale")
+      SELECT u."id", true FROM "user" u WHERE u."id" = ANY(${[...new Set(ownerIds)]}::uuid[])
+      ON CONFLICT ("owner_id") DO UPDATE SET "stale" = true WHERE NOT "drive_usage"."stale"`;
+  } catch (error) {
+    flagLog.warn(`drive usage flag failed for ${ownerIds.join(', ')}: ${(error as Error)?.message ?? String(error)}`);
+  }
 }

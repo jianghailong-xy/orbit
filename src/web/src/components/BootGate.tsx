@@ -4,6 +4,9 @@ import { Navigate, useLocation, useMatch } from 'react-router-dom';
 import { getToken } from '../api';
 import { routeId } from '../lib/idCodec';
 import {
+  avatarQuery,
+  wikiSpacesQuery,
+  workspaceSessionCountsQuery,
   workspacesQuery,
   meQuery,
   openProjectsQuery,
@@ -173,7 +176,9 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const runners = useQuery({ ...runnersQuery(), enabled: warm });
   // Warm the signed-in user so the nav footer's name paints with the first frame.
   // Not a readiness milestone — it must never hold the splash open.
-  useQuery({ ...meQuery(), enabled: warm });
+  const me = useQuery({ ...meQuery(), enabled: warm });
+  // And their picture, started as soon as `me` names one. Not a milestone either, for the same reason.
+  useQuery({ ...avatarQuery(me.data?.avatarUpdatedAt), enabled: warm && !!me.data?.avatarUpdatedAt });
   // Warm the configured-provider catalog so the composer's model pill has a custom workspace's
   // model list on first paint. Non-blocking, like `me` — never a readiness milestone.
   useQuery({ ...providersQuery(), enabled: warm });
@@ -184,8 +189,15 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   });
   // The workspaces list resolves the runner behind the first screen: for an /workspaces/<id> deep link,
   // that workspace; for the home route (which redirects to the first workspace's console), the first
-  // openable workspace. A /sessions/<id> deep link resolves its runner above, so it skips this.
-  const workspaces = useQuery({ ...workspacesQuery(), enabled: warm && deep?.kind !== 'session' });
+  // openable workspace. It is also the left drawer's Workspaces group, so a /sessions/<id> deep link, whose
+  // runner its session detail resolves, warms it too.
+  const workspaces = useQuery({ ...workspacesQuery(), enabled: warm });
+  // The rest of what the left drawer draws on every page: its Wiki group, and each workspace row's counts.
+  // The drawer reads them as it mounts, behind the splash; left unwarmed, they landed after it lifted and the
+  // drawer filled in group by group.
+  const wikiSpaces = useQuery({ ...wikiSpacesQuery(), enabled: warm });
+  const workspaceCounts = useQuery({ ...workspaceSessionCountsQuery(), enabled: warm });
+  const drawerRead = workspaces.isFetched && wikiSpaces.isFetched && workspaceCounts.isFetched;
   const homeFirst = deep || !runners.isFetched
     ? undefined
     : firstOpenableWorkspace(workspaces.data ?? []);
@@ -240,7 +252,7 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   // Per-route readiness milestones (besides the mounted app). The signed-out setup check
   // waits on a single query. For a deep link the third milestone waits on the scoped list
   // once the runner resolves, or — if there is no runner to wait on — on the resolver
-  // itself, so it can never trap the splash.
+  // itself, so it can never trap the splash. The signed-in app also waits on the left drawer's reads.
   let checks: boolean[];
   // Whether the splash also waits for the chat: only a signed-in /sessions/<id> reload whose session
   // resolved has one to wait for. Latched when the app mounts — the page reads the same session key
@@ -250,13 +262,13 @@ export function BootGate({ children }: { children: React.ReactNode }) {
     checks = [setupStatus.isFetched];
   } else if (deep?.kind === 'session') {
     const resolved = sessionDetail.isFetched;
-    checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved];
+    checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved, drawerRead];
   } else {
     // Workspace deep link OR home: the workspaces list resolves the (first) workspace, then its scoped
     // Open-session list. With no openable workspace to wait on, the workspaces fetch itself is the
     // final milestone, so the splash can never hang.
     const resolved = workspaces.isFetched;
-    checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved];
+    checks = [runners.isFetched, resolved, runnerId ? scopedSessions.isFetched : resolved, drawerRead];
   }
   const settled = checks.filter(Boolean).length;
   const ready = settled === checks.length;

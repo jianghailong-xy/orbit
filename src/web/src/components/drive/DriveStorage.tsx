@@ -60,7 +60,7 @@ export function DriveTrashLink({ compact = false }: { compact?: boolean }) {
     );
   }
   return (
-    <button type="button" className="files-tree-row drive-trash-row" onClick={() => navigate('/drive/trash')}>
+    <button type="button" className="files-tree-row drive-trash-row" data-row-focus="" onClick={() => navigate('/drive/trash')}>
       <DeleteOutlined className="files-folder-icon" />
       <span className="files-tree-name">Trash</span>
       <span className="drive-trash-size">{drive ? formatSize(drive.trashBytes) : ''}</span>
