@@ -34,8 +34,6 @@ import {
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-export const DRIVE_CHAT_EMPTY_HINT = 'Ask about your files, or say how to sort them.';
-export const DRIVE_CHAT_EMPTY_NOTE = 'Every change it makes shows here, and can be undone.';
 export const DRIVE_CHAT_PLACEHOLDER = 'Ask about your files, or say how to sort them';
 /** Shown under the empty state of a new chat while its box is empty; a press fills the box and sends nothing (board ②). */
 export const DRIVE_CHAT_EXAMPLES = [
@@ -46,8 +44,18 @@ export const DRIVE_CHAT_EXAMPLES = [
 export const DRIVE_CHAT_HISTORY = 'Drive chats';
 export const DRIVE_CHAT_NO_HISTORY = 'No Drive chats yet';
 export const DRIVE_CHAT_UPDATED = 'Drive updated';
-/** The folder chip: `Folder · Scans`, `Folder · Drive` at the top level. */
-export const driveChatFolderLabel = (name: string): string => `Folder · ${name}`;
+/**
+ * The grey line under the box (board drive-chat 03 ② ④, owner Q3 A): what a message carries — the folder open and the
+ * rows selected — as `In all of Drive`, `In Scans`, `In Scans · 3 files selected`. Null until the folder is read.
+ */
+export function driveChatScope(attachments: WikiChatAttachments): string | null {
+  const { page } = wikiChatShown(attachments);
+  const n = wikiChatShownFiles(attachments)?.ids.length ?? 0;
+  const selected = n === 0 ? null : `${n} ${n === 1 ? 'file' : 'files'} selected`;
+  if (page?.kind !== 'folder') return selected;
+  const where = page.folderId === null ? 'In all of Drive' : `In ${page.label}`;
+  return selected ? `${where} · ${selected}` : where;
+}
 
 // ── Where it is kept ────────────────────────────────────────────────────────────────────────────
 

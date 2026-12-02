@@ -14174,6 +14174,9 @@ export interface SessionComposerProps {
   /** The prompt optimizer's ✦ Optimize (docs/prompt-optimizer-design.md): where the draft's context
    *  comes from. Absent, the composer offers no optimizer. */
   promptOptimizer?: PromptOptimizerTarget;
+  /** Drive's chat panel (board drive-chat 03 ②, owner Q2 A): `+` and Send only. The mode, the model, the account and
+   *  the gauges are not drawn (the account's defaults apply), and the translation tag only while the translator fails. */
+  bare?: boolean;
 }
 
 /** The title a link preview answers with, or null when the object cannot be shown. */
@@ -14258,6 +14261,7 @@ export function SessionComposer({
   defaultSendIntent,
   contextActions,
   promptOptimizer,
+  bare = false,
 }: SessionComposerProps) {
   const capsule: ModeCapsule = shownCapsule ?? {
     mode: MODE_TO_PERMISSION[shownMode] ?? shownMode,
@@ -14284,7 +14288,7 @@ export function SessionComposer({
         : translationTag(translationLanguageOf(me.data), agentLanguageOf(me.data)))
     : null;
   const showsTranslationTag = translationTagText !== null && text === ''
-    && (!offeredSuggestion || translationUnavailable);
+    && (!offeredSuggestion || translationUnavailable) && (!bare || translationUnavailable);
   const translationTagRef = useRef<HTMLButtonElement>(null);
   const [translationTagWidth, setTranslationTagWidth] = useState(0);
   useLayoutEffect(() => {
@@ -15318,6 +15322,7 @@ export function SessionComposer({
         {/* Mode: the mode the engine actually runs in, as the server recorded it, and the gap from the
             intent the menu's check stays on (docs/mocks/permission-mode-actual, A1 and C1). The reason
             for a gap is said on hover and at the head of the menu. */}
+        {!bare && (
         <Tooltip content={capsule.reason ? `${capsule.reason.lead} ${capsule.reason.rest}` : null} popupClassName="composer-mode-tip">
         <span className="composer-pill">
           <Select
@@ -15371,11 +15376,13 @@ export function SessionComposer({
           />
         </span>
         </Tooltip>
+        )}
         <span className="composer-pill-spacer" />
         {/* Provider, model, effort and — on a model with a fast lane — speed are one control, the
             way a reference composer writes "model · effort" as one button: the model in the
             label's colour, the effort after it in the secondary one. The menu behind it
             (`modelMenuItems`) keeps each field's own rules. */}
+          {!bare && (
           <span className="composer-pill composer-model-pill">
             <Menu
               side="top"
@@ -15423,14 +15430,15 @@ export function SessionComposer({
               }
             />
           </span>
-        {shownPool && shownPoolAccount && (
+          )}
+        {!bare && shownPool && shownPoolAccount && (
           <Tooltip content={poolAccountHelp(shownPool, shownPoolAccount)}>
             <span className="composer-pill composer-account" data-pool-account={shownPoolAccount.member.id}>
               <span className="composer-account-name">{shownPoolAccount.member.label}</span>
             </span>
           </Tooltip>
         )}
-        {shownPlanUsage && (
+        {!bare && shownPlanUsage && (
           <PlanUsageIndicator
             usage={shownPlanUsage}
             // The pill's number is the quota the model the control names spends, not another model's.
@@ -15441,7 +15449,7 @@ export function SessionComposer({
         )}
         {/* Context stays visible even before the first turn reports tokens — a New Session reads
             "—". Rightmost pill, to the right of plan usage. */}
-        {!(shownEngine === AgentProvider.OPENCODE && shownModel === '') && (
+        {!bare && !(shownEngine === AgentProvider.OPENCODE && shownModel === '') && (
           <ContextWindowIndicator
             tokens={contextTokens}
             reportedWindow={reportedContextWindow}
