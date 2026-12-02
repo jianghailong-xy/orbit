@@ -3,22 +3,15 @@ package io.orbitd.android.reader
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
@@ -32,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import io.orbitd.android.directory.QueuedCapacity
 import io.orbitd.android.directory.QueuedClone
@@ -129,13 +123,68 @@ internal fun RunnerUpdatingFoot(gate: QueuedGate, machine: String?, modifier: Mo
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (full) QueuedCapacity.title(gate) else RunnerUpdating.runnerUpdatingTitle(gate),
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                val waited = if (full) QueuedCapacity.waited(gate, now) else RunnerUpdating.runnerUpdatingWaited(gate, now)
-                val said = if (full) QueuedCapacity.messageText(gate, machine) else RunnerUpdating.runnerUpdatingMessageText(gate, machine)
-                Text(said + (waited?.let { "\n$it." } ?: ""),
-                    Modifier.testTag("runner-updating-pop:text"), style = MaterialTheme.typography.bodyMedium)
+                if (full) CapacityHeldPopBody(QueuedCapacity.pop(gate, machine), QueuedCapacity.waited(gate, now))
+                else {
+                    val waited = RunnerUpdating.runnerUpdatingWaited(gate, now)
+                    Text(RunnerUpdating.runnerUpdatingMessageText(gate, machine) + (waited?.let { "\n$it." } ?: ""),
+                        Modifier.testTag("runner-updating-pop:text"), style = MaterialTheme.typography.bodyMedium)
+                }
                 if (full) runNow?.invoke() else later?.invoke()
             }
         }
+    }
+}
+
+/**
+ * A full runner's, run's or batch's popover as the owner picked it (docs/mocks/runner-full-popover ④; web `CapacityHeldTag`): the count,
+ * a meter of its slots — turns, slots background jobs hold (striped), free, and any turn past the limit in the warning colour — with a
+ * legend where jobs hold any, then when the message is sent and how long it has waited.
+ */
+@Composable
+private fun CapacityHeldPopBody(pop: QueuedCapacity.Pop, waited: String?) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val turn = MaterialTheme.colorScheme.primary
+    val job = turn.copy(alpha = 0.35f)
+    val stripe = Modifier.drawBehind {
+        drawRect(job.copy(alpha = 0.15f))
+        val step = 6.dp.toPx()
+        var x = -size.height
+        while (x < size.width) {
+            drawLine(job, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = 3.dp.toPx() / 1.414f)
+            x += step
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(pop.headline, Modifier.testTag("capacity-pop:headline"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        pop.meter?.let { meter ->
+            val used = meter.turns + meter.jobs
+            val free = MaterialTheme.colorScheme.surfaceVariant
+            val over = LocalOrbitColors.current.needsYou
+            Row(Modifier.fillMaxWidth().height(8.dp).testTag("capacity-meter"), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(maxOf(used, meter.limit)) { i ->
+                    val kind = when { i >= meter.limit -> "over"; i < meter.turns -> "turn"; i < used -> "job"; else -> "free" }
+                    val paint = when (kind) {
+                        "turn" -> Modifier.background(turn)
+                        "job" -> stripe
+                        "free" -> Modifier.background(free)
+                        else -> Modifier.background(over)
+                    }
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(2.dp)).then(paint).testTag("capacity-meter:$kind"))
+                }
+            }
+        }
+        if (pop.legend.size == 2) Row(Modifier.testTag("capacity-legend"), horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val shape = RoundedCornerShape(2.dp)
+            listOf(Modifier.clip(shape).background(turn), Modifier.clip(shape).then(stripe)).zip(pop.legend).forEach { (swatch, words) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.size(9.dp).then(swatch))
+                    Text(words, style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
+            }
+        }
+        Text(pop.whenSent + (waited?.let { " $it." } ?: ""), Modifier.testTag("runner-updating-pop:text"),
+            style = MaterialTheme.typography.bodyMedium, color = secondary)
     }
 }
 
@@ -171,14 +220,15 @@ internal fun DiskLowCard(pending: Boolean, press: () -> Unit, modifier: Modifier
 @Composable
 internal fun RunNowAction(gate: QueuedGate, machine: String?, runnerActive: Int?, runnerLimit: Int?, pending: Boolean, press: () -> Unit) {
     val note = QueuedCapacity.runNowNote(gate, machine, runnerActive, runnerLimit) ?: return
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button(press, Modifier.align(Alignment.End).testTag("run-now"),
-            enabled = !pending && gate.runNowAvailable && gate.runNowRefusal.isNullOrEmpty()) {
+    // Under a hairline, what pressing does beside the button it explains (docs/mocks/runner-full-popover ④).
+    HorizontalDivider(Modifier.padding(top = 4.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(note, Modifier.weight(1f).testTag("run-now:note"), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(press, Modifier.testTag("run-now"), enabled = !pending && gate.runNowAvailable && gate.runNowRefusal.isNullOrEmpty()) {
             if (pending) CircularProgressIndicator(Modifier.padding(end = 8.dp).size(16.dp), strokeWidth = 2.dp)
             Text(QueuedCapacity.RUN_NOW)
         }
-        Text(note, Modifier.testTag("run-now:note"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -200,6 +250,8 @@ internal fun openTurnUserSeq(events: List<RunEvent>): Long? {
 @Composable
 internal fun RunningOverLimitFoot(overflow: RunningOverLimit, modifier: Modifier = Modifier) {
     val style = MaterialTheme.typography.labelSmall
+    // A step smaller than `Running` and nearly flat, as on the board (docs/mocks/queued-run-now, frame 2) and the web.
+    val tag = style.copy(fontSize = 10.sp, lineHeight = 13.sp)
     // The web's --warning, --warning-bg and --warning-border.
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val ink = if (light) Color(0xFFC2710C) else Color(0xFFE0A23B)
@@ -213,15 +265,16 @@ internal fun RunningOverLimitFoot(overflow: RunningOverLimit, modifier: Modifier
             tooltip = { PlainTooltip { Text(QueuedCapacity.overLimitHint(overflow), Modifier.testTag("over-limit:hint")) } }, state = hint) {
             Text(QueuedCapacity.overLimitTag(overflow), Modifier.clickable(role = Role.Button) { scope.launch { hint.show() } }
                 .background(fill, RoundedCornerShape(5.dp)).border(1.dp, edge, RoundedCornerShape(5.dp))
-                .padding(horizontal = 6.dp, vertical = 2.dp).testTag("over-limit"), style = style, color = ink)
+                .padding(horizontal = 6.dp, vertical = 1.dp).testTag("over-limit"), style = tag, color = ink)
         }
     }
 }
 
 /**
  * The waiting card of a session held by its workspace's clone (web `CloneWaitNotice`, board docs/mocks/clone-progress-wait-card ②):
- * what is cloning, git's percentage once it has said one, and where. [clone] is null for a failed clone, which says its two plain
- * sentences. [compact] is the card under a transcript: the same centred card, with a spinner while no percentage is heard.
+ * what is cloning and where, then the stage and git's percentage over a bar, under both lines. Before git has said a percentage the
+ * bar moves without a number. [clone] is null for a failed clone, which says its two plain sentences. [compact] is the card under a
+ * transcript.
  */
 @Composable
 internal fun CloneWaitNotice(clone: QueuedClone.Wait?, failed: Boolean, machine: String?, compact: Boolean, modifier: Modifier = Modifier) {
@@ -235,20 +288,8 @@ internal fun CloneWaitNotice(clone: QueuedClone.Wait?, failed: Boolean, machine:
     val align = Alignment.CenterHorizontally
     val pad = if (compact) Modifier.padding(horizontal = 16.dp, vertical = 14.dp) else Modifier.padding(horizontal = 24.dp, vertical = 32.dp)
     Column(modifier.fillMaxWidth().then(pad).testTag("clone-wait"), horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            // The full-height card's own dots already say it is waiting; the compact one has none, so it spins until a percentage is heard.
-            if (compact && clone != null && clone.progress == null) CloneSpinner(Modifier.testTag("clone-wait:spinner"))
-            Text(title, Modifier.testTag("clone-wait:title"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center)
-        }
-        clone?.progress?.let { progress ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                LinearProgressIndicator(progress = { progress / 100f },
-                    modifier = Modifier.width(220.dp).height(4.dp).semantics { contentDescription = title }.testTag("clone-wait:bar"),
-                    drawStopIndicator = {}, gapSize = 0.dp)
-                Text("$progress%", Modifier.testTag("clone-wait:percent"), style = MaterialTheme.typography.bodyMedium, color = secondary)
-            }
-        }
+        Text(title, Modifier.testTag("clone-wait:title"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center)
         val where = machine?.takeIf { clone != null }
         Text(
             when {
@@ -258,18 +299,25 @@ internal fun CloneWaitNotice(clone: QueuedClone.Wait?, failed: Boolean, machine:
             },
             Modifier.testTag("clone-wait:description"), style = MaterialTheme.typography.bodyMedium, color = secondary,
             textAlign = TextAlign.Center)
-    }
-}
-
-/** A turning three-quarter ring the size of the card's title: drawn in full at every moment, where the indeterminate indicator's arc passes through a sliver. */
-@Composable
-private fun CloneSpinner(modifier: Modifier = Modifier) {
-    val angle by rememberInfiniteTransition(label = "clone-spin").animateFloat(0f, 360f,
-        infiniteRepeatable(tween(1_000, easing = LinearEasing)), label = "clone-spin")
-    val color = MaterialTheme.colorScheme.primary
-    Canvas(modifier.size(20.dp)) {
-        val stroke = 2.dp.toPx()
-        drawArc(color, startAngle = angle, sweepAngle = 270f, useCenter = false, topLeft = Offset(stroke / 2, stroke / 2),
-            size = Size(size.width - stroke, size.height - stroke), style = Stroke(stroke, cap = StrokeCap.Round))
+        if (clone != null) {
+            Column(Modifier.padding(top = 4.dp).widthIn(max = 280.dp).fillMaxWidth().testTag("clone-wait:meter"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(QueuedClone.stage(clone.state, clone.progress), Modifier.testTag("clone-wait:stage"),
+                        style = MaterialTheme.typography.bodySmall, color = secondary)
+                    clone.progress?.let {
+                        Text("$it%", Modifier.testTag("clone-wait:percent"), style = MaterialTheme.typography.bodySmall, color = secondary)
+                    }
+                }
+                val bar = Modifier.fillMaxWidth().height(6.dp).semantics { contentDescription = title }.testTag("clone-wait:bar")
+                val progress = clone.progress
+                if (progress != null) {
+                    LinearProgressIndicator(progress = { progress / 100f }, modifier = bar, strokeCap = StrokeCap.Round,
+                        drawStopIndicator = {}, gapSize = 0.dp)
+                } else {
+                    LinearProgressIndicator(modifier = bar, strokeCap = StrokeCap.Round, gapSize = 0.dp)
+                }
+            }
+        }
     }
 }

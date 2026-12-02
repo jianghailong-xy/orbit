@@ -164,7 +164,9 @@ function world(opts: {
     session: {
       findMany: async () => (finalized.length > 0 ? [] : [{
         id: SESSION_ID,
-        taskId: null,
+        // Task-bound: a plain conversation is kept through its runner's silence instead (unreachable-conversation.ts,
+        // reap-then-reconnect.pg.spec.ts); a task that does not auto-run is reaped and armed as a conversation was.
+        taskId: '55555555-5555-4555-8555-555555555555',
         assignedRunnerId: RUNNER_ID,
         turnState: 'IN_FLIGHT', status: RunStatus.RUNNING,
         provider: 'claude',
@@ -177,7 +179,7 @@ function world(opts: {
         cancelRequestedAt: opts.cancelRequestedAgoMs === undefined ? null : new Date(clock - opts.cancelRequestedAgoMs),
         endReason: null,
         startsTaskWork: true,
-        task: null,
+        task: { status: 'IN_PROGRESS', autoRunWhenReady: false },
         // Its own record of its beats five minutes older than its presence row.
         assignedRunner: {
           status: runnerStatus, lastHeartbeatAt: new Date(lastBeat().getTime() - 5 * MINUTE), presence: { lastBeatAt: lastBeat() },

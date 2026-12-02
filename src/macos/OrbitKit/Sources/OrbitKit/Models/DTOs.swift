@@ -69,14 +69,20 @@ public struct SignInMethods: Codable, Equatable, Sendable {
     public let password: Bool
     public let google: Bool
     public let googleSignup: Bool
+    /// Sign in with Apple is on (the server's APPLE_SIGN_IN_CLIENT_IDS): the iOS app offers it.
+    public let apple: Bool
+    /// …and opens an account for an Apple ID that has none.
+    public let appleSignup: Bool
 
     /// Every server from before Google sign-in, and any server that has it switched off.
     public static let passwordOnly = SignInMethods(password: true, google: false, googleSignup: false)
 
-    public init(password: Bool, google: Bool, googleSignup: Bool) {
+    public init(password: Bool, google: Bool, googleSignup: Bool, apple: Bool = false, appleSignup: Bool = false) {
         self.password = password
         self.google = google
         self.googleSignup = googleSignup
+        self.apple = apple
+        self.appleSignup = appleSignup
     }
 
     public init(from decoder: Decoder) throws {
@@ -84,7 +90,30 @@ public struct SignInMethods: Codable, Equatable, Sendable {
         password = try c.decodeIfPresent(Bool.self, forKey: .password) ?? true
         google = try c.decodeIfPresent(Bool.self, forKey: .google) ?? false
         googleSignup = try c.decodeIfPresent(Bool.self, forKey: .googleSignup) ?? false
+        apple = try c.decodeIfPresent(Bool.self, forKey: .apple) ?? false
+        appleSignup = try c.decodeIfPresent(Bool.self, forKey: .appleSignup) ?? false
     }
+}
+
+/// `POST /auth/apple`: what Apple gave the app — the identity token, the raw nonce whose sha256 the
+/// request carried, the one-time authorization code, and the name Apple shares only the first time.
+public struct AppleSignInRequest: Codable, Equatable, Sendable {
+    public let identityToken: String
+    public let nonce: String
+    public let authorizationCode: String?
+    public let name: String?
+    public init(identityToken: String, nonce: String, authorizationCode: String?, name: String?) {
+        self.identityToken = identityToken
+        self.nonce = nonce
+        self.authorizationCode = authorizationCode
+        self.name = name
+    }
+}
+
+/// `DELETE /users/me`: the account is closed, and its content erased by `purgeBy`.
+public struct AccountClosed: Codable, Equatable, Sendable {
+    public let closed: Bool
+    public let purgeBy: String
 }
 
 /// `POST /auth/google/exchange` (§4.3): the ticket the callback brought back, and the PKCE verifier
@@ -620,6 +649,9 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public var queuedHeldByJobs: Int? = nil
     /// Beside `queuedReason` `runner_updating` only: what the update is and what it waits for.
     public var queuedRunnerUpdate: QueuedRunnerUpdate? = nil
+    /// A turn its owner started over its runner's limit (Run now, docs/mocks/queued-run-now), while it
+    /// runs: `Running  over limit · 17/16` under its message. Only a list row carries it.
+    public var runningOverLimit: RunningOverLimit? = nil
     /// What the engine is doing before it says anything, as the runner names it — so far only
     /// `compacting`; nil when none (the server clears it on any engine output). Kept as the word: a
     /// runner can name a phase this build has never heard of.
@@ -674,6 +706,11 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// sent, a turn ended on the owner, ended or completed), never on streamed activity. nil from an
     /// older control plane, which reads as `createdAt`. `lastTurnAt` is the liveness clock instead.
     public let listedAt: String?
+    /// When the account owner last sent this session a message of their own (ISO-8601): their words at any of
+    /// their clients, or the opening of a conversation they started. Agents', coordinators', SubAgents' and
+    /// Orbit's own messages never move it. nil when they never have, and from an older control plane. The
+    /// share sheet orders by it (`SharePicker.rows`).
+    public let ownerLastSentAt: String?
     /// When the turn now in flight was handed to the runner (ISO-8601), or nil when the session is
     /// not mid-turn. Distinct from `lastTurnAt`, which the server rewrites on every state move and
     /// so reads as a few seconds old on *every* running session — a list of them all says "just
@@ -753,6 +790,10 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     public let recapText: String?
     public let recapAt: String?
     public let runningBgCount: Int?
+    /// The server's `runnerUnreachable`: a conversation whose turn is running but whose runner is not
+    /// answering, so nothing will arrive until it is back (web `SessionMarkSource.runnerUnreachable`).
+    /// Nil from an older server.
+    public let runnerUnreachable: Bool?
     public let createdTasksActive: SessionCreatedTasksActive?
     /// Of `runningBgCount`, the ones that are jobs with an end (a `bg_run` of kind `job`/`watch`,
     /// never a `service`): the background work a session can be doing with nobody generating in it.
@@ -948,6 +989,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         queuedLimit = try? values.decodeIfPresent(Int.self, forKey: .queuedLimit)
         queuedHeldByJobs = try? values.decodeIfPresent(Int.self, forKey: .queuedHeldByJobs)
         queuedRunnerUpdate = try? values.decodeIfPresent(QueuedRunnerUpdate.self, forKey: .queuedRunnerUpdate)
+        runningOverLimit = try? values.decodeIfPresent(RunningOverLimit.self, forKey: .runningOverLimit)
         enginePhase = try? values.decodeIfPresent(String.self, forKey: .enginePhase)
         // A shape this build cannot read is no handoff, rather than a session that fails to decode.
         coordinatorHandoff = try? values.decodeIfPresent(SessionCoordinatorHandoff.self, forKey: .coordinatorHandoff)
@@ -968,6 +1010,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         createdAt = try values.decodeIfPresent(String.self, forKey: .createdAt)
         lastTurnAt = try values.decodeIfPresent(String.self, forKey: .lastTurnAt)
         listedAt = try values.decodeIfPresent(String.self, forKey: .listedAt)
+        ownerLastSentAt = try values.decodeIfPresent(String.self, forKey: .ownerLastSentAt)
         currentTurnStartedAt = try values.decodeIfPresent(String.self, forKey: .currentTurnStartedAt)
         pinnedAt = try values.decodeIfPresent(String.self, forKey: .pinnedAt)
         model = try values.decodeIfPresent(String.self, forKey: .model)
@@ -999,6 +1042,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         recapText = try values.decodeIfPresent(String.self, forKey: .recapText)
         recapAt = try values.decodeIfPresent(String.self, forKey: .recapAt)
         runningBgCount = try values.decodeIfPresent(Int.self, forKey: .runningBgCount)
+        runnerUnreachable = try values.decodeIfPresent(Bool.self, forKey: .runnerUnreachable)
         createdTasksActive = try values.decodeIfPresent(SessionCreatedTasksActive.self, forKey: .createdTasksActive)
         runningBgJobCount = try values.decodeIfPresent(Int.self, forKey: .runningBgJobCount)
         runningSubagentCount = try values.decodeIfPresent(Int.self, forKey: .runningSubagentCount)
@@ -1048,7 +1092,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 lastUserFromOrbit: OrbitMessageFrom? = nil,
                 lastUserFromExternal: ExternalMessageFrom? = nil,
                 recapText: String? = nil, recapAt: String? = nil,
-                runningBgCount: Int? = nil,
+                runningBgCount: Int? = nil, runnerUnreachable: Bool? = nil,
                 createdTasksActive: SessionCreatedTasksActive? = nil,
                 runningBgJobCount: Int? = nil,
                 runningSubagentCount: Int? = nil,
@@ -1060,6 +1104,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 sourceRefusalDetail: SourceRefusalDetail? = nil, forkSource: String? = nil,
                 pinnedAt: String? = nil, createdAt: String? = nil, lastTurnAt: String? = nil,
                 listedAt: String? = nil,
+                ownerLastSentAt: String? = nil,
                 currentTurnStartedAt: String? = nil,
                 tags: [SessionTag]? = nil, retryAt: String? = nil,
                 poolMemberProviderId: String? = nil, poolKeyId: String? = nil,
@@ -1140,6 +1185,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         self.recapText = recapText
         self.recapAt = recapAt
         self.runningBgCount = runningBgCount
+        self.runnerUnreachable = runnerUnreachable
         self.createdTasksActive = createdTasksActive
         self.runningBgJobCount = runningBgJobCount
         self.runningSubagentCount = runningSubagentCount
@@ -1158,6 +1204,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.lastTurnAt = lastTurnAt
         self.listedAt = listedAt
+        self.ownerLastSentAt = ownerLastSentAt
         self.currentTurnStartedAt = currentTurnStartedAt
         self.tags = tags
         self.folderId = folderId

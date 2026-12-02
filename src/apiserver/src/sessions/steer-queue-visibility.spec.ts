@@ -537,7 +537,7 @@ test('a steer still on that list is withdrawn by its own rule, not by a queued m
   // Cancel's delete takes only message/shell, so a steer reaches the withdrawal of its own: one
   // still PENDING has been handed to nothing, so it goes as a queued message would — matched as the
   // steer it is, and only while it is still PENDING (steer-withdraw.ts).
-  const h = makeService([row('t1', 'steer', 'actually, call it gadget')], [], [], [0, 0, 1]);
+  const h = makeService([row('t1', 'steer', 'actually, call it gadget')], [], [], [0, 0, 0, 1]);
 
   assert.deepEqual(
     await h.service.cancelQueuedTurn(OWNER_ID, SESSION_ID, '33333333-3333-4333-8333-333333333333'),
@@ -546,7 +546,12 @@ test('a steer still on that list is withdrawn by its own rule, not by a queued m
 
   const cancel = h.deleteFilters[0] as { kind: { in: string[] } };
   assert.deepEqual([...cancel.kind.in].sort(), ['message', 'shell']);
-  const withdraw = h.deleteFilters[2] as { kind: string; status: string };
+  // Before it, the discard of a turn that bounced while the runner was unreachable — a steer sent with no intent among
+  // them — which matches only an ANSWERED row, never a steer still PENDING.
+  const bounced = h.deleteFilters[2] as { kind: { in: string[] }; status: string; outcome: string };
+  assert.deepEqual({ kind: [...bounced.kind.in].sort(), status: bounced.status, outcome: bounced.outcome },
+    { kind: ['message', 'shell', 'steer'], status: 'ANSWERED', outcome: 'FAILED' });
+  const withdraw = h.deleteFilters[3] as { kind: string; status: string };
   assert.equal(withdraw.kind, 'steer');
   assert.equal(withdraw.status, 'PENDING');
 });

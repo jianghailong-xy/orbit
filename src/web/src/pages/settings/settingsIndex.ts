@@ -9,6 +9,9 @@ export const PERSONAL_PAGES = [
   { path: '/settings/general', label: 'General' },
   { path: '/settings/notifications', label: 'Notifications' },
   { path: '/settings/appearance', label: 'Appearance' },
+  // What this account keeps, Drive's quota and Trash included (docs/mocks/drive-settings-to-settings, Q3 A). Left out
+  // of the nav while the server has Drive off.
+  { path: '/settings/storage', label: 'Storage' },
   { path: '/settings/profile', label: 'Profile' },
   { path: '/settings/shared-links', label: 'Shared links' },
   { path: '/settings/access-tokens', label: 'Access tokens' },

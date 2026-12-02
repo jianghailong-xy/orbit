@@ -53,9 +53,15 @@ type subagentRig struct {
 // anything but a child engine to the fake.
 func installSubagentChild(t *testing.T, s *supervisedSession) *subagentRig {
 	t.Helper()
+	return installSubagentChildScript(t, s, subagentChildScript)
+}
+
+// installSubagentChildScript is installSubagentChild with another child engine.
+func installSubagentChildScript(t *testing.T, s *supervisedSession, script string) *subagentRig {
+	t.Helper()
 	bin, marks := t.TempDir(), t.TempDir()
 	child := filepath.Join(bin, "subagent-child.sh")
-	if err := os.WriteFile(child, []byte(subagentChildScript), 0o755); err != nil {
+	if err := os.WriteFile(child, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	wrapper := "#!/bin/sh\nif [ -n \"$" + envSubagentRunID + "\" ]; then exec /bin/sh " + child + " \"$@\"; fi\nexec " +

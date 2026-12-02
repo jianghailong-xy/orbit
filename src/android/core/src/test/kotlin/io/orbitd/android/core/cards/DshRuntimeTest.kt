@@ -34,7 +34,7 @@ class DshRuntimeTest {
         assertFalse(DshRuntime.RunnerState.UNSUPPORTED_PLATFORM.installable)
         assertNull(DshRuntime.RunnerState.READY.hint)
         assertEquals("Install DeepSeek Harness on this runner from the Machines & models page.", DshRuntime.RunnerState.NOT_INSTALLED.hint)
-        assertEquals("DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only.", DshRuntime.RunnerState.UNSUPPORTED_PLATFORM.hint)
+        assertEquals("DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only.", DshRuntime.RunnerState.UNSUPPORTED_PLATFORM.hint)
     }
 
     @Test fun theRepairReadsRunnerCodesAndKeyRejectionOnly() {

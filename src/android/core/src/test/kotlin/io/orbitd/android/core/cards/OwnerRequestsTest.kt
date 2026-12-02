@@ -114,6 +114,7 @@ class OwnerRequestsTest {
             OwnerRequests.browserSignInNote)
         assertEquals("From session Fix CI", OwnerRequests.fromSession("Fix CI"))
         assertEquals("Not now", OwnerRequests.notNow)
+        assertEquals("I’m signed in", OwnerRequests.imSignedIn)
         assertEquals("https://orbit.example/runners/r9/browser?control=1", OwnerRequests.browserTabUrl("https://orbit.example/", "r9"))
         assertEquals("Signed in to github.com", OwnerRequests.outcomeLine(asked.copy(state = "DONE", resolvedByUserId = "u"), "mini"))
         assertEquals("Not now", OwnerRequests.outcomeLine(asked.copy(state = "DECLINED", resolutionNote = "Not now"), "mini"))

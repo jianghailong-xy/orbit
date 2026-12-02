@@ -223,7 +223,7 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 	})
 	cctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "bash", "-lc", command)
+	cmd := exec.CommandContext(cctx, agentBash(), "-lc", command)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	cmd.Env = envWithAgent(env)
@@ -231,7 +231,7 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 	cmd.Stdout = &combined
 	cmd.Stderr = &combined
 	checkOOM := watchMemoryTool(cctx, sessionID)
-	err := cmd.Start()
+	err := startSessionProcessTree(cmd)
 	if err == nil {
 		trackMemoryRoots(sessionID, true, cmd.Process.Pid)
 		err = waitWithForegroundShellOutput(
@@ -260,6 +260,9 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 		// `ctx.Err() == nil` keeps the claim honest: a supervisor shutting the session down
 		// cancels this context too, and that is not the budget expiring.
 		if errors.Is(cctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			// Windows ends a killed process with the code it is given, not a signal: the budget's kill is -1
+			// there too.
+			exit = -1
 			out += fmt.Sprintf(
 				"\n[orbit: killed at this shell turn's %s budget — the budget expired, the command"+
 					" did not report a failure of its own. Exit -1 is compared literally and still"+

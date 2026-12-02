@@ -39,6 +39,7 @@ import {
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -111,9 +112,7 @@ async function fixture(db: PrismaClient) {
   });
   await session(workerSessionId, taskId, 'the run that did the work');
   await session(coordinatorSessionId, null, 'the coordinator');
-  await db.toolCall.create({
-    data: { sessionId: workerSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false },
-  });
+  await seedToolCalls(db, { sessionId: workerSessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
   return { ownerId, workspaceId, taskId, followUpId, elsewhereId, workerSessionId, coordinatorSessionId, toolUseId };
 }
 

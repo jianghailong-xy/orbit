@@ -117,7 +117,7 @@ func TestServicePathReversesInstallerDirsSoLocalBinLeads(t *testing.T) {
 		reversed = append(reversed, dirs[i])
 	}
 	// Orbit's own ripgrep directory goes at the other end (managed_rg.go).
-	want := pathWithManagedRgLast(strings.Join(reversed, ":") + ":/usr/bin")
+	want := pathWithManagedRgLast(joinPathList(append(reversed, "/usr/bin")))
 	if got := runnerEnginePath(home, "/usr/bin"); got != want {
 		t.Errorf("service PATH = %q, want %q", got, want)
 	}

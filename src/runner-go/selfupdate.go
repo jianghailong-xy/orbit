@@ -985,8 +985,8 @@ func giveToDirOwner(path, dir string) {
 	if err != nil {
 		return
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		_ = os.Lchown(path, int(st.Uid), int(st.Gid))
+	if st, ok := unixStatOf(fi); ok {
+		_ = os.Lchown(path, int(st.uid), int(st.gid))
 	}
 }
 

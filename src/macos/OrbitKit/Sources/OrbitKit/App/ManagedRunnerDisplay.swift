@@ -144,7 +144,7 @@ public enum ManagedRunnerCopy {
         public static let subtitle = "Orbit runs a runner for you on this server."
         /// The web's Set up page, beside the notice.
         public static let page = "Your own machines are not changed. Setting it up adds one machine and its workspace to this list."
-        /// On Register a machine, linking to the Set up entry.
+        /// On Add a machine, linking to the Set up entry.
         public static let register = "Or let Orbit run one for you"
     }
 

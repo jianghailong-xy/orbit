@@ -245,7 +245,7 @@ func runConditionProbe(ctx context.Context, p ConditionProbe) (ConditionSample, 
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, "bash", "-lc", p.Command)
+	cmd := exec.CommandContext(runCtx, agentBash(), "-lc", p.Command)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = dir
 	cmd.Env = envWithAgent(p.Env)
@@ -253,7 +253,7 @@ func runConditionProbe(ctx context.Context, p ConditionProbe) (ConditionSample, 
 	stdout := &cappedTailWriter{limit: conditionProbeOutputMax}
 	stderr := &cappedTailWriter{limit: conditionProbeStderrMax}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	err := cmd.Start()
+	err := startSessionProcessTree(cmd)
 	if err == nil {
 		err = waitSessionProcessTree(cmd)
 	}

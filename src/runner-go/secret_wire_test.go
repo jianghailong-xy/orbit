@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -212,9 +210,7 @@ func TestTaintedCommitIsRefusedAfterTheGrantEnds(t *testing.T) {
 	if strings.Contains(string(raw), testSecretValue) || !strings.Contains(string(raw), "config.env") {
 		t.Fatalf("taint record: %s", raw)
 	}
-	if info, _ := os.Stat(secretTaintPath()); info.Mode().Perm() != 0o600 {
-		t.Fatalf("taint mode %v", info.Mode())
-	}
+	checkPrivateMode(t, secretTaintPath(), 0o600)
 
 	// No grant held any more.
 	if runnerSecrets() != nil {

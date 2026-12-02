@@ -1,0 +1,127 @@
+import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { APPLE, AppleSignInClient } from '../auth/apple-sign-in';
+import { DisabledAccounts } from '../auth/disabled-accounts';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { PrismaService } from '../prisma/prisma.service';
+import { decryptSecret } from '../providers/provider-crypto';
+
+/** How long after closing an account its content is erased by the purge (what the apps tell the person). */
+export const ACCOUNT_PURGE_DAYS = 30;
+
+/** The Activity row of an account its owner deleted. */
+export const ACCOUNT_CLOSED_ACTIVITY = 'account.closed';
+
+/** The name a closed account reads as wherever it is still shown before the purge. */
+export const CLOSED_ACCOUNT_NAME = 'Deleted account';
+
+/** The email a closed account is left with: unique, unroutable, and saying nothing about the person. */
+export function closedAccountEmail(userId: string): string {
+  return `deleted+${userId}@deleted.invalid`;
+}
+
+const ENABLED_ADMINS = { role: 'ADMIN', disabledAt: null } as const;
+
+/**
+ * Deleting one's own account (DELETE /users/me; App Store Review Guideline 5.1.1(v)). In one
+ * transaction the account is closed for good:
+ *  - disabled (`disabled_at`), so every door that refuses a disabled account refuses it, and stamped
+ *    `closed_at`, which nothing clears;
+ *  - stripped of every credential and linked identity: refresh tokens, personal access tokens, service
+ *    and enrollment tokens, terminal credentials, device registrations, Google and Apple identities,
+ *    account secrets, its own model providers' keys, GitHub connections, Drive mount credentials,
+ *    share links and guest seats;
+ *  - its email, name, password, photo and preferences replaced or removed.
+ * What it owns — workspaces, sessions, tasks, projects, files — is left, unreachable, for the purge
+ * that erases it within ACCOUNT_PURGE_DAYS and finds it by `closed_at`. After the commit, an Apple
+ * identity's refresh token is revoked at Apple, as Apple requires; a failure there is logged and the
+ * closure stands. Refused for the server's last enabled administrator, who would lock everyone out.
+ */
+@Injectable()
+export class AccountClosure {
+  private readonly log = new Logger(AccountClosure.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly disabledAccounts?: DisabledAccounts,
+    @Optional() private readonly apple?: AppleSignInClient,
+  ) {}
+
+  async close(userId: string): Promise<{ closed: true; purgeBy: string }> {
+    const closedAt = new Date();
+    const appleTokens = await withTransactionRetry(this.prisma, async (tx) => {
+      const held = await tx.$queryRaw<Array<{ role: string; closed: boolean }>>`
+        SELECT "role", "closed_at" IS NOT NULL AS "closed" FROM "user" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      if (held.length === 0) throw new NotFoundException('user not found');
+      // Already closed, by a request that got here first: the same answer.
+      if (held[0].closed) return [];
+      if (held[0].role === 'ADMIN' && (await tx.user.count({ where: ENABLED_ADMINS })) <= 1) {
+        throw new ConflictException({
+          code: 'ACCOUNT_LAST_ADMIN',
+          message: "You are this server's only administrator — make someone else an administrator before deleting your account",
+        });
+      }
+      const sealed = await tx.userIdentity.findMany({
+        where: { userId, provider: APPLE, refreshTokenEnc: { not: null } },
+        select: { refreshTokenEnc: true },
+      });
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          email: closedAccountEmail(userId),
+          name: CLOSED_ACCOUNT_NAME,
+          passwordHash: null,
+          preferences: {},
+          disabledAt: closedAt,
+          closedAt,
+          claudeOauthTokenEnc: null,
+          claudeOauthTokenSetAt: null,
+        },
+      });
+      await tx.refreshToken.deleteMany({ where: { userId } });
+      await tx.personalAccessToken.deleteMany({ where: { ownerId: userId } });
+      await tx.patDeviceLogin.deleteMany({ where: { decidedById: userId } });
+      await tx.userIdentity.deleteMany({ where: { userId } });
+      await tx.oAuthLoginFlow.deleteMany({ where: { linkUserId: userId } });
+      await tx.deviceToken.deleteMany({ where: { userId } });
+      await tx.clientVersion.deleteMany({ where: { userId } });
+      await tx.userAvatar.deleteMany({ where: { userId } });
+      await tx.serviceToken.deleteMany({ where: { ownerId: userId } });
+      await tx.enrollmentToken.deleteMany({ where: { ownerId: userId } });
+      await tx.terminalLogin.deleteMany({ where: { ownerId: userId } });
+      await tx.terminalCredential.deleteMany({ where: { ownerId: userId } });
+      await tx.keyGatewayToken.deleteMany({ where: { userId } });
+      await tx.modelProvider.deleteMany({ where: { ownerId: userId } });
+      await tx.accountSecret.deleteMany({ where: { ownerId: userId } });
+      await tx.githubConnection.deleteMany({ where: { ownerId: userId } });
+      await tx.driveMountCredential.deleteMany({ where: { ownerId: userId } });
+      await tx.shareLink.deleteMany({ where: { ownerId: userId } });
+      await tx.sessionGuest.deleteMany({ where: { userId } });
+      await tx.activity.create({
+        data: { actorId: userId, type: ACCOUNT_CLOSED_ACTIVITY, payload: { purgeDays: ACCOUNT_PURGE_DAYS }, credentialKind: 'LOGIN' },
+      });
+      return sealed.map((row) => row.refreshTokenEnc!);
+    }, loggedRetry(this.log, 'users.closeAccount'));
+    // This server refuses the account at once; every other within DISABLED_ACCOUNTS_WITHIN_MS.
+    await this.disabledAccounts?.reload();
+    await this.revokeAtApple(appleTokens);
+    const purgeBy = new Date(closedAt.getTime() + ACCOUNT_PURGE_DAYS * 24 * 60 * 60_000);
+    return { closed: true, purgeBy: purgeBy.toISOString() };
+  }
+
+  private async revokeAtApple(sealedTokens: string[]): Promise<void> {
+    const key = this.apple?.config()?.signingKey;
+    if (!this.apple || sealedTokens.length === 0) return;
+    if (!key) {
+      this.log.warn(`closed an account with ${sealedTokens.length} Apple token(s) and no Sign in with Apple key to revoke them`);
+      return;
+    }
+    for (const sealed of sealedTokens) {
+      try {
+        const { clientId, refreshToken } = JSON.parse(decryptSecret(sealed)) as { clientId: string; refreshToken: string };
+        await this.apple.revoke(refreshToken, clientId, key);
+      } catch (error) {
+        this.log.warn(`could not read a kept Apple token: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
+}

@@ -209,7 +209,7 @@ const MACHINE_COPY = {
   notInstalledWaitingBody: 'Install it from the Machines & models page, and this run starts as soon as it’s installed.',
   unsupportedWhy: (machine: string) => `DeepSeek Harness can’t run on ${machine}`, // DshRepairCard
   unsupportedBody:
-    'DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only. Move this work to a runner that can.',
+    'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.',
   dshKeyWhy: 'DeepSeek Harness needs a DeepSeek key', // DshRepairCard
   dshKeyBody: 'This session has no DeepSeek key to run on. Add or re-enable a DeepSeek key on the Machines & models page, then send your message again.',
   dshBadKeyWhy: 'DeepSeek rejected this API key', // DshRepairCard

@@ -9,6 +9,7 @@ import { dockerChannelFromProfile, type DockerChannel } from './docker-channel-c
 import type { ManagedKubeClient } from './kube-client';
 import { KubernetesBackend } from './kubernetes-backend';
 import type { ManagedRunnerBackend } from './managed-runner-backend';
+import { runnerImageAgreement } from './managed-runner-image-agreement';
 import { ManagedRunnerManager } from './managed-runner-manager';
 import {
   dockerHostProfile,
@@ -110,7 +111,11 @@ export function createManagedRunnerRuntime(deps: {
     log.error(`managed runners are enabled but unavailable: ${problem}`);
     return { available: false, problems: [problem] };
   }
-  const manager = new ManagedRunnerManager(deps.prisma, backend, profile, { holder });
+  // No Pod is created while another live apiserver process pins another runner image (docs/managed-runner-image-skew-plan.md).
+  const manager = new ManagedRunnerManager(deps.prisma, backend, profile, {
+    holder,
+    imageAgreement: () => runnerImageAgreement(deps.prisma, profile.runner.image),
+  });
   const worker = new ManagedRunnerWorker(manager, profile.lifecycle.pollIntervalSeconds * 1000);
   log.log(`managed runners are enabled in ${profile.environmentId} (namespace ${profile.kubernetes.namespace})`);
   return { available: true, profile, manager, worker };

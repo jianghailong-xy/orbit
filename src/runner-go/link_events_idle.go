@@ -23,7 +23,8 @@ import (
 // stored, or once ctx ends: the session's claim, its end, the runner's stop. Its supervisor then sends what is left
 // first, as always. The stream's sender sends it; this waits. A refusal the stream gives up on, or one of the session's
 // own (it is not this process's, or no longer open), ends the wait: the first leaves the events in the spool, the second
-// drops them, as the supervisor's flush does.
+// drops them, as the supervisor's flush does, unless the session will be revived (linkSessionRevivableCode), when they
+// stay in the spool for its next supervisor.
 func (e *linkEvents) sendHeld(ctx context.Context, sessionID string) error {
 	s := e.open(sessionID)
 	defer s.release()

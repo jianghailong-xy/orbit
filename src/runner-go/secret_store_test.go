@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -8,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -143,12 +142,8 @@ func TestSecretReconcileDeliversAndAnAbsentListRemovesNothing(t *testing.T) {
 	if strings.Contains(string(raw), testSecretValue) {
 		t.Fatal("the ledger holds the value")
 	}
-	if info, _ := os.Stat(ledger); info.Mode().Perm() != 0o600 {
-		t.Fatalf("ledger mode %v", info.Mode())
-	}
-	if info, _ := os.Stat(filepath.Dir(ledger)); info.Mode().Perm() != 0o700 {
-		t.Fatalf("ledger dir mode %v", info.Mode())
-	}
+	checkPrivateMode(t, ledger, 0o600)
+	checkPrivateMode(t, filepath.Dir(ledger), 0o700)
 
 	// A heartbeat that states nothing removes nothing, and asks for nothing.
 	f0, a0, r0 := api.calls()
@@ -220,11 +215,14 @@ func TestSecretFileReplacedIsLeftAndNoted(t *testing.T) {
 	if err := os.WriteFile(other, []byte("someone else's"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	keep, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
+	// (Windows refuses a rename over an open file, and NTFS does not hand a file's index straight to the next one.)
+	if runtime.GOOS != "windows" {
+		keep, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer keep.Close()
 	}
-	defer keep.Close()
 	if err := os.Rename(other, path); err != nil {
 		t.Fatal(err)
 	}

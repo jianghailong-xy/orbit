@@ -50,7 +50,9 @@ function world(opts: {
   const warns: string[] = [];
   const row = (id: string, jobs: string[]) => ({
     id,
-    taskId: null,
+    // Task-bound: a plain conversation is kept through its runner's silence instead (unreachable-conversation.ts,
+        // reap-then-reconnect.pg.spec.ts); a task that does not auto-run is reaped and armed as a conversation was.
+        taskId: '55555555-5555-4555-8555-555555555555',
     assignedRunnerId: RUNNER_ID,
     status: RunStatus.AWAITING_INPUT,
     provider: 'claude',
@@ -63,7 +65,7 @@ function world(opts: {
     cancelRequestedAt: null,
     endReason: null,
     startsTaskWork: true,
-    task: null,
+    task: { status: 'IN_PROGRESS', autoRunWhenReady: false },
     engineTurnActive: false,
     runningSubagents: [],
     runningBgJobs: jobs,

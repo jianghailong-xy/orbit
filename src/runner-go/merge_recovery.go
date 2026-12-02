@@ -87,7 +87,7 @@ func recoveryError(r *MergeRecovery, code, message string) mergeOutcome {
 
 // Called under mergeLock, the same lock shared with cleanup and integration ref writes.
 func recoverMerge(req MergeCommand) mergeOutcome {
-	root, err := git(expandTilde(req.WorkDir), "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(git(expandTilde(req.WorkDir), "rev-parse", "--show-toplevel"))
 	target := req.TargetBranch
 	if target == "" && req.Recovery != nil {
 		target = req.Recovery.TargetBranch
@@ -112,6 +112,11 @@ func recoverMerge(req MergeCommand) mergeOutcome {
 	}
 	if req.RecoveryAction != "preview" {
 		return recoveryError(r, "INVALID_ACTION", "unsupported recovery action")
+	}
+	// A check merges and replays into a repair branch, committing as the user: with no identity for
+	// git, nothing is created.
+	if ie := asGitIdentityError(requireGitIdentity(root)); ie != nil {
+		return recoveryIdentityError(r, ie)
 	}
 	prior := req.Recovery
 	r.SourceSha, err = git(root, "rev-parse", "--verify", "refs/heads/"+req.Branch)
@@ -304,8 +309,18 @@ func recoveryCommits(root, base, tip string) ([]MergeRecoveryCommit, error) {
 	return commits, nil
 }
 
+// recoveryIdentityError is a check refused because git has no name or email for the repository.
+func recoveryIdentityError(r *MergeRecovery, ie *gitIdentityError) mergeOutcome {
+	out := recoveryError(r, gitIdentityMissingCode, ie.Error())
+	out.Code, out.Root = gitIdentityMissingCode, ie.Root
+	return out
+}
+
 func recoveryConflict(r *MergeRecovery, phase string, err error) mergeOutcome {
 	r.Phase = phase
+	if ie := asGitIdentityError(classifyGitIdentity(r.RepoRoot, err)); ie != nil {
+		return recoveryIdentityError(r, ie)
+	}
 	paths, _ := git(r.RepairWorktree, "diff", "--name-only", "--diff-filter=U")
 	r.Conflicts = splitLines(paths)
 	if len(r.Conflicts) == 0 {
@@ -448,7 +463,7 @@ func gcRecoveryCheckouts(root string, entries []os.DirEntry) {
 			continue
 		}
 		path := filepath.Join(home, e.Name())
-		common, err := git(path, "rev-parse", "--git-common-dir")
+		common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir"))
 		if err != nil || common == "" {
 			continue
 		}

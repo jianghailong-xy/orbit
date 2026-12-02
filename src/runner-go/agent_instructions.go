@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -33,6 +34,11 @@ func orbitCLIPermissionExecutable(exe string) string {
 		return ""
 	}
 	exe = filepath.Clean(exe)
+	if runtime.GOOS == "windows" {
+		// The rules name the command as the agent is told to type it (orbitCLICommandWord): forward slashes, no
+		// quotes. A path with no such form gets no rules, and no text, as a path the grammar cannot carry.
+		return windowsCommandWord(exe)
+	}
 	// Claude's allowlist syntax wraps shell prefixes in Bash(...), and the full
 	// list is comma-separated. Fail closed for unusual executable paths that
 	// could change the meaning of that policy.
@@ -320,7 +326,7 @@ func orbitCLIAllowedTools(executable string, allowOrchestration, allowBrowser bo
 		return nil
 	}
 	commandForms := []string{shellQuote(executable)}
-	if shellWordSafe(executable) {
+	if shellWordSafe(executable) || windowsWordSafe(executable) {
 		// Claude's Bash matcher compares the rendered command literally instead
 		// of normalizing optional quotes. Accept both forms for ordinary paths so
 		// argv copied from the capability document remains usable.

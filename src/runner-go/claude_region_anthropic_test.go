@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -262,10 +263,18 @@ func TestClaudeSignInStartsNothingWhileBlocked(t *testing.T) {
 	clock.Advance(claudeRegionFreshFor)
 	done := make(chan LoginResultRequest, 1)
 	r.start(LoginCommand{Action: "start", Engine: providerClaude, Attempt: "D"}, func(res LoginResultRequest) { done <- res })
+	var allowed LoginResultRequest
 	select {
-	case <-done:
+	case allowed = <-done:
 	case <-time.After(fakeClaudeTimeout):
 		t.Fatal("an allowed sign-in reported nothing")
+	}
+	if runtime.GOOS == "windows" {
+		// Windows has no `script` to give the sign-in a terminal: allowed, it says so rather than starting.
+		if got := runs(); len(got) != 0 || allowed.Status != loginFailed || !strings.Contains(allowed.Message, "not available on a Windows runner") {
+			t.Fatalf("an allowed sign-in on Windows ran %q and reported %+v, want the Windows refusal", got, allowed)
+		}
+		return
 	}
 	if got := runs(); len(got) != 1 || !strings.HasPrefix(got[0], "script ") || !strings.Contains(got[0], "claude auth login") {
 		t.Fatalf("an allowed sign-in ran %q, want `claude auth login` under script", got)

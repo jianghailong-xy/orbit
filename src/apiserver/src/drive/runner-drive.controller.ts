@@ -9,6 +9,7 @@ import {
   HttpException,
   HttpStatus,
   NotFoundException,
+  Optional,
   Param,
   ParseIntPipe,
   Post,
@@ -28,6 +29,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CurrentManagedRunnerInstance, CurrentRunner } from '../runner-api/current-runner.decorator';
 import { RunnerAuthGuard } from '../runner-api/runner-auth.guard';
 import { DriveChunksService } from './drive-chunks.service';
+import { DriveQuotaService } from './drive-quota.service';
 import { driveChatOfUnattributedMountWrite, DriveChatTurnFull, type DriveChatTurn } from './drive-chat-change-record';
 import { DriveChatChanges, type DriveChatHeldOp } from './drive-chat-changes';
 import { AcceptsDriveMountCredential, CurrentDriveMount, fenceManagedInstance, type DriveMount } from './drive-mount-credential';
@@ -119,6 +121,8 @@ export class RunnerDriveController {
     private readonly chunks: DriveChunksService,
     private readonly files: FilesService,
     private readonly chatChanges: DriveChatChanges,
+    // DriveModule provides it. A test harness without it reads no Drive quota.
+    @Optional() private readonly quota?: DriveQuotaService,
   ) {}
 
   /** One live entry's attributes, `seq` and current version id. */
@@ -254,7 +258,7 @@ export class RunnerDriveController {
       req.resume();
       throw error;
     }
-    return this.chunks.putChunk(runner.ownerId, id, idx, (sha256 ?? '').trim().toLowerCase(), req);
+    return this.chunks.putChunk(runner.ownerId, id, idx, (sha256 ?? '').trim().toLowerCase(), req, Number(req.headers['content-length'] ?? 0));
   }
 
   /** A chunk read back from a staging: what the mount's spool re-fetches after evicting it (§5.3). */
@@ -469,10 +473,16 @@ export class RunnerDriveController {
     return this.drive.setMtime(runner.ownerId, entry.id, new Date(dto.mtime), await this.writer(runner, mount, dto.writer));
   }
 
-  /** The account's drive bytes, what the mount shows `df` as used (§5.6). */
+  /**
+   * The account's drive bytes, what the mount shows `df` as used (§5.6). With a Drive quota, also the quota and what it
+   * counts (versions and Trash too), which a mount that knows them shows as the size and use instead.
+   */
   @Get('usage')
-  usage(@CurrentRunner() runner: Runner) {
-    return this.drive.usage(runner.ownerId);
+  async usage(@CurrentRunner() runner: Runner) {
+    const [usage, quotaBytes] = await Promise.all([this.drive.usage(runner.ownerId), this.quota?.limitOf(runner.ownerId) ?? null]);
+    if (quotaBytes === null || !this.quota) return usage;
+    const quotaUsedBytes = (await this.quota.usageByOwner(runner.ownerId)).get(runner.ownerId) ?? 0;
+    return { ...usage, quotaBytes, quotaUsedBytes };
   }
 
   /** The change feed (§5.4), held open up to `wait` seconds (at most 25) until something after `since` changed. */

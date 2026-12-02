@@ -375,6 +375,11 @@ node-exporter, postgres-exporter, Grafana, Loki and Alloy (their paths in the re
 and changes in a commit, so a release and its rollback both name the base images they ran with. A new digest has
 to be copied to the registry, as `base-images.env` says, before a release names it.
 
+**Rollback driver (F8).** The profile's `runner.previousImage` is written with `runner.image`, and an old
+`deploy-stage.sh` refuses once it exists (its written-file check expects the target image exactly once, and finds two),
+failing before anything is recreated. `release.sh` ships the script from the checkout that runs it, not from the commit
+deployed, so drive every rollback from a checkout that has the new `deploy-stage.sh`, not from the release rolled back to.
+
 **Rollback.** Deploy an earlier release: `upgrade.sh --deploy <its commit>`, with the same
 `ORBIT_REGISTRY` and `ORBIT_DEPLOY_HOST`; `--plan <its commit>` first shows what it changes. Its images are in
 the registry (the target keeps only the last 3 releases' images, so an older one is pulled again), its files come from its commit, nothing is built, and `up` recreates what differs from it. Its hosted

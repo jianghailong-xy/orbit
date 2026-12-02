@@ -44,7 +44,7 @@ object CoordinatorDeliveryLine {
     val kinds = listOf(
         "EVIDENCE_SUBMITTED", "EVIDENCE_MOVED_IN", "DEPENDENT_READY", "TASK_DISPATCH_REFUSED", "PROJECT_BLOCKER_RAISED",
         "TASK_RUN_STOPPED", "CRITERION_UNLANDED", "ACCEPTANCE_LANDED", "ACCEPTANCE_LANDED_HELD", "ACCEPTANCE_LANDED_DONE", "LOOKS_FINISHED",
-        "SETTLED_UNMERGED", "CRITERIA_APPROVED", "CRITERIA_REJECTED",
+        "SETTLED_UNMERGED", "MERGED_INTO_MAIN", "CRITERIA_APPROVED", "CRITERIA_REJECTED",
     )
 
     /**
@@ -64,6 +64,7 @@ object CoordinatorDeliveryLine {
         "ACCEPTANCE_LANDED_DONE" to "{count} landed, recorded Done",
         "LOOKS_FINISHED" to "Looks finished, not recorded Done",
         "SETTLED_UNMERGED" to "Settled with work not on main: {count}",
+        "MERGED_INTO_MAIN" to "Merged into main: {count}",
         "CRITERIA_APPROVED" to "Criteria proposal approved",
         "CRITERIA_REJECTED" to "Criteria proposal rejected",
     )
@@ -78,6 +79,7 @@ object CoordinatorDeliveryLine {
         "ACCEPTANCE_LANDED_HELD" to criteria,
         "ACCEPTANCE_LANDED_DONE" to criteria,
         "SETTLED_UNMERGED" to commits,
+        "MERGED_INTO_MAIN" to tasks,
     )
 
     /**

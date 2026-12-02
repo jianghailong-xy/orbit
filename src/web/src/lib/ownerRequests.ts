@@ -1,6 +1,7 @@
 import {
   CONDITION_STILL_WAITING_KIND,
   CONDITION_WAITING_KIND,
+  GIT_IDENTITY_COPY,
   SCHEDULE_COPY,
   SCHEDULE_WAITING_KINDS,
   type OwnerCardTranslation,
@@ -26,6 +27,8 @@ export type OwnerRequestKind =
   | 'BROWSER_SIGN_IN'
   // An agent proposing one setting of a runner, which the owner applies with one press (docs/design/owner-request-change.md).
   | 'CHANGE'
+  // A runner paused an unattended git write because git has no name or email for the repository (filed by the server).
+  | 'GIT_IDENTITY'
   // A scheduled task's items, which no session can file (apiserver schedules/schedule-attention.ts).
   | 'SCHEDULE_FAILED' | 'SCHEDULE_HELD' | 'SCHEDULE_APPROVAL' | 'SCHEDULE_WIDEN'
   // A condition's items (apiserver conditions/condition-attention.ts): it cannot be read, or a task's condition has
@@ -119,7 +122,8 @@ export interface OwnerRequest {
   resolvedBySessionId: string | null;
   resolutionNote: string | null;
   /** DECISION: the option and text; WIKI_CREATE once DONE: the wiki made. */
-  answer: { option?: number; text?: string; spaceId?: string; name?: string; applied?: number; actualBefore?: number } | null;
+  /** GIT_IDENTITY once DONE: `name` and `email`, the git identity saved to the repository. */
+  answer: { option?: number; text?: string; spaceId?: string; name?: string; email?: string; applied?: number; actualBefore?: number } | null;
   /** The client that ended it, from `X-Orbit-Client`. Not served yet: without it the summary names no device. */
   resolvedClient?: string | null;
   /** The agent-written fields in the owner's language (Settings › Translation); null or absent until translated. */
@@ -139,6 +143,7 @@ export const KIND_TAGS: Readonly<Record<OwnerRequestKind, string>> = {
   PROJECT_REOPEN: 'REOPEN',
   BROWSER_SIGN_IN: 'SIGN IN',
   CHANGE: 'SETTING',
+  GIT_IDENTITY: GIT_IDENTITY_COPY.tag,
   SCHEDULE_FAILED: SCHEDULE_COPY.waiting.kinds.schedule,
   SCHEDULE_HELD: SCHEDULE_COPY.waiting.kinds.schedule,
   SCHEDULE_APPROVAL: SCHEDULE_COPY.waiting.kinds.run,
@@ -147,12 +152,17 @@ export const KIND_TAGS: Readonly<Record<OwnerRequestKind, string>> = {
   CONDITION_STILL_WAITING: CONDITION_COPY.waitingKind,
 };
 
-/** The BROWSER_SIGN_IN card's words (Orbit Cloud browser board). Signed in is answered from the browser tab, not the card. */
+/**
+ * The BROWSER_SIGN_IN card's words (Orbit Cloud browser board). I'm signed in answers the card from the card itself or
+ * from the browser tab's banner: a command-line login ends on a page that says to close the window, and the owner comes
+ * back to the card.
+ */
 export const BROWSER_SIGN_IN_COPY = {
   eyebrow: 'Sign in needed · Orbit Cloud browser',
   fromSession: (title: string) => `From session ${title}`,
   note: 'You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it.',
   openBrowser: 'Open browser',
+  imSignedIn: 'I’m signed in',
   notNow: 'Not now',
   signedIn: (site: string) => `Signed in to ${site}`,
   action: 'Sign in',

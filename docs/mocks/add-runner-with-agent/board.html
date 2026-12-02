@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Add a runner: let the agent on that machine do it</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9e9ee; }
+.board { width: 1760px; padding: 44px 48px 56px; background: #f4f4f7; color: #16161a;
+  font: 15px/1.6 Inter, "Noto Sans SC", sans-serif; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 28px; line-height: 1.3; letter-spacing: -.01em; margin: 0 0 10px; }
+.lede { color: #4a4a54; font-size: 15.5px; max-width: 1500px; margin: 0 0 26px; }
+code { font: 12.5px "JetBrains Mono", monospace; background: #e3e3ea; border-radius: 4px; padding: 1px 5px; }
+.section { display: flex; align-items: baseline; gap: 14px; margin: 34px 0 16px; padding-top: 18px; border-top: 1px solid #dcdce3; }
+.section.first { border-top: 0; padding-top: 0; margin-top: 0; }
+.sec { flex: none; font-size: 15px; font-weight: 700; border-radius: 999px; padding: 3px 14px; }
+.sec.now { background: #ffe0dc; color: #8f1d13; }
+.sec.after { background: #d9e6ff; color: #14428f; }
+.sec.edge { background: #e2f3e4; color: #1d5e2a; }
+.sec.ask { background: #fff0c2; color: #6b4a00; }
+.sec-sub { color: #5a5a64; font-size: 14.5px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: start; }
+.tile { min-width: 0; margin: 0; background: #fff; border-radius: 16px; padding: 18px 20px 16px; box-shadow: 0 0 0 1px rgba(0,0,0,.05), 0 2px 8px rgba(0,0,0,.04); }
+.tile-title { font-size: 16px; font-weight: 650; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.num { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #e5372b; color: #fff;
+  font-size: 12.5px; font-weight: 700; align-items: center; justify-content: center; flex: none; }
+.notes { list-style: none; margin: 12px 0 0; padding: 0; font-size: 14px; line-height: 1.6; color: #34343c; }
+.notes li { display: flex; gap: 10px; margin: 6px 0; }
+.notes li .num { margin-top: 1px; width: 20px; height: 20px; font-size: 11.5px; }
+.cmp { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cmp th, .cmp td { text-align: left; vertical-align: top; padding: 9px 10px; border-top: 1px solid #ececf1; line-height: 1.55; }
+.cmp th { border-top: 0; color: #6a6a74; font-size: 13px; font-weight: 600; }
+.cmp td:first-child { width: 200px; font-weight: 600; }
+.rb { font-size: 14px; line-height: 1.6; color: #34343c; }
+.rb ol { margin: 6px 0 10px; padding-left: 22px; }
+.rb li { margin: 3px 0; }
+.rb h4 { margin: 10px 0 2px; font-size: 14px; }
+
+/* ---- product surface: tokens and .runner-* rules from src/web/src/index.css ---- */
+.ui { --bg-raised:#fff; --bg-hover:#f5f6f7; --bg-sunken:#f7f8fa; --border:#dee0e3; --border-subtle:#eceef1;
+  --text-1:#1f2329; --text-2:#646a73; --text-3:#8f959e; --brand:#3370ff; --success:#2ea121; --warn:#de7802;
+  font: 13px/1.45 Inter, "Noto Sans SC", sans-serif; color: var(--text-1);
+  background: #fff; border: 1px solid #e3e4e8; border-radius: 12px; position: relative; overflow: hidden; }
+.pane { padding: 34px 44px 30px; }
+.page-title { font-size: 20px; font-weight: 650; margin: 0 0 8px; }
+.runner-sub { color: var(--text-2); font-size: 14px; line-height: 1.6; margin: 0 0 20px; }
+.seg { display: inline-flex; background: var(--bg-hover); border-radius: 8px; padding: 3px; margin-bottom: 18px; font-size: 13.5px; }
+.seg span { padding: 4px 11px; border-radius: 6px; color: var(--text-2); }
+.seg span.on { background: #fff; color: var(--brand); box-shadow: 0 0 0 1px var(--border-subtle), 0 1px 2px rgba(0,0,0,.06); }
+.runner-cmd { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 14px; background: var(--bg-hover);
+  border: 1px solid var(--border); border-radius: 8px; }
+.runner-cmd-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; font: 13px ui-monospace, Menlo, monospace; }
+.runner-cmd-prompt { margin-right: 8px; color: var(--text-3); }
+.runner-copy { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 30px; padding: 0 12px; font-size: 13px;
+  border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text-1); white-space: nowrap; }
+.runner-copy.copied { color: var(--success); border-color: var(--success); }
+.runner-status { display: flex; align-items: center; gap: 14px; margin-top: 20px; padding: 16px 18px; border-radius: 10px; }
+.runner-status.waiting { background: rgba(51,112,255,.07); border: 1px solid rgba(51,112,255,.18); }
+.runner-spinner { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid rgba(51,112,255,.22); border-top-color: var(--brand); }
+.runner-status-text { flex: 1; min-width: 0; }
+.runner-status-title { font-size: 14px; font-weight: 600; }
+.runner-status-sub { margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.link { color: var(--brand); font-size: 13px; }
+
+/* new pieces */
+.ask { border: 1px solid rgba(51,112,255,.35); border-radius: 10px; padding: 16px 16px 14px; background: linear-gradient(0deg, rgba(51,112,255,.03), rgba(51,112,255,.03)), #fff; }
+.ask-h { display: flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 650; }
+.ask-h .spark { color: var(--brand); font-size: 15px; }
+.ask-help { color: var(--text-2); font-size: 13px; margin: 4px 0 12px; line-height: 1.55; }
+.prompt { display: flex; gap: 12px; align-items: flex-start; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: 8px; padding: 11px 10px 11px 14px; }
+.prompt-text { flex: 1; font-size: 13.5px; line-height: 1.6; color: var(--text-1); }
+.runner-copy.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+.works { margin-top: 10px; font-size: 12.5px; color: var(--text-3); }
+.manual { margin-top: 14px; display: flex; align-items: center; gap: 8px; padding: 10px 2px; border-top: 1px solid var(--border-subtle);
+  font-size: 13.5px; color: var(--text-2); }
+.manual b { color: var(--text-1); font-weight: 550; }
+.manual .chev { color: var(--text-3); font-size: 11px; width: 12px; }
+.manual .hint { color: var(--text-3); font-size: 12.5px; }
+.manual-body { padding: 2px 0 4px 20px; }
+
+.steps { margin-top: 18px; border: 1px solid var(--border-subtle); border-radius: 10px; padding: 4px 16px; }
+.st { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border-subtle); }
+.st:first-child { border-top: 0; }
+.dot { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border); color: var(--text-3);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 600; margin-top: 1px; }
+.dot.spin { border: 2.5px solid rgba(51,112,255,.22); border-top-color: var(--brand); }
+.dot.done { background: var(--success); border-color: var(--success); color: #fff; }
+.dot.warn { background: var(--warn); border-color: var(--warn); color: #fff; }
+.dot.cur { border-color: var(--brand); color: var(--brand); }
+.st-b { flex: 1; min-width: 0; }
+.st-t { font-size: 14px; font-weight: 600; }
+.st.later .st-t { color: var(--text-3); font-weight: 500; }
+.st-s { font-size: 13px; color: var(--text-2); margin-top: 2px; }
+.st-r { flex: none; font-size: 12.5px; color: var(--text-3); align-self: center; }
+.code-row { display: flex; gap: 8px; margin-top: 9px; align-items: center; }
+.code-in { width: 190px; height: 32px; border: 1px solid var(--border); border-radius: 6px; padding: 0 10px; display: flex; align-items: center;
+  font: 14px ui-monospace, Menlo, monospace; letter-spacing: .06em; color: var(--text-3); }
+.code-in.filled { color: var(--text-1); border-color: var(--brand); box-shadow: 0 0 0 3px rgba(51,112,255,.12); }
+.btn { height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: #fff; color: var(--text-1);
+  font: 13.5px Inter, sans-serif; display: inline-flex; align-items: center; white-space: nowrap; }
+.btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
+.btn.dark { background: #1f2329; border-color: #1f2329; color: #fff; }
+.btn.dis { opacity: .45; }
+.or { font-size: 12.5px; color: var(--text-3); }
+.req { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: #fff; }
+.req-h { display: flex; align-items: center; gap: 10px; }
+.req-ic { width: 30px; height: 30px; border-radius: 7px; background: var(--bg-hover); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; }
+.req-n { font-size: 14px; font-weight: 600; }
+.req-m { font-size: 12.5px; color: var(--text-2); }
+.kv { display: grid; grid-template-columns: 92px 1fr; gap: 3px 10px; margin: 10px 0 0; font-size: 13px; }
+.kv dt { color: var(--text-3); }
+.kv dd { margin: 0; }
+.ok { color: var(--success); }
+.req-f { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
+.req-warn { font-size: 12.5px; color: var(--text-2); margin-left: auto; }
+.eng { margin-top: 8px; display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; font-size: 13px; max-width: 420px; }
+.eng .s { color: var(--text-2); }
+.eng .s.ok { color: var(--success); }
+.done-row { display: flex; gap: 8px; margin-top: 14px; }
+.amber { margin-top: 10px; background: rgba(222,120,2,.07); border: 1px solid rgba(222,120,2,.22); border-radius: 8px; padding: 12px 14px; }
+.amber .prompt { margin-top: 8px; background: #fff; }
+
+/* the agent's terminal (illustrative, any of the three engines) */
+.term { background: #17181b; color: #d7d9de; border-radius: 12px; padding: 16px 18px; font: 12.5px/1.6 ui-monospace, Menlo, monospace; }
+.term .bar { display: flex; gap: 6px; margin: -4px 0 12px; }
+.term .bar i { width: 10px; height: 10px; border-radius: 50%; background: #3a3c42; }
+.term .bar span { margin-left: 10px; color: #7d8089; font-size: 11.5px; }
+.term .you { color: #fff; background: #26282d; border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; }
+.term .tool { color: #8fb5ff; }
+.term .out { color: #8d9099; padding-left: 16px; }
+.term .say { color: #e9ebef; margin-top: 8px; }
+.term .hl { color: #ffd27a; font-weight: 600; }
+.term .g { color: #7ad08a; }
+
+.ring { position: absolute; border: 2px solid #e5372b; border-radius: 9px; pointer-events: none; }
+.pin { position: absolute; }
+</style>
+</head>
+<body>
+<div class="board">
+<h1>Add a runner: the agent already on that machine does the setup</h1>
+<p class="lede">The machine you add almost always has Claude Code, Codex or Kimi on it already, since that is what a runner runs.
+So the page gives that agent the work (install, background service, checks, fixing what goes wrong) and keeps one step for you: <b>approving the machine</b>.
+Approval stays human; nothing in the copied text is a credential. Today's way of registering stays on the page unchanged, beside the new one.
+All names, codes and addresses below are made up.</p>
+
+<!-- ============ TODAY ============ -->
+<div class="section first"><span class="sec now">① Today</span><span class="sec-sub"><code>RunnerRegisterGuide.tsx</code> in Settings</span></div>
+<div class="grid2">
+  <figure class="tile">
+    <div class="tile-title"><span class="num">1</span>A command to copy, then one spinner with no detail</div>
+    <div class="ui"><div class="pane">
+      <h2 class="page-title">Add a runner</h2>
+      <p class="runner-sub">A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. Run this one command on the machine you want to add — it installs the orbit CLI, then opens your browser to confirm the machine belongs to you. It appears under Machines on the left once it comes online.</p>
+      <div class="seg"><span class="on">macOS</span><span>Linux</span><span>Windows</span></div>
+      <div class="runner-cmd"><span class="runner-cmd-text"><span class="runner-cmd-prompt">$</span>curl -fsSL https://orbit.example.com/install.sh | bash</span><span class="runner-copy">⧉ Copy</span></div>
+      <div class="runner-status waiting"><span class="runner-spinner"></span>
+        <div class="runner-status-text"><div class="runner-status-title">Waiting for your first runner to come online…</div>
+        <div class="runner-status-sub">Keep this page open — it'll update automatically once the handshake completes.</div></div>
+        <span class="link">Having trouble?</span></div>
+    </div></div>
+  </figure>
+  <figure class="tile">
+    <div class="tile-title">What goes wrong</div>
+    <ul class="notes">
+      <li><span class="num">1</span><span>You do every step by hand: pick the OS, copy, switch to a terminal, run it, answer the name prompt, switch to the browser tab it opens, approve, come back.</span></li>
+      <li><span class="num">2</span><span>On a server reached over SSH, no browser opens. You copy a link out of the terminal into a browser on your laptop.</span></li>
+      <li><span class="num">3</span><span>The spinner only watches for a new runner to appear online (<code>RunnerRegisterGuide.tsx:98</code>). It can't tell "not run yet" from "waiting for approval" from "the service won't start", so you get the same message for minutes in every case.</span></li>
+      <li><span class="num">4</span><span><b>Having trouble?</b> links nowhere (TODO at line 223). When the service fails, <code>orbit register</code> prints why and which log to read, but you have to read and act on that yourself.</span></li>
+    </ul>
+  </figure>
+</div>
+
+<!-- ============ PROPOSAL ============ -->
+<div class="section"><span class="sec after">② Proposal</span><span class="sec-sub">The same page, same place in Settings. Frames A → D are one setup through the agent; E is its failure path; F is today's command path, kept as it is.</span></div>
+<div class="grid2">
+
+  <figure class="tile">
+    <div class="tile-title"><span class="num">A</span>Opening the page: two ways in, both in full</div>
+    <div class="ui"><div class="pane">
+      <h2 class="page-title">Add a runner</h2>
+      <p class="runner-sub">A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.</p>
+      <div class="ask">
+        <div class="ask-h"><span class="spark">✦</span>Ask the agent on that machine</div>
+        <div class="ask-help">Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you.</div>
+        <div class="prompt"><div class="prompt-text">Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and tell me when it needs my approval.</div>
+          <span class="runner-copy pri">⧉ Copy prompt</span></div>
+      </div>
+      <div class="ask" style="margin-top:12px; border-color:var(--border); background:#fff">
+        <div class="ask-h">Or run the command yourself</div>
+        <div class="ask-help">Run this on the machine you want to add. It installs the orbit CLI, then opens your browser to confirm the machine belongs to you.</div>
+        <div class="seg" style="margin-bottom:10px"><span class="on">macOS</span><span>Linux</span><span>Windows</span></div>
+        <div class="runner-cmd"><span class="runner-cmd-text"><span class="runner-cmd-prompt">$</span>curl -fsSL https://orbit.example.com/install.sh | bash</span><span class="runner-copy">⧉ Copy</span></div>
+      </div>
+      <div class="steps">
+        <div class="st"><span class="dot spin"></span><div class="st-b"><div class="st-t">Set up on the machine</div><div class="st-s">Your agent, or the command, installs Orbit and asks to join your account.</div></div></div>
+        <div class="st"><span class="dot cur">2</span><div class="st-b"><div class="st-t">Approve it</div><div class="st-s">Confirm it in the browser tab that opens, the same way for both.</div>
+          <div class="st-s" style="margin-top:6px"><span class="link">No browser on that machine? Enter its code</span></div></div></div>
+        <div class="st later"><span class="dot">3</span><div class="st-b"><div class="st-t">Online</div></div></div>
+        <div class="st later"><span class="dot">4</span><div class="st-b"><div class="st-t">Engines checked</div></div></div>
+      </div>
+    </div>
+    </div>
+    <ul class="notes">
+      <li><span class="num">1</span><span>Today's command stays on the page, always visible, with its OS tabs and its wording; nothing about it is folded or changed. The prompt sits above it. It is short and the same on every OS, because the agent works out the OS itself. The detailed steps live in <code>runner-setup.md</code>, served from this deployment like <code>install.sh</code> is, so they always match the current runner (see ③).</span></li>
+      <li><span class="num">2</span><span>The spinner becomes four steps. Approval is the same for both ways in: <code>orbit register</code> opens the browser tab even when an agent runs it (<code>main.go:709</code>), and you confirm there as today. There is no code box on the page, so nobody reads a code as a required step. A code is only the fallback for a machine with no browser, behind a small link (C).</span></li>
+    </ul>
+  </figure>
+
+  <figure class="tile">
+    <div class="tile-title"><span class="num">B</span>On the machine: the agent works, then hands you the code</div>
+    <div class="term">
+      <div class="bar"><i></i><i></i><i></i><span>longde-mbp — agent session</span></div>
+      <div class="you">&gt; Add this machine to my Orbit at https://orbit.example.com. Follow https://orbit.example.com/runner-setup.md and tell me when it needs my approval.</div>
+      <div class="tool">● Fetch https://orbit.example.com/runner-setup.md</div>
+      <div class="tool">● Run orbit status</div>
+      <div class="out">orbit: command not found</div>
+      <div class="tool">● Run curl -fsSL https://orbit.example.com/install.sh | ORBIT_NO_REGISTER=1 bash</div>
+      <div class="out">installed orbit 0.1.261 to ~/.local/bin</div>
+      <div class="tool">● Run in background: orbit register &lt; /dev/null</div>
+      <div class="out">To finish registering this machine, open this link and approve it:<br>&nbsp;&nbsp;https://orbit.example.com/enroll?code=K7QFM-2XDPA<br>&nbsp;&nbsp;Verification code: K7QFM-2XDPA</div>
+      <div class="say">Orbit is installed. One step is yours: <span class="hl">approve this machine in the browser tab I just opened.</span><br>
+        &nbsp;&nbsp;If no tab opened, open this link in any browser (expires in 10 minutes):<br>
+        &nbsp;&nbsp;https://orbit.example.com/enroll?code=K7QFM-2XDPA<br>
+        I'll keep watching and tell you when it's online.</div>
+      <div class="tool" style="margin-top:10px">● Wait for the installer to finish</div>
+      <div class="out">Approved as longde-mbp · service started · online</div>
+      <div class="tool">● Run orbit doctor</div>
+      <div class="say"><span class="g">✓</span> longde-mbp is online in Orbit.<br>
+        &nbsp;&nbsp;Claude Code: signed in · Codex: signed in · Kimi: not installed.<br>
+        Want me to install Kimi too?</div>
+    </div>
+    <ul class="notes">
+      <li><span class="num">3</span><span>Nothing new on the runner. With stdin not a terminal, <code>orbit register</code> already skips the name prompt and prints the link and code; <code>orbit status</code> and <code>orbit doctor</code> already exist. The runbook splits install from register on purpose: <code>install.sh</code> reattaches <code>/dev/tty</code> when it has one (<code>install.sh:238</code>), which would leave an agent stuck at the name prompt. Register runs in the background because it waits up to 10 minutes for approval, longer than an agent's command timeout.</span></li>
+      <li><span class="num">4</span><span>The agent gets no token and can't approve: the server already refuses enrollment tokens to agent credentials (<code>pat-route-coverage.spec.ts:101</code>). The agent does the work; you decide whether the machine joins.</span></li>
+    </ul>
+  </figure>
+
+  <figure class="tile">
+    <div class="tile-title"><span class="num">C</span>Fallback only: no browser on that machine, so you enter its code here</div>
+    <div class="ui"><div class="pane">
+      <h2 class="page-title">Add a runner</h2>
+      <p class="runner-sub" style="margin-bottom:0">A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.</p>
+      <div class="steps">
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Set up on the machine</div><div class="st-s">Orbit is installed and asked to join your account.</div></div></div>
+        <div class="st"><span class="dot cur">2</span><div class="st-b"><div class="st-t">Approve it</div>
+          <div class="code-row"><span class="code-in filled">K7QFM-2XDPA</span><span class="or">Expires in 9:12</span></div>
+          <div class="req">
+            <div class="req-h"><span class="req-ic">🖥</span><div><div class="req-n">longde-mbp</div><div class="req-m">Wants to join your account as a runner</div></div></div>
+            <dl class="kv"><dt>Hostname</dt><dd>longde-mbp.local</dd><dt>From</dt><dd>203.0.113.24 · <span class="ok">same network as this page</span></dd><dt>Runs</dt><dd>up to 4 sessions at once</dd></dl>
+            <div class="req-f"><span class="btn pri">Approve this machine</span><span class="btn">Deny</span><span class="req-warn">Only approve a code you just got from your own agent or terminal.</span></div>
+          </div></div></div>
+        <div class="st later"><span class="dot">3</span><div class="st-b"><div class="st-t">Online</div></div></div>
+        <div class="st later"><span class="dot">4</span><div class="st-b"><div class="st-t">Engines checked</div></div></div>
+      </div>
+    </div>
+    <div class="ring" style="left:88px; top:194px; width:calc(100% - 124px); height:284px;"></div>
+    </div>
+    <ul class="notes">
+      <li><span class="num">5</span><span>These are the same details and the same Approve and Deny that <code>/enroll</code> shows today (<code>EnrollmentDetails</code> in <code>EnrollPage.tsx</code>), through the routes it already uses (<code>GET</code> and <code>POST /runners/device/:code</code>), which are rate-limited per user. No new server route.</span></li>
+      <li><span class="num">6</span><span>This box only appears after <b>No browser on that machine? Enter its code</b> (A), for a server reached over SSH. Most people never see it: they approve in the browser tab, as in F. Once a code is entered, both ways in fold away and the page is about this one machine.</span></li>
+    </ul>
+  </figure>
+
+  <figure class="tile">
+    <div class="tile-title"><span class="num">D</span>Online, and you can see which engines it can run</div>
+    <div class="ui"><div class="pane">
+      <h2 class="page-title">Add a runner</h2>
+      <p class="runner-sub" style="margin-bottom:0">A runner is a machine that runs Claude Code, Codex, or Kimi tasks for you. The agent already on that machine can set it up for you.</p>
+      <div class="steps">
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Set up on the machine</div></div></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Approved</div></div><span class="st-r">just now</span></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">“longde-mbp” is online</div></div><span class="st-r">12 s after approval</span></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Engines checked</div>
+          <div class="eng"><span>Claude Code</span><span class="s ok">Signed in</span><span>Codex</span><span class="s ok">Signed in</span><span>Kimi</span><span class="s">Not installed · ask your agent to add it</span></div>
+          <div class="done-row"><span class="btn dark">Start a session</span><span class="btn">Machine settings</span></div></div></div>
+      </div>
+    </div></div>
+    <ul class="notes">
+      <li><span class="num">7</span><span>Step 3 watches the runner that this approval created (<code>runnerId</code> in the approval's reply), not whichever runner happens to come online next, which is the guess today's page makes.</span></li>
+      <li><span class="num">8</span><span>Step 4 shows the engine status the runner already reports for its machine page. A missing engine points back to the agent on that machine instead of to a manual install.</span></li>
+    </ul>
+  </figure>
+
+  <figure class="tile">
+    <div class="tile-title"><span class="num">E</span>Approved but not online: a second prompt for the agent</div>
+    <div class="ui"><div class="pane">
+      <h2 class="page-title">Add a runner</h2>
+      <div class="steps" style="margin-top:6px">
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Set up on the machine</div></div></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Approved</div></div><span class="st-r">2 min ago</span></div>
+        <div class="st"><span class="dot warn">!</span><div class="st-b"><div class="st-t">“longde-mbp” hasn't come online yet</div>
+          <div class="amber"><div class="st-s" style="margin:0">Its background service may not have started. Ask the agent on that machine to look:</div>
+            <div class="prompt"><div class="prompt-text">My Orbit runner on this machine isn't coming online. Follow https://orbit.example.com/runner-setup.md#troubleshooting and fix it.</div><span class="runner-copy">⧉ Copy</span></div></div></div></div>
+        <div class="st later"><span class="dot">4</span><div class="st-b"><div class="st-t">Engines checked</div></div></div>
+      </div>
+    </div></div>
+    <ul class="notes">
+      <li><span class="num">9</span><span>The same prompt is behind <b>Having trouble?</b> at every step, which fixes the dead link. Each step's version names the step, so the agent knows where it got stuck.</span></li>
+      <li><span class="num">10</span><span>Two minutes after approval with no heartbeat, the step turns amber on its own. You don't have to decide when you've waited long enough.</span></li>
+    </ul>
+  </figure>
+
+  <figure class="tile">
+    <div class="tile-title"><span class="num">F</span>The command path, as today: approve in the browser, this page follows</div>
+    <div class="ui"><div class="pane">
+      <h2 class="page-title">Add a runner</h2>
+      <div class="steps" style="margin-top:6px">
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Set up on the machine</div><div class="st-s">You ran the command on wikova.</div></div></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Approved</div><div class="st-s">In the browser tab the command opened.</div></div><span class="st-r">just now</span></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">“wikova” is online</div></div><span class="st-r">9 s ago</span></div>
+        <div class="st"><span class="dot done">✓</span><div class="st-b"><div class="st-t">Engines checked</div>
+          <div class="eng"><span>Claude Code</span><span class="s ok">Signed in</span><span>Codex</span><span class="s">Not signed in</span><span>Kimi</span><span class="s">Not installed</span></div>
+          <div class="done-row"><span class="btn dark">Start a session</span><span class="btn">Machine settings</span></div></div></div>
+      </div>
+    </div></div>
+    <ul class="notes">
+      <li><span class="num">11</span><span>Nothing changes for someone who runs the command: <code>install.sh</code> still hands off to <code>orbit register</code>, which opens <code>/enroll</code>, and they approve there. This page needs no code from them: it notices the new runner coming online the way it does today (<code>RunnerRegisterGuide.tsx:98</code>) and moves on through the same steps.</span></li>
+    </ul>
+  </figure>
+</div>
+
+<!-- ============ RUNBOOK ============ -->
+<div class="section"><span class="sec edge">③ runner-setup.md</span><span class="sec-sub">What the agent reads. Served as a static file beside <code>install.sh</code>; the web image's build rewrites its origin the same way (<code>src/web/Dockerfile:101</code>)</span></div>
+<div class="grid2">
+  <figure class="tile rb">
+    <div class="tile-title">The steps</div>
+    <ol>
+      <li><b>Already here?</b> If <code>orbit status</code> shows this machine registered to this server and online, say so and stop.</li>
+      <li><b>Install only:</b> <code>curl -fsSL …/install.sh | ORBIT_NO_REGISTER=1 bash</code>. On Windows, say it isn't supported yet (see ④).</li>
+      <li><b>Register in the background:</b> <code>orbit register &lt; /dev/null</code>, so it never stops at a prompt; it waits up to 10 minutes for approval. Never pass <code>--token</code>, and don't ask the person for one.</li>
+      <li><b>Hand over the approval.</b> <code>orbit register</code> opens a browser tab when it can: tell the person to approve there, and that this step is theirs. On a machine with no browser, give them the link from the output; give the bare code only if they ask for it.</li>
+      <li><b>Wait</b> for the installer to finish, then check <code>orbit status</code> says online.</li>
+      <li><b>Check engines</b> with <code>orbit doctor</code>. Report each one; install or sign in to a missing one only if the person agrees.</li>
+      <li><b>Report:</b> the machine's name, online, its engines, anything you left for them.</li>
+    </ol>
+  </figure>
+  <figure class="tile rb">
+    <div class="tile-title">#troubleshooting</div>
+    <h4>sudo asks for a password</h4>Don't try to get around it: give the person the exact command to run themselves, and continue once they have.
+    <h4>The service keeps exiting</h4>Read the log path <code>orbit register</code> printed, fix the cause (PATH, missing engine CLI, permissions), run <code>orbit register</code> again.
+    <h4>Credential refused / name already taken</h4>Run <code>orbit register</code> again; say that approving replaces the old machine's credential.
+    <h4>Behind a proxy</h4>Use <code>orbit register --proxy</code> so the engines reach their APIs.
+    <h4>Code expired</h4>Run it again and bring the new code. Never reuse an old one.
+  </figure>
+</div>
+
+<!-- ============ CHANGES ============ -->
+<div class="section"><span class="sec edge">④ What it takes</span><span class="sec-sub">No server route and no runner release for the settings page</span></div>
+<div class="tile">
+<table class="cmp">
+  <tr><th>Where</th><th>Change</th></tr>
+  <tr><td>web · settings page</td><td><code>RunnerRegisterGuide.tsx</code>: the prompt card above today's command block (kept as is), four steps, a <b>No browser? Enter its code</b> fallback that reuses <code>EnrollmentDetails</code> and the existing approve/deny calls, watching the approved <code>runnerId</code>, the amber not-online state, and <b>Having trouble?</b> as a prompt. Copy goes in one module, like <code>machineSetupCopy.ts</code>.</td></tr>
+  <tr><td>web · static</td><td>New <code>public/runner-setup.md</code>; <code>Dockerfile</code> rewrites its origin the way it does for <code>install.sh</code>.</td></tr>
+  <tr><td>apiserver · runner</td><td>Nothing. Why the fallback asks for a code instead of finding the request: a request made by <code>orbit register</code> isn't tied to any account until someone approves it, and only its code links it. Listing "your" pending requests would need a pairing secret in the copied prompt, which lands in the model provider's transcript and can't safely do more than the code already does.</td></tr>
+  <tr><td>found on the way</td><td>Today's <b>Windows</b> tab offers <code>irm …/install.ps1 | iex</code>, but no <code>install.ps1</code> is in the repository and <code>scripts/build-binaries.sh</code> builds no Windows runner, so that command fails. This is separate from this design; the tab stays as it is until that is settled.</td></tr>
+  <tr><td>later · welcome card</td><td>Step 1 of the new-account welcome card (<code>welcomeCopy.ts</code>, plus <code>WelcomeCopy.swift</code> and <code>WelcomeCopy.kt</code>, which are kept the same by tests) gets the same prompt in a second step, on all three clients.</td></tr>
+</table>
+</div>
+
+</div>
+</body>
+</html>

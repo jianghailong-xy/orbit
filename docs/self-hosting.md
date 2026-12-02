@@ -321,10 +321,13 @@ takes the session and its rows, an expired file's included, though that file's b
 Deleting a session from Trash by hand takes its files with it, pinned or cited. Whichever way a row goes, evidence that cited it
 keeps only the sha256 it recorded, and its card shows an expired placeholder: the name and test summary went with the row.
 
-Settings shows an account's storage, its largest projects and tasks, and what each week added. Set `ORBIT_DRIVE_QUOTA_BYTES` in
-`.env` to limit what one account may keep; past it an upload is refused with `413` and the code `FILE_QUOTA_EXCEEDED`. A
-self-hosted deployment needs no limit, and has none unless you set one. Each content counts once, an expired file no longer
-counts, and uploads racing at the limit can pass it by at most 25 MiB each.
+Settings shows an account's storage, its largest projects and tasks, and what each week added. Attachments are never limited.
+To limit what one account's Drive may keep, set `ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES` in `.env` as the default, and give an account
+its own limit, or none, from Admin → Users → Drive quota. Past it a Drive upload or mount write is refused with `507` and the
+code `DRIVE_STORAGE_FULL` (the mount answers "No space left on device"); nothing is deleted. Current files, older versions,
+Trash and uploads in progress all count, each content once, and writes racing at the limit can pass it by what they carry. A
+self-hosted deployment needs no limit, and has none unless you set one. `ORBIT_DRIVE_QUOTA_BYTES`, the attachment quota of
+earlier releases, is no longer read.
 
 ### Monitoring
 
@@ -1364,17 +1367,46 @@ live deltas too. What the table gives as measured comes from those two hours, th
 evidence 23). [The load test's README](../scripts/runner-link/README.md#re-testing-at-cell-scale-task-c2b) gives the
 runs, the arithmetic, and how to repeat both.
 
+On 2026-12-01 the criterion's hour was run again at a newer code base (task 356ufaRkBDYN9f33iep3p), on the same kind
+of machine and the cell's size, with two gateway nodes behind a balancer, migration 1900's index, and migrations 2000
+and 2010 (below, "The database's share"). The database's 10-second peak was 57.5% of 11 cores (6.32 cores; 4.99 on
+average), the EventAck p99 411 ms, and no caller saw an error. The live deltas' hour was not repeated.
+
 | Part | For a cell | Measured | Projected, at the peak |
 | --- | --- | --- | --- |
 | Link gateway | 3 nodes, each 2 cores and 4 GB, behind a TCP (layer 4) load balancer | One node carried all 15,000 connections: 0.8 cores on average (1.5 with the live deltas) and 2.2 GiB | 5,000 connections a node, 7,500 with one node down (1.1 GiB of them); 1.5 cores across the cell |
-| apiservers | 6 processes, each 2 GB | With the live deltas, each process's main thread was at most 49–52% busy over 10 seconds; without them, 33–37%. Each process used under 600 MiB | Each main thread 52% busy, 62% with one process down. The first one also takes people's other requests |
-| Database | 11 cores, 32 GB of memory, its own fast disk | 5.85 cores at its 10-second peak, 53.2% of its cores, during an autovacuum (43.4% outside one); 50.3% with the live deltas | 4.2 cores on average, 6.3 at its 10-second peak |
+| apiservers | 6 processes, each 2 GB | With the live deltas, each process's main thread was at most 49–52% busy over 10 seconds; without them, 33–37%. Each process used under 600 MiB. On 2026-12-01, without them, each process's whole CPU peaked at 0.44–0.46 cores over 10 seconds, the first one's at 0.63, and used under 1 GiB | Each main thread 52% busy, 62% with one process down. The first one also takes people's other requests |
+| Database | 11 cores, 32 GB of memory, its own fast disk | 5.85 cores at its 10-second peak, 53.2% of its cores, during an autovacuum (43.4% outside one); 50.3% with the live deltas. On 2026-12-01: 6.32 cores, 57.5% | 4.2 cores on average, 6.3 at its 10-second peak |
 | NATS | 1 node, 1 core | 0.34 cores with the live deltas | 0.3 cores |
 
 - **Why six and 11.** The cell was first sized at four apiservers and 8 database cores, from a fifth of its load. On
   the same machine, four apiservers carrying the live deltas ran their main threads 63–64% busy at the 10-second peak,
   and the database's peak measured above would be 73.1% of 8 cores (C2b evidence 23, 26). Six and 11 are the
   projection from the costs measured there; the two hours above then measured a cell of that size.
+- **The database's share, December 2026.** Between C2b and the rerun, an event's database cost had grown from 1.032 ms
+  to 1.91 ms, and the cell's peak to 74% of 11 cores. Two changes made since did it: the trigram index over events' text
+  had been set to take every entry inside the insert (migration 1220), which a merged link call's insert of about 100
+  events pays for all at once; and the Open list's counters (migrations 0484 to 1464) compared every changed session row
+  as JSON and bumped each owner's counter one statement at a time. Migration 2010 lets that index queue its entries
+  again, in a pending list of 256 kB, and 2000 compares the columns the ingest writes first and bumps every counter in
+  one statement. After them an event costs the database 1.226 ms and a heartbeat 5.07 ms (3.35 at C2b; 5.91 before
+  them). The headroom is thinner than C2b's: projected from these costs with the live deltas and the peak taken as 1.5
+  times the mean, as `cell-inputs.json` does, the cell would need 14 database cores and 7 apiservers; the hour measured
+  above, without the live deltas, ran at 1.27 times its mean.
+- **As `run_event` grows.** An event's database cost grows with the table: two runs of the criterion's hour on the same
+  code (2026-12-01 and 2026-12-02, main 7f3713b0c5 and 4df058cf87) cost the database 1.445 ms an event with 18.9
+  million stored events and 1.155 ms on a fresh database, while a heartbeat cost 5.11 and 5.13 ms. The first peaked at
+  63.3% of 11 cores, with two batch inserts cancelled by the statement timeout while a 4.4 GB checkpoint was syncing;
+  the second at 57.0%, with no error. One hour at the cell's peak adds about 7.9 million events (8.4 GB with indexes).
+- **Past 15,000 runners, December 2026.** On the same machine (2026-12-02, main 4df058cf87, 20-minute windows, the
+  events scaled with the runners), 30,000 runners kept 11 database cores at 9.5 on average and 97.5% at the 10-second
+  peak, throttled. With 22 cores the same load took 9.8 cores on average (49.8% at the peak), and 36,000 runners took
+  11.7 (58.7%), with no error a caller saw. The next limit was not CPU: each apiserver used about one core and each
+  gateway node under one, yet the heartbeat's answer slowed from a p99 of 80 ms at 15,000 runners to 440 ms at
+  30,000 and 1.3 s at 36,000 (p99.9 5.9 s). The slowest statements were the session updates of the event ingest and of
+  the heartbeat's worktree snapshot (up to 3.6–4.7 s) while few waited on a lock, and WAL grew from 15 to 46 MiB a
+  second, a checkpoint about every two minutes; the disk (500 GB of pd-ssd) is the likely limit, not measured. When
+  all 36,000 runners left at once the reaper held them as one mass disconnection, with no error.
 - **The apiservers' limit is the main thread.** It does nine tenths of a process's work, so a process carries about one
   core. The count leaves room for one process to fail: five carry the peak at 62% (projected).
 - **Losing a gateway node.** Its 5,000 runners reconnect to the other two, which let in 200 handshakes a second each,
@@ -1384,7 +1416,8 @@ runs, the arithmetic, and how to repeat both.
   runners came back at 200 a second over about 110 seconds, and the database's busiest 5 seconds took 6.5 cores (with
   four apiservers and 8 cores then; C2b evidence 20).
 - **Commands and changes.** On the test's machine a heartbeat cost the database 3.35 ms on average, 11.4% of them
-  reconciled in full (C2b evidence 17, 23); the two kinds were not measured apart there. On another host (task O1) a heartbeat cost the
+  reconciled in full (C2b evidence 17, 23), and 5.07 ms in the 2026-12-01 rerun; the two kinds were not measured apart
+  there. On another host (task O1) a heartbeat cost the
   database 0.63 ms, or 6.37 ms when it was reconciled in full: when something it delivers changed (a merge, a commit, a
   sign-in, a cancellation), and at least every five minutes. Each percent of beats reconciled in full added about
   0.03 database cores there.
@@ -1415,8 +1448,8 @@ runs, the arithmetic, and how to repeat both.
     thread was 98% busy and the others' about 40%. Every delta still reached its watcher, but the other work of that
     process waited, the link tokens it alone signed among it.
 - **Not measured here:** a cell of three gateway nodes, since the test's one node carried every connection; how the
-  database's peak moves as its tables grow, each autovacuum longer and heavier (the judging hour began with 19.8
-  million stored events); people's own requests (web and apps), which go to the first apiserver, their session
+  database's peak moves as its tables grow past the 18.9 million stored events above, each autovacuum longer and
+  heavier; people's own requests (web and apps), which go to the first apiserver, their session
   streams apart; and what each apiserver's own background work costs a production database. Each process's figures
   leave room for them.
 

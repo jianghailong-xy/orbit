@@ -302,9 +302,12 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the phone's folder page is a frame of the Agents stack")
 
         let agents = code(try appSource("Views/AgentsView.swift"))
-        let column = try slice(agents, from: "if let address = app.folderColumn {", to: "} else {")
+        // Only the wide column (`.selection`) swaps: the phone's folder frame is at the bottom of
+        // its stack too, and a root that swapped its list for a hidden copy of the pushed page
+        // came back from Back rebuilt, scrolled to the top.
+        let column = try slice(agents, from: "if let address = app.folderColumn, rowNavigation == .selection {", to: "} else {")
         XCTAssertTrue(column.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)"))
-        XCTAssertEqual(try branches(of: "if let address = app.folderColumn {", in: agents), ["os(iOS)"])
+        XCTAssertEqual(try branches(of: "if let address = app.folderColumn, rowNavigation == .selection {", in: agents), ["os(iOS)"])
         // The Mac's column draws the page too, with no search field over it (⌘K searches there).
         let mac = try slice(agents, from: "} else if let address = app.folderColumn {", to: "} else {")
         XCTAssertTrue(mac.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation)"))

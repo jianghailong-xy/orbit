@@ -50,6 +50,8 @@ struct UserBubbleView: View {
     @Environment(\.sessionImagePreview) private var sessionPreview
     /// Set while the session is held by its runner's update, naming the bubble whose foot row says so.
     @Environment(\.runnerUpdatingFoot) private var runnerUpdatingFoot
+    /// Set while a turn its owner started over the runner's limit runs, naming the message that opened it.
+    @Environment(\.runningOverLimitFoot) private var runningOverLimitFoot
     /// The held tag's Cancel, offered where `HeldCancel.offers` says this message can still be taken back.
     @Environment(\.heldCancel) private var heldCancel
     /// A `Not sent` bubble's Retry and Put back, set by the console's transcript.
@@ -63,6 +65,12 @@ struct UserBubbleView: View {
         guard let foot = runnerUpdatingFoot, foot.bubbleID == bubble.id,
               !bubble.pending || (!bubble.queued && !bubble.steer && !bubble.undelivered) else { return nil }
         return foot
+    }
+
+    /// This bubble's `Running  over limit · 17/16`, where its turn is the one over the limit.
+    private var overLimit: RunningOverLimit? {
+        guard let foot = runningOverLimitFoot, foot.bubbleID == bubble.id else { return nil }
+        return foot.overflow
     }
 
     private var images: [TurnAttachment] { bubble.attachments.filter(\.isImage) }
@@ -271,7 +279,7 @@ struct UserBubbleView: View {
     // (empty text) has nothing to copy, so the row is suppressed unless it has a state to show.
     @ViewBuilder
     private var meta: some View {
-        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil {
+        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil {
             if delivered {
                 // A phone's column is too narrow for copy, time and "Sent to the agent in English ·
                 // Hide original" together: rather than wrap the foot into two lines beside the time,
@@ -386,6 +394,11 @@ struct UserBubbleView: View {
             // What holds this message (web `QueuedFootCtx`): always shown, unlike the time.
             if let heldFoot {
                 RunnerUpdatingTagView(foot: heldFoot, onCancel: heldCancelPress)
+            }
+            // A turn started over the runner's limit, at the end of its message's own row (web parity), not
+            // on a row of its own under it.
+            if let overLimit {
+                RunningOverLimitTagView(overflow: overLimit)
             }
         }
         // Reserve at least one line for the meta row.
@@ -517,6 +530,8 @@ struct AssistantBubbleView: View {
     /// "Show both languages": this reply's original hidden ("Hide original"). Per message, not kept.
     @State private var originalHidden = false
     @State private var hovering = false
+    /// iOS: a tap on the reply shows its "Translated · Hide original", as hovering does on macOS.
+    @State private var revealed = false
     @Environment(\.translationActions) private var translationActions
     /// "Show both languages" is on: a translated reply also shows the words the agent wrote.
     private var bilingual: Bool { translationActions?.bilingual == true }
@@ -526,12 +541,22 @@ struct AssistantBubbleView: View {
 
     /// The in-app link the tail's "Show original" / "Show translation" opens.
     private static let flipURL = URL(string: "orbit-translation:flip")!
+    /// The in-app link the tail's "Hide original" / "Show both" opens.
+    private static let hideOriginalURL = URL(string: "orbit-translation:hide-original")!
 
-    /// macOS: a delivered translation's flip rides at the end of the reply's last line, shown on
-    /// hover and always while the original is on screen (docs/mocks/translation-reply-hover).
+    /// A delivered translation's foot rides at the end of the reply's last line. One language
+    /// (macOS): the flip, shown on hover and always while the original is on screen
+    /// (docs/mocks/translation-reply-hover). Both languages: "Translated · Hide original", shown on
+    /// hover (macOS) or once the reply is tapped (iOS), and always as "Show both" once the original is
+    /// hidden (docs/mocks/translation-bilingual-hover).
     private var tail: MarkdownTail? {
+        guard let translation = bubble.translation, translation.text != nil, !translation.failed else { return nil }
+        if bilingual {
+            return MarkdownTail(lead: TranslationCopy.translated,
+                                action: originalHidden ? TranslationCopy.showBoth : TranslationCopy.hideOriginal,
+                                url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden)
+        }
         #if os(macOS)
-        guard !bilingual, let translation = bubble.translation, translation.text != nil, !translation.failed else { return nil }
         return MarkdownTail(lead: flipped ? TranslationCopy.original : TranslationCopy.translated,
                             action: flipped ? TranslationCopy.showTranslation : TranslationCopy.showOriginal,
                             url: Self.flipURL, shown: hovering || flipped)
@@ -544,6 +569,12 @@ struct AssistantBubbleView: View {
     /// its translation (03-interleaved.png). Nil draws it as before, whole (frame 4).
     private var pairs: [BilingualPairs.Pair]? {
         SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)
+    }
+
+    /// "Show both languages" with a reply drawn whole: the English under the divider (frame 4).
+    private var english: String? {
+        guard bubble.isFinalized else { return nil }
+        return SessionTranslation.replyEnglish(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)
     }
 
     /// Waiting for its translation (2A): streaming while the account translates, or settled in a
@@ -563,11 +594,11 @@ struct AssistantBubbleView: View {
             Group {
                 if bubble.isFinalized, let pairs {
                     // Both languages, block by block (03-interleaved.png).
-                    InterleavedReplyView(pairs: pairs)
+                    InterleavedReplyView(pairs: pairs, tail: tail)
                 } else if bubble.isFinalized {
                     MarkdownView(source: SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,
                                                                     flipped: flipped && !bilingual),
-                                 tail: tail)
+                                 tail: english == nil ? tail : nil)
                 } else {
                     StreamingProse(text: bubble.displayText)
                 }
@@ -579,10 +610,8 @@ struct AssistantBubbleView: View {
             .textSelection(.enabled)
             .environment(\.previewOwnerID, bubble.id)
             if !bubble.isFinalized { TypingDots() }
-            if bubble.isFinalized,
-               let english = SessionTranslation.replyEnglish(bubble.displayText, bubble.translation,
-                                                             bilingual: bilingual && !originalHidden) {
-                BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true)
+            if let english {
+                BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)
             }
             if tail == nil {
                 TranslationFootView(parts: SessionTranslation.replyFoot(bubble.translation, pending: awaiting, flipped: flipped,
@@ -599,10 +628,16 @@ struct AssistantBubbleView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        #if os(iOS)
+        // Simultaneous, so a tap still selects text and opens links in the reply.
+        .simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })
+        #endif
         // The tail's flip arrives as a link; every other link goes on to whoever opened links before.
         .environment(\.openURL, OpenURLAction { url in
             if url == Self.flipURL {
                 flipped.toggle()
+            } else if url == Self.hideOriginalURL {
+                originalHidden.toggle()
             } else {
                 openURL(url)
             }

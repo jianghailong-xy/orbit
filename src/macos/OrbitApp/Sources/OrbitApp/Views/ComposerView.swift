@@ -308,7 +308,7 @@ struct ComposerView: View {
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
     // menu is `.menuOrder(.fixed)`, so they read top to bottom in this order on both platforms —
     // the web menu's order — rather than being reversed when iOS opens the menu upward.
-    private var modelMenuItems: [ModelOption] {
+    var modelMenuItems: [ModelOption] {
         if !console.providerCapabilitiesResolved {
             return [ModelOption(
                 id: console.modelID,
@@ -436,7 +436,9 @@ struct ComposerView: View {
             waitingOnReader: !console.state.pendingApprovals.isEmpty
                 || (session?.pendingApprovals ?? 0) > 0 || session?.waitingKind != nil,
             sendable: console.sendBlockedMessage == nil && console.runnerOnline != false
-                && session?.effectiveLifecycleState == .open)
+                && session?.effectiveLifecycleState == .open,
+            // A message sent and still waiting for its turn (a full runner) has said something already.
+            heldTurns: !console.state.accepted.isEmpty || !console.state.queued.isEmpty)
     }
 
     /// Frame 2's ✦ Optimize: the account has it on and the box holds a draft it can improve (the
@@ -1189,7 +1191,7 @@ struct ComposerView: View {
             // possible, and the row is left out rather than shown inert — the common case, one Claude
             // sign-in and no keys. Grouped by where a credential comes from (board iOS 4 ④): the
             // runner's own sign-in, the account pools, the keys — only what the session's engine runs.
-            if console.providerSwitchChoices.count > 1 || console.accountRowsOffered {
+            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
                 Menu {
                     let choices = console.providerSwitchChoices
                     ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
@@ -1484,7 +1486,8 @@ struct ComposerView: View {
             // Paste an image from the clipboard (macOS does this via the ⌘V monitor above). Only
             // shown when the clipboard actually holds an image — `hasImages` is a non-consuming
             // check, so it doesn't trigger the paste-access banner until the user taps to paste.
-            if UIPasteboard.general.hasImages {
+            // Read from a cache: asking the pasteboard here blocks the main thread (ClipboardImages).
+            if ClipboardImages.shared.hasImages {
                 Button {
                     if let img = UIPasteboard.general.image {
                         Task { await attachClipboardImage(img) }

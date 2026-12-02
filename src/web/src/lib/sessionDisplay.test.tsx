@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { LinkPreview } from '@orbit/shared';
-import { SESSION_MARKS, sessionDisplayState, sessionDisplayText, sessionMarks, sessionRowIcons, sessionRowMarks } from './sessionDisplay';
+import { SESSION_MARKS, sessionDisplayState, sessionDisplayText, sessionMarks, sessionRowIcons, sessionRowMarks, sessionRunnerStopped } from './sessionDisplay';
+import { sessionIsStarting } from './sessionState';
 import { sessionStateWord } from './sessionState';
 import { sessionIsWorking, sessionNeedsOwner } from './sessionGrouping';
 import { SITUATIONS } from './sessionPhaseFields.fixture';
@@ -243,5 +244,49 @@ describe('the Tasks list pill', () => {
     expect(pill({ status: 'OPEN', queued: true })).toContain('Queued');
     expect(marksIn(pill({ status: 'OPEN', queued: true }))).toEqual([]);
     expect(pill({ status: 'DONE' })).toContain('Done');
+  });
+});
+
+describe('Runner unreachable (a plain conversation kept through its runner\'s silence)', () => {
+  const running = { phase: 'RUNNING', released: false, lastTurnOutcome: null, waitingOn: null, endReason: null, workFinished: false };
+  it('is a grey mark read from the server\'s runnerUnreachable, and the line says it', () => {
+    expect(sessionMarks({ ...running, runnerUnreachable: true })).toEqual(['RUNNER_UNREACHABLE']);
+    expect(SESSION_MARKS.RUNNER_UNREACHABLE).toEqual({ word: 'Runner unreachable', tone: 'grey' });
+    expect(sessionDisplayText({ ...running, runnerUnreachable: true })).toBe('Running · Runner unreachable');
+    expect(sessionRowMarks({ ...running, runnerUnreachable: true })).toEqual(['RUNNER_UNREACHABLE']);
+  });
+  it('is not drawn when the server says the runner is there, or says nothing', () => {
+    expect(sessionMarks({ ...running, runnerUnreachable: false })).toEqual([]);
+    expect(sessionMarks(running)).toEqual([]);
+  });
+});
+
+describe('Runner stopped (a conversation whose runner stopped cleanly, kept to resume when it restarts)', () => {
+  const running = { phase: 'RUNNING', released: false, lastTurnOutcome: null, waitingOn: null, endReason: null, workFinished: false };
+  // What the server sends for each case (sessions.service.ts listRowsByIds: runnerUnreachable stays true for both).
+  const stopped = { ...running, runnerUnreachable: true, runnerAway: 'STOPPED' };
+  const unreachable = { ...running, runnerUnreachable: true, runnerAway: 'UNREACHABLE' };
+  it('reads "Runner stopped" with the waiting clock, not Running and its spinner, and draws no unreachable mark', () => {
+    expect(sessionRunnerStopped(stopped)).toBe(true);
+    expect(sessionDisplayState(stopped)).toEqual({ phase: 'RUNNING', word: 'Runner stopped', icon: 'clock' });
+    expect(sessionMarks(stopped)).toEqual([]);
+    expect(sessionDisplayText(stopped)).toBe('Runner stopped');
+    expect(statusLabel(stopped)).toBe('Runner stopped');
+    expect(statusGlyphMotion(stopped)).toBeNull();
+    expect(renderToStaticMarkup(<StatusIcon session={stopped} />)).toContain('aria-label="Runner stopped"');
+    expect(sessionIsStarting({ ...stopped, runState: 'RUNNING', engineStartedAt: null })).toBe(false);
+  });
+  it('keeps Running · Runner unreachable for a runner that only went silent, and for an older server that says no reason', () => {
+    for (const silent of [unreachable, { ...running, runnerUnreachable: true }]) {
+      expect(sessionRunnerStopped(silent)).toBe(false);
+      expect(sessionDisplayState(silent)).toEqual({ phase: 'RUNNING', word: 'Running', icon: 'spinner' });
+      expect(sessionMarks(silent)).toEqual(['RUNNER_UNREACHABLE']);
+      expect(sessionDisplayText(silent)).toBe('Running · Runner unreachable');
+      expect(statusGlyphMotion(silent)).toBe('spinner');
+    }
+  });
+  it('is read only beside a RUNNING phase', () => {
+    expect(sessionRunnerStopped({ ...stopped, phase: 'IDLE' })).toBe(false);
+    expect(sessionDisplayState({ ...stopped, phase: 'IDLE' })?.word).toBe('Idle');
   });
 });

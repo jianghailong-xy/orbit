@@ -170,8 +170,8 @@ func TestLoginPathAbandonsAHangingShell(t *testing.T) {
 }
 
 func TestUnionPathKeepsBaseOrderAndDropsEmpties(t *testing.T) {
-	got := unionPath("/a:/b:/a", ":/b:/c:")
-	if want := "/a:/b:/c"; got != want {
+	got := unionPath(joinPathList([]string{"/a", "/b", "/a"}), joinPathList([]string{"", "/b", "/c", ""}))
+	if want := joinPathList([]string{"/a", "/b", "/c"}); got != want {
 		t.Fatalf("unionPath = %q, want %q", got, want)
 	}
 }

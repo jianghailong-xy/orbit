@@ -70,6 +70,11 @@ export interface SessionStateSource {
   retryAt?: string | null;
   /** When the engine first spoke for the current run. See sessionIsStarting. */
   engineStartedAt?: string | null;
+  /** The list row's server-built fact: something executes and the runner is offline by presence. See sessionIsStarting. */
+  runnerUnreachable?: boolean | null;
+  /** Why that runner is away, server-built beside runnerUnreachable: STOPPED after a clean stop (nothing runs; the
+   *  runner resumes the session when it starts again), UNREACHABLE otherwise. Absent from an older control plane. */
+  runnerAway?: string | null;
   /** What that engine is doing while engineStartedAt is still null. See startingTitle. */
   enginePhase?: string | null;
   /** The run's SOURCE (project-source-contract §6.1). See sessionSourceRefused. */
@@ -430,9 +435,13 @@ export const sessionRetryPending = (session: SessionStateSource, now = Date.now(
  * Strictly `null`, never `undefined`: a control plane too old to send the field says nothing
  * about the runtime, and guessing "starting" there would park every running session under a
  * startup label forever. Absent means "keep the two-state behaviour".
+ *
+ * Never on a `runnerUnreachable` session: the turn goes on on a machine the server cannot hear, so the missing
+ * timestamp says nothing about its engine. It reads as running, and the "Runner unreachable" mark says the rest.
  */
 export const sessionIsStarting = (session: SessionStateSource): boolean =>
-  sessionRunStateOf(session) === 'RUNNING' && session.engineStartedAt === null;
+  sessionRunStateOf(session) === 'RUNNING' && session.engineStartedAt === null && session.runnerUnreachable !== true
+  && session.runnerAway == null;
 
 /** The legacy reading of "held": the run states that accept another turn without a revive. Only for a
  *  payload without `released` (sessionReleasedOf). */

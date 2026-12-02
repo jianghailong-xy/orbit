@@ -50,6 +50,7 @@ import { WikiController } from './wiki.controller';
 import { appendWikiContext } from './wiki-push';
 import { WikiRetrieval } from './wiki-retrieval';
 import { isSpotCheckDraw, WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -253,16 +254,18 @@ async function turn(
   return id;
 }
 
+/** The run_event a `tool_call` source of this call is stored as: the latest result of the session's call by that tool_use id. */
+async function resultOf(h: Harness, sessionId: string, toolUseId: string): Promise<string> {
+  const row = await h.sql.query<{ id: string }>(
+    `SELECT "id" FROM "run_event" WHERE "session_id" = $1 AND "type" = 'tool_result' AND "payload"->>'toolUseId' = $2 ORDER BY "seq" DESC LIMIT 1`,
+    [sessionId, toolUseId],
+  );
+  return row.rows[0].id;
+}
+
+/** A tool call as ingestion records it: its events and its tool_call row. Answers its tool_use id, what a `tool_call` source names. */
 async function toolCall(h: Harness, sessionId: string, name: string, output: string, toolUseId?: string): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output","tool_use_id") VALUES ($1,$2,$3,$4,$5)`, [
-    id,
-    sessionId,
-    name,
-    JSON.stringify(output),
-    toolUseId ?? null,
-  ]);
-  return id;
+  return (await recordToolCall(h.sql, { sessionId, name, output, ...(toolUseId === undefined ? {} : { toolUseId }) })).toolUseId!;
 }
 
 /** A space the owner makes through the door and puts in a mode, bound to a workspace when one is named. */
@@ -358,7 +361,7 @@ async function activeEntries(h: Harness, ownerId: string, spaceId: string, count
 
 /** The principal a one-off import in the API server's container runs as (reviewModes.import). */
 function importer(ownerId: string): WikiPrincipal {
-  return { origin: 'import', ownerId, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  return { origin: 'import', ownerId, userId: null, sessionId: null, authorKind: 'system' };
 }
 
 /** `count` adds of distinct concepts, each citing a record by its bare id: no quote. */
@@ -376,7 +379,7 @@ async function entryRow(h: Harness, id: string) {
 
 /** An agent's session as the runner door's report of its verdicts names it. */
 function agent(ownerId: string, sessionId: string): WikiPrincipal {
-  return { origin: 'agent', ownerId, userId: null, sessionId, toolCallId: null };
+  return { origin: 'agent', ownerId, userId: null, sessionId };
 }
 
 /**
@@ -1096,7 +1099,8 @@ test('review modes · the owner rejects one entry, and a bulk import applies onc
     assert.equal(revisions.length, WIKI_LIMITS.opsPerChangeset);
     assert.ok(revisions.every((r) => r.authorKind === 'system' && r.authorUserId === null), 'the system wrote them, and never as the owner');
     const sources = await h.prisma.wikiSource.findMany({ where: { revisionId: { in: revisions.map((r) => r.id) } } });
-    assert.ok(sources.every((source) => source.quote === null && source.ref === cited), 'a bare record id, no quote');
+    const stored = await resultOf(h, recordsOf, cited);
+    assert.ok(sources.every((source) => source.quote === null && source.kind === 'event' && source.ref === stored), 'a bare record id, no quote, stored as its result');
     const entries = await h.prisma.wikiEntry.findMany({ where: { spaceId: preview } });
     assert.ok(entries.every((entry) => entry.status === 'active' && entry.trust === 'auto'));
   });
@@ -1166,7 +1170,7 @@ test('review modes · the owner rejects one entry, and a bulk import applies onc
 
 // ── a tool call cited by the id its transcript shows ───────────────────────────────────────────
 
-test('review modes · Automatic verifies a tool_use_id source from its call, and applies it resting on the row', { skip, concurrency: 1, timeout: 300_000 }, async () => {
+test('review modes · Automatic verifies a tool_use_id source from its call, and applies it resting on the call\'s result', { skip, concurrency: 1, timeout: 300_000 }, async () => {
   const h = await boot();
   const owner = await account(h, 'cited by tool_use_id');
   const machine = await runner(h, owner.id);
@@ -1174,7 +1178,7 @@ test('review modes · Automatic verifies a tool_use_id source from its call, and
   const proposer = await session(h, owner.id, ws, machine);
   const space = await modeSpace(h, owner, 'automatic', ws);
   const useId = `toolu_${randomUUID().slice(0, 12)}`;
-  const row = await toolCall(h, proposer, 'Bash', 'git push printed: protected branch hook declined', useId);
+  await toolCall(h, proposer, 'Bash', 'git push printed: protected branch hook declined', useId);
   const as = agent(owner.id, proposer);
 
   // The add waits for its verification, and its verifier reads the call's own words through that id.
@@ -1193,14 +1197,14 @@ test('review modes · Automatic verifies a tool_use_id source from its call, and
   const item = listed.items.find((one) => toUuid(one.opId) === toUuid(outcomes[0].opId!));
   assert.ok(item, "the op is on its proposer's list");
   assert.equal(item.evidence, 'readable', 'with a source its verifier can read');
-  assert.equal(item.sources[0].ref, row, 'named by the row the id resolved to');
+  assert.equal(item.sources[0].ref, useId, 'named by the tool_use id it was cited by');
   assert.match(item.sources[0].text ?? '', /protected branch hook declined/u, "and the call's own words");
   await verifyAll(h, as, space, outcomes);
   const entry = await entryRow(h, outcomes[0].entryId!);
   assert.deepEqual([entry.status, entry.trust], ['active', 'auto']);
 
   // An amend applies when its verdict does, and what its revision rests on is read again then: the
-  // tool_use_id, against the session that proposed it, stored as the row's id.
+  // tool_use_id, against the session that proposed it, stored as the event of the call's result.
   const amend = await h.service.submitChangeset(as, space, {
     rationale: "the symptom, in the hook's words",
     ops: [{
@@ -1217,5 +1221,5 @@ test('review modes · Automatic verifies a tool_use_id source from its call, and
   await verifyAll(h, as, space, amended);
   const second = await h.prisma.wikiEntryRevision.findFirstOrThrow({ where: { entryId: entry.id, revision: 2 } });
   const sources = await h.prisma.wikiSource.findMany({ where: { revisionId: second.id }, select: { kind: true, ref: true, quoteVerified: true } });
-  assert.deepEqual(sources, [{ kind: 'tool_call', ref: row, quoteVerified: true }]);
+  assert.deepEqual(sources, [{ kind: 'event', ref: await resultOf(h, proposer, useId), quoteVerified: true }]);
 });

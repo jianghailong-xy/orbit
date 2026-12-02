@@ -33,6 +33,7 @@ export const MARKS = {
   RETRYING: { word: 'Retrying', icon: 'retry', tone: 'grey', fact: 'a released failure with waitingOn WAKE (retry armed)' },
   DISCONNECTED: { word: 'Disconnected', icon: 'unplug', tone: 'grey', fact: 'a released failure whose error says the runner went offline' },
   ON_HOLD: { word: 'On hold', icon: 'pause', tone: 'grey', fact: 'waitingOn HOLD' },
+  RUNNER_UNREACHABLE: { word: 'Runner unreachable', icon: 'unplug', tone: 'grey', fact: 'runnerUnreachable: the runner is not answering' },
   INTERRUPTED: { word: 'Interrupted', icon: 'minus', tone: 'grey', fact: 'held, phase IDLE, lastTurnOutcome INTERRUPTED' },
   BACKGROUND: { word: 'Background', icon: 'terminal', tone: 'grey', fact: 'activity BACKGROUND_JOB, or background processes left up' },
   WILL_RESUME: { word: 'Will resume', icon: 'eye', tone: 'grey', fact: 'held, waitingOn WAKE (a watch or wake-up)' },

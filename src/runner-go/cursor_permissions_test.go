@@ -365,7 +365,7 @@ func cursorSignalReplay(t *testing.T, fake *cursorReplay, sig syscall.Signal) {
 		data, err := os.ReadFile(filepath.Join(fake.dir, "start.json"))
 		var call fakeCursorCall
 		if err == nil && json.Unmarshal(data, &call) == nil && call.PID > 0 {
-			_ = syscall.Kill(call.PID, sig)
+			_ = testKill(call.PID, sig)
 			return
 		}
 	}
@@ -1087,7 +1087,7 @@ func TestCursorWithdrawnApprovals(t *testing.T) {
 				case "process-exit":
 					go cursorSignalReplay(t, fake, syscall.SIGTERM)
 				case "eof":
-					go cursorSignalReplay(t, fake, syscall.SIGUSR1)
+					go cursorSignalReplay(t, fake, testSIGUSR1)
 				}
 				return nil
 			}})

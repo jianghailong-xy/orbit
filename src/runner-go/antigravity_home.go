@@ -59,7 +59,7 @@ func prepareAntigravityGeminiDir(scratchDir string, job *ClaimedSession, orbitEx
 	}
 	// MkdirAll applies the umask; the conversations in here are the session's whole history.
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dir, machineHomePerm); err != nil {
+		if err := chmodPrivate(dir, machineHomePerm); err != nil {
 			return "", err
 		}
 	}
@@ -341,7 +341,7 @@ func linkAntigravitySharedBin(geminiDir string) {
 	if _, err := os.Lstat(link); err == nil {
 		return // the link from an earlier spawn, or a directory agy made itself: either works
 	}
-	_ = os.Symlink(shared, link)
+	_ = linkPath(shared, link)
 }
 
 // guardAntigravityProjectConfig refuses to start agy in a guarded mode on a checkout that brings its
@@ -369,7 +369,7 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 			_, err := os.Lstat(path)
 			switch {
 			case err == nil:
-				return fmt.Errorf("refusing to start Antigravity: the checkout's %s may run commands outside Orbit's permission policy (agy runs it in every mode). Remove it, or run this session in Auto or Bypass permissions", path)
+				return fmt.Errorf("refusing to start Antigravity: the checkout's %s may run commands outside Orbit's permission policy (agy runs it in every mode). Switch this session to Auto (or Bypass) permissions, or remove it if you don't need it", path)
 			case !errors.Is(err, os.ErrNotExist):
 				return fmt.Errorf("cannot safely inspect %s: %w", path, err)
 			}

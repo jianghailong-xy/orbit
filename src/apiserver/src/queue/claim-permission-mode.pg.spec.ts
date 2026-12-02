@@ -284,7 +284,7 @@ test('the mode a claim hands the runner, and every substitution it still makes',
         ownerId: w.ownerId, workspaceId: w.workspaceId, intent: 'Every morning, check the nightly build',
         title: 'Nightly build check', prompt: 'Check the nightly build.', rule: { kind: 'DAILY' }, timezone: 'UTC',
         startAt: new Date(), accessLevel: 'CHECK_ONLY', envelopeWorkspaceId: w.workspaceId, envelopeAccessLevel: 'CHECK_ONLY',
-        envelopeRunsPerWeek: 7, envelopeRunLimitMinutes: 30,
+        envelopeRunsPerWeek: 7,
       },
     });
     const run = await db.scheduleRun.create({

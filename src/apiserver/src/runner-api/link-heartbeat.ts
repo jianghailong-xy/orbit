@@ -162,6 +162,9 @@ export const HEARTBEAT_DELIVERIES = {
     pending: 'carried beside cancelSessionIds, for as long as it carries the session',
   },
   leaseLostSessionIds: { how: 'EVERY_BEAT', reads: 'the lease of every supervised session, by the leaseLostSessionIds rule' },
+  // A subset of leaseLostSessionIds, read with it: a released run is no longer held, so the beat counts its lease lost
+  // and reconciles in full (LEASE), which is when this is read.
+  releasedSessionIds: { how: 'EVERY_BEAT', reads: 'readReleasedLostRuns, of the leases the full answer names lost' },
   // What makes a dormant session needed is written by the writers below, which mark; a change in what the process
   // supervises is a DELIVERY fact (supervisedSessionIds), so the beat that names it supervised reconciles in full too.
   attachSessionIds: {
@@ -906,7 +909,11 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[], after:
       FROM jsonb_to_recordset(${JSON.stringify([...byId.values()].sort(byKey('agentId')))}::jsonb) AS v(
              "agentId" uuid, "exists" boolean, "isGitGiven" boolean, "isGit" boolean, "freeBytes" bigint, "totalBytes" bigint,
              "learnRepoUrl" boolean, "workDir" text, "repoUrl" text)
-     WHERE w."id" = v."agentId" AND w."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL AND ${after}
+     WHERE w."id" = v."agentId" AND w."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL
+       -- Never the owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7d), as the heartbeat route
+       -- writes it: its directory is the mounted drive, whose top-level .git is no repository of the workspace's and
+       -- whose quota is no free disk, so whatever a runner not yet updated reports of it is not written.
+       AND w."system_purpose" IS NULL AND ${after}
     RETURNING 1`;
 }
 

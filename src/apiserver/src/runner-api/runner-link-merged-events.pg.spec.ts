@@ -36,15 +36,19 @@
  *       is answered as it always was.
  *   (9) A batch at a seq the session holds another event at is answered as alone, the row there left as it was, and the
  *       event logged as an error and counted (run-event-seq-conflicts.ts); the same event sent again is neither.
- *  (10) Where the call writes for every batch at once (writeCallToolCalls, writeCallSessions), merged and alone still
+ *  (10) Where the call writes for every batch at once (readBackCallToolCalls, writeCallSessions), merged and alone still
  *       leave the same: of two results of one call the later stays, a returned call's card is collected, a retry is
  *       armed, and the times written are the UTC wall times Prisma writes.
- *  (11) The call's statements do not grow with its batches: twelve batches take as many as three.
+ *  (11) The call's statements do not grow with its batches: twelve batches take as many as three, and none of them
+ *       touches tool_call.
  *  (12) Another session's message: merged and alone, the echo writes its sender beside the text (`lastUserFrom`, the
  *       uuid column among the call's columns) and the reply clears both.
  *  (13) Orbit's own message: merged and alone, the echo writes Orbit's mark beside the text (`lastUserFromOrbit`, a
  *       nullable jsonb column, cleared as SQL NULL) and the reply clears both.
- *  (14) A Codex sandbox notice changes the session's permission semantics on both paths and tells clients to re-read.
+ *  (14) The launch read-back reads run_event, which the call stores before it: merged and alone, a background launch
+ *       whose result comes in a later batch runs, and of two results the later decides, with no tool_call row written.
+ *
+ * Ingest writes no tool_call row: every tool call below is read from run_event (toolCallRows).
  *
  * Every state is read on a second connection, never through the answer that wrote it.
  *
@@ -70,7 +74,7 @@ import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { type PrismaClient } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 import { isReleasedStatus } from '../common/session-release';
-import { PermissionMode, RunEventType, type NormalizedRunEvent } from '@orbit/shared';
+import { RunEventType, type NormalizedRunEvent } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { sha256 } from '../common/crypto.util';
@@ -78,6 +82,7 @@ import { dbConflictMetricsSnapshot } from '../common/db-conflict-metrics';
 import { publicIdHeaders } from '../common/public-id-headers';
 import { PublicIdExceptionFilter } from '../common/public-id.filter';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
+import { listToolCalls } from '../common/run-event-tool-calls';
 import { RunnerLinkErrorFilter } from '../common/runner-link-error.filter';
 import { TOMBSTONE_EVENT_TYPE } from '../common/system-noise';
 import { TransientDbConflictFilter } from '../common/transient-db-conflict.filter';
@@ -460,13 +465,25 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
     return rows;
   }
 
+  /** The session's tool calls, read from run_event as every reader reads them; ingest writes no tool_call row. */
   async function toolCallRows(sessionId: string) {
-    const { rows } = await sql.query(
-      `SELECT name, tool_use_id, input, output, is_error, started_at::text AS started, finished_at::text AS finished
-         FROM "tool_call" WHERE session_id = $1 ORDER BY tool_use_id, started_at`,
-      [sessionId],
-    );
-    return rows;
+    await noToolCallRows([sessionId]);
+    return (await listToolCalls(prisma, [sessionId], { output: true }))
+      .map((c) => ({
+        name: c.name,
+        tool_use_id: c.toolUseId,
+        input: c.input,
+        output: c.output,
+        is_error: c.isError,
+        started: c.startedAt.toISOString(),
+        finished: c.finishedAt?.toISOString() ?? null,
+      }))
+      .sort((x, y) => String(x.tool_use_id).localeCompare(String(y.tool_use_id)) || x.started.localeCompare(y.started));
+  }
+
+  async function noToolCallRows(sessionIds: string[]) {
+    const { rows: [{ n }] } = await sql.query<{ n: number }>('SELECT count(*)::int AS n FROM "tool_call" WHERE session_id = ANY($1::uuid[])', [sessionIds]);
+    assert.equal(n, 0, 'ingest writes no tool_call row');
   }
 
   /** Batches of a merged call no batch of which is to go alone, and the answers its stored batches get. */
@@ -870,16 +887,18 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
   });
 
   await t.test('(7) a merged transaction that would wait on a row another transaction holds is cut short and sends every batch alone', async () => {
-    const s = await liveSession(a, 'its tool call row held');
+    const s = await liveSession(a, 'its tool call\'s card held');
     const other = await liveSession(a, 'in the same call');
     assert.deepEqual(answersOf(await merged(door.linkPort, [{ of: a, sessionId: s.sessionId, events: [
       ev(1, RunEventType.TOOL_USE, { id: 'toolu_held', name: 'Bash', input: {} }, s.turnId),
     ] }])), [{ ok: true, durableSeq: 1, rejected: [] }]);
+    // The card the call asked, which its result collects: the row the call has to wait for.
+    await prisma.approval.create({ data: { sessionId: s.sessionId, toolName: 'Bash', input: {}, toolUseId: 'toolu_held' } });
     const holder = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
     await holder.connect();
     try {
       await holder.query('BEGIN');
-      await holder.query('SELECT id FROM "tool_call" WHERE session_id = $1 AND tool_use_id = $2 FOR UPDATE', [s.sessionId, 'toolu_held']);
+      await holder.query('SELECT id FROM "approval" WHERE session_id = $1 AND tool_use_id = $2 FOR UPDATE', [s.sessionId, 'toolu_held']);
       const startedAt = Date.now();
       const answer = await merged(door.linkPort, [
         { of: a, sessionId: s.sessionId, events: [ev(2, RunEventType.TOOL_RESULT, { toolUseId: 'toolu_held', content: 'done' }, s.turnId)] },
@@ -1048,7 +1067,8 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
       assert.equal(twelve.length, three.length,
         `twelve batches took ${twelve.length} statements, three took ${three.length}:\n${twelve.map((q) => q.replace(/\s+/g, ' ').slice(0, 100)).join('\n')}`);
       assert.equal(twelve.filter((q) => /UPDATE "session"/.test(q)).length, 1, 'every session written in one statement');
-      assert.equal(twelve.filter((q) => /UPDATE "tool_call"/.test(q)).length, 1, 'every result in one statement');
+      assert.equal(twelve.filter((q) => /UPDATE\s+("public"\.)?"approval"/.test(q)).length, 1, 'every result\'s cards collected in one statement');
+      assert.deepEqual(twelve.filter((q) => /"tool_call"/.test(q)), [], 'no statement touches tool_call');
     } finally {
       await countedDoor.close();
       countedRealtime.onModuleDestroy();
@@ -1143,41 +1163,44 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
     }
   });
 
-  await t.test('(14) a Codex sandbox notice persists sandbox-off semantics through merged and standalone ingest', async () => {
-    const single = await liveSession(a, 'Codex Auto, standalone');
-    const grouped = await liveSession(a, 'Codex Auto, merged');
-    const control = await liveSession(a, 'Codex Auto, no sandbox report');
-    await prisma.session.updateMany({
-      where: { id: { in: [single.sessionId, grouped.sessionId, control.sessionId] } },
-      data: { engine: 'codex', provider: 'codex', permissionMode: PermissionMode.AUTO, engineStartedAt: new Date() },
-    });
-    const semantics = async (sessionId: string) => (await door.sessions.get(a.ownerId, sessionId)).permissionSemantics;
-    const before = await semantics(control.sessionId);
-    assert.equal(before?.mode, PermissionMode.AUTO);
-    assert.equal(before?.sandbox, undefined);
-    assert.deepEqual(await semantics(single.sessionId), before);
-    assert.deepEqual(await semantics(grouped.sessionId), before);
-
-    const notice = ev(1, RunEventType.SYSTEM, {
-      noticeKind: 'codex-sandbox-unavailable',
-      provider: 'codex',
-      sandboxUnavailable: true,
-    });
-    const standalone = await alone(door.linkPort, a, single.sessionId, [notice]);
-    assert.equal(standalone.status, 202, JSON.stringify(standalone.body));
-    const call = await merged(door.linkPort, [
-      { of: a, sessionId: grouped.sessionId, events: [notice] },
-      { of: a, sessionId: control.sessionId, events: [ev(1, RunEventType.SYSTEM, { subtype: 'init' })] },
-    ]);
-    assert.deepEqual(answersOf(call), Array.from({ length: 2 }, () => ({ ok: true, durableSeq: 1, rejected: [] })));
-
-    for (const { sessionId } of [single, grouped]) {
-      const actual = await semantics(sessionId);
-      assert.equal(actual?.sandbox, 'off');
-      assert.match(actual?.note ?? '', /your Cloud runner's container isolates its commands/);
-      assert.doesNotMatch(JSON.stringify(actual), /workspace-write/);
-      await until('the session refresh notification', () => notesOf(sessionId).some((n) => n.u === 1));
+  await t.test('(14) a launch read back from run_event, merged and alone: its result in a later batch, the later of two results', async () => {
+    const pairs = await Promise.all([0, 1].map(async (i) => ({
+      alone: await liveSession(a, `launch pair ${i}, alone`),
+      merged: await liveSession(a, `launch pair ${i}, merged`),
+    })));
+    const bg = { command: 'sleep 99', run_in_background: true };
+    const receipt = (id: string) => `Command running in background with ID: ${id}. Output is being written to: /tmp/${id}`;
+    const rounds = (turnId: string): unknown[][] => [
+      [
+        ev(1, RunEventType.TOOL_USE, { id: 'toolu_later', name: 'Bash', input: bg }, turnId),
+        ev(2, RunEventType.TOOL_USE, { id: 'toolu_two', name: 'Bash', input: bg }, turnId),
+        ev(3, RunEventType.TOOL_RESULT, { toolUseId: 'toolu_two', content: 'refused by the bg guard', isError: true }, turnId),
+      ],
+      [
+        ev(4, RunEventType.TOOL_RESULT, { toolUseId: 'toolu_later', content: receipt('later') }, turnId),
+        ev(5, RunEventType.TOOL_RESULT, { toolUseId: 'toolu_two', content: receipt('two') }, turnId),
+      ],
+    ];
+    const sessionIds = pairs.flatMap((pair) => [pair.alone.sessionId, pair.merged.sessionId]);
+    const expected = [[], ['toolu_later', 'toolu_two']];
+    for (const round of [0, 1]) {
+      for (const pair of pairs) {
+        const answer = await alone(door.linkPort, a, pair.alone.sessionId, rounds(pair.alone.turnId)[round]);
+        assert.equal(answer.status, 202, JSON.stringify(answer.body));
+      }
+      const answer = await merged(door.linkPort, pairs.map((pair) => ({
+        of: a, sessionId: pair.merged.sessionId, events: rounds(pair.merged.turnId)[round],
+      })));
+      assert.deepEqual(answersOf(answer), pairs.map(() => ({ ok: true, durableSeq: round === 0 ? 3 : 5, rejected: [] })));
+      // No tool_call row: only run_event can answer the next round.
+      await noToolCallRows(sessionIds);
+      for (const [i, pair] of pairs.entries()) {
+        const { retry_at: _mergedRetry, ...mergedState } = await derivedState(pair.merged.sessionId);
+        const { retry_at: _aloneRetry, ...aloneState } = await derivedState(pair.alone.sessionId);
+        assert.deepEqual(mergedState, aloneState, `round ${round}, pair ${i}: the same derived state`);
+        assert.deepEqual(mergedState.running_bg_shells, expected[round],
+          `round ${round}, pair ${i}: a launch runs once its newest result, stored in this call or an earlier one, says so`);
+      }
     }
-    assert.deepEqual(await semantics(control.sessionId), before);
   });
 });

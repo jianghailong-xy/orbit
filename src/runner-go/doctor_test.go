@@ -51,7 +51,7 @@ func writeFakeBin(t *testing.T, dir, name, body string) string {
 	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	return testShellScriptLauncher(t, p)
 }
 
 func TestProbeAuthClaude(t *testing.T) {
@@ -175,8 +175,9 @@ func TestProbeOpenCodeAuthReadsBothSections(t *testing.T) {
 }
 
 func TestEngineInstallPathsIncludeOpenCode(t *testing.T) {
-	got := runnerEnginePath("/home/orbit", "/usr/bin")
-	if !strings.HasPrefix(got, "/home/orbit/.local/bin:/home/orbit/.opencode/bin:") {
+	home := filepath.FromSlash("/home/orbit")
+	got := runnerEnginePath(home, "/usr/bin")
+	if !strings.HasPrefix(got, filepath.Join(home, ".local", "bin")+pathListSeparator+filepath.Join(home, ".opencode", "bin")+pathListSeparator) {
 		t.Fatalf("engine PATH = %q", got)
 	}
 }

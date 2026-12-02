@@ -236,7 +236,10 @@ test('SubAgent lifecycle: turn end, runner restart, the wake and its wording', {
     assert.ok(content.includes(`Workflow review-parser — Review the parser (run ${uuidToBase62(workflowRunId)}) finished: DONE`));
     assert.match(content, /Calls done: 1, failed: 2. Cost: \$0.13\./);
     assert.match(content, /Result: Found three issues/);
-    assert.ok(content.includes('…') && content.length < 6_500);
+    // dbc8febd3e raised the cap to 40,960: a cut result keeps that much and its note names the full length.
+    assert.match(content, /\[Result cut: the first [\d,]+ of [\d,]+ characters are shown\.\]/);
+    assert.ok(content.length > 40_000 && content.length < 50_000,
+      `the wake carries the long result, not a 6,000-character cut: ${content.length}`);
     assert.doesNotMatch(content, /<orbit-subagent-finished>|<background-job-wake>/);
   });
 

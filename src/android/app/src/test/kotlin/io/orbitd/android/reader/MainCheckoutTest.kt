@@ -193,6 +193,7 @@ class MainCheckoutTest {
             MainCheckout.push("/root/orbit", fp, "req-push", null),
             MainCheckout.rescue("/root/orbit", fp, "req-rescue", null),
             MainCheckout.discard("/root/orbit", fp, listOf("src/api/retry.ts"), "req-discard", null),
+            MainCheckout.setIdentity("/root/orbit", fp, " Ada Lovelace ", "ada@example.com\n", "req-set-identity", null),
         ).map(MainCheckout::encode)
         assertEquals(expected, built)
         // Byte for byte, field order included.
@@ -223,6 +224,108 @@ class MainCheckoutTest {
             val link = case["link"] as? JsonObject
             assertEquals(name, link?.let { MainCheckout.Link(it["action"]!!.jsonPrimitive.content, it["label"]!!.jsonPrimitive.content) }, line.link)
         }
+    }
+
+    // ---- Missing git identity ---------------------------------------------------------------------------------
+
+    @Test fun theMissingIdentityLineIsTheFixturesForMoveRescueDiscardAndCommit() {
+        val results = fixture["results"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(32, results.size)
+        for (kind in listOf("move", "rescue", "discard", "commit")) {
+            val case = results.first { it["name"]!!.jsonPrimitive.content == "GIT_IDENTITY_MISSING $kind" }
+            val result = MainCheckout.result(case["result"]!!.jsonObject)!!
+            assertEquals("GIT_IDENTITY_MISSING", result.code)
+            val line = MainCheckout.resultLine(result)
+            assertEquals(kind, case["text"]!!.jsonPrimitive.content, line.text)
+            assertEquals(kind, case["lead"]!!.jsonPrimitive.content, line.lead)
+            assertEquals(kind, MainCheckout.Tone.REFUSED, line.tone)
+            assertNull(kind, line.link)
+        }
+        val commit = results.first { it["name"]!!.jsonPrimitive.content == "GIT_IDENTITY_MISSING commit" }
+        val read = MainCheckout.result(commit["result"]!!.jsonObject)!!
+        assertEquals("Ada Lovelace", read.identityName)
+        assertNull(read.identityEmail)
+    }
+
+    @Test fun theFormsCopyAndValidationAreTheSharedOnes() {
+        assertEquals("Name", MainCheckout.COPY_IDENTITY_NAME)
+        assertEquals("Email", MainCheckout.COPY_IDENTITY_EMAIL)
+        assertEquals("Save and try again", MainCheckout.COPY_IDENTITY_SUBMIT)
+        assertEquals("Saving…", MainCheckout.COPY_IDENTITY_SAVING)
+        assertEquals("Saved as user.name and user.email in /root/orbit/.git/config only, not your global git config.",
+            MainCheckout.identityNote("/root/orbit"))
+        assertEquals("Enter a name.", MainCheckout.identityFieldError("name", "  "))
+        assertEquals("Enter an email.", MainCheckout.identityFieldError("email", ""))
+        assertEquals("The name must be one line.", MainCheckout.identityFieldError("name", "Ada\nLovelace"))
+        assertEquals("The email must be one line.", MainCheckout.identityFieldError("email", "a@b\r.c"))
+        assertNull(MainCheckout.identityFieldError("name", "Ada Lovelace"))
+        assertNull(MainCheckout.identityFieldError("email", "ada@example.com"))
+    }
+
+    @Test fun aLaterSavedIdentityOnTheSameCheckoutAnswersTheRefusal() {
+        val results = fixture["results"]!!.jsonArray.map { it.jsonObject }
+        fun result(name: String) = MainCheckout.result(results.first { it["name"]!!.jsonPrimitive.content == name }["result"]!!.jsonObject)!!
+        val refusal = result("GIT_IDENTITY_MISSING move")
+        assertFalse(MainCheckout.identityAnswered(refusal, emptyList()))
+        assertFalse(MainCheckout.identityAnswered(refusal, listOf(result("set_identity ACTION_FAILED"))))
+        assertTrue(MainCheckout.identityAnswered(refusal, listOf(result("set_identity ACTION_FAILED"), result("set_identity done"))))
+        assertFalse(MainCheckout.identityAnswered(refusal, listOf(result("set_identity done").copy(root = "/elsewhere"))))
+    }
+
+    @Test fun submitSendsSetIdentityThenTheRefusedActionAgainUnderANewRequestId() {
+        val case = fixture["results"]!!.jsonArray.map { it.jsonObject }.first { it["name"]!!.jsonPrimitive.content == "GIT_IDENTITY_MISSING move" }
+        val notice = buildJsonObject {
+            put("noticeKind", MainCheckout.NOTICE_RESULT); put("notice", case["text"]!!)
+            put("result", case["result"]!!)
+            put("retry", buildJsonObject {
+                put("kind", "move"); put("root", "/root/orbit"); put("fingerprint", "mc1:abc:def")
+                put("files", JsonArray(listOf(JsonPrimitive("src/a.ts")))); put("targetSessionId", "sess-1")
+            })
+        }
+        val retry = MainCheckout.retryOf(notice)!!
+        assertEquals("""{"kind":"set_identity","root":"/root/orbit","fingerprint":"mc1:abc:def","name":"Ada","email":"ada@example.com",""" +
+            """"requestId":"a","initiatedFromSessionId":"s1"}""",
+            MainCheckout.encode(MainCheckout.setIdentity(retry.root, retry.fingerprint, "Ada", "ada@example.com", "a", "s1")).toString())
+        assertEquals("""{"kind":"move","root":"/root/orbit","fingerprint":"mc1:abc:def","files":["src/a.ts"],"targetSessionId":"sess-1",""" +
+            """"requestId":"b","initiatedFromSessionId":"s1"}""",
+            MainCheckout.encode(MainCheckout.retrying(retry, "b", "s1")).toString())
+        // A line from an older server carries no retry, so nothing asks.
+        assertNull(MainCheckout.retryOf(buildJsonObject { put("result", case["result"]!!) }))
+    }
+
+    /** The notice the apiserver itself wrote (`identityNotice.payload`, asserted equal to the service's stored line by
+     *  main-checkout.pg.spec.ts), read through the session rows; the bodies the form then sends, field by field. */
+    @Test fun theApiserversIdentityNoticeDecodesAndDrivesSetIdentityThenRetry() {
+        val fx = fixture["identityNotice"]!!.jsonObject
+        val payload = fx["payload"]!!.jsonObject
+        val row = transcriptRows(listOf(event(11, "system", payload))).single()
+        assertEquals(MainCheckout.ROW_RESULT, row.event.type)
+        val result = MainCheckout.resultNotice(row.event.fields)!!
+        assertEquals("GIT_IDENTITY_MISSING", result.code)
+        assertEquals("orbit-hpc", result.runnerName)
+        assertEquals("Ada Lovelace", result.identityName)
+        assertEquals("ada@old.example", result.identityEmail)
+        assertEquals(payload["notice"]!!.jsonPrimitive.content, MainCheckout.resultLine(result).text)
+        val retry = MainCheckout.retryOf(row.event.fields)!!
+        val expected = payload["retry"]!!.jsonObject
+        assertEquals(expected["kind"]!!.jsonPrimitive.content, retry.kind)
+        assertEquals(expected["root"]!!.jsonPrimitive.content, retry.root)
+        assertEquals(expected["fingerprint"]!!.jsonPrimitive.content, retry.fingerprint)
+        assertEquals(expected["files"]!!.jsonArray.map { it.jsonPrimitive.content }, retry.files)
+        assertEquals(expected["message"]!!.jsonPrimitive.content, retry.message)
+        assertNull(retry.targetSessionId)
+
+        val submit = fx["submit"]!!.jsonObject
+        val session = fx["sessionId"]!!.jsonPrimitive.content
+        val identity = MainCheckout.setIdentity(retry.root, retry.fingerprint, submit["name"]!!.jsonPrimitive.content,
+            submit["email"]!!.jsonPrimitive.content, fx["setIdentityRequestId"]!!.jsonPrimitive.content, session)
+        assertEquals(fx["setIdentityBody"]!!.jsonObject, MainCheckout.encode(identity))
+        assertEquals(fx["setIdentityBody"]!!.jsonObject.toString(), MainCheckout.encode(identity).toString())
+        val again = MainCheckout.retrying(retry, fx["retryRequestId"]!!.jsonPrimitive.content, session)
+        assertEquals(fx["retryBody"]!!.jsonObject, MainCheckout.encode(again))
+        assertEquals(fx["retryBody"]!!.jsonObject.toString(), MainCheckout.encode(again).toString())
+        assertNotEquals(identity.requestId, again.requestId)
+        assertEquals(identity.fingerprint, again.fingerprint)
     }
 
     @Test fun openInANewSessionAsksAboutTheRescueBranchInTheMacOSClientsWords() {
@@ -302,7 +405,8 @@ class MainCheckoutTest {
             "reviewAndCommitShort" to MainCheckout.COPY_REVIEW_AND_COMMIT_SHORT, "reviewMainCheckout" to MainCheckout.COPY_REVIEW_MAIN_CHECKOUT,
             "notShown" to MainCheckout.COPY_NOT_SHOWN,
             "targetOpenedFrom" to MainCheckout.COPY_TARGET_OPENED_FROM, "targetBusy" to MainCheckout.COPY_TARGET_BUSY,
-            "cleanUpCheckout" to MainCheckout.COPY_CLEAN_UP_CHECKOUT, "discard" to MainCheckout.COPY_DISCARD), copy)
+            "cleanUpCheckout" to MainCheckout.COPY_CLEAN_UP_CHECKOUT, "discard" to MainCheckout.COPY_DISCARD,
+            "chooseFilesFirst" to MainCheckout.COPY_CHOOSE_FILES_FIRST, "moreActions" to MainCheckout.COPY_MORE_ACTIONS), copy)
         assertEquals(mapOf("turnOnTitle" to MainCheckout.ISO_TURN_ON_TITLE, "turnOffTitle" to MainCheckout.ISO_TURN_OFF_TITLE,
             "unchanged" to MainCheckout.ISO_UNCHANGED, "unseen" to MainCheckout.ISO_UNSEEN, "reviewFiles" to MainCheckout.ISO_REVIEW_FILES,
             "cancel" to MainCheckout.ISO_CANCEL, "turnOn" to MainCheckout.ISO_TURN_ON, "turnOff" to MainCheckout.ISO_TURN_OFF,
@@ -325,6 +429,16 @@ class MainCheckoutTest {
             val files = c["files"]!!.jsonArray.mapNotNull { MainCheckout.file(it.jsonObject) }
             assertEquals(c["message"]!!.jsonPrimitive.content, MainCheckout.defaultCommitMessage(files))
         }
+    }
+
+    /** Board main-checkout-more-menu: the review sheet's ⋯ menu, word for word as mainCheckoutGit.spec.ts asserts. */
+    @Test fun theMoreMenuCountsMoveByTheChosenFilesAndSaveByEveryFile() {
+        assertEquals("Move 2 files to a worktree", MainCheckout.moveFiles(2))
+        assertEquals("Move 1 file to a worktree", MainCheckout.moveFiles(1))
+        assertEquals("Move to a worktree", MainCheckout.moveFiles(0))
+        assertEquals("Save all 3 files to a rescue branch and clean", MainCheckout.saveAllAndClean(3, false))
+        assertEquals("Save 1 file to a rescue branch and clean", MainCheckout.saveAllAndClean(1, false))
+        assertEquals("Save to a rescue branch and clean", MainCheckout.saveAllAndClean(200, true))
     }
 
     @Test fun discardAsksFirstAndSaysWhereTheCopyGoes() {

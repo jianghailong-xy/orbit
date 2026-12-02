@@ -8,7 +8,11 @@
  *       the drive's, and two attachments of the same bytes are one;
  *   (2) the drive's share includes what only Trash holds, and says so in `trashBytes`;
  *   (3) the attachment quota's own count (`usage`) does not move with drive bytes, so a large drive refuses no attachment;
- *   (4) another account's usage is its own: nothing of this one's is in it.
+ *   (4) another account's usage is its own: nothing of this one's is in it;
+ *   (5) a content a live version and a trashed version both hold is not Trash;
+ *   (6) a staging chunk whose content a trashed version names counts once, as Trash, and an attachment of a content only
+ *       a staging chunk holds is the drive's;
+ *   (7) DriveQuotaService.usageByOwner, for one account and for all, counts what driveUsage counts.
  *
  * Not destructive: every row belongs to users this run creates.
  */
@@ -27,6 +31,7 @@ import { FilesService } from '../files/files.service';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { DriveChunksService } from './drive-chunks.service';
+import { DriveQuotaService } from './drive-quota.service';
 import { DriveService } from './drive.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -121,5 +126,41 @@ test('Documents drive: usage — total = drive + other storage, each content onc
     await fileWith(stranger, 'theirs.bin', bytesOf('theirs', 40));
     assert.equal((await files.driveUsage(stranger)).totalBytes, 40);
     assert.equal((await files.driveUsage(owner)).driveBytes, kept.length + replaced.length + next.length + trashed.length + alsoDrive.length);
+  });
+
+  const driveOf = async (who: string) => (await files.driveUsage(who)).driveBytes;
+
+  await t.test('(5) bytes a live version and a trashed version both hold are not Trash', async () => {
+    const shared = bytesOf('shared', 90);
+    const before = await files.driveUsage(owner);
+    await fileWith(owner, 'shared-live.bin', shared);
+    await drive.moveToTrash(owner, await fileWith(owner, 'shared-trashed.bin', shared));
+    const after = await files.driveUsage(owner);
+    assert.equal(after.driveBytes, before.driveBytes + shared.length, 'counted once');
+    assert.equal(after.trashBytes, before.trashBytes, 'a live version still holds it');
+  });
+
+  await t.test('(6) a staging chunk counts once, beside the version that names its content', async () => {
+    const pending = bytesOf('pending', 60);
+    const inTrash = bytesOf('in-trash', 80);
+    await drive.moveToTrash(owner, await fileWith(owner, 'in-trash.bin', inTrash));
+    const before = await files.driveUsage(owner);
+    // A write not committed yet: its chunks are the drive's, and once only.
+    const open = await chunks.openStaging(owner, { source: 'TOOL' });
+    await chunks.putChunk(owner, open.id, 0, sha256(pending), Readable.from([pending]));
+    await chunks.putChunk(owner, open.id, 1, sha256(inTrash), Readable.from([inTrash]));
+    await attachment(owner, pending);
+    const after = await files.driveUsage(owner);
+    assert.equal(after.driveBytes, before.driveBytes + pending.length, 'the trashed content is not counted again');
+    assert.equal(after.trashBytes, before.trashBytes, 'a staging chunk makes no content live');
+    assert.equal(after.otherBytes, before.otherBytes, 'an attachment of staged bytes is the drive\'s');
+  });
+
+  await t.test('(7) the quota\'s count is driveUsage\'s, for one account and for all', async () => {
+    const quota = new DriveQuotaService(db as never, files);
+    assert.equal((await quota.usageByOwner(owner)).get(owner), await driveOf(owner));
+    const all = await quota.usageByOwner();
+    assert.equal(all.get(owner), await driveOf(owner));
+    assert.equal(all.get(stranger), await driveOf(stranger));
   });
 });

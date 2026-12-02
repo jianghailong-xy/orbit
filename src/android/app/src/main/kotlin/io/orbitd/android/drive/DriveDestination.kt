@@ -35,7 +35,7 @@ fun DriveDestination(app: OrbitApplication, handle: SessionHandle, route: OrbitR
         when (route.destination) {
             Destination.DRIVE_FILE -> DriveFilePage(store, route, open, openSession, back)
             Destination.DRIVE_TRASH -> DriveTrashPage(store, route)
-            Destination.DRIVE_STORAGE -> DriveStoragePage(store, route, open)
+            Destination.DRIVE_STORAGE -> DriveStoragePage(store, route)
             else -> DriveFolderPage(store, route, open, openSession)
         }
         when (route.destination) {

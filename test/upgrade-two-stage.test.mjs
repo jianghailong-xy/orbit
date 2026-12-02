@@ -204,6 +204,13 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfake 0 0 %s 0
 `;
 // The boot check, as CI runs it: what it was asked to boot is all a case needs.
 const FAKE_BOOT_CHECK = '#!/usr/bin/env bash\nprintf "build\\t-\\tboot-check %s %s\\n" "$ORBIT_APISERVER_IMAGE" "$ORBIT_WEB_IMAGE" >>"$FAKE_DOCKER_LOG"\n';
+// mv, which also keeps what each rename onto a profile.json put there, where a case sets FAKE_MV_LOG.
+const FAKE_MV = String.raw`#!/usr/bin/env bash
+case "${'$'}{!#}" in
+  */profile.json) [ -z "${'$'}{FAKE_MV_LOG:-}" ] || { cat "${'$'}{@: -2:1}"; printf '\0'; } >>"$FAKE_MV_LOG" ;;
+esac
+exec /bin/mv "$@"
+`;
 // A plain-HTTP registry answers here only where a case says so.
 const FAKE_CURL = '#!/usr/bin/env bash\n[ -n "${FAKE_REGISTRY_HTTP:-}" ]\n';
 
@@ -222,7 +229,7 @@ function makeFixture(t) {
   writeFileSync(path.join(checkout, '.env'), 'JWT_SECRET=build\nPROVIDER_SECRET_KEY=build\nRUNNER_LINK_SIGNING_KEY=build\n');
   const bin = path.join(root, 'bin');
   mkdirSync(bin);
-  for (const [name, body] of [['docker', FAKE_DOCKER], ['ssh', FAKE_SSH], ['curl', FAKE_CURL], ['df', FAKE_DF]]) {
+  for (const [name, body] of [['docker', FAKE_DOCKER], ['ssh', FAKE_SSH], ['curl', FAKE_CURL], ['df', FAKE_DF], ['mv', FAKE_MV]]) {
     writeFileSync(path.join(bin, name), body);
     chmodSync(path.join(bin, name), 0o755);
   }
@@ -958,8 +965,12 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
   appendFileSync(path.join(fixture.target, '.env'), 'ORBIT_MANAGED_RUNNERS_ENABLED=true\nORBIT_MANAGED_RUNNERS_DIR=./data/managed-runners\n');
   const profilePath = path.join(fixture.target, 'data/managed-runners/profile.json');
   mkdirSync(path.dirname(profilePath), { recursive: true });
-  const profileText = (image, revision, version) => `{\n  "backend": "kubernetes",\n  "runner": {\n${
-    revision ? `    "imageRevision": "${revision}",\n` : ''}${version ? `    "imageVersion": "${version}",\n` : ''}    "image": "${image}",\n    "maxConcurrent": 2\n  }\n}\n`;
+  const profileText = (image, revision, version, previous) => `{\n  "backend": "kubernetes",\n  "runner": {\n${
+    revision ? `    "imageRevision": "${revision}",\n` : ''}${version ? `    "imageVersion": "${version}",\n` : ''}${
+    previous ? `    "previousImage": "${previous}",\n` : ''}    "image": "${image}",\n    "maxConcurrent": 2\n  }\n}\n`;
+  const runnerOf = () => JSON.parse(profile()).runner;
+  const renames = path.join(fixture.root, 'profile.renames');
+  const renamed = () => (existsSync(renames) ? readFileSync(renames, 'utf8').split('\0').slice(0, -1) : []);
   writeFileSync(profilePath, profileText(OLD), { mode: 0o600 });
   const profile = () => readFileSync(profilePath, 'utf8');
   const backups = () => readdirSync(path.dirname(profilePath)).filter((name) => name.startsWith('profile.json.bak-')).sort();
@@ -1039,12 +1050,13 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
 
   // The deploy: the profile names that image by digest, the tag's commit and the release version, before the apiserver is
   // replaced, with the one before kept beside it.
-  run = fixture.run(upgrade, ['--deploy', c1]);
+  run = fixture.run(upgrade, ['--deploy', c1], { FAKE_MV_LOG: renames });
   assert.equal(run.status, 0, run.output);
   assert.match(run.stdout, new RegExp(`The hosted runners' image is v0\\.1\\.0's: ${escaped(image('0.1.0'))} \\(${c1}\\)`));
   assert.match(run.stdout, new RegExp(` {4}managed-runner +${escaped(OLD)}\n {18}-> ${escaped(digestOf(image('0.1.0')))}\n`));
-  assert.match(run.stdout, new RegExp(` {4}imageRevision +\\(none\\)\\n {18}-> ${c1}\\n {4}imageVersion +\\(none\\)\\n {18}-> 0\\.1\\.0\\n`));
-  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0'));
+  assert.match(run.stdout, new RegExp(` {4}imageRevision +\\(none\\)\\n {18}-> ${c1}\\n {4}imageVersion +\\(none\\)\\n {18}-> 0\\.1\\.0\\n {4}previousImage +\\(none\\)\\n {18}-> ${escaped(OLD)}\\n`));
+  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0', OLD));
+  assert.deepEqual(renamed(), [profile()], 'image and previousImage arrive in one rename');
   assert.equal(statSync(profilePath).mode & 0o777, 0o600);
   assert.equal(backups().length, 1);
   assert.equal(readFileSync(path.join(path.dirname(profilePath), backups()[0]), 'utf8'), profileText(OLD));
@@ -1058,7 +1070,7 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(imageBuilds(run), []);
   assert.match(run.stdout, / {4}managed-runner +unchanged\n {4}imageRevision +unchanged\n {4}imageVersion +unchanged\n/);
-  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0'));
+  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0', OLD));
   assert.equal(backups().length, 1);
   assert.ok(!ups(run).some((call) => call.includes('--force-recreate apiserver')), ups(run).join('\n'));
 
@@ -1072,42 +1084,76 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
   assert.equal(run.status, 0, run.output);
   const plan = fixture.run(upgrade, ['--plan', c3]);
   assert.equal(plan.status, 0, plan.output);
-  assert.match(plan.stdout, new RegExp(`-> ${escaped(digestOf(image('0.2.0')))}\n {4}imageRevision +${c1}\\n {18}-> ${c3}\\n {4}imageVersion +0\\.1\\.0\\n {18}-> 0\\.2\\.0\\n`));
-  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0'), 'a plan changes nothing');
+  assert.match(plan.stdout, new RegExp(`-> ${escaped(digestOf(image('0.2.0')))}\n {4}imageRevision +${c1}\\n {18}-> ${c3}\\n {4}imageVersion +0\\.1\\.0\\n {18}-> 0\\.2\\.0\\n {4}previousImage +${escaped(OLD)}\\n {18}-> ${escaped(digestOf(image('0.1.0')))}\\n`));
+  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0', OLD), 'a plan changes nothing');
   run = fixture.run(upgrade, ['--deploy', c3]);
   assert.equal(run.status, 0, run.output);
-  assert.equal(profile(), profileText(digestOf(image('0.2.0')), c3, '0.2.0'));
+  assert.equal(profile(), profileText(digestOf(image('0.2.0')), c3, '0.2.0', digestOf(image('0.1.0'))));
   assert.equal(backups().length, 2);
 
   // The rollback to the commit between the releases: the first release's image again, and nothing built.
   run = fixture.run(upgrade, ['--deploy', c2]);
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(run.build.filter((call) => /^(compose build|build|push) /.test(call.args)), [], run.output);
-  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0'));
+  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0', digestOf(image('0.2.0'))));
 
   // A profile an earlier deploy wrote, with the image and revision but no version: the deploy backfills the version.
-  writeFileSync(profilePath, profileText(digestOf(image('0.1.0')), c1));
+  const stays = { image: digestOf(image('0.1.0')), imageRevision: c1, imageVersion: '0.1.0', previousImage: OLD, maxConcurrent: 2 };
+  writeFileSync(profilePath, profileText(digestOf(image('0.1.0')), c1, undefined, OLD));
   run = fixture.run(upgrade, ['--plan', c2]);
   assert.match(run.stdout, / {4}managed-runner +unchanged\n {4}imageRevision +unchanged\n {4}imageVersion +\(none\)\n {18}-> 0\.1\.0\n/);
-  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1), 'a plan changes nothing');
+  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, undefined, OLD), 'a plan changes nothing');
   run = fixture.run(upgrade, ['--deploy', c2]);
   assert.equal(run.status, 0, run.output);
-  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0'));
+  assert.deepEqual(runnerOf(), stays);
   assert.match(run.stdout, /==> apiserver: recreate, without a gap/);
 
   // A wrong version and revision on the right image are set right in place.
-  writeFileSync(profilePath, profileText(digestOf(image('0.1.0')), 'b'.repeat(40), '0.0.1'));
+  writeFileSync(profilePath, profileText(digestOf(image('0.1.0')), 'b'.repeat(40), '0.0.1', OLD));
   run = fixture.run(upgrade, ['--deploy', c2]);
   assert.equal(run.status, 0, run.output);
-  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0'));
+  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0', OLD));
 
   // All right: nothing is written, no backup is made, and the apiserver is not replaced.
   const kept = backups().length;
   run = fixture.run(upgrade, ['--deploy', c2]);
   assert.equal(run.status, 0, run.output);
-  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0'));
+  assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0', OLD));
   assert.equal(backups().length, kept);
   assert.ok(!ups(run).some((call) => call.includes('--force-recreate')), ups(run).join('\n'));
+
+  // A profile written on one line: previousImage is inserted inline, replaced by the next image, and a rollback swaps the
+  // two, though the one it names is the one the deploy is going to.
+  const oneLine = `{"backend":"kubernetes","runner":{"image":"${OLD}","maxConcurrent":2}}\n`;
+  writeFileSync(profilePath, oneLine);
+  for (const [commit, to, from] of [[c2, '0.1.0', OLD], [c3, '0.2.0', digestOf(image('0.1.0'))], [c2, '0.1.0', digestOf(image('0.2.0'))]]) {
+    run = fixture.run(upgrade, ['--deploy', commit]);
+    assert.equal(run.status, 0, run.output);
+    assert.equal(profile().split('\n').length, 2, profile());
+    assert.equal(runnerOf().image, digestOf(image(to)));
+    assert.equal(runnerOf().previousImage, from);
+    assert.equal(profile().split('"previousImage"').length, 2, profile());
+  }
+
+  // A runner.image set by hand and not pinned by digest never becomes previousImage: the apiserver would refuse the whole
+  // profile for it. Whatever previousImage the profile had goes too, wherever it sits, and the deploy says why.
+  const unpinned = `${REGISTRY}/orbit-cloud-runner:latest`;
+  const had = `"previousImage": "${OLD}"`;
+  for (const text of [
+    profileText(unpinned),
+    profileText(unpinned, undefined, undefined, OLD),
+    profileText(unpinned).replace('"maxConcurrent": 2\n', `"maxConcurrent": 2,\n    ${had}\n`),
+    `{"backend":"kubernetes","runner":{"image":"${unpinned}",${had},"maxConcurrent":2}}\n`,
+    `{"backend":"kubernetes","runner":{"image":"${unpinned}","maxConcurrent":2,${had}}}\n`,
+  ]) {
+    writeFileSync(profilePath, text);
+    rmSync(renames, { force: true });
+    run = fixture.run(upgrade, ['--deploy', c2], { FAKE_MV_LOG: renames });
+    assert.equal(run.status, 0, run.output);
+    assert.deepEqual(runnerOf(), { image: digestOf(image('0.1.0')), imageRevision: c1, imageVersion: '0.1.0', maxConcurrent: 2 }, text);
+    assert.deepEqual(renamed(), [profile()], 'in one rename');
+    assert.match(run.stdout, new RegExp(` {4}previousImage +none: ${escaped(unpinned)} is not pinned by digest\n`));
+  }
 });
 
 test('publishing the hosted runners\' image refuses what is no release, and pushes nothing it could not check', { skip: !realDocker && 'needs docker on PATH for the fixture' }, (t) => {

@@ -60,7 +60,7 @@ export const DSH_STATE_LABEL: Record<Exclude<DshRunnerState, 'ready'>, string> =
 /** One sentence on what to do about it. */
 export const DSH_STATE_HINT: Record<Exclude<DshRunnerState, 'ready'>, string> = {
   updateRunner: 'This runner predates DeepSeek Harness. It updates itself when no session is running on it.',
-  unsupportedPlatform: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only.',
+  unsupportedPlatform: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only.',
   notInstalled: 'Install DeepSeek Harness on this runner from the Machines & models page.',
   unsupportedVersion: 'This runner has a DeepSeek Harness version Orbit does not support. Reinstall it from the Machines & models page.',
 };

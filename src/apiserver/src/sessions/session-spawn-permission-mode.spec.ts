@@ -13,6 +13,7 @@ function makeService(
   accountDefault: string | null = null,
 ) {
   const createdDtos: Array<{ permissionMode?: string }> = [];
+  const createdOpts: Array<{ unnamedPermissionMode?: string } | undefined> = [];
   const writes: unknown[] = [];
   const prisma = {
     session: {
@@ -39,11 +40,13 @@ function makeService(
   (service as unknown as { create: SessionsService['create'] }).create = (async (
     _ownerId: string,
     dto: unknown,
+    opts?: { unnamedPermissionMode?: string },
   ) => {
     createdDtos.push(dto as { permissionMode?: string });
+    createdOpts.push(opts);
     return { id: 'spawned', status: RunStatus.PENDING, title: 'spawned', workspaceId: null };
   }) as SessionsService['create'];
-  return { service, createdDtos, writes };
+  return { service, createdDtos, createdOpts, writes };
 }
 
 // The posture is a property of the run, and a spawned run is precisely the one nobody is watching:
@@ -60,14 +63,17 @@ test('a spawned session runs the permission mode the caller picked', async () =>
   assert.equal(createdDtos[0].permissionMode, 'plan');
 });
 
-// Omitted stays omitted rather than being resolved here: create() materializes the account default
-// onto the row, and a second fallback in this path would quietly outrank it.
-test('omitting the mode leaves the account default to create()', async () => {
-  const { service, createdDtos } = makeService();
+// Omitted, the child starts in Auto whatever the account default: a Plan default made an agent's child refuse
+// every command it was opened to run. It goes to create() as the default for an unnamed mode rather than as a
+// named one, so a root runner or Cursor CLI substitutes a mode it keeps instead of refusing it.
+test('omitting the mode starts the child in Auto, not the account default', async () => {
+  const { service, createdDtos, createdOpts } = makeService(null, 'auto', 'plan');
 
-  await service.spawnFromSession('owner', 'root', { prompt: 'ship it' });
+  const answer = await service.spawnFromSession('owner', 'root', { prompt: 'ship it' });
 
   assert.equal(createdDtos[0].permissionMode, undefined);
+  assert.equal(createdOpts[0]?.unnamedPermissionMode, 'auto');
+  assert.equal(answer.permissionModeNote, undefined);
 });
 
 // The same flag reaches the headless bridge (`orbit session create --permission-mode` outside any
@@ -109,8 +115,8 @@ test('an invented permission mode is refused before a session exists', async () 
 });
 
 // The table in common/permission-mode.spec.ts is what is wider than what. These are what the door does
-// about it: a mode the caller named is refused before anything is written, and with none named the
-// account's default gives way to the parent's own mode, and the answer says so.
+// about it: a mode the caller named is refused before anything is written, and with none named Auto
+// gives way to the parent's own mode where it is wider, and the answer says so.
 test('a wider mode named is refused, with what to do instead, and nothing is written', async () => {
   const { service, createdDtos, writes } = makeService(null, 'plan');
 
@@ -139,7 +145,7 @@ test('a mode the parent may start goes through as named', async () => {
   assert.equal(answer.permissionModeNote, undefined);
 });
 
-test('no mode named: a default wider than the parent gives way to the parent, and the answer says so', async () => {
+test('no mode named: Auto wider than the parent gives way to the parent, and the answer says so', async () => {
   const { service, createdDtos } = makeService(null, 'default', 'auto');
 
   const answer = await service.spawnFromSession('owner', 'root', { prompt: 'work' });
@@ -149,13 +155,13 @@ test('no mode named: a default wider than the parent gives way to the parent, an
   assert.match(answer.permissionModeNote!, /Started in "default"/);
 });
 
-test('no mode named: a default the parent may start is left to create()', async () => {
+test('no mode named: a narrower account default does not narrow the child below the parent', async () => {
   const { service, createdDtos } = makeService(null, 'default', 'plan');
 
   const answer = await service.spawnFromSession('owner', 'root', { prompt: 'work' });
 
-  assert.equal(createdDtos[0].permissionMode, undefined);
-  assert.equal(answer.permissionModeNote, undefined);
+  assert.equal(createdDtos[0].permissionMode, 'default');
+  assert.match(answer.permissionModeNote!, /Started in "default"/);
 });
 
 // `spawnForServiceToken` has no parent: the workspace pin on the token is the whole authorization.

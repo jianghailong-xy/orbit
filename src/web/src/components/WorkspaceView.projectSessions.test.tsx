@@ -829,6 +829,37 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(titles()).toContain(LOOSE.title);
   });
 
+  it('comes back with the conversation when the workspace is left and opened again', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    // The sidebar's workspace row: the workspace's own address, which reopens the conversation it last had open.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown().split('?')[0]).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    // A conversation left with no column comes back with none.
+    await click([...listColumn().querySelectorAll('.session-row:not(.session-project-row)')]
+      .find((el) => el.querySelector('.session-title')?.textContent === LOOSE.title), 'the loose session in the list');
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
+    expect(column()).toBeNull();
+  });
+
+  it('opens the column when the workspace lands on its coordinator, even one it had open without it', async () => {
+    // The coordinator opened by its address alone: no column beside it.
+    await mount(undefined, `/sessions/${COORDINATOR.id}`);
+    await settle();
+    expect(column()).toBeNull();
+    // The sidebar's workspace row lands on it, as a click on its project row opens it.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown().split('?')[0]).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+  });
+
   it('closes the column when a session in no project is clicked in the list', async () => {
     await mount();
     await click(projectRow(), 'the project row');
