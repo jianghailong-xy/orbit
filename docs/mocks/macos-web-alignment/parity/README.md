@@ -38,9 +38,10 @@ the verdict for each page and size says which client moved:
 - **Pixels.** A pixel counts as changed only when (a) no pixel within one point of it on the other picture is
   close in colour (40 of 255 per channel), in both directions, and (b) the two pictures blurred over 3×3 still
   differ there by more than 24. Font antialiasing and text drawn half a point off therefore don't count. Changed
-  pixels are grouped on an 8-point grid into regions. A region is dropped when shifting it by one pixel in some
-  direction makes it match: the same content, moved by a fraction of a point (for example, centred text in a column
-  whose width rounded differently). Each remaining region is reported with its box in points and its zone: sidebar,
+  pixels are grouped on an 8-point grid into regions. A region is dropped when it matches once the new picture is
+  shifted by up to one pixel, or by half a pixel (resampled): the same content, moved by a fraction of a point (for
+  example, the Mac's centred "Drive chat is not available on this server", whose column width rounds differently
+  from run to run). The report lists the regions it dropped this way. Each remaining region is reported with its box in points and its zone: sidebar,
   page head (the top 80 pt of the panel) or page body.
 - **Layout boxes (web).** `harness/web-shots.mjs` writes `<page>-<size>-web.boxes.json` beside each picture.
   It lists every visible element that has its own words or is a control, with its box, colours, type, corner

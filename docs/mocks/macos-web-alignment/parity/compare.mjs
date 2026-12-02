@@ -169,19 +169,37 @@ function changedPixels(differs, w, h, mask) {
   return changed;
 }
 
-/**
- * Whether a region is the accepted one drawn up to one pixel off (text whose line or column moved by a fraction of a
- * point): shifted by the best of the nine offsets within one pixel, fewer than `regionPixels` of its pixels differ.
- */
-function subPixelMove(differs, r, mask, w) {
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      if (!dx && !dy) continue;
-      let left = 0;
-      for (let y = r.y; y < r.y + r.h && left < TOL.regionPixels; y++) {
-        for (let x = r.x; x < r.x + r.w && left < TOL.regionPixels; x++) if (!mask[y * w + x] && differs(x, y, dx, dy)) left++;
+/** The picture resampled half a pixel right (sx = 1), down (sy = 1) or both: each pixel the mean of its 2 or 4. */
+function halfShift({ width: w, height: h, data }, sx, sy) {
+  const out = new Uint8Array(data.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const x1 = Math.min(w - 1, x + sx), y1 = Math.min(h - 1, y + sy);
+      for (let c = 0; c < 4; c++) {
+        out[(y * w + x) * 4 + c] = (data[(y * w + x) * 4 + c] + data[(y * w + x1) * 4 + c] + data[(y1 * w + x) * 4 + c] + data[(y1 * w + x1) * 4 + c] + 2) >> 2;
       }
-      if (left < TOL.regionPixels) return true;
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+/**
+ * Whether a region is the accepted one drawn less than a pixel or two off (centred text in a column whose width
+ * rounded differently, a line that moved by a fraction of a point): the new picture as it is, or resampled half a
+ * pixel across, down or both, shifted by the best offset within one pixel, leaves fewer than `regionPixels` of the
+ * region's pixels differing. A recoloured, reworded or redrawn region differs at every offset.
+ */
+function subPixelMove(tests, r, mask, w) {
+  for (const [k, differs] of tests().entries()) {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!k && !dx && !dy) continue;
+        let left = 0;
+        for (let y = r.y; y < r.y + r.h && left < TOL.regionPixels; y++) {
+          for (let x = r.x; x < r.x + r.w && left < TOL.regionPixels; x++) if (!mask[y * w + x] && differs(x, y, dx, dy)) left++;
+        }
+        if (left < TOL.regionPixels) return true;
+      }
     }
   }
   return false;
@@ -374,7 +392,9 @@ for (const p of pages) {
       const differs = pixelTest(before, after);
       const changed = changedPixels(differs, after.width, after.height, mask);
       const found = regionsOf(changed, after.width, after.height);
-      const regions = found.filter((r) => !subPixelMove(differs, r, mask, after.width));
+      let shifted = null;
+      const tests = () => (shifted ??= [differs, ...[[1, 0], [0, 1], [1, 1]].map(([sx, sy]) => pixelTest(before, halfShift(after, sx, sy)))]);
+      const regions = found.filter((r) => !subPixelMove(tests, r, mask, after.width));
       if (found.length > regions.length) out.subPixel = found.length - regions.length;
       for (const r of regions) {
         const pt = { x: Math.round(r.x / scale), y: Math.round(r.y / scale), w: Math.round(r.w / scale), h: Math.round(r.h / scale) };
@@ -420,6 +440,8 @@ const lines = [
   ...results.map((p) => `| ${p.title} (\`${p.key}\`) | ${p.sizes.map((e) => (e.drift ? `**${e.verdict}**` : e.verdict)).join(' | ')} | ${p.accepted.length} |`),
   '',
 ];
+const discounted = results.flatMap((p) => p.sizes.flatMap((e) => Object.entries(e.sides).filter(([, s]) => s.subPixel).map(([side, s]) => `${p.key} ${e.size} ${SIDE_NAME[side]} (${s.subPixel})`)));
+if (discounted.length) lines.push(`Not counted, as the accepted content drawn less than a pixel off: ${discounted.join(', ')}.`, '');
 for (const p of results) {
   lines.push(`## ${p.title} (\`${p.key}\`)`, '');
   if (!p.drift) lines.push('No new difference.', '');
