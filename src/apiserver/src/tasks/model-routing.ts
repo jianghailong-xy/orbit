@@ -122,8 +122,13 @@ function clampEffort(wanted: string, levels: readonly string[] | undefined): str
  *  drops its level suffix first (`claude-opus-5-5-high`), which only the engine tells apart from a name's own
  *  ending. Null when no row is it. */
 export function modelTierRowOf(model: string, table: readonly ModelTierRow[], engine?: string | null): ModelTierRow | null {
-  const key = modelRuleKey(engine === AgentProvider.ANTIGRAVITY ? antigravityBaseModel(model) : model);
+  const key = tierKey(model, engine);
   return table.find((row) => row.ruleKeys.includes(key)) ?? null;
+}
+
+/** The key a catalogue id is matched to the table by. */
+function tierKey(model: string, engine?: string | null): string {
+  return modelRuleKey(engine === AgentProvider.ANTIGRAVITY ? antigravityBaseModel(model) : model);
 }
 
 /** The lowest tier a row of the table serves; null for none. */
@@ -131,22 +136,85 @@ export function lowestTier(row: ModelTierRow | null): ModelRoutingLevel | null {
   return row ? MODEL_ROUTING_LEVELS.find((level) => row.tiers[level]) ?? null : null;
 }
 
+/** A rule key split at its version, the first run of digits joined by `-`: `gpt-6-2-sol` is `gpt-{v}-sol` at [6, 2].
+ *  Null for a key with no digits. */
+function versionSplit(key: string): { template: string; version: number[] } | null {
+  const run = /\d+(?:-\d+)*/.exec(key);
+  if (!run) return null;
+  return {
+    template: `${key.slice(0, run.index)}{v}${key.slice(run.index + run[0].length)}`,
+    version: run[0].split('-').map(Number),
+  };
+}
+
+/** Positive when version `a` is higher than `b`; a part one of them lacks is 0. */
+function compareVersions(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const order = (a[i] ?? 0) - (b[i] ?? 0);
+    if (order) return order;
+  }
+  return 0;
+}
+
+/** What the model tier table says of one model of a catalogue. */
+export interface CatalogueMatch {
+  /** The row whose tiers the model takes: its own, else the one it inherits. Null: untiered. */
+  row: ModelTierRow | null;
+  /** The name of `row` when the model inherits it as a later version: its tiers are unmeasured for this model. */
+  inheritedFrom: string | null;
+}
+
+/** A catalogue matched to the model tier table (docs/model-tier-table-design.md §3), aligned with `models`: each
+ *  takes its own row (modelTierRowOf), else inherits one as a later version. A model's predecessor is the row with
+ *  the same template (versionSplit) at the highest version below the model's, and of the models of one predecessor
+ *  only the highest version in this catalogue inherits it (every spelling of it). */
+export function matchCatalogue(models: readonly string[], table: readonly ModelTierRow[], engine?: string | null): CatalogueMatch[] {
+  const versions = table.flatMap((row) => row.ruleKeys.flatMap((key) => {
+    const split = versionSplit(key);
+    return split ? [{ row, ...split }] : [];
+  }));
+  const newest = new Map<ModelTierRow, number[]>();
+  const matched = models.map((model) => {
+    const own = modelTierRowOf(model, table, engine);
+    const split = own ? null : versionSplit(tierKey(model, engine));
+    if (!split) return { own, heir: null };
+    const [predecessor] = versions
+      .filter((entry) => entry.template === split.template && compareVersions(entry.version, split.version) < 0)
+      .sort((a, b) => compareVersions(b.version, a.version));
+    if (!predecessor) return { own, heir: null };
+    const held = newest.get(predecessor.row);
+    if (!held || compareVersions(split.version, held) > 0) newest.set(predecessor.row, split.version);
+    return { own, heir: { row: predecessor.row, version: split.version } };
+  });
+  return matched.map(({ own, heir }) => {
+    if (own || !heir || compareVersions(heir.version, newest.get(heir.row)!) < 0) return { row: own, inheritedFrom: null };
+    return { row: heir.row, inheritedFrom: heir.row.name };
+  });
+}
+
 /** A catalogue's tier rows by the model tier table: at each tier, the rows that serve it in the table's position
- *  order, each with the first model of the catalogue it matches (modelTierRowOf) at the row's effort for that tier,
- *  clamped to the model's own levels; then every other model untiered (reachable by name). */
+ *  order, each with the first model of the catalogue that inherits it and then the first it matches (matchCatalogue),
+ *  at the row's effort for that tier, clamped to the model's own levels; then every other model untiered (reachable
+ *  by name). */
 function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], table: readonly ModelTierRow[]): SubagentModelRow[] {
   const ordered = [...table].sort((a, b) => a.position - b.position);
-  const rowOf = catalog.map((model) => modelTierRowOf(model.value, ordered, engine));
+  const matches = matchCatalogue(catalog.map((model) => model.value), ordered, engine);
   const rows: SubagentModelRow[] = [];
   const tiered = new Set<string>();
   for (const level of MODEL_ROUTING_LEVELS) {
     for (const entry of ordered) {
       const wanted = entry.tiers[level];
       if (!wanted) continue;
-      const model = catalog[rowOf.indexOf(entry)];
-      if (!model) continue;
-      rows.push({ model: model.value, effort: clampEffort(wanted, model.reasoningLevels), level });
-      tiered.add(model.value);
+      // The later version first: it is placed just before its predecessor (design §7, A2).
+      for (const inheritedFrom of [entry.name, null]) {
+        const model = catalog[matches.findIndex((match) => match.row === entry && match.inheritedFrom === inheritedFrom)];
+        if (!model) continue;
+        rows.push({
+          model: model.value, effort: clampEffort(wanted, model.reasoningLevels), level,
+          ...(inheritedFrom ? { inheritedFrom } : {}),
+        });
+        tiered.add(model.value);
+      }
     }
   }
   return [...rows, ...catalog.filter((row) => !tiered.has(row.value)).map((row) => ({ model: row.value, effort: null, level: null }))];
@@ -885,6 +953,9 @@ export interface SubagentModelRow {
   /** On a provider's own model space: where the row's tier came from, the owner or the catalogue (a preset's tier or
    *  the model tier table's row). Step 1 of the two-step order prefers the owner's tier (§4.2). */
   source?: 'catalogue' | 'owner' | null;
+  /** The model tier table row this model takes its tier from as a later version (matchCatalogue), by name: the
+   *  tier is unmeasured for this model. Absent on every other row. */
+  inheritedFrom?: string;
 }
 
 /** One engine a provider runs on, as the parent's runner sees it. */
@@ -1050,7 +1121,8 @@ const OPTIMIZE_LABEL = { cost: 'Cost', balance: 'Balance', intelligence: 'Intell
  * The built-in tier table's rows for an engine's runner-reported catalogue: Claude's families at the
  * table's efforts, the family's first model by catalogue priority (as routeTaskRun picks it), and Codex's
  * runner default at each effort, and Kimi's first reported model of each tier. Every other engine's
- * catalogue is tiered by the model tier table (modelTierRows); a model no row matches has no tier. On every engine a model
+ * catalogue is tiered by the model tier table (modelTierRows); a model that neither matches a row nor inherits one
+ * (matchCatalogue) has no tier. On every engine a model
  * the owner tiers (builtinModelTiers) takes the owner's tier instead (withOwnerTiers).
  */
 type SubagentCatalogInput = Pick<SubagentRoutingInput, 'modelCatalog' | 'runtimeDefaultModels' | 'builtinModelTiers' | 'modelTiers'>;

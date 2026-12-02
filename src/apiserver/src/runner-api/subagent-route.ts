@@ -30,7 +30,8 @@ import {
   familyNewest,
   lowestTier,
   MODEL_ROUTING_LEVELS,
-  modelTierRowOf,
+  matchCatalogue,
+  type CatalogueMatch,
   type BuiltinModelTiers,
   type ModelRoutingLevel,
   routeSubagent,
@@ -82,18 +83,18 @@ interface KeyModelRow extends SubagentModelRow {
 }
 
 /** One model of a key's own list as a tier row: the tier its preset ships for it, else the one the owner set
- *  (model_provider.model_tiers), else the lowest tier of its row of the model tier table (modelTierRowOf), and its
- *  price. */
+ *  (model_provider.model_tiers), else the lowest tier of the model tier table row it takes (`match`,
+ *  matchCatalogue: its own, or the one it inherits as a later version), and its price. */
 function keyModelRow(
   model: ProviderPresetModel,
   shipped: readonly ProviderPresetModel[],
   ownerTiers: unknown,
-  table: readonly ModelTierRow[],
+  match: CatalogueMatch,
 ): KeyModelRow {
   const preset = shipped.find((entry) => entry.value === model.value);
   const set = ownerTiers && typeof ownerTiers === 'object' ? (ownerTiers as Record<string, unknown>)[model.value] : undefined;
   const owner = MODEL_TIERS.find((tier) => tier === set) ?? null;
-  const tabled = preset?.tier || owner ? null : lowestTier(modelTierRowOf(model.value, table));
+  const tabled = preset?.tier || owner ? null : lowestTier(match.row);
   return {
     model: model.value,
     effort: null,
@@ -103,7 +104,27 @@ function keyModelRow(
     source: preset?.tier || tabled ? 'catalogue' : owner ? 'owner' : null,
     // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
     editable: !preset?.tier,
+    ...(tabled && match.inheritedFrom ? { inheritedFrom: match.inheritedFrom } : {}),
   };
+}
+
+/** A key's own list as tier rows (keyModelRow), in its order, except that a model that inherits a row's tier is
+ *  moved just before the listed model of that row (docs/model-tier-table-design.md §7, A2). */
+export function keyModelRows(
+  models: readonly ProviderPresetModel[],
+  shipped: readonly ProviderPresetModel[],
+  ownerTiers: unknown,
+  table: readonly ModelTierRow[],
+): KeyModelRow[] {
+  const matches = matchCatalogue(models.map((model) => model.value), table);
+  const entries = models.map((model, i) => ({ match: matches[i], row: keyModelRow(model, shipped, ownerTiers, matches[i]) }));
+  const ordered = entries.filter((entry) => !entry.row.inheritedFrom);
+  entries.forEach((heir, i) => {
+    if (!heir.row.inheritedFrom) return;
+    const before = ordered.findIndex((entry) => entry.match.row === heir.match.row && !entry.match.inheritedFrom);
+    ordered.splice(before < 0 ? i : before, 0, heir);
+  });
+  return ordered.map((entry) => entry.row);
 }
 
 const MODEL_TIERS = ['S', 'M', 'L', 'XL'] as const;
@@ -313,7 +334,7 @@ async function readConfiguredProviders(
           ? { engine, prices: catalogPrices(shipped, catalog, engine) }
           : {
             engine,
-            models: (Array.isArray(own) ? own : []).map((model) => keyModelRow(model, presetModels, row.modelTiers, modelTiers)),
+            models: keyModelRows(Array.isArray(own) ? own : [], presetModels, row.modelTiers, modelTiers),
             defaultModel: overlaid.defaultModel,
           }
       )),
