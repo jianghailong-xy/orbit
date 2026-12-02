@@ -353,6 +353,20 @@ public enum RunnerPageCopy {
         "Approving gives it a new credential and the old one stops working; its workspaces and history "
         + "stay. A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
 
+    // The request a register link opened, drawn as the web /enroll page draws it: its title, the
+    // lines under it, and the page a link past its ten minutes opens on.
+    public static let RUNNER_ENROLL_TITLE = "Approve this machine?"
+    public static let RUNNER_ENROLL_REREGISTER_TITLE = "Re-register this machine?"
+    public static let RUNNER_ENROLL_LEAD =
+        "A terminal ran orbit register and is waiting. Approve only if that was you, just now."
+    public static let RUNNER_ENROLL_CODE_HINT = "It should match the code in your terminal."
+    public static let RUNNER_ENROLL_NOTE =
+        "Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any "
+        + "time in Settings → Machines & models."
+    public static let RUNNER_ENROLL_EXPIRED = "This link has expired"
+    public static let RUNNER_ENROLL_EXPIRED_DETAIL =
+        "A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one."
+
     public static func runnerInstallCommandUnix(origin: String) -> String {
         "curl -fsSL \(origin)/install.sh | bash"
     }
