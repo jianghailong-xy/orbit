@@ -284,7 +284,7 @@ describe('NewSessionProviderHero on a fallback', () => {
     const html = fallbackMarkup('claude', [configured[0], anthropic], [claudeIn]);
     expect(html).toContain('aria-label="Engine: Claude Code"');
     expect(html).toContain('Using <b>DeepSeek</b>');
-    expect(html).toContain('Anthropic unavailable on jdcloud');
+    expect(html).toContain('Anthropic unavailable on <span class="np-machine">jdcloud</span>');
     expect(html).toMatch(new RegExp(`<a href="/settings/machines/${encodeId(RUNNER_ID)}\\?engine=claude"[^>]*>Details</a>`));
     expect(html).not.toContain('Region not supported on this runner');
     expect(html).not.toContain('can run a session yet');
@@ -309,20 +309,20 @@ describe('NewSessionProviderHero on a fallback', () => {
       </MemoryRouter>,
     );
     // OrbitKit's fallbackLine says the same words (DraftFallbackTests).
-    expect(html).toContain('Claude Code: Not signed in on jdcloud');
+    expect(html).toContain('Claude Code: Not signed in on <span class="np-machine">jdcloud</span>');
     expect(html).toContain('Fix it');
   });
 
   it('names the engine that could not run when it moved to another one (board ③)', () => {
     const html = fallbackMarkup('anthropic', [anthropic], [claudeIn, codexIn]);
     expect(html).toContain('aria-label="Engine: Codex"');
-    expect(html).toContain('Claude Code can’t run on jdcloud: Region not supported');
+    expect(html).toContain('Claude Code can’t run on <span class="np-machine">jdcloud</span>: Region not supported');
   });
 
   it('keeps the reason and offers another provider when nothing here runs (board ④)', () => {
     const html = fallbackMarkup('claude', [anthropic], [claudeIn]);
     expect(html).toContain('Region not supported on this runner');
-    expect(html).toContain('Nothing on jdcloud can run a session yet.');
+    expect(html).toContain('Nothing on <span class="np-machine">jdcloud</span> can run a session yet.');
     expect(html).toContain('<a href="/settings/providers"');
     expect(html).toContain('Use another provider');
   });

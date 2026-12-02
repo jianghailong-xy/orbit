@@ -58,8 +58,9 @@ import { settleUnrunWakeTurns, signalDrainedWakeups } from '../runner-api/wake-t
 import {
   APISERVER_PROCESS_QUIET_AFTER_MS,
   RUNNER_SILENT_AFTER_MS,
+  RUNNER_OFFLINE_AFTER_MS,
   RunnerPresenceService,
-  runnerIsOnline,
+  presenceRowPresentSql,
   runnerPresentAt,
   type CellLosses,
   type RunnerBeats,
@@ -315,6 +316,69 @@ function claimedLongAgo(now: number) {
 const SWEEP_PAGE = 5_000;
 
 /**
+ * How many runners one statement of alertRunnerPresence reads. Each read binds a few values and no relation (the presence
+ * row is joined, not loaded by id), so this bounds what a page holds in memory, not what it binds: read with Prisma's
+ * `presence` relation, the cell's whole live fleet was one statement binding every runner id, which past 32,766 of them
+ * failed every sweep (P2029, the 2026-12-01 GCP cell load test; runner-presence-alert-scale.pg.spec.ts).
+ */
+const PRESENCE_ALERT_PAGE = 5_000;
+
+/** The runner aliased `runner`, joined to its presence row aliased `presence`, when it was last present (runnerPresentAt). */
+const PRESENT_AT = Prisma.sql`GREATEST(${presenceRowPresentSql('presence')}, runner."last_heartbeat_at")`;
+
+/** A runner's `timestamp(3)` columns hold UTC with no zone: bound as an ISO string, cast to exactly that instant. */
+function at(ms: number): Prisma.Sql {
+  return Prisma.sql`${new Date(ms).toISOString()}::timestamp`;
+}
+
+/** The runners past `after` in id order, a page of them: the keyset alertRunnerPresence pages its reads by. */
+function presencePage(after: string | null): { from: Prisma.Sql; to: Prisma.Sql } {
+  return {
+    from: after === null ? Prisma.empty : Prisma.sql`AND runner."id" > ${after}::uuid`,
+    to: Prisma.sql`ORDER BY runner."id" LIMIT ${PRESENCE_ALERT_PAGE}`,
+  };
+}
+
+/**
+ * The runners pushed offline that are online again at `now` (runnerIsOnline): not signed off, and present within
+ * RUNNER_OFFLINE_AFTER_MS. Only these, never the rest of the alerted ones, a page past `after`.
+ */
+export function runnersBackSql(now: number, after: string | null): Prisma.Sql {
+  const page = presencePage(after);
+  return Prisma.sql`
+    SELECT runner."id", runner."offline_alerted_at" AS "offlineAlertedAt"
+      FROM "runner" runner LEFT JOIN "runner_presence" presence ON presence."runner_id" = runner."id"
+     WHERE runner."offline_alerted_at" IS NOT NULL
+       AND runner."status" <> 'OFFLINE'
+       AND ${PRESENT_AT} >= ${at(now - RUNNER_OFFLINE_AFTER_MS)}
+       ${page.from}
+     ${page.to}`;
+}
+
+/**
+ * The runners not yet pushed offline whose silence is news at `now`, a page past `after`: last present (runnerPresentAt)
+ * more than RUNNER_REAP_AFTER_MS ago but within RUNNER_OFFLINE_ALERT_WITHIN_MS, with a beat — its own record or its
+ * presence row's — inside that hour; not signed off, not draining (NULL, from a runner too old to say, is not), and not
+ * Orbit-managed. The silence is judged here, so the read returns the silent runners and never the live fleet.
+ */
+export function runnersGoneSilentSql(now: number, after: string | null): Prisma.Sql {
+  const since = at(now - RUNNER_OFFLINE_ALERT_WITHIN_MS);
+  const page = presencePage(after);
+  return Prisma.sql`
+    SELECT runner."id", ${PRESENT_AT} AS "presentAt"
+      FROM "runner" runner LEFT JOIN "runner_presence" presence ON presence."runner_id" = runner."id"
+     WHERE runner."offline_alerted_at" IS NULL
+       AND runner."status" <> 'OFFLINE'
+       AND runner."heartbeat_draining" IS NOT TRUE
+       AND NOT EXISTS (SELECT 1 FROM "managed_runner" managed WHERE managed."runner_id" = runner."id")
+       AND (runner."last_heartbeat_at" >= ${since} OR presence."last_beat_at" >= ${since})
+       AND ${PRESENT_AT} >= ${since}
+       AND ${PRESENT_AT} < ${at(now - RUNNER_REAP_AFTER_MS)}
+       ${page.from}
+     ${page.to}`;
+}
+
+/**
  * Background sweeper for interactive sessions (Route B). Without it, a session
  * whose runner dies mid-turn would sit RUNNING forever, leaking an active-turn slot.
  * An AWAITING_INPUT session is intentionally independent of runner liveness. One apiserver process
@@ -419,12 +483,13 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
    * Orbit-managed runner sleeps by design: none of them is pushed. `offline_alerted_at` records the alert (migration
    * 1800); set and cleared by a conditional update, so each is sent once whichever process sweeps. Only a runner whose
    * offline push was sent is pushed back online.
+   *
+   * Both reads judge presence in SQL and are paged by runner id (`runnersBackSql`, `runnersGoneSilentSql`): they return
+   * the runners back and the runners gone silent, never the live fleet around them.
    */
   async alertRunnerPresence(now: number = Date.now()): Promise<void> {
     if (!this.push) return;
-    const liveness = { id: true, offlineAlertedAt: true, heartbeatDraining: true, ...RUNNER_LIVENESS } as const;
-    for (const r of await this.prisma.runner.findMany({ where: { offlineAlertedAt: { not: null } }, select: liveness })) {
-      if (!runnerIsOnline(r, now)) continue;
+    for await (const r of this.pagesOf<{ id: string; offlineAlertedAt: Date }>((after) => runnersBackSql(now, after))) {
       const cleared = await this.prisma.runner.updateMany({
         where: { id: r.id, offlineAlertedAt: r.offlineAlertedAt },
         data: { offlineAlertedAt: null },
@@ -432,35 +497,27 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       if (cleared.count === 1) void this.push.notifyRunnerPresence(r.id, 'online');
     }
     if (this.databaseRefusedWorkLastSweep || (await this.silenceHold(now)) !== null) return;
-    const since = new Date(now - RUNNER_OFFLINE_ALERT_WITHIN_MS);
-    const silent = await this.prisma.runner.findMany({
-      where: {
-        offlineAlertedAt: null,
-        status: { not: 'OFFLINE' },
-        managedRunner: { is: null },
-        // `not: true` alone would leave out NULL, a runner too old to say whether it drains.
-        AND: [
-          { OR: [{ heartbeatDraining: null }, { heartbeatDraining: false }] },
-          { OR: [{ lastHeartbeatAt: { gte: since } }, { presence: { lastBeatAt: { gte: since } } }] },
-        ],
-      },
-      select: liveness,
-    });
-    const gone = silent.filter((r) => {
-      const at = runnerPresentAt(r)?.getTime();
-      return at !== undefined && at >= since.getTime() && now - at > RUNNER_REAP_AFTER_MS;
-    });
-    if (gone.length === 0) return;
-    const held = (await this.prisma.runnerMassDisconnect.findMany({
-      where: { lostTo: { gte: new Date(now - MASS_DISCONNECT_HOLD_MS) } },
-    })).map((row) => ({ from: row.lostFrom.getTime(), to: row.lostTo.getTime(), runners: row.runners, heard: row.heard }));
-    for (const r of gone) {
-      if (massDisconnectOf(held, r, now)) continue;
+    let held: MassDisconnect[] | undefined;
+    for await (const r of this.pagesOf<{ id: string; presentAt: Date }>((after) => runnersGoneSilentSql(now, after))) {
+      held ??= (await this.prisma.runnerMassDisconnect.findMany({
+        where: { lostTo: { gte: new Date(now - MASS_DISCONNECT_HOLD_MS) } },
+      })).map((row) => ({ from: row.lostFrom.getTime(), to: row.lostTo.getTime(), runners: row.runners, heard: row.heard }));
+      if (massDisconnectOf(held, { lastHeartbeatAt: r.presentAt }, now)) continue;
       const alerted = await this.prisma.runner.updateMany({
         where: { id: r.id, offlineAlertedAt: null },
         data: { offlineAlertedAt: new Date(now) },
       });
       if (alerted.count === 1) void this.push.notifyRunnerPresence(r.id, 'offline');
+    }
+  }
+
+  /** The rows of a read keyed by runner id, PRESENCE_ALERT_PAGE at a time: `page(after)` reads the ones past `after`. */
+  private async *pagesOf<Row extends { id: string }>(page: (after: string | null) => Prisma.Sql): AsyncGenerator<Row> {
+    for (let after: string | null = null; ;) {
+      const rows: Row[] = await this.prisma.$queryRaw<Row[]>(page(after));
+      yield* rows;
+      if (rows.length < PRESENCE_ALERT_PAGE) return;
+      after = rows.at(-1)!.id;
     }
   }
 

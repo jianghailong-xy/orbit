@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["S27N9A88JC.io.orbitd.app"],
+        "components": [
+          { "/": "/enroll", "?": { "code": "?*" }, "comment": "orbit register's approval link" },
+          { "/": "/tasks/*" },
+          { "/": "/sessions/*" },
+          { "/": "/projects/*" },
+          { "/": "/lists/*" }
+        ]
+      }
+    ]
+  }
+}

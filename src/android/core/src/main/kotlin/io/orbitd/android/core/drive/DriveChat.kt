@@ -46,13 +46,43 @@ data class DriveChatRow(
 @Serializable
 data class DriveChatFabCounts(val needsYou: Int = 0, val working: Boolean = false)
 
+/** What a new chat starts on (the composer's defaults), as the server computes it from the Orbit Cloud runner; always a Claude Code seed. */
+@Serializable
+data class DriveChatSeed(
+    val engine: String? = null,
+    val provider: String = "claude",
+    val providerBuiltin: Boolean = true,
+    val model: String? = null,
+    val effort: String? = null,
+)
+
+/** Why a new chat cannot start: the 409's code and the server's own words. */
+@Serializable
+data class DriveChatCloudReason(val code: String = "", val message: String = "")
+
+/**
+ * The owner's Orbit Cloud runner as the Drive chat reads it (`cloud` of `GET /api/drive/chats`, always present): [state] is `READY`, `ASLEEP`,
+ * `UPDATING`, `NO_MODEL`, `NOT_PROVISIONED`, `FAILED`, `UNAVAILABLE` or `OFF`. Every Drive chat runs there, so there is nothing to pick.
+ */
+@Serializable
+data class DriveChatCloud(
+    val state: String = "READY",
+    val runner: String? = null,
+    val online: Boolean = false,
+    val runnerId: String? = null,
+    val reason: DriveChatCloudReason? = null,
+    val seed: DriveChatSeed? = null,
+)
+
 /** `GET /api/drive/chats`. */
 @Serializable
 data class DriveChatList(
-    /** Where a new chat runs when it names none ("Runs in"), or null when there is none. */
+    /** The hidden Drive-chat workspace once the first chat made it, else null. Nothing draws it. */
     val workspace: DriveChatWorkspace? = null,
-    /** `LAST_CHAT` or `ORBIT_CLOUD`. */
+    /** Kept by the server for one release; not read. */
     val workspaceFrom: String? = null,
+    /** Whether a new chat can start on Orbit Cloud, and why not. */
+    val cloud: DriveChatCloud = DriveChatCloud(),
     val fab: DriveChatFabCounts = DriveChatFabCounts(),
     val chats: List<DriveChatRow> = emptyList(),
     val more: Boolean = false,
@@ -172,9 +202,24 @@ object DriveChatCopy {
     )
     const val HISTORY = "Drive chats"
     const val NO_HISTORY = "No Drive chats yet"
-    const val NO_WORKSPACE = "Add a machine or Orbit Cloud to chat about your files"
-    const val CHOOSE_WORKSPACE = "Choose where Drive chats run"
-    const val RUNS_IN = "Runs in"
+    const val RUNS_ON_CLOUD = "Runs on Orbit Cloud"
+    // Board docs/mocks/drive-chat/02-runs-on-cloud.html, the copy table (owner ruling 2026-12-01: c1 has no "(about 10 s)").
+    const val CLOUD_ASLEEP = "Orbit Cloud is asleep. Sending wakes it."
+    const val CLOUD_WAKING = "Waking Orbit Cloud…"
+    const val CLOUD_WAKING_NOTE = "Your message runs once it is up."
+    const val CLOUD_OFF = "Drive chat is not available on this server"
+    const val CLOUD_UNAVAILABLE = "Drive chat needs Orbit Cloud, which is not available for this account"
+    const val CLOUD_UPDATING = "Orbit Cloud is updating; try again in a few minutes"
+    const val CLOUD_FAILED = "Orbit Cloud failed"
+    const val CLOUD_FENCING = "Orbit Cloud is waiting for an operator"
+    const val CLOUD_DELETING = "Orbit Cloud is being removed"
+    const val OPEN_CLOUD = "Open Orbit Cloud"
+    const val NO_MODEL = "Orbit Cloud needs a model"
+    const val NO_MODEL_NOTE = "Sign in to an engine or add a model key to chat about your files."
+    const val ADD_MODEL = "Add a model"
+    const val NOT_PROVISIONED = "Drive chat runs on Orbit Cloud"
+    const val NOT_PROVISIONED_NOTE = "Orbit runs a runner for you on this server."
+    const val SET_UP = "Set up Orbit Cloud"
     const val NEW_CHAT = "New chat"
     const val OPEN_SESSION = "Open as a session"
     const val CLOSE = "Close chat"
@@ -226,8 +271,68 @@ enum class DriveMark(val label: String) { NEW("New"), MOVED("Moved"), RENAMED("R
 /** One line of a change card: `Moved` and what it was done to. */
 data class DriveChangeLine(val id: String, val kind: String, val detail: String)
 
+/** The one button a blocked frame may carry, and where it goes. */
+enum class DriveChatAction(val label: String) {
+    /** The Orbit Cloud machine page, where Retry is. */
+    OPEN_CLOUD(DriveChatCopy.OPEN_CLOUD),
+    /** Machines & models, to sign in an engine or add a model key. */
+    ADD_MODEL(DriveChatCopy.ADD_MODEL),
+    /** Machines & models' managed runner setup. */
+    SET_UP(DriveChatCopy.SET_UP),
+}
+
+/**
+ * What a new Drive chat's panel draws, from `cloud.state` (board 02-runs-on-cloud: (a) empty chat, c1 asleep, b1–b6 one frame per refusal):
+ * [Open] is the empty chat with its composer, under the line "Runs on Orbit Cloud", and [asleep] the line that says sending wakes the runner;
+ * [Blocked] is a title, the server's reason where the board draws one, and a button only where it can fix the problem.
+ */
+sealed interface DriveChatFrame {
+    data class Open(val asleep: Boolean) : DriveChatFrame
+    data class Blocked(val title: String, val note: String? = null, val action: DriveChatAction? = null) : DriveChatFrame
+}
+
 /** The Drive chat's reading rules: the same as the web's, so the clients agree on every card. */
 object DriveChatLogic {
+    /** The engines a Drive chat runs on (@orbit/shared DRIVE_CHAT_ENGINES): only those that ignore the drive's own project config. */
+    val ENGINES = listOf("claude")
+
+    /** The frame of a new chat for what the server says of Orbit Cloud. */
+    fun frame(cloud: DriveChatCloud): DriveChatFrame = when (cloud.state) {
+        "READY" -> DriveChatFrame.Open(asleep = false)
+        "ASLEEP" -> DriveChatFrame.Open(asleep = true)
+        "UPDATING" -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_UPDATING)
+        "NO_MODEL" -> DriveChatFrame.Blocked(DriveChatCopy.NO_MODEL, DriveChatCopy.NO_MODEL_NOTE, DriveChatAction.ADD_MODEL)
+        "NOT_PROVISIONED" -> DriveChatFrame.Blocked(DriveChatCopy.NOT_PROVISIONED, DriveChatCopy.NOT_PROVISIONED_NOTE, DriveChatAction.SET_UP)
+        "FAILED" -> failed(cloud.reason?.message)
+        "UNAVAILABLE" -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_UNAVAILABLE)
+        else -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_OFF)
+    }
+
+    /** FAILED says its state in the title and the server's reason under it (owner ruling 2026-12-01): fencing keeps the link, deleting has none. */
+    private fun failed(reason: String?): DriveChatFrame.Blocked = when {
+        reason?.contains("is FENCING") == true -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_FENCING, reason, DriveChatAction.OPEN_CLOUD)
+        reason?.contains("is DELETING") == true || reason?.contains("is DELETED") == true -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_DELETING, reason)
+        else -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_FAILED, reason, DriveChatAction.OPEN_CLOUD)
+    }
+
+    /**
+     * What the composer reads of a new Drive chat in place of a workspace row: the hidden workspace is no row of any list, and does not
+     * exist before the first chat, so the composer starts from `cloud.seed` on the Orbit Cloud runner (`lastEngine`, `lastProvider`, `lastModel`).
+     */
+    fun composerDetail(cloud: DriveChatCloud, workspace: DriveChatWorkspace?): JsonObject = buildJsonObject {
+        // The composer's menu is fixed to the engine its draft starts on, so a seed that names an engine Drive chats do not run on
+        // (the server never sends one) still starts on Claude Code, with that engine's provider and default model.
+        val seed = cloud.seed?.takeIf { it.engine in ENGINES } ?: DriveChatSeed(engine = ENGINES.first())
+        put("id", workspace?.id ?: "")
+        put("name", workspace?.name ?: "Drive")
+        cloud.runnerId?.let { put("runnerId", it) }
+        put("lastEngine", seed.engine ?: ENGINES.first())
+        put("lastProvider", seed.provider)
+        put("provider", seed.provider)
+        put("providerBuiltin", seed.providerBuiltin)
+        seed.model?.let { put("lastModel", it) }
+    }
+
     /** How many items a card lists before "and N more". */
     const val PREVIEW = 4
     /** The most items one message may name as selected. */
@@ -342,11 +447,10 @@ object DriveChatLogic {
      * The body of `POST /api/drive/chats`. The folder chip shown goes as `folderId` (null at the top level); none shown — crossed out —
      * goes as `noFolder`, so the agent is told of no folder rather than of the top level.
      */
-    fun createBody(text: String, clientTurnId: String, workspaceId: String?, context: DriveChatContext?, composer: JsonObject = JsonObject(emptyMap()),
+    fun createBody(text: String, clientTurnId: String, context: DriveChatContext?, composer: JsonObject = JsonObject(emptyMap()),
         attachmentIds: List<String> = emptyList()): JsonObject = buildJsonObject {
         put("text", text)
         put("clientTurnId", clientTurnId)
-        workspaceId?.takeIf { it.isNotEmpty() }?.let { put("workspaceId", it) }
         if (context == null) put("noFolder", true)
         else {
             put("folderId", context.folderId)

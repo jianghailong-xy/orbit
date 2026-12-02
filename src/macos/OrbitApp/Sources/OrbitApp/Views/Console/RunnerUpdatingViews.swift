@@ -186,12 +186,15 @@ struct RunnerUpdatingTagView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(full ? QueuedCapacity.title(foot.session) : RunnerUpdating.title(foot.session))
                     .font(.headline)
-                Text(full ? QueuedCapacity.messageText(foot.session, machine: foot.machine)
-                     : RunnerUpdating.messageText(foot.session, machine: foot.machine))
-                    .font(.callout)
-                if let waited = full ? QueuedCapacity.waited(foot.session, now: context.date)
-                    : RunnerUpdating.waited(foot.session, now: context.date) {
-                    Text("\(waited).").font(.callout).foregroundStyle(.secondary)
+                if full {
+                    CapacityHeldPopBody(pop: QueuedCapacity.pop(foot.session, machine: foot.machine),
+                                        waited: QueuedCapacity.waited(foot.session, now: context.date))
+                } else {
+                    Text(RunnerUpdating.messageText(foot.session, machine: foot.machine))
+                        .font(.callout)
+                    if let waited = RunnerUpdating.waited(foot.session, now: context.date) {
+                        Text("\(waited).").font(.callout).foregroundStyle(.secondary)
+                    }
                 }
                 if let runnerID = foot.runnerID, !full, !RunnerUpdating.stopping(foot.session) {
                     RunnerUpdateLaterControl(runnerID: runnerID,
@@ -206,6 +209,66 @@ struct RunnerUpdatingTagView: View {
             .padding(14)
         }
         .presentationCompactAdaptation(.popover)
+    }
+}
+
+/// A full runner's, run's or batch's popover as the owner picked it (docs/mocks/runner-full-popover ④;
+/// web `CapacityHeldTag`): the count, a meter of its slots — turns, slots background jobs hold (striped),
+/// free, and any turn past the limit in the warning colour — with a legend where jobs hold any, then when
+/// the message is sent and how long it has waited. The legend says the counts, so the meter is hidden
+/// from VoiceOver.
+private struct CapacityHeldPopBody: View {
+    let pop: QueuedCapacity.Pop
+    let waited: String?
+
+    private enum Kind { case turn, job, free, over }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(pop.headline).font(.callout.weight(.medium))
+            if let meter = pop.meter {
+                let used = meter.turns + meter.jobs
+                HStack(spacing: 3) {
+                    ForEach(0..<max(used, meter.limit), id: \.self) { i in
+                        segment(i >= meter.limit ? .over : i < meter.turns ? .turn : i < used ? .job : .free)
+                    }
+                }
+                .frame(height: 8)
+                .accessibilityHidden(true)
+            }
+            if pop.legend.count == 2 {
+                HStack(spacing: 14) {
+                    HStack(spacing: 5) { segment(.turn).frame(width: 9, height: 9); Text(pop.legend[0]) }
+                    HStack(spacing: 5) { segment(.job).frame(width: 9, height: 9); Text(pop.legend[1]) }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Text(pop.when + (waited.map { " \($0)." } ?? ""))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func segment(_ kind: Kind) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 2)
+        switch kind {
+        case .turn: shape.fill(Color.accentColor)
+        case .free: shape.fill(Color.secondary.opacity(0.18))
+        case .over: shape.fill(Color.orange)
+        case .job:
+            Canvas { ctx, size in
+                var x = -size.height
+                while x < size.width {
+                    var line = Path()
+                    line.move(to: CGPoint(x: x, y: size.height))
+                    line.addLine(to: CGPoint(x: x + size.height, y: 0))
+                    ctx.stroke(line, with: .color(Color.accentColor.opacity(0.45)), lineWidth: 2)
+                    x += 6
+                }
+            }
+            .background(Color.accentColor.opacity(0.12))
+            .clipShape(shape)
+        }
     }
 }
 
@@ -235,7 +298,7 @@ struct RunningOverLimitTagView: View {
             Text(QueuedCapacity.RUNNING_WORD).font(.orbitMeta).foregroundStyle(.secondary)
             Button { open = true } label: {
                 Text(QueuedCapacity.overLimitTag(overflow))
-                    .font(.system(size: tagSize))
+                    .font(.orbitTag(tagSize))
                     .foregroundStyle(Self.ink)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Self.fill, in: RoundedRectangle(cornerRadius: 5))

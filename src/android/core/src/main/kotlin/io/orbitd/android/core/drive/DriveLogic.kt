@@ -448,8 +448,6 @@ object DriveLogic {
     const val OTHER_STORAGE = "Other storage"
     const val EVERYTHING_ELSE = "Everything else"
     const val EVERYTHING_ELSE_NOTE = "Conversation pictures, attachments, evidence files and earlier file uploads"
-    const val LARGEST_PROJECTS = "Largest projects"
-    const val LARGEST_TASKS = "Largest tasks"
     const val ADDED_EACH_WEEK = "Added each week"
     const val DRIVE = "Drive"
 

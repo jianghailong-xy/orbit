@@ -113,7 +113,7 @@ func scanRepoHealth(dirs []agentWorkDir) []RepoHealthReport {
 			continue
 		}
 		dir := expandTilde(d.Dir)
-		root, err := git(dir, "rev-parse", "--show-toplevel")
+		root, err := gitPathOut(git(dir, "rev-parse", "--show-toplevel"))
 		if err != nil || root == "" {
 			continue
 		}
@@ -151,6 +151,8 @@ type repoCleanupOutcome struct {
 	// repair, or "" when there was nothing to keep. Never deleted by Orbit.
 	RescueBranch string
 	Message      string
+	// Code is GIT_IDENTITY_MISSING when the rescue branch could not be saved for want of a git identity.
+	Code string
 }
 
 // cleanupRepoRoot clears a wedged shared checkout: the repair behind the UI's "Clean up checkout".
@@ -175,7 +177,7 @@ func cleanupRepoRoot(dir string, allowed func(string) bool) repoCleanupOutcome {
 	defer mergeLock.Unlock()
 	defer lockMainCheckout(dir)()
 
-	root, err := git(expandTilde(dir), "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(git(expandTilde(dir), "rev-parse", "--show-toplevel"))
 	if err != nil || root == "" {
 		return repoCleanupOutcome{Status: "failed", Message: "not a git repository on this machine"}
 	}
@@ -197,8 +199,12 @@ func cleanupRepoRootLocked(root string, before repoRootState) repoCleanupOutcome
 	if err != nil {
 		// Nothing has been touched yet, so failing here is safe: the checkout stays exactly as
 		// wedged as it was, which beats clearing it with no way back.
-		return repoCleanupOutcome{Status: "failed", State: before.State,
+		out := repoCleanupOutcome{Status: "failed", State: before.State,
 			Message: clip("could not save the checkout's current state, so nothing was cleared: "+err.Error(), 1000)}
+		if asGitIdentityError(err) != nil {
+			out.Code = gitIdentityMissingCode
+		}
+		return out
 	}
 
 	// Unwind whatever operation is in flight, then take the tree back to HEAD. Each abort is
@@ -292,15 +298,16 @@ func rescueWorkingTree(root string, state repoRootState) (string, error) {
 	body := fmt.Sprintf(
 		"Orbit saved this checkout (%q state) before changing it.\n\nThis is the working tree exactly as it was,\nconflict markers and all. Files: %s\n",
 		state.State, strings.Join(state.Paths, ", "))
-	// A checkout with no git identity at all still gets its safety copy: without one, commit-tree
-	// fails and the Move or cleanup that needed this branch changes nothing.
-	if _, err := git(root, "var", "GIT_COMMITTER_IDENT"); err != nil {
-		env = append(env,
-			"GIT_AUTHOR_NAME=Orbit", "GIT_AUTHOR_EMAIL=orbit@localhost",
-			"GIT_COMMITTER_NAME=Orbit", "GIT_COMMITTER_EMAIL=orbit@localhost")
+	// The rescue commit is the user's, under their own git identity: none is invented. Without one the
+	// save is refused, and the Move or cleanup that needed this branch changes nothing.
+	if err := requireGitIdentity(root); err != nil {
+		return "", err
 	}
 	commit, err := gitEnv(root, env,
 		"commit-tree", tree, "-p", head, "-m", "rescue: working tree before Orbit changed this checkout", "-m", body)
+	if ie := asGitIdentityError(classifyGitIdentity(root, err)); ie != nil {
+		return "", ie
+	}
 	if err != nil || commit == "" {
 		return "", fmt.Errorf("commit-tree: %s", gitStderr(err))
 	}

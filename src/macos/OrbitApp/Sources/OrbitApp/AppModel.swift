@@ -258,6 +258,9 @@ final class AppModel {
     var selectedAgentID: String? {
         didSet {
             if let id = selectedAgentID { UserDefaults.standard.set(id, forKey: Self.lastAgentKey) }
+            // The share sheet starts New session in the workspace last opened. Only over a loaded
+            // list: an earlier write would replace the extension's sessions with none.
+            if selectedAgentID != nil, selectedAgentID != oldValue, openListLoaded { writeShareSnapshot() }
         }
     }
     /// The agent session whose console fills the detail pane — the row drawn as selected, the
@@ -280,6 +283,9 @@ final class AppModel {
             }
         }
     }
+    /// The Mac's New project opened the draft on screen to create a project, so the draft says so (the web's
+    /// `?intent=project`). One-shot: the draft clears it on send, on dismiss and when it is left. Only the Mac sets it.
+    var projectDraftIntent = false
     /// True while a new-session draft is showing on the Agents stack: the three-column detail pane
     /// renders it inline, the compact shell pushes it (`NewSessionView` either way). A read of the
     /// stack like every other fact here — the draft is a frame, not a flag beside one. Cleared once a
@@ -355,6 +361,10 @@ final class AppModel {
     /// The terminal request a push or the needs-you line opened, lit on Machines & models' Needs you
     /// section for two seconds (board `docs/mocks/waiting-on-you-removal/02` ③④).
     private(set) var terminalRequestToLight: String?
+    /// The machine code an `/enroll?code=…` link of this deployment carried, while the approve sheet for it
+    /// is up (`enrollSheet`): the app approves the machine itself instead of sending the owner to the
+    /// browser's /enroll page. Nil when no such sheet is showing.
+    var enrollCode: String?
     /// Workspace ids with at least one Session that draws the shared running spinner. Cached beside
     /// `agentNeedsYou` so the drawer, the iPad sidebar and the Mac sidebar never rescan Open once per row/render.
     private(set) var runningWorkspaceIDs: Set<String> = []
@@ -778,8 +788,12 @@ final class AppModel {
     /// Persist a Mode the user picked when starting a session as the account default (synced across
     /// devices). Sessions created without an explicit mode can inherit it server-side. Task runs
     /// and coordinator judgments ask for Auto. Same fire-and-forget shape as `rememberDefaultEffort`.
+    /// Plan and Default stay on the session they were picked for, as on the web: as the default, every
+    /// session nobody picks a mode for (one an agent opens, a coordinator) would refuse or wait on every
+    /// command. Settings still sets either one.
     func rememberDefaultPermissionMode(_ raw: String) {
-        guard let api, user?.preferences?.defaultPermissionMode != raw else { return }
+        guard let api, raw != "plan", raw != "default",
+              user?.preferences?.defaultPermissionMode != raw else { return }
         Task {
             if let updated = try? await api.updatePreferences(
                 UpdatePreferencesRequest(defaultPermissionMode: raw)) {
@@ -2270,7 +2284,30 @@ final class AppModel {
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
         agents?.applyOpenSnapshot(list)
+        #if os(macOS)
+        landOnNewestSession()
+        #endif
     }
+
+    #if os(macOS)
+    /// Set when the launch lands on a workspace, until its newest session is open: the Mac opens it, as the web opens
+    /// the newest session of the workspace it lands on (board docs/mocks/macos-web-alignment, shell row "Landing").
+    private var landsOnNewestSession = false
+
+    /// Open the landed workspace's newest Open session — the first row its list draws — once that list is in. Given
+    /// up the moment anything else is open: another page, or a session the reader or a link opened first.
+    private func landOnNewestSession() {
+        guard landsOnNewestSession else { return }
+        guard selectedSection == .agents, selectedAgentSessionID == nil, !composingAgentSession,
+              let agentID = selectedAgentID else {
+            landsOnNewestSession = false
+            return
+        }
+        guard let newest = SessionFilter.forAgent(sessions, agentID: agentID, view: .open).first else { return }
+        landsOnNewestSession = false
+        selectedAgentSessionID = newest.id
+    }
+    #endif
 
     /// The agent a session runs as, for scoping the composer's `/` autocomplete. Cold Completed /
     /// Trash routes resolve through the exact-detail cache as well as the loaded lists.
@@ -2470,10 +2507,36 @@ final class AppModel {
     /// has no page of its own on the phone, opens Settings' own list.
     func openSettings(at place: SettingPlace) {
         settingsAnchor = place.key
+        if place.page == .modelRouting { return openModelRouting() }
         #if os(iOS)
         if let page = place.page { nav.openSettings(at: page) } else { nav.openSettings() }
         #else
         selectedSection = .settings
+        #endif
+    }
+
+    func openProviders() {
+        #if os(iOS)
+        nav.openSettings(at: .providers)
+        #else
+        settingsPresented = false
+        selectedSection = .runners
+        selectedRunnerID = nil
+        nav.popRunnerPages()
+        #endif
+    }
+
+    /// Model routing, where the web has it, under Providers: on iOS the Settings sheet's Providers page with Model
+    /// routing pushed over it, so back lands on Providers; on the Mac the Machines & models section with the page in
+    /// its detail pane, as a selected machine's record would be.
+    func openModelRouting() {
+        #if os(iOS)
+        nav.openSettings(at: .providers)
+        nav.push(.settingsPage(.modelRouting))
+        #else
+        selectedSection = .runners
+        nav.popRunnerPages()
+        nav.replaceTop(with: .settingsPage(.modelRouting))
         #endif
     }
 
@@ -3392,6 +3455,140 @@ final class AppModel {
             do { try await api.purgeSession(id) }
             catch { errorText = "Couldn't delete the session permanently."; return }
             discardMissingSession(id)
+            await reloadSessionLists()
+        }
+    }
+
+    // MARK: rows picked with Shift/⌘-click, and Empty Trash (docs/mocks/session-multi-select-trash)
+
+    /// The words a toast uses for several sessions.
+    static func sessionCount(_ n: Int) -> String { n == 1 ? "1 session" : "\(n) sessions" }
+
+    /// Each id through the route one row's action uses, side by side; answers the ids the server took
+    /// and the first refusal's words.
+    private func settlePicked(_ ids: [String], _ run: @escaping @Sendable (String) async throws -> Void)
+        async -> (done: [String], failed: Int, error: String?) {
+        var done: [String] = []
+        var firstError: Error?
+        await withTaskGroup(of: (String, Error?).self) { group in
+            for id in ids {
+                group.addTask {
+                    do { try await run(id); return (id, nil) }
+                    catch { return (id, error) }
+                }
+            }
+            for await (id, failure) in group {
+                if let failure { firstError = firstError ?? failure } else { done.append(id) }
+            }
+        }
+        return (done, ids.count - done.count, firstError.flatMap { Self.toastDetail($0) ?? $0.localizedDescription })
+    }
+
+    /// Move several picked sessions to Trash at once, with one Undo that brings them all back. The rows
+    /// leave on the click, as one row's Delete does (`deleteSession`).
+    func deleteSessions(_ ids: [String]) {
+        guard let api, !ids.isEmpty else { return }
+        for id in ids {
+            filedSessions.insert(id)
+            hideTrashedSession(id)
+            dropIfOpen(id)
+        }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.deleteSession($0) }
+            for id in ids { filedSessions.remove(id) }
+            for id in ids where !done.contains(id) { revealTrashedSession(id) }
+            for id in done { sessionDetails.remove(id) }
+            if failed > 0 {
+                showToast("Couldn't move \(failed) of \(ids.count) to Trash", detail: error, tone: .error)
+            }
+            if !done.isEmpty {
+                showToast("\(Self.sessionCount(done.count)) moved to Trash", tone: .neutral, icon: "trash",
+                          undo: { [weak self] in self?.restoreSessions(done, toast: false) })
+            }
+            await reloadSessionLists()
+            for id in done { revealTrashedSession(id) }
+        }
+    }
+
+    /// Complete several picked sessions at once — the list's Archive — with one Undo that brings them all back
+    /// to Open. `withdrawing` are those whose waiting questions the owner agreed to withdraw (`completeSession`).
+    func completeSessions(_ ids: [String], withdrawing: Set<String> = []) {
+        guard let api, !ids.isEmpty else { return }
+        for id in ids {
+            filedSessions.insert(id)
+            hideTrashedSession(id)
+            dropIfOpen(id)
+        }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) {
+                try await api.completeSession($0, withdrawPendingQuestions: withdrawing.contains($0))
+            }
+            for id in ids { filedSessions.remove(id) }
+            for id in ids where !done.contains(id) { revealTrashedSession(id) }
+            for id in done { sessionDetails.remove(id) }
+            if failed > 0 {
+                showToast("Couldn't complete \(failed) of \(ids.count)", detail: error, tone: .error)
+            }
+            if !done.isEmpty {
+                showToast("\(Self.sessionCount(done.count)) completed",
+                          undo: { [weak self] in self?.restoreSessions(done, toast: false) })
+            }
+            await reloadSessionLists()
+            for id in done { revealTrashedSession(id) }
+            if !withdrawing.isEmpty { await ownerRequests?.load() }
+        }
+    }
+
+    /// Of these sessions, those a Complete would withdraw questions from (`prepareSessionCompletion`).
+    func sessionsWithWaitingQuestions(_ ids: [String]) -> Set<String> {
+        Set(ids.filter { !OwnerRequests.questionsCompleteEnds(ownerRequests?.open ?? [], sessionID: $0).isEmpty })
+    }
+
+    /// Move several picked sessions (Completed or Trash) back to Open; also the Undo of `deleteSessions`.
+    func restoreSessions(_ ids: [String], toast: Bool = true) {
+        guard let api, !ids.isEmpty else { return }
+        for id in ids { revealTrashedSession(id) }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.restoreSession($0) }
+            for id in done { sessionDetails.remove(id) }
+            await reloadSessionLists()
+            if failed > 0 {
+                showToast("Couldn't move \(failed) of \(ids.count) to Open", detail: error, tone: .error)
+            }
+            if toast, !done.isEmpty { showToast("\(Self.sessionCount(done.count)) moved to Open", tone: .info) }
+        }
+    }
+
+    /// Permanently delete several picked trashed sessions — irreversible; the list confirms first.
+    func purgeSessions(_ ids: [String]) {
+        guard let api, !ids.isEmpty else { return }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.purgeSession($0) }
+            for id in done { discardMissingSession(id) }
+            await reloadSessionLists()
+            if failed > 0 {
+                showToast("Couldn't delete \(failed) of \(ids.count) permanently", detail: error, tone: .error)
+            }
+            if !done.isEmpty {
+                showToast("\(Self.sessionCount(done.count)) permanently deleted", tone: .neutral, icon: "trash")
+            }
+        }
+    }
+
+    /// Empty one workspace's Trash: everything it lists, gone for good (`DELETE /sessions/trash`). The
+    /// list confirms first, saying nothing can be recovered. `listed` leave the list on the click.
+    func emptyTrash(workspaceID: String, listed: [String]) {
+        guard let api else { return }
+        for id in listed { agents?.discardSession(id) }
+        Task { @MainActor in
+            do {
+                let purged = try await api.emptySessionTrash(workspaceID: workspaceID)
+                for id in listed { discardMissingSession(id) }
+                showToast("Trash emptied", detail: "\(Self.sessionCount(purged)) permanently deleted",
+                          tone: .neutral, icon: "trash")
+            } catch {
+                showToast("Couldn't empty Trash", detail: Self.toastDetail(error), tone: .error)
+            }
             await reloadSessionLists()
         }
     }
@@ -4339,14 +4536,17 @@ final class AppModel {
         nav.path = [.wikiEntry(entryID: id)]
     }
 
-    /// A drive file (or folder) a reply links, opened in Drive (docs/mocks/drive, 01-ios ⑮): on the phone and
-    /// the iPad its page on the section's stack, on the Mac its folder with it selected.
-    func openDriveEntry(_ entry: DriveEntry) {
+    /// A drive file (or folder) a reply links (docs/mocks/drive, 01-ios ⑮). In a phone's conversation
+    /// (`overConsole`) its page is pushed over that console, so the back swipe returns to it; otherwise it opens
+    /// in Drive: on the iPad its page on the section's stack, on the Mac its folder with it selected.
+    func openDriveEntry(_ entry: DriveEntry, overConsole: Bool = false) {
+        let node: NavNode = entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)
+        if overConsole { return push(node) }
         selectedSection = .drive
         #if os(macOS)
         if entry.isFolder { drive?.open(folder: entry.id) } else { drive?.reveal(entry) }
         #else
-        nav.path = [entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)]
+        nav.path = [node]
         #endif
     }
 
@@ -4683,6 +4883,14 @@ final class AppModel {
         case .runners: selectedSection = .runners
         }
         didResolveDefaultLanding = true
+        #if os(macOS)
+        // …on the newest session of the workspace it landed on, once its Open list is in (`landOnNewestSession`).
+        switch landing {
+        case .agent, .keepCurrent: landsOnNewestSession = true
+        default: break
+        }
+        landOnNewestSession()
+        #endif
         // A share waiting on the launch: it goes over the landing, not under it (ShareHandoff.swift).
         drainShareClaim()
         provisionalLandingAgentID = nil
@@ -4783,13 +4991,7 @@ final class AppModel {
             openTerminalRequests(requestID)
         case .openProviders:
             // The key's or pool's row is on Providers: Settings' page on iOS, Machines & models on the Mac.
-            #if os(iOS)
-            nav.openSettings(at: .providers)
-            #else
-            settingsPresented = false
-            selectedSection = .runners
-            selectedRunnerID = nil
-            #endif
+            openProviders()
         case .openShare(let entryID):
             requestShareClaim(entryID: entryID)
         case let .openSchedule(scheduleID, sessionID):

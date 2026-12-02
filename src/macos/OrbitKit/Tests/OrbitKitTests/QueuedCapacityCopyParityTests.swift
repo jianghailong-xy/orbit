@@ -52,5 +52,10 @@ final class QueuedCapacityCopyParityTests: XCTestCase {
         for sentence in try QueuedCapacityTests.sentences() {
             try assertSays(Self.webSpec, "'\(sentence)'")
         }
+        for pop in try QueuedCapacityTests.pops() {
+            for words in [pop.headline, pop.when] + pop.legend {
+                try assertSays(Self.webSpec, "'\(words)'")
+            }
+        }
     }
 }

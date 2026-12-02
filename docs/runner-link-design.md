@@ -539,6 +539,8 @@ runner 本地的两种暂存，回滚和降级时这样处理：
   - 2026-12-01 在新代码上重跑判定小时（任务 356ufaRkBDYN9f33iep3p，同型机器，6 个 apiserver、数据库 11 核，两个网关节点经负载均衡，含 1900、2000、2010 三个迁移）：10 秒峰值 6.32 核，占 11 核的 57.5%，均值 4.99 核；EventAck p99 411 ms，调用方没有看到错误。实时流那一小时没有重跑。
   - 重跑之前，同一台机器上每条事件的数据库开销已从 C2b 的 1.032 ms 涨到 1.91 ms，峰值 74%。原因是 C2b 之后的两处改动：事件正文的 trigram 索引改成每条在插入时直接写进 GIN（迁移 1220），而合并后的链路调用一条 INSERT 带约 100 条事件，一次全付；Open 列表计数器（迁移 0484 到 1464）把每行变动的会话转成 JSON 比较，并逐个 owner 各跑一次 bump。迁移 2010 让这个索引重新排队写入（pending list 256 kB），2000 先比较入库会写的那几列，计数器一条语句 bump 完。之后每条事件 1.226 ms，每次心跳 5.07 ms（C2b 3.35 ms，修复前 5.91 ms）。
   - 余量比 C2b 小：按这些开销、带实时流、峰值按均值的 1.5 倍推算（`cell-inputs.json` 的规则），要 14 核和 7 个 apiserver；实测这一小时（不带实时流）峰值是均值的 1.27 倍。
+  - 每条事件的开销随 `run_event` 变大而涨：同一份代码各跑一次判定小时（2026-12-01 主干 7f3713b0c5，库里 1,890 万条事件；2026-12-02 主干 4df058cf87，新库），每条事件 1.445 ms 对 1.155 ms，每次心跳 5.11 ms 对 5.13 ms。前一次峰值 63.3%，一次 4.4 GB 的 checkpoint 同步时有两条批量 INSERT 被语句超时取消；后一次峰值 57.0%，没有错误。单元高峰跑一小时约多出 790 万条事件（连索引 8.4 GB）。
+  - 超过 1.5 万个 runner（2026-12-02，同型机器，主干 4df058cf87，每档 20 分钟，事件量随 runner 数同比放大）：3 万个 runner 时 11 核的数据库均值 9.5 核、10 秒峰值 97.5%，被限流；改成 22 核后同样负载均值 9.8 核（峰值 49.8%），3.6 万个 runner 均值 11.7 核（峰值 58.7%），调用方没有看到错误。下一个瓶颈不是 CPU：每个 apiserver 约 1 核、每个网关节点不到 1 核，心跳应答的 p99 却从 1.5 万时的 80 ms 涨到 3 万时的 440 ms、3.6 万时的 1.3 s（p99.9 5.9 s）。最慢的是事件入库和心跳 worktree 快照对 session 的 UPDATE（最长 3.6–4.7 s），等锁的很少；WAL 从每秒 15 MiB 涨到 46 MiB，约两分钟一次 checkpoint。瓶颈多半是磁盘（500 GB pd-ssd），没有实测。3.6 万个 runner 同时断开时，reaper 按一次集体断连处理，没有错误。
   - 压测栈的数据库容器只有 16 GiB 内存，两小时里一直顶在这个上限上：页缓存反复被逐出再读回，没有 OOM，CPU 也在标准以内（证据 26、29）。32 GB 是 O3 的推算，没有实测。
 - **NATS**：1 个节点，1 核。实测带实时流时 0.34 核（证据 28），推算 0.31 核。
 
@@ -546,7 +548,7 @@ runner 本地的两种暂存，回滚和降级时这样处理：
 
 为什么从 4 + 8 改成 6 + 11：同一台机器上，4 个 apiserver 带单元级实时流时主线程 10 秒峰值 0.626–0.637，超过 60%；数据库 8 核时，判定运行的峰值 57.4%，带实时流时 66.8%（证据 17、23）。协调者 2026-10-31 按证据 23 的推算改成 6 + 11，重跑的两小时实测的就是这个规格。
 
-没有测的：三个网关节点的单元；库继续长大、每次 autovacuum 更长更重之后峰值怎么变（判定运行开始时 `run_event` 约 1,979 万行，证据 26）；人的请求（web 和 app）；生产的全量对账占比。网关重启后的重连只在 4 + 8、修复前的 736f80245 上测过（证据 20）。
+没有测的：三个网关节点的单元；库长过 1,890 万条事件、每次 autovacuum 更长更重之后峰值怎么变（判定运行开始时 `run_event` 约 1,979 万行，证据 26；上面量的是新库和 1,890 万条两点）；人的请求（web 和 app）；生产的全量对账占比。网关重启后的重连只在 4 + 8、修复前的 736f80245 上测过（证据 20）。
 
 另外：
 
@@ -1010,11 +1012,12 @@ runner 本地的两种暂存，回滚和降级时这样处理：
 出处：项目 356PVW9RuVhZopj4IrpNs（runner 断网保住工作，ssh + tmux 语义）第 3 步。涉及 §6.5、§15.6。
 
 - **规则。** 没有任务的会话（普通对话）有 turn 在跑、runner 静默超过 `RUNNER_REAP_AFTER_MS`（5 分钟）时，reaper 不再判 `runner offline` 把它结束（`realtime/unreachable-conversation.ts` 的 `keptThroughRunnerSilence`）。turn 留在 IN_FLIGHT，收件租约不动；runner 回来时它的事件照常入库，心跳不会把它列进 `leaseLostSessionIds`，引擎接着跑。它没在跑 turn、只有 SubAgent 或后台任务在跑时也一样：这些不再被当成丢失的工作结束（`lost-runner-work.ts` 不调用），它们在那台机器上还在跑，runner 回来会再报。
-- **不变的。** 绑定任务的会话、托管 runner 上的会话（§15.6 那条托管规则）、runner 自己签退（OFFLINE）的会话，照旧回收。启动宽限、数据库拒绝、大面积断线这些保留对普通对话同样先起作用：保留期间连退回也不做。
-- **显示。** 会话列表的行带 `runnerUnreachable`：会话在执行（`phase` 为 RUNNING）而它的 runner 按在场判离线（`runners/runner-presence.ts` 的 `runnerIsOnline`）。web 把它画成灰色标记"Runner unreachable"（`lib/sessionDisplay.ts`）。
+- **不变的。** 绑定任务的会话、托管 runner 上的会话（§15.6 那条托管规则）、runner 签退（OFFLINE）的会话，照旧回收。"签退"指写了 OFFLINE 的 runner：托管 runner 由它的管理器写，HTTP 路径的 runner 自己上报；链路 runner 被干净地停掉（SIGTERM、`systemctl stop orbit-runner`）不写 OFFLINE，不算签退，它的对话照这一节留着，显示成"已停止"（见下面的"干净停止"）。启动宽限、数据库拒绝、大面积断线这些保留对普通对话同样先起作用：保留期间连退回也不做。
+- **显示。** 会话列表的行带 `runnerUnreachable`：会话在执行（`phase` 为 RUNNING）而它的 runner 按在场判离线（`runners/runner-presence.ts` 的 `runnerIsOnline`）。web 把它画成灰色标记"Runner unreachable"（`lib/sessionDisplay.ts`）。旁边的 `runnerAway` 说为什么离开：`STOPPED` 或 `UNREACHABLE`，不离开时为 null（`realtime/unreachable-conversation.ts` 的 `runnerAwayOf`）；会话详情也带这两个字段。`runnerUnreachable` 两种情况都照旧为真，给老客户端读。
+- **干净停止（STOPPED）。** 链路 runner 收到 SIGTERM 时先排空：心跳带 `draining=true` 且没有更新阶段（`runnerDrainIsStop`，"Runner stopping"那条规则），`release-leases` 交还 turn 的租约，把 turn 按"为关机撒手（可恢复）"放下，以"the runner is stopping"关掉链路。网关不把关闭告诉控制面，所以服务端记下的就是排空时已经写的那份记录：runner 行上的 `heartbeat_draining`，加上 `self_update` 里没有更新阶段。它在场时读作"正在停止"；按在场判离线以后读作 STOPPED，停止的时刻就是它最后在场的时刻（`runnerPresentAt`），不另加列、不加迁移。下一个进程的第一次心跳写 `draining=false`，标记就清掉；只有新进程的 Welcome 还不行，因为新进程刷新不了旧进程的在场（§15.16），这中间只差几毫秒。STOPPED 期间行为和 Runner unreachable 一样：会话不结束，排队的消息在同一条 `QUEUED_TURN_BOUNCE_AFTER_MS` 线上退回；runner 再启动时 reclaim、takeover-leases 从停掉的进程接过租约，被切断的 turn 重新交给新进程，对话接着跑。为更新排空（阶段 `draining` 或 `restarting`）之后静默的 runner、没排空就静默的 runner，仍读 UNREACHABLE。web 对 STOPPED 不再画运行中的 turn：状态字是"Runner stopped"（等待的时钟图标，不转圈，也不再加"Runner unreachable"标记），列表行的第二行和打开的对话里那条 turn 的脚注都是"Runner stopped — resumes when it restarts"，不显示"Working…"或"Starting…"。原生客户端不在这次范围里，它们照旧读 `runnerUnreachable`。
 - **排队的消息到点退回。** 每次清扫，排在这个 turn 后面、发出已满 `QUEUED_TURN_BOUNCE_AFTER_MS`（5 分钟）的 turn 被退回（`ReaperService.bounceQueuedTurns`）：消息和 `!cmd` 原地答掉，`outcome` FAILED，`error` 是"Not delivered: this session's runner was unreachable for 5 minutes after you sent it. Send it again once the runner is back."；排队列表把它作为未送达列给发送人（`deliveryCode` RUNNER_UNREACHABLE），发送人可以丢弃。CURRENT_WORK 的插话按它原来的未送达回执处理。挂在被退回的 turn 上的东西按撤回处理：Watch 唤醒进死信（`OBSERVER_RUNNER_UNREACHABLE`），后台任务的唤醒和到期的定时唤醒照撤回结算，异常条目留给协调者，别的会话的请求关成 UNDELIVERED（`RUNNER_UNREACHABLE`，告诉请求方原因）。runner 已经领走的 turn 不退；还没领走时，队头那条也不退：领取已经为它在 runner 上占了槽位，和 `SessionsService.interrupt` 不肯丢它是同一个原因。所以没有消息会无限期地等。
 - **槽位。** 在跑的 turn 继续占它自己那台 runner 上的一个活动 turn 槽位（`session-tree-sql.ts` 的 `runnerActiveTurns`），也照旧计入批次和派生树的上限：引擎确实还在那台机器上跑。释放它的是：runner 回来、turn 结束（turn-complete）；主人结束会话（取消宽限 `CANCEL_GRACE_MS` 到期后 reaper 不等 runner 直接结束）；runner 签退（照旧回收）。一台再也不回来的机器，它的槽位不影响别的机器派活。
-- **测试。** `realtime/reap-then-reconnect.pg.spec.ts`：普通对话过了回收线不被结束、槽位仍是 1、列表行 `runnerUnreachable` 为真；排队消息各自到点退回、列为未送达、可丢弃；runner 回来后事件入库、租约不丢、槽位仍是 1，turn 结束后槽位为 0、会话停在 Open；只有后台任务的空闲对话，任务不被结束。自动运行任务的会话见 §15.19。
+- **测试。** `realtime/reap-then-reconnect.pg.spec.ts`：普通对话过了回收线不被结束、槽位仍是 1、列表行 `runnerUnreachable` 为真；排队消息各自到点退回、列为未送达、可丢弃；runner 回来后事件入库、租约不丢、槽位仍是 1，turn 结束后槽位为 0、会话停在 Open；只有后台任务的空闲对话，任务不被结束。自动运行任务的会话见 §15.19。`realtime/runner-stopped-conversation.pg.spec.ts`：排空心跳、交还租约、静默以后 runner 读 STOPPED，列表行和详情带 `runnerAway: 'STOPPED'`；过了回收线会话不结束、排队消息到点退回；新进程的 Welcome 之后仍是 STOPPED，第一次心跳清掉，之后再静默读 UNREACHABLE；reclaim、takeover 之后被切断的 turn 交给新进程；只静默的和为更新排空的 runner 读 UNREACHABLE。web：`lib/sessionDisplay.test.tsx`、`components/WorkspaceView.sessionLine.test.tsx`、`components/WorkspaceView.runnerStopped.test.tsx`。
 
 ### 15.19 自动运行的任务：回收线上在同一个会话上挂重试，旧会话只在派发替代运行的那个事务里释放
 

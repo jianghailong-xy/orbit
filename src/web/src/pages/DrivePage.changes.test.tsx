@@ -62,7 +62,7 @@ const entryView = (f: { id: string; parentId: string | null; name: string }) => 
   createdAt: AT, updatedAt: AT, lastWriter: { kind: 'OWNER', sessionId: null, runnerId: null, at: AT }, trashedAt: null, trashGroupId: null,
 });
 const fileView = (id: string, name: string) => ({ ...entryView({ id, parentId: 'root', name }), kind: 'FILE', sizeBytes: 1200 });
-const files = [fileView('fa', 'a.pdf'), fileView('fb', 'b.pdf'), fileView('fc', 'c.pdf')];
+const files = [fileView('fa', 'a.pdf'), fileView('fb', 'b.pdf'), fileView('fc', 'c.pdf'), fileView('fd', 'd.zip')];
 let groups: unknown[] = [];
 let syncList: unknown[] = [];
 
@@ -276,15 +276,16 @@ const clickWith = async (node: Element | null, init: MouseEventInit): Promise<vo
 };
 const rowOf = (name: string): HTMLElement | null => document.querySelector<HTMLElement>(`tr[data-entry="${name}"]`);
 
-describe('the selection chip (board ③ note 1)', () => {
-  it('⌘/Ctrl and Shift click pick rows into one "N files" chip that opens to the names, and is sent as entryIds', async () => {
+describe('the selection (board ③ note 1, drive-chat 03 ② ④)', () => {
+  it('⌘/Ctrl and Shift click pick rows: the scope line counts them with no chip, and they are sent as entryIds', async () => {
     chats.chats = [row({ sessionId: 'S1' })];
     await open('/drive');
+    const scope = () => text(document.querySelector('.wk-chat-scope'));
+    expect(scope()).toBe('In all of Drive');
     await clickWith(rowOf('a.pdf'), { ctrlKey: true });
     await clickWith(rowOf('c.pdf'), { ctrlKey: true });
-    expect(chips()).toContain('2 files');
-    await press(document.querySelector('.wk-chat-files-toggle'));
-    expect(text(document.querySelector('.wk-chat-files-names'))).toBe('a.pdfc.pdf');
+    expect(chips()).toEqual([]);
+    expect(scope()).toBe('In all of Drive · 2 files selected');
     await type('Put these in Receipts');
     await press(byLabel('Send'));
     const sent = writes.find((w) => w.path === '/api/sessions/S1/turns/current-work-routing')!;
@@ -292,9 +293,7 @@ describe('the selection chip (board ③ note 1)', () => {
 
     await clickWith(rowOf('a.pdf'), {});
     await clickWith(rowOf('c.pdf'), { shiftKey: true });
-    expect(text(document.querySelector('.wk-chat-files-toggle'))).toBe('3 files');
-    await press(byLabel('Remove 3 files'));
-    expect(chips().some((c) => c.includes('files'))).toBe(false);
+    expect(scope()).toBe('In all of Drive · 3 files selected');
   });
 });
 
@@ -435,14 +434,21 @@ describe('list marks (board ③ note 4)', () => {
 
 describe('file links and the details rule (board ④ note 2)', () => {
   it('a link to a file selects it on the left and opens its details', async () => {
+    await open('/drive?file=fd');
+    expect(rowOf('d.zip')!.classList.contains('selected')).toBe(true);
+    expect(document.querySelector('.files-pane')?.getAttribute('aria-label')).toBe('d.zip details');
+  });
+
+  it('a link to a file with a preview selects it and opens it in the viewer, with no details pane (board drive-file-viewer 01)', async () => {
     await open('/drive?file=fb');
     expect(rowOf('b.pdf')!.classList.contains('selected')).toBe(true);
-    expect(document.querySelector('.files-pane')?.getAttribute('aria-label')).toBe('b.pdf details');
+    expect(document.querySelector('.orbit-image-preview .files-viewer-name')?.textContent).toBe('b.pdf');
+    expect(document.querySelector('.files-pane')).toBeNull();
   });
 
   it('with the chat open under 1760, details overlay the list with ✕ and Esc; at ≥ 1760 and with the chat closed they are a column', async () => {
     windowWidth(1440);
-    await open('/drive?file=fb');
+    await open('/drive?file=fd');
     const pane = () => document.querySelector('.files-pane');
     expect(pane()?.classList.contains('is-over')).toBe(true);
     expect(document.querySelector('.files-page')?.classList.contains('details-over')).toBe(true);
@@ -453,25 +459,25 @@ describe('file links and the details rule (board ④ note 2)', () => {
     expect(head.contains(pane())).toBe(false);
     expect([...head.querySelectorAll('button')].map((b) => text(b))).toEqual(expect.arrayContaining(['Upload']));
     expect([...head.querySelectorAll('button')].map((b) => text(b))).not.toEqual(expect.arrayContaining(['Trash']));
-    expect(head.querySelector('button[aria-label="Settings"]')).toBeTruthy();
+    expect(head.querySelector('button.drive-trash-icon[aria-label="Trash"]')).toBeTruthy();
     expect(document.querySelector('.files-tree'), 'the tree is untouched').toBeTruthy();
     await press(byLabel('Close details'));
     expect(pane()).toBeNull();
     expect(where()).toBe('/drive');
 
-    await open('/drive?file=fb');
+    await open('/drive?file=fd');
     await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await settle();
     expect(pane()).toBeNull();
 
     windowWidth(1760);
-    await open('/drive?file=fb');
+    await open('/drive?file=fd');
     expect(pane()?.classList.contains('is-over')).toBe(false);
     expect(byLabel('Close details')).toBeNull();
 
     windowWidth(1440);
-    await open('/drive?file=fb');
-    await press(byLabel('Hide chat'));
+    await open('/drive?file=fd');
+    await press(fab());
     expect(pane()?.classList.contains('is-over')).toBe(false);
   });
 });
@@ -491,7 +497,7 @@ describe('the Agents button count (board ⑤)', () => {
     groups = [group({ status: 'PENDING', heldItems: [], items: [] })];
     questions = [{ id: 'q1', sessionId: 'S1', status: 'OPEN', createdAt: AT, moving: { entryId: 'm', path: '/m', sizeBytes: 1, modifiedAt: AT, lastWriter: { kind: 'OWNER' } }, existing: { entryId: 'x', path: '/x', sizeBytes: 1, modifiedAt: AT, lastWriter: { kind: 'OWNER' } } }];
     await open('/drive');
-    await press(byLabel('Hide chat'));
+    await press(fab());
     expect(text(fab()?.querySelector('.files-agents-count'))).toBe('3');
     expect(fab()?.querySelector('.files-agents-count')?.getAttribute('aria-label')).toBe('3 need you');
   });

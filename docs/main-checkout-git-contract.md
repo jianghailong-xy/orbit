@@ -29,6 +29,11 @@ Discard came later and has its own capability, `main-checkout-discard/v1`
 first. `GET …/main-checkout` reports it as `discardSupported`. Clients draw Discard only when it is
 true, and the apiserver refuses a `discard` from a runner without it with the same HTTP 409.
 
+The missing git identity came later still: `git-identity/v1` (`MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY` /
+`gitIdentityCapabilityV1`). A runner that declares it refuses Move, Save, Discard and Commit with
+`GIT_IDENTITY_MISSING` when git has no name or email for the checkout, and does `set_identity`. The
+apiserver refuses a `set_identity` to a runner without it with the same HTTP 409.
+
 ## 2. Snapshot
 
 `GET /workspaces/:id/main-checkout` returns a `MainCheckoutSnapshot`:
@@ -106,6 +111,9 @@ The bar reads these fields; the drawer fetches the full snapshot.
 | `targetSessionId` | session receiving the files | — | — | — | — |
 | `requestId` | ✓ | ✓ | ✓ | ✓ | ✓ |
 
+`set_identity` takes `root`, `fingerprint` (not checked; clients send the refused action's), `requestId`, and
+`name` and `email`: each non-blank and one line. It takes no `files`, `message` or `targetSessionId`.
+
 The wire still requires a non-blank commit `message`, but no client asks a person for one: the
 drawer has no message box, and every commit is sent with
 `mainCheckoutDefaultCommitMessage(chosen files)`: "Update a.ts", "Add a.ts and b.ts", "Update a,
@@ -156,6 +164,12 @@ Merge (`mergeToMain`). What each action does:
   the ones HEAD does not have. Clients ask for confirmation first. A failure part way is
   `ACTION_FAILED` carrying `rescueBranch`, which holds every chosen file. Like Move's, the journal
   lets a redo finish the work.
+- **set_identity**: the answer to `GIT_IDENTITY_MISSING`. Writes `user.name` and `user.email` with
+  `git config --local` in the checkout's repository and nowhere else, never the global config; a
+  value already there is not written again. A blank or multi-line value is `ACTION_FAILED`. The
+  `GIT_IDENTITY_MISSING` line the apiserver writes carries `retry`, the refused request without its
+  `requestId`; once `set_identity` is done the client sends it again under a new `requestId`, and the
+  runner checks its fingerprint as for any action (a checkout changed meanwhile is `FINGERPRINT_STALE`).
 
 Before Commit and Push, if the branch is a project's integration line or landing target, clients
 show `This skips project <title>'s landing check.` The warning informs; it never blocks.
@@ -213,6 +227,7 @@ other kinds follow the same pattern (`Nothing committed / pushed / saved`,
 | push | **board** Pushed main to origin (62325fb..8d41e0c). | — |
 | rescue | **board** Saved 3 files to orbit/rescue-5f2c1a9 and returned the main checkout to 62325fb. Ignored files were left alone. | Open in a new session |
 | discard | Discarded 2 files from the main checkout. The main checkout still has 1 other uncommitted file. A copy of what it held is on orbit/rescue-5f2c1a9. | — |
+| set_identity | Saved the git name and email for /root/orbit on orbit-hpc to that repository's .git/config only. | — |
 
 Variants of the success lines:
 
@@ -239,15 +254,15 @@ Variants of the success lines:
 | `PUSH_AUTH_FAILED` | refused | runner | **board** Push failed: the runner's git couldn't authenticate to origin (“Permission denied (publickey)”). Your commit is still in the main checkout. | — |
 | `PUSH_FAILED` | refused | runner | Push failed: git couldn't push to origin (“Could not resolve host: github.com”). Your commit is still in the main checkout. | — |
 | `RESCUE_FAILED` | refused | runner | Nothing saved: Orbit couldn't save the main checkout to a rescue branch first (“…”). The main checkout was left as it was. | — |
-| `ACTION_FAILED` | refused | runner | Nothing committed: git couldn't commit (“unable to auto-detect email address”). The main checkout was left as it was. A Discard that failed part way names its copy instead: Nothing discarded: git couldn't discard (“…”). A copy of what the main checkout held is on orbit/rescue-5f2c1a9. | — (Review again for that Discard) |
+| `ACTION_FAILED` | refused | runner | Nothing committed: git couldn't commit (“unable to write new index file”). The main checkout was left as it was. A Discard that failed part way names its copy instead: Nothing discarded: git couldn't discard (“…”). A copy of what the main checkout held is on orbit/rescue-5f2c1a9. | — (Review again for that Discard) |
+| `GIT_IDENTITY_MISSING` | refused | runner | Nothing moved: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't save a rescue branch. Nothing was changed. Add a name and email to continue. (Commit: "…so Orbit couldn't commit.") The apiserver fills in the runner's name; `identityName` / `identityEmail` carry the half git already has, which the form under the line starts with. | — (a name and email form) |
 | `ACTION_IN_FLIGHT` | refused | apiserver | Nothing moved: another action on this main checkout is still running. Try again when it finishes. | — |
 | `CHECKOUT_NOT_REPORTED` | refused | apiserver | Nothing moved: orbit-hpc hasn't reported this main checkout yet. Try again in a minute. | — |
 | `RUNNER_OFFLINE` | waiting | apiserver | **board** Waiting for the runner — orbit-hpc hasn't checked in for 3 min. Nothing has been changed; this runs when it's back, or you can cancel. | Cancel |
 | `TIMEOUT` | refused | apiserver | Timed out: orbit-hpc didn't answer within 5 min, so Orbit stopped waiting. If it ran the action anyway, its result will appear here. | — |
 | `CANCELLED` | refused | apiserver | Cancelled: nothing was changed. | — |
 
-`ACTION_FAILED` is the runner's catch-all: git failed for a reason no other code names (no identity,
-a full disk, a lock it couldn't take, an unexpected error) before the action changed anything. It
+`ACTION_FAILED` is the runner's catch-all: git failed for a reason no other code names (a full disk, a lock it couldn't take, an unexpected error) before the action changed anything. It
 carries git's one-line reason in `gitMessage`, redacted as the push errors are. Its verb is the
 action's: move, commit, push, or save for rescue. A runner never leaves a request it took
 unanswered because it failed; only a deadline that passed before it started does that.

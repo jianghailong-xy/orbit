@@ -81,6 +81,19 @@ test('the current image\'s revision and release version are optional, and checke
   }
 });
 
+test('the previous image is optional, and pinned by digest when given', () => {
+  const previousImage = `registry.invalid/orbit-cloud-runner@sha256:${'b'.repeat(64)}`;
+  const given = withChange((p) => (p.runner.previousImage = previousImage));
+  assert.equal(given.ok && (given.profile.runner as { previousImage?: string }).previousImage, previousImage);
+  const absent = withChange(() => undefined);
+  assert.equal(absent.ok && 'previousImage' in absent.profile.runner, false);
+  for (const image of ['registry.invalid/orbit-cloud-runner:latest', `sha256:${'b'.repeat(64)}`, '']) {
+    const result = withChange((p) => (p.runner.previousImage = image));
+    assert.equal(result.ok, false, image);
+    assert.match(JSON.stringify(result), /runner\.previousImage/, image);
+  }
+});
+
 test('http to a loopback Orbit server is allowed for a local fake control plane, as the image allows it', () => {
   assert.equal(withChange((p) => (p.runner.serverUrl = 'http://127.0.0.1:3000')).ok, true);
 });

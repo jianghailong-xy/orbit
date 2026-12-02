@@ -126,7 +126,7 @@ export const PERSONAL_SETTINGS = {
   storedFiles: setting(
     'storedFiles',
     '/settings/storage',
-    'Stored files',
-    'Each file counts once, however many sessions use it. Files agents upload expire after 14 days unless evidence keeps them.',
+    'Storage used',
+    'All the files this account keeps, the Drive and everything else, each counted once however many sessions use it.',
   ),
 } as const;

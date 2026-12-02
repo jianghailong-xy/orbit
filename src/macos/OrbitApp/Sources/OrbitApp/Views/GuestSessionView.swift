@@ -699,8 +699,9 @@ private struct GuestConversationPage: View {
         #if os(iOS)
         Menu {
             Button { showPhotoPicker = true } label: { Label("Photo Library", systemImage: "photo.on.rectangle") }
-            // `hasImages` does not read the clipboard, so no paste banner until the tap.
-            if UIPasteboard.general.hasImages {
+            // `hasImages` does not read the clipboard, so no paste banner until the tap. Read from a
+            // cache: asking the pasteboard here blocks the main thread (ClipboardImages).
+            if ClipboardImages.shared.hasImages {
                 Button {
                     if let png = UIPasteboard.general.image?.orbitPNGData(),
                        let pasted = orbitPhotoUpload(png, name: "pasted") {

@@ -274,4 +274,15 @@ class QueuedTailTest {
         val translated = rows("[${accepted("t2", ""","translation":{"state":"DONE","from":"zh-Hans","original":"任务 6 为什么还在排队？"}""")}]")
         assertEquals("任务 6 为什么还在排队？", cancellableHeldTurn(translated, emptyList())?.words)
     }
+    /** A message accepted but waiting for a full runner, or queued, is on its way until its echo lands; a receipt never is. */
+    @Test fun aTurnIsOnItsWayUntilItsEcho() {
+        val accepted = rows("""[{"turnId":"t2","kind":"message","placement":"accepted","content":"ship it","attachments":[]}]""")
+        assertTrue(turnsOnTheirWay(accepted, emptyList()))
+        assertTrue(turnsOnTheirWay(rows("""[{"turnId":"t3","kind":"message","placement":"queued","content":"x","attachments":[]}]"""), emptyList()))
+        val echo = RunEvent("user", 0, buildJsonObject { put("text", "ship it") }, "t2")
+        assertFalse("its echo is in the window", turnsOnTheirWay(accepted, listOf(echo)))
+        assertFalse("a receipt is not on its way", turnsOnTheirWay(rows(
+            """[{"turnId":"t4","kind":"message","placement":"steer","content":"x","attachments":[],"delivery":"failed"}]"""), emptyList()))
+        assertFalse(turnsOnTheirWay(emptyList(), emptyList()))
+    }
 }

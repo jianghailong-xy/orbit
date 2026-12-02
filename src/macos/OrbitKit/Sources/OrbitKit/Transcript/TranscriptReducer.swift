@@ -458,9 +458,10 @@ public struct TranscriptReducer: Sendable, Codable {
             guard let changed = try? JSONDecoder().decode(MainCheckoutChangedNotice.self, from: data) else { return nil }
             return MainCheckoutNoticeItem(id: nextID(), seq: ev.seq, notice: notice, changed: changed, ts: ev.ts)
         }
-        struct Envelope: Decodable { let result: MainCheckoutActionResult }
+        struct Envelope: Decodable { let result: MainCheckoutActionResult; let retry: MainCheckoutRetry? }
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { return nil }
-        return MainCheckoutNoticeItem(id: nextID(), seq: ev.seq, notice: notice, result: envelope.result)
+        return MainCheckoutNoticeItem(id: nextID(), seq: ev.seq, notice: notice, result: envelope.result,
+                                    retry: envelope.retry)
     }
 
     /// Read a structured diagnostic that is explicitly recoverable/degraded: its label, the logged

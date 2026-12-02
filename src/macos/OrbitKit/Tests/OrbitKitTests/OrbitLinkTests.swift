@@ -296,6 +296,21 @@ final class OrbitLinkTests: XCTestCase {
         XCTAssertEqual(place(uuidURL), [pageRef(.task, taskID, uuidURL, uuid: taskUUID)])
     }
 
+    /// The link `orbit register` prints opens the app's approve sheet on its code — this server's only.
+    func testAnEnrollLinkNamesItsCode() {
+        func code(_ url: String) -> String? { OrbitLinkParser.enrollCode(forPageURL: url, host: host) }
+        XCTAssertEqual(code("https://orbitd.io/enroll?code=MY5C2-F8HSW"), "MY5C2-F8HSW")
+        XCTAssertEqual(code("https://orbitd.io/enroll/?code=my5c2f8hsw"), "MY5C2-F8HSW")
+        XCTAssertEqual(code("https://orbitd.io:443/enroll?x=1&code=MY5C2-F8HSW#top"), "MY5C2-F8HSW")
+        XCTAssertNil(code("https://example.com/enroll?code=MY5C2-F8HSW"))
+        XCTAssertNil(code("https://orbitd.io:8443/enroll?code=MY5C2-F8HSW"))
+        XCTAssertNil(code("https://orbitd.io/enroll?code=MY5C2"))
+        XCTAssertNil(code("https://orbitd.io/enroll"))
+        XCTAssertNil(code("https://orbitd.io/x/enroll?code=MY5C2-F8HSW"))
+        // An enroll page is not an object: no card is drawn for it.
+        XCTAssertNil(OrbitLinkParser.target(forPageURL: "https://orbitd.io/enroll?code=MY5C2-F8HSW", host: host))
+    }
+
     func testEveryPagePathThatNamesAnObject() {
         for (path, kind, id, uuid) in [("tasks", OrbitLinkKind.task, taskID, taskUUID),
                                        ("sessions", .session, sessionID, sessionUUID),

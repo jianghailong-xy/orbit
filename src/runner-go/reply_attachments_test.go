@@ -1,5 +1,3 @@
-//go:build linux || darwin
-
 package main
 
 import (
@@ -10,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -334,7 +333,11 @@ func TestAttachLocalReplyFilesNotesFilesOutsideTheSession(t *testing.T) {
 	uploadsDir := t.TempDir()
 	inCheckout := filepath.Join(workDir, "docs", "mocks", "a.png")
 	inUploads := filepath.Join(uploadsDir, "b.png")
-	outsideDir, err := os.MkdirTemp("/tmp", "reply-outside-")
+	outsideBase := "/tmp"
+	if runtime.GOOS == "windows" {
+		outsideBase = os.TempDir()
+	}
+	outsideDir, err := os.MkdirTemp(outsideBase, "reply-outside-")
 	if err != nil {
 		t.Fatal(err)
 	}

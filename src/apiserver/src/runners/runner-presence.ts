@@ -1,6 +1,7 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { classifyTransactionFault } from '../common/transaction-retry';
+import { APISERVER_RUNNER_IMAGE } from '../managed-runners/apiserver-runner-image';
 import { PrismaService } from '../prisma/prisma.service';
 import { APISERVER_PROCESS_LOCK_PREFIX, ControlPlaneLeader } from '../realtime/control-plane-leader';
 
@@ -170,7 +171,7 @@ export function runnerLastBeatSql(runner: string): Prisma.Sql {
  * past that beat if later. The CASE is not decoration: LEAST skips a NULL, so LEAST(NULL, beat + cap) would read a row
  * never heard as present until five minutes past its beat.
  */
-function presenceRowPresentSql(presence: string): Prisma.Sql {
+export function presenceRowPresentSql(presence: string): Prisma.Sql {
   const p = Prisma.raw(presence);
   // The cap is a literal, not a bind: every statement that splices this keeps the binds it had before heard existed.
   const cap = Prisma.raw(`interval '${RUNNER_HEARD_CAP_MS} milliseconds'`);
@@ -339,6 +340,17 @@ export const APISERVER_PROCESS_QUIET_AFTER_MS = 3 * APISERVER_PROCESS_REPORT_EVE
  */
 const APISERVER_PROCESS_REPORT_SPACING_MS = 1_000;
 
+/**
+ * The `held` CTE of a statement that asks which apiserver processes are connected: the session-level advisory locks
+ * held now, by key, pg_locks read once however many processes there are. Used as `WITH ${HELD_ADVISORY_LOCKS_CTE}`,
+ * and matched with `held."key" = hashtextextended(<APISERVER_PROCESS_LOCK_PREFIX> || p."id"::text, 0)`.
+ */
+export const HELD_ADVISORY_LOCKS_CTE = Prisma.sql`held AS MATERIALIZED (
+        SELECT ((l."classid"::bigint << 32) | l."objid"::bigint) AS "key"
+          FROM pg_locks l
+         WHERE l."locktype" = 'advisory' AND l."granted" AND l."objsubid" = 1
+      )`;
+
 /** Another apiserver process as the reaper reads it (RunnerPresenceService.otherProcesses). */
 export interface ApiserverProcessReport {
   id: string;
@@ -384,6 +396,12 @@ export class RunnerPresenceService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     /** This process's id, and the sign that there may be others (realtime/control-plane-leader.ts). */
     @Optional() private readonly leader?: ControlPlaneLeader,
+    /**
+     * The runner image this process pins (managed-runners/apiserver-runner-image.ts), written in its row beside
+     * its report. Absent only where no ManagedRunnerModule is built (specs); the row then says NULL, as a process
+     * from a release before the column does.
+     */
+    @Optional() @Inject(APISERVER_RUNNER_IMAGE) private readonly runnerImage?: string,
   ) {}
 
   onModuleInit(): void {
@@ -446,10 +464,11 @@ export class RunnerPresenceService implements OnModuleInit, OnModuleDestroy {
     this.lostUnreported = false;
     try {
       await this.prisma.$executeRaw`
-        INSERT INTO "apiserver_process" ("id", "started_at", "seen_at", "beat_lost_at")
-        VALUES (${processId}::uuid, now(), now(), CASE WHEN ${lost}::boolean THEN now() END)
+        INSERT INTO "apiserver_process" ("id", "started_at", "seen_at", "beat_lost_at", "runner_image")
+        VALUES (${processId}::uuid, now(), now(), CASE WHEN ${lost}::boolean THEN now() END, ${this.runnerImage ?? null}::text)
         ON CONFLICT ("id") DO UPDATE
           SET "seen_at" = now(),
+              "runner_image" = EXCLUDED."runner_image",
               "beat_lost_at" = CASE WHEN ${lost}::boolean THEN now() ELSE "apiserver_process"."beat_lost_at" END`;
       this.reportedAt = Date.now();
       return true;
@@ -472,12 +491,7 @@ export class RunnerPresenceService implements OnModuleInit, OnModuleDestroy {
     const rows = await this.prisma.$queryRaw<Array<{
       id: string; beatLostAgoMs: number | null; seenAgoMs: number; connected: boolean;
     }>>(Prisma.sql`
-      WITH held AS MATERIALIZED (
-        -- The session-level advisory locks held now, by key: pg_locks read once, however many processes there are.
-        SELECT ((l."classid"::bigint << 32) | l."objid"::bigint) AS "key"
-          FROM pg_locks l
-         WHERE l."locktype" = 'advisory' AND l."granted" AND l."objsubid" = 1
-      )
+      WITH ${HELD_ADVISORY_LOCKS_CTE}
       SELECT p."id",
              (extract(epoch FROM (now() - p."beat_lost_at")) * 1000)::float8 AS "beatLostAgoMs",
              (extract(epoch FROM (now() - p."seen_at")) * 1000)::float8 AS "seenAgoMs",

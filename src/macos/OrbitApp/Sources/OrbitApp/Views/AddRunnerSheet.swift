@@ -8,6 +8,18 @@ import OrbitKit
 // `orbit register` prints there, looked up so its name and hostname show before it is approved or
 // denied from here (the web's /enroll page, the same three routes).
 
+extension View {
+    /// Hosts the approve sheet an `/enroll?code=…` link raises (`AppModel.openEnrollLink`), over whichever
+    /// shell is showing. Applied at the signed-in root, so a link that arrived before sign-in shows once
+    /// the owner is in.
+    func enrollSheet(_ model: AppModel) -> some View {
+        sheet(isPresented: Binding(get: { model.enrollCode != nil }, set: { if !$0 { model.enrollCode = nil } })) {
+            // A second link while the sheet is up starts the sheet over on its code.
+            AddRunnerSheet(enrollCode: model.enrollCode).id(model.enrollCode)
+        }
+    }
+}
+
 struct AddRunnerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -30,17 +42,28 @@ struct AddRunnerSheet: View {
     /// Why the last lookup, approval or denial didn't go through (`APIClient.failureReason`).
     @State private var message: String?
 
+    /// The code an `/enroll?code=…` link carried (`AppModel.enrollCode`): the sheet is then that one
+    /// machine's approval — the web's /enroll page — and none of the ways to set up a new one.
+    private let enrollCode: String?
+
+    init(enrollCode: String? = nil) {
+        self.enrollCode = enrollCode
+        _code = State(initialValue: enrollCode ?? "")
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                agentSection
-                commandSection
-                waitSection
+                if enrollCode == nil {
+                    agentSection
+                    commandSection
+                    waitSection
+                }
                 deviceSection
             }
             .formStyle(.grouped)
             .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface` behind the grouped form
-            .navigationTitle(RunnerPageCopy.RUNNER_ADD)
+            .navigationTitle(enrollCode == nil ? RunnerPageCopy.RUNNER_ADD : "Approve this machine")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -54,7 +77,10 @@ struct AddRunnerSheet: View {
         #if os(macOS)
         .frame(minWidth: 460, idealWidth: 500, minHeight: 560, idealHeight: 640)
         #endif
-        .task { await wait() }
+        .task {
+            // A link's code is whole already: read it at once, as typing the last character would.
+            if let enrollCode { lookUp(enrollCode) } else { await wait() }
+        }
         .onChange(of: code) { _, typed in
             // The whole code is in: read it, once — lookups are rate-limited per account.
             guard let complete = RunnerPageFormat.deviceCode(typed), complete != lookedUp else { return }
@@ -97,7 +123,10 @@ struct AddRunnerSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(RunnerPageCopy.RUNNER_RUN_YOURSELF)
                         .fontWeight(.semibold)
+                    // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
                     Text(RunnerPageCopy.RUNNER_ADD_LEAD)
+                        .font(.orbitLabel)
+                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 16)
@@ -182,9 +211,11 @@ struct AddRunnerSheet: View {
                     .foregroundStyle(RunnerInk.red)
             }
         } header: {
-            RunnerSectionHeader(RunnerPageCopy.RUNNER_NO_BROWSER)
+            if enrollCode == nil { RunnerSectionHeader(RunnerPageCopy.RUNNER_NO_BROWSER) }
         } footer: {
-            Text(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_CODE_FOOTER, code: ["orbit register"]))
+            if enrollCode == nil {
+                Text(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_CODE_FOOTER, code: ["orbit register"]))
+            }
         }
     }
 
@@ -331,6 +362,18 @@ struct RunnerInstallCommandBox: View {
     @State private var copied = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if platform == .windows {
+                Text(RunnerPageCopy.RUNNER_WINDOWS_NOTE)
+                    .font(.orbitListSubtitle)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            commandCard
+        }
+    }
+
+    private var commandCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(promptedCommand)
                 .font(.orbitMono)

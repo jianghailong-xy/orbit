@@ -1393,6 +1393,20 @@ average), the EventAck p99 411 ms, and no caller saw an error. The live deltas' 
   them). The headroom is thinner than C2b's: projected from these costs with the live deltas and the peak taken as 1.5
   times the mean, as `cell-inputs.json` does, the cell would need 14 database cores and 7 apiservers; the hour measured
   above, without the live deltas, ran at 1.27 times its mean.
+- **As `run_event` grows.** An event's database cost grows with the table: two runs of the criterion's hour on the same
+  code (2026-12-01 and 2026-12-02, main 7f3713b0c5 and 4df058cf87) cost the database 1.445 ms an event with 18.9
+  million stored events and 1.155 ms on a fresh database, while a heartbeat cost 5.11 and 5.13 ms. The first peaked at
+  63.3% of 11 cores, with two batch inserts cancelled by the statement timeout while a 4.4 GB checkpoint was syncing;
+  the second at 57.0%, with no error. One hour at the cell's peak adds about 7.9 million events (8.4 GB with indexes).
+- **Past 15,000 runners, December 2026.** On the same machine (2026-12-02, main 4df058cf87, 20-minute windows, the
+  events scaled with the runners), 30,000 runners kept 11 database cores at 9.5 on average and 97.5% at the 10-second
+  peak, throttled. With 22 cores the same load took 9.8 cores on average (49.8% at the peak), and 36,000 runners took
+  11.7 (58.7%), with no error a caller saw. The next limit was not CPU: each apiserver used about one core and each
+  gateway node under one, yet the heartbeat's answer slowed from a p99 of 80 ms at 15,000 runners to 440 ms at
+  30,000 and 1.3 s at 36,000 (p99.9 5.9 s). The slowest statements were the session updates of the event ingest and of
+  the heartbeat's worktree snapshot (up to 3.6–4.7 s) while few waited on a lock, and WAL grew from 15 to 46 MiB a
+  second, a checkpoint about every two minutes; the disk (500 GB of pd-ssd) is the likely limit, not measured. When
+  all 36,000 runners left at once the reaper held them as one mass disconnection, with no error.
 - **The apiservers' limit is the main thread.** It does nine tenths of a process's work, so a process carries about one
   core. The count leaves room for one process to fail: five carry the peak at 62% (projected).
 - **Losing a gateway node.** Its 5,000 runners reconnect to the other two, which let in 200 handshakes a second each,
@@ -1434,8 +1448,8 @@ average), the EventAck p99 411 ms, and no caller saw an error. The live deltas' 
     thread was 98% busy and the others' about 40%. Every delta still reached its watcher, but the other work of that
     process waited, the link tokens it alone signed among it.
 - **Not measured here:** a cell of three gateway nodes, since the test's one node carried every connection; how the
-  database's peak moves as its tables grow, each autovacuum longer and heavier (the judging hour began with 19.8
-  million stored events); people's own requests (web and apps), which go to the first apiserver, their session
+  database's peak moves as its tables grow past the 18.9 million stored events above, each autovacuum longer and
+  heavier; people's own requests (web and apps), which go to the first apiserver, their session
   streams apart; and what each apiserver's own background work costs a production database. Each process's figures
   leave room for them.
 

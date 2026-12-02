@@ -388,6 +388,8 @@ model User {
   driveChatQuestions    DriveChatQuestion[]
   /// The mount credentials of its managed runner's generations (migration 1339).
   driveMountCredentials DriveMountCredential[]
+  /// Its stored Drive usage, recomputed by DriveUsageWorker when flagged (migration 2110).
+  driveUsage            DriveUsage?
 
   /// The account's one managed runner mapping, when it has one (migration 0399).
   managedRunner    ManagedRunner?
@@ -1396,12 +1398,16 @@ model RunnerMassDisconnect {
 model ApiserverProcess {
   /// Drawn by the process when it starts; also the key of the advisory lock it holds while it is
   /// connected (realtime/control-plane-leader.ts).
-  id         String    @id @db.Uuid
-  startedAt  DateTime  @default(now()) @map("started_at")
+  id          String    @id @db.Uuid
+  startedAt   DateTime  @default(now()) @map("started_at")
   /// When it last wrote its row, at the database's clock.
-  seenAt     DateTime  @default(now()) @map("seen_at")
+  seenAt      DateTime  @default(now()) @map("seen_at")
   /// When a heartbeat it took last failed to be written, or it last came back from being quiet.
-  beatLostAt DateTime? @map("beat_lost_at")
+  beatLostAt  DateTime? @map("beat_lost_at")
+  /// The runner image it pins (migration 2050; managed-runners/apiserver-runner-image.ts): the Kubernetes
+  /// profile's runner.image, `none` on Docker, `off` when managed runners are off or unavailable. NULL is a
+  /// process from a release before the column.
+  runnerImage String?   @map("runner_image")
 
   @@map("apiserver_process")
 }
@@ -1696,6 +1702,14 @@ model Workspace {
   // Sidebar display order set by drag-to-reorder; NULL sorts last (after positioned
   // workspaces, by createdAt) so existing/new ones stay oldest-first until reordered.
   position            Int?      @map("position")
+  /// A workspace Orbit made for itself (migration 2047); NULL for every workspace a person made. DRIVE_CHAT is the
+  /// owner's one Drive-chat workspace on their Orbit Cloud runner, workDir /home/orbit/Drive
+  /// (docs/drive-chat-runs-on-cloud.md): hidden from every owner-facing workspace read (workspaces/visible-workspace.ts)
+  /// and taking no session but a Drive chat. The CHECK (`workspace_system_purpose_chk`: DRIVE_CHAT, with a runner) and
+  /// the partial unique index (`workspace_owner_system_purpose_key` on (owner_id, system_purpose) WHERE system_purpose
+  /// IS NOT NULL AND deleted_at IS NULL: one per owner) live in the migration because schema.prisma cannot express a
+  /// partial index, as `Agent.name`'s does.
+  systemPurpose       String?   @map("system_purpose")
 
   sessions      Session[]
   subagentRuns  SubagentRun[] // remote SubAgent runs that ran here (docs/subagent-design.md §10)
@@ -2318,6 +2332,12 @@ model Session {
   // when the session changes for its owner: created, a person's message, a turn ending on the owner, ended or completed
   // (the last two by the session_listed_at_settle trigger). Null only on a row an older server inserted mid-deploy.
   listedAt             DateTime? @default(now()) @map("listed_at")
+  // When the account owner last sent this session a message of their own (migration 2101,
+  // sessions/session-owner-last-sent.ts): a person's turn at the owner's doors, or the opening prompt of a
+  // conversation they opened. Another session's, a coordinator's, a SubAgent's, a guest's, a Feishu
+  // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
+  // orders a workspace's sessions by it.
+  ownerLastSentAt      DateTime? @map("owner_last_sent_at")
   cancelRequestedAt    DateTime? @map("cancel_requested_at")
   startedAt            DateTime? @map("started_at")
   finishedAt           DateTime? @map("finished_at")
@@ -3903,6 +3923,8 @@ model DriveStagingChunk {
 
   @@id([stagingId, idx], map: "drive_staging_chunk_pkey")
   @@index([sha256], map: "drive_staging_chunk_sha256_idx")
+  /// INCLUDE ("size_bytes") in the migration only (2100), for Drive usage's per-account reads.
+  @@index([ownerId, sha256], map: "drive_staging_chunk_owner_sha256_idx")
   @@map("drive_staging_chunk")
 }
 
@@ -3922,7 +3944,24 @@ model DriveVersionChunk {
 
   @@id([versionId, idx], map: "drive_version_chunk_pkey")
   @@index([sha256], map: "drive_version_chunk_sha256_idx")
+  /// INCLUDE ("size_bytes") in the migration only (2090), for Drive usage's per-account reads.
+  @@index([ownerId, sha256], map: "drive_version_chunk_owner_sha256_idx")
   @@map("drive_version_chunk")
+}
+
+/// An account's Drive usage as last computed (2110, docs/drive-usage-snapshot-change-plan.md §B1): Drive and Trash
+/// bytes, when, and whether a Drive write committed since. Every Drive writer flags it after its commit
+/// (drive/drive-usage-sql.ts flagDriveUsage), creating the row when missing; DriveUsageWorker recomputes flagged rows,
+/// uncomputed ones and any older than 6 hours. `computedAt` is null for a row flagged and never computed.
+model DriveUsage {
+  ownerId    String    @id @map("owner_id") @db.Uuid
+  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_usage_owner_id_fkey")
+  driveBytes BigInt    @default(0) @map("drive_bytes")
+  trashBytes BigInt    @default(0) @map("trash_bytes")
+  computedAt DateTime? @map("computed_at") @db.Timestamptz(3)
+  stale      Boolean   @default(false)
+
+  @@map("drive_usage")
 }
 
 /// What one deletion (`DELETE`) or one overwrite (`VERSION`) put in Trash (1327, docs/drive-technical-design.md

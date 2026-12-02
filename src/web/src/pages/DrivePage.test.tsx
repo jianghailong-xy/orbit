@@ -92,7 +92,7 @@ function seed(): void {
       writer: { kind: 'AGENT', sessionId: null },
       bytes: '# Migration notes\n\nThree pages are left.\n',
     },
-    { id: 'deploy', parentId: 'f-ui', kind: 'FILE', name: 'deploy-checklist.md', sizeBytes: 7_000, bytes: 'AWS key' },
+    { id: 'deploy', parentId: 'f-ui', kind: 'FILE', name: 'deploy-checklist.docx', sizeBytes: 7_000, bytes: 'AWS key' },
   ].map((e) => ({ sizeBytes: 0, ...e })) as Entry[];
   links = [];
   groups = [];
@@ -352,7 +352,7 @@ describe('the folder tree and the list', () => {
     expect(row('sign-in-v3.png').querySelector('a')!.getAttribute('aria-label')).toBe('Agent in Redesign the sign-in page');
     expect(row('sign-in-v3.png').querySelector('a')!.getAttribute('href')).toBe('/sessions/sess-1');
     expect(writer('migration-notes.md')).toBe('An agent on Orbit Cloud');
-    expect(writer('deploy-checklist.md')).toBe('You');
+    expect(writer('deploy-checklist.docx')).toBe('You');
     // The tree has the drive's folders, from its root.
     const tree = [...document.querySelectorAll('.files-tree .files-tree-name')].map((n) => n.textContent);
     expect(tree).toEqual(['Drive', 'Datasets', 'Orbit UI migration', 'screens']);
@@ -386,81 +386,191 @@ describe('the folder tree and the list', () => {
     expect(location).toBe('/drive?folder=f-data');
   });
 
-  it('previews a Markdown file rendered, and a picture drawn from its bytes', async () => {
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:picture', revokeObjectURL: () => {} }));
-    await visit('/drive?folder=f-ui&file=notes');
-    await until(() => expect(document.querySelector('.files-preview-markdown h1')?.textContent).toBe('Migration notes'));
-    expect(calls.some((c) => c.path === '/drive/entries/notes')).toBe(true);
-    await click(row('sign-in-v3.png'));
-    await until(() => expect(document.querySelector<HTMLImageElement>('.files-preview-picture')?.getAttribute('src')).toBe('blob:picture'));
+  it('opens a folder row on a single click', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('screens')).toBeTruthy());
+    await click(row('screens'));
+    expect(location).toBe('/drive?folder=f-screens');
   });
 
-  it('previews text and code as written, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
-    const made: Blob[] = [];
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:file-${made.push(b)}`, revokeObjectURL: () => {} }));
-    entries.push(
-      { id: 'cfg', parentId: 'f-data', kind: 'FILE', name: 'run.json', sizeBytes: 20, bytes: '{ "ok": true }\n<b>x</b>' },
-      { id: 'log', parentId: 'f-data', kind: 'FILE', name: 'runner.log', sizeBytes: 6_400_000, bytes: 'heartbeat ok' },
-      { id: 'page', parentId: 'f-data', kind: 'FILE', name: 'report.html', sizeBytes: 60, bytes: '<h1>Week 47</h1><script>parent.x=1</script>' },
-      { id: 'pdf', parentId: 'f-data', kind: 'FILE', name: 'review.pdf', sizeBytes: 1_800, bytes: '%PDF-1.4' },
-      { id: 'scan', parentId: 'f-data', kind: 'FILE', name: 'scan.pdf', sizeBytes: 48_000_000, bytes: '%PDF-1.4' },
-      { id: 'zip', parentId: 'f-data', kind: 'FILE', name: 'eval.zip', sizeBytes: 10, bytes: 'PK' },
-    );
-    await visit('/drive?folder=f-data&file=cfg');
-    // Text, not markup: the angle brackets stay as written.
-    await until(() => expect(document.querySelector('.files-preview-text')?.textContent).toBe('{ "ok": true }\n<b>x</b>'));
-    expect(document.querySelector('.files-preview-text b')).toBeNull();
-    expect(document.querySelector('.files-preview-note')).toBeNull();
+  describe('the full-window viewer (boards drive-image-preview 01 ③, drive-file-viewer 01)', () => {
+    const viewer = () => document.querySelector<HTMLElement>('.orbit-image-preview');
+    const shown = () => viewer()?.querySelector<HTMLImageElement>('.orbit-image-preview-img');
+    const caption = () => viewer()?.querySelector('.files-viewer-caption')?.textContent ?? '';
+    const reads = () => vi.mocked(authedFetch).mock.calls.map(([input]) => String(input));
+    beforeEach(() => {
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${b.size}`, revokeObjectURL: () => {} }));
+      entries.push(
+        { id: 'home', parentId: 'f-ui', kind: 'FILE', name: 'home.png', sizeBytes: 4, bytes: 'home' },
+        { id: 'huge', parentId: 'f-ui', kind: 'FILE', name: 'zz-huge.jpg', sizeBytes: 40_000_000, bytes: 'huge-bytes' },
+      );
+    });
 
-    await click(row('runner.log'));
-    await until(() => expect(document.querySelector('.files-preview-text')?.textContent).toBe('heartbeat ok'));
-    expect(document.querySelector('.files-preview-note')?.textContent).toBe('Showing the first 1 MB of 6.4 MB.');
-    const reads = vi.mocked(authedFetch).mock.calls.filter(([input]) => String(input) === '/api/drive/entries/log/content');
-    expect((reads[0][1] as RequestInit).headers).toEqual({ range: 'bytes=0-1048575' });
+    it('opens a file with a preview on a single click and pages the folder’s files that have one, leaving the last selected with no pane', async () => {
+      await visit('/drive?folder=f-ui');
+      await click(row('home.png'));
+      await until(() => expect(shown()?.getAttribute('src')).toBe('blob:4'));
+      expect(location).toBe('/drive?folder=f-ui&file=home');
+      // home.png, migration-notes.md, sign-in-v3.png, zz-huge.jpg: the .docx has no preview and is skipped.
+      expect(viewer()!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('1 / 4');
+      expect(caption()).toContain('home.png');
+      expect(caption()).toContain('4 B · You ·');
+      expect(document.querySelector('.files-pane')).toBeNull();
+      // The Markdown next to it was read ahead; the picture after that was not.
+      await until(() => expect(reads()).toContain('/api/drive/entries/notes/content'));
+      expect(reads()).not.toContain('/api/drive/entries/sign-in/content');
 
-    await click(row('report.html'));
-    await until(() => expect(document.querySelector('iframe.files-preview-page')).toBeTruthy());
-    const page = document.querySelector<HTMLIFrameElement>('iframe.files-preview-page')!;
-    // Every sandbox permission off: no script, no origin, no form, no navigation.
-    expect(page.getAttribute('sandbox')).toBe('');
-    expect(page.getAttribute('srcdoc')).toBe('<h1>Week 47</h1><script>parent.x=1</script>');
-    expect(page.getAttribute('src')).toBeNull();
+      await key(document.body, 'ArrowRight');
+      expect(location).toBe('/drive?folder=f-ui&file=notes');
+      await until(() => expect(viewer()!.querySelector('.files-doc-markdown h1')?.textContent).toBe('Migration notes'));
+      expect(shown()).toBeNull();
+      // A page has no zoom or rotate, only the viewer's own buttons.
+      expect([...viewer()!.querySelectorAll('.orbit-image-preview-action')].map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Download',
+        'Share link…',
+        'Details',
+      ]);
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('sign-in-v3.png');
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('Too large to preview (40 MB). Download it to open.');
+      expect(reads()).not.toContain('/api/drive/entries/huge/content');
 
-    await click(row('review.pdf'));
-    await until(() => expect(document.querySelector('iframe.files-preview-pdf')?.getAttribute('src')).toMatch(/^blob:file-/));
-    const pdf = made[Number(document.querySelector('iframe.files-preview-pdf')!.getAttribute('src')!.slice('blob:file-'.length)) - 1];
-    expect(pdf.type).toBe('application/pdf');
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-ui&file=huge');
+      expect(row('zz-huge.jpg').classList.contains('selected')).toBe(true);
+      expect(document.querySelector('.files-pane')).toBeNull();
+    });
 
-    await click(row('scan.pdf'));
-    await until(() => expect(document.querySelector('.files-preview-none')?.textContent).toBe('Too large to preview (48 MB). Download it to open.'));
-    expect(vi.mocked(authedFetch).mock.calls.some(([input]) => String(input) === '/api/drive/entries/scan/content')).toBe(false);
+    it('opens a file the address names, as a link or a search does', async () => {
+      await visit('/drive?folder=f-ui&file=notes');
+      await until(() => expect(viewer()?.querySelector('.files-doc-markdown h1')?.textContent).toBe('Migration notes'));
+      expect(row('migration-notes.md').classList.contains('selected')).toBe(true);
+    });
 
-    await click(row('eval.zip'));
-    await until(() => expect(document.querySelector('.files-pane-name')?.textContent).toBe('eval.zip'));
-    expect(document.querySelector('.files-preview-text, .files-preview-page, .files-preview-pdf, .files-preview-none')).toBeNull();
+    it('opens the selected file on Enter or Space, but not from a field, and not one with no preview', async () => {
+      await visit('/drive?folder=f-ui');
+      await click(row('home.png'));
+      await until(() => expect(viewer()).not.toBeNull());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      await key(document.querySelector('.files-search-box input')!, 'Enter');
+      expect(viewer()).toBeNull();
+      await key(document.body, ' ');
+      await until(() => expect(viewer()).not.toBeNull());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      await key(document.body, 'Enter');
+      await until(() => expect(viewer()).not.toBeNull());
+
+      // A file with no preview shows its details pane, and Enter opens nothing.
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await click(row('deploy-checklist.docx'));
+      await until(() => expect(document.querySelector('.files-pane-name')?.textContent).toBe('deploy-checklist.docx'));
+      await key(document.body, 'Enter');
+      expect(viewer()).toBeNull();
+    });
+
+    it('shows the file’s details beside it, kept open while paging, and shares from the viewer', async () => {
+      await visit('/drive?folder=f-ui');
+      await menu('sign-in-v3.png', 'Open');
+      await until(() => expect(caption()).toContain('sign-in-v3.png'));
+      expect(location).toBe('/drive?folder=f-ui&file=sign-in');
+      const details = () => viewer()!.querySelector('[aria-label="Details"]')!;
+      expect(details().getAttribute('aria-pressed')).toBe('false');
+      await click(details());
+      expect(details().getAttribute('aria-pressed')).toBe('true');
+      const panel = () => viewer()!.querySelector('.orbit-image-preview-aside .files-pane.in-viewer');
+      await until(() => expect(panel()?.querySelector('.files-pane-name')?.textContent).toBe('sign-in-v3.png'));
+      await until(() => expect(panel()?.querySelector('.files-pane-path')?.textContent).toBe('/Drive/Orbit UI migration/sign-in-v3.png'));
+      // Download and Share link… are the pill's, not the panel's.
+      expect(button('Download', panel()!)).toBeUndefined();
+      await key(document.body, 'ArrowLeft');
+      await until(() => expect(panel()?.querySelector('.files-pane-name')?.textContent).toBe('migration-notes.md'));
+
+      await click(viewer()!.querySelector('[aria-label="Share link…"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('migration-notes.md');
+    });
+
+    it('shows code coloured as written, plain text with the note for a long one, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
+      const made: Blob[] = [];
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:file-${made.push(b)}`, revokeObjectURL: () => {} }));
+      entries.push(
+        { id: 'cfg', parentId: 'f-data', kind: 'FILE', name: 'run.json', sizeBytes: 20, bytes: '{ "ok": true }\n<b>x</b>' },
+        { id: 'log', parentId: 'f-data', kind: 'FILE', name: 'runner.log', sizeBytes: 6_400_000, bytes: 'heartbeat ok' },
+        { id: 'page', parentId: 'f-data', kind: 'FILE', name: 'report.html', sizeBytes: 60, bytes: '<h1>Week 47</h1><script>parent.x=1</script>' },
+        { id: 'pdf', parentId: 'f-data', kind: 'FILE', name: 'review.pdf', sizeBytes: 1_800, bytes: '%PDF-1.4' },
+        { id: 'scan', parentId: 'f-data', kind: 'FILE', name: 'scan.pdf', sizeBytes: 48_000_000, bytes: '%PDF-1.4' },
+        { id: 'zip', parentId: 'f-data', kind: 'FILE', name: 'eval.zip', sizeBytes: 10, bytes: 'PK' },
+      );
+      const source = () => viewer()?.querySelector('.files-doc-source');
+      await visit('/drive?folder=f-data&file=cfg');
+      // Coloured by its type, and still text, not markup: the angle brackets stay as written.
+      await until(() => expect(source()?.textContent).toBe('{ "ok": true }\n<b>x</b>'));
+      expect(source()!.querySelector('.hljs-attr')?.textContent).toBe('"ok"');
+      expect(source()!.querySelector('b')).toBeNull();
+      expect(viewer()!.querySelector('.files-doc-lines')?.textContent).toBe('1\n2');
+      expect(viewer()!.querySelector('.files-doc-note')).toBeNull();
+
+      await key(document.body, 'ArrowRight');
+      await until(() => expect(source()?.textContent).toBe('heartbeat ok'));
+      // A log is plain text: nothing coloured.
+      expect(source()!.querySelector('.hljs')).toBeNull();
+      expect(viewer()!.querySelector('.files-doc-note')?.textContent).toBe(
+        'Showing the first 1 MB of 6.4 MB. Download it to read all of it.',
+      );
+      const logReads = vi.mocked(authedFetch).mock.calls.filter(([input]) => String(input) === '/api/drive/entries/log/content');
+      expect((logReads[0][1] as RequestInit).headers).toEqual({ range: 'bytes=0-1048575' });
+
+      await key(document.body, 'ArrowRight');
+      await until(() => expect(viewer()!.querySelector('.files-doc-message')?.textContent).toBe('Too large to preview (48 MB). Download it to open.'));
+      expect(reads()).not.toContain('/api/drive/entries/scan/content');
+
+      await key(document.body, 'ArrowLeft');
+      await key(document.body, 'ArrowLeft');
+      await key(document.body, 'ArrowLeft');
+      await until(() => expect(viewer()!.querySelector('iframe.files-doc-pdf')?.getAttribute('src')).toMatch(/^blob:file-/));
+      const pdf = made[Number(viewer()!.querySelector('iframe.files-doc-pdf')!.getAttribute('src')!.slice('blob:file-'.length)) - 1];
+      expect(pdf.type).toBe('application/pdf');
+
+      await key(document.body, 'ArrowLeft');
+      await until(() => expect(viewer()!.querySelector('.files-doc-html iframe')).toBeTruthy());
+      const page = viewer()!.querySelector<HTMLIFrameElement>('.files-doc-html iframe')!;
+      // Every sandbox permission off: no script, no origin, no form, no navigation.
+      expect(page.getAttribute('sandbox')).toBe('');
+      expect(page.getAttribute('srcdoc')).toBe('<h1>Week 47</h1><script>parent.x=1</script>');
+      expect(page.getAttribute('src')).toBeNull();
+
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      await click(row('eval.zip'));
+      await until(() => expect(document.querySelector('.files-pane-name')?.textContent).toBe('eval.zip'));
+      expect(viewer()).toBeNull();
+    });
   });
 });
 
 describe('the header', () => {
   // Project acceptance: these controls in this order, and none of what they replaced.
-  it('holds Search Drive, New folder, Upload, an icon-only Settings and a primary Agents, and nothing it replaced', async () => {
+  it('holds Search Drive, New folder, Upload, the narrow-only Trash icon and a primary Agents; no Settings gear', async () => {
     await visit('/drive?folder=f-ui');
     await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
     const controls = [
       ...document.querySelectorAll<HTMLElement>('.files-head-actions input:not([type="file"]), .files-head-actions button'),
     ];
     const names = controls.map((c) => c.getAttribute('aria-label') ?? c.textContent!.trim());
-    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Settings', 'Agents']);
-    const [search, , , settings, agents] = controls;
+    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Trash', 'Agents']);
+    const [search, , , trash, agents] = controls;
     expect(search.getAttribute('placeholder')).toBe('Search Drive');
-    expect(settings.textContent).toBe('');
-    expect(settings.querySelector('.anticon-setting')).toBeTruthy();
+    expect(trash.classList.contains('drive-trash-icon')).toBe(true);
     expect(controls.filter((c) => c.classList.contains('orbit-button-primary'))).toEqual([agents]);
 
-    const replaced = [...document.querySelectorAll('button, a')].filter((el) =>
-      /^(Trash|Storage)\b/.test((el.getAttribute('aria-label') ?? el.textContent ?? '').trim()),
-    );
-    expect(replaced.map((el) => el.outerHTML)).toEqual([]);
+    // Storage is Settings' (docs/mocks/drive-settings-to-settings); Trash is the tree's last row.
+    expect(document.querySelector('[aria-label="Settings"], .anticon-setting')).toBeNull();
+    expect(document.querySelector('.files-side > .drive-trash-row')).toBeTruthy();
+    expect([...document.querySelectorAll('button, a')].filter((el) => /^Storage\b/.test((el.textContent ?? '').trim()))).toEqual([]);
     expect(document.querySelector('.files-crumbs')).toBeNull();
     expect(document.querySelector('.files-tray')).toBeNull();
     expect(document.querySelector('.wk-chat-fab')).toBeNull();
@@ -615,9 +725,9 @@ describe('download', () => {
       expect(calls.find((c) => c.path === '/drive/entries/deploy/download-link')).toEqual({
         method: 'POST', path: '/drive/entries/deploy/download-link', body: {},
       });
-      // No byte of it went through the page: the one read of its content is the Markdown preview's, bounded by a Range.
+      // No byte of it went through the page.
       const reads = vi.mocked(authedFetch).mock.calls.filter(([input]) => String(input).includes('/content'));
-      expect(reads.map(([, init]) => (init as RequestInit).headers)).toEqual([{ range: 'bytes=0-1048575' }]);
+      expect(reads).toEqual([]);
     } finally {
       click.mockRestore();
     }

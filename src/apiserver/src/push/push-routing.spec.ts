@@ -209,6 +209,20 @@ for (const environment of ['sandbox', 'production'] as const) {
   });
 }
 
+test('an APNs send that gets no response is logged, keeps the token and is not counted as delivered', async () => {
+  const h = harness('ios');
+  const warnings: string[] = [];
+  (h.service as any).log.warn = (message: string) => warnings.push(message);
+  (h.service as any).send = async (...args: any[]) => { h.apns.push(args); return { status: 0 }; };
+  const body = JSON.stringify({ aps: { alert: { title: 'Orbit', body: 'x' } } });
+  assert.equal(await (h.service as any).deliver([{ ...ios, environment: 'production' }], body, 'alert', '10'), 0);
+  assert.equal(h.apns.length, 1);
+  assert.equal(h.removed.length, 0);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /APNs no response \(connection error or timeout\) for production \(api\.push\.apple\.com\)/);
+  assert.ok(!warnings[0].includes(ios.token));
+});
+
 test('missing or partial environment credentials are skipped once without mixing keys or suppressing the other host', async () => {
   for (const overrides of [
     { APNS_KEY: undefined, APNS_KEY_ID: undefined, APNS_PRODUCTION_KEY: 'test', APNS_PRODUCTION_KEY_ID: 'prod' },

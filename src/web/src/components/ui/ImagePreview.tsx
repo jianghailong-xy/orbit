@@ -29,6 +29,8 @@ export interface ImagePreviewAction {
   icon: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  /** A toggle that is on: drawn lit, and said with aria-pressed. */
+  pressed?: boolean;
 }
 
 export interface ImagePreviewProps {
@@ -49,6 +51,15 @@ export interface ImagePreviewProps {
   caption?: ReactNode;
   /** More buttons, after the zoom buttons. */
   actions?: readonly ImagePreviewAction[];
+  /** Open every picture whole, as a file browser does, rather than at its actual size (see opensWhole). */
+  whole?: boolean;
+  /**
+   * A page shown in the picture's place, such as a document: the flip, rotate and zoom buttons leave the pill, and the
+   * wheel and a finger scroll the page rather than move a picture.
+   */
+  stage?: ReactNode;
+  /** A panel down the viewer's right side; the picture or page, the arrows and the footer keep to the room left of it. */
+  aside?: ReactNode;
 }
 
 // ── zoom, drag and pinch ──────────────────────────────────────────────────────────────────────────
@@ -164,11 +175,13 @@ function useImageTransform(
  * moves it; ←/→ page a group. Esc, the close button or a press on the mask
  * closes it, and focus goes back where it was.
  */
-export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [] }: ImagePreviewProps) {
+export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false, stage, aside }: ImagePreviewProps) {
   const layer = useOverlayChild(open, onClose);
   const image = useRef<HTMLImageElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const asideRef = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const count = items.length;
   const item = items[current];
@@ -247,7 +260,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   useLayoutEffect(() => {
     if (!size) return;
     setTransition(false);
-    reset(rested({ ...INITIAL, scale: opensWhole() ? fitScale(0) : Math.max(1, fitScale(0)), x: Infinity, y: Infinity }));
+    reset(rested({ ...INITIAL, scale: whole || opensWhole() ? fitScale(0) : Math.max(1, fitScale(0)), x: Infinity, y: Infinity }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size]);
 
@@ -297,7 +310,11 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   // While open, a finger moving on the page moves the picture and nothing else.
   useEffect(() => {
     if (!open) return;
-    const prevent = (event: TouchEvent) => event.preventDefault();
+    const prevent = (event: TouchEvent) => {
+      // A page scrolls under a finger, and a panel beside it does too.
+      if (event.target instanceof Node && (page.current?.contains(event.target) || asideRef.current?.contains(event.target))) return;
+      event.preventDefault();
+    };
     window.addEventListener('touchmove', prevent, { passive: false });
     return () => window.removeEventListener('touchmove', prevent);
   }, [open]);
@@ -319,8 +336,11 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   }, []);
   const onWheel = useRef<(event: WheelEvent) => void>(() => {});
   onWheel.current = (event: WheelEvent) => {
+    // Over a page or the panel a plain wheel scrolls it, as anywhere else. Nothing else in the viewer scrolls or zooms.
+    const inside = event.target instanceof Node && (page.current?.contains(event.target) || asideRef.current?.contains(event.target));
+    if (inside && !event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
-    if (!open) return;
+    if (!open || stage != null) return;
     setInstant(true);
     if (wheelEnd.current) clearTimeout(wheelEnd.current);
     wheelEnd.current = setTimeout(() => setInstant(false), 150);
@@ -402,7 +422,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
 
   const fit = fitScale(transform.rotate);
   const actual = transform.scale === 1;
-  const actions: ImagePreviewAction[] = [
+  const actions: ImagePreviewAction[] = stage != null ? [...moreActions] : [
     { key: 'flipY', label: 'Flip vertically', icon: <SwapOutlined rotate={90} aria-hidden />, onClick: () => update({ flipY: !transform.flipY }) },
     { key: 'flipX', label: 'Flip horizontally', icon: <SwapOutlined aria-hidden />, onClick: () => update({ flipX: !transform.flipX }) },
     { key: 'rotateLeft', label: 'Rotate left', icon: <RotateLeftOutlined aria-hidden />, onClick: () => update(rested({ ...transform, rotate: transform.rotate - 90 })) },
@@ -426,7 +446,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
       <BaseDialog.Portal container={typeof document === 'undefined' ? undefined : layer.getContainer()}>
         <BaseDialog.Popup
           ref={setPopup}
-          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}`}
+          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${aside != null ? ' orbit-image-preview-asided' : ''}`}
           style={{ zIndex: layer.zIndex + 80 }}
           aria-label={item?.alt || 'Image preview'}
           // Focus starts on the close button, as it did in the replaced preview; Base UI would move it a frame later.
@@ -441,13 +461,20 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
             className="orbit-image-preview-body"
             style={origin ? { transformOrigin: `${origin.x}px ${origin.y}px` } : undefined}
           >
+            {stage != null ? (
+              <div ref={page} className="orbit-image-preview-stage">
+                {stage}
+              </div>
+            ) : (
             <img
               ref={image}
               className="orbit-image-preview-img"
               src={item?.src}
               alt={item?.alt}
               style={{
-                ...(size ? { width: size.width, height: size.height, maxWidth: 'none', maxHeight: 'none' } : null),
+                // Hidden until it has loaded: a browser draws an img with alt text and no src yet (or bytes still
+                // arriving) as a broken image.
+                ...(size ? { width: size.width, height: size.height, maxWidth: 'none', maxHeight: 'none' } : { visibility: 'hidden' as const }),
                 transform: `translate3d(${x}px, ${y}px, 0) scale3d(${flipX ? '-' : ''}${scale}, ${flipY ? '-' : ''}${scale}, 1) rotate(${rotate}deg)`,
                 transitionDuration: !transition || touching || instant ? '0s' : undefined,
               }}
@@ -459,6 +486,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
               onTouchEnd={onTouchEnd}
               onTouchCancel={onTouchEnd}
             />
+            )}
           </div>
           <button ref={closeButton} type="button" className="orbit-image-preview-close" aria-label="Close" onClick={onClose}>
             <CloseOutlined aria-hidden />
@@ -496,7 +524,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
             )}
             {caption != null && <div className="orbit-image-preview-caption">{caption}</div>}
             <div className="orbit-image-preview-actions">
-              <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>
+              {stage == null && <span className="orbit-image-preview-scale">{Math.round(scale * 100)}%</span>}
               {actions.map((action) => (
                 <button
                   key={action.key}
@@ -504,6 +532,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
                   className="orbit-image-preview-action"
                   aria-label={action.label}
                   aria-disabled={action.disabled || undefined}
+                  aria-pressed={action.pressed}
                   onClick={action.disabled ? undefined : action.onClick}
                 >
                   {action.icon}
@@ -511,6 +540,11 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
               ))}
             </div>
           </div>
+          {aside != null && (
+            <div ref={asideRef} className="orbit-image-preview-aside">
+              {aside}
+            </div>
+          )}
         </BaseDialog.Popup>
       </BaseDialog.Portal>
     </BaseDialog.Root>

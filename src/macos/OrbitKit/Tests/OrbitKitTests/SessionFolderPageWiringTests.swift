@@ -302,9 +302,12 @@ final class SessionFolderPageWiringTests: XCTestCase {
                       "the phone's folder page is a frame of the Agents stack")
 
         let agents = code(try appSource("Views/AgentsView.swift"))
-        let column = try slice(agents, from: "if let address = app.folderColumn {", to: "} else {")
+        // Only the wide column (`.selection`) swaps: the phone's folder frame is at the bottom of
+        // its stack too, and a root that swapped its list for a hidden copy of the pushed page
+        // came back from Back rebuilt, scrolled to the top.
+        let column = try slice(agents, from: "if let address = app.folderColumn, rowNavigation == .selection {", to: "} else {")
         XCTAssertTrue(column.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)"))
-        XCTAssertEqual(try branches(of: "if let address = app.folderColumn {", in: agents), ["os(iOS)"])
+        XCTAssertEqual(try branches(of: "if let address = app.folderColumn, rowNavigation == .selection {", in: agents), ["os(iOS)"])
         // The Mac's column draws the page too, with no search field over it (⌘K searches there).
         let mac = try slice(agents, from: "} else if let address = app.folderColumn {", to: "} else {")
         XCTAssertTrue(mac.contains("SessionFolderPage(address: address, rowNavigation: rowNavigation)"))
@@ -361,10 +364,13 @@ final class SessionFolderPageWiringTests: XCTestCase {
                      "@State private var namingFolder = false", "private func createFolderFromMenu() {"] {
             XCTAssertEqual(try branches(of: part, in: agents), [], "`\(part)` is every platform's")
         }
-        // The Mac's New Folder… is a toolbar button, beside the workspace's settings.
-        let macToolbar = try slice(agents, from: "ToolbarItem(placement: .navigation) {\n                Button {\n                    app.startComposingSession()", to: "#endif")
-        XCTAssertTrue(macToolbar.contains("Button { namingFolder = true } label: {"))
-        XCTAssertTrue(macToolbar.contains(".disabled(view == .trash)"), "no folder row is drawn in Trash")
+        // The Mac's New Folder… is an item of the list head's view menu ("Open ⌄"), beside the workspace's settings,
+        // where the web has it (docs/mocks/macos-web-alignment, shell row "Session column header").
+        XCTAssertEqual(try branches(of: "private var scopeMenu: some View {", in: agents), ["os(macOS)"])
+        let macMenu = try slice(agents, from: "private var scopeMenu: some View {", to: "#endif")
+        XCTAssertTrue(macMenu.contains("if view != .trash {\n                Button { namingFolder = true } label: {"),
+                      "no folder row is drawn in Trash, so no New Folder… there")
+        XCTAssertTrue(macMenu.contains("Button { showSettings = true }"))
         XCTAssertFalse(agents.contains("ForEach(agents.agentSessions) { s in"),
                        "the Mac's flat list is gone: it draws the folder rows and sections")
 

@@ -62,8 +62,8 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertTrue(chat.contains("case .drive:\n            return Copy(history: DriveChatCopy.history"))
         XCTAssertTrue(chat.contains("if origin == .drive { return await loadDrive() }"))
         XCTAssertTrue(chat.contains("if origin == .drive { return await loadDriveCards(chat: sessionID) }"))
-        assertOrder(chat, ["if origin == .drive {", "DriveChatLogic.createRequest(first, workspaceId: workspaceID, context: driveContext,",
-                           "made = try await api.createDriveChat(request).sessionId"], "a new Drive chat is made by /drive/chats")
+        assertOrder(chat, ["if origin == .drive {", "DriveChatLogic.createRequest(first, context: driveContext,",
+                           "let answer = try await api.createDriveChat(request)"], "a new Drive chat is made by /drive/chats")
         XCTAssertTrue(chat.contains("origin == .drive ? DriveChatLogic.toOpen(chats) : WikiChatLogic.toOpen(chats)"))
     }
 
@@ -109,7 +109,7 @@ final class DriveChatWiringTests: XCTestCase {
     /// button is pressed (frame 1 note 5).
     func testOpenByDefaultInAColumnAndXIsKeptPerAccount() throws {
         let views = code(try source("Views/DriveChatViews.swift"))
-        let live = try slice(views, from: "private struct DriveChatLive: ViewModifier {", to: "private var choices:")
+        let live = try slice(views, from: "private struct DriveChatLive: ViewModifier {", to: "private var followKey:")
         assertOrder(live, ["chat.signedIn(app.user?.id)", "await chat.load(spaceID: DriveChatLogic.scope)",
                            "chat.openByDefault(spaceID: DriveChatLogic.scope, settingsOnTop: !shown)",
                            ".onChange(of: sheet, initial: true) { _, sheet in", "chat.asSheet = sheet"], "the default opening")
