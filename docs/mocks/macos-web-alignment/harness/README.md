@@ -1,8 +1,8 @@
 # Board harness: Mac and web shots from one real apiserver
 
 Takes every board page (`pages.mjs`) on the web and on the native Mac app at 1100×720 and 1600×1000, from one
-dataset seeded into a real apiserver. Built for the gap inventory board (`../index.html`). The parity-check task
-reuses it.
+dataset seeded into a real apiserver. Built for the gap inventory board (`../index.html`). The parity check
+(`../parity/`, workflow `macos-web-parity.yml`) runs it and compares the pictures with the signed-off baseline.
 
 ## Run it on CI (the usual way)
 

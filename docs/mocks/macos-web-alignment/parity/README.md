@@ -1,0 +1,62 @@
+# Web-vs-Mac parity check
+
+One run seeds a real apiserver with the board's dataset, shoots every board page on the web and on the native Mac
+app at 1100×720 and 1600×1000, compares each shot with the accepted baseline, and writes a report that names each
+page and what changed on it. The board's harness (`../harness/`) takes the pictures. This directory holds the
+comparison and the baseline.
+
+## Run it
+
+On GitHub (a macos-15 runner; about 30 minutes):
+
+```bash
+gh workflow run macos-web-parity.yml --ref <branch> [-f pages=projects,tasks]   # once the workflow is on main
+git push origin <commit>:refs/heads/probe/macos-web-parity-<name>               # any commit, before or after
+gh run download <run id> -n macos-web-parity -D <dir>
+```
+
+The report is the run's summary. The `macos-web-parity` artifact holds `report/report.md`, `report/report.json`,
+`report/diff/` (accepted | now for every shot that changed, changed pixels in red, regions outlined),
+`report/pairs/` (web | Mac now for every page and size), and `shots/` (every picture, the web's layout boxes and
+the logs). The run fails when the report has a new difference.
+
+On a Mac with Xcode, Homebrew `postgresql@16` and `xcodegen`, and sudo for the clock:
+`bash docs/mocks/macos-web-alignment/parity/check.sh` from the repository root. To compare pictures you already
+have: `node parity/compare.mjs --shots <dir> --out <dir>`. Exit codes: 0 no new difference, 1 new differences,
+2 incomplete (a shot is missing or the harness failed).
+
+## What it compares
+
+Each page, size and client is compared with its own accepted shot. Web and Mac pictures differ by design, and the
+owner accepted those differences on the signed-off board. A change against the accepted shot is new drift, and
+the verdict for each page and size says which client moved:
+
+- **web changed, Mac did not follow**: the Mac has to be aligned to the new web.
+- **Mac changed, web did not**: the Mac moved away from the accepted state.
+- **both changed**: someone has to compare the two, then accept the new shots.
+
+- **Pixels.** A pixel counts as changed only when no pixel within one point of it on the other picture is close
+  in colour (40 of 255 per channel), in both directions. Font antialiasing and subpixel placement therefore don't
+  count. Changed pixels are grouped on an 8-point grid into regions, and each region is reported with its box in
+  points and its zone: sidebar, page head (the top 80 pt of the panel) or page body.
+- **Layout boxes (web).** `harness/web-shots.mjs` writes `<page>-<size>-web.boxes.json` beside each picture.
+  It lists every visible element that has its own words or is a control, with its box, colours, type, corner
+  radius and border. The check matches these with the accepted boxes, so a region also names the element that
+  moved, resized, changed colour or type, changed its words, appeared or went away. The Mac has no layout boxes,
+  because in-process accessibility returns nothing for SwiftUI's views on a CI Mac (run 46779490674). Its
+  regions come from the pixels alone.
+- **Time.** `check.sh` sets the host clock to `baseline.json`'s `clock` just before seeding: 08:19 UTC on
+  2026-12-02, the minute the signed-off run seeded. Seeded dates and clock times therefore read as they do on
+  the board. Run-to-run time is still masked: on the web, every element whose words are a time ("2m ago",
+  "8:19 AM"); on both clients, the rectangles in `baseline.json`'s `masks`.
+
+## The baseline
+
+- `baseline.json` → `accepted`: the signed-off board's 51 remaining differences (`../final.html`), listed in the
+  report under their page. A row the owner rejects gets `"status": "rejected by the owner"`. It is then reported
+  as a known difference still to fix.
+- Accepted pictures: `baseline/<page>-<size>-<side>.png` when present, otherwise the signed-off board's
+  `../shots/final/`. The web's accepted layout boxes are in `baseline/`.
+- After an intended change (for example, the web changed and the Mac was aligned to it), accept the run's shots
+  for those pages: `node parity/compare.mjs --accept --shots <run's shots dir> --pages <keys>`, then commit
+  `parity/baseline/`. `--boxes-only` takes only the web's layout boxes.
