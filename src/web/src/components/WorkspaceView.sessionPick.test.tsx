@@ -309,6 +309,24 @@ describe('picking session rows with Shift and ⌘', () => {
     expect(pickedTitles()).toEqual([]);
   });
 
+  it("a row's checkbox picks it without opening it, Shift on one picks the run, and select-all takes every row", async () => {
+    await mount();
+    const box = (id: string) => row(id).querySelector<HTMLElement>('.session-pick-box [role="checkbox"]');
+    await click(box(TARGET_ID));
+    await until(() => expect(pickedTitles()).toEqual(['Menu target']));
+    expect(location).toBe(`/sessions/${OPEN_ID}`);
+    await act(async () => { box(FOURTH_ID)!.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); });
+    await until(() => expect(pickedTitles()).toEqual(['Menu target', 'Third', 'Fourth']));
+    const all = () => bar()!.querySelector<HTMLElement>('.session-picked-all [role="checkbox"]');
+    expect(all()?.getAttribute('aria-checked')).toBe('mixed');
+    await click(all());
+    await until(() => expect(pickedTitles()).toEqual(['Open conversation', 'Menu target', 'Third', 'Fourth']));
+    expect(all()?.getAttribute('aria-checked')).toBe('true');
+    await click(all());
+    await until(() => expect(bar()).toBeNull());
+    expect(location).toBe(`/sessions/${OPEN_ID}`);
+  });
+
   it('in Trash, Move to Open brings every picked row back', async () => {
     await mount('trash');
     await pick(TARGET_ID, 'metaKey');

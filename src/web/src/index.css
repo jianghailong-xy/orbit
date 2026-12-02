@@ -3322,7 +3322,7 @@ button.toast--pill:focus-visible {
   flex: none;
 }
 /* Two actions and the × leave a narrow column room for the number alone; the word stays for a screen reader. */
-@container picked-bar (max-width: 309px) {
+@container picked-bar (max-width: 331px) {
   .session-picked-word {
     position: absolute;
     width: 1px;
@@ -3330,6 +3330,27 @@ button.toast--pill:focus-visible {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+}
+/* The row checkbox (docs/mocks/session-pick-checkbox): it takes the status icon's place on a hovered or
+   focused row, and on every row while any is picked. */
+.session-pick-box {
+  display: none;
+}
+.session-col-list.picking .session-pick-box,
+.session-row:focus-visible .session-pick-box {
+  display: flex;
+}
+.session-col-list.picking .session-icon:has(.session-pick-box) > :not(.session-pick-box),
+.session-row:focus-visible .session-icon:has(.session-pick-box) > :not(.session-pick-box) {
+  display: none;
+}
+@media (hover: hover) {
+  .session-row:hover .session-pick-box {
+    display: flex;
+  }
+  .session-row:hover .session-icon:has(.session-pick-box) > :not(.session-pick-box) {
+    display: none;
   }
 }
 /* Trash's own line: what it holds, and Empty Trash… */

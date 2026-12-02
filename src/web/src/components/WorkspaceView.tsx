@@ -577,6 +577,7 @@ import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
 import { RenameField } from './RenameField';
 import { Button } from './ui/Button';
+import { Checkbox } from './ui/Checkbox';
 import { ProjectSessionsSheet } from './ProjectSessionsSheet';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Image } from './ui/Image';
@@ -1177,6 +1178,8 @@ const PICKED_COPY = {
     action === 'complete' ? `Complete ${n}`
       : action === 'delete' ? `Move ${n} to Trash` : action === 'restore' ? `Move ${n} to Open` : `Delete ${n} Permanently…`,
   clear: 'Clear selection',
+  selectAll: 'Select all',
+  selectRow: (title: string) => `Select ${title}`,
   purgeTitle: (n: number) => `Delete ${n === 1 ? '1 session' : `${n} sessions`} permanently?`,
   purgeBody: (n: number) =>
     `${n === 1 ? 'This session and its' : `These ${n} sessions and their`} full transcripts will be permanently deleted. This cannot be undone.`,
@@ -2238,6 +2241,19 @@ const SessionEntryRow = memo(function SessionEntryRow({
     >
       <span className="session-icon">
         <StatusIcon session={actionSession} watching={watching?.word} machine={machine} />
+        {/* Gmail's row checkbox (docs/mocks/session-pick-checkbox): in the icon's place on hover, on the
+            focused row, and on every row while any is picked. A click on it picks, as ⌘-click does;
+            Shift with it picks the run. It never opens the row. */}
+        {!page && !rows.touch && (
+          <span className="session-pick-box" onClick={(e) => e.stopPropagation()}>
+            <Checkbox
+              checked={picked > 0}
+              tabIndex={-1}
+              aria-label={PICKED_COPY.selectRow(s.title || 'Untitled session')}
+              onCheckedChange={(_, event) => actions.current.pick(s.id, (event as MouseEvent).shiftKey === true)}
+            />
+          </span>
+        )}
       </span>
       <div className="session-main">
         {renaming ? (
@@ -12372,6 +12388,18 @@ export function WorkspaceView({
         {/* Rows picked with Shift/⌘-click: the field gives way to what can be done to them all. */}
         {!listProjectId && pickedIds.length > 0 && (
           <div className="session-picked-bar" role="toolbar" aria-label="Selected sessions">
+            {/* Gmail's select-all: "—" while some loaded rows are picked, a tick once all are; a press
+                picks all, or lets go of all. */}
+            <Checkbox
+              className="session-picked-all"
+              checked={pickedIds.length === pickableIds.length}
+              indeterminate={pickedIds.length < pickableIds.length}
+              aria-label={pickedIds.length === pickableIds.length ? PICKED_COPY.clear : PICKED_COPY.selectAll}
+              onCheckedChange={() => {
+                if (pickedIds.length === pickableIds.length) clearPicked();
+                else setPicked(new Set(pickableIds));
+              }}
+            />
             <span className="session-picked-count">
               {pickedIds.length}<span className="session-picked-word"> selected</span>
             </span>
