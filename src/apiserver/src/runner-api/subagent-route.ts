@@ -453,7 +453,9 @@ export function providerTierModels(
 export interface OfferedCatalogue {
   slug: string;
   label: string;
-  engine: string;
+  /** The engine whose runner catalogue this is, as matchCatalogue takes it; null for a key's own model list, which
+   *  routing matches by id alone (keyModelRows). */
+  engine: string | null;
   models: string[];
 }
 
@@ -472,13 +474,15 @@ export async function offeredCatalogues(
   const reported = (engine: string) => (catalog?.[engine as AgentProvider] ?? []).map((model) => model.value);
   const configured = await readConfiguredProviders(db, ownerId, { catalog, modelTiers, planUsage: null, now });
   return [
-    ...Object.values(AgentProvider).map((slug) => ({ slug, label: ENGINE_CLI_NAMES[slug], engine: slug, models: reported(slug) })),
-    ...configured.filter(({ provider }) => provider.inScope).flatMap(({ provider, label }) => provider.engines.map((engine) => ({
-      slug: provider.slug,
-      label,
-      engine: engine.engine,
-      models: engine.models ? engine.models.map((model) => model.model) : reported(engine.engine),
-    }))),
+    ...Object.values(AgentProvider).map((slug): OfferedCatalogue => (
+      { slug, label: ENGINE_CLI_NAMES[slug], engine: slug, models: reported(slug) })),
+    ...configured.filter(({ provider }) => provider.inScope).flatMap(({ provider, label }) => provider.engines.map(
+      (engine): OfferedCatalogue => ({
+        slug: provider.slug,
+        label,
+        engine: engine.models ? null : engine.engine,
+        models: engine.models ? engine.models.map((model) => model.model) : reported(engine.engine),
+      }))),
   ];
 }
 

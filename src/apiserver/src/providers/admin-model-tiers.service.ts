@@ -5,7 +5,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { modelRuleKey } from '../runner-api/model-identity';
 import { offeredCatalogues } from '../runner-api/subagent-route';
-import { EFFORT_ORDER, modelTierRowOf } from '../tasks/model-routing';
+import { EFFORT_ORDER, matchCatalogue } from '../tasks/model-routing';
 import { MODEL_TIER_SIZES, modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
 import type { CreateModelTierDto, UpdateModelTierDto } from './dto';
 
@@ -98,14 +98,19 @@ export class AdminModelTiersService {
     return wireRow(row);
   }
 
-  /** Every model id offered to the admin now (offeredCatalogues), who offers it, and the row routing gives it. */
+  /** Every model id offered to the admin now (offeredCatalogues), who offers it, and the row routing gives it: its
+   *  own, or one it inherits as a later version in some catalogue that offers it (matchCatalogue). */
   private async onServer(adminId: string, rows: readonly ModelTierRow[]): Promise<ModelTierOffered[]> {
     const offered = new Map<string, ModelTierOffered>();
     for (const catalogue of await offeredCatalogues(this.prisma, adminId, rows)) {
-      for (const model of catalogue.models) {
+      const matches = matchCatalogue(catalogue.models, rows, catalogue.engine);
+      for (const [index, model] of catalogue.models.entries()) {
         const entry = offered.get(model) ?? { model, offeredBy: [], row: null, inherited: false };
-        const row = modelTierRowOf(model, rows, catalogue.engine);
-        if (row && !entry.row) entry.row = { id: row.id, name: row.name };
+        const { row, inheritedFrom } = matches[index];
+        if (row && !entry.row) {
+          entry.row = { id: row.id, name: row.name };
+          entry.inherited = inheritedFrom !== null;
+        }
         if (!entry.offeredBy.some((by) => by.slug === catalogue.slug)) {
           entry.offeredBy.push({ slug: catalogue.slug, label: catalogue.label });
         }
