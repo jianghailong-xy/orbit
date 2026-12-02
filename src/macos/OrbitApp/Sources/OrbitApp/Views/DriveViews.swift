@@ -5,9 +5,9 @@ import UniformTypeIdentifiers
 import OrbitKit
 
 // Drive on the Mac (board docs/mocks/drive/03-mac.png; 01-ios.png for what it does not draw): a Finder-like
-// list with an inspector, the Share Link sheet with the secret warning, Trash and Storage under Drive in the
-// sidebar, and the toolbar's uploads ring and popover with the agents' directory syncs. The words are OrbitKit's
-// `DriveLogic`; the reads and writes are `DriveModel`'s.
+// list with an inspector, the Share Link sheet with the secret warning, Storage behind the page head's gear with
+// Trash opened from it, and the toolbar's uploads ring and popover with the agents' directory syncs. The words are
+// OrbitKit's `DriveLogic`; the reads and writes are `DriveModel`'s.
 
 /// The middle column: the folder's list, Trash's groups or Storage's total, by the sidebar's row.
 struct DriveContentColumn: View {
@@ -276,9 +276,10 @@ private struct DriveListColumn: View {
         }
     }
 
-    /// The page's head, as the web's: "Drive" at 20 semibold, the search field, New folder, Upload, the gear (Trash and
-    /// Storage, which the web keeps in its settings) and the brand Agents button that opens the chat. The keyboard
-    /// shortcuts ride on these buttons; Share Link and Move to Trash stay in a row's menu (⌘⌫ deletes the selection).
+    /// The page's head, as the web's: "Drive" at 20 semibold, the search field, New folder, Upload, the gear (Storage,
+    /// which the web keeps in its settings; Trash is opened from it, as the web's) and the brand Agents button that
+    /// opens the chat. The keyboard shortcuts ride on these buttons; Share Link and Move to Trash stay in a row's menu
+    /// (⌘⌫ deletes the selection).
     private var header: some View {
         HStack(spacing: 8) {
             Text("Drive")
@@ -316,21 +317,18 @@ private struct DriveListColumn: View {
             headButton("Upload", glyph: "square.and.arrow.up") { pickUploads() }
                 .keyboardShortcut("u", modifiers: .command)
                 .help("Upload (⌘U)")
-            Menu {
-                Button(DriveLogic.trash) { model.place = .trash }
-                Button(DriveLogic.storage) { model.place = .storage }
-            } label: {
+            Button { model.place = .storage } label: {
                 Image(systemName: "gearshape")
                     .font(.orbitControl)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .frame(width: 32, height: 32)
                     .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                         .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+                    .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Drive settings")
+            .buttonStyle(.plain)
+            .help(DriveLogic.storage)
+            .accessibilityLabel(DriveLogic.storage)
             agentsButton
         }
         .padding(.horizontal, OrbitTokens.Space.paneGutter)
@@ -1183,6 +1181,12 @@ private struct DriveTrashColumn: View {
         .navigationTitle(DriveLogic.trash)
         .navigationSubtitle(model.trash.map(DriveLogic.trashSummary) ?? "")
         .toolbar {
+            // Trash is opened from Storage, so that is where it leads back to, as the web's.
+            ToolbarItem(placement: .navigation) {
+                Button { model.place = .storage } label: {
+                    Label(DriveLogic.storage, systemImage: "chevron.left").labelStyle(.titleAndIcon)
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("Empty Trash…", role: .destructive) { emptying = true }
                     .foregroundStyle(.red)
@@ -1311,6 +1315,8 @@ private struct DriveStorageColumn: View {
                 } else if model.storageError == nil {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 }
+                // The way into Trash, as the web's Settings → Storage; there whether or not the usage read answered.
+                card { openTrash }
                 if let storage = model.storage {
                     card {
                         row(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
@@ -1360,6 +1366,20 @@ private struct DriveStorageColumn: View {
             }
             .padding(12)
         }
+    }
+
+    private var openTrash: some View {
+        Button { model.place = .trash } label: {
+            HStack {
+                Text("Open Trash").font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.brand)
+                Spacer()
+                Image(systemName: "chevron.right").font(.orbitChevronFine).foregroundStyle(OrbitTokens.Palette.brand)
+            }
+            .padding(10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("drive-open-trash")
     }
 
     private func legendItem(_ text: String, _ color: Color) -> some View {

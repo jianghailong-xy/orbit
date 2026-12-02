@@ -249,7 +249,8 @@ struct SectionSidebar: View {
             // Documents under the Wiki, no count (board 03-mac ①), only while the server has it on.
             drive: model.drive?.shown == true)
         // Trash and Storage, the rows under Drive (③): data too, one flat row array.
-        // The web has no rows for them: Trash and Storage are the Drive page's own gear menu (`DriveListColumn.header`).
+        // The web has no rows for them: the Drive page's gear opens Storage (`DriveListColumn.header`), and Trash
+        // is opened from Storage.
         let drivePlaces: [DrivePlace] = []
         let openProjects = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
         let projects = AgentListLogic.sidebarProjects(openProjects, coordinators: model.projectCoordinators)
@@ -1058,10 +1059,14 @@ private struct MacPageHeader: View {
         case .tasks: return model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
         case .following: return AppSection.following.title
         case .settings: return AppSection.settings.title
-        // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
+        // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Storage and Trash are headed
+        // here, by their own names.
         case .drive:
-            guard let drive = model.drive, drive.place != .drive else { return nil }
-            return drive.folderTitle
+            switch model.drive?.place {
+            case .storage: return DriveLogic.storage
+            case .trash: return DriveLogic.trash
+            case .drive, nil: return nil
+            }
         case .admin: return AppSection.admin.title
         case .skills: return AppSection.skills.title
         case .scheduled, .wiki, .runners: return nil
