@@ -53,6 +53,7 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
     'mcp__orbit__schedule_update',
     'mcp__orbit__schedule_end',
     'mcp__orbit__notify',
+    'mcp__orbit__model_tier_list',
     'mcp__orbit__model_tier_add',
     'mcp__orbit__task_get',
     'mcp__orbit__task_list',
@@ -92,7 +93,7 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
   // Only Orbit tools that read, report the run, or touch the run's own schedule, and the one write of a check that
   // edits no code: a newly found model's row (model_tier_add).
   for (const tool of allowed.filter((t) => t.startsWith('mcp__orbit__'))) {
-    assert.match(tool, /^mcp__orbit__(schedule_(run_report|get|list|update|end)|notify|model_tier_add|guide|browser_status|[a-z]+_(get|list|search|fetch)|wiki_read|session_turns)$/, tool);
+    assert.match(tool, /^mcp__orbit__(schedule_(run_report|get|list|update|end)|notify|model_tier_list|model_tier_add|guide|browser_status|[a-z]+_(get|list|search|fetch)|wiki_read|session_turns)$/, tool);
   }
   // A rule for a file edit is not carried: Edit is denied anyway, and no rule but a shell command's is the run's.
   assert.ok(!allowed.includes('Edit'));

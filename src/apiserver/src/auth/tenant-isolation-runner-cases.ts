@@ -1684,9 +1684,12 @@ const planUsageReadings = Object.fromEntries(
 
 /** Ids a runner-gate request carries that name nothing of an account's to reach, with why and where. */
 export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  // ── model_tier_list ───────────────────────────────────────────────────────────────────────────────
+  'GET /runner/model-tiers header x-orbit-session-id':
+    "must be a session of the runner's owner that this runner hosts, else 403 before anything is read (runner-api/runner-model-tiers.controller.ts:69), and that owner must be an admin; runner-model-tiers.pg.spec.ts sends another account's session",
   // ── model_tier_add ────────────────────────────────────────────────────────────────────────────────
   'POST /runner/model-tiers header x-orbit-session-id':
-    "must be a session of the runner's owner that this runner hosts, else 403 before anything is written (runner-api/runner-model-tiers.controller.ts:54), and that owner must be an admin; runner-model-tiers.pg.spec.ts sends another account's session",
+    "must be a session of the runner's owner that this runner hosts, else 403 before anything is written (runner-api/runner-model-tiers.controller.ts:69), and that owner must be an admin; runner-model-tiers.pg.spec.ts sends another account's session",
   'POST /runner/model-tiers body ids[]':
     "model names (`kimi-k3`), not ids of anybody's Orbit object: they go to the one server-wide model_tier table, compared by rule key (providers/admin-model-tiers.service.ts:210)",
   'POST /runner/sandboxes header x-orbit-session-id':

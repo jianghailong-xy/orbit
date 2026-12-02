@@ -1,6 +1,6 @@
 /**
- * `model_tier_add` over HTTP (POST /runner/model-tiers, docs/model-tier-table-design.md §7.1) on a real PostgreSQL:
- * the production controller behind RunnerAuthGuard, with main.ts's pipe, interceptors and filters.
+ * `model_tier_list` and `model_tier_add` over HTTP (GET and POST /runner/model-tiers,
+ * docs/model-tier-table-design.md §7.1) on a real PostgreSQL: the production controller behind RunnerAuthGuard, with main.ts's pipe, interceptors and filters.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/runner-model-tiers.pg.spec.ts
  */
@@ -34,7 +34,7 @@ const skip = !URL;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
 
-test('model_tier_add adds one row at the end for an admin-owned session, and nothing otherwise', {
+test('model_tier_list reads and model_tier_add adds one row for an admin-owned session, and nothing otherwise', {
   skip, concurrency: 1, timeout: 300_000,
 }, async (t) => {
   const url = URL!;
@@ -56,7 +56,19 @@ test('model_tier_add adds one row at the end for an admin-owned session, and not
     await db.user.create({ data: { id: ownerId, email: `${ownerId}@model-tier-add.invalid`, name: role, passwordHash: 'x', role } });
     const runnerId = randomUUID();
     const token = `model-tier-add-${runnerId}`;
-    await db.runner.create({ data: { id: runnerId, ownerId, name: role, tokenHash: sha256(token), lastHeartbeatAt: new Date() } });
+    await db.runner.create({
+      data: {
+        id: runnerId, ownerId, name: role, tokenHash: sha256(token), lastHeartbeatAt: new Date(),
+        modelCatalog: {
+          claude: [{ value: 'claude-opus-5-5', label: 'Opus 5.5' }],
+          // gpt-6.2-sol has no row of its own and inherits GPT-5.6 Sol's; newthing-9 gets none.
+          codex: [
+            { value: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' }, { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+            { value: 'newthing-9', label: 'Newthing 9' },
+          ],
+        },
+      },
+    });
     const workspaceId = randomUUID();
     await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: role, enabled: true } });
     const session = async (scheduleRunId: string | null = null) => {
@@ -122,8 +134,50 @@ test('model_tier_add adds one row at the end for an admin-owned session, and not
   const stored = async () => (await sql.query(
     'SELECT id::text, position, name, ids, rule_keys, tiers, measured_on, added_by, added_by_id::text, source_url FROM model_tier ORDER BY position',
   )).rows;
+  const list = async (who: { token: string }, sessionId: string | null) => {
+    const reply = await fetch(`${base}/api/runner/model-tiers`, {
+      headers: {
+        authorization: `Bearer ${who.token}`,
+        ...(sessionId ? { 'x-orbit-session-id': uuidToBase62(sessionId) } : {}),
+      },
+    });
+    const text = await reply.text();
+    return { status: reply.status, text, json: (text ? JSON.parse(text) : null) as Json };
+  };
+  // Every row version in the table: a rewrite of a row with the same values still changes its xmin.
+  const versions = async () => (await sql.query('SELECT id::text, xmin::text FROM model_tier ORDER BY position')).rows;
 
   const before = await stored();
+
+  // ── the read: the rows in order and what is offered now, for an admin-owned session only, writing nothing ──
+  const untouched = await versions();
+  for (const sessionId of [scheduled, plain]) {
+    const reply = await list(admin, sessionId);
+    assert.equal(reply.status, 200, reply.text);
+    const { rows, onServer } = reply.json;
+    assert.deepEqual(
+      rows.map((row: Json) => [toUuid(row.id), row.position, row.name, row.ids, row.tiers, row.addedBy, row.sourceUrl]),
+      before.map((row) => [row.id, row.position, row.name, row.ids, row.tiers, row.added_by, row.source_url]),
+    );
+    assert.ok(rows.every((row: Json) => 'measuredOn' in row));
+    const offered = new Map<string, Json>(onServer.map((entry: Json) => [entry.model, entry]));
+    const uses = (model: string) => {
+      const entry = offered.get(model);
+      assert.ok(entry, `${model} is not listed: ${[...offered.keys()].join(', ')}`);
+      return [entry.offeredBy.map((by: Json) => by.slug), entry.row?.name ?? null, entry.inherited];
+    };
+    assert.deepEqual(uses('claude-opus-5-5'), [['claude'], 'Claude Opus 5.5', false]);
+    assert.deepEqual(uses('gpt-6.2-sol'), [['codex'], 'GPT-5.6 Sol', true]);
+    assert.deepEqual(uses('newthing-9'), [['codex'], null, false]);
+  }
+  const membersList = await list(member, members);
+  assert.equal(membersList.status, 403, membersList.text);
+  assert.equal(membersList.json.code, 'MODEL_TIER_LIST_ADMIN_ONLY');
+  assert.equal(membersList.json.rows, undefined);
+  assert.equal((await list(member, plain)).status, 403);
+  assert.equal((await list(admin, null)).status, 400);
+  assert.deepEqual(await versions(), untouched);
+  assert.deepEqual(await stored(), before);
   const model = {
     name: 'Kimi K4', ids: ['kimi-k4', 'kimi-code/k4'], tiers: { L: 'high', XL: 'max' },
     sourceUrl: 'https://moonshot.example/kimi-k4',
