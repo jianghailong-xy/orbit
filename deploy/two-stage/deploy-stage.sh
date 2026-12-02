@@ -228,7 +228,15 @@ stop_and_say() {
 # Milliseconds since boot, which no clock adjustment moves: a step of the wall clock during a stop once
 # printed "stopped in -24 ms". The wall clock where there is no /proc/uptime.
 monotonic_ms() {
-  if [ -r /proc/uptime ]; then awk '{ printf "%d\n", $1 * 1000 }' /proc/uptime; else date +%s%3N; fi
+  # Plain bash arithmetic: mawk prints integers through a 32-bit int, which stops moving at 2^31 ms (24.8 days).
+  local up="${UPTIME_FILE:-/proc/uptime}" secs frac
+  if [ -r "$up" ]; then
+    read -r secs _ <"$up"
+    frac="${secs#*.}000"
+    echo $((10#${secs%%.*} * 1000 + 10#${frac:0:3}))
+  else
+    date +%s%3N
+  fi
 }
 # The pids of the gateway's workers that take new connections.
 workers() {

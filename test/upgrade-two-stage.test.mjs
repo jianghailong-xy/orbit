@@ -1203,3 +1203,24 @@ test('publishing the hosted runners\' image refuses what is no release, and push
   assert.ok(run.build.some((call) => call.args.startsWith('build --no-cache --provenance=false -f ')), run.output);
   assert.deepEqual(pushed(run).map((call) => call.args), [`push ${REGISTRY}/orbit-cloud-runner:0.3.0`]);
 });
+
+test('monotonic_ms keeps counting past 2^31 ms of uptime, under mawk too, so a stop reports its duration', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'mono-'));
+  const script = path.join(repo, 'deploy', 'two-stage', 'deploy-stage.sh');
+  const fn = readFileSync(script, 'utf8').match(/^monotonic_ms\(\) \{\n[\s\S]*?\n\}\n/m)[0];
+  // Stands in for the mawk that prints integers through a 32-bit int: any value above 2^31-1 comes out as 2^31-1.
+  mkdirSync(path.join(dir, 'bin'));
+  writeFileSync(path.join(dir, 'bin', 'awk'), '#!/bin/bash\nawk_ms="$(/usr/bin/env -i /usr/bin/gawk "$@" 2>/dev/null || /usr/bin/env -i /usr/bin/mawk "$@")"\n[ "$awk_ms" -gt 2147483647 ] 2>/dev/null && awk_ms=2147483647\necho "$awk_ms"\n');
+  chmodSync(path.join(dir, 'bin', 'awk'), 0o755);
+  const read = (uptime) => {
+    writeFileSync(path.join(dir, 'uptime'), `${uptime} 1.00\n`);
+    return Number(execFileSync('bash', ['-c', `${fn}\nmonotonic_ms`], {
+      env: { ...process.env, PATH: `${path.join(dir, 'bin')}:${process.env.PATH}`, UPTIME_FILE: path.join(dir, 'uptime') }, encoding: 'utf8',
+    }));
+  };
+  assert.equal(read('2147484.00'), 2147484000);
+  assert.equal(read('2147484.25'), 2147484250);
+  assert.equal(read('3000000.5'), 3000000500);
+  assert.equal(read('9.07'), 9070);
+  assert.ok(read('2200000.40') - read('2200000.00') === 400, 'a 400 ms stop is not 0 ms');
+});
