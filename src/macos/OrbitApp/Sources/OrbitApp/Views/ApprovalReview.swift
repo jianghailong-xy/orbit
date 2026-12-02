@@ -409,48 +409,34 @@ extension View {
 }
 
 #if os(macOS)
+/// A SwiftUI sheet on macOS sizes its window itself on every layout: by default to the content's
+/// minimum width (here 520, the compact layout), not resizable, and undoing any size set on the
+/// window. `.presentationSizing(.fitted)` (macOS 15) opens it at the content's ideal size instead
+/// and leaves it resizable down to that minimum, but reads that ideal only at its first layout —
+/// so the parent window is read as the sheet is built, not once it is on screen.
 private struct StartReviewSheetSizingMac: ViewModifier {
-    /// The parent window's size: read before the sheet exists (the key window is then the parent),
-    /// and again from the sheet's own parent once it is on screen.
-    @State private var parent: CGSize = NSApp.keyWindow?.frame.size ?? .zero
+    /// The window the sheet opens over: the key one, or with none key (the app not frontmost) the
+    /// frontmost ordinary window.
+    @State private var parent: CGSize = (NSApp.keyWindow ?? NSApp.mainWindow
+        ?? NSApp.orderedWindows.first { $0.isVisible && $0.sheetParent == nil })?.frame.size ?? .zero
 
+    @ViewBuilder
     func body(content: Content) -> some View {
         let size = StartProject.reviewSheetSize(windowWidth: Double(parent.width),
                                                 windowHeight: Double(parent.height))
         let width = size.map { CGFloat($0.width) } ?? max(520, parent.width - 2 * CGFloat(StartProject.reviewSheetMargin))
         let height = size.map { CGFloat(min($0.height, StartProject.reviewSheetMaxHeight)) }
             ?? max(560, parent.height - 2 * CGFloat(StartProject.reviewSheetMargin))
-        content
-            .frame(minWidth: 520, idealWidth: parent == .zero ? nil : width, maxWidth: .infinity,
-                   minHeight: 560, idealHeight: parent == .zero ? nil : height, maxHeight: .infinity)
-            .background(SheetParentReader { parent = $0 })
-    }
-}
-
-private struct SheetParentReader: NSViewRepresentable {
-    let onChange: (CGSize) -> Void
-
-    /// A macOS sheet takes its width from the content's minimum, not its ideal, so the opening size
-    /// is set on the window once, clamped to the parent's room — from the sheet's own parent, not
-    /// the size read before the sheet existed: with no key window then, that read is empty and the
-    /// sheet stayed at its 520 pt minimum, the compact layout.
-    final class Coordinator { var sized = false }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-    func makeNSView(context: Context) -> NSView { NSView() }
-    func updateNSView(_ view: NSView, context: Context) {
-        DispatchQueue.main.async {
-            guard let window = view.window, let parent = window.sheetParent?.frame.size else { return }
-            onChange(parent)
-            guard !context.coordinator.sized else { return }
-            context.coordinator.sized = true
-            let margin = CGFloat(StartProject.reviewSheetMargin)
-            let size = StartProject.reviewSheetSize(windowWidth: Double(parent.width),
-                                                    windowHeight: Double(parent.height))
-            let width = size.map { CGFloat($0.width) } ?? max(520, parent.width - 2 * margin)
-            let height = size.map { CGFloat(min($0.height, StartProject.reviewSheetMaxHeight)) }
-                ?? max(560, parent.height - 2 * margin)
-            window.setContentSize(CGSize(width: min(width, max(520, parent.width - 2 * margin)),
-                                         height: min(height, max(560, parent.height - 2 * margin))))
+        if #available(macOS 15.0, *) {
+            content
+                .frame(minWidth: 520, idealWidth: parent == .zero ? nil : width, maxWidth: .infinity,
+                       minHeight: 560, idealHeight: parent == .zero ? nil : height, maxHeight: .infinity)
+                .presentationSizing(.fitted)
+        } else {
+            // macOS 14 has no fitted sizing: the sheet takes its minimum, so that is its opening size.
+            content
+                .frame(minWidth: parent == .zero ? 520 : width, maxWidth: .infinity,
+                       minHeight: parent == .zero ? 560 : height, maxHeight: .infinity)
         }
     }
 }

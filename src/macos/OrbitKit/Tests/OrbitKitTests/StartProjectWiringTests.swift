@@ -338,6 +338,12 @@ final class StartProjectWiringTests: XCTestCase {
         XCTAssertTrue(review.contains("let size = StartProject.reviewSheetSize(windowWidth: Double(room.size.width),"),
                       "sized by OrbitKit's rule over the window")
         XCTAssertTrue(review.contains(".presentationSizing(.fitted)"))
+        // macOS: fitted, so the sheet opens at its ideal size and stays resizable; that ideal is
+        // read once, at the first layout, so the parent window is read as the sheet is built.
+        let mac = try section(review, from: "private struct StartReviewSheetSizingMac: ViewModifier {", to: "#endif")
+        XCTAssertTrue(mac.contains(".presentationSizing(.fitted)"), "the macOS sheet's opening size and resizing")
+        XCTAssertTrue(mac.contains("@State private var parent: CGSize = (NSApp.keyWindow ?? NSApp.mainWindow"),
+                      "the parent window read before the sheet's first layout")
         for path in ["src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift",
                      "src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift"] {
             XCTAssertTrue(try source(path).contains(".task { await store.loadStartCard() }\n        .startReviewSheetSizing()"),
