@@ -38,6 +38,7 @@ export const COORDINATOR_DELIVERY_SENTENCES: Readonly<Record<CoordinatorDelivery
   ACCEPTANCE_LANDED_DONE: '{count} landed, recorded Done',
   LOOKS_FINISHED: 'Looks finished, not recorded Done',
   SETTLED_UNMERGED: 'Settled with work not on main: {count}',
+  MERGED_INTO_MAIN: 'Merged into main: {count}',
   CRITERIA_APPROVED: 'Criteria proposal approved',
   CRITERIA_REJECTED: 'Criteria proposal rejected',
 };
@@ -52,6 +53,7 @@ export const COORDINATOR_DELIVERY_COUNTS: Readonly<Partial<Record<CoordinatorDel
   ACCEPTANCE_LANDED_HELD: CRITERIA,
   ACCEPTANCE_LANDED_DONE: CRITERIA,
   SETTLED_UNMERGED: COMMITS,
+  MERGED_INTO_MAIN: TASKS,
 };
 
 /** The link at the foot of the opened line, to the task the fact names. */

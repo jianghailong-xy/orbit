@@ -235,7 +235,11 @@ struct AgentContentColumn: View {
             if let address = app.projectSessionsColumn, rowNavigation == .selection {
                 SessionProjectPage(address: address, rowNavigation: rowNavigation)
             } else {
-                if let address = app.folderColumn {
+                // `rowNavigation == .selection` for the same reason as the project page above: a
+                // phone's folder frame is at the bottom of its stack too, so without it this root
+                // swapped its list for a hidden copy of the pushed folder page, and the list came
+                // back from Back rebuilt, scrolled to the top.
+                if let address = app.folderColumn, rowNavigation == .selection {
                     SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
                 } else {
                     workspaceList

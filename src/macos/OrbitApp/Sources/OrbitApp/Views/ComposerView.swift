@@ -436,7 +436,9 @@ struct ComposerView: View {
             waitingOnReader: !console.state.pendingApprovals.isEmpty
                 || (session?.pendingApprovals ?? 0) > 0 || session?.waitingKind != nil,
             sendable: console.sendBlockedMessage == nil && console.runnerOnline != false
-                && session?.effectiveLifecycleState == .open)
+                && session?.effectiveLifecycleState == .open,
+            // A message sent and still waiting for its turn (a full runner) has said something already.
+            heldTurns: !console.state.accepted.isEmpty || !console.state.queued.isEmpty)
     }
 
     /// Frame 2's ✦ Optimize: the account has it on and the box holds a draft it can improve (the
@@ -1484,7 +1486,8 @@ struct ComposerView: View {
             // Paste an image from the clipboard (macOS does this via the ⌘V monitor above). Only
             // shown when the clipboard actually holds an image — `hasImages` is a non-consuming
             // check, so it doesn't trigger the paste-access banner until the user taps to paste.
-            if UIPasteboard.general.hasImages {
+            // Read from a cache: asking the pasteboard here blocks the main thread (ClipboardImages).
+            if ClipboardImages.shared.hasImages {
                 Button {
                     if let img = UIPasteboard.general.image {
                         Task { await attachClipboardImage(img) }

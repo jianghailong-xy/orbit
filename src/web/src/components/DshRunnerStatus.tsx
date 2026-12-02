@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { DownloadOutlined } from '@ant-design/icons';
+import { DownloadOutlined, PlusOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import { AgentProvider, ENGINE_CLI_NAMES } from '@orbit/shared';
 import { api } from '../api';
 import { DSH_STATE_HINT, DSH_STATE_LABEL, dshRunnerState } from '../lib/dshRuntime';
@@ -20,10 +21,13 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  *
  * Harness has no sign-in and no quota of a machine's: every session on it runs on one of the account's
  * DeepSeek keys (API keys below), and the row says so where the others say whether they are signed in.
- * A reason it can't run here is written under the row rather than hidden in a tooltip.
+ * A reason it can't run here is written under the row rather than hidden in a tooltip. Ready, the row
+ * offers + Add key, a blue text link as the API keys list draws it, which opens the DeepSeek key form: the keys are the account's, so the machine need
+ * not be online.
  */
 export function DshRunnerStatus({ runner }: { runner: Runner }) {
   const message = useToast();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const install = useMutation({
     mutationFn: () =>
@@ -83,6 +87,17 @@ export function DshRunnerStatus({ runner }: { runner: Runner }) {
             onClick={() => install.mutate()}
           >
             Install
+          </Button>
+        )}
+        {!installing && state === 'ready' && (
+          <Button
+            size="small"
+            variant="link"
+            className="re-action re-add-key"
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => navigate('/settings/providers/new/deepseek')}
+          >
+            Add key
           </Button>
         )}
       </div>

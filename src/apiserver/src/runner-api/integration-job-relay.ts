@@ -2108,6 +2108,8 @@ export interface IntegrationResultAftermath {
   observed?: boolean;
   /** The receipts this result wrote: a landing into main among them is a fact the wiki follows (`docs.follow`). */
   receiptIds?: string[];
+  /** The promotion this result moved to MERGED, whose coordinator is told of the merge. */
+  mergedPromotionId?: string | null;
   /** The pull requests this result left waiting on GitHub (docs/design/protected-branch-landing.md §4.2 J-T14), for
    *  the pull request door to open after the commit. */
   pullRequestIds?: string[];
@@ -3515,6 +3517,7 @@ export async function applyIntegrationJobResult(
         considerPromotionProjectId:
           job.kind === 'LAND_TASK' || job.kind === 'LAND_PROMOTION' ? job.projectId : null,
         receiptIds: [...receiptIds, ...promotionReceiptIds, ...recoveredReceiptIds],
+        ...(promotion?.state === 'MERGED' ? { mergedPromotionId: promotion.promotionId } : {}),
       },
     };
   }, onRetry).catch((error: unknown) => {
