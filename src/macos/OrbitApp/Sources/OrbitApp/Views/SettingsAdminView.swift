@@ -202,13 +202,17 @@ struct SettingsView: View {
     private var preferencesSection: some View {
     Section("Preferences") {
         Group {
-            Picker("Theme", selection: $theme) {
-                Text("System").tag("system")
-                Text("Light").tag("light")
-                Text("Dark").tag("dark")
+            // Appearance is a page of its own in the main window's Settings, as on the web; the Settings window (⌘,),
+            // which lists every section, keeps the picker here.
+            if visiblePage == nil {
+                Picker("Theme", selection: $theme) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                .settingRow("theme")
+                SettingChangedLineView(key: "theme")
             }
-            .settingRow("theme")
-            SettingChangedLineView(key: "theme")
         }
         Group {
             Picker("Default permission", selection: $permMode) {
@@ -384,7 +388,9 @@ struct SettingsView: View {
     /// Every preference this form owns, as one partial patch — the server shallow-merges, so the
     /// keys not named here keep their value.
     private var preferencesPatch: UpdatePreferencesRequest {
-        UpdatePreferencesRequest(theme: theme, defaultPermissionMode: permMode.rawValue,
+        // The main window's General has no theme picker (Appearance writes it): sending the value read on appear would
+        // undo a pick made there since.
+        UpdatePreferencesRequest(theme: visiblePage == nil ? theme : nil, defaultPermissionMode: permMode.rawValue,
                                  enableOrchestration: orchestration)
     }
 
@@ -654,12 +660,21 @@ struct NewUserSheet: View {
 #if os(macOS)
 /// The Mac's Settings entries, one page each, in the web's sidebar order (Personal, Integrations, Machines).
 enum SettingsMacPage: String, CaseIterable, Identifiable {
-    case general, profile, accessTokens, github, machines, updates
+    case general, notifications, appearance, profile, sharedLinks, accessTokens, secrets, updates, github, machines
+    // Providers (task 357IEEfGVGpReQ3DaE6ob): the web's Providers group.
+    case apiKeys, pools, routing
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: return "General"
+        case .notifications: return "Notifications"
+        case .appearance: return "Appearance"
+        case .sharedLinks: return "Shared links"
+        case .secrets: return "Secrets"
+        case .apiKeys: return "API keys"
+        case .pools: return "Account pools"
+        case .routing: return ModelRouting.title
         case .profile: return "Profile"
         case .accessTokens: return "Access tokens"
         case .github: return "GitHub"
@@ -671,6 +686,13 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: return "gearshape"
+        case .notifications: return "bell"
+        case .appearance: return "sun.max"
+        case .sharedLinks: return "link"
+        case .secrets: return "lock"
+        case .apiKeys: return "cloud"
+        case .pools: return "square.stack.3d.up"
+        case .routing: return "list.number"
         case .profile: return "person"
         case .accessTokens: return "key"
         case .github: return "chevron.left.forwardslash.chevron.right"
@@ -683,6 +705,13 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
     var subtitle: String {
         switch self {
         case .general: return "How new sessions start, account-wide."
+        // The web's Notifications and Appearance pages have a title and no line under it.
+        case .notifications, .appearance: return ""
+        case .sharedLinks: return SharedLinksList.subtitle
+        case .secrets: return "Keys you gave your agents. Orbit never shows a value again, not even to you. An agent can only get a key when you approve it on its request, and only on the machine that session runs on."
+        case .apiKeys: return "Keys on your account, usable from every machine and billed per token."
+        case .pools: return ProvidersOverview.accountPoolsDetail
+        case .routing: return ModelRouting.description
         case .profile: return "Your name, photo and password."
         case .accessTokens: return "Tokens that let scripts and other tools use your account."
         case .github: return "Clone your repositories into workspaces, and land work back to them."
