@@ -539,3 +539,13 @@ func TestMainCheckoutIdentityRefusalCarriesWhatGitHas(t *testing.T) {
 		t.Fatalf("name only: %+v %v", res, err)
 	}
 }
+
+// readFileString is the file at path as a string, failing the test when it cannot be read.
+func readFileString(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
