@@ -13,7 +13,9 @@
  *   5. OpenCode missing from the report, reported not installed, never reported at all → OPENCODE_NOT_INSTALLED;
  *      reported with an installation error → OPENCODE_INSTALLATION_ERROR;
  *   6. a managed (Cloud) runner with OpenCode installed → MANAGED_RUNNER while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is unset,
- *      as it ships; eligible on a second server started with it `true`;
+ *      as it ships, and POST /api/sessions refuses a trial there (FREE_TRIAL_NOT_ELIGIBLE) as it refuses any other
+ *      first session (MODEL_UNAVAILABLE); on a second server started with it `true`: eligible, a session that is not a
+ *      trial is still refused MODEL_UNAVAILABLE, and a trial session is created;
  *   7. another account's runner answers 404, as an id that names nothing does; no runnerId is a 400; no login 401.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/free-model-trial/free-model-trial.pg.spec.ts
@@ -184,10 +186,26 @@ test('the free-model trial eligibility read: offered only to an owner with no re
   await t.test('6. a managed (Cloud) runner with OpenCode installed: MANAGED_RUNNER unless the Cloud switch is on', async () => {
     const a = await owner('managed');
     const at = await runner(a.id, NOTHING_SIGNED_IN);
+    // Up and advertising OpenCode to the claim, as the managed image's runner does.
+    await db.runner.update({ where: { id: at }, data: { status: 'ONLINE', lastHeartbeatAt: new Date(), capabilities: ['provider:opencode'] } });
     await db.managedRunner.create({
       data: { ownerId: a.id, runnerId: at, clusterKey: `free-trial-${RUN}`, namespace: 'free-trial', pvcName: `mr-data-${at}` },
     });
+    const workspaceId = (await db.workspace.create({
+      data: { ownerId: a.id, runnerId: at, name: `free-trial-cloud-${RUN}`, workDir: '/home/orbit/free-trial-cloud' }, select: { id: true },
+    })).id;
+    const create = (on: Apiserver, body: Record<string, unknown>) =>
+      call(on, 'POST', '/api/sessions', a.login, { prompt: 'Explain this repository', workspaceId, ...body });
+    const sessions = () => db.session.count({ where: { ownerId: a.id } });
+
     assert.deepEqual(await answer(a.login, at), NOT('MANAGED_RUNNER'), 'the switch unset');
+    const trialOff = await create(server!, { freeTrial: true, freeTrialConsent: true });
+    assert.equal(trialOff.status, 409, trialOff.text.slice(0, 600));
+    assert.deepEqual([trialOff.json.code, trialOff.json.reason], ['FREE_TRIAL_NOT_ELIGIBLE', 'MANAGED_RUNNER'], 'switch unset: no trial on Cloud');
+    const plainOff = await create(server!, {});
+    assert.equal(plainOff.status, 409, plainOff.text.slice(0, 600));
+    assert.equal(plainOff.json.code, 'MODEL_UNAVAILABLE', 'switch unset: a first session refused as before');
+    assert.equal(await sessions(), 0, 'nothing was created');
 
     // The same rows read by a server started with ORBIT_OPENCODE_FREE_TRIAL_CLOUD=true: the card may be offered there.
     const on = await startApiserver(url, jwtSecret, { ORBIT_OPENCODE_FREE_TRIAL_CLOUD: 'true' });
@@ -195,6 +213,20 @@ test('the free-model trial eligibility read: offered only to an owner with no re
       const reply = await call(on, 'GET', `/api/free-model-trial?runnerId=${at}`, a.login);
       assert.equal(reply.status, 200, reply.text.slice(0, 600));
       assert.deepEqual({ eligible: reply.json.eligible, reason: reply.json.reason }, { eligible: true, reason: null }, 'the switch on');
+      // A session that is not a trial still needs a sign-in or a key there: OpenCode, its own default and Claude Code alike.
+      for (const body of [{}, { engine: 'opencode', provider: 'opencode' }, { provider: 'claude' }]) {
+        const plain = await create(on, body);
+        assert.equal(plain.status, 409, `${JSON.stringify(body)}: ${plain.text.slice(0, 600)}`);
+        assert.equal(plain.json.code, 'MODEL_UNAVAILABLE', `${JSON.stringify(body)}: refused as before`);
+      }
+      assert.equal(await sessions(), 0, 'nothing was created');
+      // The trial session is taken, on OpenCode with the default free model pinned.
+      const trial = await create(on, { freeTrial: true, freeTrialConsent: true });
+      assert.equal(trial.status, 201, trial.text.slice(0, 600));
+      assert.deepEqual(
+        [trial.json.freeTrial, trial.json.engine, trial.json.provider, trial.json.model],
+        [true, 'opencode', 'opencode', OPENCODE_FREE_DEFAULT_MODEL],
+      );
     } finally {
       await on.stop();
     }
