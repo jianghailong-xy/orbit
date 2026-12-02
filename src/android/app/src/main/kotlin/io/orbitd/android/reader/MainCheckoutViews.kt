@@ -35,6 +35,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.ui.LocalOrbitColors
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import java.time.Duration
 import java.time.Instant
@@ -168,7 +169,7 @@ private fun HintedItem(title: String, hint: String, enabled: Boolean = true, onC
 
 /** Board 03: one action's outcome, as a line in the conversation — ✓ for done, ! for refused or waiting — with its next step as a link. */
 @Composable
-internal fun MainCheckoutResultRow(result: MainCheckout.Result) {
+internal fun MainCheckoutResultRow(result: MainCheckout.Result, retry: MainCheckout.Retry? = null, seq: Long? = null) {
     val model = LocalMainCheckout.current
     val console = LocalSessionConsole.current
     val detail = console?.detail
@@ -191,6 +192,11 @@ internal fun MainCheckoutResultRow(result: MainCheckout.Result) {
             "cancel" -> model.cancel(result.requestId)
         }
     }
+    // A missing git identity is asked for under its line, until a set_identity written after it saved one.
+    val later = LocalMainCheckoutResults.current.filter { seq == null || it.first > seq }.map { it.second }
+    val asksIdentity = result.code == "GIT_IDENTITY_MISSING" && retry != null && model != null && model.actionsSupported &&
+        !MainCheckout.identityAnswered(result, later)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(Modifier.fillMaxWidth().testTag("main-checkout-result"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (line.tone == MainCheckout.Tone.OK) "✓" else "!", Modifier.width(12.dp), color = tint, fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.bodyMedium)
@@ -203,6 +209,47 @@ internal fun MainCheckoutResultRow(result: MainCheckout.Result) {
                 withLink(LinkAnnotation.Clickable(link.action, TextLinkStyles(SpanStyle(color = primary))) { follow(link.action) }) { append(link.label) }
             }
         }, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    }
+    if (asksIdentity && retry != null && model != null) MainCheckoutIdentityForm(model, result, retry)
+    }
+}
+
+/** Under a GIT_IDENTITY_MISSING line: git's name and email for that repository, empty unless git already has one of them
+ *  (never guessed from the Orbit account). Saving sends set_identity, then the refused action again. */
+@Composable
+internal fun MainCheckoutIdentityForm(model: MainCheckoutModel, result: MainCheckout.Result, retry: MainCheckout.Retry) {
+    var name by rememberSaveable(result.requestId) { mutableStateOf(result.identityName.orEmpty()) }
+    var email by rememberSaveable(result.requestId) { mutableStateOf(result.identityEmail.orEmpty()) }
+    var tried by rememberSaveable(result.requestId) { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var refusal by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val nameError = if (tried) MainCheckout.identityFieldError("name", name) else null
+    val emailError = if (tried) MainCheckout.identityFieldError("email", email) else null
+    val errorColor = MaterialTheme.colorScheme.error
+    Column(Modifier.fillMaxWidth().padding(start = 22.dp).testTag("main-checkout-identity"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("main-checkout-identity-name"),
+            label = { Text(MainCheckout.COPY_IDENTITY_NAME) }, singleLine = true, enabled = !saving, isError = nameError != null,
+            supportingText = nameError?.let { { Text(it) } })
+        OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth().testTag("main-checkout-identity-email"),
+            label = { Text(MainCheckout.COPY_IDENTITY_EMAIL) }, singleLine = true, enabled = !saving, isError = emailError != null,
+            supportingText = emailError?.let { { Text(it) } })
+        Text(MainCheckout.identityNote(result.root), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("main-checkout-identity-note"))
+        refusal?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = errorColor) }
+        Button(onClick = {
+            tried = true
+            if (MainCheckout.identityFieldError("name", name) != null || MainCheckout.identityFieldError("email", email) != null) return@Button
+            saving = true
+            refusal = null
+            scope.launch {
+                val answer = model.setIdentity(name, email, retry)
+                if (answer != null && answer.status != "done") refusal = MainCheckout.resultLine(answer).text
+                saving = false
+            }
+        }, enabled = !saving, modifier = Modifier.testTag("main-checkout-identity-submit")) {
+            Text(if (saving) MainCheckout.COPY_IDENTITY_SAVING else MainCheckout.COPY_IDENTITY_SUBMIT)
+        }
     }
 }
 

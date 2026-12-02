@@ -27,7 +27,10 @@
  *   (10) a manager whose own leader has dropped its lock rolls nothing while the peer lives;
  *   (11) with no mapping STARTING, the error line still comes, after 10 minutes and once an hour: met only by the roll
  *       gate of a READY runner (11a) or by a pending Update Now (11b), the row unchanged; an agreeing read resets the
- *       timer, so a new skew waits another 10 minutes (11c).
+ *       timer, so a new skew waits another 10 minutes (11c);
+ *   (12) the update-available columns (current_image_sha, current_image_version, image_outdated_since) of a READY runner
+ *       are not rewritten by either manager while the processes disagree, however their leases alternate, and settle to
+ *       the remaining process's view within one pass of the peer's lock going.
  *
  * Not destructive: every row belongs to a user this run creates, and each world has a pool of its own;
  * `apiserver_process` is emptied before each case, in the run's own database.
@@ -56,6 +59,7 @@ import { managedRunnerHeartbeat } from './managed-runner-sleep';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const NEW_IMAGE = `registry.invalid/orbit-cloud-runner@sha256:${'c'.repeat(64)}`;
+const BUSY = { activeTurns: 1 };
 const SKEW_MESSAGE = 'A new version of Orbit is being deployed, so this runner starts once it is in place.';
 
 type Agreement = ReturnType<typeof runnerImageAgreement>;
@@ -492,11 +496,11 @@ test('nothing is created, rolled or updated while live apiserver processes pin d
     const processB = await apiserver(NEW_IMAGE);
     await updateNow(w, mapping, false);
     const before = await acted(w, ownerId);
-    assert.equal(await idlePass(w, a, mapping), 'READY');
+    assert.equal(await idlePass(w, a, mapping, BUSY), 'READY');
     assert.deepEqual(await acted(w, ownerId), before, 'not completed, nothing written');
 
     await gone(processB);
-    assert.equal(await idlePass(w, a, mapping), 'READY');
+    assert.equal(await idlePass(w, a, mapping, BUSY), 'READY');
     assert.ok((await w.mappingOf(ownerId)).updateCompletedAt, 'agreed: the instance on the pin ends the request');
   });
 
@@ -564,7 +568,7 @@ test('nothing is created, rolled or updated while live apiserver processes pin d
     const errors = () => logsA.filter((line) => line.startsWith('error ') && line.includes('managed runners: RUNNER_IMAGE_SKEW since'));
     const pass = async (afterMs: number) => {
       w.advance(afterMs - 1_000);
-      assert.equal(await idlePass(w, a, mapping), 'READY');
+      assert.equal(await idlePass(w, a, mapping, BUSY), 'READY');
     };
 
     const peer = await apiserver(NEW_IMAGE);
@@ -588,5 +592,37 @@ test('nothing is created, rolled or updated while live apiserver processes pin d
     await pass(60_000);
     assert.equal(errors().length, 1, 'at 10 minutes of the new skew');
     assert.ok(errors()[0].includes(`since ${since}`), errors()[0]);
+  });
+
+  await t.test('(12) the update-available columns do not flicker while the processes disagree, and settle once one is left', async () => {
+    const { w, profileB, a } = setup('no-flicker');
+    const profile = { ...profileB, runner: { ...profileB.runner, imageRevision: 'a800ca3973', imageVersion: '0.1.261-beta.83' } };
+    const bNew = managerOf(w, profile, 'no-flicker-process-b2');
+    const { ownerId, mapping } = await w.readyRunner('no-flicker');
+    const columns = async () => {
+      const m = await w.mappingOf(ownerId);
+      return { sha: m.currentImageSha, version: m.currentImageVersion, since: m.imageOutdatedSince?.getTime() ?? null, revision: m.revision };
+    };
+
+    // Agreed, only the new process: its view is recorded (the Pod is of a previous image to it).
+    const processB = await apiserver(NEW_IMAGE);
+    await idlePass(w, bNew, mapping, BUSY);
+    const recorded = await columns();
+    assert.deepEqual([recorded.sha, recorded.version, recorded.since !== null], ['a800ca3973', '0.1.261-beta.83', true], 'recorded while agreed');
+
+    // The old process joins: its own view (current) would clear the columns, the new one's would rewrite them.
+    await apiserver(w.profile.runner.image);
+    for (let pass = 0; pass < 4; pass += 1) {
+      for (const manager of [a, bNew]) {
+        w.advance(5_000);
+        assert.equal(await idlePass(w, manager, mapping, BUSY), 'READY');
+        assert.deepEqual(await columns(), recorded, `pass ${pass}: the columns as they were`);
+      }
+    }
+
+    // The new process goes; the old one's view is current: cleared within one pass.
+    await gone(processB);
+    assert.equal(await idlePass(w, a, mapping, BUSY), 'READY');
+    assert.deepEqual(await columns(), { sha: null, version: null, since: null, revision: recorded.revision }, 'settled to the remaining view');
   });
 });

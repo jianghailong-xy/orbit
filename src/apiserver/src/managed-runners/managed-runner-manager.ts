@@ -973,12 +973,16 @@ export class ManagedRunnerManager {
    * found it so (`imageOutdatedSince`, `currentImageSha`, with the release that image was published for as
    * `currentImageVersion` where the backend names one); anything else — current, or a backend that cannot name the
    * current build — clears them. Written only when that changes, under this replica's lease, as a predicate
-   * write of its own columns that leaves `revision` alone: the status reads it, nothing decides on it.
+   * write of its own columns that leaves `revision` alone: the status reads it, nothing decides on it. While the live processes disagree on the image
+   * (`skewedPeers`) it writes nothing: the columns stay as the last agreeing pin left them.
    */
   private async recordImageOutdated(mapping: ManagedRunner, instance: ManagedInstance): Promise<void> {
     const sha = instance.previousImage ? (instance.currentImageRevision ?? null) : null;
     const version = sha === null ? null : (instance.currentImageVersion ?? null);
     if (sha === mapping.currentImageSha && version === mapping.currentImageVersion && (sha === null) === (mapping.imageOutdatedSince === null)) return;
+    // While live processes pin different images, each manager's view differs and alternating leases would flip the
+    // columns; only an agreeing pin writes them. Read only when a write is due, so a settled pass costs nothing.
+    if (await this.skewedPeers()) return;
     await this.prisma.managedRunner.updateMany({
       where: { id: mapping.id, leaseHolder: this.holder },
       data: {

@@ -97,6 +97,16 @@ export class ApplyOwnerRequestChangeDto implements ApplyOwnerRequestChangeBody {
   @IsInt() @Min(1) maxConcurrent!: number;
 }
 
+/**
+ * The owner's answer on a GIT_IDENTITY card (`POST /owner-requests/:id/git-identity`): the git name and email saved to the
+ * repository's .git/config. Both optional here so that a blank or missing one is refused by the service, in the card's
+ * own words (`gitIdentityValueError`), rather than by a validator's.
+ */
+export class AnswerGitIdentityDto {
+  @IsOptional() @IsString() @MaxLength(1_000) name?: string;
+  @IsOptional() @IsString() @MaxLength(1_000) email?: string;
+}
+
 /** The owner declining a request: the reason is required, because the asking session acts on it. */
 export class DeclineOwnerRequestDto {
   @IsString() @MinLength(1) @MaxLength(MAX_OWNER_REQUEST_NOTE) reason!: string;

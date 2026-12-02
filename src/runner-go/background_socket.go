@@ -467,6 +467,17 @@ func bgSocketCall(socketPath, token, op string, args map[string]interface{}) (js
 // startSessionBgJobService wires one session's job service: a fresh token per
 // run (so a socket left by a predecessor cannot be talked to with an old one)
 // and the session's own directories as the only places a job may run.
+// bgJobDirs is where a session's background jobs start when they name no cwd, and the other directories one may name:
+// the session's working directory, with its uploads directory and the drive beside it. A Drive chat's jobs start in
+// its uploads directory and stay there, never in the drive: a remount would strand a process whose cwd is in it, and
+// every file it wrote there would show in the owner's Drive at once (drive_chat_cwd.go, S7b).
+func bgJobDirs(job *ClaimedSession, execDir string) (string, []string) {
+	if isDriveChat(job) {
+		return uploadsDir(job.SessionID), nil
+	}
+	return execDir, append([]string{uploadsDir(job.SessionID)}, driveGrantRoots()...)
+}
+
 func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, job *ClaimedSession, execDir, scratchDir string) (func(), error) {
 	token, err := newBgSessionToken()
 	if err != nil {
@@ -474,12 +485,13 @@ func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, j
 	}
 	liveMode := &sessionLiveMode{mode: job.Agent.PermissionMode}
 	job.liveMode = liveMode
+	jobDir, jobDirs := bgJobDirs(job, execDir)
 	svc := &bgJobService{
 		bg:                 bg,
 		token:              token,
-		execDir:            execDir,
+		execDir:            jobDir,
 		scratchDir:         scratchDir,
-		extraDirs:          append([]string{uploadsDir(job.SessionID)}, driveGrantRoots()...),
+		extraDirs:          jobDirs,
 		env:                job.Agent.Env,
 		sessionID:          job.SessionID,
 		mode:               liveMode.current,
