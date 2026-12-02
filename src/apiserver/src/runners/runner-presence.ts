@@ -171,7 +171,7 @@ export function runnerLastBeatSql(runner: string): Prisma.Sql {
  * past that beat if later. The CASE is not decoration: LEAST skips a NULL, so LEAST(NULL, beat + cap) would read a row
  * never heard as present until five minutes past its beat.
  */
-function presenceRowPresentSql(presence: string): Prisma.Sql {
+export function presenceRowPresentSql(presence: string): Prisma.Sql {
   const p = Prisma.raw(presence);
   // The cap is a literal, not a bind: every statement that splices this keeps the binds it had before heard existed.
   const cap = Prisma.raw(`interval '${RUNNER_HEARD_CAP_MS} milliseconds'`);

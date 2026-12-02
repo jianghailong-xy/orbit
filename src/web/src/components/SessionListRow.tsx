@@ -1,4 +1,4 @@
-import { memo, useRef, type DragEvent as ReactDragEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
+import { memo, useRef, useState, type DragEvent as ReactDragEvent, type FocusEvent as ReactFocusEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Menu, type MenuItem } from './ui/Menu';
 import { actionWidths, restingOffset, swipeActionsOnScreen, type SwipeSide } from '../lib/sessionSwipe';
@@ -29,6 +29,22 @@ export interface SessionRowSwipe {
   trailing: SessionRowSwipeButton[];
   /** Whether releasing a long rightward swipe runs the first leading action now. */
   fullSwipe: boolean;
+}
+
+/** Whether focus came into a row from the keyboard (Tab, Escape out of its menu), which keeps the row's ⋯ out (the
+ *  row's `key-focus` class). Read as focus arrives: a click leaves focus on the row or its ⋯, and the next key pressed
+ *  there makes that :focus-visible too, which would bring the ⋯ back with the pointer elsewhere. */
+export function useRowKeyFocus() {
+  const [on, setOn] = useState(false);
+  return {
+    className: on ? ' key-focus' : '',
+    // React hands the row focus in its ⋯ menu too (a portal): only the row's own elements count, and moving into the
+    // menu does not end the row's.
+    onFocus: (e: ReactFocusEvent<HTMLElement>) => { if (e.currentTarget.contains(e.target)) setOn(e.target.matches(':focus-visible')); },
+    onBlur: (e: ReactFocusEvent<HTMLElement>) => {
+      if (e.currentTarget.contains(e.target) && !e.currentTarget.contains(e.relatedTarget)) setOn(false);
+    },
+  };
 }
 
 /** Where a held press opened a row's menu, in the row's own coordinates. */
@@ -153,6 +169,7 @@ export const SessionListRow = memo(function SessionListRow({
   // The menu is built when it opens, not on every draw of the row; the last one built stays while it
   // closes, so its exit is not an empty popup.
   const builtMenu = useRef<MenuItem[]>([]);
+  const keyFocus = useRowKeyFocus();
   if (menuOpen) builtMenu.current = menu(rows.closeMenu, () => rows.kebab(id));
   const canDrag = draggable && !editing;
   const open = (): void => {
@@ -162,9 +179,11 @@ export const SessionListRow = memo(function SessionListRow({
   return (
     <div
       {...data}
-      className={`session-row${className ? ` ${className}` : ''}${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${dragging ? ' dragging' : ''}${picked ? ' picked' : ''}`}
+      className={`session-row${className ? ` ${className}` : ''}${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${dragging ? ' dragging' : ''}${picked ? ' picked' : ''}${keyFocus.className}`}
       role="button"
       tabIndex={0}
+      onFocus={keyFocus.onFocus}
+      onBlur={keyFocus.onBlur}
       draggable={canDrag || undefined}
       onDragStart={canDrag ? (e) => {
         // Nothing in the list stays selected under the drag, and the image is the title alone.

@@ -44,11 +44,26 @@ extension DriveLogic {
     /// The line under a file's name: "PNG · 1.2 MB · 1179 × 2556 · Orbit UI migration" (a picture, once drawn, and the
     /// folder it is in), "Markdown · 18 KB".
     public static func fileFacts(_ entry: DriveEntry, pixels: (width: Int, height: Int)? = nil,
-                                 folder: String? = nil) -> String {
+                                 folder: String? = nil, position: String? = nil) -> String {
         var parts = [kindName(entry.name), formatSize(entry.sizeBytes)]
         if let pixels { parts.append("\(pixels.width) × \(pixels.height)") }
         if let folder, !folder.isEmpty { parts.append(folder) }
+        if let position { parts.append(position) }
         return parts.joined(separator: " · ")
+    }
+
+    // MARK: paging through a folder's pictures (05-ios-picture-viewer, frames 2-3)
+
+    /// The pictures a picture's page and its full-screen viewer swipe through: the folder's own pictures, in the
+    /// order its page lists them. A file between them that is not a picture is skipped.
+    public static func pagedPictures(_ entries: [DriveEntry]) -> [DriveEntry] {
+        sorted(entries).filter { $0.isFile && preview(name: $0.name, size: $0.sizeBytes) == .picture }
+    }
+
+    /// Where a picture is among those it pages through, "2 of 5"; nil when it is the only one.
+    public static func pagePosition(of id: String, in pictures: [DriveEntry]) -> String? {
+        guard pictures.count > 1, let index = pictures.firstIndex(where: { $0.id == id }) else { return nil }
+        return "\(index + 1) of \(pictures.count)"
     }
 
     /// The writer card's first line: "Last written today 14:02 by", "Last written Nov 16 by".
@@ -152,8 +167,6 @@ extension DriveLogic {
     public static let storedFiles = "Stored files"
     public static let storageFoot = "Each file counts once, however many sessions use it. These are kept under their own rules " +
         "and are not in the drive."
-    public static let largestProjects = "Largest projects"
-    public static let largestTasks = "Largest tasks"
     public static let addedEachWeek = "Added each week"
 
     // MARK: uploads (frames 8, 16-18)

@@ -516,7 +516,7 @@ func (u instructionUnit) deliveredOn(channel instructionChannel) bool {
 
 // renderInstructionUnit fills a unit's placeholders in the engine's spelling:
 //
-//	{{cli}}              the shell-quoted path of the Orbit CLI
+//	{{cli}}              the Orbit CLI as the agent's shell runs it (orbitCLICommandWord)
 //	{{orbit_tools}}      Orbit's MCP tools as a family (EngineProfile.OrbitTools)
 //	{{toolsearch:<tool>}} the sentence on loading a deferred tool with ToolSearch, or nothing (EngineProfile.ToolSearchNotes)
 //	{{own_subagents}}    the clause forbidding the engine's own sub-agents, unless the runner turns them off (EngineProfile.OwnSubAgentsOff)
@@ -538,7 +538,7 @@ func renderInstructionUnit(core string, shape SessionShape, profile EngineProfil
 		name := core[start+2 : start+end]
 		switch {
 		case name == "cli":
-			b.WriteString(shellQuote(shape.CLI))
+			b.WriteString(orbitCLICommandWord(shape.CLI))
 		case name == "orbit_tools":
 			b.WriteString(profile.OrbitTools)
 		case name == "own_subagents":

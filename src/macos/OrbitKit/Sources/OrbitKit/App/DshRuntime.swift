@@ -24,6 +24,13 @@ public enum DshRuntime {
     public static let connectFix = "dsh-connect"
     /// What DeepSeek Harness says in the hero while there is no DeepSeek key to run on.
     public static let connectKey = "Connect a DeepSeek key"
+    /// The press under its row on a machine that can run it (web's Add key): opens the web's form for a
+    /// DeepSeek key (`/providers/new/deepseek`). Keys are the account's, so it works with the machine offline.
+    public static let addKey = "Add key"
+    /// Whether the row offers Add key: only where the machine can run Harness, its status Uses API keys.
+    public static func offersAddKey(_ health: RunnerEngineHealth, runner: Runner) -> Bool {
+        health.engine == "dsh" && state(of: runner) == .ready
+    }
     /// Its engine page on a machine that can run it (board iOS 1 ⑥): a session runs on the DeepSeek key
     /// it was started with — any of the user's, not a key of Harness's own.
     public static let readyLine = "Ready · each session uses the DeepSeek key it was started with"
@@ -60,7 +67,7 @@ public enum DshRuntime {
             case .updateRunner:
                 return "This runner predates DeepSeek Harness. It updates itself when no session is running on it."
             case .unsupportedPlatform:
-                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only."
+                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only."
             case .notInstalled: return "Install DeepSeek Harness on this runner from the Machines & models page."
             case .unsupportedVersion:
                 return "This runner has a DeepSeek Harness version Orbit does not support. Reinstall it from the Machines & models page."
@@ -119,7 +126,7 @@ public enum DshRuntime {
                 return "This runner predates DeepSeek Harness. It updates itself when no session is running on it."
             case .notInstalled: return "Install it from the Machines & models page, then send your message again."
             case .unsupportedPlatform:
-                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only. Move this work to a runner that can."
+                return "DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can."
             }
         }
 

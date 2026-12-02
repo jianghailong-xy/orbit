@@ -59,7 +59,7 @@ func TestShellQuote(t *testing.T) {
 }
 
 func TestAppendClaudeAgentInstructionArgsAddsOnlyAbsolutePhase1Rules(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := orbitCLIPermissionExecutable(testOrbitExe) // the form the rules name
 	got := claudeInstructionArgs([]string{"-p"}, AgentExecConfig{
 		SystemPrompt:       "Base agent instructions.",
 		AppendSystemPrompt: "Owner append instructions.",
@@ -77,10 +77,10 @@ func TestAppendClaudeAgentInstructionArgsAddsOnlyAbsolutePhase1Rules(t *testing.
 	}
 	joined := strings.Join(got, "\n")
 	for _, required := range []string{
-		"Bash('/usr/local/bin/orbit' task list *)",
-		"Bash(/usr/local/bin/orbit task list *)",
-		"Bash('/usr/local/bin/orbit' task delete *)",
-		"Bash(/usr/local/bin/orbit task delete *)",
+		"Bash('" + exe + "' task list *)",
+		"Bash(" + exe + " task list *)",
+		"Bash('" + exe + "' task delete *)",
+		"Bash(" + exe + " task delete *)",
 	} {
 		if !strings.Contains(joined, required) {
 			t.Fatalf("missing compatible Orbit CLI rule %q in %q", required, joined)
@@ -131,7 +131,7 @@ func TestOrbitCLIAllowedToolsRejectsPolicyMetacharacters(t *testing.T) {
 }
 
 func TestOrbitCLIAllowedToolsAddsSessionRulesOnlyForOrchestrators(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := orbitCLIPermissionExecutable(testOrbitExe) // the form the rules name
 	base := strings.Join(orbitCLIAllowedTools(exe, false, false, sandboxToolsEnabledFromEnv()), "\n")
 	// Asserted verb by verb rather than as the substring " session ", because the merge receipts
 	// ARE pre-approved without the grant — they are advertised ungated (§13.7) — and a substring
@@ -167,7 +167,7 @@ func TestOrbitCLIAllowedToolsAddsSessionRulesOnlyForOrchestrators(t *testing.T) 
 // one-sided check. What a task session is NOT told is the open form's bar; it starts from the home
 // the work already has and says what agreeing costs.
 func TestOrbitProjectInstructionsDifferInsideRecordedWork(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := testOrbitExe
 	open := orbitCLIInstructions(exe, false, true, true, true)
 	inside := orbitCLIInstructions(exe, true, true, true, true)
 	if open == inside {
@@ -215,7 +215,7 @@ func TestOrbitProjectInstructionsDifferInsideRecordedWork(t *testing.T) {
 // every form of it. The commit clause is the price of the copy the paragraph asks for, which the next
 // `git add -A` stages (commitWorktree, finalizeWorktree), so it may not be dropped on its own.
 func TestOrbitInstructionsSayWhichLinkedFilesReachTheUser(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := testOrbitExe
 	for _, form := range []struct{ inside, watches bool }{{false, true}, {true, true}, {false, false}, {true, false}} {
 		got := orbitCLIInstructions(exe, form.inside, form.watches, true, true)
 		for _, phrase := range []string{
@@ -240,7 +240,7 @@ func TestOrbitInstructionsSayWhichLinkedFilesReachTheUser(t *testing.T) {
 // stands: a path in a reply still has to be under the session's own directories, and the link file_upload returns is
 // not a path. Each form carries it, because an agent in no project and one in a task both produce evidence.
 func TestOrbitInstructionsKeepEvidenceOutOfTheRepository(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := testOrbitExe
 	for _, form := range []struct{ inside, watches bool }{{false, true}, {true, true}, {false, false}, {true, false}} {
 		got := orbitCLIInstructions(exe, form.inside, form.watches, true, true)
 		for _, phrase := range []string{
@@ -331,7 +331,7 @@ var advertisedCapabilityFamilies = []struct {
 // on, so this list is a superset of the document in that one dimension. Over-approving costs a rule
 // nobody can use; under-approving costs the prompt this test exists to remove.
 func TestEveryAdvertisedCapabilityIsPreApproved(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := orbitCLIPermissionExecutable(testOrbitExe) // the form the rules name
 	// The path the document rewrites argv[0] to, and a shellWordSafe one, so the unquoted rule is
 	// the form that matches the argv an agent copies out of `capabilities --json`.
 	// With the browser switch on, as advertisedCapabilityFamilies lists its family; off, no browser rule at all. On the
@@ -396,7 +396,7 @@ func TestEveryAdvertisedCapabilityIsPreApproved(t *testing.T) {
 // `capabilities --json` itself, and its graded views (`capabilities *`: --summary, --family, --id), which the
 // instructions send an agent to instead of the whole document (operation_discovery.go).
 func TestTheCLIAllowlistIsExactlyWhatCapabilitiesOffersTheSession(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := orbitCLIPermissionExecutable(testOrbitExe) // the form the rules name
 	for _, orchestration := range []bool{false, true} {
 		catalogFullestCLIContext(t)
 		if !orchestration {
@@ -428,7 +428,7 @@ func TestTheCLIAllowlistIsExactlyWhatCapabilitiesOffersTheSession(t *testing.T) 
 // The wiring, not the copy: the form a session gets is decided by whether it was dispatched for a
 // task, and it has to survive the trip through the spawn arguments the engine is actually given.
 func TestClaudeInstructionArgsFollowTheSessionShape(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := testOrbitExe
 	if (&ClaimedSession{}).insideRecordedWork() {
 		t.Error("a free conversation reads as inside recorded work")
 	}
@@ -457,7 +457,7 @@ func TestClaudeInstructionArgsFollowTheSessionShape(t *testing.T) {
 // offered nor served it, nothing about it. Cursor, which never shows mcp__orbit__* names, gets the paragraph without
 // its Claude Code sentence.
 func TestOnlyATopLevelSessionIsToldWhenToDelegate(t *testing.T) {
-	exe := "/usr/local/bin/orbit"
+	exe := testOrbitExe
 	parent := &ClaimedSession{TaskID: "t1", Provider: providerClaude, Agent: AgentExecConfig{Provider: providerClaude, AppendSystemPrompt: "Owner append."}}
 	child := subagentChildJob(parent, AgentExecConfig{}, subagentDefinition{}, "run-1", providerClaude, "")
 	builders := map[string]func(job *ClaimedSession) string{
@@ -577,7 +577,7 @@ func TestOrbitDriveGuidanceMatchesRunnerKind(t *testing.T) {
 // The workflow tool's guidance lives in its description since step 7a (no eval case guarded a paragraph about it):
 // the instructions never name the tool, and its description says when to use it.
 func TestOrbitWorkflowGuidanceIsInTheToolDescription(t *testing.T) {
-	const exe = "/usr/local/bin/orbit"
+	const exe = testOrbitExe
 	for name, got := range map[string]string{
 		"Workflows on":  orbitCLIInstructions(exe, false, true, true, true),
 		"Workflows off": orbitCLIInstructions(exe, false, true, true, false),

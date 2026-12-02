@@ -210,7 +210,7 @@ func writeClaudeSettings(scratchDir, orbitExe string, fastMode bool) (string, er
 		"useAutoModeDuringPlan":     false,
 	}
 	if orbitExe != "" {
-		guard := []map[string]interface{}{{"type": "command", "command": orbitExe + " hook bg-guard"}}
+		guard := []map[string]interface{}{{"type": "command", "command": orbitHookCommandWord(orbitExe) + " hook bg-guard"}}
 		settings["hooks"] = map[string]interface{}{
 			"PreToolUse": []map[string]interface{}{
 				{"matcher": "Bash", "hooks": guard},

@@ -1,9 +1,8 @@
 package io.orbitd.android.projects
 
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,7 +43,7 @@ class StartProjectCardClampTest {
         val request = StartProjectCopy.Request(StartProjectCopy.Settings("PROJECT_BRANCH", "refs/heads/project/p", true, 3, "npm test"), why, seal)
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             var draft by remember(request) { mutableStateOf(StartProjectCopy.Draft.of(request.settings)) }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxSize()) {
                 StartProjectCard("p", "Runner 页整页改版", true, "56m ago", request, criteria.mapIndexed { i, text -> StartCriterion(i + 1, text) },
                     StartProjectCopy.PlanView(criteria.size, null), true, 7_200, draft, { draft = it }, StartProjectCopy.Standing.LIVE, enabled = true,
                     starting = false, error = null, tag = tag, startTag = "$tag-confirm", onStart = {}, onViewTasks = {})

@@ -429,7 +429,7 @@ describe('a session whose run never started', { timeout: 60_000 }, () => {
     expect(tag?.closest('.chat-runner-updating')?.textContent).toBe('Queued·runner full');
     await act(async () => (tag as HTMLButtonElement).click());
     expect(document.querySelector('.runner-updating-pop')?.textContent).toContain(
-      'is using all 4 slots: 0 sessions are running a turn and 4 hold a slot with a background job. This message is sent as soon as one frees up.',
+      'is using all 4 slots0 running a turn4 background jobsSent as soon as one frees up.',
     );
     expect(mounted().textContent).not.toContain('Getting the session ready');
     expect(card()).toBeNull();

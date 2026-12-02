@@ -127,6 +127,11 @@ func TestMain(m *testing.M) {
 	// directories, which a bare shell need not have. The probes of a real engine run in parallel,
 	// and a parallel test may not set PATH itself.
 	_ = os.Setenv("PATH", runnerEnginePath(userHome(), os.Getenv("PATH")))
+	// The temp area by the path the runner sees from inside it: macOS's /tmp and /var/folders are links
+	// into /private, which a launched engine's cwd reports and dsh's launch canonicalizes to.
+	if tmp, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
+		_ = os.Setenv("TMPDIR", tmp)
+	}
 	os.Exit(m.Run())
 }
 

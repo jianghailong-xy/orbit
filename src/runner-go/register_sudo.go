@@ -264,9 +264,8 @@ func fileExists(path string) bool {
 // folder no session of this runner can start in. access(2) rather than a look inside: on a Mac, a read
 // of ~/Desktop or ~/Downloads makes macOS ask the user for access.
 func registerCwd() string {
-	const readAndSearch = 0o4 | 0o1 // R_OK | X_OK
 	cwd, err := os.Getwd()
-	if err != nil || syscall.Access(cwd, readAndSearch) != nil {
+	if err != nil || !canReadAndSearch(cwd) {
 		return ""
 	}
 	return cwd

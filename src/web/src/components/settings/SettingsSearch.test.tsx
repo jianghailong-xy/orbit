@@ -367,7 +367,7 @@ describe('Settings search', () => {
   });
 
   it('searches every setting in the index, by title', () => {
-    const sources = { runners: [], keys: [], workspaces: [], webPush: true };
+    const sources = { runners: [], keys: [], workspaces: [], webPush: true, drive: true };
     for (const setting of Object.values(PERSONAL_SETTINGS)) {
       const found = searchSettings(setting.title, sources).flatMap((g) => g.hits);
       expect(found).toContainEqual(expect.objectContaining({ to: setting.path, anchor: setting.anchor }));

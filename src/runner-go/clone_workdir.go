@@ -284,7 +284,7 @@ func cloneWorkDir(ctx context.Context, request CloneRequest, machine string, pro
 
 // cloneOfSameRepository reports whether dir is the top of a checkout whose origin is url.
 func cloneOfSameRepository(dir, url string) bool {
-	top, err := git(dir, "rev-parse", "--show-toplevel")
+	top, err := gitPathOut(git(dir, "rev-parse", "--show-toplevel"))
 	if err != nil {
 		return false
 	}

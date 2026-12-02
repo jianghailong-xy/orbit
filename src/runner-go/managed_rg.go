@@ -132,7 +132,7 @@ func pathWithManagedRgLast(path string) string {
 	if path = pathWithoutManagedRg(path); path == "" {
 		return dir
 	}
-	return path + ":" + dir
+	return path + pathListSeparator + dir
 }
 
 // pathWithoutManagedRg is path without the directory of any version of this process's Orbit ripgrep, every entry
@@ -140,14 +140,15 @@ func pathWithManagedRgLast(path string) string {
 // directory included: what a hand-off to another account leaves behind of root's (handOffUnderSudo).
 func pathWithoutManagedRg(path string) string {
 	root := managedRgRoot()
-	kept := make([]string, 0, strings.Count(path, ":")+1)
-	for _, entry := range strings.Split(path, ":") {
-		if entry != "" && filepath.Dir(filepath.Clean(entry)) == root {
+	entries := splitPathList(path)
+	kept := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry != "" && pathEntryKey(filepath.Dir(filepath.Clean(entry))) == pathEntryKey(root) {
 			continue
 		}
 		kept = append(kept, entry)
 	}
-	return strings.Join(kept, ":")
+	return joinPathList(kept)
 }
 
 // managedRgMu serialises this process's installs, so two callers never stage the same version at once.

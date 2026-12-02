@@ -28,6 +28,7 @@ type runnerService struct {
 	logFrom int64
 	// userUnit says unit is the account's own (systemctl --user), not the system's.
 	userUnit bool
+	task     string   // the Windows scheduled task (service_windows_task.go)
 	how      string   // how it comes back: "runs at boot", "starts at login" or that it does not
 	notes    []string // what its owner has to know about that, when anything
 }
@@ -287,6 +288,9 @@ func (svc *runnerService) whereToLook() []string {
 	}
 	if svc.unit != "" {
 		return []string{"systemctl status " + svc.unit, "journalctl -u " + svc.unit + " -e"}
+	}
+	if svc.task != "" {
+		return []string{`schtasks /Query /TN "` + svc.task + `" /V /FO LIST`, `Get-Content -Tail 100 "` + svc.logPath + `"`}
 	}
 	return []string{"launchctl list " + svc.label, "tail -n 100 " + svc.logPath}
 }

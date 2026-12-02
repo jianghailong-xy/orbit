@@ -439,7 +439,7 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 	// A child of the tailer's context (the session), never the engine's — and its
 	// own child at that, so one job can be killed without touching the others.
 	jobCtx, cancel := context.WithCancel(b.ctx)
-	name, args := "bash", []string{"-lc", spec.Command}
+	name, args := agentBash(), []string{"-lc", spec.Command}
 	if spec.Sandbox != "" {
 		exe := sandboxJobExecutable()
 		if exe == "" {
@@ -532,7 +532,7 @@ func (b *bgTailer) launchJob(p *bgPreparedJob) (bgJobStatus, error) {
 	job, cmd, f, cancel, spec := p.job, p.cmd, p.output, p.cancel, p.spec
 	jobID, outputPath := job.id, job.outputPath
 	checkOOM := watchMemoryTool(p.ctx, spec.SessionID)
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		cancel()
 		f.Close()
 		return bgJobStatus{}, err
@@ -1455,7 +1455,12 @@ var sandboxIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{2,64}$`)
 // sandboxJobScript runs a bg_run {sandbox} job's command, given as $1: in /work, made if it is not there, under
 // `bash -lc`, or `sh -c` in an image without bash. It is fixed: the agent's command reaches it as one argv word,
 // so no shell on the runner ever reads the command line.
-const sandboxJobScript = `mkdir -p /work && cd /work || exit; if command -v bash >/dev/null 2>&1; then exec bash -lc "$1"; fi; exec sh -c "$1"`
+//
+// The login shell keeps the image's PATH in front of the one its profile sets: Debian's /etc/profile resets PATH,
+// which took /usr/local/go/bin out of golang images (`go: command not found`). The command is then read by
+// `eval "set --; $1"`, so it sees no arguments, as it would under `bash -lc "$1"`.
+const sandboxJobScript = `mkdir -p /work && cd /work || exit; if command -v bash >/dev/null 2>&1; then export ORBIT_IMAGE_PATH="$PATH"; ` +
+	`exec bash -lc 'PATH="${ORBIT_IMAGE_PATH:+$ORBIT_IMAGE_PATH:}$PATH"; unset ORBIT_IMAGE_PATH; eval "set --; $1"' bash "$1"; fi; exec sh -c "$1"`
 
 // sandboxJobExecutable is the orbit executable a sandbox job runs, this runner's own; a variable for the tests.
 var sandboxJobExecutable = orbitCLIExecutable

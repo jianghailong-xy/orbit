@@ -6,22 +6,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
 
 func TestSessionProcessTreeCancellationKillsShellDescendant(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		t.Skip("process-group assertion is Unix-specific")
-	}
 	dir := t.TempDir()
 	ready := filepath.Join(dir, "ready")
 	late := filepath.Join(dir, "late")
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(
 		ctx,
-		"bash",
+		agentBash(),
 		"-c",
 		`(sleep 0.3; printf late > "$2") & printf ready > "$1"; wait`,
 		"bash",
@@ -29,10 +25,10 @@ func TestSessionProcessTreeCancellationKillsShellDescendant(t *testing.T) {
 		late,
 	)
 	configureSessionProcessTree(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(5 * time.Second) // Git Bash on Windows starts slower than a Unix shell
 	for {
 		if _, err := os.Stat(ready); err == nil {
 			break
@@ -53,21 +49,18 @@ func TestSessionProcessTreeCancellationKillsShellDescendant(t *testing.T) {
 }
 
 func TestSessionProcessTreeWaitKillsDescendantAfterLeaderExit(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		t.Skip("process-group assertion is Unix-specific")
-	}
 	dir := t.TempDir()
 	late := filepath.Join(dir, "late")
 	cmd := exec.CommandContext(
 		context.Background(),
-		"bash",
+		agentBash(),
 		"-c",
 		`(sleep 0.3; printf late > "$1") & exit 0`,
 		"bash",
 		late,
 	)
 	configureSessionProcessTree(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		t.Fatal(err)
 	}
 	if err := waitSessionProcessTree(cmd); err != nil {

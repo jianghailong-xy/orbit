@@ -31,7 +31,10 @@ const RUN = randomUUID().slice(0, 8);
 const BUILD = path.resolve(__dirname, '..');
 const FIXTURE = path.resolve(BUILD, '../../web/src/test/sandboxPayloads.json');
 
-/** Replaces the sandbox runtime a server builds: the real lifecycle, a Kubernetes client that answers nothing, no worker. */
+/**
+ * Replaces the sandbox runtime a server builds: the real lifecycle, a Kubernetes client that answers nothing, no worker,
+ * no readiness and no sweep. It is the switch on (`enabled`), whatever the server's environment says.
+ */
 const PRELOAD = String.raw`'use strict';
 const Module = require('module');
 const load = Module._load;
@@ -50,7 +53,7 @@ Module._load = function (request) {
       const profile = testManagedRunnerProfile({ sandbox: true });
       profile.sandbox.budget = { ...profile.sandbox.budget, pods: 500, attachments: 500 };
       const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet });
-      return { lifecycle, worker: { start() {}, async stop() {} } };
+      return { enabled: true, lifecycle, readiness: null, sweep: null, worker: { start() {}, async stop() {} } };
     };
   }
   return exported;

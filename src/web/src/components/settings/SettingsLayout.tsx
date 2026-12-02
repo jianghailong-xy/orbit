@@ -38,6 +38,7 @@ import {
   SearchOutlined,
   SettingOutlined,
   SunOutlined,
+  PieChartOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { MANAGED_RUNNER_COPY, type ManagedRunnerRow } from '@orbit/shared';
@@ -62,6 +63,7 @@ import { settingsReturnPath } from '../../lib/settingsReturn';
 import { useToast } from '../../lib/toast';
 import { getWebPushConfig } from '../../lib/webPush';
 import { useMediaQuery } from '../../lib/useMediaQuery';
+import { useDriveEnabled } from '../../lib/driveSwitch';
 import { INTEGRATION_PAGES, MODEL_ROUTING_PAGE, PERSONAL_PAGES } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
 import { ImpersonationBanner } from '../ImpersonationBanner';
@@ -78,6 +80,7 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
   '/settings/general': <SettingOutlined />,
   '/settings/notifications': <BellOutlined />,
   '/settings/appearance': <SunOutlined />,
+  '/settings/storage': <PieChartOutlined />,
   '/settings/profile': <UserOutlined />,
   '/settings/shared-links': <LinkOutlined />,
   '/settings/access-tokens': <KeyOutlined />,
@@ -238,6 +241,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   // Which runner is Orbit Cloud: its row's `managed`, else the status's runnerId (an older server).
   const managedRunnerId = useManagedRunnerId();
   const nowMs = Date.now();
+  const drive = useDriveEnabled().enabled;
   // The keys page is every key, or one vendor's (/settings/providers/:vendor); not a key's own pages.
   const { pathname } = useLocation();
   const keysPage = /^\/settings\/providers(\/(?!(new|keys|pools|routing)(\/|$))[^/]+)?\/?$/.test(pathname);
@@ -292,12 +296,13 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           keys: providers.data ?? [],
           workspaces: workspaces.map((workspace) => ({ ...workspace, machine: machineOf(workspace) })),
           webPush: Boolean(webPush.data),
+          drive,
         })}
       />
       {/* While there is a query its results are the nav; the groups stay mounted, as they were left. */}
       <div className="settings-nav-groups" hidden={query.trim() !== ''}>
         <NavGroup title="Personal">
-          {PERSONAL_PAGES.map((page) => (
+          {PERSONAL_PAGES.filter((page) => drive || page.path !== '/settings/storage').map((page) => (
             <NavRow key={page.path} to={page.path} icon={PERSONAL_ICONS[page.path]} label={page.label} />
           ))}
         </NavGroup>

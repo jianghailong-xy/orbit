@@ -340,7 +340,7 @@ class TasksProjectsDeviceTest {
         login(case = "own-start"); open("orbit-project:$projectId"); awaitIn("project-detail", "A11 Android launch")
         awaitTag("project-start-own"); compose.onAllNodesWithTag("project-settings").assertCountEquals(0); capture("project-not-started")
         tap("project-start-own"); awaitTag("project-start-confirm"); capture("project-start-sheet")
-        compose.onNodeWithTag("project-start-confirm").performScrollTo().assertTextContains(StartProjectCopy.action).performClick()
+        compose.onNodeWithTag("project-start-confirm").assertTextContains(StartProjectCopy.action).performClick()
         compose.waitUntil(20_000) { http("/__stats").obj("project")?.text("startedAt") != null && http("/__stats").text("case") == "normal" }
         val start = journal().last { it.text("path") == "/api/projects/$projectId/start" }.obj("body")!!
         assertEquals("seal1", start.text("criteriaDigest")); assertEquals(JsonNull, start["requestId"])
@@ -384,17 +384,18 @@ class TasksProjectsDeviceTest {
         compose.onNodeWithTag("project-start-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = false, suggestedOff = false))
         capture("start-own-2-how-it-runs")
         assertPlanGraph("project-start")
-        compose.onNodeWithTag("project-start-caption").performScrollTo().assertTextEquals("Opens a coordinator · starts A now · confirms this criterion")
+        compose.onNodeWithTag("project-start-caption").assertTextEquals("Opens a coordinator · starts A now · confirms this criterion")
         compose.onNodeWithTag("project-start-sheet").performTouchInput { swipeUp() }
         capture("start-own-3-plan-and-start")
         assertNoOldStartLines()
         // The journal outlives each journey's reset: only a start sent from here on is this press.
         val before = journal().size
-        compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+        compose.onNodeWithTag("project-start-confirm").performClick()
         compose.waitUntil(20_000) { journal().drop(before).any { it.text("path") == "/api/projects/$projectId/start" } && http("/__stats").text("case") == "normal" }
         assertEquals(buildJsonObject {
             put("criteriaDigest", "seal1"); put("line", "PROJECT_BRANCH"); put("projectBranchName", "refs/heads/project/a11"); put("automatic", true)
-            put("maxConcurrentTasks", 2); put("mergeCheckCommand", "true"); put("requestId", JsonNull)
+            put("maxConcurrentTasks", 2); put("mergeCheckCommand", "true"); put("landingCheckCommand", JsonNull)
+            put("landingCheckTimeoutSeconds", JsonNull); put("mergeCheckTimeoutSeconds", 600); put("requestId", JsonNull)
         }, journal().drop(before).last { it.text("path") == "/api/projects/$projectId/start" }.obj("body"))
         awaitGone("project-start-sheet")
     }
@@ -419,21 +420,21 @@ class TasksProjectsDeviceTest {
         capture("start-asked-1-top")
         compose.onNodeWithTag("start:start1-comes-to-you").performScrollTo()
         compose.onNodeWithText("E · 上线 · you confirm it").assertIsDisplayed(); compose.onNodeWithText("Problems it can’t resolve within 1 h").assertIsDisplayed()
-        compose.onNodeWithTag("start:start1-automatic-says").assertTextEquals(RunSettings.automaticOnChecked)
         capture("start-asked-2-how-it-runs")
         compose.onNodeWithTag("start:start1-note").performScrollTo().assertTextEquals(StartProjectCopy.howItRunsNote(asked = true, suggestedOff = false))
         capture("start-asked-2b-settings")
         assertPlanGraph("start:start1")
-        compose.onNodeWithTag("start:start1-caption").performScrollTo().assertTextEquals("Starts A now · confirms this criterion · seal seal1")
+        compose.onNodeWithTag("start:start1-caption").assertTextEquals("Starts A now · confirms this criterion · seal seal1")
         capture("start-asked-3-plan-and-start")
         assertNoOldStartLines()
         // The journal outlives each journey's reset: only a start sent from here on is this press.
         val before = journal().size
-        compose.onNodeWithTag("start:start1:START").performScrollTo().performClick()
+        compose.onNodeWithTag("start:start1:START").performClick()
         compose.waitUntil(20_000) { journal().drop(before).any { it.text("method") == "POST" && it.text("path") == "/api/projects/$projectId/start" } }
         assertEquals(buildJsonObject {
             put("criteriaDigest", "seal1"); put("requestId", "start1"); put("line", "PROJECT_BRANCH"); put("automatic", true); put("maxConcurrentTasks", 2)
             put("mergeCheckCommand", "./verify"); put("projectBranchName", "refs/heads/project/cards")
+            put("landingCheckCommand", JsonNull); put("landingCheckTimeoutSeconds", JsonNull); put("mergeCheckTimeoutSeconds", JsonNull)
         }, journal().drop(before).last { it.text("path") == "/api/projects/$projectId/start" }.obj("body"))
         // The review is the record the start made, until it leaves on its own: its settings one line, who started it where Start was.
         compose.waitUntil(20_000) {
@@ -545,7 +546,7 @@ class TasksProjectsDeviceTest {
         http("/__control", """{"delays":{"POST /api/projects/$projectId/start":4000}}""")
         open("orbit-project:$projectId"); awaitTag("project-detail"); awaitTag("project-start-own")
         tap("project-start-own"); awaitTag("project-start-confirm")
-        compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+        compose.onNodeWithTag("project-start-confirm").performClick()
         capture("p2-4-start-in-flight")
         compose.onNodeWithTag("project-start-cancel").assertIsNotEnabled()
         compose.waitUntil(20_000) { http("/__stats").obj("project")?.text("startedAt") != null && http("/__stats").text("case") == "normal" }
@@ -626,7 +627,7 @@ class TasksProjectsDeviceTest {
         login(case = "own-start"); http("/__control", """{"delays":{"POST /api/projects/$projectId/start":4000}}""")
         open("orbit-project:$projectId"); awaitIn("project-detail", "A11 Android launch"); awaitScrollTo("project-detail", hasTestTag("project-start-own"))
         tap("project-start-own"); awaitTag("project-start-confirm")
-        compose.onNodeWithTag("project-start-confirm").performScrollTo().performClick()
+        compose.onNodeWithTag("project-start-confirm").performClick()
         compose.onNodeWithTag("project-start-view-tasks").performScrollTo(); capture("n2-view-tasks-while-starting")
         compose.onNodeWithTag("project-start-view-tasks").assertIsNotEnabled()
         compose.waitUntil(20_000) { http("/__stats").obj("project")?.text("startedAt") != null }

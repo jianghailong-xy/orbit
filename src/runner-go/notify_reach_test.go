@@ -34,7 +34,7 @@ func TestNotifyIsNamedInTheInstructionsNotLoadedUpFront(t *testing.T) {
 		{false, true, true}, {true, true, true}, {false, false, true}, {true, false, false},
 	} {
 		// A SubAgent has no person to tell: its parent hears from it, and notify is not in its instructions.
-		text := orbitCLIInstructions("/usr/local/bin/orbit", form.inside, form.watches, form.delegates, true)
+		text := orbitCLIInstructions(testOrbitExe, form.inside, form.watches, form.delegates, true)
 		if got := strings.Contains(text, orbitNotifyInstructions); got != form.delegates {
 			t.Errorf("instructions %+v: say when to notify = %v, want %v", form, got, form.delegates)
 		}
@@ -55,7 +55,7 @@ func TestBgGuardRoutesPushNotificationToNotify(t *testing.T) {
 		}
 	}
 
-	path, err := writeClaudeSettings(t.TempDir(), "/usr/local/bin/orbit", false)
+	path, err := writeClaudeSettings(t.TempDir(), testOrbitExe, false)
 	if err != nil {
 		t.Fatalf("settings not written: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestBgGuardRoutesPushNotificationToNotify(t *testing.T) {
 	}
 	for _, entry := range settings.Hooks.PreToolUse {
 		if regexp.MustCompile("^(?:"+entry.Matcher+")$").MatchString("PushNotification") &&
-			len(entry.Hooks) == 1 && entry.Hooks[0].Command == "/usr/local/bin/orbit hook bg-guard" {
+			len(entry.Hooks) == 1 && entry.Hooks[0].Command == orbitHookCommandWord(testOrbitExe)+" hook bg-guard" {
 			return
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -66,7 +67,8 @@ func checkEngineRg(h engineHealth, servicePath string) engineRg {
 		}
 		return engineRg{checked: true, path: "rg", source: h.spec.name + "'s own"}
 	case rgShellCodex:
-		login := codexAllowsLoginShell()
+		// Codex on Windows runs commands in PowerShell, never a Unix login shell: its PATH is the inherited one.
+		login := codexAllowsLoginShell() && runtime.GOOS != "windows"
 		// Without login shells the command inherits Codex's own PATH, codex-path first. A login shell gets it
 		// back only from a Codex Orbit turns login_shell_package_path on for (codexKeepsToolsInLoginShell).
 		pkg, _ := installedCodexPackage(h.path)

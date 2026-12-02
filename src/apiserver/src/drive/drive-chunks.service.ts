@@ -5,6 +5,7 @@ import { removeTempFile, TempFileTooLargeError, uploadTempDir, writeHashedTempFi
 import { FilesService } from '../files/files.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DriveQuotaService } from './drive-quota.service';
+import { flagDriveUsage } from './drive-usage-sql';
 
 /**
  * The most one drive chunk holds (docs/drive-technical-design.md §2.2): small enough to be one temporary file,
@@ -148,6 +149,7 @@ export class DriveChunksService {
       }
       throw error;
     }
+    await flagDriveUsage(this.prisma, [ownerId]);
     this.quota?.noteAdded(ownerId, temp.size);
     return { sha256, sizeBytes: temp.size };
   }
