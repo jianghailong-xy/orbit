@@ -121,6 +121,7 @@ test('UI list and detail payloads include the same derived capabilities', async 
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
@@ -197,6 +198,7 @@ test('the session list and detail carry the SOURCE snapshot the never-started ca
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
@@ -251,6 +253,7 @@ test('a session that resolves no SOURCE reports UNBOUND with null refusal keys',
     // The open owner requests and waiting task moves the same row counts (none here).
     ownerRequest: { findMany: async () => [] },
     projectHandoffApproval: { findMany: async () => [] },
+    scheduleChangeRequest: { findMany: async () => [] },
     projectOpenItem: { findMany: async () => [] },
   } as never;
   const service = new SessionsService(prisma, {} as never, {} as never);
