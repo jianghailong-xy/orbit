@@ -1365,8 +1365,8 @@ struct SettingsMacWorkspacePage: View {
                     .toggleStyle(.switch)
                     .tint(OrbitTokens.Palette.brand)
                     .padding(.vertical, 12)
-                SettingsMacRow(title: "Model",
-                               description: "Model \(workspace.lastModel ?? "—") on this runner. Pick a different one from the session composer.") {
+                SettingsMacRow(title: "Model", description: Self.modelLine(workspace, agents,
+                                                                         smart: model.user?.preferences?.smartModelSelection ?? true)) {
                     EmptyView()
                 }
                 if claudeInstalled {
@@ -1476,6 +1476,20 @@ struct SettingsMacWorkspacePage: View {
         if diff < 3600 { return "\(Int(diff / 60))m ago" }
         if diff < 86_400 { return "\(Int(diff / 3600))h ago" }
         return "\(Int(diff / 86_400))d ago"
+    }
+
+    /// The Model row's line, as the web's: what a new session here starts on — the model by its catalogue name, and the
+    /// engine and credential it runs through — and, while Route by tier is on, that task runs pick their own.
+    static func modelLine(_ workspace: Agent, _ agents: AgentsModel, smart: Bool) -> String {
+        let configured = agents.configuredProviders
+        let engine = workspace.defaultEngine(configured: configured)
+        let via = SessionProviderChoices.engineVia(engine: engine, provider: workspace.defaultProvider, configured: configured)
+        let id = agents.effectiveDefaultModel(for: workspace)
+        let name = id.isEmpty ? "Managed by the provider"
+            : AgentDefaults.friendlyName(id, catalog: agents.modelCatalog(for: workspace.runnerId))
+        return smart
+            ? "Task runs: model picked per task by smart selection. Sessions you open yourself: \(name) · \(via) on this runner."
+            : "Model \(name) · \(via) on this runner. Pick a different one from the session composer."
     }
 
     static func alwaysAllowedLine(_ count: Int) -> String {
