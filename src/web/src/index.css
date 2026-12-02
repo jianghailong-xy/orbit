@@ -8930,6 +8930,9 @@ button.toast--pill:focus-visible {
 .orbit-select-popup.composer-mode-popup {
   min-width: 300px;
   max-width: calc(100vw - 16px);
+  /* The board's card: a 10px corner and 4px around the rows (the shared select popup draws 18px and 8px). */
+  border-radius: 10px;
+  padding: 4px;
 }
 @media (max-width: 600px) {
   /* Its natural width would run past the screen's edge from the capsule: 300px (the board's minimum) fits, and the notes wrap. */
@@ -8950,8 +8953,10 @@ button.toast--pill:focus-visible {
 .orbit-tooltip.composer-mode-tip {
   --orbit-tooltip-bg: #1f2329;
 }
-/* The capsule's keyboard focus is the ring the model chip beside it draws, not the select's 1px inset outline. */
-.composer-toolbar .orbit-select[data-variant='borderless']:not([data-disabled]) {
+/* The capsule's keyboard focus is the ring the model chip beside it draws, not the select's 1px inset outline.
+   That outline is drawn on :focus-within and [data-open] (a click leaves focus on the trigger), at the same
+   specificity as a bare `outline: none` here, so it won on source order: the :is() list lifts this rule above it. */
+.composer-toolbar .orbit-select[data-variant='borderless']:not([data-disabled]):is(:focus-within, [data-open]) {
   outline: none;
 }
 .composer-toolbar .orbit-select[data-variant='borderless']:not([data-disabled]):not([data-open]):has(:focus-visible) {
@@ -9064,7 +9069,9 @@ button.toast--pill:focus-visible {
   .composer-toolbar > .orbit-button {
     flex: none;
   }
-  .composer-toolbar > .composer-model-pill,
+  .composer-toolbar > .composer-model-pill {
+    flex: none;
+  }
   .composer-toolbar > .composer-account,
   .composer-toolbar > .composer-pill-workspace {
     min-width: 0;
