@@ -33391,6 +33391,20 @@ td > .routing-report-tier + .model-routing-flag {
     border-radius: var(--panel-radius);
     box-shadow: var(--panel-shadow);
   }
+  /* Trash (docs/mocks/trash-redesign ③) has no folder tree: its list takes the tree's column, the details the next. */
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) > .files-head {
+    grid-column: 1;
+  }
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) .files-list-wrap {
+    border-left: 1px solid var(--border-subtle);
+    border-radius: 0 0 var(--panel-radius) var(--panel-radius);
+  }
+  .app-shell .files-trash .files-pane:not(.is-over) {
+    grid-column: 2;
+  }
   /* Drive with its chat docked (board drive-chat 01 ②): the files and the chat are two panels on the canvas. The chat's
      host steps aside, so the files page is the panel — or, with a file's details open, its own panels are. */
   .app-shell .wk-chat-frame.is-drive.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) > .wk-chat-host {
