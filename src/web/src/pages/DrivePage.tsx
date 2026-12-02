@@ -29,7 +29,7 @@ import { DriveMoveDialog } from '../components/drive/DriveMoveDialog';
 import { DriveShareDialog } from '../components/drive/DriveShareDialog';
 import { DriveAgentsButton } from '../components/drive/DriveAgentsButton';
 import { DrivePendingActions, pendingStatus } from '../components/drive/DrivePendingActions';
-import { DriveStoragePill, DriveTrashLink } from '../components/drive/DriveStorage';
+import { DriveStoragePill } from '../components/drive/DriveStorage';
 import { DriveTrash } from '../components/drive/DriveTrash';
 import { Button } from '../components/ui/Button';
 import { ImagePreview } from '../components/ui/ImagePreview';
@@ -1030,7 +1030,6 @@ function DriveBrowser() {
             <Button icon={<UploadOutlined />} onClick={() => picker.current?.click()}>
               Upload
             </Button>
-            <DriveTrashLink compact />
             <DriveAgentsButton agents={agents} />
             <input
               ref={picker}
@@ -1062,7 +1061,6 @@ function DriveBrowser() {
                 />
               )}
             </nav>
-            <DriveTrashLink />
             <div className="files-side-resizer" role="separator" aria-orientation="vertical" aria-label="Resize folders" onMouseDown={startSideResize} />
           </div>
           <section

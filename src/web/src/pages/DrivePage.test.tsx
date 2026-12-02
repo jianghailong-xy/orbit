@@ -572,22 +572,22 @@ describe('the folder tree and the list', () => {
 
 describe('the header', () => {
   // Project acceptance: these controls in this order, and none of what they replaced.
-  it('holds Search Drive, New folder, Upload, the narrow-only Trash icon and a primary Agents; no Settings gear', async () => {
+  it('holds Search Drive, New folder, Upload and a primary Agents; no Settings gear, no Trash', async () => {
     await visit('/drive?folder=f-ui');
     await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
     const controls = [
       ...document.querySelectorAll<HTMLElement>('.files-head-actions input:not([type="file"]), .files-head-actions button'),
     ];
     const names = controls.map((c) => c.getAttribute('aria-label') ?? c.textContent!.trim());
-    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Trash', 'Agents']);
-    const [search, , , trash, agents] = controls;
+    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Agents']);
+    const [search, , , agents] = controls;
     expect(search.getAttribute('placeholder')).toBe('Search Drive');
-    expect(trash.classList.contains('drive-trash-icon')).toBe(true);
     expect(controls.filter((c) => c.classList.contains('orbit-button-primary'))).toEqual([agents]);
 
-    // Storage is Settings' (docs/mocks/drive-settings-to-settings); Trash is the tree's last row.
+    // Storage is Settings' (docs/mocks/drive-settings-to-settings), and so is Trash: opened from Settings → Storage.
     expect(document.querySelector('[aria-label="Settings"], .anticon-setting')).toBeNull();
-    expect(document.querySelector('.files-side > .drive-trash-row')).toBeTruthy();
+    expect([...document.querySelectorAll('button, a')].filter((el) => /^Trash\b/.test((el.textContent ?? el.getAttribute('aria-label') ?? '').trim()))).toEqual([]);
+    expect(document.querySelector('[aria-label="Trash"]')).toBeNull();
     expect([...document.querySelectorAll('button, a')].filter((el) => /^Storage\b/.test((el.textContent ?? '').trim()))).toEqual([]);
     expect(document.querySelector('.files-crumbs')).toBeNull();
     expect(document.querySelector('.files-tray')).toBeNull();
@@ -851,6 +851,13 @@ describe('Trash', () => {
     expect(calls.find((c) => c.path === '/drive/versions/ver-1/restore')!.body).toEqual({ as: 'CURRENT' });
     await click(button('Restore as a copy', versionGroup));
     expect(calls.filter((c) => c.path === '/drive/versions/ver-1/restore').map((c) => c.body)).toEqual([{ as: 'CURRENT' }, { as: 'COPY' }]);
+  });
+
+  it('leads back to Settings → Storage, where it is opened from', async () => {
+    await visit('/drive/trash');
+    await until(() => expect(button('Storage')).toBeTruthy());
+    await click(button('Storage'));
+    expect(location).toBe('/settings/storage');
   });
 
   it('asks before deleting for good, and says when that ends a share link', async () => {

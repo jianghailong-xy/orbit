@@ -111,42 +111,6 @@ span.files-title-parent {
   overflow: auto;
   padding: 0 6px 10px 24px;
 }
-/* Trash, pinned under the folders with what it holds (docs/mocks/drive-settings-to-settings ③). */
-.drive-trash-row {
-  flex: none;
-  margin: 0 6px 10px 24px;
-  padding: 0 8px;
-  border: 0;
-  border-top: 1px solid var(--border-subtle);
-  border-radius: 0;
-  background: none;
-  font: inherit;
-  font-size: 14px;
-  color: var(--text-2);
-  text-align: left;
-}
-.drive-trash-size {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--text-3);
-}
-/* Where the tree is hidden, Trash is an icon in the header instead. */
-.drive-trash-icon {
-  display: none;
-  flex: none;
-  width: 34px;
-  height: 34px;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.drive-trash-icon:hover {
-  background: var(--bg-hover);
-}
 /* Near or at a storage limit, beside the title; it opens Settings → Storage. */
 .drive-storage-pill {
   flex: none;
@@ -865,9 +829,6 @@ span.files-title-parent {
   .files-tree {
     padding-left: 16px;
   }
-  .drive-trash-row {
-    margin-left: 16px;
-  }
 }
 
 @media (max-width: 960px) {
@@ -878,9 +839,6 @@ span.files-title-parent {
   .files-col-writer,
   .files-col-when {
     display: none;
-  }
-  .drive-trash-icon {
-    display: inline-flex;
   }
   .files-pane {
     width: auto;
