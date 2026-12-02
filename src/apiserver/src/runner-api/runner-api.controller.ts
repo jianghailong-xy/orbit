@@ -629,6 +629,7 @@ import { MANAGED_RUNNER_GATE, type ManagedRunnerGate } from '../managed-runners/
 import { clampManagedConcurrency, managedConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from '../managed-runners/managed-runner-browser-gate';
+import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
 import {
   managedRunnerHeartbeat,
   sanitizeManagedWorkload,
@@ -1833,6 +1834,8 @@ export class RunnerApiController {
      * (managed-runners/managed-runner-concurrency.ts). `@Optional()` like the rest: without it no ceiling is applied.
      */
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
+    /** The sandbox switch, said on every reclaim as on a claim (sandboxClaimFields); absent in hand-built specs: off. */
+    @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate?: ManagedRunnerSandboxGate,
   ) {
     this.files = files ?? new FilesService(prisma);
   }
@@ -5098,6 +5101,8 @@ export class RunnerApiController {
         ...documentsClaimFields(),
         // And the browser switch (managed-runner-browser-gate.ts), read as the claim path reads it.
         ...browserClaimFields(this.browserGate),
+        // And the sandbox switch, on the same rule (managed-runner-sandbox-gate.ts).
+        ...sandboxClaimFields(this.sandboxGate),
         // cf. the claim path: the Agent's Workflows switch, which may have moved since the session was first claimed.
         ...workflowClaimFields(workspace),
         // cf. the claim path: a scheduled run's session lists schedule_run_report.

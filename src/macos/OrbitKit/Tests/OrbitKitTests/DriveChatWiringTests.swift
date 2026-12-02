@@ -121,22 +121,29 @@ final class DriveChatWiringTests: XCTestCase {
 
     // MARK: what a message carries (frames 1, 3, 6)
 
-    /// The folder open is the first chip and the file open (iPhone, iPad) or the Mac's selection the next; what they
-    /// show is what the message carries beside the words, on a new chat and on every later message.
-    func testTheChipsFollowTheFolderAndTheFilesAndGoBesideTheWords() throws {
+    /// The folder open and the file open (iPhone, iPad) or the Mac's selection follow the page; they are what the message
+    /// carries beside the words, on a new chat and on every later message, and one grey line under the box says them
+    /// (board drive-chat 03 ② ④: no chips).
+    func testTheFolderAndTheFilesFollowThePageAndGoBesideTheWords() throws {
         let views = code(try source("Views/DriveChatViews.swift"))
         let follow = try slice(views, from: "private func follow() {", to: "extension View {")
         assertOrder(follow, ["chat.follow(spaceID: DriveChatLogic.scope,",
-                             "page: .folder(folderId: page.folderID, label: DriveChatCopy.folderLabel(page.folderName)))",
+                             "page: .folder(folderId: page.folderID, label: page.folderName))",
                              "chat.files(page.fileIDs.isEmpty ? nil : WikiChatLogic.Files(ids: page.fileIDs, names: page.fileNames))"],
-                    "the chips")
+                    "what a message carries")
         XCTAssertTrue(views.contains("let rows = drive.rows.filter { drive.selection.contains($0.id) }"), "the Mac's selection")
         XCTAssertTrue(views.contains("if case .driveFile(let id)? = app.nav.path.last, let entry = drive.known[id] {"),
                       "the file page open elsewhere")
         let console = code(try source("ConsoleModel.swift"))
         XCTAssertTrue(console.contains("let driveContext = driveContext ?? (fromComposer ? wikiChat?.driveContext() : nil)"))
         let panel = code(try source("Views/WikiChatViews.swift"))
-        XCTAssertTrue(panel.contains("if let files = WikiChatLogic.shownFiles(chat.attachments) { filesChip(files) }"))
+        XCTAssertFalse(panel.contains("filesChip"), "Drive's composer has no chips")
+        let composer = try slice(panel, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
+        assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)))",
+                               "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {",
+                               ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under the session page's composer")
+        XCTAssertTrue(panel.contains("if chat.origin != .drive {\n                headButton(\"arrow.right\""),
+                      "Drive's head has no ↗")
     }
 
     // MARK: the cards and the marks (frames 2, 3, 5, 7, 8)

@@ -169,6 +169,9 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__subagent_send',
   // Puts a sign-in card in front of the owner and waits for it (runner-go browser_tools.go): not a check's to ask.
   'mcp__orbit__browser_request_sign_in',
+  // Orbit Cloud sandboxes (runner-go sandbox_tools.go): a check creates and runs nothing in one.
+  'mcp__orbit__sandbox_create', 'mcp__orbit__sandbox_wake', 'mcp__orbit__sandbox_list',
+  'mcp__orbit__sandbox_extend', 'mcp__orbit__sandbox_stop', 'mcp__orbit__sandbox_delete',
 ];
 
 /**

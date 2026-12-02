@@ -715,6 +715,12 @@ public final class APIClient: @unchecked Sendable {
         return list.sessions
     }
 
+    /// Leave a session shared with you: it leaves Shared with me, its guest door answers 404 after,
+    /// and your messages still queued are withdrawn. Web parity: `leaveGuestSession`.
+    public func leaveGuestSession(_ sessionID: String) async throws {
+        try await postRaw("guest-sessions/\(sessionID)/leave", body: Optional<Empty>.none)
+    }
+
     /// The guest view's root: the head and the newest `limit` events. A 404 is "not shared with you"
     /// — removed, left, Trash and deleted all read the same. Web parity: `getGuestSession`.
     public func guestSession(_ sessionID: String, limit: Int) async throws -> GuestSession {
@@ -1174,6 +1180,43 @@ public final class APIClient: @unchecked Sendable {
     /// The owner's saved secrets, by label: no route returns a value.
     public func accountSecrets() async throws -> AccountSecretList {
         try await get("account-secrets")
+    }
+
+    // Settings → Secrets (the web's lib/accountSecrets.ts): the saved secrets with their dates and live copies, every
+    // copy on a machine, and the page's four writes. No answer carries a value.
+
+    /// The saved secrets as the Secrets page lists them: `GET /account-secrets`, read in full.
+    public func savedAccountSecrets() async throws -> [SavedAccountSecret] {
+        let list: SavedAccountSecretList = try await get("account-secrets")
+        return list.secrets
+    }
+
+    /// Every copy on a machine: live, and removed in the last 30 days (`removed=30d`, as the web asks).
+    public func secretGrants() async throws -> [SecretGrant] {
+        let list: SecretGrantList = try await get("account-secrets/grants",
+                                                  query: [URLQueryItem(name: "removed", value: "30d")])
+        return list.grants
+    }
+
+    /// Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled.
+    public func revokeSecretGrant(_ id: String) async throws {
+        try await postRaw("account-secrets/grants/\(id)/revoke", body: Optional<Empty>.none)
+    }
+
+    /// Add a saved secret. The answer is its label and dates, never the value.
+    public func createSavedSecret(label: String, value: String) async throws -> SavedAccountSecret {
+        try await post("account-secrets", body: CreateAccountSecretBody(label: label, value: value))
+    }
+
+    /// Replace a saved secret's value. Answered with no content.
+    public func replaceSavedSecret(_ id: String, value: String) async throws {
+        _ = try await send(makeRequest("account-secrets/\(id)", method: "PUT", body: ReplaceAccountSecretBody(value: value)))
+    }
+
+    /// Delete a saved secret; `revokeCopies` also revokes every live copy made from it.
+    public func deleteSavedSecret(_ id: String, revokeCopies: Bool) async throws {
+        let query = revokeCopies ? [URLQueryItem(name: "revokeCopies", value: "true")] : []
+        _ = try await send(makeRequest("account-secrets/\(id)", method: "DELETE", query: query, body: Optional<Empty>.none))
     }
 
     // MARK: a project's owner items — the merge to confirm, and the coordinator's question

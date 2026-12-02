@@ -136,6 +136,12 @@ private fun guestPath(id: String, vararg rest: String) = listOf("guest-sessions"
 suspend fun OrbitApi.guestSessions(handle: SessionHandle): List<GuestSessionSummary> =
     GuestWire.list(request(handle, ApiRequest(listOf("guest-sessions"))).body)
 
+/** Leave a session shared with you: it leaves Shared with me, its guest door answers 404 after, and your messages still queued are
+ * withdrawn. Web parity: `leaveGuestSession`. */
+suspend fun OrbitApi.leaveGuestSession(handle: SessionHandle, id: String) {
+    request(handle, ApiRequest(guestPath(id, "leave"), HttpMethod.POST)).requireSuccess()
+}
+
 /** The guest view's root: the head and the newest [limit] events. A 404 is "not shared with you" — removed, left, Trash and deleted
  * all read the same. Web parity: `getGuestSession`. */
 suspend fun OrbitApi.guestSession(handle: SessionHandle, id: String, limit: Int = GuestFollow.TAIL_PAGE): GuestSession =

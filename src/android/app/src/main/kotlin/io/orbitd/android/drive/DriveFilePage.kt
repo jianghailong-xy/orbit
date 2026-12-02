@@ -78,7 +78,7 @@ internal fun DriveFilePage(store: DriveStore, route: OrbitRoute, open: (OrbitRou
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
-    // The chat's chips: the file's folder and the file (board ① note: a file's page adds its name).
+    // The chat's scope line: the file's folder and the file (board ① note: a file's page adds it).
     LaunchedEffect(shown?.id, shown?.path) {
         shown?.let { file ->
             val folderName = file.path?.substringBeforeLast('/')?.substringAfterLast('/')?.ifEmpty { null } ?: DriveLogic.TITLE

@@ -242,7 +242,7 @@ import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorato
 import type { AuthCredential } from '../common/current-user.decorator';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
-import { normalizePermissionRules } from '../common/permission-rules';
+import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
 import { reachesPastOneMcpTool } from './remember-rules';
 import { runnerActiveTurns, runnerBackgroundHeldSessions } from '../common/session-tree-sql';
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
@@ -11651,7 +11651,7 @@ export class SessionsService {
     // A workspace write's card holds its variables' values only while it asks (workspace-write-card-values.ts).
     const answering = await this.prisma.approval.findFirst({
       where: { id: approvalId, sessionId: id },
-      select: { toolName: true, input: true, translation: true, status: true },
+      select: { toolName: true, input: true, translation: true, status: true, backgroundJobId: true },
     });
     // CHECK_ONLY scheduled approvals remember only the complete command, computed here. Older clients'
     // prefixes express intent but never become the stored grant. Other approvals keep the client's rules.
@@ -11661,7 +11661,12 @@ export class SessionsService {
       const refused = checkOnlyRuleRefusal(answering!, dto.rememberRules!);
       if (refused) throw new BadRequestException({ code: SCHEDULE_CHECK_ONLY_RULE_REFUSED, message: refused });
     }
-    const rememberRules = checkOnlyRules ? checkOnlyCommandRules(answering!) : dto.rememberRules;
+    // A runner-hosted job's card keeps its rules to where its command runs: a sandbox's, or the machine's (§7.3).
+    const rememberRules = checkOnlyRules
+      ? checkOnlyCommandRules(answering!)
+      : dto.rememberRules && answering?.backgroundJobId
+        ? backgroundJobCardRules(answering.input, dto.rememberRules)
+        : dto.rememberRules;
     // Settings › Translation (3A, reply-translation.ts): what the engine reads is in the account's agent language —
     // options the owner picked in translation mapped back to the card's own, their own words translated. A failed translation
     // records nothing (422 TRANSLATION_FAILED). Only for a card still asking: a late click is a no-op anyway.
@@ -14517,7 +14522,7 @@ export class SessionsService {
         throw new BadRequestException('session must be in Trash before it can be permanently deleted');
       }
       await tx.session.delete({ where: { id: session.id } });
-      // That one delete cascades through the session's run_event and tool_call rows — thousands of
+      // That one delete cascades through the session's run_event rows — thousands of
       // wide, TOASTed rows in the two largest tables. It took 1.2s idle and 7–36s on a loaded
       // production database (2026-11-20), so Prisma's 5s default expired it into a 500 every time.
     }, loggedRetry(this.logger, 'sessions.purge', { transaction: { timeout: 60_000, maxWait: 10_000 } }));

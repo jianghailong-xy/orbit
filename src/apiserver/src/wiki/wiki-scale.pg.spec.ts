@@ -1121,8 +1121,9 @@ async function session(h: Harness, ownerId: string): Promise<string> {
 /** `count` tool calls of a session, none of them a web read: what the taint check reads, op after op. */
 async function toolCalls(h: Harness, sessionId: string, count: number): Promise<void> {
   await h.sql.query(
-    `INSERT INTO "tool_call"("id","session_id","name","output")
-     SELECT gen_random_uuid(), $1::uuid, (ARRAY['Bash','Read','Edit','Grep'])[1 + g % 4], '"ok"'::jsonb
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload")
+     SELECT gen_random_uuid(), $1::uuid, 1000000 + g, 'tool_use',
+            jsonb_build_object('id', 'toolu_scale_' || g, 'name', (ARRAY['Bash','Read','Edit','Grep'])[1 + g % 4], 'input', '{}'::jsonb)
        FROM generate_series(1, $2::int) g`,
     [sessionId, count],
   );
@@ -1213,7 +1214,7 @@ function maintenanceLoaded(h: Harness, owner: Account): Promise<Maintained> {
     const warm = await space(h, owner.id, 'maintained-warm-up', 'automatic');
     await bulkEntries(h, owner.id, big, BIG, 5);
     await settle(h);
-    await h.sql.query('ANALYZE "tool_call"');
+    await h.sql.query('ANALYZE "run_event"');
     return { maintainer, records, big, empty, warm };
   })();
   return maintained;

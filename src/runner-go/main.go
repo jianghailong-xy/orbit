@@ -81,6 +81,7 @@ Usage:
   orbit wiki <command>              Read the Orbit wiki and propose to it
   orbit file <command>              Keep files in Orbit instead of in the repository
   orbit drive <command>             Work with the owner's Drive
+  orbit sandbox <command>           Orbit Cloud sandboxes: create, exec in, copy to and from, stop
   orbit subagent <command>          Rate a SubAgent run this session started
   orbit secret exec NAME -- CMD     Run CMD with a secret the owner delivered to this runner
   orbit notify --message TEXT       Alert this account's devices with a line you write
@@ -118,6 +119,7 @@ Env:
 
 // Per-command help, shown for `orbit <cmd> --help|-h` and `orbit help <cmd>`.
 var cmdHelp = map[string]string{
+	"sandbox":  sandboxHelp,
 	"secret":   secretHelp,
 	"terminal": terminalHelp,
 	"register": `orbit register — register this machine and install the background service
@@ -363,6 +365,7 @@ var leafHelpFamilies = map[string]bool{
 	"runner": true,
 	// Only routed while the browser switch is on (browser_tools.go); off, `orbit browser --help` is an unknown command.
 	"browser": true,
+	"sandbox": true,
 }
 
 func ownsLeafHelp(cmd string) bool { return leafHelpFamilies[cmd] }
@@ -571,6 +574,14 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		cmdHook(args[1:])
 	case "version", "--version", "-v":
 		fmt.Fprintln(out, version)
+	case "sandbox":
+		// Routed whatever ORBIT_SANDBOX says: the owner's own shell has no session to carry the switch, and a server
+		// without sandboxes answers for itself (sandbox_tools.go). exec answers with the command's own exit status, and
+		// streams stdin, so it does not go through runCLICommand's recorder.
+		if len(args) > 1 && args[1] == "exec" {
+			return cmdSandboxCLI(args[1:], in, out, errW)
+		}
+		return runCLICommand("orbit sandbox", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdSandboxCLI(args[1:], in, out, errW) })
 	case "browser":
 		// Off means absent (browser_tools.go): with the browser switch off this is an unknown command like any other.
 		if !browserToolsEnabledFromEnv() {
@@ -1025,6 +1036,8 @@ func cmdRun() {
 	// anything runs Git there, it looks at what the last stop left.
 	recoverManagedRepositories()
 	logManagedVolumeSyncs()
+	// The binaries earlier self-updates moved aside on Windows (selfupdate_restart_windows.go).
+	removeReplacedExecutables()
 	runWithSelfUpdates(cfg, selfUpdate, func() (bool, func()) { return runLoop(cfg) })
 	// Its Pod ends Failed, not Succeeded: the instance did not finish, it was retired or fenced.
 	if managedInstanceRevokedSeen.Load() {

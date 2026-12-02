@@ -54,6 +54,9 @@ jobs:
           else
             echo "::notice::main has no contracts/runner-link yet, so there is no earlier protocol to compare with"
           fi
+      # The Mac's design tokens are generated from the web's index.css; fail when the Swift file is stale.
+      - name: Check the Mac's design tokens match index.css
+        run: node scripts/gen-mac-tokens.mjs --check
       - name: Test documentation checks
         run: npm run test:docs
       - name: Test ALREADY_COORDINATING Agent interaction contract and negative outputs
@@ -398,6 +401,22 @@ jobs:
       - name: Test link gateway
         working-directory: src/link-gateway
         run: go test -race ./...
+
+  # The sandbox supervisor (src/sandbox-init), a Go module of its own, as the non-root user a runner is: the tests
+  # that need root (owners, a real tmpfs mount, trusted.* and security.* attributes) run in the lab under gVisor.
+  go-sandbox-init:
+    name: Go sandbox supervisor
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: src/sandbox-init/go.sum
+      - name: Test the sandbox supervisor
+        working-directory: src/sandbox-init
+        run: go vet ./... && go test -race ./...
 
   swift-core:
     name: Swift core

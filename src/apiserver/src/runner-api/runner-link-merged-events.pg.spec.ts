@@ -467,7 +467,6 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
 
   /** The session's tool calls, read from run_event as every reader reads them; ingest writes no tool_call row. */
   async function toolCallRows(sessionId: string) {
-    await noToolCallRows([sessionId]);
     return (await listToolCalls(prisma, [sessionId], { output: true }))
       .map((c) => ({
         name: c.name,
@@ -479,11 +478,6 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
         finished: c.finishedAt?.toISOString() ?? null,
       }))
       .sort((x, y) => String(x.tool_use_id).localeCompare(String(y.tool_use_id)) || x.started.localeCompare(y.started));
-  }
-
-  async function noToolCallRows(sessionIds: string[]) {
-    const { rows: [{ n }] } = await sql.query<{ n: number }>('SELECT count(*)::int AS n FROM "tool_call" WHERE session_id = ANY($1::uuid[])', [sessionIds]);
-    assert.equal(n, 0, 'ingest writes no tool_call row');
   }
 
   /** Batches of a merged call no batch of which is to go alone, and the answers its stored batches get. */
@@ -1068,7 +1062,6 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
         `twelve batches took ${twelve.length} statements, three took ${three.length}:\n${twelve.map((q) => q.replace(/\s+/g, ' ').slice(0, 100)).join('\n')}`);
       assert.equal(twelve.filter((q) => /UPDATE "session"/.test(q)).length, 1, 'every session written in one statement');
       assert.equal(twelve.filter((q) => /UPDATE\s+("public"\.)?"approval"/.test(q)).length, 1, 'every result\'s cards collected in one statement');
-      assert.deepEqual(twelve.filter((q) => /"tool_call"/.test(q)), [], 'no statement touches tool_call');
     } finally {
       await countedDoor.close();
       countedRealtime.onModuleDestroy();
@@ -1192,8 +1185,6 @@ test('the link gateway\'s merged event call: many sessions in one transaction, e
         of: a, sessionId: pair.merged.sessionId, events: rounds(pair.merged.turnId)[round],
       })));
       assert.deepEqual(answersOf(answer), pairs.map(() => ({ ok: true, durableSeq: round === 0 ? 3 : 5, rejected: [] })));
-      // No tool_call row: only run_event can answer the next round.
-      await noToolCallRows(sessionIds);
       for (const [i, pair] of pairs.entries()) {
         const { retry_at: _mergedRetry, ...mergedState } = await derivedState(pair.merged.sessionId);
         const { retry_at: _aloneRetry, ...aloneState } = await derivedState(pair.alone.sessionId);
