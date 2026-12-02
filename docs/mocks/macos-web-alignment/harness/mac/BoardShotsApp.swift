@@ -288,6 +288,10 @@ enum Board {
             model.selectedTaskID = nil
         case "wiki": model.selectedSection = .wiki
         case "drive": model.selectedSection = .drive
+        case "drive-storage", "drive-trash":
+            model.selectedSection = .drive
+            try? await Task.sleep(for: .seconds(2))
+            model.drive?.place = page == "drive-storage" ? .storage : .trash
         case "scheduled": model.selectedSection = .scheduled
         case "following": model.selectedSection = .following
         case "settings": model.selectedSection = .settings
