@@ -59,7 +59,7 @@ Answers at once with the sandbox's id and state RESOLVING; ` + "`orbit sandbox l
 Flags:
   --image REF          The image to start from (default orbit-sandbox).
   --cpu N              Cores; fractions allowed (0.5 is half a core).
-  --memory GIB         Memory in GiB (default 4). Ask for 8 for a full TypeScript build.
+  --memory GIB         Memory in GiB (default 4). Ask for 8 for the apiserver pg specs (specs-only compile).
   --disk GIB           Disk in GiB.
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work: whatever it holds, a .env included,

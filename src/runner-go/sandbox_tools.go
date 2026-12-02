@@ -74,11 +74,13 @@ const sandboxInstructionLine = "When a check needs root, another OS, or a servic
 	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
 	"Run services as root or on high ports: file capabilities are not kept."
 
-// sandboxMemoryAdvice is what a sandbox's size costs, measured on the cluster: the default is 4 GiB, and a full
-// TypeScript build of this repository died at 4 GiB and passed at 8.
-const sandboxMemoryAdvice = "The default memory is 4 GiB; a full TypeScript build of a large repository (the apiserver's tsc, for one) " +
-	"died at 4 GiB and passed at 8 GiB, so ask for memoryGiB 8 for that. A sandbox over its memory limit stops whole " +
-	"(every process and service; its files are kept) and can be woken with more memory."
+// sandboxMemoryAdvice is what a sandbox's size costs, measured on the cluster: the default is 4 GiB, and the
+// apiserver's whole test tree does not fit even the 8 GiB ceiling; the specs-only compile does.
+const sandboxMemoryAdvice = "The default memory is 4 GiB and the ceiling is 8 GiB. A full TypeScript build of a large repository can exceed " +
+	"even 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for memoryGiB 8 and run them with " +
+	"the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
+	"test tree's tsc does not fit 8 GiB. A sandbox over its memory limit stops whole (every process and service; its files are " +
+	"kept) and can be woken with more memory, up to the ceiling."
 
 func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
 	str := map[string]interface{}{"type": "string"}
@@ -111,7 +113,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"inputSchema": obj(map[string]interface{}{
 				"image":      map[string]interface{}{"type": "string", "description": "The image to start from. Default orbit-sandbox."},
 				"cpu":        num("Cores; fractions allowed (0.5 is half a core)."),
-				"memoryGiB":  num("Memory in GiB. Default 4. Ask for 8 for a full TypeScript build."),
+				"memoryGiB":  num("Memory in GiB. Default 4. Ask for 8 for the apiserver pg specs (specs-only compile)."),
 				"diskGiB":    integer("Disk in GiB."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
 				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work (read the warning above); none, the default, copies nothing."},
@@ -129,7 +131,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"id":         idProp,
 				"ttlMinutes": integer("Minutes before this run stops by itself."),
 				"cpu":        num("Cores for this run."),
-				"memoryGiB":  num("Memory in GiB for this run. Ask for 8 for a full TypeScript build."),
+				"memoryGiB":  num("Memory in GiB for this run. Ask for 8 for the apiserver pg specs (specs-only compile)."),
 			}, "id"),
 			"outputSchema": sandboxOut,
 		},
