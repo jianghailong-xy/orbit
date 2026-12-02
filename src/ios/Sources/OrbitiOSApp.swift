@@ -38,8 +38,16 @@ struct OrbitiOSApp: App {
                 // with a window-level UIKit recognizer instead.
                 .dismissesKeyboardOnBackgroundTap()
                 .onOpenURL { url in
-                    // `orbit://owner-request/<id>`: the inbox, with that request's card open on its input.
+                    // `orbit-session://<id>?share=<entry>`: the Share extension's Add opening Orbit.
+                    if let entryID = ShareHandoffLink.entryID(in: url) { model.requestShareClaim(entryID: entryID); return }
+                    // `orbit://owner-request/<id>`: the conversation that asked, on that request's card.
                     if let request = OwnerRequestLink.parse(url) { model.openOwnerRequest(request); return }
+                    // An orbitd.io page link (a universal link, Orbit.entitlements): its page here, or Safari for one this app
+                    // has no page for — another server's, say. iOS never hands an app its own universal link back.
+                    if ["https", "http"].contains(url.scheme?.lowercased()) {
+                        if !model.openOrbitLink(url) { model.openExternal(url) }
+                        return
+                    }
                     if let route = DeepLink.parse(url) { model.route(to: route) }
                     // `orbit://session/<id>?at=<record>`: the session, at that record.
                     model.followRecord(in: url)
@@ -105,6 +113,7 @@ private struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var hSize
     var body: some View {
+        @Bindable var model = model
         if model.signedIn {
             Group {
                 // Either shell drives the same navigation state: one section's `NavigationStack`
@@ -118,8 +127,9 @@ private struct RootView: View {
             // Settings is a sheet over whichever shell is showing — raised by the drawer's gear, which
             // the iPad's sidebar carries too.
             .settingsSheet(model)
-            // "Waiting on you", raised by its drawer row, a push's action or an `orbit://owner-request/` link.
-            .ownerRequestInboxSheet(model)
+            // An `/enroll?code=…` link's approve sheet.
+            .enrollSheet(model)
+            .sessionCompletionConfirmation($model.sessionCompletionConfirmation)
         } else {
             LoginView()
         }

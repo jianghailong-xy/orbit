@@ -16,13 +16,17 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { ProjectStatus, RunStatus, RunnerStatus, type PrismaClient } from '@prisma/client';
+import { ProjectStatus, RunnerStatus, type PrismaClient } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import {
   MAIN_CHECKOUT_DISCARD_CAPABILITY,
   MAIN_CHECKOUT_GIT_CAPABILITY,
+  MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY,
   MAIN_CHECKOUT_UNSUPPORTED_CODE,
   type MainCheckoutActionResult,
   type MainCheckoutResultNotice,
@@ -35,6 +39,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { MainCheckoutService } from './main-checkout.service';
+import { WorkspacesController } from './workspaces.controller';
 import { WorkspacesService } from './workspaces.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -94,7 +99,7 @@ async function world(t: { after(fn: () => unknown): void }, opts: { capable?: bo
   await prisma.workspace.create({ data: { id: sharedWorkspaceId, ownerId, runnerId, name: 'shared', workDir: ROOT, enableWorktree: false } });
   const session = (over: Record<string, unknown> = {}) =>
     prisma.session.create({
-      data: { ownerId, creatorId: ownerId, workspaceId, title: 'a session', prompt: 'p', status: RunStatus.SUCCEEDED, ...over },
+      data: { ownerId, creatorId: ownerId, workspaceId, title: 'a session', prompt: 'p', turnState: null, finishedAt: new Date(), ...over },
       select: { id: true },
     });
   const sessionId = (await session({ isolationStatus: 'worktree', branch: 'orbit/session-1' })).id;
@@ -179,6 +184,48 @@ test('the read goes through the runner: one snapshot request handed out once, it
   assert.deepEqual(await w.service.snapshotAnswer(w.runnerId, req.id, { snapshot: snapshot as never }), { accepted: false });
   // Another runner cannot answer it.
   await assert.rejects(w.service.snapshotAnswer(randomUUID(), req.id, { snapshot: snapshot as never }), NotFoundException);
+});
+
+test('a commit read: `commit` reaches the runner, a 30-commit answer comes back as 20, a malformed one is 400', { skip }, async (t) => {
+  const w = await world(t);
+  const controller = new WorkspacesController(w.workspaces, w.service);
+  const get = (commit: string | string[]) =>
+    controller.mainCheckoutRead({ userId: w.ownerId } as never, w.workspaceId, 'src/a.ts', commit);
+  const commits = Array.from({ length: 30 }, (_, i) => ({
+    sha: i.toString(16).padStart(40, '0'), subject: `commit ${i}`, committedAt: new Date().toISOString(), files: [],
+  }));
+  const snapshot = {
+    root: ROOT, branch: 'main', head: HEAD, state: 'clean', upstream: 'origin/main', ahead: 30, behind: 0,
+    files: [], fileCount: 0, truncated: false, fingerprint: FINGERPRINT, checkedAt: new Date().toISOString(),
+  };
+  const roundTrip = async (sha: string, extra: Record<string, unknown>) => {
+    const reading = get(sha);
+    let handed: MainCheckoutRunnerRequest[] = [];
+    for (let i = 0; i < 100 && handed.length === 0; i += 1) {
+      handed = await handOut(w);
+      if (!handed.length) await new Promise((r) => setTimeout(r, 20));
+    }
+    const req = handed[0];
+    assert.ok(req?.op === 'snapshot');
+    assert.equal(req.commit, sha);
+    assert.deepEqual(req.diffPaths, ['src/a.ts']);
+    await w.service.snapshotAnswer(w.runnerId, req.id, { snapshot: { ...snapshot, ...extra } as never });
+    return (await reading).snapshot;
+  };
+
+  const bounded = await roundTrip(commits[0].sha, { commits, commitsTruncated: true });
+  assert.deepEqual(bounded.commits, commits.slice(0, 20));
+  assert.equal(bounded.commitsTruncated, true);
+  // A sha-256 repository's sha; and an answer whose two fields are the wrong shape loses both.
+  const dropped = await roundTrip('f'.repeat(64), { commits: 'many', commitsTruncated: 'yes' });
+  assert.equal('commits' in dropped, false);
+  assert.equal('commitsTruncated' in dropped, false);
+
+  const before = await w.prisma.mainCheckoutRequest.count({ where: { ownerId: w.ownerId } });
+  for (const bad of ['', 'HEAD', 'abc1234', 'g'.repeat(40), 'a'.repeat(41), 'a'.repeat(63), 'A'.repeat(40), `${HEAD}^`, [HEAD, HEAD]]) {
+    await assert.rejects(get(bad), (e: unknown) => e instanceof BadRequestException && e.getStatus() === 400, String(bad));
+  }
+  assert.equal(await w.prisma.mainCheckoutRequest.count({ where: { ownerId: w.ownerId } }), before, 'nothing queued');
 });
 
 test('actions are the owner\'s: another owner, or another owner\'s session, is refused', { skip }, async (t) => {
@@ -400,7 +447,7 @@ test('a runner\'s ACTION_FAILED is accepted and written as its line; a control-p
 
 test('a live session on a capable runner gets the line as a `notice` turn for the runner to number', { skip }, async (t) => {
   const w = await world(t);
-  await w.prisma.session.update({ where: { id: w.sessionId }, data: { status: RunStatus.AWAITING_INPUT, assignedRunnerId: w.runnerId } });
+  await w.prisma.session.update({ where: { id: w.sessionId }, data: { turnState: null, finishedAt: null, assignedRunnerId: w.runnerId } });
   await w.prisma.runEvent.create({ data: { sessionId: w.sessionId, seq: 1, type: 'assistant', payload: { text: 'hi' } } });
   const { requestId } = await commit(w);
   const [handed] = await handOut(w);
@@ -526,4 +573,99 @@ test('an offline runner: the action waits with a RUNNER_OFFLINE line, and Cancel
   written = await lines(w);
   assert.equal(written.at(-1)?.notice, 'Cancelled: nothing was changed.');
   assert.equal((await handOut(w)).length, 0);
+});
+
+test('set_identity: relayed only to a runner that declared git-identity/v1, with one-line name and email', { skip }, async (t) => {
+  const w = await world(t);
+  const setIdentity = (over: Record<string, unknown> = {}) =>
+    w.service.act(w.ownerId, w.workspaceId, {
+      kind: 'set_identity', root: ROOT, fingerprint: FINGERPRINT, name: 'Ada Lovelace', email: 'ada@example.com',
+      requestId: randomUUID(), initiatedFromSessionId: w.sessionId, ...over,
+    } as never);
+  // The git capability alone is a runner from before set_identity: refused with the usual code, nothing queued.
+  await assert.rejects(setIdentity(), (error: unknown) => {
+    assert.ok(error instanceof ConflictException);
+    assert.equal((error.getResponse() as { code?: string }).code, MAIN_CHECKOUT_UNSUPPORTED_CODE);
+    assert.match((error.getResponse() as { message?: string }).message ?? '', /too old to set the git name and email/);
+    return true;
+  });
+  assert.equal(await w.prisma.mainCheckoutRequest.count({ where: { ownerId: w.ownerId } }), 0);
+  await w.prisma.runner.update({
+    where: { id: w.runnerId },
+    data: { capabilities: [MAIN_CHECKOUT_GIT_CAPABILITY, MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY] },
+  });
+  await assert.rejects(setIdentity({ name: '  ' }), BadRequestException);
+  await assert.rejects(setIdentity({ email: 'ada@example.com\nx' }), BadRequestException);
+  await assert.rejects(setIdentity({ email: undefined }), BadRequestException);
+  await assert.rejects(setIdentity({ files: ['src/a.ts'] }), BadRequestException);
+  await assert.rejects(commit(w, randomUUID(), { name: 'Ada' }), BadRequestException);
+  assert.equal(await w.prisma.mainCheckoutRequest.count({ where: { ownerId: w.ownerId } }), 0);
+
+  const asked = await setIdentity({ name: ' Ada Lovelace ' });
+  assert.equal(asked.status, 'pending');
+  const [handed] = await handOut(w);
+  assert.equal(handed.op, 'action');
+  const command = handed.op === 'action' ? handed.command : null;
+  assert.equal(command?.kind, 'set_identity');
+  assert.equal(command?.requestId, asked.requestId);
+  assert.equal(command?.name, 'Ada Lovelace');
+  assert.equal(command?.email, 'ada@example.com');
+  assert.equal(command?.files, undefined);
+
+  await w.service.actionResult(w.runnerId, handed.id, {
+    requestId: asked.requestId, kind: 'set_identity', root: ROOT, status: 'done', finishedAt: new Date().toISOString(),
+  });
+  const [line] = await lines(w);
+  assert.equal(line.notice, "Saved the git name and email for /srv/repo on orbit-hpc to that repository's .git/config only.");
+  assert.equal(line.retry, undefined);
+});
+
+test('GIT_IDENTITY_MISSING: the line names the repository and runner and carries the action to send again', { skip }, async (t) => {
+  const w = await world(t);
+  await w.prisma.runner.update({
+    where: { id: w.runnerId },
+    data: { capabilities: [MAIN_CHECKOUT_GIT_CAPABILITY, MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY] },
+  });
+  const { requestId } = await commit(w);
+  const [handed] = await handOut(w);
+  await w.service.actionResult(w.runnerId, handed.id, {
+    requestId, kind: 'commit', root: ROOT, status: 'refused', code: 'GIT_IDENTITY_MISSING', branch: 'main',
+    identityName: 'Ada Lovelace', finishedAt: new Date().toISOString(),
+  } as MainCheckoutActionResult);
+  const [line] = await lines(w);
+  assert.equal(
+    line.notice,
+    "Nothing committed: git on orbit-hpc has no name or email for /srv/repo, so Orbit couldn't commit. Nothing was changed. Add a name and email to continue.",
+  );
+  assert.equal(line.result.code, 'GIT_IDENTITY_MISSING');
+  assert.equal(line.result.runnerName, 'orbit-hpc');
+  assert.equal(line.result.identityName, 'Ada Lovelace');
+  assert.equal(line.result.identityEmail, undefined);
+  assert.deepEqual(line.retry, {
+    kind: 'commit', root: ROOT, fingerprint: FINGERPRINT, files: ['src/a.ts'], message: 'Add retry backoff',
+  });
+  // The answer to the action's requestId is the refusal; its retry is a new request.
+  const again = await commit(w, requestId);
+  assert.equal(again.result?.code, 'GIT_IDENTITY_MISSING');
+});
+
+// The shared fixture's `identityNotice.payload` is this service's own output: the native clients decode that exact JSON and build
+// their set_identity and retry bodies from it (OrbitKit MainCheckoutTests, Android MainCheckoutTest).
+test('GIT_IDENTITY_MISSING: the stored notice is the shared fixture identityNotice payload', { skip }, async (t) => {
+  const fixture = JSON.parse(
+    readFileSync(path.resolve(__dirname, '../../../shared/src/main-checkout-git.fixture.json'), 'utf8'),
+  ).identityNotice as { payload: MainCheckoutResultNotice };
+  const w = await world(t);
+  await w.prisma.runner.update({
+    where: { id: w.runnerId },
+    data: { capabilities: [MAIN_CHECKOUT_GIT_CAPABILITY, MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY] },
+  });
+  const { requestId } = await commit(w);
+  const [handed] = await handOut(w);
+  await w.service.actionResult(w.runnerId, handed.id, {
+    requestId, kind: 'commit', root: ROOT, status: 'refused', code: 'GIT_IDENTITY_MISSING', branch: 'main',
+    identityName: 'Ada Lovelace', identityEmail: 'ada@old.example', finishedAt: '2026-11-12T08:00:00.000Z',
+  } as MainCheckoutActionResult);
+  const [line] = await lines(w);
+  assert.deepEqual({ ...line, result: { ...line.result, requestId: 'req-1' } }, fixture.payload);
 });

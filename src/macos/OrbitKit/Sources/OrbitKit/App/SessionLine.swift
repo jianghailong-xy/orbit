@@ -19,9 +19,12 @@ public struct SessionLine: Equatable, Sendable {
     }
     public let text: String
     public let tone: Tone
-    public init(text: String, tone: Tone) {
+    /// A pause glyph leads the line: a project row's 2a and 2b (design §4.2).
+    public let pauseGlyph: Bool
+    public init(text: String, tone: Tone, pauseGlyph: Bool = false) {
         self.text = text
         self.tone = tone
+        self.pauseGlyph = pauseGlyph
     }
 
     /// Build the line for a session. `live` is false in Trash. Always yields a line: a run that
@@ -32,9 +35,11 @@ public struct SessionLine: Equatable, Sendable {
     /// means the row falls through to the raw reply exactly as it did before the recap existed. It
     /// gates that one line and nothing else — every live line above it is untouched. `machine` is the
     /// runner the session runs on, by name: a session held for the Claude region says that Anthropic is
-    /// unavailable there (`ClaudeRegion.heldWords`), where it is known.
+    /// unavailable there (`ClaudeRegion.heldWords`), where it is known. `cloneHeard` is what the stream last said about the session's
+    /// workspace's clone, for a session it holds.
     public static func make(for s: Session, live: Bool, watching: WatchSessionSummary? = nil,
-                            recaps: Bool = true, machine: String? = nil) -> SessionLine {
+                            recaps: Bool = true, machine: String? = nil,
+                            cloneHeard: CloneHeard? = nil) -> SessionLine {
         // Somebody is waiting on YOU here, which outranks everything else the row could say: every
         // other line reports what the agent is doing, and this one is the only one you can act on.
         //
@@ -86,9 +91,13 @@ public struct SessionLine: Equatable, Sendable {
             // A full runner, run or batch reads in plain words, in the queue's own colour (board
             // session-row-runner-full, web `sessionLine`); the Mac row's tooltip says which is full.
             if QueuedCapacity.holds(s) { return SessionLine(text: QueuedCapacity.CAPACITY_HELD_LINE, tone: .queued) }
-            // Keep Free holds a new session on a runner short of disk (web `queuedLabel`).
-            if QueuedDiskLow.holds(s) { return SessionLine(text: QueuedDiskLow.title, tone: .queued) }
-            return SessionLine(text: "Queued", tone: .queued)
+            // Keep Free holds a new session on a runner short of disk (web `queuedLabel`), in the
+            // warning colour: only the owner can free the space (board workspace-disk-low-mark, S2).
+            if QueuedDiskLow.holds(s) { return SessionLine(text: QueuedDiskLow.title, tone: .warning) }
+            // Held by its GitHub workspace's clone: git's percentage once the stream has relayed one (board
+            // clone-progress-wait-card ④, web `sessionLine`).
+            if let cloned = QueuedClone.rowLine(s, heard: cloneHeard) { return SessionLine(text: cloned, tone: .queued) }
+            return SessionLine(text: s.queueWord, tone: .queued)
         }
         // Parked while a sub-agent or workflow it started works on: the workspace itself still
         // working, so it outranks the wait it is parked on and anything it left running (web's
@@ -98,13 +107,16 @@ public struct SessionLine: Equatable, Sendable {
         }
         // Parked on a live watch that will resume it: not idle, not waiting on you, and — whatever
         // else it left running — not a background process (contract §9.2). Said in the strip's own
-        // line, so the row and the strip above its composer read the same (web parity).
-        if live, let watching, s.effectiveRunState == .awaitingInput {
+        // line, so the row and the strip above its composer read the same (web parity). Not for a
+        // session the server calls IDLE: a wake to come needs no words of its own (the owner,
+        // 2026-11-27; web `resumeWords`).
+        let idle = SessionDisplay.state(s.displayFacts) == .idle
+        if live, !idle, let watching, s.effectiveRunState == .awaitingInput {
             return SessionLine(text: watching.rowLine, tone: .watching)
         }
         // The same place for a wait the server reports and this caller holds no watch for — a
         // scheduled wake-up, an armed auto-retry (web `resumeWords`).
-        if live, s.resumesOnItsOwn {
+        if live, !idle, s.resumesOnItsOwn {
             return SessionLine(text: SessionHeader.waitingToResume, tone: .watching)
         }
         // A message that never got an answer — the turn was interrupted, or failed, before any
@@ -132,7 +144,9 @@ public struct SessionLine: Equatable, Sendable {
         // Nothing to preview at all (a run that died before even its user turn was recorded, or an
         // older row from before the server kept the pending message). Fall back to the run's own
         // state word — the same one the console header shows — so the row still says what happened
-        // instead of collapsing.
+        // instead of collapsing. An IDLE session something will resume says Idle, not the older
+        // "Waiting to resume" (the owner, 2026-11-27; web `statusLabel`, Android `statusWord`).
+        if idle && s.resumesOnItsOwn { return SessionLine(text: SessionDisplayState.idle.word, tone: .preview) }
         return SessionLine(text: SessionHeader.statusWord(for: s), tone: .preview)
     }
 

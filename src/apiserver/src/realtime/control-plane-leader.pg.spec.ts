@@ -23,7 +23,10 @@
  *       and neither its own row nor a process row older than the reap window holds its reaper past that grace;
  *   (6) two production apiservers on one database: one runs the singleton sweeps and the other waits, both report
  *       themselves and are seen connected; SIGKILL the one that runs them and the other takes them over within
- *       LEADER_POLL_MS and a margin, the killed one's lock gone with it.
+ *       LEADER_POLL_MS and a margin, the killed one's lock gone with it; each reports the runner image it pins as
+ *       `off`, managed runners being off on both;
+ *   (7) each process's row says the runner image it pins (migration 2050), in the INSERT and in the update of a row
+ *       already there: the pin a process was built with, and NULL for one built without, as an older release says.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/realtime/control-plane-leader.pg.spec.ts
  *
@@ -34,7 +37,9 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { Prisma, RunStatus, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { Prisma, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { taskBoundSession } from '../test-support/task-bound-session';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
@@ -65,6 +70,7 @@ import {
   ReaperService,
   STARTUP_GRACE_MS,
 } from './reaper.service';
+import { withWord, WORD_SELECT } from '../test-support/session-word';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -166,15 +172,17 @@ test('several apiserver processes over one database: one runs the singleton swee
     const id = randomUUID();
     await db.session.create({
       data: {
+        // On a task: a plain conversation is kept through its runner's silence, and the reap is what this exercises.
+        ...(await taskBoundSession(db, ownerId, title)),
         id, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title, prompt: title,
-        provider: 'claude', providerBuiltin: true, status: RunStatus.RUNNING, runtimeSessionId: randomUUID(),
+        provider: 'claude', providerBuiltin: true, turnState: 'IN_FLIGHT', runtimeSessionId: randomUUID(),
         startedAt: new Date(Date.now() - 10 * MINUTE), runClaimedAt: new Date(Date.now() - 10 * MINUTE),
         dispatchOrigin: SessionDispatchOrigin.USER,
       },
     });
     return id;
   };
-  const stateOf = (id: string) => db.session.findUniqueOrThrow({ where: { id }, select: { status: true, error: true } });
+  const stateOf = async (id: string) => withWord(await db.session.findUniqueOrThrow({ where: { id }, select: { ...WORD_SELECT, error: true } }));
   const REAPED = { status: RunStatus.FAILED, error: 'runner offline' };
   /** A reaper over `presence`, sweeping through `client`, its log kept. Its timers are never started. */
   const reaperOf = (presence: RunnerPresenceService | undefined, leader?: ControlPlaneLeader, client: PrismaClient = db) => {
@@ -507,6 +515,8 @@ test('several apiserver processes over one database: one runs the singleton swee
       (await db.apiserverProcess.count()) === 2, 30 * SECOND);
     const ids = (await db.apiserverProcess.findMany({ select: { id: true } })).map((p) => p.id);
     for (const id of ids) assert.equal(await connected(id), true, `${id} is seen connected`);
+    assert.deepEqual((await db.apiserverProcess.findMany({ select: { runnerImage: true } })).map((p) => p.runnerImage), ['off', 'off'],
+      'each reports its pin, through the module that provides it: managed runners are off on both');
     await until('one of them holds the lock', async () => (await holderOfTheLock()) !== null, 15 * SECOND);
     const leaderId = (await holderOfTheLock())!;
     const [leading, waiting] = ledBy(one, leaderId) ? [one, two] : [two, one];
@@ -530,5 +540,32 @@ test('several apiserver processes over one database: one runs the singleton swee
     await until('and says so', () => ledBy(waiting, waitingId), 5 * SECOND);
     assert.equal(await connected(leaderId), false, 'the killed process is seen gone');
     assert.equal(await connected(waitingId), true);
+  });
+
+  await t.test('(7) each process reports the runner image it pins, and one built without a pin reports NULL', async () => {
+    await forgetProcesses();
+    const image = `registry.invalid/orbit-cloud-runner@sha256:${'7'.repeat(64)}`;
+    const pinnedLeader = leaderOf();
+    const unpinnedLeader = leaderOf();
+    const pinOf = async (leader: ControlPlaneLeader) =>
+      (await db.apiserverProcess.findUniqueOrThrow({ where: { id: leader.processId }, select: { runnerImage: true } })).runnerImage;
+
+    // The INSERT: a process's first report writes its pin.
+    const pinned = new RunnerPresenceService(db as unknown as PrismaService, pinnedLeader, image);
+    const unpinned = new RunnerPresenceService(db as unknown as PrismaService, unpinnedLeader);
+    await pinned.report();
+    await unpinned.report();
+    assert.equal(await pinOf(pinnedLeader), image, 'a process built with a pin says it');
+    assert.equal(await pinOf(unpinnedLeader), null, 'one built without says NULL, as a process of an earlier release does');
+
+    // The update: a row written as an earlier release writes it (its columns named, the pin left NULL), then reported
+    // by a process of this one. Its pin replaces the NULL, and a later report keeps it.
+    await db.$executeRaw`UPDATE "apiserver_process" SET "runner_image" = NULL WHERE "id" = ${pinnedLeader.processId}::uuid`;
+    assert.equal(await pinOf(pinnedLeader), null);
+    await pinned.report();
+    assert.equal(await pinOf(pinnedLeader), image, 'the update writes the pin too');
+    await unpinned.report();
+    assert.equal(await pinOf(unpinnedLeader), null, 'and a process without one leaves NULL');
+    assert.equal(await db.apiserverProcess.count(), 2);
   });
 });

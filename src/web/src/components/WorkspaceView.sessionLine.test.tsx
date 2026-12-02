@@ -10,6 +10,50 @@ import { SENT_BY_ORBIT, SENT_BY_YOU, sessionLine, statusLabel } from './Workspac
  * cases are asserted on both sides.
  */
 describe('sessionLine', () => {
+  // The runner stopped cleanly: nothing runs, so the row says so in place of a running line (§15.18). A runner that
+  // only went silent keeps the running line beside its Runner unreachable chip.
+  it('says Runner stopped — resumes when it restarts for a stopped runner, and the running line for an unreachable one', () => {
+    const away = {
+      phase: 'RUNNING',
+      released: false,
+      runState: 'RUNNING',
+      engineStartedAt: '2026-12-01T10:00:00Z',
+      lastUserText: 'Run the migration',
+      runnerUnreachable: true,
+    };
+    expect(sessionLine({ ...away, runnerAway: 'STOPPED' }, true)).toEqual({
+      text: 'Runner stopped — resumes when it restarts',
+      tone: 'queued',
+    });
+    expect(sessionLine({ ...away, engineStartedAt: null, runnerAway: 'STOPPED' }, true)).toEqual({
+      text: 'Runner stopped — resumes when it restarts',
+      tone: 'queued',
+    });
+    expect(sessionLine({ ...away, runnerAway: 'UNREACHABLE' }, true)).toEqual({ text: 'You: Run the migration', tone: 'preview' });
+    expect(sessionLine({ ...away, lastUserText: null, runnerAway: 'UNREACHABLE' }, true)).toEqual({ text: 'Running…', tone: 'running' });
+  });
+
+  // The runner went quiet before the engine said anything: the turn runs on its machine, so the row reads as a
+  // running one. With the runner there, the same row is still a start.
+  it('says what a running session says, not Starting, while the runner is unreachable', () => {
+    const sent = {
+      phase: 'RUNNING',
+      released: false,
+      runState: 'RUNNING',
+      engineStartedAt: null,
+      lastUserText: 'Run the migration',
+    };
+    expect(sessionLine({ ...sent, runnerUnreachable: true }, true)).toEqual({
+      text: 'You: Run the migration',
+      tone: 'preview',
+    });
+    expect(sessionLine({ ...sent, lastUserText: null, runnerUnreachable: true }, true)).toEqual({
+      text: 'Running…',
+      tone: 'running',
+    });
+    expect(sessionLine({ ...sent, runnerUnreachable: false }, true)).toEqual({ text: 'Starting…', tone: 'running' });
+  });
+
   /**
    * A parked conversation with something waiting on the account owner.
    *
@@ -157,8 +201,10 @@ describe('sessionLine', () => {
       text: 'Record as done…',
       tone: 'approval',
     });
-    expect(sessionLine({ ...parked, waitingKind: 'OWNER_REQUEST' }, true)).toEqual({
-      text: 'Waiting on you',
+    // An owner request says its kind's own word, never "Waiting on you".
+    const request = { ownerRequestId: 'r1', kind: 'MANUAL_STEP' as const, title: 'Sign in', since: '2026-11-14T00:00:00Z' };
+    expect(sessionLine({ ...parked, waitingKind: 'OWNER_REQUEST', ownerRequests: [request] }, true)).toEqual({
+      text: 'Steps for you',
       tone: 'approval',
     });
   });
@@ -264,7 +310,7 @@ describe('sessionLine', () => {
    */
   it('falls back to the run state word when there is nothing to preview', () => {
     expect(sessionLine({ status: 'SUCCEEDED' }, true)).toEqual({
-      text: 'Succeeded',
+      text: 'Finished',
       tone: 'preview',
     });
     expect(sessionLine({ status: 'FAILED' }, true)).toEqual({ text: 'Failed', tone: 'preview' });
@@ -766,11 +812,180 @@ describe('the guests mark on a session row', () => {
     const row = (s: Record<string, unknown>) =>
       renderToStaticMarkup(<SessionTitleRow session={{ title: 'Retry budget for flaky pg specs', lastTurnAt: new Date().toISOString(), ...s }} />);
     const shown = row({ hasGuests: true, shared: true });
-    expect(shown).toContain(`<span class="session-guests" title="${SESSION_GUESTS_TIP}" aria-label="${SESSION_GUESTS_TIP}">`);
+    expect(shown).toContain(`<span class="session-guests" aria-label="${SESSION_GUESTS_TIP}"`);
     // Beside the globe, both before the time.
     expect(shown.indexOf('session-shared')).toBeLessThan(shown.indexOf('session-guests'));
     expect(shown.indexOf('session-guests')).toBeLessThan(shown.indexOf('session-time'));
     expect(row({ hasGuests: false })).not.toContain('session-guests');
     expect(row({})).not.toContain('session-guests');
+  });
+});
+
+/** The row's time (contracts/session-list-order.fixtures.json): when it was listed, or how long its turn has run. */
+describe('a session row\'s time', () => {
+  it('says when the row was listed, not when it last moved, and how long a running turn has run', async () => {
+    const { sessionRowTime } = await import('./WorkspaceView');
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    expect(sessionRowTime({ status: 'AWAITING_INPUT', listedAt: ago(2 * 3_600_000), lastTurnAt: ago(1000), createdAt: ago(9e7) })).toBe('2h ago');
+    expect(sessionRowTime({ status: 'AWAITING_INPUT', listedAt: null, lastTurnAt: ago(1000), createdAt: ago(5 * 60_000) })).toBe('5m ago');
+    expect(sessionRowTime({ status: 'RUNNING', listedAt: ago(2 * 3_600_000), currentTurnStartedAt: ago(12 * 60_000) })).toBe('12m');
+    expect(sessionRowTime({ status: 'RUNNING', listedAt: ago(2 * 3_600_000) })).toBe('');
+  });
+});
+
+/** The tasks a row's session created that are running or queued now (docs/mocks/session-row-running-tasks). */
+describe('the running-tasks count on a session row', () => {
+  it('draws progress, a ring and done/total, when the row carries the tallies (docs/mocks/session-row-task-progress)', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    const row = (s: Record<string, unknown>) =>
+      renderToStaticMarkup(<SessionTitleRow session={{ title: 'Deploy after landing', lastTurnAt: new Date().toISOString(), ...s }} />);
+    const shown = row({ createdTasksActive: { running: 1, queued: 0, done: 2, failed: 1, total: 4 } });
+    expect(shown).toContain('aria-label="2 of 4 tasks done · 1 running · 1 failed"');
+    expect(shown).toContain('session-created-tasks-ring');
+    expect(shown).toContain('<span class="session-created-tasks-count" aria-hidden="true">2<span class="session-created-tasks-total">/4</span></span>');
+    // One arc each for done, failed and in flight; the fourth task, not started, is the bare track.
+    expect(shown).toContain('is-done');
+    expect(shown).toContain('is-failed');
+    expect(shown).toContain('is-inFlight');
+    // The checkbox is the older control plane's badge only.
+    expect(shown).not.toContain('rx="2.4"');
+    // Nothing in flight: no badge, however many are done.
+    expect(row({ createdTasksActive: { running: 0, queued: 0, done: 2, failed: 0, total: 2 } })).not.toContain('session-created-tasks');
+    const none = row({ createdTasksActive: { running: 0, queued: 2, done: 0, failed: 0, total: 3 } });
+    // The third task is neither done nor in flight: it is open (docs/mocks/session-row-task-idle).
+    expect(none).toContain('aria-label="0 of 3 tasks done · 2 queued · 1 open"');
+    expect(none).not.toContain('is-done');
+  });
+
+  it('never draws more than the ring holds when the tallies lag the in-flight count', async () => {
+    const { sessionCreatedTasksProgress, sessionCreatedTasksProgressTip } = await import('../lib/sessionDisplay');
+    const active = { running: 2, queued: 0, done: 1, failed: 0, total: 2 };
+    const progress = sessionCreatedTasksProgress(active)!;
+    expect(progress).toEqual({ done: 1, failed: 0, inFlight: 2, total: 3 });
+    expect(sessionCreatedTasksProgressTip(active, progress)).toBe('1 of 3 tasks done · 2 running');
+    expect(sessionCreatedTasksProgressTip({ running: 1, queued: 0 }, { done: 0, failed: 0, inFlight: 1, total: 1 }))
+      .toBe('0 of 1 task done · 1 running');
+    expect(sessionCreatedTasksProgress({ running: 1, queued: 0 })).toBeNull();
+  });
+
+  it('from a control plane without tallies, draws the count beside the title with a tip that says what runs and what waits, and nothing when none does', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    const row = (s: Record<string, unknown>) =>
+      renderToStaticMarkup(<SessionTitleRow session={{ title: 'Card reappears after Complete', lastTurnAt: new Date().toISOString(), ...s }} />);
+    const shown = row({ createdTasksActive: { running: 2, queued: 1 }, activity: 'BACKGROUND_JOB' });
+    expect(shown).toContain('aria-label="2 tasks running · 1 queued"');
+    expect(shown).toContain('<span class="session-created-tasks-count" aria-hidden="true">3</span>');
+    // After the title, before the time.
+    expect(shown.indexOf('session-title')).toBeLessThan(shown.indexOf('session-created-tasks'));
+    expect(shown.indexOf('session-created-tasks')).toBeLessThan(shown.indexOf('session-time'));
+    expect(row({ createdTasksActive: null })).not.toContain('session-created-tasks');
+    expect(row({ createdTasksActive: { running: 0, queued: 0 } })).not.toContain('session-created-tasks');
+    // An older control plane sends no key.
+    expect(row({})).not.toContain('session-created-tasks');
+  });
+
+  it('words the tip by what there is', async () => {
+    const { sessionCreatedTasksCount, sessionCreatedTasksTip } = await import('../lib/sessionDisplay');
+    expect(sessionCreatedTasksTip({ running: 1, queued: 0 })).toBe('1 task running');
+    expect(sessionCreatedTasksTip({ running: 3, queued: 0 })).toBe('3 tasks running');
+    expect(sessionCreatedTasksTip({ running: 0, queued: 1 })).toBe('1 task queued');
+    expect(sessionCreatedTasksTip({ running: 0, queued: 2 })).toBe('2 tasks queued');
+    expect(sessionCreatedTasksTip({ running: 1, queued: 2 })).toBe('1 task running · 2 queued');
+    expect(sessionCreatedTasksCount({ running: 1, queued: 2 })).toBe(3);
+    expect(sessionCreatedTasksCount({ running: 0, queued: 0 })).toBeNull();
+    expect(sessionCreatedTasksCount(undefined)).toBeNull();
+  });
+});
+
+/** The badge moves while a task runs (docs/mocks/session-row-task-motion, option A): a light segment along the blue
+ *  arc only, masked to it; a batch whose only in-flight tasks are queued stays still. */
+describe('the running-tasks badge in motion', () => {
+  const ring = async (active: Record<string, number>) => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    return renderToStaticMarkup(<SessionTitleRow session={{ title: 'Deploy after landing', lastTurnAt: new Date().toISOString(), createdTasksActive: active }} />);
+  };
+
+  it('runs a segment along the blue arc while a task is running, masked to that arc', async () => {
+    const shown = await ring({ running: 1, queued: 0, done: 2, failed: 1, total: 4 });
+    const mask = shown.match(/<mask id="([^"]+)"/)?.[1];
+    expect(mask).toBeTruthy();
+    expect(shown).toContain(`<g mask="url(#${mask})"><circle class="session-created-tasks-flow"`);
+    // The mask is the blue arc itself: a quarter of the ring, starting after done (2/4) and failed (1/4).
+    const len = 2 * Math.PI * 5;
+    const blue = shown.match(/class="session-created-tasks-arc is-inFlight"[^>]*stroke-dasharray="([^"]+)"[^>]*stroke-dashoffset="([^"]+)"/)!;
+    const masked = shown.match(/<mask[^>]*><circle[^>]*stroke-dasharray="([^"]+)"[^>]*stroke-dashoffset="([^"]+)"/)!;
+    expect([masked[1], masked[2]]).toEqual([blue[1], blue[2]]);
+    expect(Number(masked[2])).toBeCloseTo(-len * 3 / 4, 5);
+    // It starts just before the blue arc and ends at its end.
+    const from = Number(shown.match(/--flow-from:(-?[\d.]+)/)![1]);
+    const to = Number(shown.match(/--flow-to:(-?[\d.]+)/)![1]);
+    expect(from).toBeCloseTo(-(len * 3 / 4 - 3.4), 5);
+    expect(to).toBeCloseTo(-(len * 3 / 4 + Number(blue[1].split(' ')[0])), 5);
+  });
+
+  it('stays still when the only tasks in flight are queued, and on the older checkbox badge', async () => {
+    expect(await ring({ running: 0, queued: 2, done: 0, failed: 0, total: 3 })).not.toContain('session-created-tasks-flow');
+    expect(await ring({ running: 0, queued: 1, done: 4, failed: 0, total: 5 })).not.toContain('<mask');
+    expect(await ring({ running: 2, queued: 1 })).not.toContain('session-created-tasks-flow');
+  });
+
+  it('gives each badge its own mask id', async () => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    const two = renderToStaticMarkup(<>
+      <SessionTitleRow session={{ title: 'a', createdTasksActive: { running: 1, queued: 0, done: 0, failed: 0, total: 2 } }} />
+      <SessionTitleRow session={{ title: 'b', createdTasksActive: { running: 1, queued: 0, done: 1, failed: 0, total: 2 } }} />
+    </>);
+    const ids = [...two.matchAll(/<mask id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+  });
+
+  it('turns the motion off under reduced motion', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.session-created-tasks-ring \.session-created-tasks-flow \{\s*animation: none;\s*display: none;/);
+    expect(css).toMatch(/\.session-created-tasks-ring \.session-created-tasks-flow \{[^}]*animation: session-created-tasks-flow 2\.4s/);
+  });
+});
+
+/** With nothing running, the ring stays while a task is open, in grey (docs/mocks/session-row-task-idle, A, D2, D3). */
+describe('the task ring with nothing in flight', () => {
+  const row = async (active: Record<string, number> | null) => {
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { SessionTitleRow } = await import('./WorkspaceView');
+    return renderToStaticMarkup(<SessionTitleRow session={{ title: 'Session list task badge', lastTurnAt: new Date().toISOString(), createdTasksActive: active }} />);
+  };
+
+  it('draws a still, grey 1/4 for one done and three open, none running', async () => {
+    const shown = await row({ running: 0, queued: 0, done: 1, failed: 0, total: 4 });
+    expect(shown).toContain('class="session-row-icon session-created-tasks is-idle"');
+    expect(shown).toContain('aria-label="1 of 4 tasks done · 3 open"');
+    expect(shown).toContain('<span class="session-created-tasks-count" aria-hidden="true">1<span class="session-created-tasks-total">/4</span></span>');
+    expect(shown).toContain('is-done');
+    expect(shown).not.toContain('is-inFlight');
+    expect(shown).not.toContain('session-created-tasks-flow');
+  });
+
+  it('keeps the blue badge while a task runs, and names what is open beside it', async () => {
+    const shown = await row({ running: 1, queued: 0, done: 1, failed: 0, total: 4 });
+    expect(shown).toContain('class="session-row-icon session-created-tasks"');
+    expect(shown).toContain('aria-label="1 of 4 tasks done · 1 running · 2 open"');
+  });
+
+  it('draws nothing once every task has finished, failures included', async () => {
+    expect(await row({ running: 0, queued: 0, done: 2, failed: 1, total: 3 })).not.toContain('session-created-tasks');
+    expect(await row({ running: 0, queued: 0, done: 4, failed: 0, total: 4 })).not.toContain('session-created-tasks');
+    expect(await row(null)).not.toContain('session-created-tasks');
+  });
+
+  it('shows a failure inside an open batch as its red share, grey all the same', async () => {
+    const shown = await row({ running: 0, queued: 0, done: 0, failed: 2, total: 3 });
+    expect(shown).toContain('is-idle');
+    expect(shown).toContain('is-failed');
+    expect(shown).toContain('aria-label="0 of 3 tasks done · 1 open · 2 failed"');
   });
 });

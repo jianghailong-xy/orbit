@@ -65,18 +65,28 @@ class SessionProjectCopyParityTest {
         assertTrue("sessionProjects.ts no longer says '${SessionProjectCopy.sessions}'", web.contains("  sessions: '${SessionProjectCopy.sessions}',"))
         // A finished project's row menu leads with it (§4.3, owner 2026-11-07): the same word on all three clients.
         assertTrue("sessionProjects.ts no longer says '${SessionProjectCopy.complete}'", web.contains("  complete: '${SessionProjectCopy.complete}',"))
-        assertEquals("Part of Launch · open its sessions", SessionProjectCopy.markHint("Launch"))
+        assertEquals("Launch · open its sessions", SessionProjectCopy.markHint("Launch"))
+        assertSentence(copy, SessionProjectCopy.markProgressHint("§", count, count + 1), "§" to "\\(title)", "$count/" to "\\(done)/",
+            "${count + 1} done" to "\\(total) done")
+        val progressTemplate = SessionProjectCopy.markProgressHint("\${title}", count, count + 1)
+            .replace("$count/", "\${done}/").replace("${count + 1} done", "\${total} done")
+        assertTrue("sessionProjects.ts no longer says `$progressTemplate`",
+            web.contains("  markProgressHint: (title: string, done: number, total: number) => `$progressTemplate`,"))
     }
 
     /** The words of the web's `SESSION_PROJECT_COPY` the tests in this file hold, to the Swift that OrbitKit holds to the web's
      * (`startSuggestion` through MainBranchCopyTest). */
     private val held = setOf("noCoordinator", "openSession", "complete", "sessions", "openProject", "pin", "unpin", "move", "coordinatorSection",
-        "pageSubtitleLoading", "startReview", "startNotAsked", "startHint", "progress", "markHint", "waitingSession", "pageSubtitle",
+        "pageSubtitleLoading", "startReview", "startNotAsked", "startHint", "progress", "markHint", "markProgressHint", "waitingSession", "pageSubtitle",
         "pageProgress", "startAsked", "pageNotStarted", "startSuggestion")
     /** The web's words this table does not carry: the progress hover, which a phone has no pointer for; Open Coordinator, which no
      * session list draws; and the project page's status line before any count, its empty and its failed states, which the page here
-     * draws outside this table (`statusLabel`, its own empty line, the shared StatusMessage). */
-    private val notInThisTable = setOf("progressHint", "openCoordinator", "pageStatus", "pageEmpty", "pageUnread", "retry")
+     * draws outside this table (`statusLabel`, its own empty line, the shared StatusMessage); and `untitled`, the title of a
+     * project entry in the web's `/sessions/listing` column when the read carries none, which Android does not read. */
+    private val notInThisTable = setOf("progressHint", "openCoordinator", "pageStatus", "pageEmpty", "pageUnread", "retry", "untitled")
+    /** The project row's Pause and Resume words (§4.3), which Android keeps in [ProjectPauseCopy], not in this table. */
+    private val inProjectPauseCopy = setOf("pause", "resume", "pausedAtLimit", "pausedRuns", "pausedAgo", "pausedTitle", "pausedStill",
+        "undo", "resumedTitle", "resumedLimitNote", "refusedTitle", "refusedReason")
 
     /** Every word of the web's `SESSION_PROJECT_COPY` is held here or named above as not in this table: a word the web adds that
      * Android does not carry fails (OrbitKit's `testEveryWebWordIsHeldHereOrNamed`). */
@@ -84,10 +94,23 @@ class SessionProjectCopyParityTest {
         val table = web.substringAfter("export const SESSION_PROJECT_COPY = {", "").substringBefore("\n} as const;", "")
         val keys = Regex("^  (\\w+):", RegexOption.MULTILINE).findAll(table).map { it.groupValues[1] }.toList()
         assertTrue("no words read from SESSION_PROJECT_COPY", keys.isNotEmpty())
-        val unheld = keys.filter { it !in held && it !in notInThisTable }
+        val unheld = keys.filter { it !in held && it !in notInThisTable && it !in inProjectPauseCopy }
         assertTrue("SESSION_PROJECT_COPY says $unheld, which SessionProjectCopy neither holds nor names", unheld.isEmpty())
-        val gone = (held + notInThisTable - keys.toSet()).sorted()
+        val gone = (held + notInThisTable + inProjectPauseCopy - keys.toSet()).sorted()
         assertTrue("SESSION_PROJECT_COPY no longer says $gone", gone.isEmpty())
+    }
+
+    /** The Pause and Resume words [ProjectPauseCopy] holds are the web's, word for word. */
+    @Test fun thePauseWordsAreTheWebs() {
+        listOf("pause" to ProjectPauseCopy.pause, "resume" to ProjectPauseCopy.resume, "pausedTitle" to ProjectPauseCopy.pausedTitle,
+            "undo" to ProjectPauseCopy.undo, "resumedTitle" to ProjectPauseCopy.resumedTitle,
+            "resumedLimitNote" to ProjectPauseCopy.limitNotRaised,
+        ).forEach { (key, value) ->
+            assertTrue("sessionProjects.ts no longer says $key: '$value'", web.contains("  $key: '$value',"))
+        }
+        assertTrue(web.contains("`Paused at the daily limit · \${observed}/\${limit} today` : 'Paused at the daily limit'"))
+        assertEquals("Paused at the daily limit · 6/6 today", ProjectPauseCopy.pausedAtLimit(6, 6))
+        assertEquals("Paused at the daily limit", ProjectPauseCopy.pausedAtLimit(null, null))
     }
 
     /** The landing line's words: the count a server sends alone, several jobs, and the job's own state words. */
@@ -133,9 +156,9 @@ class SessionProjectCopyParityTest {
 
     /** A project row read aloud, and the status a row says without the sidebar (`ProjectStatus.label`). */
     @Test fun theRowsSpokenWordsAreTheSwifts() {
-        val row = SessionProjectRow("p1", "Launch", "DONE", emptyList(), 0, null, null, null, null, null, false, false, false, null,
+        val row = SessionProjectRow("p1", "Launch", "DONE", emptyList(), 0, null, null, null, null, null, false, false, null,
             SessionLine("x", SessionLine.Tone.PREVIEW), SessionProjectRow.Target.Project("p1"), null, 0)
-        listOf(SessionProjectRow.Indicator.NEEDS_YOU, SessionProjectRow.Indicator.RUNNING, SessionProjectRow.Indicator.JOBS).forEach {
+        listOf(SessionProjectRow.Indicator.NEEDS_YOU, SessionProjectRow.Indicator.RUNNING).forEach {
             val words = SessionProjectCopy.statusWords(row.copy(indicator = it))
             assertTrue("SessionProjectPage.swift no longer says \"$words\"", page.contains("return \"$words\""))
         }
@@ -148,7 +171,7 @@ class SessionProjectCopyParityTest {
     /** Design §4.3 (owner 2026-11-07), as iOS's `offersComplete(in:)`: a DONE or CANCELLED project's row leads its menu with Complete,
      * in Open only; an OPEN project's row has no completion. */
     @Test fun onlyAFinishedProjectInOpenOffersComplete() {
-        val row = SessionProjectRow("p1", "Launch", "OPEN", emptyList(), 0, null, null, null, null, null, false, false, false, null,
+        val row = SessionProjectRow("p1", "Launch", "OPEN", emptyList(), 0, null, null, null, null, null, false, false, null,
             SessionLine("x", SessionLine.Tone.PREVIEW), SessionProjectRow.Target.Project("p1"), null, 0)
         for (status in listOf("OPEN", "DONE", "CANCELLED", "SOMETHING_NEW")) for (view in SessionView.entries) {
             assertEquals("$status in $view", view == SessionView.OPEN && status in setOf("DONE", "CANCELLED"),

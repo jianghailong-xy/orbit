@@ -1,10 +1,13 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body, Controller, Get, Headers, HttpCode, HttpStatus, Optional, Param, Post, Query, Req, ServiceUnavailableException, UseGuards,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { actingSession } from '../wiki/wiki.controller';
-import { CompleteOwnerRequestDto, DeclineOwnerRequestDto, SubmitOwnerSecretDto } from './dto';
+import { AnswerGitIdentityDto, ApplyOwnerRequestChangeDto, CompleteOwnerRequestDto, DeclineOwnerRequestDto, SubmitOwnerSecretDto } from './dto';
+import { GitIdentityRequestsService } from './git-identity-requests.service';
 import { OwnerRequestsService, ownerRequestClient } from './owner-requests.service';
 import { OwnerSecretsService, refuseActingSession } from './owner-secrets.service';
 
@@ -19,6 +22,8 @@ export class OwnerRequestsController {
   constructor(
     private readonly requests: OwnerRequestsService,
     private readonly secrets: OwnerSecretsService,
+    /** Optional so the specs that build this controller by hand need not build the sessions it resumes through. */
+    @Optional() private readonly gitIdentity?: GitIdentityRequestsService,
   ) {}
 
   /** `?state=open` (the default), `done`, `declined`, `expired`, `withdrawn` or `all`; newest first. */
@@ -69,6 +74,79 @@ export class OwnerRequestsController {
     @Headers('x-orbit-client') client?: string,
   ) {
     return this.requests.createWiki(user.userId, id, actingSession(request.headers), ownerRequestClient(client), user.credential);
+  }
+
+  /**
+   * The owner's Save changes on a SETTINGS_CHANGE card (docs/settings-from-conversation-design.md §5.2): writes the
+   * card's settings, marks each as changed from the asking conversation, and settles the card DONE. Answers with the
+   * card. 409 SETTINGS_STALE, writing nothing, when a setting changed since it was proposed; refused
+   * SETTINGS_OWNER_CHANNEL_ONLY to a request carrying an acting session.
+   */
+  @Post(':id/apply-settings')
+  @PatForbidden('OWNER_INTERACTIVE')
+  @HttpCode(HttpStatus.OK)
+  applySettings(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+    @Headers('x-orbit-client') client?: string,
+  ) {
+    return this.requests.applySettings(user.userId, id, actingSession(request.headers), ownerRequestClient(client));
+  }
+
+  /**
+   * The owner's Reopen on a PROJECT_REOPEN card (docs/project-reopen-request-design.md §4.2): reopens the project
+   * exactly as the project page's Reopen press does and settles every pending PROJECT_REOPEN of the project DONE, in one
+   * transaction. Answers with the card. Refused REOPEN_OWNER_CHANNEL_ONLY to a request carrying an acting session, and
+   * to a personal access token (OWNER_INTERACTIVE): a session never answers its own card.
+   */
+  @Post(':id/reopen-project')
+  @PatForbidden('OWNER_INTERACTIVE')
+  @HttpCode(HttpStatus.OK)
+  reopenProject(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+    @Headers('x-orbit-client') client?: string,
+  ) {
+    return this.requests.reopenProject(user.userId, id, actingSession(request.headers), ownerRequestClient(client));
+  }
+
+  /**
+   * The owner's Apply on a CHANGE card (docs/design/owner-request-change.md §4): writes the runner's Max Concurrent — the
+   * requested value or the one the owner typed — and settles the card DONE with `{ applied, actualBefore }`, in one
+   * transaction. Answers with the card. Guarded as `PATCH /runners/:id` is: no access token changes a runner, so none
+   * applies a change either, the asking agent's own included.
+   */
+  @Post(':id/apply')
+  @PatForbidden('RUNNER_CONTROL')
+  @HttpCode(HttpStatus.OK)
+  applyChange(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ApplyOwnerRequestChangeDto,
+    @Headers('x-orbit-client') client?: string,
+  ) {
+    return this.requests.applyChange(user.userId, id, dto.maxConcurrent, ownerRequestClient(client));
+  }
+
+  /**
+   * The owner's answer on a GIT_IDENTITY card: the git name and email for the request's repository on its runner. Sent to
+   * that runner as the main-checkout set_identity action, which writes them to the repository's .git/config only; once
+   * saved, the card is settled DONE and every write paused on it is asked for again. 400 GIT_IDENTITY_INVALID for a blank
+   * or multi-line value, with nothing sent. Guarded as Apply is: no access token writes to a runner's repository.
+   */
+  @Post(':id/git-identity')
+  @PatForbidden('RUNNER_CONTROL')
+  @HttpCode(HttpStatus.OK)
+  answerGitIdentity(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: AnswerGitIdentityDto,
+    @Headers('x-orbit-client') client?: string,
+  ) {
+    if (!this.gitIdentity) throw new ServiceUnavailableException('answering a git identity request is not available here');
+    return this.gitIdentity.answer(user.userId, id, dto, ownerRequestClient(client));
   }
 
   /**

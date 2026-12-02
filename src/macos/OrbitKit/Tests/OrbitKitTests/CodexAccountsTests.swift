@@ -379,7 +379,8 @@ final class CodexAccountsTests: XCTestCase {
         let single = [RunnerEngineHealth(engine: "codex", installed: true, auth: "yes", accounts: [account("default")])]
         XCTAssertNil(SessionProviderChoices.providers(for: "codex", sources: ChoiceSources(configured: [], engines: single))
                         .first { $0.slug == "codex" }?.accounts)
-        let signedOut = [RunnerEngineHealth(engine: "codex", installed: true, auth: "no", accounts: both)]
+        let signedOut = [RunnerEngineHealth(engine: "codex", installed: true, auth: "no",
+                                            accounts: [account("default", "no"), account(pro, "no")])]
         XCTAssertNil(SessionProviderChoices.providers(for: "codex", sources: ChoiceSources(configured: [], engines: signedOut))
                         .first { $0.slug == "codex" }?.accounts)
     }

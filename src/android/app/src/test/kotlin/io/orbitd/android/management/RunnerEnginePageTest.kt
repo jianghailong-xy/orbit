@@ -110,7 +110,7 @@ class RunnerEnginePageTest {
         compose.onNodeWithText("Antigravity CLI", useUnmergedTree = true).assertExists()
         // Work's 5 hours are down to 4%: a new session starts on Default, and the row carries Default's binding bucket only.
         await("Next: Default")
-        await("3p-weekly"); await("98% remaining")
+        await("3p-weekly"); await("2%")
         assertEquals("one window on the Antigravity row", 0, shown("gemini-weekly"))
         // Claude Code's one account: its weekly window, the one closest to its limit, and not its 5-hour one.
         await("Weekly · all models")
@@ -140,7 +140,7 @@ class RunnerEnginePageTest {
         page("engine:antigravity")
         await("Accounts"); await("Work")
         await("~/.orbit/antigravity-accounts/5c2e91a0")
-        await("gemini-5h"); await("4% remaining")
+        await("gemini-5h"); await("96%")
         await("Google terms restrict personal account sign-in through third-party tools; your account may be suspended.")
         click(hasText("Google terms") and hasClickAction())
         val opened = shadowOf(compose.activity).nextStartedActivity
@@ -159,7 +159,7 @@ class RunnerEnginePageTest {
         assertEquals("an older runner would sign Default in again in its place", 0, shown("Add Account"))
         fixture.runnerExtra = extra(googleLogin = "unsupported_platform")
         page("engine:antigravity")
-        await("Google sign-in is not supported on macOS runners yet. Use a Gemini API key.")
+        await("Google sign-in is not supported on this runner's operating system. Use a Gemini API key.")
         assertEquals(0, shown("Add Account"))
         assertEquals("no terms where nothing signs in with Google", 0, shown("Google terms"))
     }

@@ -42,12 +42,14 @@ import (
 // after durable_seq sent again, in order, after the wait it names. One that is not retryable is the session's own
 // (CONFLICT, FORBIDDEN, NOT_FOUND) when the server stores no more of its events: the session is no longer open, or this
 // process lost its lease. Nothing is sent again, and the session's flush says so as a lease ownership error, which ends
-// its supervisor. Any other refusal (a 413, a 500 the data decided) may pass: the stream keeps the events and sends them
-// again after a wait, as after a retryable failure, and a wait for them is told of the refusal. It gives up after
-// maxEventFlushServerRejections of them in a row. A stream holds its events in seq order, and a batch never stored would
-// hold back every one after it, so the stream is given up (abandonLocked). Nothing more is sent, what it holds is written
-// to the spool rather than dropped, and the session's supervisor ends the session with the refusal as its error
-// (session.go).
+// its supervisor. What the stream held is dropped then, unless the refusal is SESSION_CLOSED_REVIVABLE: the session is
+// closed but will be open again (a retry armed, or revived and waiting for its claim), and what is held is written to
+// the spool, where the revived session's supervisor sends it first and numbers after it (failLocked). Any other refusal
+// (a 413, a 500 the data decided) may pass: the stream keeps the events and sends them again after a wait, as after a
+// retryable failure, and a wait for them is told of the refusal. It gives up after maxEventFlushServerRejections of
+// them in a row. A stream holds its events in seq order, and a batch never stored would hold back every one after it,
+// so the stream is given up (abandonLocked). Nothing more is sent, what it holds is written to the spool rather than
+// dropped, and the session's supervisor ends the session with the refusal as its error (session.go).
 //
 // Reconnecting. A new connection's Welcome says how far each session's events are stored (durable_seq, task B4a). What
 // is held after that is sent again from its smallest seq, every seq of it: a seq skipped would be a hole on the server
@@ -74,9 +76,12 @@ const (
 	// (abandonLocked).
 	linkTotalOverBytes = 64 << 20
 	// The most one EventBatch carries, in events and in payload bytes. Well inside a frame's 8 MiB once joined from
-	// Chunks, and inside the gateway's reduced credit (8 MiB, 1,000 events).
+	// Chunks, and inside the gateway's reduced credit (8 MiB, 1,000 events). 256 KiB, not more, so that on a slow path
+	// a heartbeat waits behind one batch per session at most once a connection resends what it holds; not less,
+	// because one batch per session is in flight per ack round trip, so the cap is also how fast a session's backlog
+	// drains after an outage (§15.15).
 	linkBatchMaxEvents = 500
-	linkBatchMaxBytes  = 1 << 20
+	linkBatchMaxBytes  = 256 << 10
 	// linkEventFrameCeiling is the largest encoded frame an event may go in, alone: the largest frame one joins from
 	// Chunks (the gateway's maxChunkedFrameBytes, this binary's linkMaxJoinedFrameBytes) less a margin. A larger frame
 	// ends the connection as a protocol error, and the event would end every next one, so an event that would need
@@ -86,6 +91,12 @@ const (
 	// linkEventsIdle is how long the sender sleeps with nothing due.
 	linkEventsIdle = time.Hour
 )
+
+// linkSessionRevivableCode is the refusal of a session's events that ends its stream as CONFLICT does, for a session
+// that is closed and will be open again: closed with a retry armed, or revived and waiting for its claim (the apiserver's
+// SESSION_CLOSED_REVIVABLE, runner-api/link-events.ts). The stream keeps what it holds in the spool (failLocked). The
+// control plane answers it to a runner that declares linkEventsRevivableV1.
+const linkSessionRevivableCode = "SESSION_CLOSED_REVIVABLE"
 
 // linkEventRetryMax is how long a session waits before sending again after a failure, at most. A variable only so that
 // a test can shorten it, to reach maxEventFlushServerRejections refusals in a row in good time.
@@ -951,7 +962,7 @@ func (s *linkEventStream) acked(conn *linkWorkConn, ack *linkpb.EventAck) {
 	if !f.GetRetryable() {
 		refusal := linkEventsRefusal(s.id, f)
 		if isLeaseOwnershipError(refusal) {
-			s.failLocked(refusal)
+			s.failLocked(refusal, f.GetCode() == linkSessionRevivableCode)
 			return
 		}
 		// Not the session's own: the stream sends such a batch again, until it has been refused
@@ -1077,24 +1088,39 @@ func (s *linkEventStream) forgetIfIdleLocked() {
 	}
 }
 
-// failLocked ends the stream: the server stores nothing more of the session's, so what is held is dropped.
-func (s *linkEventStream) failLocked(err error) {
+// failLocked ends the stream: the server stores nothing more of the session's from this supervisor. What is held is
+// dropped, unless revivable: the session is closed but will be open again (linkSessionRevivableCode), and what is held
+// is written to the spool instead, as abandonLocked writes it. The revived session's next supervisor opens a stream that
+// reads it back, sends it first, and numbers its own events after it (newLinkEventStream, firstSeq), so the control
+// plane stores each of them once. Nothing handed to this stream after it ended is kept: the session's events are the
+// next supervisor's.
+func (s *linkEventStream) failLocked(err error, revivable bool) {
 	s.failure = err
 	n := len(s.mem) + s.disk.count() + len(s.over)
+	kept := "they are not sent"
+	if revivable {
+		persistErr := s.disk.persist(s.mem, s.over)
+		kept = fmt.Sprintf("the session will be revived, and %d are kept in the spool for its next supervisor", s.disk.count())
+		if persistErr != nil {
+			kept += fmt.Sprintf(" (the rest could not be written: %v)", persistErr)
+		}
+	} else {
+		s.disk.remove()
+	}
 	s.e.releaseMemory(s.memBytes)
 	s.e.releaseOver(s.overBytes)
 	s.mem, s.memBytes, s.over, s.overBytes, s.sentN = nil, 0, nil, 0, 0
-	s.disk.remove()
 	s.backlog.settled(n)
-	s.e.log(fmt.Sprintf("runner link: the control plane will store no more events of session %s (%v); %d held events are not sent", s.id, err, n))
+	s.e.log(fmt.Sprintf("runner link: the control plane will store no more events of session %s (%v); of %d held events, through seq %d, %s",
+		s.id, err, n, s.tail, kept))
 	s.notifyLocked()
 	s.forgetIfIdleLocked()
 }
 
 // abandonLocked gives the stream up (errLinkEventsAbandoned, err): nothing more is sent, and a wait for its events,
-// its supervisor's among them, ends with err, which ends the session (session.go). Unlike failLocked's refusal this
-// one says nothing about the session's later events, so what is held, and unheld (an event there was no room for), is
-// not dropped but written to the spool, as when the runner stops: there the next supervisor of the session sends it
+// its supervisor's among them, ends with err, which ends the session (session.go). Unlike failLocked's final refusal
+// this one says nothing about the session's later events, so what is held, and unheld (an event there was no room for),
+// is not dropped but written to the spool, as when the runner stops: there the next supervisor of the session sends it
 // first, and anyone looking finds it. What the disk will not take the spool logs and counts as lost.
 func (s *linkEventStream) abandonLocked(err error, unheld ...*linkEvent) {
 	s.failure = err
@@ -1150,12 +1176,12 @@ func (s *linkEventStream) givenUp() error {
 }
 
 // linkEventsRefusal is a refusal that was not retryable, as the answer the session's flush reads it as: the session no
-// longer open or this process's lease lost (CONFLICT, FORBIDDEN, NOT_FOUND) as the lease ownership error it is
-// (isLeaseOwnershipError).
+// longer open, for now (linkSessionRevivableCode) or for good, or this process's lease lost (CONFLICT, FORBIDDEN,
+// NOT_FOUND) as the lease ownership error it is (isLeaseOwnershipError).
 func linkEventsRefusal(sessionID string, f *linkpb.Failure) error {
 	status := http.StatusBadRequest
 	switch f.GetCode() {
-	case "CONFLICT":
+	case "CONFLICT", linkSessionRevivableCode:
 		status = http.StatusConflict
 	case "FORBIDDEN":
 		status = http.StatusForbidden

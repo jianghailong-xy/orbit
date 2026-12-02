@@ -22,6 +22,11 @@ final class MainCheckoutModel {
     var focusedPath: String?
     private(set) var diffs: [String: MainCheckoutFileDiff] = [:]
     private(set) var diffLoading: Set<String> = []
+    /// Whether the runner lists the snapshot's commits (nil until a bar read asks). A › on the bar needs it.
+    private(set) var commitsListed: Bool?
+    /// One commit's patches, by `commitPatchKey(sha:path:)` — read with `commit=<sha>`, never from the working tree.
+    private(set) var commitDiffs: [String: MainCheckoutFileDiff] = [:]
+    private(set) var commitDiffLoading: Set<String> = []
     /// An action is on its way to the server.
     private(set) var sending = false
     /// Cards the person answered Leave as is (by row id). Held for this console's life.
@@ -58,6 +63,36 @@ final class MainCheckoutModel {
         }
     }
 
+    /// Read the snapshot once to learn whether the runner lists its commits, for the bar's ›. A runner
+    /// that reports none (an older one) keeps today's bar.
+    func learnCommitsListed(workspaceID: String) async {
+        guard commitsListed == nil else { return }
+        guard let view = try? await api.mainCheckout(workspaceId: workspaceID) else { return }
+        commitsListed = view.snapshot.commits != nil
+    }
+
+    /// One commit's patch, as the runner answers `?commit=<sha>&diff=<path>`.
+    func loadCommitDiff(workspaceID: String, sha: String, path: String) async {
+        let key = Self.commitPatchKey(sha: sha, path: path)
+        guard commitDiffs[key] == nil, !commitDiffLoading.contains(key) else { return }
+        commitDiffLoading.insert(key)
+        defer { commitDiffLoading.remove(key) }
+        if let answer = try? await api.mainCheckout(workspaceId: workspaceID, diff: [path], commit: sha),
+           let diff = answer.diffs?.first(where: { $0.path == path }) {
+            commitDiffs[key] = diff
+        }
+    }
+
+    func commitDiff(sha: String, path: String) -> MainCheckoutFileDiff? {
+        commitDiffs[Self.commitPatchKey(sha: sha, path: path)]
+    }
+
+    func isLoadingCommitDiff(sha: String, path: String) -> Bool {
+        commitDiffLoading.contains(Self.commitPatchKey(sha: sha, path: path))
+    }
+
+    private static func commitPatchKey(sha: String, path: String) -> String { "\(sha)\u{1F}\(path)" }
+
     func loadDiff(workspaceID: String, path: String) async {
         guard diffs[path] == nil, !diffLoading.contains(path) else { return }
         diffLoading.insert(path)
@@ -86,6 +121,40 @@ final class MainCheckoutModel {
             return false
         }
     }
+
+    /// The form under a GIT_IDENTITY_MISSING line: set_identity first, then — only once it is done — the refused
+    /// action again under a new request id, through its usual fingerprint check. Returns set_identity's own
+    /// result, nil when the runner gave none in time. The outcome lines are written into the session by the server.
+    func setIdentity(workspaceID: String, name: String, email: String, retry: MainCheckoutRetry) async -> MainCheckoutActionResult? {
+        let requestId = PublicID.newToken()
+        let post = MainCheckoutActionPost.setIdentity(root: retry.root, fingerprint: retry.fingerprint, name: name,
+                                                      email: email, requestId: requestId,
+                                                      from: sessionID.isEmpty ? nil : sessionID)
+        sending = true
+        defer { sending = false }
+        do {
+            // A repeat of the same request id returns the first one's outcome, so polling is a re-post.
+            var answer = try await api.mainCheckoutAction(workspaceId: workspaceID, post)
+            let deadline = Date().addingTimeInterval(Double(Self.actionWaitSeconds))
+            while answer.status == "pending", answer.result?.status != "waiting", Date() < deadline {
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                answer = try await api.mainCheckoutAction(workspaceId: workspaceID, post)
+            }
+            sentWorkspace[requestId] = workspaceID
+            guard let result = answer.result else { return nil }
+            if result.status == "done" {
+                await act(workspaceID: workspaceID) { newId, from in .retrying(retry, requestId: newId, from: from) }
+            }
+            return result
+        } catch {
+            onOutcome(ToastRequest(message: MainCheckoutCopy.actionFailed, detail: APIClient.failureReason(error),
+                                   tone: .error))
+            return nil
+        }
+    }
+
+    /// How long set_identity waits for the runner before the form lets go (the server's own timeout is longer).
+    private static let actionWaitSeconds = 90
 
     /// The waiting line's Cancel.
     func cancel(workspaceID: String, requestId: String) async {

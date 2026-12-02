@@ -55,7 +55,10 @@ import io.orbitd.android.R
 import io.orbitd.android.attachments.*
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.DshRuntime
+import io.orbitd.android.core.cards.ModeCapsule
+import io.orbitd.android.core.cards.PermissionModeDisplay
 import io.orbitd.android.core.cards.WatchWakeQueue
+import io.orbitd.android.core.protocol.PermissionModes
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.management.EngineAccounts
@@ -65,15 +68,18 @@ import io.orbitd.android.management.LocalPromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.personalPermissions
 import io.orbitd.android.reader.ComposerFold
 import io.orbitd.android.reader.SteerDelivery
 import io.orbitd.android.reader.UnreadSteer
 import io.orbitd.android.reader.queuedTail
+import io.orbitd.android.reader.turnsOnTheirWay
 import io.orbitd.android.tasks.TaskDetailCopy
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 @Composable
@@ -82,7 +88,9 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     openTask: ((String) -> Unit)? = null, openRunner: ((runner: String, engine: String) -> Unit)? = null,
     openTranslationSettings: (() -> Unit)? = null,
     /** The page's own placeholder, over the composer's: a new account's welcome card (WelcomeCopy.WELCOME_PLACEHOLDER). */
-    placeholder: String? = null) {
+    placeholder: String? = null,
+    /** A page chat's chips over the text, ahead of the staged files: `Folder · Scans ✕` (PageChat). */
+    chips: (@Composable () -> Unit)? = null) {
     val model = remember(app, handle, sessionId) { app.composer(handle, sessionId, target) }
     val state by model.state.collectAsState()
     val context = LocalContext.current
@@ -102,7 +110,18 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         if (field.text != draft.text) field = TextFieldValue(draft.text,
             TextRange(draft.selectionStart.coerceIn(0, draft.text.length), draft.selectionEnd.coerceIn(0, draft.text.length)))
     }
+    // The conversation this box sends into, as the page reads it (docs/mocks/composer-sending-bubble): the seq a message sent now is
+    // recognised after, and each change of it settles the bubbles — an echo replaces a Not sent one; the queue or the echo takes over
+    // from a sent one. Only once the server's own tail is in: a copy off the disk could be older than what was said since.
+    val liveEvents = session?.takeIf { target == null && it.transcript.seeded && !it.seededFromCache }?.transcript?.events
+    val listedTurns = session?.snapshot?.queuedTurns
+    LaunchedEffect(model, liveEvents, listedTurns, state.sending, state.draft.pending, state.sent) {
+        model.seenSeq = liveEvents?.let(::newestSeq)
+        if (liveEvents != null) model.settle(liveEvents, listedTurns.orEmpty())
+    }
     var menu by remember { mutableStateOf(false) }
+    var drivePicker by remember { mutableStateOf(false) }
+    val driveOffered = io.orbitd.android.drive.driveShown(app, handle)
     var models by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<StagedAttachment?>(null) }
     var queued by remember { mutableStateOf(false) }
@@ -123,6 +142,18 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     val detail = session?.snapshot?.detail ?: JsonObject(emptyMap())
+    if (drivePicker) {
+        // It opens on the session's project folder (D22), named as the project is.
+        val project = ((detail["projectMembership"] as? JsonObject)?.get("projectTitle") as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        io.orbitd.android.drive.DrivePickerSheet(io.orbitd.android.drive.DriveStore.of(app, handle), project,
+            onDismiss = { drivePicker = false }) { paths ->
+            drivePicker = false
+            val text = draft.text
+            val added = (if (text.isNotEmpty() && !text.last().isWhitespace()) " " else "") + paths.joinToString(" ") + " "
+            val end = text.length + added.length
+            model.edit(text + added, end, end)
+        }
+    }
     val picked = JsonObject(detail + draft.resumeConfig)
     // A new session that names no model starts on its workspace's `lastModel` when it runs on the workspace's lastEngine and
     // lastProvider, while the runner still offers it (docs/workspace-default-model-design.md) — read once the workspace has one.
@@ -164,7 +195,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     LaunchedEffect(standing) { if (standing == null) spent = null }
     val suggestion = if (target != null || standing == spent) null else offeredPromptSuggestion(standing, detail,
         draftEmpty = draft.text.isEmpty() && draft.attachments.isEmpty() && draft.pending == null,
-        usable = usable && !state.busy && !state.waiting)
+        usable = usable && !state.busy && !state.waiting,
+        heldTurns = turnsOnTheirWay(session?.snapshot?.queuedTurns.orEmpty(), session?.transcript?.events.orEmpty()))
     val send = { queueForNextTurn: Boolean -> spent = standing; model.send(seed, queueForNextTurn) }
     var inputFocused by remember { mutableStateOf(false) }
     // Android hides its keyboard without taking the field's focus with it, where iOS's first responder resigns. The
@@ -188,6 +220,41 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         else if (imeWasUp) { imeWasUp = false; if (inputFocused) focusManager.clearFocus() }
     }
     val focusField: () -> Unit = { focus.requestFocus(); keyboard?.show() }
+    // `@` a session, `#` a project or task (docs/composer-references-design.md rev. 3; web SessionComposer): the menu the query before the
+    // caret opens, the chips a pick or a pasted page link leaves, and one delete that takes a chip whole ([ComposerRefs]).
+    val refs = draft.refs
+    var refDismissed by remember(model) { mutableStateOf<String?>(null) }
+    val beforeCaret = field.text.takeIf { usable && field.selection.collapsed }?.substring(0, field.selection.start.coerceIn(0, field.text.length))
+    val refMenu = rememberRefMenu(model.api, beforeCaret, refs, sessionId, CoordinatorHandoff.projectId(detail), refDismissed)
+    val refScope = rememberCoroutineScope()
+    val server = handle.account.server
+    val pickRef: (ComposerRefs.Row) -> Unit = { row ->
+        val picked = ComposerRefs.pick(field.text, field.selection.start, row.title, row.ref, refs)
+        field = TextFieldValue(picked.text, TextRange(picked.caret))
+        model.edit(picked.text, picked.caret, picked.caret, picked.refs)
+        refDismissed = null
+    }
+    val changeText: (TextFieldValue) -> Unit = { next ->
+        val old = field
+        val whole = if (old.selection.collapsed) ComposerRefs.chipDeletion(old.text, old.selection.start, next.text, next.selection.start, refs) else null
+        if (whole != null) {
+            field = TextFieldValue(whole.text, TextRange(whole.caret))
+            model.edit(whole.text, whole.caret, whole.caret)
+        } else {
+            field = next
+            model.edit(next.text, next.selection.start, next.selection.end)
+            // A pasted page link becomes its chip once its title is read; if it cannot be, the URL stays.
+            ComposerRefs.pastedLink(old.text, next.text, server)?.let { link ->
+                refScope.launch {
+                    val title = try { ComposerRefs.previewTitle(model.api.linkPreview(link.kind, link.canonicalId)) }
+                        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null } ?: return@launch
+                    val chip = ComposerRefs.chipPasted(field.text, field.selection.start, link, title, model.state.value.draft.refs) ?: return@launch
+                    field = TextFieldValue(chip.text, TextRange(chip.caret))
+                    model.edit(chip.text, chip.caret, chip.caret, chip.refs)
+                }
+            }
+        }
+    }
     // Prompt optimizer (board docs/mocks/prompt-optimizer, frames 2–6; iOS ComposerView): ✦ Optimize beside Send while the account has
     // it on and the box holds a draft it can improve — and, while a press is out, as the busy button that cancels it.
     val optimizer = state.optimizer
@@ -231,17 +298,32 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     // name already carries its effort and settings; a model DeepSeek Harness picks has none to name.
     val chipEffort = if (cursorModel != null || dshPicks) null else effortLabel(effective.text("effort")) +
         if (effective.flag("fastMode") == true && state.catalog?.fast(shownEngine, effective.text("provider") ?: shownEngine, effective.text("model").orEmpty()) == true) " · Fast" else ""
-    // The permission mode beside `+` (iOS `modeMenu`): what the session runs in, by the shared table's name.
-    // Always shown, as iOS's: one the session names, else the mode it runs in with none named (Default; Cursor CLI's Accept Edits).
-    val modeValue = shownPermissionMode(effective, shownEngine)
-    val modeLabel = personalPermissions.firstOrNull { it.first == modeValue }?.second ?: modeValue
+    // The permission mode beside `+` (iOS `modeMenu`): the mode the session runs in, as the server recorded it, and any gap from the
+    // one asked for (board permission-mode-actual A1); before a run starts, what it starts in (C1). Never a guess made here.
+    val startsNext = runStartsNext(detail, target != null)
+    var modeTick by remember { mutableIntStateOf(0) }
+    val modeEvents = session?.transcript?.events.orEmpty()
+    val capsule = remember(detail, effective, shownEngine, state.catalog, target, modeTick, modeEvents) {
+        modeCapsule(detail, effective, shownEngine, state.catalog, target != null, modeClock(), modeEvents)
+    }
+    // Claude's report reads as being switched back for a minute; past that it is drawn again, as the gap it is.
+    val correctingAt = PermissionModes.changes(detail).lastOrNull()?.at?.takeIf { capsule.gap == ModeCapsule.Gap.CORRECTING }
+    LaunchedEffect(correctingAt) {
+        val ends = correctingAt?.let(PermissionModeDisplay::correctionEnds) ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(maxOf(0L, ends.toEpochMilli() - modeClock().toEpochMilli()) + 100); modeTick++
+    }
+    // A gap is explained by the model's name where it has no Auto, which the catalogue says: read it as the gap shows.
+    LaunchedEffect(model, capsule.gap != null) { if (capsule.gap != null && state.catalog == null && !state.catalogLoading) model.loadCatalog() }
+    val modeLabel = capsule.label
     // The plan's binding window, which the gauge draws beside the ring once the catalogue that reports it is in.
     val planRow = state.catalog?.usage(effective)?.let { io.orbitd.android.management.bindingRow(it, System.currentTimeMillis()) }
     var modeMenu by remember { mutableStateOf(false) }
     val focused = inputFocused && imeUp
     // The band under the card is the page's own colour (iOS `ComposerBand`): a tonal elevation tinted it grey-blue apart from the page.
-    Surface {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).testTag("session-composer")) {
+    // Not a Surface: a Surface clips to itself, and the card's light-mode shadow spreads over the page above the band, as on iOS.
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag("session-composer")) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error); TextButton(onClick = model::clearError) { Text("Dismiss error") } }
                 if (!state.loaded && !state.busy) TextButton(onClick = model::restore) { Text("Retry draft restore") }
@@ -251,26 +333,30 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     Button(enabled = !state.busy, onClick = model::retrySend) { Text("Retry saving confirmation") }
                 }
                 selectionNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (target == null && terminal(detail)) {
+                // Not for a session a move let go: nothing tells its reader it ended (SessionFacts.releasedByMove).
+                if (target == null && terminal(detail) && !SessionFacts.releasedByMove(detail)) {
                     Text("Sending a message will resume this session in Open.", style = MaterialTheme.typography.bodySmall)
                     (detail["capabilities"] as? JsonObject)?.text("resumeBlockedReason")?.let { reason ->
                         Text(reason); TextButton(onClick = { app.realtime.refreshSession() }) { Text("Check Again") }
                     }
                 }
                 if (!session.canCompose()) Text("Reconnect to send. Your draft is saved.", style = MaterialTheme.typography.bodySmall)
-                draft.pending?.let { pending ->
+                // A message into the session waits in the conversation as its bubble, Retry in its foot (owner decision 1, 2026-11-27);
+                // only a chat's create, which has no bubble,, still says it above the box.
+                draft.pending?.takeIf { !bubbled(it.endpoint) }?.let { pending ->
                     Text("Delivery unconfirmed: ${pending.text.take(120)}", style = MaterialTheme.typography.bodySmall)
-                    if (pending.endpoint == "create") Text("Creation is unconfirmed. Check this workspace's sessions before creating another session.")
-                    else Button(enabled = !state.busy && !state.waiting && session?.accessDenied != true, onClick = model::retrySend) { Text("Retry saved send") }
+                    Text("Creation is unconfirmed. Check this workspace's sessions before creating another session.")
                 }
                 // Frame 6: the press failed; the draft below is untouched.
                 if (optimizer.failed) PromptOptimizationFailureLine(retry = model::retryOptimize, dismiss = model::dismissOptimization)
             }
+            refMenu?.let { ComposerRefMenuAbove(it, pickRef) }
             // The card: staged attachments, the text across its whole width, and the toolbar pinned to its foot. The text grows
             // upward and the toolbar never moves, so `+` and Send stay where the thumb left them however long the message gets.
-            Column(Modifier.weight(1f, fill = false).fillMaxWidth().clip(ComposerCardShape).background(composerCardColor())
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
                 .border(1.dp, composerCardBorder(focused), ComposerCardShape).testTag("composer-card")) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    chips?.invoke()
                     // Decided 2026-11-19: inside the card, above the text, as iOS draws them.
                     AttachmentStrip(draft.attachments, state.uploads, bytes = { model.attachmentBytes(it) },
                         open = { preview = it }, remove = { model.removeAttachment(it.id) })
@@ -284,18 +370,21 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         Box(Modifier.weight(1f)) {
                             SuggestionTaps(suggestion != null, inputFocused, focusField, useSuggestion) { taps ->
                                 val textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface)
-                                BasicTextField(field, onValueChange = { field = it; model.edit(it.text, it.selection.start, it.selection.end) },
+                                BasicTextField(field, onValueChange = changeText,
                                     modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { inputFocused = it.isFocused; inputFocusChanged(it.isFocused) }
                                         .testTag("composer-input")
                                         .then(taps)
                                         // TalkBack's own double-tap is "activate": it takes the guess with this action.
                                         .semantics { if (suggestion != null) customActions = listOf(CustomAccessibilityAction("Use suggestion") { useSuggestion(); true }) }
                                         .onPreviewKeyEvent {
-                                            if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable) {
+                                            if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && refMenu != null) {
+                                                refDismissed = refMenu.query; true
+                                            } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable) {
                                                 send(false); true
                                             } else false
                                         }, enabled = state.loaded && !handingOver,
                                     textStyle = textStyle, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    visualTransformation = ChipTransformation(refs, MaterialTheme.colorScheme.primary),
                                     minLines = 1, maxLines = 6,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                                     decorationBox = { inner ->
@@ -336,7 +425,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 val optimizeStyle = MaterialTheme.typography.labelMedium
                 BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = (TOOLBAR_EDGE / 2).dp).padding(bottom = 4.dp)) {
                     val fixed = TOOLBAR_PLUS + TOOLBAR_SEND + (if (planRow != null) TOOLBAR_CAPSULE else TOOLBAR_RING) +
-                        measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + TOOLBAR_TEXT_PAD
+                        measure(modeLabel, toolbarStyle.copy(fontWeight = FontWeight.Medium)) + modeMarkWidth(capsule.gap) + TOOLBAR_TEXT_PAD
                     val chipWithEffort = measure(chipName, toolbarStyle.copy(fontWeight = FontWeight.SemiBold)) + TOOLBAR_TEXT_PAD +
                         (chipEffort?.let { 5f + measure(it, toolbarStyle) } ?: 0f) + (if (smart != null) 30f else 0f)
                     // PromptOptimizeButton's full pill: its mark (✦, or the 12 dp spinner), 4 dp, the word, 9 dp each side, 2 dp around.
@@ -349,6 +438,9 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                             DropdownMenu(menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Image") }, onClick = { menu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                                 DropdownMenuItem(text = { Text("File") }, onClick = { menu = false; files.launch(arrayOf("*/*")) })
+                                // From Drive (board 04-android ⑭, D21): a drive file's path goes in the message; nothing is uploaded again.
+                                if (driveOffered) DropdownMenuItem(text = { Text("Drive") }, onClick = { menu = false; drivePicker = true },
+                                    modifier = Modifier.testTag("composer-from-drive"))
                                 val clip = clipboard.primaryClip
                                 if (clip != null && clip.itemCount > 0 && clip.description.hasMimeType("image/*")) {
                                     DropdownMenuItem(text = { Text("Paste image") }, onClick = {
@@ -360,7 +452,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                 }
                                 DropdownMenuItem(text = { Text("Shell command") }, onClick = {
                                     menu = false
-                                    if (dsh) model.refuse(DshRuntime.SHELL_REFUSAL) else if (!draft.text.startsWith("!")) model.edit("!${draft.text}", 1, 1)
+                                    if (!draft.text.startsWith("!")) model.edit("!${draft.text}", 1, 1)
                                 })
                                 if (target == null) DropdownMenuItem(text = { Text("Queued messages (${waiting.size})") }, onClick = { menu = false; queued = true })
                                 // A pick held for this session travels with the re-send, which would otherwise run on what it already has.
@@ -370,14 +462,13 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                     onClick = { menu = false; model.control("auto-retry", HttpMethod.DELETE) })
                             }
                         }
-                        modeLabel.let { label ->
-                            Box {
-                                ToolbarMode(label, enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null) {
-                                    modeMenu = true; model.loadCatalog()
-                                }
-                                DropdownMenu(modeMenu, onDismissRequest = { modeMenu = false }) {
-                                    PermissionModeItems(model, state, effective, usable) { modeMenu = false }
-                                }
+                        Box {
+                            ToolbarMode(capsule, enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null) {
+                                modeMenu = true; model.loadCatalog()
+                            }
+                            DropdownMenu(modeMenu, onDismissRequest = { modeMenu = false }) {
+                                ModeMenuHead(capsule)
+                                PermissionModeItems(model, state, effective, usable, startsNext, capsule.gap != null) { modeMenu = false }
                             }
                         }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
@@ -396,7 +487,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         var queueMenu by remember { mutableStateOf(false) }
                         LaunchedEffect(queueOffered) { if (!queueOffered) queueMenu = false }
                         Box {
-                            RoundSend(stop = stop, waiting = state.waiting || state.busy, enabled = sendEnabled,
+                            // Uploading is the one wait Send draws; a message on its way is its bubble's, and Send a plain disabled arrow.
+                            RoundSend(stop = stop, waiting = state.waiting, enabled = sendEnabled,
                                 label = if (state.waiting) "Uploading…" else if (state.busy) "Sending…" else if (stop) "Stop" else "Send",
                                 modifier = Modifier.testTag("composer-send").holdToOffer(queueOffered) { queueMenu = true }.semantics {
                                     if (queueOffered) customActions = listOf(CustomAccessibilityAction(PendingTray.QUEUE_FOR_NEXT_TURN) { send(true); true })
@@ -449,7 +541,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
         }, confirmButton = { TextButton(onClick = { slashScope = null }) { Text("Close") } })
     }
     if (models && session?.accessDenied != true) ModelChoices(model, state, effective, usable, smart, detail.text("taskId"), openTask,
-        openRunner) { models = false }
+        openRunner, startsNext) { models = false }
     if (queued) AlertDialog(onDismissRequest = { queued = false }, title = { Text("Queued messages") }, text = {
         Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
             if (session?.fresh != true) Text("Reconnect to check the queue.")
@@ -589,15 +681,18 @@ internal fun ModelChip(name: String, effort: String, smart: Boolean, enabled: Bo
 
 /** The permission mode the toolbar names: the one [detail] holds, else the one a session that names none runs in. */
 internal fun shownPermissionMode(detail: JsonObject, engine: String): String =
-    detail.text("permissionMode")?.takeIf { it.isNotEmpty() } ?: CursorRuntime.fallbackMode(engine)
+    detail.text("permissionMode")?.takeIf { it.isNotEmpty() } ?: CursorRuntime.unsetMode(engine)
 
 /**
- * The toolbar's permission mode menu (iOS `modeMenu`): the modes the engine offers for this model, ✓ on the one in use, each written
- * to the session as the model menu's Permissions rows do. Cursor CLI lists Default too, greyed with why (D6, iOS 6 ①); the menu waits
- * for the catalogue that says which modes there are.
+ * The toolbar's permission mode menu (iOS `modeMenu`): the modes the engine offers for this model, ✓ on the one asked for, each written
+ * to the session as the model menu's Permissions rows do. Cursor CLI lists Default too, greyed with why (D6, iOS 6 ①); Auto on a Claude
+ * model with none stays a pick, saying what it starts in, or runs as once the run has started (board permission-mode-actual C1,
+ * [startsNext]). While the engine runs another mode than the one asked for ([gap]), picking that one again asks for it again. The menu
+ * waits for the catalogue that says which modes there are.
  */
 @Composable
-internal fun PermissionModeItems(model: ComposerModel, state: ComposerState, detail: JsonObject, usable: Boolean, close: () -> Unit) {
+internal fun PermissionModeItems(model: ComposerModel, state: ComposerState, detail: JsonObject, usable: Boolean, startsNext: Boolean = false,
+    gap: Boolean = false, close: () -> Unit) {
     val catalog = state.catalog
     if (catalog == null) {
         DropdownMenuItem(text = { Text(state.catalogError ?: "Loading…") }, enabled = state.catalogError != null, onClick = model::loadCatalog)
@@ -608,11 +703,13 @@ internal fun PermissionModeItems(model: ComposerModel, state: ComposerState, det
     val listed = if (engine == CursorRuntime.ENGINE && modes.isNotEmpty()) listOf("default") + modes else modes
     val current = shownPermissionMode(detail, engine)
     val enabled = usable && !state.busy && state.draft.pending == null
+    val noAuto = noAutoModel(catalog, engine, detail.text("provider") ?: engine, detail.text("model").orEmpty())
     listed.forEach { mode ->
         ModeMenuItem(personalPermissions.firstOrNull { it.first == mode }?.second ?: mode, mode == current,
-            if (engine == CursorRuntime.ENGINE) CursorRuntime.modeNote(mode) else null, enabled && mode in modes,
-            Modifier.testTag("composer-toolbar-mode:$mode")) {
-            close(); if (mode != current) model.config(buildJsonObject { put("permissionMode", mode) })
+            if (engine == CursorRuntime.ENGINE) CursorRuntime.modeNote(mode)
+            else noAuto?.takeIf { mode == PermissionModes.AUTO }?.let { PermissionModeDisplay.autoNote(it, startsNext) },
+            enabled && mode in modes, Modifier.testTag("composer-toolbar-mode:$mode")) {
+            close(); if (mode != current || gap && !startsNext) model.config(buildJsonObject { put("permissionMode", mode) })
         }
     }
 }
@@ -643,7 +740,7 @@ internal fun SmartRouteNote(route: JsonObject) = Column(Modifier.testTag("compos
 
 @Composable
 private fun ModelChoices(model: ComposerModel, state: ComposerState, detail: JsonObject, usable: Boolean, smart: JsonObject?,
-    taskId: String?, openTask: ((String) -> Unit)?, openRunner: ((String, String) -> Unit)?, close: () -> Unit) {
+    taskId: String?, openTask: ((String) -> Unit)?, openRunner: ((String, String) -> Unit)?, startsNext: Boolean, close: () -> Unit) {
     val catalog = state.catalog
     val provider = detail.text("provider") ?: ""
     // The session's engine, which nothing here changes (contract §3.5): the menu opens on it, and every row below is its.
@@ -705,12 +802,15 @@ private fun ModelChoices(model: ComposerModel, state: ComposerState, detail: Jso
             val modes = catalog?.permissions(engine, provider, chosen).orEmpty()
             val listed = if (engine == CursorRuntime.ENGINE && modes.isNotEmpty()) listOf("default") + modes else modes
             val current = detail.text("permissionMode")
+            // Auto on a Claude model with none stays a pick, as in the toolbar's menu (board permission-mode-actual C1).
+            val noAuto = noAutoModel(catalog, engine, provider.ifEmpty { engine }, chosen)
             if (listed.isNotEmpty()) { Text("Permissions"); listed.forEach { mode ->
                 TextButton(enabled = enabled && mode in modes, onClick = { change("permissionMode", mode) }, modifier = Modifier.testTag("composer-mode:$mode")) {
                     Column {
                         Text((if (mode == current) "✓ " else "") + (personalPermissions.firstOrNull { it.first == mode }?.second ?: mode))
                         // What the mode does there, in the shared table's words, where it does less than its name says.
-                        (if (engine == CursorRuntime.ENGINE) CursorRuntime.modeNote(mode) else null)?.let {
+                        (if (engine == CursorRuntime.ENGINE) CursorRuntime.modeNote(mode)
+                            else noAuto?.takeIf { mode == PermissionModes.AUTO }?.let { PermissionModeDisplay.autoNote(it, startsNext) })?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

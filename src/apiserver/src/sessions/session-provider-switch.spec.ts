@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { RunStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
+import { isReleasedStatus } from '../common/session-release';
 
 process.env.PROVIDER_SECRET_KEY = 'test-master-key';
 
 import { encryptSecret } from '../providers/provider-crypto';
 import { SessionsService } from './sessions.service';
+import { writtenWord } from '../test-support/session-word';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const ownerId = '22222222-2222-4222-8222-222222222222';
@@ -297,10 +299,10 @@ test('a switch to a configured provider leaves Auto alone — its models are the
   assert.equal(updated().permissionMode, 'auto');
 });
 
-// The clamp itself still has to fire where the allow-list does apply: a built-in target, on a
-// model Claude Code rejects Auto for.
-test('a switch to the built-in engine re-clamps Auto for a model it cannot run', async () => {
-  const { service, updated } = harness(
+// A built-in target, on a model whose catalogue lists no Auto: the reload hands the engine Auto as a claim does
+// (claimPermissionMode), and the engine says what it settles on.
+test('a switch to the built-in engine hands Auto on a model the catalogue lists without it, and keeps the intent', async () => {
+  const { service, updated, reloads } = harness(
     { provider: 'anthropic', providerBuiltin: false, model: 'claude-opus-5', permissionMode: 'auto' },
     [providerRow({ slug: 'anthropic' })],
   );
@@ -312,7 +314,11 @@ test('a switch to the built-in engine re-clamps Auto for a model it cannot run',
 
   assert.equal(updated().providerBuiltin, true);
   assert.equal(updated().model, 'claude-haiku-4-5-20251001');
-  assert.equal(updated().permissionMode, 'default');
+  // The engine is re-spawned in Auto, nothing lowered; the stored mode is the owner's intent and stays Auto
+  // (actual-permission-mode.ts records what the engine says it runs in).
+  assert.equal(JSON.parse(reloads()[0].content as string).permissionMode, 'auto');
+  assert.equal(JSON.parse(reloads()[0].content as string).permissionModeSubstitution, undefined);
+  assert.equal(updated().permissionMode, 'auto');
 });
 
 test('re-selecting the running provider changes nothing and carries no marker', async () => {
@@ -333,7 +339,7 @@ test('a PENDING session takes the new provider without a reload — its claim re
       provider: 'anthropic',
       providerBuiltin: false,
       model: 'claude-opus-5',
-      status: RunStatus.PENDING,
+      turnState: 'QUEUED', status: RunStatus.PENDING,
     },
     [providerRow({ slug: 'anthropic' }), providerRow({ slug: 'anthropic-2' })],
   );
@@ -374,6 +380,8 @@ function resumeHarness(session: Record<string, unknown>, providers: ProviderRow[
     commitStatus: null,
     commitOperationId: null,
     commitOperationOwner: null,
+    // A terminal row carries its release column (session_release_fact_chk).
+    ...(isReleasedStatus(String(session.status ?? RunStatus.SUCCEEDED)) ? { finishedAt: now } : {}),
     ...session,
   };
   const updates: Array<{ data: Record<string, unknown> }> = [];
@@ -428,7 +436,7 @@ test('an ended session can be revived on another provider of the same runtime', 
   await service.resume(ownerId, id, { ...revive, provider: 'anthropic-2' });
 
   const data = updates[0].data;
-  assert.equal(data.status, RunStatus.PENDING);
+  assert.equal(writtenWord(data), RunStatus.PENDING);
   assert.equal(data.provider, 'anthropic-2');
   assert.equal(data.providerBuiltin, false);
   // Both share the runtime's model space, so the revived session keeps what it was running.

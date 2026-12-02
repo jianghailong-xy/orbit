@@ -164,6 +164,8 @@ public enum ScheduleDisplay {
                 : fill(ScheduleConditionCopy.rulesLong, ["condition": lowerFirst(condition.text)])
         case .once: return short ? C.Rules.shortOnce : C.Rules.longOnce
         case .daily(let time): return fill(daily, ["time": time])
+        case .every(let minutes, let time, let until, let weekdays):
+            return everyText(minutes: minutes, time: time, until: until, weekdays: weekdays)
         case .weekly(let time, let weekdays):
             let days = weekdayOrder.filter { weekdays.contains($0) }
             if days.count == 7 { return fill(daily, ["time": time]) }
@@ -180,6 +182,118 @@ public enum ScheduleDisplay {
         }
     }
 
+    /// An EVERY rule's sentence, the same in both forms: "Every 30 min, 09:00–18:00, Mon–Fri", "Every hour",
+    /// "Every 2 hours from 08:00, weekends"; seven weekdays are left unsaid.
+    static func everyText(minutes: Int, time: String, until: String?, weekdays: [String]) -> String {
+        let e = C.Every.self
+        let interval = minutes < 60 ? fill(e.minutes, ["count": String(minutes)])
+            : minutes == 60 ? e.hour : fill(e.hours, ["count": String(minutes / 60)])
+        let text: String
+        if let until { text = fill(e.window, ["interval": interval, "time": time, "until": until]) }
+        else if time == "00:00" { text = interval }
+        else { text = fill(e.from, ["interval": interval, "time": time]) }
+        let days = weekdayOrder.filter { weekdays.contains($0) }
+        if days.count == 7 { return text }
+        let named: String
+        if days.count == 5, ["MON", "TUE", "WED", "THU", "FRI"].allSatisfy(days.contains) { named = e.workweek }
+        else if days.count == 2, days.contains("SAT"), days.contains("SUN") { named = e.weekend }
+        else { named = days.map { C.weekdaysShort[$0] ?? $0 }.joined(separator: C.Rules.daysSeparator) }
+        return fill(e.days, ["rule": text, "days": named])
+    }
+
+    /// A schedule's planned end as one line: "until 18:00 today", "until Nov 25", "3 runs left", or both joined by
+    /// the separator. Nil when it has no end.
+    public static func endText(endAt: String?, maxRuns: Int?, runsLeft: Int?, now: Date, timezone: String) -> String? {
+        var parts: [String] = []
+        if let at = endAt.flatMap(parse) {
+            let day = dayText(at, now: now, timezone: timezone)
+            let time = localParts(at, timezone: timezone).time
+            let when = day == C.Dates.today ? fill(C.End.today, ["time": time])
+                : day == C.Dates.tomorrow ? fill(C.End.tomorrow, ["time": time])
+                : dateText(at, timezone: timezone)
+            parts.append(fill(C.End.until, ["when": when]))
+        }
+        if let maxRuns {
+            let left = runsLeft ?? maxRuns
+            parts.append(left == 1 ? C.End.runLeft : fill(C.End.runsLeft, ["count": String(left)]))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: C.separator)
+    }
+
+    public static func endText(_ schedule: ScheduleView, now: Date, timezone: String) -> String? {
+        endText(endAt: schedule.endAt, maxRuns: schedule.maxRuns, runsLeft: schedule.runsLeft, now: now, timezone: timezone)
+    }
+
+    /// "16 slots missed, 01:00–08:30": consecutive MISSED runs as one line.
+    public static func missedText(_ runs: [ScheduleRunView], timezone: String) -> String {
+        let times = runs.compactMap { parse($0.plannedAt) }.sorted()
+        guard let first = times.first, let last = times.last else { return fill(C.End.missed, ["count": String(runs.count), "from": "", "to": ""]) }
+        let a = localParts(first, timezone: timezone), b = localParts(last, timezone: timezone)
+        if a.month == b.month && a.day == b.day {
+            return fill(C.End.missed, ["count": String(runs.count), "from": a.time, "to": b.time])
+        }
+        return fill(C.End.missedDated, ["count": String(runs.count), "fromDate": dateText(first, timezone: timezone), "from": a.time,
+                                        "toDate": dateText(last, timezone: timezone), "to": b.time])
+    }
+
+    /// A run list, newest first, with each streak of two or more MISSED runs in a row (nothing else between them)
+    /// gathered into one entry; a single MISSED run stays a run.
+    public enum MissedCollapsed: Equatable, Sendable {
+        case run(ScheduleRunView)
+        case missed([ScheduleRunView])
+    }
+
+    public static func collapseMissed(_ runs: [ScheduleRunView]) -> [MissedCollapsed] {
+        var out: [MissedCollapsed] = []
+        var streak: [ScheduleRunView] = []
+        func close() {
+            if streak.count == 1 { out.append(.run(streak[0])) } else if !streak.isEmpty { out.append(.missed(streak)) }
+            streak = []
+        }
+        for run in runs {
+            if run.state == "MISSED" { streak.append(run) } else { close(); out.append(.run(run)) }
+        }
+        close()
+        return out
+    }
+
+    /// A timeline group's item, or a streak of two or more MISSED runs of one schedule drawn as one row.
+    public enum TimelineRowItem: Equatable, Sendable {
+        case item(TimelineItem)
+        case missed(ScheduleView, runs: [ScheduleRunView], at: String)
+    }
+
+    /// The web's `scheduleCollapseMissed`: per schedule, consecutive MISSED runs (in planned order, nothing else of
+    /// that schedule between them) become one row at the streak's last time; a single missed run stays a run.
+    public static func collapseMissedItems(_ items: [TimelineItem]) -> [TimelineRowItem] {
+        var bySchedule: [String: [(TimelineItem, ScheduleRunView)]] = [:]
+        for item in items {
+            if case .run(let s, let run, _) = item { bySchedule[s.id, default: []].append((item, run)) }
+        }
+        var streakOf: [String: [(TimelineItem, ScheduleRunView)]] = [:]
+        for list in bySchedule.values {
+            let sorted = list.sorted { (parse($0.1.plannedAt) ?? .distantPast) < (parse($1.1.plannedAt) ?? .distantPast) }
+            var streak: [(TimelineItem, ScheduleRunView)] = []
+            func close() {
+                if streak.count > 1 { for m in streak { streakOf[m.0.id] = streak } }
+                streak = []
+            }
+            for entry in sorted {
+                if entry.1.state == "MISSED" { streak.append(entry) } else { close() }
+            }
+            close()
+        }
+        var out: [TimelineRowItem] = []
+        var done: Set<String> = []
+        for item in items {
+            guard case .run(let s, _, _) = item, let streak = streakOf[item.id] else { out.append(.item(item)); continue }
+            let key = streak[0].0.id
+            if !done.insert(key).inserted { continue }
+            out.append(.missed(s, runs: streak.map(\.1), at: streak[streak.count - 1].0.at ?? ""))
+        }
+        return out
+    }
+
     /// Whether a row shows the repeat mark (↻) before its rule: a one-off does not.
     public static func ruleRepeats(_ rule: ScheduleRule) -> Bool {
         if case .once = rule { return false }
@@ -191,7 +305,7 @@ public enum ScheduleDisplay {
         fill(runsPerWeek == 1 ? C.Costs.runsOne : C.Costs.runsOther, ["count": String(runsPerWeek)])
     }
 
-    /// The Costs line, "Up to 7 runs a week, 30 min each", with the part the card sets in bold.
+    /// The Costs line, "Up to 7 runs a week", with the part the card sets in bold.
     public struct CostsParts: Equatable, Sendable {
         public let text: String
         public let before: String
@@ -199,9 +313,9 @@ public enum ScheduleDisplay {
         public let after: String
     }
 
-    public static func costsParts(runsPerWeek: Int, runLimitMinutes: Int) -> CostsParts {
+    public static func costsParts(runsPerWeek: Int) -> CostsParts {
         let emphasis = runsPerWeekText(runsPerWeek)
-        let text = fill(C.Costs.upTo, ["runs": emphasis, "minutes": String(runLimitMinutes)])
+        let text = fill(C.Costs.upTo, ["runs": emphasis])
         guard let range = text.range(of: emphasis) else {
             return CostsParts(text: text, before: text, emphasis: "", after: "")
         }
@@ -209,14 +323,13 @@ public enum ScheduleDisplay {
                           after: String(text[range.upperBound...]))
     }
 
-    public static func costsText(runsPerWeek: Int, runLimitMinutes: Int) -> String {
-        costsParts(runsPerWeek: runsPerWeek, runLimitMinutes: runLimitMinutes).text
+    public static func costsText(runsPerWeek: Int) -> String {
+        costsParts(runsPerWeek: runsPerWeek).text
     }
 
-    /// "Allowed: up to 7 runs a week, 30 min each", under This month.
-    public static func allowedText(runsPerWeek: Int, runLimitMinutes: Int) -> String {
-        fill(C.Costs.allowed, ["costs": fill(C.Costs.upToLower, ["runs": runsPerWeekText(runsPerWeek),
-                                                                 "minutes": String(runLimitMinutes)])])
+    /// "Allowed: up to 7 runs a week", under This month.
+    public static func allowedText(runsPerWeek: Int) -> String {
+        fill(C.Costs.allowed, ["costs": fill(C.Costs.runsOnly, ["runs": runsPerWeekText(runsPerWeek)])])
     }
 
     /// "14 runs · 41 min".
@@ -605,7 +718,6 @@ public enum ScheduleDisplay {
         if after.workspaceId != before.workspaceId { parts.append("WORKSPACE") }
         if (accessOrder[after.accessLevel] ?? 0) > (accessOrder[before.accessLevel] ?? 0) { parts.append("ACCESS_LEVEL") }
         if after.runsPerWeek > before.runsPerWeek { parts.append("RUNS_PER_WEEK") }
-        if after.runLimitMinutes > before.runLimitMinutes { parts.append("RUN_LIMIT") }
         if let hash = after.commandHash, hash != before.commandHash { parts.append("PROBE_COMMAND") }
         return parts
     }
@@ -617,12 +729,12 @@ public enum ScheduleDisplay {
         public let text: String
     }
 
-    /// The part a card is about: access first, then where it runs, how often, how long.
+    /// The part a card is about: access first, then where it runs, how often.
     static func headPart(_ widens: [String]) -> String? {
-        ["ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK", "RUN_LIMIT"].first(where: widens.contains)
+        ["ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK"].first(where: widens.contains)
     }
 
-    /// An envelope card's Now and Asked lines (board 2/2 ② ③). Now names the run limit only where it differs.
+    /// An envelope card's Now and Asked lines (board 2/2 ② ③).
     public static func envelopeSides(widens: [String], now: ScheduleEnvelope?, asked: ScheduleEnvelope,
                                      ruleNow: ScheduleRule? = nil, ruleAsked: ScheduleRule? = nil,
                                      workspaceNames: [String: String] = [:]) -> (now: EnvelopeSide?, asked: EnvelopeSide) {
@@ -638,10 +750,7 @@ public enum ScheduleDisplay {
                 let command = rule?.condition?.command ?? ""
                 return EnvelopeSide(lead: command, detail: "", text: command)
             }
-            let sameLimit = now?.runLimitMinutes == asked.runLimitMinutes
-            let costs = isNow && sameLimit
-                ? fill(C.Costs.runsOnly, ["runs": runsPerWeekText(e.runsPerWeek)])
-                : fill(C.Costs.upToLower, ["runs": runsPerWeekText(e.runsPerWeek), "minutes": String(e.runLimitMinutes)])
+            let costs = fill(C.Costs.runsOnly, ["runs": runsPerWeekText(e.runsPerWeek)])
             let lead = part == "WORKSPACE"
                 ? (workspaceNames[e.workspaceId] ?? e.workspaceId)
                 : rule.map { ruleText($0, form: .short) } ?? ""
@@ -664,7 +773,6 @@ public enum ScheduleDisplay {
         let part = headPart(widens)
         if part == "ACCESS_LEVEL", now?.accessLevel == "CHECK_ONLY" { return C.keep["ACCESS_LEVEL"]! }
         if part == "RUNS_PER_WEEK", now?.runsPerWeek == 1 { return C.keep["RUNS_PER_WEEK"]! }
-        if part == "RUN_LIMIT", let now { return fill(C.keep["RUN_LIMIT"]!, ["minutes": String(now.runLimitMinutes)]) }
         if part == "WORKSPACE", let workspaceName { return fill(C.keep["WORKSPACE"]!, ["workspace": workspaceName]) }
         if part == "PROBE_COMMAND" { return ScheduleConditionCopy.keep }
         return C.keep["other"]!
@@ -719,6 +827,29 @@ public enum ScheduleDisplay {
             note: envelopeNote(widens: envelope.widens))
     }
 
+    // MARK: - A change conversation (§8.2, board 03-change)
+
+    /// The opening's rows, in order, as label and text (the shared `scheduleChangeOpeningRows`).
+    public static func changeOpeningRows(_ opening: ScheduleChangeOpening) -> [(label: String, text: String)] {
+        [
+            (C.ChangeConversation.does, opening.does),
+            (C.ChangeConversation.when, opening.when),
+            (C.ChangeConversation.runsIn, opening.runsIn),
+            (C.ChangeConversation.may, opening.may),
+            (C.ChangeConversation.costs, opening.costs),
+        ]
+    }
+
+    /// "Change Codex stable check": the draft page's and the conversation's title.
+    public static func changeConversationTitle(_ title: String) -> String {
+        fill(C.ChangeConversation.title, ["title": title])
+    }
+
+    /// "What should change about Codex stable check? This is what it does now:".
+    public static func changeConversationLead(_ title: String) -> String {
+        fill(C.ChangeConversation.lead, ["title": title])
+    }
+
     // MARK: - History and the change line
 
     /// Who a history entry names: You, Session or Run — and You allowed for a change a session or a run asked for
@@ -733,9 +864,8 @@ public enum ScheduleDisplay {
     }
 
     static func fieldValueText(_ field: String, _ value: JSONValue?, names: [String: String]) -> String {
-        guard let value, value != .null else { return field == "endAt" ? C.History.noEnd : "" }
+        guard let value, value != .null else { return field == "endAt" || field == "maxRuns" ? C.History.noEnd : "" }
         if field == "accessLevel" { return C.access[value.asString ?? ""]?.label ?? (value.asString ?? "") }
-        if field == "runLimitMinutes" { return fill(C.History.minutes, ["minutes": value.asString ?? ""]) }
         if field == "workspaceId" { return names[value.asString ?? ""] ?? (value.asString ?? "") }
         return value.asString ?? ""
     }
@@ -807,9 +937,22 @@ public enum ScheduleDisplay {
     /// The web takes the first key the change wrote; a Swift dictionary has no order, so the field list's
     /// order (`history.fields`) stands in for it.
     static func orderedFirst(after: [String: JSONValue], among fields: [String]) -> String? {
-        let order = ["title", "prompt", "intent", "rule", "timezone", "endAt", "accessLevel", "runLimitMinutes",
-                     "workspaceId"]
+        let order = ["title", "prompt", "intent", "rule", "timezone", "endAt", "maxRuns", "accessLevel", "workspaceId"]
         return order.first(where: fields.contains) ?? fields.first
+    }
+
+    /// A person's rename as the history says it (§8.4 *Rename*): "Renamed from “Codex check”". Nil for any other
+    /// record, an agent's new title included (web `scheduleRenamedText`).
+    public static func renamedText(_ record: ScheduleChangeRecord) -> String? {
+        guard record.changedBy == "USER", record.after.count == 1, record.after["title"] != nil,
+              let before = record.before else { return nil }
+        return fill(C.History.renamed, ["title": before["title"]?.asString ?? ""])
+    }
+
+    /// The title a rename field would save: trimmed, and nil when that is empty or the name it opened with.
+    public static func renameTitle(_ draft: String, from title: String) -> String? {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed == title.trimmingCharacters(in: .whitespacesAndNewlines) ? nil : trimmed
     }
 
     public static func recordText(_ record: ScheduleChangeRecord, names: [String: String] = [:]) -> String {

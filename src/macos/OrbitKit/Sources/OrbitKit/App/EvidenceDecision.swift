@@ -750,11 +750,13 @@ public enum EvidenceDecisions {
         return FoldedClaim(text: String(trimmed.prefix(clamp)) + "…", folded: true)
     }
 
-    /// The line under the claim: which task, which revision, which standard. Identity, not
-    /// substance, which is why it sits below the claim and above nothing.
-    public static func meta(_ row: EvidenceDecisionRow) -> String {
+    /// The line under the claim: which task, which revision, which standard, and when that
+    /// revision was submitted (web's meta line). Identity, not substance, which is why it sits
+    /// below the claim and above nothing.
+    public static func meta(_ row: EvidenceDecisionRow, now: Date = Date()) -> String {
         "\(row.taskId) · rev \(row.evidenceRevision) · "
             + (row.criterion.map(\.key) ?? noCriterion)
+            + (row.submittedAt.map { " · \(receiptTime($0, now: now))" } ?? "")
     }
 
     /// The gaps split into the ones shown and the ones counted.
@@ -862,26 +864,20 @@ public enum EvidenceDecisions {
         "\(open ? "Hide" : "Show") the \(decided.decision == .confirm ? "note" : "reason")"
     }
 
-    private static let receiptClockFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .none
-        f.timeStyle = .short
-        return f
-    }()
-    private static let receiptDayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .short
-        f.timeStyle = .short
-        return f
-    }()
-
-    /// When a receipt says it was decided: the clock on the day it happened, the date as well after
-    /// — a bare "5:42" on a receipt a week old reads as this morning. Web's `decisionReceiptTime`,
-    /// same rule.
+    /// When a receipt says it was decided: the clock on the day it happened, `M/D` before it after
+    /// — a bare "5:42" on a receipt a week old reads as this morning. The rule every receipt keeps
+    /// (`OwnerConfirmations.receiptTime`, decision D4 A; web `decisionReceiptTime`).
     public static func receiptTime(_ decidedAt: String, now: Date = Date()) -> String {
-        guard let at = ThinkingSummary.date(decidedAt) else { return decidedAt }
-        let sameDay = Calendar.current.isDate(at, inSameDayAs: now)
-        return (sameDay ? receiptClockFormatter : receiptDayFormatter).string(from: at)
+        OwnerConfirmations.receiptTime(decidedAt, now: now) ?? decidedAt
+    }
+
+    /// When the card's version was submitted, as the card's head says it beside the provenance mark
+    /// (board evidence-waits-for-coordinator; web `evidenceSubmittedLine`). Nil for a card with no
+    /// row to read, a row from a server that sends no time, or a time that does not parse.
+    public static func submittedLine(_ standing: EvidenceDecisionStanding, now: Date = Date()) -> String? {
+        guard let at = standing.row?.submittedAt,
+              let time = OwnerConfirmations.receiptTime(at, now: now) else { return nil }
+        return "submitted \(time)"
     }
 
     /// The receipt's line: which answer, to which revision, and when — web's `decisionReceiptLine`,

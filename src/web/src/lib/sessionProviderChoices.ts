@@ -197,7 +197,8 @@ export function brandForProvider(
   if (slug === AgentProvider.DSH && !presetSlug) presetSlug = DSH_PRESET_SLUG;
   const presetKey = presetSlug ?? ENGINE_PRESET[slug];
   const preset = presetKey ? PROVIDER_PRESETS.find((p) => p.slug === presetKey) : undefined;
-  if (preset) return { brand: preset.brand, glyphKey: preset.slug };
+  // A coding plan wears its vendor's mark.
+  if (preset) return { brand: preset.brand, glyphKey: preset.planOf ?? preset.slug };
   return ENGINE_BRAND[slug] ?? { brand: NEUTRAL_BRAND(label) };
 }
 
@@ -217,14 +218,21 @@ export function defaultModelLabel(
   return model || 'Managed by the provider';
 }
 
+/** Whether the runner reports another of the engine's accounts signed in. The engine's own `auth`
+ *  is Default's sign-in; an engine that keeps accounts can run a session on one of the others while
+ *  Default is signed out, so that alone is not the engine being signed out. */
+function anAccountSignedIn(health?: RunnerEngineHealth): boolean {
+  return !!health?.accounts?.some((account) => account.auth === 'yes');
+}
+
 /** Why an engine can't run a session on that machine, or undefined when it can. Missing outranks
  *  signed out — a CLI that isn't installed has nothing to sign into. Only the CLI's own "no"
- *  counts for auth: `unknown` is an engine that wouldn't answer, which is not evidence enough to
- *  take the choice away. */
+ *  counts for auth, and only while none of its other accounts is signed in: `unknown` is an engine
+ *  that wouldn't answer, which is not evidence enough to take the choice away. */
 function engineBlocker(health?: RunnerEngineHealth): string | undefined {
   if (!health) return undefined;
   if (!health.installed) return 'Not installed';
-  if (health.auth === 'no') return 'Not signed in';
+  if (health.auth === 'no' && !anAccountSignedIn(health)) return 'Not signed in';
   return undefined;
 }
 
@@ -249,7 +257,7 @@ function dshBlocker(runner: DshRunnerFacts | null | undefined): string | undefin
 function cursorBlocker(runner: CursorRunnerFacts | null | undefined, health?: RunnerEngineHealth, login = false): string | undefined {
   const state = cursorRunnerState(runner);
   if (state !== 'ready') return CURSOR_STATE_LABEL[state];
-  return login && health?.auth === 'no' ? 'Not signed in' : undefined;
+  return login ? engineBlocker(health) : undefined;
 }
 
 /** Antigravity admission uses the runner capability the server reads when dispatching. */
@@ -363,10 +371,10 @@ function accountChoices(
       label: accountNameOf(account),
       ...(quota
         ? {
-            // Antigravity's buckets say what is left, under agy's own names for them.
+            // Antigravity's buckets go by agy's own names for them (gemini-5h).
             quota: quota.remaining
               ? `${quota.groupLabel ?? quota.label} ${quota.percent}% left`
-              : `${compactWindowLabel(quota.label)} ${quota.percent}%`,
+              : `${engine === AgentProvider.ANTIGRAVITY ? (quota.groupLabel ?? quota.label) : compactWindowLabel(quota.label)} ${quota.percent}%`,
             ...(quota.nearLimit ? { nearLimit: true } : {}),
           }
         : {}),
@@ -520,6 +528,7 @@ const KEY_VENDORS: Readonly<Record<string, string>> = {
   glm: 'Z.AI',
   minimax: 'MiniMax',
   qwen: 'Qwen',
+  'qwen-coding-plan': 'Qwen',
 };
 
 /** A key as a sentence names it, lowercase for the middle of one: `the DeepSeek key “DeepSeek 2”` —

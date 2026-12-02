@@ -226,7 +226,21 @@ struct MainCheckoutResultRow: View {
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
     let result: MainCheckoutActionResult
+    /// GIT_IDENTITY_MISSING: the refused action, sent again once the identity is saved.
+    var retry: MainCheckoutRetry? = nil
+    /// This line's own place in the transcript, to tell whether a later set_identity answered it.
+    var item: MainCheckoutNoticeItem? = nil
     @State private var showingDiff = false
+
+    /// The form shows until a set_identity written after this line saved an identity.
+    private func asksIdentity(_ ctx: MainCheckoutContext) -> Bool {
+        guard result.code == "GIT_IDENTITY_MISSING", retry != nil, ctx.actionsSupported, ctx.workspaceID != nil else { return false }
+        let later = console.state.items.compactMap { other -> MainCheckoutActionResult? in
+            guard case .mainCheckout(let m) = other, m.seq > (item?.seq ?? -1) else { return nil }
+            return m.result
+        }
+        return !MainCheckoutCopy.identityAnswered(result, laterResults: later)
+    }
 
     var body: some View {
         let ctx = MainCheckoutContext(app: app, console: console)
@@ -234,23 +248,30 @@ struct MainCheckoutResultRow: View {
         let line = MainCheckoutCopy.resultLine(result, view: .init(sessionId: console.sessionID,
                                                                    targetTitle: target?.title,
                                                                    isolated: ctx.isolated))
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: line.tone == .ok ? "checkmark" : "exclamationmark")
-                .font(.orbitLabel.weight(.bold))
-                .foregroundStyle(line.tone == .ok ? Color.green : Color.orange)
-                .frame(width: 12)
-            Text(attributed(line))
-                .font(.orbitLabel)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .environment(\.openURL, OpenURLAction { url in
-                    perform(url.host ?? "", ctx: ctx)
-                    return .handled
-                })
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: line.tone == .ok ? "checkmark" : "exclamationmark")
+                    .font(.orbitLabel.weight(.bold))
+                    .foregroundStyle(line.tone == .ok ? Color.green : Color.orange)
+                    .frame(width: 12)
+                Text(attributed(line))
+                    .font(.orbitLabel)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .environment(\.openURL, OpenURLAction { url in
+                        perform(url.host ?? "", ctx: ctx)
+                        return .handled
+                    })
+            }
+            .accessibilityIdentifier("main-checkout-result")
+            if asksIdentity(ctx), let retry, let workspaceID = ctx.workspaceID {
+                MainCheckoutIdentityForm(model: console.mainCheckout, result: result, retry: retry,
+                                         workspaceID: workspaceID)
+                    .padding(.leading, 20)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("main-checkout-result")
-        .sheet(isPresented: $showingDiff) { DiffSheet(console: console) }
+        .sheet(isPresented: $showingDiff) { DiffSheet(console: console, startOnAllChanges: true) }
     }
 
     private func attributed(_ line: MainCheckoutCopy.ResultLine) -> AttributedString {
@@ -300,6 +321,77 @@ struct MainCheckoutResultRow: View {
     }
 }
 
+/// Under a GIT_IDENTITY_MISSING line: git's name and email for that repository, empty unless git already has one
+/// of them (never guessed from the Orbit account). Saving sends set_identity, then the refused action again.
+struct MainCheckoutIdentityForm: View {
+    let model: MainCheckoutModel
+    let result: MainCheckoutActionResult
+    let retry: MainCheckoutRetry
+    let workspaceID: String
+    @State private var name: String
+    @State private var email: String
+    @State private var tried = false
+    @State private var saving = false
+    @State private var refusal: String?
+
+    init(model: MainCheckoutModel, result: MainCheckoutActionResult, retry: MainCheckoutRetry, workspaceID: String) {
+        self.model = model
+        self.result = result
+        self.retry = retry
+        self.workspaceID = workspaceID
+        _name = State(initialValue: result.identityName ?? "")
+        _email = State(initialValue: result.identityEmail ?? "")
+    }
+
+    private var nameError: String? { tried ? MainCheckoutCopy.identityFieldError(.name, name) : nil }
+    private var emailError: String? { tried ? MainCheckoutCopy.identityFieldError(.email, email) : nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            field(MainCheckoutCopy.identityName, text: $name, error: nameError, id: "main-checkout-identity-name")
+            field(MainCheckoutCopy.identityEmail, text: $email, error: emailError, id: "main-checkout-identity-email")
+            Text(MainCheckoutCopy.identityNote(root: result.root))
+                .font(.orbitLabel).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("main-checkout-identity-note")
+            if let refusal {
+                Text(refusal).font(.orbitLabel).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            Button { Task { await submit() } } label: {
+                Text(saving ? MainCheckoutCopy.identitySaving : MainCheckoutCopy.identitySubmit)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(saving || model.sending)
+            .accessibilityIdentifier("main-checkout-identity-submit")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("main-checkout-identity")
+    }
+
+    private func field(_ label: String, text: Binding<String>, error: String?, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.orbitLabel).foregroundStyle(.secondary)
+            TextField("", text: text)
+                .textFieldStyle(.roundedBorder)
+                .disabled(saving)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier(id)
+            if let error { Text(error).font(.orbitLabel).foregroundStyle(.red) }
+        }
+    }
+
+    private func submit() async {
+        tried = true
+        guard MainCheckoutCopy.identityFieldError(.name, name) == nil,
+              MainCheckoutCopy.identityFieldError(.email, email) == nil else { return }
+        saving = true
+        refusal = nil
+        defer { saving = false }
+        let answer = await model.setIdentity(workspaceID: workspaceID, name: name, email: email, retry: retry)
+        if let answer, answer.status != "done" { refusal = MainCheckoutCopy.resultLine(answer).text }
+    }
+}
+
 // MARK: - board 02: the review sheet
 
 /// The main checkout's review, the web's drawer as a sheet: the files (each chosen when it opens), the
@@ -315,6 +407,8 @@ struct MainCheckoutReviewSheet: View {
     var console: ConsoleModel?
     /// The files Discard asks about, while its confirmation is up.
     @State private var discarding: [String]?
+    /// The folded "Not pushed" list, unfolded by its "N more" row.
+    @State private var allCommits = false
 
     var body: some View {
         NavigationStack {
@@ -352,28 +446,45 @@ struct MainCheckoutReviewSheet: View {
                 Divider()
                 // The ways out sit with the files they act on: under the list, never under the diff.
                 let actions = read.actionsSupported && !read.snapshot.files.isEmpty
+                // Board 02-native B and D: the commits not pushed, alone when clean, folded below the files when not.
+                let notPushed = MainCheckoutNotPushed.make(snapshot: read.snapshot, expanded: allCommits)
+                let onlyCommits = notPushed != nil && read.snapshot.files.isEmpty
                 #if os(macOS)
-                HStack(spacing: 0) {
+                if let notPushed, onlyCommits {
+                    ScrollView { notPushedGroup(notPushed, fillsSheet: true) }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                } else {
+                    HStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            fileList(read)
+                            if let notPushed { notPushedGroup(notPushed) }
+                            if actions {
+                                Divider()
+                                actionBar(read)
+                            }
+                        }
+                        .frame(width: 280)
+                        Divider()
+                        diffPane
+                    }
+                }
+                #else
+                if let notPushed, onlyCommits {
+                    // Nothing to choose: the empty file chooser is left out, and the group is the sheet —
+                    // all of the runner's commits, then the past-the-cap line, scroll as one.
+                    ScrollView { notPushedGroup(notPushed, fillsSheet: true) }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                } else {
                     VStack(spacing: 0) {
-                        fileList(read)
+                        fileList(read).frame(maxHeight: 210)
+                        if let notPushed { notPushedGroup(notPushed) }
                         if actions {
                             Divider()
                             actionBar(read)
                         }
-                    }
-                    .frame(width: 280)
-                    Divider()
-                    diffPane
-                }
-                #else
-                VStack(spacing: 0) {
-                    fileList(read).frame(maxHeight: 210)
-                    if actions {
                         Divider()
-                        actionBar(read)
+                        diffPane
                     }
-                    Divider()
-                    diffPane
                 }
                 #endif
             }
@@ -468,6 +579,94 @@ struct MainCheckoutReviewSheet: View {
         }
     }
 
+    // MARK: the commits not pushed (board 02-native B, C and D)
+
+    /// "Not pushed · N": the runner's commits, newest first, in an inset group. Alone when the checkout is
+    /// clean; when it is dirty it sits below the files, folded to the newest one and "N more".
+    /// `fillsSheet`: a clean checkout, where the group is the whole sheet and its scroll carries the
+    /// past-the-cap line with the rows. Otherwise a long unfolded list scrolls inside the group.
+    private func notPushedGroup(_ group: MainCheckoutNotPushed, fillsSheet: Bool = false) -> some View {
+        let rows = VStack(spacing: 0) {
+            ForEach(Array(group.shown.enumerated()), id: \.element.id) { index, commit in
+                if index > 0 { Divider().padding(.leading, 32) }
+                NavigationLink {
+                    MainCheckoutCommitView(model: model, workspaceID: workspaceID, commit: commit,
+                                           onDone: { dismiss() })
+                } label: {
+                    notPushedRow(commit)
+                }
+                .buttonStyle(.plain)
+            }
+            if group.hidden > 0 {
+                if !group.shown.isEmpty { Divider().padding(.leading, 32) }
+                Button { allCommits = true } label: {
+                    HStack(spacing: 8) {
+                        Text(MainCheckoutCopy.moreCommits(group.hidden))
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                        Spacer(minLength: 6)
+                        Image(systemName: "chevron.right").font(.orbitMeta).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("main-checkout-more-commits")
+            }
+        }
+        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(group.heading)
+                .font(.orbitLabel)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+                .accessibilityIdentifier("main-checkout-not-pushed")
+            if fillsSheet || group.shown.count <= 4 {
+                rows
+            } else {
+                ScrollView { rows }.frame(maxHeight: 300)
+            }
+            if group.notListed > 0 {
+                Text(MainCheckoutCopy.moreNotListed(group.notListed))
+                    .font(.orbitMeta).foregroundStyle(.secondary)
+                    .padding(.horizontal, 14).padding(.top, 6)
+            }
+            Text(group.footer)
+                .font(.orbitMeta).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 10)
+        }
+    }
+
+    /// One commit as the worktree's commit list draws it: subject, then short sha · age · file count.
+    private func notPushedRow(_ commit: BranchCommit) -> some View {
+        HStack(spacing: 10) {
+            Circle().fill(Color.secondary).frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                    .font(.orbitLabel.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine)
+                    Text(commitMeta(commit))
+                }
+                .font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Image(systemName: "chevron.right").font(.orbitMeta).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("main-checkout-commit-\(commit.sha)")
+    }
+
+    private func commitMeta(_ commit: BranchCommit) -> String {
+        let n = commit.files.count
+        let files = "\(n)\(commit.filesTruncated == true ? "+" : "") \(n == 1 ? "file" : "files")"
+        if let ago = RelativeTime.ago(commit.committedAt) { return "· \(ago) · \(files)" }
+        return "· \(files)"
+    }
+
     @ViewBuilder
     private var diffPane: some View {
         ScrollView([.vertical]) {
@@ -512,9 +711,13 @@ struct MainCheckoutReviewSheet: View {
                     .font(.orbitLabel).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            commitButton(read, branch: branch, chosen: chosen)
-            discardButton(read, chosen: chosen)
-            HStack(spacing: 8) { moveMenu(read, chosen: chosen); moreMenu(read, chosen: chosen) }
+            // Board main-checkout-more-menu: ⋯ trails Discard, or Commit on a runner without Discard; never alone on a row.
+            if read.discardSupported == true {
+                commitButton(read, branch: branch, chosen: chosen)
+                HStack(spacing: 8) { discardButton(read, chosen: chosen); moreMenu(read, chosen: chosen) }
+            } else {
+                HStack(spacing: 8) { commitButton(read, branch: branch, chosen: chosen); moreMenu(read, chosen: chosen) }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
@@ -534,16 +737,13 @@ struct MainCheckoutReviewSheet: View {
         }
     }
 
-    /// Only on a runner that can: an older one would refuse it.
-    @ViewBuilder
+    /// Only on a runner that can (`actionBar` asks): an older one would refuse it.
     private func discardButton(_ read: MainCheckoutRead, chosen: [String]) -> some View {
-        if read.discardSupported == true {
-            Button(role: .destructive) { discarding = chosen } label: {
-                Text(MainCheckoutCopy.discardButton(chosen: chosen.count)).frame(maxWidth: .infinity)
-            }
-            .controlSize(.large)
-            .disabled(!model.selection.canCommit || read.snapshot.head == nil)
+        Button(role: .destructive) { discarding = chosen } label: {
+            Text(MainCheckoutCopy.discardButton(chosen: chosen.count)).frame(maxWidth: .infinity)
         }
+        .controlSize(.large)
+        .disabled(!model.selection.canCommit || read.snapshot.head == nil)
     }
 
     private func commitButton(_ read: MainCheckoutRead, branch: String, chosen: [String]) -> some View {
@@ -569,39 +769,44 @@ struct MainCheckoutReviewSheet: View {
         return all.filter { $0.id == opened } + all.filter { $0.id != opened }
     }
 
-    private func moveMenu(_ read: MainCheckoutRead, chosen: [String]) -> some View {
-        Menu {
-            if targets.isEmpty { Text(MainCheckoutCopy.noTargets) }
-            ForEach(targets) { session in
-                let busy = WorktreeBarLogic.turnActive(status: session.effectiveRunStatus,
-                                                       runningSubagents: session.runningSubagentCount, sending: false)
-                Button {
-                    send { requestId, from in
-                        .move(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, files: chosen,
-                              targetSessionId: session.id, requestId: requestId, from: from)
-                    }
-                } label: {
-                    Text("\(session.title ?? "Untitled") · \(session.branch ?? "")")
-                    if busy { Text(MainCheckoutCopy.targetBusy) }
-                    else if session.id == console?.sessionID { Text(MainCheckoutCopy.targetOpenedFrom) }
-                }
-                .disabled(busy)
-            }
-        } label: {
-            Text(MainCheckoutCopy.moveToAWorktree)
-        }
-        .fixedSize()
-        .disabled(!model.selection.canMove)
-    }
-
+    /// Board main-checkout-more-menu ②: what acts on the chosen files first, then, under a divider, what acts on
+    /// the whole checkout. Move is left out when there is no other session to move to.
     private func moreMenu(_ read: MainCheckoutRead, chosen: [String]) -> some View {
         Menu {
+            if !targets.isEmpty {
+                if model.selection.canMove {
+                    Menu(MainCheckoutCopy.moveFiles(chosen: chosen.count)) {
+                        ForEach(targets) { session in
+                            let busy = WorktreeBarLogic.turnActive(status: session.effectiveRunStatus,
+                                                                   runningSubagents: session.runningSubagentCount, sending: false)
+                            Button {
+                                send { requestId, from in
+                                    .move(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, files: chosen,
+                                          targetSessionId: session.id, requestId: requestId, from: from)
+                                }
+                            } label: {
+                                Text("\(session.title ?? "Untitled") · \(session.branch ?? "")")
+                                if busy { Text(MainCheckoutCopy.targetBusy) }
+                                else if session.id == console?.sessionID { Text(MainCheckoutCopy.targetOpenedFrom) }
+                            }
+                            .disabled(busy)
+                        }
+                    }
+                } else {
+                    Button {} label: {
+                        Text(MainCheckoutCopy.moveFiles(chosen: 0))
+                        Text(MainCheckoutCopy.chooseFilesFirst)
+                    }
+                    .disabled(true)
+                }
+                Divider()
+            }
             Button {
                 send { requestId, from in
                     .rescue(root: read.snapshot.root, fingerprint: read.snapshot.fingerprint, requestId: requestId, from: from)
                 }
             } label: {
-                Text(MainCheckoutCopy.saveAndClean)
+                Text(MainCheckoutCopy.saveAllAndClean(total: read.snapshot.fileCount, truncated: read.snapshot.truncated))
                 Text(MainCheckoutCopy.saveAndCleanHint)
             }
             if let console {
@@ -617,9 +822,12 @@ struct MainCheckoutReviewSheet: View {
         } label: {
             Image(systemName: "ellipsis").frame(minWidth: 28, minHeight: 22)
         }
+        .menuStyle(.button)
+        .controlSize(.large)
         .menuIndicator(.hidden)
         .fixedSize()
-        .accessibilityLabel("More")
+        .help(MainCheckoutCopy.moreActions)
+        .accessibilityLabel(MainCheckoutCopy.moreActions)
     }
 
     /// Send, and on the server's acceptance close the sheet: the outcome comes back as a line.
@@ -630,6 +838,121 @@ struct MainCheckoutReviewSheet: View {
                 dismiss()
             }
         }
+    }
+}
+
+/// A commit a "Not pushed" row opens (board 02-native C): the worktree's commit screen, its message, that
+/// commit's own files, and a back button that names where it came from. Its files' patches are read with
+/// `commit=<sha>`, so they hold this commit and not the branch's whole change.
+struct MainCheckoutCommitView: View {
+    let model: MainCheckoutModel
+    let workspaceID: String
+    let commit: BranchCommit
+    /// Closes the review sheet; the back button pops to it instead.
+    let onDone: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let stat = WorktreeBarLogic.commitStat(commit)
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                        .font(.headline).textSelection(.enabled)
+                    HStack(spacing: 5) {
+                        if let ago = RelativeTime.ago(commit.committedAt) {
+                            Text(ago)
+                            Text("·")
+                        }
+                        Text("+\(stat.add)").foregroundStyle(.green).font(.orbitMono)
+                        Text("−\(stat.del)").foregroundStyle(.red).font(.orbitMono)
+                        Text("· \(commit.files.count) \(commit.files.count == 1 ? "file" : "files")")
+                        if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) { Text("· \(saved)") }
+                    }
+                    .font(.orbitMeta).foregroundStyle(.secondary)
+                    if let body = commit.body, !body.isEmpty {
+                        Text(body).font(.orbitLabel).textSelection(.enabled).padding(.top, 2)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Section {
+                ForEach(commit.changedFiles) { file in
+                    NavigationLink {
+                        MainCheckoutCommitDiffView(model: model, workspaceID: workspaceID,
+                                                   sha: commit.sha, path: file.path)
+                    } label: {
+                        DiffFileRow(file: file)
+                    }
+                    .accessibilityIdentifier("main-checkout-commit-file-\(file.path)")
+                }
+            } header: {
+                Text("Files")
+            }
+        }
+        .navigationTitle(WorktreeBarLogic.shortSha(commit.sha))
+        .accessibilityIdentifier("main-checkout-commit-screen")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: backPlacement) {
+                Button { dismiss() } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left")
+                        Text(MainCheckoutCopy.notPushed)
+                    }
+                }
+                .accessibilityIdentifier("main-checkout-commit-back")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { onDone() }
+            }
+        }
+    }
+
+    private var backPlacement: ToolbarItemPlacement {
+        #if os(iOS)
+        .navigationBarLeading
+        #else
+        .navigation
+        #endif
+    }
+}
+
+/// One file of a commit's patch, read from the main checkout with `commit=<sha>` and `<path>`.
+struct MainCheckoutCommitDiffView: View {
+    let model: MainCheckoutModel
+    let workspaceID: String
+    let sha: String
+    let path: String
+
+    var body: some View {
+        ScrollView([.vertical]) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let diff = model.commitDiff(sha: sha, path: path) {
+                    if diff.binary {
+                        Text(MainCheckoutCopy.binaryFile).font(.orbitLabel).foregroundStyle(.secondary)
+                    } else if let patch = diff.patch, !patch.isEmpty {
+                        Text(DiffFileView.colorize(patch).0).font(.orbitDiffLine).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if diff.patchTruncated == true {
+                            Text(MainCheckoutCopy.patchCut).font(.orbitMeta).foregroundStyle(.secondary)
+                        }
+                    }
+                } else if model.isLoadingCommitDiff(sha: sha, path: path) {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle(path)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task { await model.loadCommitDiff(workspaceID: workspaceID, sha: sha, path: path) }
     }
 }
 

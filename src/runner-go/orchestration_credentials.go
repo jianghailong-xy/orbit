@@ -42,7 +42,7 @@ func validatePrivateDirectory(path string) error {
 	if runtime.GOOS != "windows" && info.Mode().Perm() != orchestrationCredentialDirPerm {
 		return fmt.Errorf("%s has permissions %04o, want 0700", path, info.Mode().Perm())
 	}
-	return nil
+	return privateACLProblem(path)
 }
 
 func ensureOrchestrationCredentialsDir() error {
@@ -55,9 +55,9 @@ func ensureOrchestrationCredentialsDir() error {
 	if err != nil && !os.IsExist(err) {
 		return err
 	}
-	if err == nil && runtime.GOOS != "windows" {
-		// Make the intended mode independent of the process umask.
-		if err := os.Chmod(dir, orchestrationCredentialDirPerm); err != nil {
+	if err == nil {
+		// Make the intended mode independent of the process umask (on Windows: the owner-only DACL).
+		if err := chmodPrivate(dir, orchestrationCredentialDirPerm); err != nil {
 			return err
 		}
 	}
@@ -74,6 +74,9 @@ func validatePrivateCredentialFile(path string) (os.FileInfo, error) {
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm() != orchestrationCredentialFilePerm {
 		return nil, fmt.Errorf("%s has permissions %04o, want 0600", path, info.Mode().Perm())
+	}
+	if err := privateACLProblem(path); err != nil {
+		return nil, err
 	}
 	return info, nil
 }
@@ -164,7 +167,7 @@ func storeOrchestrationCredential(sessionID, token string) error {
 		return err
 	}
 
-	tmp, err := os.CreateTemp(orchestrationCredentialsDir(), ".credential-*")
+	tmp, err := os.CreateTemp(orchestrationCredentialsDir(), orchestrationCredentialTempPrefix+"*")
 	if err != nil {
 		return err
 	}
@@ -176,7 +179,7 @@ func storeOrchestrationCredential(sessionID, token string) error {
 			_ = os.Remove(tmpPath)
 		}
 	}()
-	if err := tmp.Chmod(orchestrationCredentialFilePerm); err != nil {
+	if err := fchmodPrivate(tmp, orchestrationCredentialFilePerm); err != nil {
 		return err
 	}
 	if _, err := io.WriteString(tmp, token); err != nil {
@@ -236,10 +239,29 @@ func stageOrchestrationCredential(job *ClaimedSession) error {
 	return storeOrchestrationCredential(job.SessionID, job.OrchestrationToken)
 }
 
+// orchestrationCredentialTempPrefix names the temporary file a store writes before it renames it over the
+// session's credential (storeOrchestrationCredential).
+const orchestrationCredentialTempPrefix = ".credential-"
+
 // pruneOrchestrationCredentials removes credentials left by a crashed runner,
 // retaining only the exact session ids returned by reclaim. Unsafe or non-file
-// entries are never followed or removed.
+// entries are never followed or removed. A store's temporary file is left alone:
+// it may be a live refresh's (pruneOrchestrationTemporaries removes a crashed one).
 func pruneOrchestrationCredentials(liveSet map[string]bool) error {
+	return pruneOrchestrationEntries(func(name string) bool {
+		return liveSet[name] || strings.HasPrefix(name, orchestrationCredentialTempPrefix)
+	})
+}
+
+// pruneOrchestrationTemporaries removes the temporary files a crashed store left. Only a process that has
+// stored nothing yet may call it: a live store's would go too.
+func pruneOrchestrationTemporaries() error {
+	return pruneOrchestrationEntries(func(name string) bool {
+		return !strings.HasPrefix(name, orchestrationCredentialTempPrefix)
+	})
+}
+
+func pruneOrchestrationEntries(keep func(name string) bool) error {
 	dir := orchestrationCredentialsDir()
 	if err := validatePrivateDirectory(dir); err != nil {
 		if os.IsNotExist(err) {
@@ -254,7 +276,7 @@ func pruneOrchestrationCredentials(liveSet map[string]bool) error {
 	var errs []error
 	for _, entry := range entries {
 		name := entry.Name()
-		if liveSet[name] {
+		if keep(name) {
 			continue
 		}
 		if err := validatePathSegmentID(name); err != nil {

@@ -7,6 +7,16 @@ import XCTest
 /// these catch drift between OrbitKit and the wire, not just self-consistency.
 final class SessionCreatedTasksTests: XCTestCase {
 
+    func testActiveTaskTipsOmitZeroCountsAndPluralize() {
+        XCTAssertEqual(SessionCreatedTasksActive(running: 2, queued: 1).tip, "2 tasks running · 1 queued")
+        XCTAssertEqual(SessionCreatedTasksActive(running: 1, queued: 2).tip, "1 task running · 2 queued")
+        XCTAssertEqual(SessionCreatedTasksActive(running: 1, queued: 0).tip, "1 task running")
+        XCTAssertEqual(SessionCreatedTasksActive(running: 2, queued: 0).tip, "2 tasks running")
+        XCTAssertEqual(SessionCreatedTasksActive(running: 0, queued: 1).tip, "1 task queued")
+        XCTAssertEqual(SessionCreatedTasksActive(running: 0, queued: 2).tip, "2 tasks queued")
+        XCTAssertEqual(SessionCreatedTasksActive(running: 0, queued: 0).tip, "")
+    }
+
     private let taskID = "34TcwNgAIo6tGUiIKjqnQ"
     private let taskUUID = "01a0cca7-8609-70ed-a0e2-d4b55b832b60"
 

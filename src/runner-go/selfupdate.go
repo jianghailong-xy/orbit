@@ -905,7 +905,7 @@ func installRelease(server, key string, manifest Manifest, exe string, runProbe 
 	}
 
 	asset := "orbit-" + key + ".gz"
-	client := &http.Client{Timeout: 120 * time.Second}
+	client := &http.Client{Timeout: 300 * time.Second}
 	resp, err := client.Get(server + "/dl/" + manifest.dir + asset)
 	if err != nil {
 		logf("download failed: " + err.Error() + "\n")
@@ -985,8 +985,8 @@ func giveToDirOwner(path, dir string) {
 	if err != nil {
 		return
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		_ = os.Lchown(path, int(st.Uid), int(st.Gid))
+	if st, ok := unixStatOf(fi); ok {
+		_ = os.Lchown(path, int(st.uid), int(st.gid))
 	}
 }
 

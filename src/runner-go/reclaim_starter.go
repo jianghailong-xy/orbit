@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 )
 
-// reclaimStartWorkers bounds how many reclaimed sessions start at once. Each start is a few git
+// reclaimStartWorkers bounds how many reclaimed cold sessions start at once. Each start is a few git
 // commands and a volume sync, and git takes its own locks in the repository the sessions share, so a
 // handful at once is enough to keep a restart's queue moving without piling them all onto one disk.
+// A session the reclaim starts active (RUNNING) is not theirs: it takes a turn permit and an engine, so
+// those start one at a time on a line of their own, each once its permit is free (run, admit).
 const reclaimStartWorkers = 4
 
 // reclaimStarter starts a reclaim's sessions in the background, in the order the reclaim handed them
@@ -40,6 +43,11 @@ const reclaimStartWorkers = 4
 type reclaimStarter struct {
 	pool  *sessionPool
 	start func(reclaimedStart)
+	// admit, if set before run, returns once a session the reclaim starts active may take its turn permit
+	// (sessionPool.waitReclaimPermit): a free slot, and memory for one more turn. The permit line calls it before
+	// each such start, one at a time; a claim's own start of a queued session (settle) does not, since the claim
+	// was already admitted.
+	admit func()
 	// onStarted, if set before run, is told each session whose start has ended, once the pool no longer
 	// counts it as being reclaimed. A session given up without a start is told too.
 	onStarted func(sessionID string)
@@ -53,6 +61,11 @@ type reclaimStarter struct {
 	// takeover at a time with takeover.
 	takeoverMany func(jobs []*ClaimedSession) ([]idleTakeover, error)
 	batchSize    func() int
+	// onRestRead, if set before run, is told once the rest of the snapshot has been read (expectRest), under the
+	// starter's lock, the sessions the reclaim holds: every session the starter was given or has adopted, and every one
+	// a claim settled before the rest was read. Nothing else starts a session while it runs: a claim settles first, and
+	// waits for the lock. The run loop prunes the orchestration credentials of every other session here.
+	onRestRead func(reclaimed map[string]bool)
 
 	mu   sync.Mutex
 	cond *sync.Cond
@@ -60,6 +73,8 @@ type reclaimStarter struct {
 	// takeovers answer.
 	queue []*reclaimStartEntry
 	next  int
+	// nextActive is where the permit line looks for the next active entry in queue (takeNextActive).
+	nextActive int
 	// idle is the sessions whose takeovers are still to be made, in ascending id order.
 	idle []*reclaimStartEntry
 	byID map[string]*reclaimStartEntry
@@ -69,12 +84,20 @@ type reclaimStarter struct {
 	// left counts the entries not ended, and the idle phase itself while it has not returned.
 	left int
 	done chan struct{}
+	// restUnread says the rest of the snapshot is still to be read by the idle phase (expectRest); it counts once in
+	// unsettled meanwhile, so no worker stops waiting for the sessions it may bring. claimed is every session a claim
+	// settled meanwhile that the starter did not hold: the claim takes it over and starts it, and the rest, once read,
+	// leaves it alone, whatever its row says.
+	restUnread bool
+	claimed    map[string]bool
 
 	// What the idle phase did, for the log line: how many sessions it handed over, when it began and
-	// when it returned, and whether it set any aside over takeover conflicts.
+	// when it returned, and which it set aside over takeover conflicts.
 	idleHanded           int
 	idleBegan, idleEnded time.Time
-	idleSetAside         bool
+	idleSetAside         []string
+	// restRead is when the idle phase finished reading the rest of the snapshot; zero without one.
+	restRead time.Time
 }
 
 // idleTakeover is one idle session's answer from takeoverMany: what takeover returns for it.
@@ -147,15 +170,95 @@ func newReclaimStarter(pool *sessionPool, pending []reclaimedStart, idle []*Clai
 	return r
 }
 
-// run starts the queue on up to workers goroutines and returns at once. onDone, if any, runs once
-// every entry has ended, and the idle phase with it, on a goroutine of its own.
+// expectRest says the reclaim gave the starter only the sessions somebody may be waiting on: the idle phase reads
+// the rest of the snapshot first (takeOverIdle's refresh), and takes over every session in it the starter does not
+// hold already and no claim has settled meanwhile. Until it has, a claim for a session the starter does not hold is
+// recorded (settle) and the rest leaves that session to the claim, so no session is started twice. Called once,
+// before run.
+func (r *reclaimStarter) expectRest() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.idle) == 0 {
+		// takeOverIdle's own return, which it now has to make.
+		if r.left == 0 {
+			r.done = make(chan struct{})
+		}
+		r.left++
+	}
+	r.restUnread = true
+	r.claimed = map[string]bool{}
+	r.unsettled++
+}
+
+// adoptRest takes the rest of the snapshot in (expectRest): each open session in it the starter does not hold and no
+// claim has settled becomes an idle entry waiting for its takeover, among the others in ascending id order, counted
+// as being reclaimed from now on. A terminal row is left out, as refreshIdle leaves one out. A nil sessions is a read
+// that failed: nothing is adopted. It ends the rest's own wait either way.
+func (r *reclaimStarter) adoptRest(sessions []ReclaimSession) {
+	rows := append([]ReclaimSession(nil), sessions...)
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].SessionID < rows[j].SessionID })
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.restUnread {
+		return
+	}
+	added := 0
+	for _, row := range rows {
+		id := row.SessionID
+		if _, held := r.byID[id]; id == "" || held || r.claimed[id] || reclaimStatusEnded(row.Status) {
+			continue
+		}
+		e := &reclaimStartEntry{pending: reclaimedStart{job: claimedSessionFromReclaim(row), endTakeover: func() {}}, state: entryAwaitingTakeover}
+		r.idle = append(r.idle, e)
+		r.byID[id] = e
+		// Under the starter's lock, before any claim can settle it: its start's end unmarks it.
+		r.pool.markReclaiming(id, false)
+		added++
+	}
+	sort.SliceStable(r.idle, func(i, j int) bool { return r.idle[i].pending.job.SessionID < r.idle[j].pending.job.SessionID })
+	r.left += added
+	r.unsettled += added - 1
+	if r.onRestRead != nil && sessions != nil {
+		reclaimed := make(map[string]bool, len(r.byID)+len(r.claimed))
+		for id := range r.byID {
+			reclaimed[id] = true
+		}
+		for id := range r.claimed {
+			reclaimed[id] = true
+		}
+		r.onRestRead(reclaimed)
+	}
+	r.restUnread, r.claimed = false, nil
+	r.restRead = time.Now()
+	r.cond.Broadcast()
+}
+
+// run starts the queue and returns at once: the cold entries on up to workers goroutines, and the entries
+// started active on one more, the permit line, which starts one at a time, each once admit lets it take its
+// permit. On 2026-11-20 a managed runner that restarted with four RUNNING sessions started all four at once on
+// four workers, whatever its maximum, and was OOM-killed again. onDone, if any, runs once every entry has
+// ended, and the idle phase with it, on a goroutine of its own.
 func (r *reclaimStarter) run(workers int, onDone func()) {
-	if workers > len(r.byID) {
-		workers = len(r.byID)
+	r.mu.Lock()
+	entries := len(r.byID)
+	if r.restUnread {
+		// The rest of the snapshot may bring any number.
+		entries = workers
+	}
+	r.mu.Unlock()
+	if workers > entries {
+		workers = entries
 	}
 	for i := 0; i < workers; i++ {
 		go func() {
 			for e := r.takeNext(); e != nil; e = r.takeNext() {
+				r.startEntry(e)
+			}
+		}()
+	}
+	if entries > 0 {
+		go func() {
+			for e := r.takeNextActive(); e != nil; e = r.takeNextActive() {
 				r.startEntry(e)
 			}
 		}()
@@ -168,7 +271,8 @@ func (r *reclaimStarter) run(workers int, onDone func()) {
 	}
 }
 
-// takeNext is a worker's next entry to start, waiting while idle takeovers may still hand one over.
+// takeNext is a worker's next cold entry to start, waiting while idle takeovers may still hand one over.
+// An entry started active is the permit line's (takeNextActive).
 func (r *reclaimStarter) takeNext() *reclaimStartEntry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -176,7 +280,7 @@ func (r *reclaimStarter) takeNext() *reclaimStartEntry {
 		for r.next < len(r.queue) {
 			e := r.queue[r.next]
 			r.next++
-			if e.state == entryReady {
+			if e.state == entryReady && !e.pending.initiallyActive {
 				e.state = entryStarting
 				return e
 			}
@@ -185,6 +289,40 @@ func (r *reclaimStarter) takeNext() *reclaimStartEntry {
 			return nil
 		}
 		r.cond.Wait()
+	}
+}
+
+// takeNextActive is the permit line's next entry to start active, in queue order, waiting while idle takeovers may
+// still hand one over. It waits for admit with the entry still queued, so a claim for that session meanwhile starts
+// it itself (settle) rather than waiting on the permit, and the line moves on.
+func (r *reclaimStarter) takeNextActive() *reclaimStartEntry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for {
+		var e *reclaimStartEntry
+		for ; r.nextActive < len(r.queue); r.nextActive++ {
+			if c := r.queue[r.nextActive]; c.state == entryReady && c.pending.initiallyActive {
+				e = c
+				break
+			}
+		}
+		if e == nil {
+			if r.unsettled == 0 {
+				return nil
+			}
+			r.cond.Wait()
+			continue
+		}
+		if r.admit != nil {
+			r.mu.Unlock()
+			r.admit()
+			r.mu.Lock()
+		}
+		if e.state == entryReady {
+			e.state = entryStarting
+			r.nextActive++
+			return e
+		}
 	}
 }
 
@@ -218,7 +356,8 @@ func (r *reclaimStarter) endOneLocked() {
 // answer says the session is no longer open. Called with the entry in entryTakingOver, and returns with
 // the takeover owned by the entry.
 func (r *reclaimStarter) handOver(e *reclaimStartEntry, replacedOwner string, endTakeover func(), status string) bool {
-	if !reclaimStatusOpen(status) {
+	// Only an answered takeover is handed over, so this process holds the lease.
+	if !reclaimStatusOpen(status, true) {
 		endTakeover()
 		r.giveUp(e)
 		return false
@@ -268,14 +407,19 @@ func (r *reclaimStarter) takeoverInline(e *reclaimStartEntry) (handed bool, err 
 //
 // A 409 or 403 is handled as reclaimMissingSessions handles one: the snapshot is read again (refresh),
 // and the sessions still waiting take their lease owner from it, or are given up if it no longer lists
-// them; one that conflicts takeoverConflictLimit times is set aside, and setAside then says so for the
+// them; one that conflicts takeoverConflictLimit times is set aside, and setAside then names it for the
 // run loop's deferred retry. Sessions already handed over are not taken over again. Any other failure
 // gives every waiting session up and is returned: the reclaim failed, as it fails when blocking.
+//
+// After expectRest it reads the rest of the snapshot with refresh first (adoptRest); a read that fails gives every
+// waiting session up and is returned, as a failed refresh is.
 func (r *reclaimStarter) takeOverIdle(ctx context.Context, refresh func(context.Context) ([]ReclaimSession, error)) error {
-	if len(r.idle) == 0 {
+	r.mu.Lock()
+	readRest := r.restUnread
+	if len(r.idle) == 0 && !readRest {
+		r.mu.Unlock()
 		return nil
 	}
-	r.mu.Lock()
 	r.idleBegan = time.Now()
 	r.mu.Unlock()
 	defer func() {
@@ -284,6 +428,15 @@ func (r *reclaimStarter) takeOverIdle(ctx context.Context, refresh func(context.
 		r.endOneLocked()
 		r.mu.Unlock()
 	}()
+	if readRest {
+		sessions, err := refresh(ctx)
+		if err != nil {
+			r.adoptRest(nil)
+			r.giveUpIdle()
+			return err
+		}
+		r.adoptRest(sessions)
+	}
 	delay := 250 * time.Millisecond
 	conflicts := map[string]int{}
 	for {
@@ -348,7 +501,7 @@ func (r *reclaimStarter) takeOverIdle(ctx context.Context, refresh func(context.
 				logln(fmt.Sprintf("reclaim: setting session %s aside after %d takeover conflicts (last: %v); retrying on a later reclaim",
 					id, conflicts[id], a.err))
 				r.mu.Lock()
-				r.idleSetAside = true
+				r.idleSetAside = append(r.idleSetAside, id)
 				r.mu.Unlock()
 				r.giveUp(e)
 				continue
@@ -455,7 +608,8 @@ func (r *reclaimStarter) takeNextIdleChunk(n int) []*reclaimStartEntry {
 }
 
 // refreshIdle brings the idle entries still waiting up to a fresh snapshot: each takes its row's lease
-// owner, and one the snapshot no longer lists (or lists closed) is given up.
+// owner, and one the snapshot no longer lists (or lists with a terminal word) is given up. One listed
+// with a word this binary does not know keeps waiting: its takeover's answer decides it (handOver).
 func (r *reclaimStarter) refreshIdle(sessions []ReclaimSession) {
 	rows := make(map[string]ReclaimSession, len(sessions))
 	for _, s := range sessions {
@@ -468,7 +622,7 @@ func (r *reclaimStarter) refreshIdle(sessions []ReclaimSession) {
 			continue
 		}
 		row, listed := rows[e.pending.job.SessionID]
-		if !listed || !reclaimStatusOpen(row.Status) {
+		if !listed || reclaimStatusEnded(row.Status) {
 			e.state = entryTakingOver
 			gone = append(gone, e)
 			continue
@@ -514,6 +668,10 @@ func (r *reclaimStarter) settle(sessionID string) (replacedOwner string, tookOve
 	r.mu.Lock()
 	e := r.byID[sessionID]
 	if e == nil {
+		if r.restUnread {
+			// The rest of the snapshot, still to be read, may list it: that leaves it to this claim (adoptRest).
+			r.claimed[sessionID] = true
+		}
 		r.mu.Unlock()
 		return "", false
 	}
@@ -563,30 +721,53 @@ func (r *reclaimStarter) finished() bool {
 	}
 }
 
-// setAside reports whether the idle phase set a session aside over takeover conflicts. Read once
-// finished.
-func (r *reclaimStarter) setAside() bool {
+// setAside is the sessions the idle phase set aside over takeover conflicts, which the deferred retry reads again. Read
+// once finished.
+func (r *reclaimStarter) setAside() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.idleSetAside
+	return append([]string(nil), r.idleSetAside...)
+}
+
+// awaitingIDs is the idle sessions whose takeovers are still to be made, in ascending id order: all that a refresh of
+// the idle phase reads of a reclaim by need (refreshIdle), by id.
+func (r *reclaimStarter) awaitingIDs() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var ids []string
+	for _, e := range r.idle {
+		if e.state == entryAwaitingTakeover {
+			ids = append(ids, e.pending.job.SessionID)
+		}
+	}
+	return ids
 }
 
 // startupReclaimFinishedLine is the log line the startup reclaim ends with: every session it started in
 // took, then the priority phase's sessions and how long their snapshot and takeovers took before the
-// claim loop opened, then the idle phase's sessions and how long their background takeovers took.
-func startupReclaimFinishedLine(took time.Duration, priority int, priorityTook time.Duration, idle int, idleTook time.Duration) string {
-	return fmt.Sprintf("startup reclaim finished: %d session(s) in %s (priority: %d session(s), snapshot and takeovers %s; idle: %d session(s), takeovers %s)",
-		priority+idle, took.Round(time.Millisecond), priority, priorityTook.Round(time.Millisecond), idle, idleTook.Round(time.Millisecond))
+// claim loop opened, then the idle phase's sessions and how long their background takeovers took,
+// and of that how long reading the rest of the snapshot took, when the idle phase read it.
+func startupReclaimFinishedLine(took time.Duration, priority int, priorityTook time.Duration, idle int, idleTook, restTook time.Duration) string {
+	rest := ""
+	if restTook > 0 {
+		rest = fmt.Sprintf(", of which reading the rest of the snapshot %s", restTook.Round(time.Millisecond))
+	}
+	return fmt.Sprintf("startup reclaim finished: %d session(s) in %s (priority: %d session(s), snapshot and takeovers %s; idle: %d session(s), takeovers %s%s)",
+		priority+idle, took.Round(time.Millisecond), priority, priorityTook.Round(time.Millisecond), idle, idleTook.Round(time.Millisecond), rest)
 }
 
-// idlePhase is what the idle phase did: sessions handed over, and how long it ran (zero without one).
-func (r *reclaimStarter) idlePhase() (handed int, took time.Duration) {
+// idlePhase is what the idle phase did: sessions handed over, how long it ran (zero without one), and how long
+// of that reading the rest of the snapshot took (zero without one).
+func (r *reclaimStarter) idlePhase() (handed int, took, restTook time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.idleEnded.IsZero() {
 		took = r.idleEnded.Sub(r.idleBegan)
 	}
-	return r.idleHanded, took
+	if !r.restRead.IsZero() {
+		restTook = r.restRead.Sub(r.idleBegan)
+	}
+	return r.idleHanded, took, restTook
 }
 
 // reclaimDeferredOps holds the sessions a heartbeat left a merge or commit unanswered for, because the

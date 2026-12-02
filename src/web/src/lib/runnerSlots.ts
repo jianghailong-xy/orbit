@@ -157,6 +157,9 @@ export function waitingNoticeFor(session?: WaitingSource | null): WaitingNotice 
   // RunNeverStartedCard) is what stands in this slot. Without this, a row that still says RUNNING
   // under a refusal drew "Starting … usually seconds" over a session nobody will start.
   if (sessionSourceRefused(session)) return null;
+  // A claim a full runner keeps waiting for its slot is no start: no engine has been asked to start it, and it is
+  // said as the queued wait it is (slotWaitGate), by the queued card's tag.
+  if (session.enginePhase === 'waiting_for_slot') return null;
   if (sessionRunStateOf(session) === 'RUNNING' && isCompacting(session))
     return {
       kind: 'compacting',
@@ -238,10 +241,38 @@ export const RUNNER_UPDATING_TITLE = 'Runner updating';
 /** A session held by its GitHub workspace's clone (queuedReason WORKSPACE_CLONING / WORKSPACE_CLONE_FAILED). */
 export const CLONE_WAIT_TITLE = 'Waiting for the clone';
 export const CLONE_FAILED_TITLE = 'Clone failed';
-export const CLONE_FAILED_WAIT = 'This session starts once the repository is cloned. Retry the clone from the conversation’s first line.';
+export const CLONE_FAILED_WAIT = 'This session starts once the repository is cloned.';
+/** The waiting card's title while a clone is under way or yet to start (board clone-progress-wait-card ②). */
+export function cloneWaitTitle(state: 'PENDING' | 'CLONING', repository: string): string {
+  return `${state === 'CLONING' ? 'Cloning' : 'Waiting to clone'} ${repository}`;
+}
+/**
+ * The stage beside the waiting card's bar. Before git's first percentage the runner has not started (Queued) or
+ * GitHub is still packing the repository; git's receiving is the bar's first nine tenths and resolving deltas the
+ * last (runner-go cloneOutput).
+ */
+export function cloneStage(state: 'PENDING' | 'CLONING', progress: number | null): string {
+  if (state === 'PENDING') return 'Queued';
+  if (progress === null) return 'Preparing on GitHub…';
+  return progress < 90 ? 'Downloading' : 'Unpacking';
+}
+/** The waiting card's sentence under it: where, and when this session starts. */
+export const CLONE_WAIT_STARTS = 'This session starts when the clone is done.';
+/** A held session's list line once git has reported a percentage (board ④). */
+export function cloneRowLabel(progress: number): string {
+  return `Cloning · ${progress}%`;
+}
 /** A new session held by Keep Free (queuedReason disk_below_floor): its workspace's disk is below its runner's floor. */
 export const DISK_LOW_TITLE = 'Low disk space';
 export const DISK_LOW_WAIT = 'This runner has less free disk space than its Keep Free setting. This session starts once space is freed.';
+/** The press on that hold that starts the session on the full disk regardless (POST /sessions/:id/start-anyway). */
+export const DISK_LOW_START_ANYWAY = 'Start anyway';
+export const DISK_LOW_START_ANYWAY_FAILED = "Couldn't start it";
+
+/** Whether this queued session is held by Keep Free alone, so Start anyway applies to it. */
+export function isDiskLowHeld(gate?: QueuedGate | null): boolean {
+  return gate?.queuedReason === 'disk_below_floor';
+}
 /** The foot-row tag under a message the drain holds: `Queued · ` then this, underlined, to open why. */
 export const RUNNER_UPDATING_TAG = 'runner updating';
 

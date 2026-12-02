@@ -22,6 +22,7 @@ import io.orbitd.android.composer.FollowManagedRunner
 import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.navigation.Destination
+import io.orbitd.android.navigation.ENROLL_RECORD
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.CancellationException
@@ -37,7 +38,7 @@ import kotlinx.serialization.json.jsonObject
  * one keeps what was read before.
  */
 @Stable
-internal class MachinesAndModelsModel(private val api: ManagementApi) {
+internal class MachinesAndModelsModel(val api: ManagementApi) {
     val machines = RunnersModel(api)
     var keys by mutableStateOf<List<JsonObject>>(emptyList()); private set
     /** Why the last read of the keys failed, while none has been read. */
@@ -107,15 +108,25 @@ internal enum class MachinesAndModelsPart { ALL, MACHINES, PROVIDERS }
  */
 @Composable
 internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit,
-    part: MachinesAndModelsPart = MachinesAndModelsPart.ALL) {
+    part: MachinesAndModelsPart = MachinesAndModelsPart.ALL, record: String? = null) {
     val machinesHalf = part != MachinesAndModelsPart.PROVIDERS
     val providersHalf = part != MachinesAndModelsPart.MACHINES
     val model = remember(api) { MachinesAndModelsModel(api) }
+    // Terminals asking to be approved head Needs you (docs/mocks/waiting-on-you-removal/02 ①); opened from the push
+    // ([record] `terminal:<id>`), the page is at its top with that card lit.
+    val terminalStore = remember(api) { TerminalRequestStore.of(api) }
+    // Terminals are machines' business: the Providers half draws none.
+    val terminals = if (machinesHalf) rememberLiveTerminalRequests(terminalStore) else emptyList()
+    val litTerminal = TerminalNeedsYou.requestOf(record)
+    val scroll = rememberScrollState()
+    LaunchedEffect(litTerminal) { if (litTerminal != null) scroll.animateScrollTo(0) }
     val machines = model.machines
     val resumed = rememberResumed()
     val now = rememberNow()
     val scope = rememberCoroutineScope()
     var adding by rememberSaveable { mutableStateOf(false) }
+    // Opened by an `/enroll?code=…` link ([record] `enroll:<code>`): that machine's approval, over the page, until it is closed.
+    var enrolling by rememberSaveable(record) { mutableStateOf(record?.takeIf { it.startsWith(ENROLL_RECORD) }?.removePrefix(ENROLL_RECORD)) }
     var removing by remember { mutableStateOf<JsonObject?>(null) }
     val notice = remember { Notice() }
     // The account's managed runner: nothing is read without the capability (no GET managed-runner), and no section or label without a
@@ -147,7 +158,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
     fun runner(id: String) = open(OrbitRoute(Destination.RUNNER, id))
     fun page(record: String) = open(OrbitRoute(Destination.SETTINGS, "machines-and-models", recordId = record))
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (machinesHalf) when {
                 !machines.loaded && machines.failed -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -165,10 +176,12 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
                     }
                 }
             }
-            if (model.settled) {
-                val attention = model.attention(machines.runners, machines.workspaces, now, managedRow?.let { managedRunnerId })
-                    .filter { part == MachinesAndModelsPart.ALL || it.isMachine == machinesHalf }
-                if (attention.isNotEmpty()) NeedsYouSection(attention) { item ->
+            if (model.settled || terminals.isNotEmpty()) {
+                val attention = if (model.settled) model.attention(machines.runners, machines.workspaces, now, managedRow?.let { managedRunnerId })
+                    .filter { part == MachinesAndModelsPart.ALL || it.isMachine == machinesHalf } else emptyList()
+                if (attention.isNotEmpty() || terminals.isNotEmpty()) NeedsYouSection(attention, {
+                    TerminalRequestCards(terminals, terminalStore, litTerminal, notice::show)
+                }) { item ->
                     when (val kind = item.kind) {
                         is MachinesAndModels.Kind.Offline -> runner(kind.runnerId)
                         is MachinesAndModels.Kind.NoCliSignedIn -> runner(kind.runnerId)
@@ -194,7 +207,15 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
             if (providersHalf) {
                 PoolsSection(model.memberPools(now), model.ownPools(now), now, ::page)
                 KeysSection(model, ::page)
-                ModelTiersSection(api, revision)
+                // Each model's tier beside how its SubAgent runs went, and the routing switches: a page of its own, as the web's
+                // Providers → Model routing.
+                FormSection {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.SETTINGS, "model-routing")) }
+                        .padding(vertical = 8.dp).testTag("model-routing"), verticalAlignment = Alignment.CenterVertically) {
+                        Text(ModelRouting.TITLE, Modifier.weight(1f), maxLines = 1)
+                        Text("›", Modifier.clearAndSetSemantics { }, color = Ink.muted)
+                    }
+                }
             }
             Spacer(Modifier.height(48.dp))
         }
@@ -209,6 +230,7 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
             }, dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } })
     }
     if (confirmingSetup) ManagedRunnerSetupConfirm(onDismiss = { confirmingSetup = false }) { confirmingSetup = false; setUp() }
+    enrolling?.let { code -> AddRunnerDialog(api, onDismiss = { enrolling = null }, enrollCode = code) { enrolling = null } }
     if (adding) AddRunnerDialog(api, onDismiss = { adding = false }) { id ->
         adding = false
         val ws = machines.workspacesOf(id).firstOrNull()?.text("id")
@@ -219,16 +241,20 @@ internal fun MachinesAndModelsPage(api: ManagementApi, revision: Long, open: (Or
 /** Machines & models' Managed runner section (board 3): the managed runner the server offers this account, and its Set up. */
 @Composable
 internal fun ManagedRunnerSection(display: ManagedRunner.Display, busy: Boolean, setUp: () -> Unit) {
-    FormSection(ManagedRunner.Entry.TITLE) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = setUp).padding(vertical = 8.dp)
-            .testTag("managed-runner-entry"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("+", Modifier.clearAndSetSemantics { }, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(display.title)
-                Text(ManagedRunner.Entry.SUBTITLE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-            }
-            TextButton(enabled = !busy, onClick = setUp) { Text(ManagedRunner.Entry.ACTION) }
+    FormSection(ManagedRunner.Entry.TITLE) { ManagedRunnerEntryRow(display, busy, setUp) }
+}
+
+/** The managed runner's Set up row, as the section above draws it and Settings' Machines group draws it at its top. */
+@Composable
+internal fun ManagedRunnerEntryRow(display: ManagedRunner.Display, busy: Boolean, setUp: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = setUp).padding(vertical = 8.dp)
+        .testTag("managed-runner-entry"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("+", Modifier.clearAndSetSemantics { }, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(display.title)
+            Text(ManagedRunner.Entry.SUBTITLE, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
+        TextButton(enabled = !busy, onClick = setUp) { Text(ManagedRunner.Entry.ACTION) }
     }
 }
 
@@ -241,10 +267,14 @@ internal fun ManagedRunnerSetupConfirm(onDismiss: () -> Unit, onConfirm: () -> U
         dismissButton = { TextButton(onClick = onDismiss) { Text(ManagedRunner.Confirm.CANCEL) } })
 }
 
-/** A line for each thing that waits on a person, in the web's words, each with its way out: a machine's record, a pool's page. */
+/** A line for each thing that waits on a person, in the web's words, each with its way out: a machine's record, a pool's page; the
+ * terminals asking to be approved above them, as their cards. */
 @Composable
-private fun NeedsYouSection(items: List<MachinesAndModels.Attention>, open: (MachinesAndModels.Attention) -> Unit) {
+private fun NeedsYouSection(items: List<MachinesAndModels.Attention>, terminals: @Composable () -> Unit,
+    open: (MachinesAndModels.Attention) -> Unit) {
     FormSection(MachinesAndModels.NEEDS_YOU) {
+        // Terminals first: a request lives ten minutes. Each is the whole card, its own way out.
+        terminals()
         items.forEachIndexed { index, item ->
             if (index > 0) HorizontalDivider()
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("needs-you:${item.id}"), verticalAlignment = Alignment.CenterVertically,
@@ -337,6 +367,8 @@ private fun KeysSection(model: MachinesAndModelsModel, page: (String) -> Unit) {
                     }
                     // Every engine it runs on: one key, under each engine that can spend it.
                     KeyEngines.line(key)?.let { Text(it, Modifier.testTag("key-engines"), style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
+                    // A key an account refused runs on: the provider's words, the next trial, Check again (§8).
+                    key.str("id")?.takeIf { it.isNotEmpty() }?.let { AccountHealthProviderLine(model.api, it) }
                 }
                 if (key.bool("enabled") == false) Text(MachinesAndModels.DISABLED, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 else if (deepSeek != null) DeepSeekBalance.rowValue(DeepSeekBalance.state(model.balances[deepSeek]))?.let {

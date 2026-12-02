@@ -38,6 +38,8 @@ final class AppModel {
     var busy = false
     /// Continue with Google is under way: its sheet is up, or its ticket is being traded.
     var googleBusy = false
+    /// Sign in with Apple is under way: Apple's answer is being sent to the server.
+    var appleBusy = false
     /// What the login page's server offers besides a password (`GET /auth/methods`,
     /// docs/google-sign-in-design.md §6), read when the page appears and again when the server
     /// changes. Password only until the server answers, and for a server that can't say.
@@ -64,6 +66,16 @@ final class AppModel {
     /// folder rows, and on iOS the Move panel, which lists the ones in the session's own workspace.
     /// See `loadSessionFolders`.
     var sessionFolders: [SessionFolder] = []
+    /// Whether the session list is drawing folder rows right now — its scope, tag filter, Group by
+    /// Tag and search wrapped up in `SessionFolderGrouping.listShowsFolders`, written back by the
+    /// list as they change (`AgentPanes`). A route that opens a filed session puts the list on that
+    /// folder's page only where the list would have drawn the folder's row. The default is the list
+    /// a cold launch draws, before any pane has said otherwise.
+    var sessionListShowsFolders = true
+    /// The session whose folder page an open from outside its list has already shown, so leaving
+    /// the folder afterwards is not undone by a later refresh of the same open — the web's
+    /// `folderShownForRef`. Cleared when another session is opened.
+    private var folderShownForSessionID: String?
     // Top-level nav: which AppShell section is showing, and every section's navigation stack. The
     // app lands on the Agents section (the first agent's session list); the agent is selected once
     // the list loads — see `loadAgentsThenLand`.
@@ -121,6 +133,9 @@ final class AppModel {
     /// stack: the page under it keeps its section, its stack and its scroll, and closing the task
     /// is clearing this. Nil on a phone, which pushes the task over the console instead.
     var taskOverPageID: String?
+    /// The Settings row an `orbit-settings:` link asked to be shown: its page scrolls to it and flashes it, then
+    /// clears this (`SettingsAnchorScroll`).
+    var settingsAnchor: String?
     /// The task whose detail fills the pane — and, in the three-column shell, the row drawn as
     /// selected. Kept under its old name so its readers (the pane, the deep-link route, the
     /// delete/404 guards, the scope switch) needed no change, with the difference that it is read
@@ -243,6 +258,9 @@ final class AppModel {
     var selectedAgentID: String? {
         didSet {
             if let id = selectedAgentID { UserDefaults.standard.set(id, forKey: Self.lastAgentKey) }
+            // The share sheet starts New session in the workspace last opened. Only over a loaded
+            // list: an earlier write would replace the extension's sessions with none.
+            if selectedAgentID != nil, selectedAgentID != oldValue, openListLoaded { writeShareSnapshot() }
         }
     }
     /// The agent session whose console fills the detail pane — the row drawn as selected, the
@@ -334,12 +352,21 @@ final class AppModel {
     /// next look takes them as they stand — at launch, and on coming back to the foreground: what was
     /// already waiting then is the lists' to show, not news.
     private var needsYouSeen: Set<String>?
+    /// The terminal requests already announced, by id (iOS): one toast per request, and the first
+    /// look after launch or a return to the foreground only takes stock. Nil until that look.
+    private var terminalsSeen: Set<String>?
+    /// The terminal request a push or the needs-you line opened, lit on Machines & models' Needs you
+    /// section for two seconds (board `docs/mocks/waiting-on-you-removal/02` ③④).
+    private(set) var terminalRequestToLight: String?
+    /// The machine code an `/enroll?code=…` link of this deployment carried, while the approve sheet for it
+    /// is up (`enrollSheet`): the app approves the machine itself instead of sending the owner to the
+    /// browser's /enroll page. Nil when no such sheet is showing.
+    var enrollCode: String?
     /// Workspace ids with at least one Session that draws the shared running spinner. Cached beside
     /// `agentNeedsYou` so the drawer, the iPad sidebar and the Mac sidebar never rescan Open once per row/render.
     private(set) var runningWorkspaceIDs: Set<String> = []
-    /// Workspace ids with a background job in flight and nobody generating — read off the same
-    /// glyph, so the two marks can never disagree about one row. Drawn quieter than the spinner.
-    private(set) var jobWorkspaceIDs: Set<String> = []
+    /// Workspace ids with a session Keep Free holds for low disk: the row's amber folder badge.
+    private(set) var diskHeldWorkspaceIDs: Set<String> = []
     /// Each project's coordinator conversation as the Open list shows it, by project — what the
     /// drawer's project rows read beside their fetched summaries (`ProjectCoordinatorPulse`).
     private(set) var projectCoordinators: [String: ProjectCoordinatorPulse] = [:]
@@ -361,8 +388,10 @@ final class AppModel {
     @ObservationIgnored private var pollSleeper: Task<Void, Never>?
     /// Whether the app can be seen (docs/list-freshness-design.md §4 R3). While it cannot — on macOS
     /// hidden, minimized, covered by other windows or with its windows closed — no timed read is
-    /// made: neither the app's tick nor any page's poll (`ViewPoll`). Reads an event asks for go on,
-    /// so the menu-bar badge and the notifications stay current. See `setAppVisible`.
+    /// made: neither the app's tick nor any page's poll (`ViewPoll`). Nor does an event read: it
+    /// updates what is held in memory — the rows its payload carries, the menu-bar badge, the
+    /// notifications they post — and what it would have read is owed, once per list, until the app
+    /// is shown (`VisibilityGate.read`; the Open list's as a hint to `AppPoll`). See `setAppVisible`.
     @ObservationIgnored private(set) var appVisible = true
     /// Open-list reads in a row that failed (offline): what every page poll backs off by (§4 R2).
     var pollFailures: Int { appPoll?.failures ?? 0 }
@@ -412,6 +441,7 @@ final class AppModel {
     /// Entries are released in `applySessionSnapshot` the moment a snapshot without the row lands:
     /// from then on the row isn't in `lastSnapshot` either, so no later diff can announce it.
     private var filedSessions: Set<String> = []
+    private var finishedDepartures: Set<String> = []
     /// Sessions being moved to Trash, or completed, from this device. Delete and Complete take the
     /// row out of every loaded list on the tap (`hideTrashedSession`), and these stay out of every
     /// list written until the move has settled — a read that left before the server had the move would put the row back for a beat,
@@ -486,6 +516,17 @@ final class AppModel {
     /// first agent in the list. Read in `loadAgentsThenLand`, written by `selectedAgentID`'s didSet.
     private static let lastAgentKey = "orbit.lastAgent"
 
+#if DEBUG
+    /// Test-only: a screenshot gallery's Drive model.
+    func seedDriveForTesting(_ model: DriveModel) { drive = model }
+
+    func seedSessionCompletionForTesting(api: APIClient) {
+        self.api = api
+        openListReader = OpenListReader(api: api)
+        ownerRequests = OwnerRequestsModel(api: api)
+    }
+#endif
+
     init() {
         #if canImport(Security)
         tokenStore = KeychainTokenStore()
@@ -520,14 +561,14 @@ final class AppModel {
     /// Every personal access token the account has issued: Settings → Access tokens, and the count
     /// on its row.
     private(set) var accessTokens: AccessTokensModel?
-    /// Settings → Terminals: the terminals approved on this account, with Revoke.
+    /// The terminals approved on this account: each machine page's Terminals section, with Revoke.
     private(set) var terminals: TerminalsModel?
     /// The shared pools the account is in: Machines & models' Account pools, and each pool's page.
     private(set) var sharedPools: SharedPoolsModel?
     /// The account's watches: Following, the console's Watching card, and every session's row and header.
     private(set) var watches: WatchesModel?
-    /// What sessions asked the owner to do: the "Waiting on you" inbox, each conversation's request
-    /// cards and the push actions that open them.
+    /// What sessions asked the owner to do: each conversation's request cards and the push actions
+    /// that open them.
     private(set) var ownerRequests: OwnerRequestsModel?
     /// The account's projects: the Projects section and the drawer's project rows.
     private(set) var projects: ProjectsModel?
@@ -536,9 +577,15 @@ final class AppModel {
     /// The account's scheduled tasks: the Scheduled section, the drawer's Scheduled row, the cards a
     /// conversation asks and the Waiting on you items (docs/scheduled-tasks-design.md §9.2).
     private(set) var scheduled: ScheduledModel?
+    /// The account's Drive (the drive): the Drive section, its sidebar rows and the uploads that outlive the
+    /// page (docs/mocks/drive, 03-mac).
+    private(set) var drive: DriveModel?
     /// The wiki chat beside every wiki page: its round button, its panel and the cards it draws
     /// (docs/wiki-chat-design.md §9).
     private(set) var wikiChat: WikiChatModel?
+    /// The Drive chat beside the drive's files (board docs/mocks/drive-chat/02-native): the Wiki chat's model, panel and
+    /// button, docked on Drive (`ChatOrigin.drive`).
+    private(set) var driveChat: WikiChatModel?
     /// Warm cache of open consoles + their on-disk transcript store, scoped to this instance.
     private(set) var consoleRegistry: ConsoleRegistry?
     /// What the next cold launch draws first (`persistLaunchSnapshot` / `restoreLaunchSnapshot`),
@@ -566,6 +613,8 @@ final class AppModel {
         libraryRefreshTask?.cancel()
         libraryRefreshTask = nil
         libraryRefreshQueue = CoalescedRefreshQueue()
+        // The reads owed while hidden were the previous instance's.
+        VisibilityGate.app.forgetOwedReads()
         sessionsLoadGeneration &+= 1
         sessionsLoadTask?.cancel()
         sessionsLoadTask = nil
@@ -580,7 +629,8 @@ final class AppModel {
         // asks for its cards again as it redraws, and only what has gone stale costs a request.
         linkCards = OrbitLinkCards(baseURL: url,
                                    store: OrbitLinkPreviewStore(client: client,
-                                                                maxAge: OrbitLinkCards.maxAge))
+                                                                maxAge: OrbitLinkCards.maxAge),
+                                   execute: { id in try await client.executeTask(id, triggerId: PublicID.newToken()) })
         let tasksModel = TasksModel(baseURL: url, tokenStore: tokenStore)
         tasksModel.onSelectedDetailMissing = { [weak self] id in
             // A task deleted under either container closes it: the Tasks page pops the frame, the
@@ -634,25 +684,31 @@ final class AppModel {
             return names[id] ?? names.first { PublicID.storageKey($0.key) == PublicID.storageKey(id) }?.value
                 ?? "this runner"
         }
-        // A coordinator's question in the inbox opens its card where it was asked: the project's
-        // coordinator conversation, landed on that card (the needs-you banner's entry).
-        ownerRequestsModel.onAnswerQuestion = { [weak self, weak ownerRequestsModel] question in
-            guard let self, let session = question.coordinatorSessionID else { return }
-            ownerRequestsModel?.inboxPresented = false
-            self.openProjectCoordinator(
-                sessionID: session, agentID: question.coordinatorWorkspaceID,
-                focus: SessionOwnerItem(itemId: question.row.itemId, kind: .coordinatorQuestion,
-                                        title: question.row.title, since: question.row.waitingSince))
+        ownerRequestsModel.runnerRow = { [weak self] id in
+            self?.agents?.runnerRows.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) }
         }
+        #if os(iOS)
+        // A terminal that has just started waiting is announced once, as a toast (the owner,
+        // 2026-11-16). The Mac's session list keeps its resident "Needs you" line instead.
+        ownerRequestsModel.onTerminalRequestsRead = { [weak self] in self?.noticeNewlyWaitingTerminals() }
+        #endif
         ownerRequests = ownerRequestsModel
         projects = ProjectsModel(baseURL: url, tokenStore: tokenStore)
         wiki = WikiModel(baseURL: url, tokenStore: tokenStore)
         scheduled = ScheduledModel(baseURL: url, tokenStore: tokenStore)
+        let driveModel = DriveModel(baseURL: url, tokenStore: tokenStore)
+        driveModel.onToast = { [weak self] message, subtitle, tone, undo in
+            self?.showToast(message, subtitle: subtitle, tone: tone, undo: undo)
+        }
+        driveModel.openSession = { [weak self] id in self?.route(to: .session(id)) }
+        drive = driveModel
         wikiChat = WikiChatModel(baseURL: url, tokenStore: tokenStore)
+        driveChat = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)
         consoleRegistry = ConsoleRegistry(baseURL: url, tokenStore: tokenStore,
                                           store: ConsoleRegistry.defaultStore(for: url))
         launchSnapshots = LaunchSnapshotStore.defaultStore(for: url)
         machineSetups = [:]
+        newWorkspaceRunners = []
         // A console's fleeting confirmations ("Merged into main", "Committed changes") ride the app's
         // one toast host, not the status line above the composer — see `showToast`.
         consoleRegistry?.onToast = { [weak self] request, sessionID in
@@ -670,6 +726,9 @@ final class AppModel {
             self?.rememberDefaultPermissionMode(raw)
         }
         consoleRegistry?.managedRunner = managedRunnerModel
+        // A console's runner read is the tick's runner snapshot too: one `/runners` on the way back
+        // from hidden, not one each.
+        consoleRegistry?.onRunnersRead = { [weak self] rows in self?.adoptRunnerRows(rows) }
         consoleRegistry?.seedSessionContext = { [weak self] console in
             guard let self, let session = self.session(id: console.sessionID) else { return }
             console.seedSessionContext(
@@ -724,10 +783,14 @@ final class AppModel {
     }
 
     /// Persist a Mode the user picked when starting a session as the account default (synced across
-    /// devices), so the runs nobody starts from a composer — task-launched, MCP-created — inherit it
-    /// server-side. Same fire-and-forget shape as `rememberDefaultEffort`.
+    /// devices). Sessions created without an explicit mode can inherit it server-side. Task runs
+    /// and coordinator judgments ask for Auto. Same fire-and-forget shape as `rememberDefaultEffort`.
+    /// Plan and Default stay on the session they were picked for, as on the web: as the default, every
+    /// session nobody picks a mode for (one an agent opens, a coordinator) would refuse or wait on every
+    /// command. Settings still sets either one.
     func rememberDefaultPermissionMode(_ raw: String) {
-        guard let api, user?.preferences?.defaultPermissionMode != raw else { return }
+        guard let api, raw != "plan", raw != "default",
+              user?.preferences?.defaultPermissionMode != raw else { return }
         Task {
             if let updated = try? await api.updatePreferences(
                 UpdatePreferencesRequest(defaultPermissionMode: raw)) {
@@ -889,6 +952,64 @@ final class AppModel {
         }
     }
 
+    /// Sign in with Apple (iOS): Apple's answer to the request `SignInWithAppleButton` made with the
+    /// hash of `rawNonce`, sent to the server (`POST /auth/apple`) and then kept the way `login` keeps
+    /// a session. Cancelling Apple's sheet is not a failure.
+    func loginWithApple(_ result: Result<ASAuthorization, Error>, rawNonce: String) async {
+        guard !busy, !googleBusy, !appleBusy else { return }
+        errorText = nil
+        let authorization: ASAuthorization
+        switch result {
+        case .success(let value):
+            authorization = value
+        case .failure(let error):
+            if (error as? ASAuthorizationError)?.code == .canceled { return }
+            errorText = LoginFailure.appleFailed
+            return
+        }
+        guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+              let tokenData = credential.identityToken,
+              let identityToken = String(data: tokenData, encoding: .utf8) else {
+            errorText = LoginFailure.appleFailed
+            return
+        }
+        guard let url = ServerURL.normalize(instanceField) else {
+            errorText = "Enter a valid instance URL"
+            return
+        }
+        configure(url)
+
+        appleBusy = true
+        defer { appleBusy = false }
+        let request = AppleSignInRequest(
+            identityToken: identityToken,
+            nonce: rawNonce,
+            authorizationCode: credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) },
+            name: AppleSignIn.displayName(given: credential.fullName?.givenName, family: credential.fullName?.familyName))
+        do {
+            _ = try await api!.signInWithApple(request)
+            UserDefaults.standard.set(instanceField, forKey: Self.instanceKey)
+            user = try? await api!.me()
+            password = ""
+            signedIn = true
+        } catch {
+            errorText = LoginFailure.appleMessage(for: error)
+        }
+    }
+
+    /// Delete the account signed in (`DELETE /users/me`), then sign out here: the server has already
+    /// signed it out everywhere. Answers why it failed, or nil once it is deleted.
+    func deleteAccount() async -> String? {
+        guard let api else { return SettingsCopy.deleteAccountFailed }
+        do {
+            _ = try await api.deleteAccount()
+        } catch {
+            return APIClient.failureReason(error)
+        }
+        logout()
+        return nil
+    }
+
     /// The window Continue with Google's sheet is presented over, which macOS has to be told: the
     /// key window, whose button was just pressed.
     private var googleSignInAnchor: ASPresentationAnchor? {
@@ -904,6 +1025,7 @@ final class AppModel {
 
     func logout() {
         apiGeneration &+= 1
+        sessionCompletionConfirmation = nil
         #if os(iOS)
         needsYouSeen = nil
         needsYouToasts = []
@@ -922,6 +1044,8 @@ final class AppModel {
         libraryRefreshTask?.cancel()
         libraryRefreshTask = nil
         libraryRefreshQueue = CoalescedRefreshQueue()
+        // The reads owed while hidden were this account's.
+        VisibilityGate.app.forgetOwedReads()
         sessionsLoadGeneration &+= 1
         sessionsLoadTask?.cancel()
         sessionsLoadTask = nil
@@ -956,12 +1080,13 @@ final class AppModel {
         }
         signedIn = false
         machineSetups = [:]
+        newWorkspaceRunners = []
         sharedWithMe = []
         sessions = []
         needsYouSessions = []
         agentNeedsYou = [:]
         runningWorkspaceIDs = []
-        jobWorkspaceIDs = []
+        diskHeldWorkspaceIDs = []
         projectCoordinators = [:]
         projectSessions = []
         projectSessionsAddress = nil
@@ -1016,8 +1141,9 @@ final class AppModel {
         #endif
     }
 
-    /// The app can be seen again, or no longer can (§4 R3). Shown again, the poll wakes at once for
-    /// the one read it owes (`AppPoll`); every page poll checks this before each read (`ViewPoll`).
+    /// The app can be seen again, or no longer can (§4 R3). Shown again, the reads events owed while
+    /// it was hidden are made, once each (`VisibilityGate.read`), and the poll wakes at once for the
+    /// one Open-list read it owes (`AppPoll`); every page poll checks this before each read (`ViewPoll`).
     func setAppVisible(_ visible: Bool) {
         guard visible != appVisible else { return }
         appVisible = visible
@@ -1110,7 +1236,7 @@ final class AppModel {
         // absent from Open by definition. Refresh only that one focused fallback so a
         // remote lifecycle change or permanent deletion cannot leave a ghost console.
         await refreshFocusedSessionDetailIfNeeded()
-        await refreshWatchesIfDue()
+        await watches?.refreshIfDue(live: controlPlaneLive)
         await refreshOwnerRequestsIfDue()
         await refreshScheduledIfDue()
         await projects?.refreshIfDue(live: controlPlaneLive)
@@ -1131,18 +1257,9 @@ final class AppModel {
         pollSleeper = nil
     }
 
-    /// The watch list's floor. `watch.changed` names a watch the moment it moves and the session and
-    /// task events nudge the list, so with the stream live this is the minute's safety read (§4 R1);
-    /// without the stream, every 30 s, as before.
-    private var watchesRefreshNotBefore = Date.distantPast
+    /// The cadence the owner requests and the schedules ride without the stream: the watch list's
+    /// (`WatchesModel.refreshIfDue`, whose floor counts from its last read, nudged or not).
     private static let watchesRefreshInterval: TimeInterval = 30
-
-    private func refreshWatchesIfDue(now: Date = Date()) async {
-        guard now >= watchesRefreshNotBefore, let watches else { return }
-        watchesRefreshNotBefore = now.addingTimeInterval(
-            controlPlaneLive ? PollSchedule.liveFallback : Self.watchesRefreshInterval)
-        await watches.load()
-    }
 
     /// The owner requests' floor: no event names them, so they ride the watches' cadence — a minute
     /// apart with the control stream live, 30 s without it — and every press reads its answer back.
@@ -1166,29 +1283,96 @@ final class AppModel {
         await scheduled.load()
     }
 
-    /// One schedule's detail panel, over the Scheduled page, from anywhere: a change line's Open, a Waiting on
-    /// you card, a push that names the schedule.
+    /// One schedule's detail panel, over the Scheduled page, from anywhere: a change line's Open, a scheduled
+    /// task's card, a push that names the schedule.
+    #if os(macOS)
+    /// A file an agent put in Drive, opened where it lives with it selected (a transfer card's "Show in
+    /// Drive", `DriveTransferCardView`).
+    func revealDocument(_ entryID: String) {
+        guard let drive else { return }
+        selectedSection = .drive
+        Task { await drive.reveal(entryID: entryID) }
+    }
+    #endif
+
     func openSchedule(_ id: String) {
         settingsPresented = false
-        ownerRequests?.inboxPresented = false
         selectedSection = .scheduled
         nav.path = []
         scheduled?.draftPanel = nil
+        scheduled?.changeDraft = nil
         scheduled?.inspectedID = id
     }
 
     /// Open the session in its workspace, with the list on the Scheduled runs folder.
     func openScheduleRun(sessionID: String) {
-        ownerRequests?.inboxPresented = false
         scheduled?.inspectedID = nil
         scheduled?.draftPanel = nil
+        scheduled?.changeDraft = nil
         route(to: .session(sessionID), inScheduledRuns: true)
     }
 
-    /// `orbit://owner-request/<id>`, a push's "Provide key": the inbox, that card open on its input.
+    /// `orbit://terminal-login/<id>`, a terminal's push, and the needs-you line: Settings › Machines
+    /// & models, on its Needs you section, with `requestID`'s card lit for a moment — or the oldest
+    /// waiting one when the door names none. The requests are read first when the account's lists do
+    /// not hold any yet, so a cold tap still finds the card.
+    func openTerminalRequests(_ requestID: String?) {
+        terminalRequestToLight = requestID
+        Task { @MainActor [weak self] in
+            guard let self, let ownerRequests else { return }
+            await ownerRequests.loadTerminalRequests()
+            if terminalRequestToLight == nil {
+                terminalRequestToLight = Terminals.liveRequests(ownerRequests.terminalRequests).first?.id
+            }
+            let lit = terminalRequestToLight
+            try? await Task.sleep(for: .seconds(2))
+            if terminalRequestToLight == lit { terminalRequestToLight = nil }
+        }
+        #if os(iOS)
+        // Settings is a sheet on the phone: raise it on its own list, where the pending terminals sit
+        // above the Machines group.
+        settingsPresented = true
+        nav.settingsPath = []
+        #else
+        selectedSection = .runners
+        #endif
+    }
+
+    /// The needs-you notice for waiting terminals (docs/mocks/waiting-on-you-removal/02 ③), said once
+    /// per request id: the owner's one-time toast replaced the resident bar (2026-11-15).
+    func terminalNeedsYou(now: Date = Date()) -> TerminalNeedsYou? {
+        TerminalNeedsYou.banner(ownerRequests?.terminalRequests ?? [], now: now)
+    }
+
+    /// The needs-you line's press: the oldest waiting terminal's card, in Machines & models.
+    func openTerminalNeedsYou(_ line: TerminalNeedsYou) {
+        openTerminalRequests(line.oldest.id)
+    }
+
+    /// `orbit://owner-request/<id>`, a push's "Provide key"/"Answer", a reminder's tap: the
+    /// conversation that asked, landed on that request's row. The doors carry only the request's
+    /// id, so a request the account's lists do not hold yet is read first.
     func openOwnerRequest(_ id: String) {
         settingsPresented = false
-        ownerRequests?.show(id)
+        guard let ownerRequests else { return }
+        if let request = ownerRequests.request(id) {
+            open(ownerRequest: request)
+            return
+        }
+        Task { @MainActor [weak self, weak ownerRequests] in
+            guard let self, let request = await ownerRequests?.read(id) else { return }
+            self.open(ownerRequest: request)
+        }
+    }
+
+    /// The one navigation every owner-request door takes: the conversation that asked
+    /// (`askedBySessionId`), told first which request's row to land on so the read that mounts it
+    /// spends the press.
+    private func open(ownerRequest: OwnerRequest) {
+        let sessionID = PublicID.toPublic(ownerRequest.askedBySessionId)
+        consoleRegistry?.model(for: sessionID, agentID: agentID(for: sessionID))
+            .focus(ownerRequestID: ownerRequest.id)
+        route(to: .session(sessionID))
     }
 
     /// The runners a page just read (`RunnersModel.onRead`) are the tick's runner snapshot too, so the
@@ -1269,9 +1453,25 @@ final class AppModel {
     /// has to be read again — but only the Open list, by its conditional read, and what is on screen.
     /// A connection used to re-read every library the app holds, 12–20 requests, and a proxy that
     /// accepted and dropped the stream every second turned that into thousands a minute.
+    ///
+    /// A connection made while the app cannot be seen reads nothing (§4 R3): the Open list is owed to
+    /// the poll as a hint, and the rest is aligned once, when the app is shown — with whatever is on
+    /// screen then.
     private func reconcileOnConnect() async {
+        guard appVisible else {
+            appPoll?.hint(version: nil, at: Date())
+            VisibilityGate.app.read("app.reconnect") { [weak self] in
+                Task { await self?.alignOnScreenAfterConnect() }
+            }
+            return
+        }
         appPoll?.noteOpenRead(at: Date())
         await loadSessions()   // rebuild from snapshot, then follow
+        await alignOnScreenAfterConnect()
+    }
+
+    /// What a connection reads besides the Open list: what is on screen, and the libraries that never loaded.
+    private func alignOnScreenAfterConnect() async {
         await refreshFocusedSessionDetailIfNeeded()
         // The tasks the console on screen draws in its card.
         nudgeCreatedTasks()
@@ -1290,6 +1490,8 @@ final class AppModel {
         if selectedSection == .wiki {
             if let wiki { Task { await wiki.reloadLoaded() } }
             if let wikiChat { Task { await wikiChat.reloadLoaded() } }
+        } else if selectedSection == .drive, let driveChat {
+            Task { await driveChat.reloadLoaded() }
         } else if let wiki, wiki.spacesState.hasLoaded {
             Task { await wiki.loadSpaces() }
         }
@@ -1358,7 +1560,7 @@ final class AppModel {
         if let (workspaceID, clone) = WorkspaceClone.event(type: ev.type.rawValue, data: ev.data,
                                                            envelopeAgentID: ev.agentId) {
             guard cloneLedger.hear(workspaceID, clone) else { return }
-            consoleRegistry?.cloneStateMoved(workspaceID: workspaceID)
+            whenSeen("clone:\(workspaceID)") { $0.consoleRegistry?.cloneStateMoved(workspaceID: workspaceID) }
         }
         switch ControlEventRoute.of(ev) {
         // A task event carries the changed row ids. Fold those exact rows into the loaded page;
@@ -1402,7 +1604,9 @@ final class AppModel {
         // the project: its conversations' decision cards are read again, and its summary with them.
         // It moves no session row.
         case .projectDecisions(let projectID):
-            consoleRegistry?.criteriaDecisionsChanged(projectID: projectID)
+            whenSeen("criteria-decisions:\(projectID ?? "*")") {
+                $0.consoleRegistry?.criteriaDecisionsChanged(projectID: projectID)
+            }
             nudgeProjects()
         // The server named a watch: made, edited, paused, resumed, stopped, matched, expired, ended,
         // or a delivery of it delivered or dead-lettered (docs/watch-contract.md §8.1). The watch
@@ -1413,23 +1617,38 @@ final class AppModel {
         // space and nothing else, so the loaded Wiki re-reads what it shows (the drawer's number
         // included). It moves no session row: falling through to the snapshot below would be the web's
         // `groupsFor` default of `['sessions']`, a list refetch for an event about something else.
+        // A write to the drive committed, or an agent's directory sync moved: what Drive has loaded.
+        case .drive(let syncs):
+            if syncs {
+                drive?.nudge(syncs: true)
+            } else {
+                whenSeen("drive") {
+                    $0.drive?.nudge(syncs: false)
+                    // A Drive chat's write: its change cards and the list's marks are read again.
+                    $0.driveChat?.nudge()
+                }
+            }
         case .wiki:
-            wiki?.nudge()
-            // A card made, replaced or pressed, or its rewrite moving (contract `chat.realtime`).
-            wikiChat?.nudge()
+            whenSeen("wiki") {
+                $0.wiki?.nudge()
+                // A card made, replaced or pressed, or its rewrite moving (contract `chat.realtime`).
+                $0.wikiChat?.nudge()
+            }
         // A terminal asked to be approved, a request was decided, or a terminal was revoked: the approve card's
-        // requests and Settings → Terminals are read again, and nothing else.
+        // requests and each machine page's Terminals are read again, and nothing else.
         case .terminals:
-            Task {
-                await ownerRequests?.loadTerminalRequests()
-                await terminals?.load()
+            whenSeen("terminals") { app in
+                Task {
+                    await app.ownerRequests?.loadTerminalRequests()
+                    await app.terminals?.load()
+                }
             }
         // A folder was created, renamed or deleted, here or on another device: re-read the library
         // the Move panel lists (docs/session-folders-move-design.md §5.6). The event names the folder
         // and nothing else, and a session moved between folders is a `session.updated` of its own,
         // so this refetches no list.
         case .folders:
-            Task { await loadSessionFolders() }
+            whenSeen("folders") { app in Task { await app.loadSessionFolders() } }
         // AgentsModel.load() fetches the provider catalog with the list; provider edits do not
         // change task-row membership or live overlays.
         case .providers:
@@ -1438,13 +1657,18 @@ final class AppModel {
             // A shared pool's people are told of every change to it — a key going in, a rule — so a
             // pool page that is open shows it. Read only once Machines & models has asked for the list —
             // and the account's own keys likewise, which only that page reads.
-            if sharedPools?.loadState.hasLoaded == true {
-                Task { await sharedPools?.load() }
-            }
-            if agents?.ownKeysState.hasLoaded == true {
-                Task { await agents?.loadOwnKeys() }
+            whenSeen("providers") { app in
+                if app.sharedPools?.loadState.hasLoaded == true {
+                    Task { await app.sharedPools?.load() }
+                }
+                if app.agents?.ownKeysState.hasLoaded == true {
+                    Task { await app.agents?.loadOwnKeys() }
+                }
             }
         case .sessionRow:
+            if let console = consoleRegistry?.peek(ev.sessionId) {
+                Task { await console.refreshPermissionMode() }
+            }
             if let summary = ev.payload(ControlSessionSummary.self) {
                 // Progress comes from the sidebar read rather than the session summary. Include
                 // a former member too, so removing its relation refreshes that project at once.
@@ -1480,7 +1704,11 @@ final class AppModel {
         // the row's absence as a run finishing (`SessionDelta.announcesFinish`). Without this, a
         // session completed in a browser announced itself as finished on every other client.
         case .sessionLeft:
-            if !SessionDelta.announcesFinish(endReason: ev.payload(ControlSessionEnded.self)?.endReason) {
+            let ended = ev.payload(ControlSessionEnded.self)
+            let finished = ended?.workFinished ?? SessionDelta.announcesFinish(endReason: ended?.endReason)
+            if ended?.released == true && finished {
+                finishedDepartures.insert(ev.sessionId)
+            } else if !finished {
                 filedSessions.insert(ev.sessionId)
             }
             // It joins Completed or Trash: a list of those on screen reads again.
@@ -1496,13 +1724,15 @@ final class AppModel {
         // A tag was made, renamed, recolored or deleted: the library the picker and the chips read,
         // and the Open list, whose rows draw a tag's name and color.
         case .tags:
-            Task { await loadSessionTags() }
+            whenSeen("tags") { app in Task { await app.loadSessionTags() } }
             scheduleControlRefresh()
         // The translator started or stopped being skipped: the composer's language tag reads the account's
         // `translationUnavailableUntil`, so the account is read again.
         case .account:
-            Task { @MainActor [weak self] in
-                if let self, let me = try? await self.api?.me() { self.assignIfChanged(\.user, me) }
+            whenSeen("account") { app in
+                Task { @MainActor [weak app] in
+                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\.user, me) }
+                }
             }
         // The reserved `notification` channel, and any type this client does not know: nothing to read.
         case .nothing:
@@ -1515,6 +1745,15 @@ final class AppModel {
     private func nudgeProjects() {
         projects?.nudge()
         projectHints &+= 1
+    }
+
+    /// A read an event asks for (§4 R3): made now while the app can be seen; while it cannot, owed
+    /// under `key` — one read however many events ask — and made once when it is shown again.
+    private func whenSeen(_ key: String, _ read: @escaping (AppModel) -> Void) {
+        VisibilityGate.app.read("app.\(key)") { [weak self] in
+            guard let self else { return }
+            read(self)
+        }
     }
 
     /// A row saying "Under review" stops saying it when its review's window runs out, which nothing on
@@ -1559,7 +1798,8 @@ final class AppModel {
         if let cached = sessionDetails.resolve(summary.id) {
             sessionDetails.store(cached.applyingCoordinatorHandoff(summary))
         } else if consoleRegistry?.peek(summary.id) != nil {
-            refreshUnlistedSession(summary.id, adoptingAgent: false)
+            let id = summary.id
+            whenSeen("unlisted-session:\(id)") { $0.refreshUnlistedSession(id, adoptingAgent: false) }
         }
     }
 
@@ -1616,7 +1856,14 @@ final class AppModel {
 
     /// Strict single-flight with trailing-edge drain. `take()` clears only the work already seen;
     /// an event that arrives during either awaited load remains pending for the next pass.
+    ///
+    /// While the app cannot be seen the queue only gathers (§4 R3): the drain is owed, and on the way
+    /// back one pass reads what every event meanwhile asked for.
     private func startLibraryRefreshDrain() {
+        guard appVisible else {
+            whenSeen("library") { $0.startLibraryRefreshDrain() }
+            return
+        }
         guard libraryRefreshTask == nil else { return }
         libraryRefreshGeneration &+= 1
         let generation = libraryRefreshGeneration
@@ -1626,6 +1873,11 @@ final class AppModel {
                 do { try await Task.sleep(nanoseconds: 200_000_000) }
                 catch { break }
                 guard self.libraryRefreshGeneration == generation else { break }
+                // Hidden since it was asked: what is queued waits for the app to be shown.
+                guard self.appVisible else {
+                    self.whenSeen("library") { $0.startLibraryRefreshDrain() }
+                    break
+                }
 
                 let pass = self.libraryRefreshQueue.take()
                 if pass.fullTargets.contains(.agents) {
@@ -1656,7 +1908,14 @@ final class AppModel {
     /// reach here, and this is a whole-list fetch + re-render, so the window matches web's 500ms
     /// rather than the old 200ms — with several sessions running, that alone was up to five
     /// full refreshes a second.
+    ///
+    /// While the app cannot be seen nothing is read (§4 R3): the read is owed to the poll as a hint,
+    /// which makes the one conditional Open-list read when the app is shown, the floors behind it.
     private func scheduleControlRefresh() {
+        guard appVisible else {
+            appPoll?.hint(version: nil, at: Date())
+            return
+        }
         controlRefreshPending = true
         guard controlRefreshTask == nil else { return }
         controlRefreshGeneration &+= 1
@@ -1668,6 +1927,11 @@ final class AppModel {
                 catch { break }
                 guard self.controlRefreshGeneration == generation else { break }
                 self.controlRefreshPending = false
+                // Hidden since it was asked: the poll owes the read instead.
+                guard self.appVisible else {
+                    self.appPoll?.hint(version: nil, at: Date())
+                    break
+                }
                 // This read answers the hints before it, and the poll's minute read counts from it.
                 self.appPoll?.noteOpenRead(at: Date())
                 await self.loadSessions()
@@ -1736,7 +2000,8 @@ final class AppModel {
         // The console on top of the stack, else the wiki chat a panel beside a wiki page shows: it streams
         // while the panel is open on the Wiki, as a console on top would (`WikiChatHost` re-syncs as the
         // panel moves, and as the Wiki comes and goes).
-        let id = focusedConsoleSessionID ?? (selectedSection == .wiki ? wikiChat?.focusedSessionID : nil)
+        let id = focusedConsoleSessionID ?? (selectedSection == .wiki ? wikiChat?.focusedSessionID
+            : selectedSection == .drive ? driveChat?.focusedSessionID : nil)
         // Every focused console needs an exact-detail fallback, not only cold deep links. If an
         // Open row is filed or purged on another client, the next list refresh removes it; retaining
         // this last loaded snapshot makes `needsExactRefresh` detect that absence and GET the new
@@ -1857,15 +2122,17 @@ final class AppModel {
         // the session whose console is on screen — its own stream already shows the change.
         if notify, let prev = lastSnapshot {
             post(SessionDelta.diff(previous: prev, current: list,
-                                   focusedSessionID: focusedConsoleSessionID, filed: filedSessions))
+                                   focusedSessionID: focusedConsoleSessionID, filed: filedSessions,
+                                   finishedDepartures: finishedDepartures))
         }
         // A filing has done its silencing once a snapshot without the row lands: `lastSnapshot` no
         // longer holds it either, so nothing later can read its absence as a finish. Releasing here
         // (rather than only where the mark was made) is what keeps the set from growing on filings
         // that arrive as events, which have no completion of their own to clean up after.
-        if !filedSessions.isEmpty {
+        if !filedSessions.isEmpty || !finishedDepartures.isEmpty {
             let present = Set(list.map(\.id))
             filedSessions.formIntersection(present)
+            finishedDepartures.formIntersection(present)
         }
         if !openListFromLaunchSnapshot { lastSnapshot = list }
         // Only cached cold-route records are reconciled; the Open list itself remains the
@@ -1956,7 +2223,7 @@ final class AppModel {
         sessionDetails.reconcile(with: [row])
 
         let activity = OpenListDerived.Activity(runningWorkspaceIDs: runningWorkspaceIDs,
-                                                jobWorkspaceIDs: jobWorkspaceIDs,
+                                                diskHeldWorkspaceIDs: diskHeldWorkspaceIDs,
                                                 coordinatorPulses: projectCoordinators)
         var derived = OpenListDerived(needsYou: needsYouSessions, agentNeedsYou: agentNeedsYou,
                                       menu: menuSummary, activity: activity)
@@ -1969,7 +2236,7 @@ final class AppModel {
         if derived.agentNeedsYou != agentNeedsYou { agentNeedsYou = derived.agentNeedsYou }
         if let marks = derived.activity {
             if marks.runningWorkspaceIDs != runningWorkspaceIDs { runningWorkspaceIDs = marks.runningWorkspaceIDs }
-            if marks.jobWorkspaceIDs != jobWorkspaceIDs { jobWorkspaceIDs = marks.jobWorkspaceIDs }
+            if marks.diskHeldWorkspaceIDs != diskHeldWorkspaceIDs { diskHeldWorkspaceIDs = marks.diskHeldWorkspaceIDs }
             if marks.coordinatorPulses != projectCoordinators { projectCoordinators = marks.coordinatorPulses }
         }
         agents?.applyOpenRow(sessions, workspaceIDs: [old.agent?.id ?? old.agentId, row.agent?.id ?? row.agentId])
@@ -2009,7 +2276,7 @@ final class AppModel {
         needsYouSessions = SessionGrouping.group(list).needsYou
         agentNeedsYou = NeedsYouLogic.byAgent(list)
         runningWorkspaceIDs = WorkspaceActivityLogic.runningWorkspaceIDs(list)
-        jobWorkspaceIDs = WorkspaceActivityLogic.jobWorkspaceIDs(list)
+        diskHeldWorkspaceIDs = WorkspaceActivityLogic.diskHeldWorkspaceIDs(list)
         projectCoordinators = ProjectAttention.coordinatorPulses(list)
         // The agent pane's Open list is this same snapshot narrowed to one agent, so hand it over
         // here instead of leaving it to fetch the identical payload on its own timer.
@@ -2117,10 +2384,23 @@ final class AppModel {
         show(.compose(agentID: id, folderID: nil), agent: id)
     }
 
-    /// A schedule's Change… (board 01 ③ 1): no form — a new conversation in the schedule's workspace, where the
-    /// change is said and its card or record comes back.
+    /// A schedule's Change… (§8.2, board 03-change): the schedule's open change conversation if it has one,
+    /// else a draft change conversation — Orbit's opening and a composer, nothing written yet — whose first
+    /// words open the session. No form, and no blank composer: the conversation knows its schedule.
     func openChangeConversation(for schedule: ScheduleView) {
-        show(.compose(agentID: schedule.workspaceId, folderID: nil), agent: schedule.workspaceId)
+        Task { @MainActor in
+            guard let answer = await scheduled?.changeConversation(schedule.id) else { return }
+            if let sessionID = answer.sessionId {
+                scheduled?.changeDraft = nil
+                route(to: .session(sessionID))
+            } else {
+                selectedSection = .scheduled
+                nav.path = []
+                scheduled?.draftPanel = nil
+                scheduled?.inspectedID = nil
+                scheduled?.changeDraft = ScheduledModel.ChangeDraft(scheduleID: schedule.id)
+            }
+        }
     }
 
     private func newSessionWithNoWorkspace() {
@@ -2196,6 +2476,62 @@ final class AppModel {
         }
     }
 
+    /// Open Settings at one row (an `orbit-settings:` link's Open in Settings, design §6): the page that holds it
+    /// — on iOS the sheet, pushed to that page — with the row asked to scroll into view and flash. Theme, which
+    /// has no page of its own on the phone, opens Settings' own list.
+    func openSettings(at place: SettingPlace) {
+        settingsAnchor = place.key
+        if place.page == .modelRouting { return openModelRouting() }
+        #if os(iOS)
+        if let page = place.page { nav.openSettings(at: page) } else { nav.openSettings() }
+        #else
+        selectedSection = .settings
+        #endif
+    }
+
+    func openProviders() {
+        #if os(iOS)
+        nav.openSettings(at: .providers)
+        #else
+        settingsPresented = false
+        selectedSection = .runners
+        selectedRunnerID = nil
+        nav.popRunnerPages()
+        #endif
+    }
+
+    /// Model routing, where the web has it, under Providers: on iOS the Settings sheet's Providers page with Model
+    /// routing pushed over it, so back lands on Providers; on the Mac the Machines & models section with the page in
+    /// its detail pane, as a selected machine's record would be.
+    func openModelRouting() {
+        #if os(iOS)
+        nav.openSettings(at: .providers)
+        nav.push(.settingsPage(.modelRouting))
+        #else
+        selectedSection = .runners
+        nav.popRunnerPages()
+        nav.replaceTop(with: .settingsPage(.modelRouting))
+        #endif
+    }
+
+    /// Undo of a change made from a conversation (design §5.3): the owner's own preferences PATCH.
+    func undoSettingsChange(_ values: [String: JSONValue]) async throws {
+        guard let api, !values.isEmpty else { return }
+        user = try await api.undoSettingsChange(values)
+    }
+
+    /// The account read again, for the marks a just-applied card wrote.
+    func reloadUser() async {
+        if let me = try? await api?.me() { assignIfChanged(\.user, me) }
+    }
+
+    /// Where a held task's account row is, and its Check again: Machines & models (contract §3 Open account).
+    func openAccounts() {
+        settingsPresented = false
+        selectedSection = .runners
+        selectedRunnerID = nil
+    }
+
     /// Settings → GitHub: the sheet's page on iOS, the Settings section on the Mac, where GitHub is a group of its form.
     func showGithubSettings() {
         #if os(iOS)
@@ -2242,6 +2578,28 @@ final class AppModel {
     func openMachineDraft(_ runnerID: String) {
         selectedSection = .agents
         nav.openMachineDraft(runnerID: runnerID)
+    }
+
+    /// The machines whose new session page was opened as New workspace while they had a workspace already
+    /// (docs/mocks/new-workspace-form/02-apple-entry, owner A 2026-11-20), by storage key: that page makes one more
+    /// rather than moving on to the first.
+    private(set) var newWorkspaceRunners: Set<String> = []
+
+    func addsWorkspace(on runnerID: String) -> Bool {
+        newWorkspaceRunners.contains(PublicID.storageKey(runnerID))
+    }
+
+    /// New workspace on a machine, from the Workspaces group's + or the machine page's row: its new session page,
+    /// with the setup card, whatever the machine holds. One with no workspace yet gets the page its Set up row opens.
+    func openNewWorkspace(_ runnerID: String) {
+        settingsPresented = false
+        let key = PublicID.storageKey(runnerID)
+        if agents?.firstWorkspace(onRunner: runnerID) != nil {
+            newWorkspaceRunners.insert(key)
+        } else {
+            newWorkspaceRunners.remove(key)
+        }
+        openMachineDraft(runnerID)
     }
 
     // MARK: Shared with me — the sessions other people invited this account to reply in
@@ -2312,6 +2670,7 @@ final class AppModel {
                                                                             runnerID: runnerID))
             await agents?.load()
             machineSetups[PublicID.storageKey(runnerID)] = nil
+            newWorkspaceRunners.remove(PublicID.storageKey(runnerID))
             if machineDraftRunnerID == runnerID { show(.compose(agentID: made.id, folderID: nil), agent: made.id) }
             return nil
         } catch {
@@ -2322,7 +2681,8 @@ final class AppModel {
     /// The machine got a workspace some other way (another device, the web's form): the page moves on
     /// to it, and what was being set up here no longer applies.
     func machineGotWorkspace(_ runnerID: String) {
-        guard machineDraftRunnerID == runnerID, let workspace = agents?.firstWorkspace(onRunner: runnerID)
+        guard machineDraftRunnerID == runnerID, !addsWorkspace(on: runnerID),
+              let workspace = agents?.firstWorkspace(onRunner: runnerID)
         else { return }
         machineSetups[PublicID.storageKey(runnerID)] = nil
         show(.compose(agentID: workspace.id, folderID: nil), agent: workspace.id)
@@ -2332,6 +2692,7 @@ final class AppModel {
     func leaveMachineDraft(_ runnerID: String) {
         guard machineDraftRunnerID == runnerID else { return }
         machineSetups[PublicID.storageKey(runnerID)] = nil
+        newWorkspaceRunners.remove(PublicID.storageKey(runnerID))
         nav.popToRoot()
     }
 
@@ -2377,6 +2738,17 @@ final class AppModel {
         show(.compose(agentID: id, folderID: nil), agent: id)
     }
 
+    /// A place picked from the draft's place pill (docs/mocks/new-session-place 02, option D): this
+    /// workspace's draft refiled in `folderID` or in none, or another workspace's draft opened in one of
+    /// its folders — the hero's workspace switch, landing in the folder in the same move.
+    func composeInFolder(_ folderID: String?, of agentID: String) {
+        if agentID != selectedAgentID {
+            show(.compose(agentID: agentID, folderID: folderID), agent: agentID)
+        } else {
+            nav.fileDraft(agentID: agentID, folderID: folderID)
+        }
+    }
+
     /// Enter the Agents section focused on agent `id` — the one navigation transition behind the
     /// macOS sidebar row, the compact drawer row, and ⌘1…⌘9. Switching to a *different* agent pops
     /// that section's stack, so its pane opens on the session list (the console and the draft on it
@@ -2407,15 +2779,36 @@ final class AppModel {
         for notice in NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID) {
             showNeedsYouToast(notice)
         }
-        // A notice whose conversation stopped waiting has nothing left to say.
-        needsYouToasts.removeAll { !keys.contains($0.id) }
+        // A notice whose conversation stopped waiting has nothing left to say. A terminal's is the
+        // other look's (`noticeNewlyWaitingTerminals`).
+        needsYouToasts.removeAll { $0.terminal == nil && !keys.contains($0.id) }
         if needsYouToasts.isEmpty { needsYouToastsMore = 0 }
         #endif
     }
 
     #if os(iOS)
+    /// The same look at the terminals asking to be approved (the owner, 2026-11-16: a request is a
+    /// one-time toast too). Called after every read of them: the first look only takes stock, and a
+    /// request is noticed once, by its own id, so a later read that still holds it says nothing.
+    private func noticeNewlyWaitingTerminals() {
+        guard openListAnswered, let ownerRequests else { return }
+        let live = Terminals.liveRequests(ownerRequests.terminalRequests)
+        let ids = Set(live.map(\.id))
+        defer { terminalsSeen = ids }
+        guard let seen = terminalsSeen else { return }
+        for notice in Terminals.newNotices(live, seen: seen) {
+            showNeedsYouToast(notice)
+        }
+        // A request answered, denied or expired has nothing left to say.
+        needsYouToasts.removeAll { $0.terminal != nil && !ids.contains($0.id) }
+        if needsYouToasts.isEmpty { needsYouToastsMore = 0 }
+    }
+
     /// Back in the foreground: what waits now is taken as it stands, not announced.
-    func retakeNeedsYouStock() { needsYouSeen = nil }
+    func retakeNeedsYouStock() {
+        needsYouSeen = nil
+        terminalsSeen = nil
+    }
 
     private func showNeedsYouToast(_ notice: NeedsYouToast) {
         guard needsYouToasts.count < Self.needsYouToastLimit else {
@@ -2435,24 +2828,22 @@ final class AppModel {
         if needsYouToasts.isEmpty { needsYouToastsMore = 0 }
     }
 
-    /// A press on a notice: the conversation it names, at the card it waits on. An owner request's
-    /// card is opened in the "Waiting on you" inbox, as its push opens it: in the conversation it sits
-    /// where it was asked, under every turn taken since, so landing at the tail showed nothing.
+    /// A press on a notice: the conversation it names, at the card it waits on — or, for a terminal
+    /// asking to be approved, that machine's pending section on the machine page. An owner request's
+    /// notice opens the conversation that asked at its oldest pending request's card, as its push does.
     func openNeedsYouToast(_ notice: NeedsYouToast, projectInColumn: Bool = false) {
         dismissNeedsYouToast(notice.id)
+        if let request = notice.terminal {
+            return openTerminalRequests(request.id)
+        }
+        guard let target = notice.target else { return }
         if let item = notice.ownerItem {
-            openNeedsYouItem(notice.target, item, projectInColumn: projectInColumn)
-        } else if notice.target.waitingKind == .ownerRequest, let requests = ownerRequests {
-            if let request = OwnerRequests.oldestPending(requests.known, sessionID: notice.target.id) {
-                openOwnerRequest(request.id)
-            } else {
-                // Not read on this device yet: the inbox, whose Open tab reads it and holds its card.
-                settingsPresented = false
-                requests.tab = .open
-                requests.inboxPresented = true
-            }
+            openNeedsYouItem(target, item, projectInColumn: projectInColumn)
+        } else if target.waitingKind == .ownerRequest, let requests = ownerRequests,
+                  let request = OwnerRequests.oldestPending(requests.known, sessionID: target.id) {
+            openOwnerRequest(request.id)
         } else {
-            openNeedsYouSession(notice.target)
+            openNeedsYouSession(target)
         }
     }
     #endif
@@ -2599,22 +2990,23 @@ final class AppModel {
         // An entry's page, or Review, over the Wiki's home: the same one read.
         case .wiki: return nav.sectionAtRoot
         case .scheduled: return nav.sectionAtRoot
+        case .drive: return nav.sectionAtRoot
         }
     }
 
-    /// ⌘D: complete the open session. The server ends a live run as part of the same completion
-    /// operation, so this is one immediate action for every run state. Clears the selection, then
-    /// refreshes Open.
+    /// ⌘D: complete the open session. The server also ends any live run.
     func completeCurrentSession() {
         guard let id = currentSessionID else { return }
         guard canCompleteCurrentSession else {
             errorText = "This session can't be completed right now."
             return
         }
-        performCurrentSessionCompletion(id)
+        sessionCompletionConfirmation = prepareSessionCompletion(id) { [weak self] withdraw in
+            self?.performCurrentSessionCompletion(id, withdrawPendingQuestions: withdraw)
+        }
     }
 
-    private func performCurrentSessionCompletion(_ id: String) {
+    private func performCurrentSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
             errorText = "This session can't be completed right now."
@@ -2626,7 +3018,7 @@ final class AppModel {
         Task { @MainActor in
             defer { filedSessions.remove(id) }
             do {
-                try await api.completeSession(id)
+                try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions)
             } catch {
                 revealTrashedSession(id)
                 errorText = "Couldn't complete the session."
@@ -2636,7 +3028,25 @@ final class AppModel {
             sessionDetails.remove(id)
             await loadSessions()
             revealTrashedSession(id)
+            if withdrawPendingQuestions { await ownerRequests?.load() }
         }
+    }
+
+    /// Start anyway on a session Keep Free holds (`QueuedDiskLow`, web `startAnywayMut`): nil once the server
+    /// took it, else the server's reason. Either way the lists are read again, so the hold goes or names what
+    /// holds it now.
+    func startAnyway(_ id: String) async -> String? {
+        guard let api else { return "Not signed in." }
+        var failure: String?
+        do {
+            try await api.startAnyway(id)
+        } catch APIError.http(_, let body) {
+            failure = ComposerLogic.serverMessage(body) ?? QueuedDiskLow.startAnywayFailed
+        } catch {
+            failure = QueuedDiskLow.startAnywayFailed
+        }
+        await reloadSessionLists()
+        return failure
     }
 
     /// Clear a session out of the pane that has it open (the agent console selection), so a
@@ -2832,10 +3242,32 @@ final class AppModel {
         }
     }
 
-    /// Complete a session, drop it from any open pane and offer Undo. Like Delete, the row leaves
-    /// every list on the tap rather than once the server has answered and the lists have been read
-    /// again (`hideTrashedSession`); a refusal brings it back.
-    func completeSession(_ id: String) {
+    var sessionCompletionConfirmation: SessionCompletionConfirmation?
+
+    /// Complete immediately when the session has no open questions. Otherwise the action waits
+    /// for the confirmation in the view that raised it.
+    func prepareSessionCompletion(_ id: String, perform: @escaping (Bool) -> Void) -> SessionCompletionConfirmation? {
+        let count = OwnerRequests.questionsCompleteEnds(ownerRequests?.open ?? [], sessionID: id).count
+        guard count > 0 else {
+            perform(false)
+            return nil
+        }
+        return SessionCompletionConfirmation(count: count, confirm: { perform(true) })
+    }
+
+    /// Complete a session from its row or console, drop it from any open pane and offer Undo.
+    func completeSession(_ id: String) -> SessionCompletionConfirmation? {
+        guard api != nil else { return nil }
+        guard session(id: id)?.capabilities?.canComplete != false else {
+            errorText = "This session can't be completed right now."
+            return nil
+        }
+        return prepareSessionCompletion(id) { [weak self] withdraw in
+            self?.performSessionCompletion(id, withdrawPendingQuestions: withdraw)
+        }
+    }
+
+    private func performSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
             errorText = "This session can't be completed right now."
@@ -2847,7 +3279,7 @@ final class AppModel {
         dropIfOpen(id)
         Task { @MainActor in
             defer { filedSessions.remove(id) }
-            do { try await api.completeSession(id) }
+            do { try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions) }
             catch {
                 revealTrashedSession(id)
                 showToast("Couldn't complete the session", sessionID: id, sessionTitle: name,
@@ -2859,6 +3291,7 @@ final class AppModel {
             showToast("Session completed", sessionID: id, sessionTitle: name, canUndo: true)
             await reloadSessionLists()
             revealTrashedSession(id)
+            if withdrawPendingQuestions { await ownerRequests?.load() }
         }
     }
 
@@ -2882,6 +3315,58 @@ final class AppModel {
             }
             await reloadSessionLists()
         }
+    }
+
+    /// Pause on a started project's row (design §4.3): nothing new starts or merges; runs already going
+    /// finish. No confirmation, because Undo (a Resume) takes it back.
+    func pauseProject(_ row: SessionProjectRow) {
+        guard let api else { return }
+        Task { @MainActor in
+            do { _ = try await api.pauseProject(row.projectId) }
+            catch {
+                showPauseRefusal(error, row: row, resuming: false)
+                return
+            }
+            await projects?.load()
+            showToast(SessionProjectCopy.pausedTitle, subtitle: row.title,
+                      detail: SessionProjectCopy.pausedStill(running: row.runningCount),
+                      icon: "pause.fill", undo: { [weak self] in self?.resumeProject(row) })
+        }
+    }
+
+    /// Resume: the daily limit's episode when that paused it, the owner's pause when that did, both
+    /// when both. Neither raises the limit, and only the limit's says so in a toast.
+    func resumeProject(_ row: SessionProjectRow) {
+        guard let api else { return }
+        let calls = row.resumeCalls
+        Task { @MainActor in
+            do {
+                for call in calls {
+                    switch call {
+                    case .fuse(let episodeID): _ = try await api.resumeProjectFuse(projectID: row.projectId, episodeID: episodeID)
+                    case .owner: _ = try await api.resumeProject(row.projectId)
+                    }
+                }
+            } catch {
+                showPauseRefusal(error, row: row, resuming: true)
+                await projects?.load()
+                return
+            }
+            await projects?.load()
+            if calls.contains(where: { if case .fuse = $0 { return true } else { return false } }) {
+                showToast(SessionProjectCopy.resumedTitle, subtitle: row.title,
+                          detail: SessionProjectCopy.resumedLimitNote, icon: "play.fill")
+            }
+        }
+    }
+
+    private func showPauseRefusal(_ error: Error, row: SessionProjectRow, resuming: Bool) {
+        var status: Int?
+        var body: String?
+        if case APIError.http(let code, let text) = error { status = code; body = text }
+        showToast(SessionProjectCopy.refusedTitle(resuming: resuming), subtitle: row.title,
+                  detail: SessionProjectCopy.refusedReason(status: status, body: body, resuming: resuming),
+                  tone: .error)
     }
 
     /// Move a completed/trashed session back to Open (also the Undo target).
@@ -2944,6 +3429,140 @@ final class AppModel {
             do { try await api.purgeSession(id) }
             catch { errorText = "Couldn't delete the session permanently."; return }
             discardMissingSession(id)
+            await reloadSessionLists()
+        }
+    }
+
+    // MARK: rows picked with Shift/⌘-click, and Empty Trash (docs/mocks/session-multi-select-trash)
+
+    /// The words a toast uses for several sessions.
+    static func sessionCount(_ n: Int) -> String { n == 1 ? "1 session" : "\(n) sessions" }
+
+    /// Each id through the route one row's action uses, side by side; answers the ids the server took
+    /// and the first refusal's words.
+    private func settlePicked(_ ids: [String], _ run: @escaping @Sendable (String) async throws -> Void)
+        async -> (done: [String], failed: Int, error: String?) {
+        var done: [String] = []
+        var firstError: Error?
+        await withTaskGroup(of: (String, Error?).self) { group in
+            for id in ids {
+                group.addTask {
+                    do { try await run(id); return (id, nil) }
+                    catch { return (id, error) }
+                }
+            }
+            for await (id, failure) in group {
+                if let failure { firstError = firstError ?? failure } else { done.append(id) }
+            }
+        }
+        return (done, ids.count - done.count, firstError.flatMap { Self.toastDetail($0) ?? $0.localizedDescription })
+    }
+
+    /// Move several picked sessions to Trash at once, with one Undo that brings them all back. The rows
+    /// leave on the click, as one row's Delete does (`deleteSession`).
+    func deleteSessions(_ ids: [String]) {
+        guard let api, !ids.isEmpty else { return }
+        for id in ids {
+            filedSessions.insert(id)
+            hideTrashedSession(id)
+            dropIfOpen(id)
+        }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.deleteSession($0) }
+            for id in ids { filedSessions.remove(id) }
+            for id in ids where !done.contains(id) { revealTrashedSession(id) }
+            for id in done { sessionDetails.remove(id) }
+            if failed > 0 {
+                showToast("Couldn't move \(failed) of \(ids.count) to Trash", detail: error, tone: .error)
+            }
+            if !done.isEmpty {
+                showToast("\(Self.sessionCount(done.count)) moved to Trash", tone: .neutral, icon: "trash",
+                          undo: { [weak self] in self?.restoreSessions(done, toast: false) })
+            }
+            await reloadSessionLists()
+            for id in done { revealTrashedSession(id) }
+        }
+    }
+
+    /// Complete several picked sessions at once — the list's Archive — with one Undo that brings them all back
+    /// to Open. `withdrawing` are those whose waiting questions the owner agreed to withdraw (`completeSession`).
+    func completeSessions(_ ids: [String], withdrawing: Set<String> = []) {
+        guard let api, !ids.isEmpty else { return }
+        for id in ids {
+            filedSessions.insert(id)
+            hideTrashedSession(id)
+            dropIfOpen(id)
+        }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) {
+                try await api.completeSession($0, withdrawPendingQuestions: withdrawing.contains($0))
+            }
+            for id in ids { filedSessions.remove(id) }
+            for id in ids where !done.contains(id) { revealTrashedSession(id) }
+            for id in done { sessionDetails.remove(id) }
+            if failed > 0 {
+                showToast("Couldn't complete \(failed) of \(ids.count)", detail: error, tone: .error)
+            }
+            if !done.isEmpty {
+                showToast("\(Self.sessionCount(done.count)) completed",
+                          undo: { [weak self] in self?.restoreSessions(done, toast: false) })
+            }
+            await reloadSessionLists()
+            for id in done { revealTrashedSession(id) }
+            if !withdrawing.isEmpty { await ownerRequests?.load() }
+        }
+    }
+
+    /// Of these sessions, those a Complete would withdraw questions from (`prepareSessionCompletion`).
+    func sessionsWithWaitingQuestions(_ ids: [String]) -> Set<String> {
+        Set(ids.filter { !OwnerRequests.questionsCompleteEnds(ownerRequests?.open ?? [], sessionID: $0).isEmpty })
+    }
+
+    /// Move several picked sessions (Completed or Trash) back to Open; also the Undo of `deleteSessions`.
+    func restoreSessions(_ ids: [String], toast: Bool = true) {
+        guard let api, !ids.isEmpty else { return }
+        for id in ids { revealTrashedSession(id) }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.restoreSession($0) }
+            for id in done { sessionDetails.remove(id) }
+            await reloadSessionLists()
+            if failed > 0 {
+                showToast("Couldn't move \(failed) of \(ids.count) to Open", detail: error, tone: .error)
+            }
+            if toast, !done.isEmpty { showToast("\(Self.sessionCount(done.count)) moved to Open", tone: .info) }
+        }
+    }
+
+    /// Permanently delete several picked trashed sessions — irreversible; the list confirms first.
+    func purgeSessions(_ ids: [String]) {
+        guard let api, !ids.isEmpty else { return }
+        Task { @MainActor in
+            let (done, failed, error) = await settlePicked(ids) { try await api.purgeSession($0) }
+            for id in done { discardMissingSession(id) }
+            await reloadSessionLists()
+            if failed > 0 {
+                showToast("Couldn't delete \(failed) of \(ids.count) permanently", detail: error, tone: .error)
+            }
+            if !done.isEmpty {
+                showToast("\(Self.sessionCount(done.count)) permanently deleted", tone: .neutral, icon: "trash")
+            }
+        }
+    }
+
+    /// Empty one workspace's Trash: everything it lists, gone for good (`DELETE /sessions/trash`). The
+    /// list confirms first, saying nothing can be recovered. `listed` leave the list on the click.
+    func emptyTrash(workspaceID: String, listed: [String]) {
+        guard let api else { return }
+        for id in listed { agents?.discardSession(id) }
+        Task { @MainActor in
+            do {
+                let purged = try await api.emptySessionTrash(workspaceID: workspaceID)
+                for id in listed { discardMissingSession(id) }
+                showToast("Trash emptied", detail: "\(Self.sessionCount(purged)) permanently deleted",
+                          tone: .neutral, icon: "trash")
+            } catch {
+                showToast("Couldn't empty Trash", detail: Self.toastDetail(error), tone: .error)
+            }
             await reloadSessionLists()
         }
     }
@@ -3107,6 +3726,23 @@ final class AppModel {
         }
     }
 
+    // MARK: landing setting (docs/design/protected-branch-landing.md §7, §8)
+
+    /// The workspace's own read, which carries the `landing` block the list leaves out.
+    func workspaceDetail(_ workspaceID: String) async -> Agent? {
+        try? await api?.agent(workspaceID)
+    }
+
+    /// Choose how finished work reaches main; nil on success, else the server's reason. The workspace list is read
+    /// again so every card that reads the mode (the Faster tip) follows it.
+    func setLandingMode(_ mode: String, inWorkspace workspaceID: String) async -> String? {
+        guard let api else { return "Not signed in." }
+        do { _ = try await api.updateAgent(workspaceID, UpdateAgentRequest(landingMode: mode)) }
+        catch { return APIClient.failureReason(error) }
+        await agents?.load()
+        return nil
+    }
+
     // MARK: main checkout Git (docs/main-checkout-git-contract.md)
 
     /// A review model with no console behind it: the worktree isolation dialog's Review files, opened
@@ -3141,8 +3777,9 @@ final class AppModel {
     /// runner's next heartbeats (60 s apart) without waiting on the list's own refresh.
     func refreshMainCheckoutSoon() {
         Task { @MainActor [weak self] in
-            for seconds in [5, 30, 70] as [UInt64] {
-                try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            for seconds in [5, 30, 70] as [TimeInterval] {
+                // Not while the app cannot be seen (§4 R3): shown again, the read it missed is made once.
+                await VisibilityGate.app.pause(seconds)
                 await self?.agents?.load()
             }
         }
@@ -3747,35 +4384,29 @@ final class AppModel {
 
 
     /// Move a session to another workspace, filed in one of its folders or in none — the
-    /// confirmation's Move, or its End and Move (§5.3–5.4): end the session, wait until it has
-    /// ended, then move it (`SessionWorkspaceMove.run`). `phase` follows those steps for the panel.
+    /// confirmation's Move (§5.3–5.4). One request: the server lets a held session go first and waits
+    /// for its runner to commit what it left (`POST /sessions/:id/move`), so nothing here ends it.
     ///
     /// Nil once the session is there: every loaded copy of the row names the new workspace, which
     /// takes it out of the list it was moved from at once, the toast says where it went, and the
     /// lists are read again behind it. Otherwise why not, as the sentence the panel shows — the lists
-    /// are read again all the same, since an End and Move stopped after the end has still ended the
-    /// session.
-    func moveSession(_ id: String, to target: SessionMoveTarget, folder folderID: String?,
-                     endingFirst: Bool,
-                     phase: @escaping (SessionWorkspaceMove.Phase) -> Void) async -> String? {
+    /// are read again all the same, since a move that stopped waiting may have left the session released.
+    func moveSession(_ id: String, to target: SessionMoveTarget, folder folderID: String?) async -> String? {
         guard let api else { return SessionMoveCopy.moveFailed(APIError.notConfigured) }
         let name = toastSessionTitle(id)
-        let outcome = await SessionWorkspaceMove.run(
-            endingFirst: endingFirst,
-            end: { try await api.endSession(id) },
-            status: { try await api.session(id).effectiveRunStatus },
-            move: { try await api.moveSession(id, toWorkspace: target.workspaceId, folderID: folderID) },
-            phase: { phase($0) })
-        defer { Task { await reloadSessionLists() } }
-        switch outcome {
-        case .moved:
-            patchSessionWorkspace(id, to: target, folder: folderID)
-            showToast(SessionMoveCopy.movedToWorkspace(target.name), sessionID: id, sessionTitle: name,
-                      tone: .info, icon: "folder")
-            return nil
-        case .failed(let reason):
-            return reason
+        let failure: String?
+        do {
+            try await api.moveSession(id, toWorkspace: target.workspaceId, folderID: folderID)
+            failure = nil
+        } catch {
+            failure = SessionMoveCopy.moveFailed(error)
         }
+        defer { Task { await reloadSessionLists() } }
+        if let failure { return failure }
+        patchSessionWorkspace(id, to: target, folder: folderID)
+        showToast(SessionMoveCopy.movedToWorkspace(target.name), sessionID: id, sessionTitle: name,
+                  tone: .info, icon: "folder")
+        return nil
     }
 
     /// Write a move to another workspace into every loaded copy of a row, as `patchSessionFolder`
@@ -3879,6 +4510,20 @@ final class AppModel {
         nav.path = [.wikiEntry(entryID: id)]
     }
 
+    /// A drive file (or folder) a reply links (docs/mocks/drive, 01-ios ⑮). In a phone's conversation
+    /// (`overConsole`) its page is pushed over that console, so the back swipe returns to it; otherwise it opens
+    /// in Drive: on the iPad its page on the section's stack, on the Mac its folder with it selected.
+    func openDriveEntry(_ entry: DriveEntry, overConsole: Bool = false) {
+        let node: NavNode = entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)
+        if overConsole { return push(node) }
+        selectedSection = .drive
+        #if os(macOS)
+        if entry.isFolder { drive?.open(folder: entry.id) } else { drive?.reveal(entry) }
+        #else
+        nav.path = [node]
+        #endif
+    }
+
     /// The project's page on the web — a signed-in address, for the project menu's Copy Link.
     func projectWebURL(_ projectID: String) -> URL? {
         baseURL?.appendingPathComponent("projects").appendingPathComponent(PublicID.toPublic(projectID))
@@ -3907,6 +4552,10 @@ final class AppModel {
         if let agentID, selectedAgentID != agentID { selectedAgentID = agentID }
         if let folder {
             nav.path = [.folder(folder), node]
+        } else if case .console = node, nav.folderPage != nil {
+            // A link while the reader is on a phone's folder page: the console goes over it, so the
+            // folder stays the page Back returns to and the reader is not moved to another one.
+            push(node)
         } else {
             nav.replaceTop(with: node)
         }
@@ -3918,6 +4567,9 @@ final class AppModel {
     /// needs-you banner, ⌘N, ⌘1…⌘9) call their entry point directly instead: a `Route` carries
     /// neither an origin nor an agent, and a frame pushed for a drawer row has to say both.
     func route(to route: Route, inScheduledRuns: Bool = false) {
+        // A terminal's push or link opens Settings › Machines & models on its Needs you section,
+        // which is neither a section of its own nor a page the stack can reach by being selected.
+        if case .terminalLogin(let id) = route { return openTerminalRequests(id) }
         // A link or a notification goes somewhere, and Settings would cover it — and while Settings
         // is up a push lands on its stack, not on the route's.
         settingsPresented = false
@@ -3952,6 +4604,8 @@ final class AppModel {
             selectedTaskID = nil
         case .runner(let id):  selectedRunnerID = id
         case .watch(let id):   openWatch(id)
+        // Handled above, before Settings is put away: it opens the sheet rather than a section.
+        case .terminalLogin:   break
         }
     }
 
@@ -4013,20 +4667,54 @@ final class AppModel {
         // A route replaces what the detail pane / stack top is showing (a draft included) — the same
         // "select this session" act as a list row, so the three-column shells land exactly where
         // they did when this was a selection write.
-        let folder = inScheduledRuns ? session(id: id).flatMap(SessionFolderAddress.scheduledRuns(for:)) : nil
+        beginOpen(id)
+        let folder = inScheduledRuns
+            ? session(id: id).flatMap(SessionFolderAddress.scheduledRuns(for:))
+            : folderForOpening(id)
         show(.console(sessionID: id, origin: .deepLink), agent: agentID(for: id), folder: folder)
-        refreshUnlistedSession(id, adoptingAgent: true, inScheduledRuns: inScheduledRuns)
+        refreshUnlistedSession(id, adoptingAgent: true, inScheduledRuns: inScheduledRuns, opening: true)
     }
 
     /// Another session's conversation over the one on screen — a link in a conversation, on a phone —
     /// so the back swipe returns to the conversation the link was in rather than to a session list.
     /// Its record is refreshed as a route's is; the agent whose sessions the stack's root lists is
-    /// left alone, since that list is under both conversations.
+    /// left alone, since that list is under both conversations. It is a push even when the session
+    /// is filed in a folder: a folder's page would replace the conversation it was linked from.
     func pushConsole(_ id: String) {
         let id = PublicID.toPublic(id)
         guard nav.focusedConsoleSessionID != id else { return }
         push(.console(sessionID: id, origin: .conversation))
         refreshUnlistedSession(id, adoptingAgent: false)
+    }
+
+    /// Start an open of `id` from outside the list. A second open of the session already on screen
+    /// is not a new one: the "folder already shown" note stays, so a reader who left the folder is
+    /// not walked back into it. Any other id clears it, so a later open of this session may show its
+    /// folder again (the web's `folderShownForRef`, keyed by the selected id).
+    private func beginOpen(_ id: String) {
+        if nav.focusedConsoleSessionID.map(PublicID.storageKey) != PublicID.storageKey(id) {
+            folderShownForSessionID = nil
+        }
+    }
+
+    /// The folder page this open of a filed session should show, or nil. Nil when the session is in
+    /// no folder, its folder is not one of its workspace's known to the app, the list is not drawing
+    /// folders, a folder is already showing, or this open has already settled the question — so
+    /// leaving the folder afterwards stays left.
+    private func folderForOpening(_ id: String) -> SessionFolderAddress? {
+        guard let session = session(id: id) else { return nil }
+        return folderForOpening(session)
+    }
+
+    private func folderForOpening(_ session: Session) -> SessionFolderAddress? {
+        let key = PublicID.storageKey(session.id)
+        guard folderShownForSessionID != key else { return nil }
+        // Settled for this open whether or not a folder comes of it, as the web marks its ref before
+        // it asks about the folder.
+        folderShownForSessionID = key
+        return SessionFolderAddress.forOpening(session, folders: sessionFolders,
+                                               listShowsFolders: sessionListShowsFolders,
+                                               alreadyShowing: nav.folderColumn != nil)
     }
 
     /// What a page opened from inside a conversation does — a link in it, a row of its Watching or
@@ -4076,7 +4764,12 @@ final class AppModel {
     /// control-plane refreshed; everything else (including an old detail-cache hit) is read again so
     /// repeated search/deep-link navigation cannot resurrect stale lifecycle or capability state.
     /// `adoptingAgent`: a route also makes the session's agent the one whose sessions are listed.
-    private func refreshUnlistedSession(_ id: String, adoptingAgent: Bool, inScheduledRuns: Bool = false) {
+    /// `opening`: this refresh is the tail of an open by the session's address (a route), so a
+    /// filed session's folder page is put up from the detail that just arrived; a refresh driven by
+    /// the session stream or a conversation link's push is not, and leaves the stack where the
+    /// reader put it.
+    private func refreshUnlistedSession(_ id: String, adoptingAgent: Bool, inScheduledRuns: Bool = false,
+                                        opening: Bool = false) {
         guard !sessions.contains(where: { $0.id == id }), let api else { return }
         let openingPath = nav.path
         // Capture this instance synchronously. Reading `self.api` only after the Task starts could
@@ -4092,12 +4785,18 @@ final class AppModel {
                 // Feed an already-hydrated console immediately too; ComposerView observes the
                 // same cache, while this closes the race where its initial observation ran first.
                 self.consoleRegistry?.peek(id)?.adoptServerSnapshot(resolved)
-                guard adoptingAgent, self.selectedSection == .agents,
+                guard self.selectedSection == .agents,
                       self.selectedAgentSessionID == id else { return } // stale navigation resolve
-                self.selectedAgentID = resolved.agent?.id ?? resolved.agentId
-                // A cold route learns its folder from the detail. Keep any navigation made while it loaded.
-                if inScheduledRuns, self.nav.path == openingPath,
-                   let folder = SessionFolderAddress.scheduledRuns(for: resolved), self.nav.folderColumn != folder {
+                if adoptingAgent { self.selectedAgentID = resolved.agent?.id ?? resolved.agentId }
+                // A cold open learns its folder from the detail. Keep any navigation made while it
+                // loaded, and leave it alone when this was a refresh, not an open.
+                guard opening, self.nav.path == openingPath else { return }
+                if inScheduledRuns {
+                    if let folder = SessionFolderAddress.scheduledRuns(for: resolved),
+                       self.nav.folderColumn != folder {
+                        self.nav.path = [.folder(folder)] + openingPath.suffix(1)
+                    }
+                } else if let folder = self.folderForOpening(resolved) {
                     self.nav.path = [.folder(folder)] + openingPath.suffix(1)
                 }
             } catch APIError.http(let status, _) where status == 404 {
@@ -4252,11 +4951,13 @@ final class AppModel {
             openOwnerRequest(id)
         case .snoozeOwnerRequest(let id):
             ownerRequests?.snooze(id, for: OwnerRequests.laterSeconds)
-        case .openTerminalRequests:
-            settingsPresented = false
-            ownerRequests?.tab = .open
-            ownerRequests?.inboxPresented = true
-            Task { await ownerRequests?.loadTerminalRequests() }
+        case .openTerminalRequests(let requestID):
+            // Machines & models' Needs you section is where the card lives now (board
+            // docs/mocks/waiting-on-you-removal/02 ④); the push's own id lights that card.
+            openTerminalRequests(requestID)
+        case .openProviders:
+            // The key's or pool's row is on Providers: Settings' page on iOS, Machines & models on the Mac.
+            openProviders()
         case .openShare(let entryID):
             requestShareClaim(entryID: entryID)
         case let .openSchedule(scheduleID, sessionID):

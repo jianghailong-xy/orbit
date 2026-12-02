@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -62,6 +63,14 @@ export class WorkspacesController {
   @PatScope('workspaces:write', { workspaceConfinable: { params: { id: 'workspace' } } })
   @Patch(':id')
   update(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: UpdateWorkspaceDto) {
+    // docs/design/protected-branch-landing.md §8, §12: Push as me lends the workspace the owner's GitHub identity, so
+    // only the owner signed in to a client chooses it — not a token an agent or a script could hold.
+    if (dto.landingMode !== undefined && user.credential?.kind !== 'LOGIN') {
+      throw new ForbiddenException({
+        code: 'LANDING_MODE_OWNER_ONLY',
+        message: "Only the workspace's owner, signed in to Orbit, can choose how landings reach GitHub.",
+      });
+    }
     return this.workspaces.update(user.userId, id, dto);
   }
 
@@ -89,8 +98,9 @@ export class WorkspacesController {
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
     @Query('diff') diff?: string | string[],
+    @Query('commit') commit?: string | string[],
   ) {
-    return this.mainCheckout.read(user.userId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff]);
+    return this.mainCheckout.read(user.userId, id, diff === undefined ? [] : Array.isArray(diff) ? diff : [diff], commit);
   }
 
   /** Move, commit, push or rescue the main checkout (§5). Queued for the runner; the outcome is a line in

@@ -1,5 +1,18 @@
 import Foundation
 
+/// A turn running over its runner's limit, as `GET /sessions` says it (web `RunningOverLimit`).
+public struct RunningOverLimit: Codable, Equatable, Sendable {
+    public let active: Int
+    public let limit: Int
+    public let runnerName: String?
+
+    public init(active: Int, limit: Int, runnerName: String? = nil) {
+        self.active = active
+        self.limit = limit
+        self.runnerName = runnerName
+    }
+}
+
 /// A session queued behind a full runner, run or batch (queuedReason `runner_at_capacity`,
 /// `tree_at_capacity`, `batch_at_capacity`) — the native port of web `queuedCapacity.ts`
 /// (docs/mocks/queued-card-runner-full, approved as recommended): the list's and header's word, the
@@ -23,6 +36,29 @@ public enum QueuedCapacity {
     /// the line adds no clock; which gate is full is the row's tooltip (`rowHint`) on the Mac.
     public static let CAPACITY_HELD_LINE = "Waiting for a free slot"
 
+    /// The word before the over-limit tag (web `RunningOverLimitFoot`).
+    public static let RUNNING_WORD = "Running"
+
+    /// The amber tag beside `Running` under a turn started over its runner's limit (board ②). Web
+    /// `runningOverLimitTag`.
+    public static func overLimitTag(_ o: RunningOverLimit) -> String { "over limit · \(o.active)/\(o.limit)" }
+
+    /// What the tag explains when pressed. Web `runningOverLimitHint`.
+    public static func overLimitHint(_ o: RunningOverLimit) -> String {
+        let runner = o.runnerName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return runner.isEmpty ? "Started over the runner's limit by you" : "Started over \(runner)'s limit by you"
+    }
+
+    /// The message whose turn runs over the limit: the last one that opened a turn (a steer joins the
+    /// running turn rather than opening one, and a message no runner has taken opened nothing). Web
+    /// `lastUserEventSeq(events, true)`.
+    public static func overLimitBubbleID(_ items: [TranscriptItem]) -> String? {
+        for item in items.reversed() {
+            if case .user(let bubble) = item, !bubble.steer, !bubble.pending, !bubble.queued { return bubble.id }
+        }
+        return nil
+    }
+
     /// Whether a full runner, run or batch holds this session: queued, and the server named that gate.
     public static func holds(_ s: Session) -> Bool {
         s.effectiveRunState == .queued && s.queuedReason.map(reasons.contains) == true
@@ -38,40 +74,98 @@ public enum QueuedCapacity {
     }
 
     /// The foot-row tag's words: `runner full`, `run full` or `batch full`. Web `capacityHeldTag`.
-    public static func tag(_ s: Session) -> String {
-        switch s.queuedReason {
+    public static func tag(_ s: Session) -> String { tag(reason: s.queuedReason) }
+
+    public static func tag(reason: String?) -> String {
+        switch reason {
         case "tree_at_capacity": return RUN_FULL_TAG
         case "batch_at_capacity": return BATCH_FULL_TAG
         default: return RUNNER_FULL_TAG
         }
     }
 
-    private static func counted(_ s: Session) -> String {
-        guard let active = s.queuedActive, let limit = s.queuedLimit else { return "" }
+    private static func counted(active: Int?, limit: Int?) -> String {
+        guard let active, let limit else { return "" }
         return " (\(active)/\(limit))"
     }
 
     /// What the tag opens (board ③ and ⑤). Web `capacityHeldMessageText`.
     public static func messageText(_ s: Session, machine: String?) -> String {
-        if s.queuedReason == "tree_at_capacity" {
-            return "This run is already using all its slots\(counted(s)). This message is sent as soon as one of its sessions finishes."
+        messageText(reason: s.queuedReason, active: s.queuedActive, limit: s.queuedLimit,
+                    heldByJobs: s.queuedHeldByJobs, machine: machine)
+    }
+
+    public static func messageText(reason: String?, active: Int?, limit: Int?, heldByJobs: Int?,
+                                   machine: String?) -> String {
+        let w = words(reason: reason, active: active, limit: limit, heldByJobs: heldByJobs, machine: machine)
+        return "\(w.headline)\(w.split.map { ": \($0)" } ?? ""). This message is sent \(w.when)."
+    }
+
+    /// The sentence's three parts, which the popover lays out apart. Web `capacityHeldWords`.
+    private static func words(reason: String?, active: Int?, limit: Int?, heldByJobs: Int?,
+                              machine: String?) -> (headline: String, split: String?, when: String) {
+        if reason == "tree_at_capacity" {
+            return ("This run is already using all its slots\(counted(active: active, limit: limit))", nil, "as soon as one of its sessions finishes")
         }
-        if s.queuedReason == "batch_at_capacity" {
-            return "This batch is running its maximum\(counted(s)). This message is sent as soon as one of its sessions finishes."
+        if reason == "batch_at_capacity" {
+            return ("This batch is running its maximum\(counted(active: active, limit: limit))", nil, "as soon as one of its sessions finishes")
         }
         let m = machine?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let who = m.isEmpty ? "The runner" : m
-        guard let active = s.queuedActive, let limit = s.queuedLimit else {
-            return "\(who) is using all its slots. This message is sent as soon as one frees up."
+        guard let active, let limit else {
+            return ("\(who) is using all its slots", nil, "as soon as one frees up")
         }
-        let held = s.queuedHeldByJobs ?? 0
+        let held = heldByJobs ?? 0
         if held > 0 {
             let turns = max(0, active - held)
             let running = turns == 1 ? "1 session is running a turn" : "\(turns) sessions are running a turn"
-            return "\(who) is using all \(limit) slots: \(running) and \(held) \(held == 1 ? "holds" : "hold") a slot with a background job. This message is sent as soon as one frees up."
+            return ("\(who) is using all \(limit) slots",
+                    "\(running) and \(held) \(held == 1 ? "holds" : "hold") a slot with a background job", "as soon as one frees up")
         }
         let sessions = limit == 1 ? "1 session" : "\(limit) sessions"
-        return "\(who) is running \(active) of \(sessions). This message is sent as soon as one finishes."
+        return ("\(who) is running \(active) of \(sessions)", nil, "as soon as one finishes")
+    }
+
+    /// The slots a full gate counts, as the popover's meter draws them. Web `SlotMeter`.
+    public struct SlotMeter: Equatable {
+        public let turns: Int
+        public let jobs: Int
+        public let limit: Int
+    }
+
+    /// The popover as the owner picked it (docs/mocks/runner-full-popover ④): the count, a slot meter
+    /// with its legend, then when the message is sent. Web `capacityHeldPop`.
+    public struct Pop: Equatable {
+        public let headline: String
+        public let meter: SlotMeter?
+        public let legend: [String]
+        public let when: String
+    }
+
+    public static func pop(_ s: Session, machine: String?) -> Pop {
+        pop(reason: s.queuedReason, active: s.queuedActive, limit: s.queuedLimit, heldByJobs: s.queuedHeldByJobs, machine: machine)
+    }
+
+    public static func pop(reason: String?, active: Int?, limit: Int?, heldByJobs: Int?, machine: String?) -> Pop {
+        var meter: SlotMeter?
+        var held = 0
+        if let active, let limit {
+            if reason == "runner_at_capacity" { held = min(heldByJobs ?? 0, active) }
+            if limit > 0 { meter = SlotMeter(turns: active - held, jobs: held, limit: limit) }
+        }
+        var legend: [String] = []
+        if let meter, held > 0 {
+            legend = ["\(meter.turns) running a turn", held == 1 ? "1 background job" : "\(held) background jobs"]
+        }
+        let w = words(reason: reason, active: active, limit: limit, heldByJobs: heldByJobs, machine: machine)
+        return Pop(headline: w.headline, meter: meter, legend: legend, when: "Sent \(w.when).")
+    }
+
+    /// The same sentence said of a scheduled run waiting for its first turn. Web `capacityHeldRunText`.
+    public static func runText(_ gate: ScheduleRunQueueGate, machine: String?) -> String {
+        messageText(reason: gate.queuedReason, active: gate.queuedActive, limit: gate.queuedLimit,
+                    heldByJobs: gate.queuedHeldByJobs, machine: machine)
+            .replacingOccurrences(of: "This message is sent", with: "The run starts")
     }
 
     /// The list row's tooltip: the popover's title, sentence and wait, one per line; nil for a row no
@@ -83,8 +177,10 @@ public enum QueuedCapacity {
 
     /// `Waiting 15 min`, from when the session went PENDING; nil with no clock to read. Web
     /// `capacityHeldWaited`.
-    public static func waited(_ s: Session, now: Date) -> String? {
-        guard let since = s.lastTurnAt, let at = RelativeTime.parse(since), at <= now else { return nil }
+    public static func waited(_ s: Session, now: Date) -> String? { waited(since: s.lastTurnAt, now: now) }
+
+    public static func waited(since: String?, now: Date) -> String? {
+        guard let since, let at = RelativeTime.parse(since), at <= now else { return nil }
         let minutes = Int(now.timeIntervalSince(at) / 60)
         if minutes < 1 { return "Waiting less than a minute" }
         if minutes < 60 { return "Waiting \(minutes) min" }

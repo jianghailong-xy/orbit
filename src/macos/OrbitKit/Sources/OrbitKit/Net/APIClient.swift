@@ -108,6 +108,14 @@ public final class APIClient: @unchecked Sendable {
         return res
     }
 
+    /// Sign in with Apple (`POST /auth/apple`): the server verifies Apple's identity token and answers
+    /// what `login` answers, kept the same way.
+    public func signInWithApple(_ request: AppleSignInRequest) async throws -> LoginResponse {
+        let res: LoginResponse = try await post("auth/apple", body: request)
+        try keepSession(res)
+        return res
+    }
+
     /// Store a new session's tokens, then read them back: the store can drop a write without saying
     /// so (see `TokenNotStoredError`), and half a session — an access token with no refresh token —
     /// would fail later just as silently.
@@ -159,6 +167,9 @@ public final class APIClient: @unchecked Sendable {
     }
     /// Remove the account's profile photo (`DELETE /users/me/avatar`); answers with the account.
     public func removeAvatar() async throws -> User { try await delete("users/me/avatar") }
+    /// Delete the account signed in (`DELETE /users/me`): closed at once — signed out everywhere — and
+    /// its content erased by the answer's `purgeBy`. The caller signs out after.
+    public func deleteAccount() async throws -> AccountClosed { try await delete("users/me") }
     /// The account's profile photo, as its bytes (`GET /users/me/avatar`). Bearer-guarded, so the
     /// app fetches it and draws it itself.
     public func avatar() async throws -> Data {
@@ -310,6 +321,12 @@ public final class APIClient: @unchecked Sendable {
         try await post("sessions/\(id)/restart", body: Optional<Empty>.none)
     }
 
+    /// `POST /sessions/:id/start-anyway`: let a session Keep Free holds start below its runner's floor
+    /// (web `startAnyway`). People only: refused with a reason when nothing holds it there any more.
+    public func startAnyway(_ id: String) async throws {
+        _ = try await postRaw("sessions/\(id)/start-anyway", body: Optional<Empty>.none)
+    }
+
     /// One session request as it stands now — the state a request card shows (`SessionRequestView`).
     public func sessionRequest(_ id: String) async throws -> SessionRequestView {
         try await get("session-requests/\(id)")
@@ -349,6 +366,16 @@ public final class APIClient: @unchecked Sendable {
         if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
         q.append(URLQueryItem(name: "maxPayload", value: String(APIClient.maxEventPayload)))
         return try await get("sessions/\(sessionID)/events/page", query: q, timeout: timeout)
+    }
+
+    /// The session's permission-mode changes recorded just before the one numbered `before` (its `seq`), oldest first:
+    /// the page older than the newest ones its detail carries, read as the transcript pages back (web parity:
+    /// `getSessionPermissionModeChanges`).
+    public func permissionModeChanges(sessionID: String, before: Int,
+                                      limit: Int? = nil) async throws -> SessionPermissionModeChangePage {
+        var q = [URLQueryItem(name: "before", value: String(before))]
+        if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
+        return try await get("sessions/\(sessionID)/permission-mode-changes", query: q)
     }
 
     /// The page of a session's history around one record — a turn, an event or a tool call, by its
@@ -392,10 +419,32 @@ public final class APIClient: @unchecked Sendable {
         try await get("sessions/\(sessionID)/background")
     }
 
+    /// The newest lines of one bg_run job's output (GET /sessions/:id/background/jobs/:jobId/tail, at
+    /// most 40), read by the runner hosting it just now: what a running Job card shows (R2). A 404/409
+    /// says it cannot be read (a runner too old, output gone); a 503/504 that the runner is away for now.
+    /// Web parity: `getBackgroundJobTail`.
+    public func backgroundJobTail(sessionID: String, jobID: String) async throws -> BackgroundJobTail {
+        try await get("sessions/\(sessionID)/background/jobs/\(jobID)/tail")
+    }
+
+    /// The owner's stop of one running bg_run job (POST /sessions/:id/background/jobs/:jobId/stop): its
+    /// end arrives as the job's terminal report, killed with the reason `stopped_by_owner` (R3). Web
+    /// parity: `stopBackgroundJob`.
+    @discardableResult
+    public func stopBackgroundJob(sessionID: String, jobID: String) async throws -> BackgroundJobStop {
+        try await postEmpty("sessions/\(sessionID)/background/jobs/\(jobID)/stop")
+    }
+
     /// The session's SubAgent runs, oldest first (GET /sessions/:id/subagents): what each `delegate`
     /// call's block shows beside it — tier, model, Why, time and cost (docs/subagent-design.md §6.4).
     public func sessionSubagents(sessionID: String) async throws -> [SubagentRunView] {
         try await get("sessions/\(sessionID)/subagents")
+    }
+
+    /// The session's Orbit workflows, oldest first (GET /sessions/:id/workflows): what each
+    /// `mcp__orbit__workflow` call's block shows — its phases, counts, cost and how it ended.
+    public func sessionWorkflows(sessionID: String) async throws -> [WorkflowRunView] {
+        try await get("sessions/\(sessionID)/workflows")
     }
 
     /// The tasks this session's agent created, as its "Tasks created here" card draws them
@@ -407,8 +456,11 @@ public final class APIClient: @unchecked Sendable {
                       query: limit.map { [URLQueryItem(name: "limit", value: String($0))] } ?? [])
     }
 
+    /// Ended with its caller: a first message that waited out its answer deadline (`UserBubble.answerTimeout`)
+    /// takes the HTTP request with it, and the server answers Retry's repeat of its `clientRequestId` with the
+    /// session the first made.
     public func createSession(_ req: CreateSessionRequest) async throws -> Session {
-        try await post("sessions", body: req)
+        try await postCancellable("sessions", body: req)
     }
 
     /// Start (or return) the server-owned repair conversation attached to a merge recovery.
@@ -417,7 +469,7 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func sendTurn(sessionID: String, _ req: SessionTurnRequest) async throws -> TurnAccepted {
-        try await post("sessions/\(sessionID)/turns", body: req)
+        try await postCancellable("sessions/\(sessionID)/turns", body: req)
     }
 
     /// The user turns no transcript event draws yet, oldest first, each with its `placement`: the
@@ -445,14 +497,18 @@ public final class APIClient: @unchecked Sendable {
     /// The reply names the turn the follow-up was filed as — an ordinary queued `message`, never a
     /// steer. Accepting it is not a claim the engine stopped: the transcript's `interrupt` event is.
     public func interruptAndSend(sessionID: String, _ req: SessionInterruptRequest) async throws -> TurnAccepted {
-        try await post("sessions/\(sessionID)/interrupt", body: req)
+        try await postCancellable("sessions/\(sessionID)/interrupt", body: req)
     }
 
     // Lifecycle: gracefully end (settles CANCELLED but stays dormant/resumable), move between
     // Open/Completed/Trash, and permanently purge. Canonical transport names are attempted first;
     // the pre-Completed aliases remain a narrow compatibility fallback.
     public func endSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/end", body: Optional<Empty>.none) }
-    public func completeSession(_ id: String) async throws {
+    public func completeSession(_ id: String, withdrawPendingQuestions: Bool = false) async throws {
+        if withdrawPendingQuestions {
+            _ = try await postRaw("sessions/\(id)/complete", body: ["withdrawPendingQuestions": true])
+            return
+        }
         do {
             _ = try await postRaw("sessions/\(id)/complete", body: Optional<Empty>.none)
         } catch APIError.http(let status, _) where status == 404 || status == 405 {
@@ -472,6 +528,12 @@ public final class APIClient: @unchecked Sendable {
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
     public func purgeSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)/purge") }
+    /// Empty Trash: permanently delete every session one workspace's Trash lists. Answers how many went.
+    public func emptySessionTrash(workspaceID: String) async throws -> Int {
+        struct Purged: Decodable { let purged: Int }
+        let answer: Purged = try await delete("sessions/trash", query: [URLQueryItem(name: "workspaceId", value: workspaceID)])
+        return answer.purged
+    }
     /// Pin/unpin: personal ordering that floats the session to the top of every list (POST to set,
     /// DELETE to clear). After either the caller refetches the list to pick up the new order.
     public func pinSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/pin", body: Optional<Empty>.none) }
@@ -738,7 +800,7 @@ public final class APIClient: @unchecked Sendable {
         try await delete("access-tokens/\(id)")
     }
 
-    // MARK: terminals — the approve card and Settings → Terminals (docs/terminal-session-design.md)
+    // MARK: terminals — the approve card and the machine page's Terminals (docs/terminal-session-design.md)
 
     /// The terminal sign-ins waiting for this owner. Web parity: `terminalRequestsQuery`.
     public func terminalRequests() async throws -> [TerminalRequest] {
@@ -1063,6 +1125,37 @@ public final class APIClient: @unchecked Sendable {
         try await postEmpty("owner-requests/\(id)/create-wiki")
     }
 
+    /// A CHANGE card's Apply: writes the runner's Max Concurrent and settles the card DONE.
+    public func applyOwnerRequestChange(_ id: String, _ body: OwnerRequestApplyBody) async throws -> OwnerRequest {
+        try await post("owner-requests/\(id)/apply", body: body)
+    }
+
+    /// A GIT_IDENTITY card's Save and continue: the server saves the name and email to the repository's .git/config on its
+    /// runner, resumes the paused writes and settles the card DONE. 400 for a blank or multi-line value, nothing sent.
+    public func answerOwnerRequestGitIdentity(_ id: String, _ body: OwnerRequestGitIdentityBody) async throws -> OwnerRequest {
+        var request = try makeRequest("owner-requests/\(id)/git-identity", method: "POST", body: body)
+        // The server waits up to a minute for the runner to save it before answering, so this waits longer than that.
+        request.timeoutInterval = 75
+        return try decoder.decode(OwnerRequest.self, from: try await send(request))
+    }
+
+    /// A SETTINGS_CHANGE card's Save changes (design §5.2): writes the proposed values and settles the card DONE. A value
+    /// that moved since is refused 409 SETTINGS_STALE and nothing is written.
+    public func applyOwnerRequestSettings(_ id: String) async throws -> OwnerRequest {
+        try await postEmpty("owner-requests/\(id)/apply-settings")
+    }
+
+    /// A PROJECT_REOPEN card's Reopen (docs/project-reopen-request-design.md §4.2): reopens the project as the project
+    /// page's press does and settles every pending reopen request of it DONE. Answers with the card.
+    public func reopenProjectFromOwnerRequest(_ id: String) async throws -> OwnerRequest {
+        try await postEmpty("owner-requests/\(id)/reopen-project")
+    }
+
+    /// Undo of a settings change (design §5.3): the owner's own preferences PATCH with each key's `from`.
+    public func undoSettingsChange(_ values: [String: JSONValue]) async throws -> User {
+        try await patch("users/me/preferences", body: values)
+    }
+
     /// A SECRET request's key, in the body and nowhere else; the answer never carries it back.
     public func submitOwnerSecret(_ id: String, _ body: OwnerRequestSecretBody) async throws -> OwnerRequest {
         try await post("owner-requests/\(id)/secret", body: body)
@@ -1257,6 +1350,24 @@ public final class APIClient: @unchecked Sendable {
                           body: ProjectCrossings.request(crossing, decision))
     }
 
+    /// The task moves this conversation draws, as batches (`GET /sessions/:id/task-moves`): those
+    /// it asked for and those into a project it coordinates — every waiting batch, then the latest
+    /// answered ones. A session with none answers `[]`.
+    public func sessionTaskMoves(sessionID: String) async throws -> [TaskMoveBatch] {
+        try await get("sessions/\(sessionID)/task-moves")
+    }
+
+    /// Answer a whole batch of task moves with one press. Every move travels with the crossing key
+    /// the card read, and if any one names another crossing or is no longer waiting the server
+    /// writes nothing and refuses the batch (`APPROVAL_TARGET_MISMATCH` /
+    /// `HANDOFF_ALREADY_ANSWERED`). Answers the batch's rows as they stand now.
+    public func decideTaskMoveBatch(sessionID: String, moves: [ProjectCrossing],
+                                    _ decision: ProjectCrossingDecision) async throws -> [ProjectCrossing] {
+        let data = try await postRaw("sessions/\(sessionID)/task-moves/decision",
+                                     body: TaskMoves.answer(moves, decision))
+        return try decoder.decode([ProjectCrossing].self, from: data)
+    }
+
     // MARK: projects — the index and one project's page
 
     /// `GET /projects`: every project this account owns, newest first; `status` narrows the read.
@@ -1341,6 +1452,13 @@ public final class APIClient: @unchecked Sendable {
         try await patch("projects/\(projectID)/integration", body: body)
     }
 
+    /// The owner's Revert on one of the coordinator's recorded landing-check changes (§12.15 P-R1):
+    /// its old value is put back as the owner's own, so the coordinator needs a card for that field
+    /// from then on. Answers the revert's own record; the page reads the project again.
+    public func revertSettingChange(_ projectID: String, changeID: String) async throws -> ProjectSettingChange {
+        try await postEmpty("projects/\(projectID)/setting-changes/\(changeID)/revert")
+    }
+
     /// Pause project: nothing starts its tasks or merges it into main by itself until it is resumed;
     /// runs already going finish. The owner's own credential and no acting session — the door
     /// refuses one.
@@ -1392,12 +1510,15 @@ public final class APIClient: @unchecked Sendable {
         try await get("projects/\(projectID)/coordinator/pending-waits")
     }
 
-    /// One of the handoff's presses: `nil` is Hand over, then `skip` (Skip the note / Hand over without
+    /// One of the handoff's presses: `start` is Hand over, then `skip` (Skip the note / Hand over without
     /// a note), `cancel` (Cancel handover / Keep this coordinator) and `retry` (Try again). Each
     /// answers the handoff as it now stands; a 409 is a press that does not fit its state.
     public func coordinatorHandoff(_ projectID: String,
-                                   _ action: CoordinatorHandoffAction = .start) async throws -> CoordinatorHandoffView {
-        try await postEmpty("projects/\(projectID)/coordinator/handoff\(action.pathSuffix)")
+                                   _ action: CoordinatorHandoffAction = .start,
+                                   successor: CoordinatorHandoffSuccessor? = nil) async throws -> CoordinatorHandoffView {
+        let path = "projects/\(projectID)/coordinator/handoff\(action.pathSuffix)"
+        if action == .cancel { return try await postEmpty(path) }
+        return try await post(path, body: CoordinatorHandoffRequest(successor: successor))
     }
 
     /// Lift a task list's pause, so its otherwise-ready tasks can run.
@@ -1478,6 +1599,12 @@ public final class APIClient: @unchecked Sendable {
     public func createTask(_ req: CreateTaskRequest) async throws -> TaskItem { try await post("tasks", body: req) }
     public func updateTask(_ id: String, _ req: UpdateTaskRequest) async throws -> TaskItem { try await patch("tasks/\(id)", body: req) }
     public func deleteTask(_ id: String) async throws { try await deleteRaw("tasks/\(id)") }
+    /// Re-run the check on a FAILED EXECUTABLE task (docs/task-run-sidebar-design.md, D3 = A): its acceptance
+    /// command runs once more in its latest run, and no agent turn starts. No body: the server names the press,
+    /// so a double press queues one round.
+    public func rerunTaskCheck(_ id: String) async throws {
+        try await postRaw("tasks/\(id)/rerun-check", body: Optional<Empty>.none)
+    }
     /// Run one owned task now, under the name of the press that asked for it — see `RunTaskRequest`.
     ///
     /// `triggerId` is REQUIRED rather than optional. The server still accepts the bodiless POST
@@ -1797,6 +1924,40 @@ public final class APIClient: @unchecked Sendable {
     public func createWikiChat(spaceID: String, _ req: WikiChatCreateRequest) async throws -> WikiChatCreateAnswer {
         try await post("wiki/spaces/\(spaceID)/chats", body: req)
     }
+    // MARK: Drive chat (src/shared/src/driveChat.ts; apiserver drive/drive-chat.controller.ts, drive-chat-changes.controller.ts)
+
+    /// `GET /drive/chats`: the owner's Drive chats, a page at a time (`q`, `offset`), the button's counts over all of them
+    /// and the workspace a new one runs in.
+    public func driveChats(q: String = "", offset: Int = 0) async throws -> DriveChatList {
+        var query: [URLQueryItem] = []
+        let words = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !words.isEmpty { query.append(URLQueryItem(name: "q", value: words)) }
+        if offset > 0 { query.append(URLQueryItem(name: "offset", value: String(offset))) }
+        return try await get("drive/chats", query: query)
+    }
+    /// `POST /drive/chats`: a chat made with the owner's first words, its first turn filed under the client's UUID.
+    public func createDriveChat(_ req: DriveChatCreateRequest) async throws -> DriveChatCreateAnswer {
+        try await post("drive/chats", body: req)
+    }
+    /// `GET /drive/chats/:id/groups`: what each of the chat's turns changed, oldest first.
+    public func driveChatGroups(sessionID: String) async throws -> [DriveChatChangeGroup] {
+        let read: DriveChatGroups = try await get("drive/chats/\(sessionID)/groups")
+        return read.groups
+    }
+    /// `POST /drive/chats/:id/groups/:groupId/undo` or `/apply`.
+    public func pressDriveChatGroup(sessionID: String, groupID: String, apply: Bool) async throws -> DriveChatChangeGroup {
+        try await postEmpty("drive/chats/\(sessionID)/groups/\(groupID)/\(apply ? "apply" : "undo")")
+    }
+    /// `GET /drive/chats/:id/questions`: the overwrites the chat asked the owner about.
+    public func driveChatQuestions(sessionID: String) async throws -> [DriveChatQuestion] {
+        let read: DriveChatQuestions = try await get("drive/chats/\(sessionID)/questions")
+        return read.questions
+    }
+    /// `POST /drive/chats/:id/questions/:questionId { choice }`: Keep both or Replace.
+    public func answerDriveChatQuestion(sessionID: String, questionID: String,
+                                        _ choice: DriveChatQuestion.Choice) async throws -> DriveChatQuestion {
+        try await post("drive/chats/\(sessionID)/questions/\(questionID)", body: DriveChatAnswerRequest(choice: choice))
+    }
     /// `GET /wiki/chats/:id/drafts`: every card of a chat (its session id), oldest first.
     public func wikiChatDrafts(sessionID: String) async throws -> WikiChatDrafts {
         try await get("wiki/chats/\(sessionID)/drafts")
@@ -1827,10 +1988,16 @@ public final class APIClient: @unchecked Sendable {
     /// Every provider with its models' SubAgent tiers and prices (GET /providers/subagent-tiers): the
     /// Providers page's Model tiers table and the SubAgents settings' provider list.
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
-    /// Set or clear (nil) the owner's tier for one model of their own key.
-    public func setModelTier(providerID: String, model: String, tier: String?) async throws {
-        _ = try await send(makeRequest("providers/mine/\(providerID)/model-tier", method: "PATCH",
-                                       body: ProviderModelTierUpdate(model: model, tier: tier)))
+    /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
+    /// page's runs beside each model's tier. Nil `since` is All time.
+    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
+        try await get("tasks/model-routing/report/subagents",
+                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    }
+    /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
+    /// their own, or a built-in engine's catalogue.
+    public func setModelTier(path: String, model: String, tier: String?) async throws {
+        _ = try await send(makeRequest(path, method: "PATCH", body: ProviderModelTierUpdate(model: model, tier: tier)))
     }
 
     /// The whole DeepSeek account's balance behind one of the account's own DeepSeek keys (GET
@@ -2009,6 +2176,11 @@ public final class APIClient: @unchecked Sendable {
         try await post("managed-runner/retry",
                        body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey, revision: revision))
     }
+    /// Update Now for the owner's Orbit Cloud runner. A busy runner answers 409 `MANAGED_RUNNER_BUSY` (see
+    /// `ManagedRunnerUpdateNow.busy`) unless `interruptTurns` is true.
+    public func updateManagedRunnerNow(interruptTurns: Bool) async throws -> ManagedRunnerStatus {
+        try await post("managed-runner/update-now", body: ManagedRunnerUpdateNowRequest(interruptTurns: interruptTurns))
+    }
     /// Ask for the owner's managed runner where the server offers one (`actions.canEnsure`).
     public func ensureManagedRunner(idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
         try await post("managed-runner/ensure", body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey))
@@ -2178,6 +2350,16 @@ public final class APIClient: @unchecked Sendable {
         try await delete("runners/\(id)/accounts/\(engine.rawValue)/\(account)")
     }
 
+    /// Sign the machine's own Default login out (docs/default-sign-out-design.md): the runner deletes the
+    /// credential and nothing else. Answered `pending`, and the runner's word comes back in the list's
+    /// `accountRemove`; a runner refuses while sessions run on Default unless `force` — the person
+    /// confirmed after that refusal named them.
+    public func signOutRunnerDefault(_ id: String, engine: LoginEngine,
+                                     force: Bool = false) async throws -> RunnerAccountRemoveState {
+        try await post("runners/\(id)/accounts/\(engine.rawValue)/default/sign-out",
+                       body: SignOutDefaultRequest(force: force))
+    }
+
     /// Make an added Claude Code account the Default: the runner swaps its login with ~/.claude after
     /// any turn in progress on either account ends (docs/claude-default-swap-contract.md).
     public func setDefaultRunnerAccount(_ id: String, engine: LoginEngine,
@@ -2204,6 +2386,22 @@ public final class APIClient: @unchecked Sendable {
     public func fixRunnerAttention(_ id: String, kind: RunnerAttentionFixKind,
                                    body: RunnerAttentionFixRequest) async throws -> RunnerAttentionFixResult {
         try await post("runners/\(id)/attention/\(kind.rawValue)/fix", body: body)
+    }
+
+    /// Blocked accounts (`GET /account-health`): cool-downs and suspect accounts are not in it.
+    public func accountHealth() async throws -> [AccountHealthBlock] {
+        let answer: AccountHealthAnswer = try await get("account-health")
+        return answer.blocks ?? []
+    }
+
+    /// Check again: the owner says the account is fixed. A 404 means it was already cleared, which is
+    /// the state wanted, so it is not a failure.
+    public func checkAccountAgain(_ id: String) async throws {
+        do {
+            try await postRaw("account-health/\(id)/check", body: Optional<Empty>.none)
+        } catch APIError.http(let status, _) where status == 404 {
+            return
+        }
     }
 
     public func pauseRunnerAccount(_ id: String, engine: LoginEngine, account: String,
@@ -2257,10 +2455,12 @@ public final class APIClient: @unchecked Sendable {
     // MARK: main checkout Git (docs/main-checkout-git-contract.md §10.4)
 
     /// The main checkout as its runner sees it now, with the patches of `diff` (repeated `diff=` per file,
-    /// at most 20).
-    public func mainCheckout(workspaceId: String, diff: [String] = []) async throws -> MainCheckoutRead {
-        try await get("workspaces/\(workspaceId)/main-checkout",
-                      query: diff.prefix(20).map { URLQueryItem(name: "diff", value: $0) })
+    /// at most 20). `commit` answers those patches from that commit against its first parent instead of the
+    /// working tree (the snapshot's "Not pushed" rows); the runner refuses a sha outside `upstream..HEAD`.
+    public func mainCheckout(workspaceId: String, diff: [String] = [], commit: String? = nil) async throws -> MainCheckoutRead {
+        var query = diff.prefix(20).map { URLQueryItem(name: "diff", value: $0) }
+        if let commit, !commit.isEmpty { query.append(URLQueryItem(name: "commit", value: commit)) }
+        return try await get("workspaces/\(workspaceId)/main-checkout", query: query)
     }
 
     /// Move, commit, push or rescue. Pending until the runner answers; the outcome is a line in the
@@ -2291,7 +2491,7 @@ public final class APIClient: @unchecked Sendable {
     }
 
     public func resume(sessionID: String, _ req: ResumeRequest) async throws -> TurnAccepted {
-        try await post("sessions/\(sessionID)/resume", body: req)
+        try await postCancellable("sessions/\(sessionID)/resume", body: req)
     }
 
     public func updateConfig(sessionID: String, _ req: ConfigUpdateRequest) async throws {
@@ -2329,6 +2529,12 @@ public final class APIClient: @unchecked Sendable {
     /// session's tracked branch, so Merge/diff act on the real work instead of a stale "In main".
     public func adoptBranch(sessionID: String) async throws {
         _ = try await postRaw("sessions/\(sessionID)/adopt-branch", body: Optional<Empty>.none)
+    }
+
+    /// Close a failed merge's strip: the server clears the stored conflict or error, so every client's
+    /// bar shows Merge (or "In main") again. Nothing in git changes.
+    public func dismissMergeFailure(sessionID: String) async throws {
+        _ = try await postRaw("sessions/\(sessionID)/merge-failure/dismiss", body: Optional<Empty>.none)
     }
 
     // MARK: link previews
@@ -2458,6 +2664,11 @@ public final class APIClient: @unchecked Sendable {
         try await post("schedules/\(id)/undo", body: ScheduleUndoBody(revision: revision))
     }
 
+    /// Rename (§8.4): the title alone, applied at once. It answers as Undo does.
+    public func renameSchedule(_ id: String, title: String) async throws -> ScheduleUpdateAnswer {
+        try await post("schedules/\(id)/rename", body: ScheduleRenameBody(title: title))
+    }
+
     public func deleteSchedule(_ id: String) async throws -> ScheduleControlAnswer {
         try await delete("schedules/\(id)")
     }
@@ -2517,6 +2728,16 @@ public final class APIClient: @unchecked Sendable {
         try await get("sessions/\(sessionID)/schedule-cards")
     }
 
+    /// Change… (§8.2): the schedule's open change conversation, or the opening a new one would start with.
+    public func scheduleChangeConversation(_ id: String) async throws -> ScheduleChangeConversationResponse {
+        try await get("schedules/\(id)/change")
+    }
+
+    /// The person's first words: opens the change conversation, or says them in the one another device opened.
+    public func openScheduleChange(_ id: String, text: String) async throws -> ScheduleChangeAnswer {
+        try await post("schedules/\(id)/change", body: ScheduleChangeBody(text: text))
+    }
+
     // MARK: - request plumbing
 
     /// How far a NAMED run request is resent when no answer comes back, and how long it waits.
@@ -2552,6 +2773,187 @@ public final class APIClient: @unchecked Sendable {
         return object["code"] as? String == taskRunRequestInProgress
     }
 
+    // MARK: Drive (docs/drive-technical-design.md §4.1, apiserver drive/drive.controller.ts)
+
+    /// Every page of a folder (the root when `parentID` is nil): a folder is read whole, a thousand names a page.
+    public func driveFolder(_ parentID: String?) async throws -> DriveListing {
+        var cursor: String?
+        var listing: DriveListing?
+        repeat {
+            var query = [URLQueryItem(name: "limit", value: "1000")]
+            if let parentID { query.append(URLQueryItem(name: "parentId", value: parentID)) }
+            if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+            let page: DriveListing = try await get("drive/entries", query: query)
+            listing = listing.map { DriveListing(folder: page.folder, entries: $0.entries + page.entries,
+                                                     nextCursor: page.nextCursor) } ?? page
+            cursor = page.nextCursor
+        } while cursor != nil
+        return listing!
+    }
+
+    /// Live entries anywhere in the drive whose name contains `q`, each with its folder (the first page, by name).
+    public func driveSearch(_ q: String) async throws -> DriveSearchResult {
+        try await getCancellable("drive/search", query: [URLQueryItem(name: "q", value: q),
+                                                             URLQueryItem(name: "limit", value: "100")])
+    }
+
+    /// One entry, with its `path`.
+    public func driveEntry(_ id: String) async throws -> DriveEntry { try await get("drive/entries/\(id)") }
+
+    public func driveVersions(_ fileID: String) async throws -> DriveVersions {
+        try await get("drive/entries/\(fileID)/versions")
+    }
+
+    /// A new folder; a name already taken gets a suffix.
+    public func driveCreateFolder(parentID: String?, name: String) async throws -> DriveEntry {
+        try await post("drive/folders", body: DriveFolderBody(parentId: parentID, name: name))
+    }
+
+    /// Rename; a taken name is refused, never overwritten.
+    public func driveRename(_ id: String, to name: String) async throws -> DriveEntry {
+        try await patch("drive/entries/\(id)", body: DriveEntryPatch(name: name, parentId: nil))
+    }
+
+    public func driveMove(_ id: String, to parentID: String) async throws -> DriveEntry {
+        try await patch("drive/entries/\(id)", body: DriveEntryPatch(name: nil, parentId: parentID))
+    }
+
+    /// Move to Trash; answers the group, which Undo restores.
+    public func driveMoveToTrash(_ id: String) async throws -> DriveTrashed {
+        try await delete("drive/entries/\(id)")
+    }
+
+    /// Every group in Trash, newest first.
+    public func driveTrash() async throws -> [DriveTrashGroup] {
+        var cursor: String?
+        var groups: [DriveTrashGroup] = []
+        repeat {
+            var query = [URLQueryItem(name: "limit", value: "200")]
+            if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+            let page: DriveTrashPage = try await get("drive/trash", query: query)
+            groups += page.groups
+            cursor = page.nextCursor
+        } while cursor != nil
+        return groups
+    }
+
+    @discardableResult
+    public func driveRestoreGroup(_ groupID: String) async throws -> DriveRestored {
+        try await postEmpty("drive/trash/groups/\(groupID)/restore")
+    }
+
+    /// One item of a group back, and what hangs under it, leaving the rest in Trash (rule 3).
+    @discardableResult
+    public func driveRestoreItem(groupID: String, entryID: String) async throws -> DriveRestored {
+        try await postEmpty("drive/trash/groups/\(groupID)/items/\(entryID)/restore")
+    }
+
+    /// Delete a group for good.
+    public func driveDeleteGroup(_ groupID: String) async throws {
+        try await deleteRaw("drive/trash/groups/\(groupID)")
+    }
+
+    public func driveEmptyTrash() async throws { try await deleteRaw("drive/trash") }
+
+    /// A replaced version back as the file's current one, or as a copy beside it.
+    public func driveRestoreVersion(_ versionID: String, asCopy: Bool) async throws -> DriveEntry {
+        try await post("drive/versions/\(versionID)/restore", body: ["as": asCopy ? "COPY" : "CURRENT"])
+    }
+
+    /// The secret scan before sharing (§9): warns, never blocks.
+    public func driveShareCheck(_ fileID: String) async throws -> DriveShareCheck {
+        try await postEmpty("drive/entries/\(fileID)/share-check")
+    }
+
+    /// Share the file's current version, or move its link there. Only the owner's login reaches it.
+    public func driveShare(_ fileID: String) async throws -> DriveShareAnswer {
+        try await post("share-links", body: ["kind": "DRIVE_FILE", "driveEntryId": fileID])
+    }
+
+    /// The drive files' links that have not ended, asked for by name.
+    public func driveShareLinks() async throws -> [DriveShareLink] {
+        let list: DriveShareLinkList = try await get("share-links", query: [URLQueryItem(name: "kind", value: "DRIVE_FILE")])
+        return list.links.filter { $0.kind == "DRIVE_FILE" && $0.state != "ENDED" }
+    }
+
+    public func driveStopSharing(_ linkID: String) async throws { try await deleteRaw("share-links/\(linkID)") }
+
+    /// The drive's share of the account and the rest (Storage).
+    public func driveUsage() async throws -> DriveUsage { try await get("drive/usage") }
+
+    /// What the account keeps besides, by project, task and week (Storage's other lists).
+    public func storageUsage() async throws -> StorageUsage { try await get("attachments/usage") }
+
+    /// Agents' directory syncs: running ones and those ended in the last day.
+    public func driveSyncs() async throws -> [DriveSync] {
+        let list: DriveSyncList = try await get("drive/syncs")
+        return list.syncs
+    }
+
+    /// One agent's sync, whatever its age: the conversation's card for the call that started it.
+    public func driveSync(_ id: String) async throws -> DriveSync {
+        try await get("drive/syncs/\(id)")
+    }
+
+    /// The first `maxBytes` of a file (or one version) for a preview, or all of it when nil. Never a download.
+    public func driveContent(_ id: String, version: Bool = false, maxBytes: Int? = nil) async throws -> Data {
+        var req = try makeRequest("drive/\(version ? "versions" : "entries")/\(id)/content", method: "GET",
+                                  body: Optional<Empty>.none)
+        if let maxBytes { req.setValue("bytes=0-\(maxBytes - 1)", forHTTPHeaderField: "Range") }
+        return try await send(req)
+    }
+
+    /// A short-lived URL that downloads the current version (or `versionID`) with no login header, so a download
+    /// streams to disk however large the file is (D12).
+    public func driveDownloadURL(_ fileID: String, versionID: String? = nil) async throws -> URL {
+        let link: DriveDownloadLink = try await post("drive/entries/\(fileID)/download-link",
+                                                         body: DriveDownloadBody(versionId: versionID))
+        let base = baseURL.absoluteString.hasSuffix("/") ? String(baseURL.absoluteString.dropLast()) : baseURL.absoluteString
+        guard let url = URL(string: base + (link.path.hasPrefix("/") ? link.path : "/" + link.path)) else {
+            throw URLError(.badURL)
+        }
+        return url
+    }
+
+    // Resumable uploads: open, send chunks of at most `chunkSize`, complete.
+
+    public func driveOpenUpload(parentID: String?, name: String, size: Int, relativePath: String?,
+                                    dropRootID: String?) async throws -> DriveUploadOpened {
+        try await post("drive/uploads", body: DriveUploadBody(parentId: parentID, name: name, size: size,
+                                                                       relativePath: relativePath, dropRootId: dropRootID))
+    }
+
+    public func driveUploadStatus(_ uploadID: String) async throws -> DriveUploadStatus {
+        try await get("drive/uploads/\(uploadID)")
+    }
+
+    /// One chunk as the raw body, with its sha256; sent again, it replaces.
+    public func drivePutChunk(uploadID: String, index: Int, bytes: Data, sha256: String) async throws {
+        var req = try makeRequest("drive/uploads/\(uploadID)/chunks/\(index)", method: "PUT", body: Optional<Empty>.none)
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.setValue(sha256, forHTTPHeaderField: "X-Orbit-Chunk-Sha256")
+        req.httpBody = bytes
+        _ = try await send(req, cancellationAware: true)
+    }
+
+    /// Create the file; sent again after it applied, it answers the same file.
+    public func driveCompleteUpload(_ uploadID: String) async throws -> DriveEntry {
+        try await postEmpty("drive/uploads/\(uploadID)/complete")
+    }
+
+    public func driveAbandonUpload(_ uploadID: String) async throws { try await deleteRaw("drive/uploads/\(uploadID)") }
+
+    private struct DriveFolderBody: Encodable { let parentId: String?; let name: String }
+    private struct DriveEntryPatch: Encodable { let name: String?; let parentId: String? }
+    private struct DriveDownloadBody: Encodable { let versionId: String? }
+    private struct DriveUploadBody: Encodable {
+        let parentId: String?
+        let name: String
+        let size: Int
+        let relativePath: String?
+        let dropRootId: String?
+    }
+
     private struct Empty: Codable {}
     private struct RunnerReleaseManifest: Decodable { let version: String? }
 
@@ -2575,6 +2977,15 @@ public final class APIClient: @unchecked Sendable {
 
     private func post<T: Decodable, B: Encodable>(_ path: String, body: B) async throws -> T {
         let data = try await send(makeRequest(path, method: "POST", body: body))
+        return try decoder.decode(T.self, from: data)
+    }
+
+    /// A message's send: a composer that waited out its answer (`UserBubble.answerTimeout`) ends the
+    /// request rather than leaving it open, so a cancelled caller takes the HTTP work with it (web
+    /// parity: `answerDeadline` aborts the fetch). The server is idempotent on the request's
+    /// `clientTurnId`, so a request that did arrive before it was ended is answered again by Retry.
+    private func postCancellable<T: Decodable, B: Encodable>(_ path: String, body: B) async throws -> T {
+        let data = try await send(makeRequest(path, method: "POST", body: body), cancellationAware: true)
         return try decoder.decode(T.self, from: data)
     }
 

@@ -31,18 +31,28 @@ class DirectoryApi(private val api: OrbitApi, private val handle: SessionHandle)
     suspend fun rename(id: String, name: String) { mutate(listOf("sessions", id), HttpMethod.PATCH, buildJsonObject { put("title", name.trim()) }) }
     suspend fun renameWorkspace(id: String, name: String) { mutate(listOf("workspaces", id), HttpMethod.PATCH, buildJsonObject { put("name", name.trim()) }) }
     suspend fun pin(id: String, pinned: Boolean) { mutate(listOf("sessions", id, "pin"), if (pinned) HttpMethod.POST else HttpMethod.DELETE) }
-    suspend fun complete(id: String) { mutate(listOf("sessions", id, "complete")) }
+    /** [withdrawPendingQuestions] ends the session's waiting questions unanswered, so it stays in Completed; sent only when true. */
+    suspend fun complete(id: String, withdrawPendingQuestions: Boolean = false) {
+        mutate(listOf("sessions", id, "complete"), body = if (withdrawPendingQuestions) buildJsonObject { put("withdrawPendingQuestions", true) } else null)
+    }
     /** Complete on a DONE or CANCELLED project's row (docs/session-list-projects-design.md §3.6): its coordinator and its members
      * still in Open, in every workspace, move to Completed together. An OPEN project is refused 409 PROJECT_STILL_OPEN. */
     suspend fun completeProject(projectId: String) { mutate(listOf("projects", projectId, "sessions", "complete")) }
+    /** Pause project and its Resume (`POST /projects/:id/pause`, `/resume`), and the daily limit's resume, which raises no limit. */
+    suspend fun pauseProject(projectId: String) { mutate(listOf("projects", projectId, "pause")) }
+    suspend fun resumeProject(projectId: String) { mutate(listOf("projects", projectId, "resume")) }
+    suspend fun resumeFuse(projectId: String, episodeId: String) { mutate(listOf("projects", projectId, "fuse", episodeId, "resume")) }
     suspend fun restore(id: String) { mutate(listOf("sessions", id, "restore")) }
     suspend fun delete(id: String, permanent: Boolean) { mutate(listOf("sessions", id) + if (permanent) listOf("purge") else emptyList(), HttpMethod.DELETE) }
-    suspend fun end(id: String) { mutate(listOf("sessions", id, "end")) }
+    /** File a session in a folder, or move it to another workspace. A move to another workspace of a session still held waits
+     * while the server lets it go (up to 45 s, SessionsService.releaseForMove), longer than OkHttp's 10 s read and 30 s call. */
     suspend fun move(id: String, workspace: String?, folder: String?) {
-        mutate(listOf("sessions", id, "move"), body = buildJsonObject {
+        val body = buildJsonObject {
             put("folderId", folder?.let(::JsonPrimitive) ?: JsonNull)
             workspace?.let { put("workspaceId", it) }
-        })
+        }
+        api.request(handle, ApiRequest(listOf("sessions", id, "move"), HttpMethod.POST, body = body.toString().encodeToByteArray(),
+            readTimeoutSeconds = 60, callTimeoutSeconds = 75))
     }
     suspend fun createFolder(workspace: String, name: String) {
         mutate(listOf("session-folders"), body = buildJsonObject { put("workspaceId", workspace); put("name", name.trim()) })

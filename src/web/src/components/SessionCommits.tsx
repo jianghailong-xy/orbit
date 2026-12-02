@@ -1,6 +1,8 @@
+import type { ReactNode } from 'react';
 import type { BranchCommit } from '@orbit/shared';
 import type { SessionChangedFile } from '../api';
 import { ago } from '../lib/watches';
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
  * The worktree bar counted in commits (docs/mocks/session-commits-first): what the session did is
@@ -79,10 +81,12 @@ export function CommitSummary({
     <span className="wt-commits-lead">
       {commits.length > 1 && <span className="wt-commits-count">{commitCountLabel(commits.length)}</span>}
       {dirty && <span className="wt-commit-tag wt-commit-tag-pending">+ uncommitted</span>}
-      <span className="wt-commits-subject" title={latest.subject}>
-        {commits.length > 1 && <span className="wt-dim">· latest: </span>}
-        {latest.subject}
-      </span>
+      <Tooltip content={latest.subject} truncatedOnly>
+        <span className="wt-commits-subject">
+          {commits.length > 1 && <span className="wt-dim">· latest: </span>}
+          {latest.subject}
+        </span>
+      </Tooltip>
     </span>
   );
 }
@@ -102,56 +106,75 @@ function CommitRow({
   const saved = savedByLabel(commit.savedBy);
   const n = commit.files.length;
   return (
-    <button
-      type="button"
-      className={`wt-commit-row${active ? ' active' : ''}`}
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpen();
-      }}
-      title={commit.body ? `${commit.subject}\n\n${commit.body}` : commit.subject}
-    >
-      <span className={`wt-commit-dot${saved ? ' wt-commit-dot-auto' : ''}`} aria-hidden="true" />
-      <span className="wt-commit-text">
-        <span className="wt-commit-subject">{commit.subject || '(no message)'}</span>
-        <span className="wt-commit-meta">
-          <code className="wt-commit-sha">{shortSha(commit.sha)}</code>
-          <span>
-            · {ago(commit.committedAt, now)} · {n}
-            {commit.filesTruncated ? '+' : ''} {n === 1 ? 'file' : 'files'}
-          </span>
-          {saved && (
-            <span className="wt-commit-tag" title={saved.title}>
-              {saved.label}
+    <Tooltip content={commit.body ? `${commit.subject}\n\n${commit.body}` : commit.subject}>
+      <button
+        type="button"
+        className={`wt-commit-row${active ? ' active' : ''}`}
+        data-row-focus=""
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpen();
+        }}
+      >
+        <span className={`wt-commit-dot${saved ? ' wt-commit-dot-auto' : ''}`} aria-hidden="true" />
+        <span className="wt-commit-text">
+          <span className="wt-commit-subject">{commit.subject || '(no message)'}</span>
+          <span className="wt-commit-meta">
+            <code className="wt-commit-sha">{shortSha(commit.sha)}</code>
+            <span>
+              · {ago(commit.committedAt, now)} · {n}
+              {commit.filesTruncated ? '+' : ''} {n === 1 ? 'file' : 'files'}
             </span>
-          )}
+            {saved && (
+              <Tooltip content={saved.title} delay={TEXT_TOOLTIP_DELAY_MS}>
+                <span className="wt-commit-tag">
+                  {saved.label}
+                </span>
+              </Tooltip>
+            )}
+          </span>
         </span>
-      </span>
-      <span className="wt-commit-stat">
-        <span className="wt-add">+{add}</span>
-        <span className="wt-del">−{del}</span>
-      </span>
-    </button>
+        <span className="wt-commit-stat">
+          <span className="wt-add">+{add}</span>
+          <span className="wt-del">−{del}</span>
+        </span>
+      </button>
+    </Tooltip>
   );
 }
 
-function PendingRow({ active, onOpen }: { active?: boolean; onOpen: () => void }) {
+/** What the pending row says when the list is not the worktree bar's (the Main checkout bar names its own files). */
+export interface PendingRowText {
+  meta: string;
+  add?: number;
+  del?: number;
+}
+
+function PendingRow({ active, onOpen, text }: { active?: boolean; onOpen: () => void; text?: PendingRowText }) {
   return (
-    <button
-      type="button"
-      className={`wt-commit-row${active ? ' active' : ''}`}
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpen();
-      }}
-      title="Changes in the worktree that no commit holds yet"
-    >
-      <span className="wt-commit-dot wt-commit-dot-pending" aria-hidden="true" />
-      <span className="wt-commit-text">
-        <span className="wt-commit-subject">Uncommitted changes</span>
-        <span className="wt-commit-meta">Not committed yet · shown under All changes</span>
-      </span>
-    </button>
+    <Tooltip content="Changes in the worktree that no commit holds yet">
+      <button
+        type="button"
+        className={`wt-commit-row${active ? ' active' : ''}`}
+        data-row-focus=""
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpen();
+        }}
+      >
+        <span className="wt-commit-dot wt-commit-dot-pending" aria-hidden="true" />
+        <span className="wt-commit-text">
+          <span className="wt-commit-subject">Uncommitted changes</span>
+          <span className="wt-commit-meta">{text ? text.meta : 'Not committed yet · shown under All changes'}</span>
+        </span>
+        {text && (text.add || text.del) ? (
+          <span className="wt-commit-stat">
+            <span className="wt-add">+{text.add ?? 0}</span>
+            <span className="wt-del">−{text.del ?? 0}</span>
+          </span>
+        ) : null}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -163,10 +186,15 @@ export function CommitList({
   baseLabel,
   onOpenCommit,
   onOpenAll,
+  pending,
+  foot,
 }: {
   commits: BranchCommit[];
   dirty: boolean;
   fileCount: number;
+  /** Replaces the pending row's words, and with `foot` the whole-branch footer (the Main checkout bar). */
+  pending?: PendingRowText;
+  foot?: ReactNode;
   /** "develop @ e9f1c07": what All changes is measured against. */
   baseLabel?: string | null;
   onOpenCommit: (sha: string) => void;
@@ -175,22 +203,29 @@ export function CommitList({
   const now = Date.now();
   return (
     <div className="wt-commits-panel" onClick={(e) => e.stopPropagation()}>
-      {(dirty || commits.length === 0) && <PendingRow onOpen={onOpenAll} />}
+      {(dirty || (commits.length === 0 && !foot)) && <PendingRow onOpen={onOpenAll} text={pending} />}
       {commits.map((c) => (
         <CommitRow key={c.sha} commit={c} now={now} onOpen={() => onOpenCommit(c.sha)} />
       ))}
-      <div className="wt-commits-foot">
-        <button type="button" className="wt-commits-all" onClick={onOpenAll}>
-          All changes
-        </button>
-        <span className="wt-dim">
-          · {fileCount} {fileCount === 1 ? 'file' : 'files'}
-        </span>
-        <span className="wt-spacer" />
-        {baseLabel && <span className="wt-dim">based on {baseLabel}</span>}
-      </div>
+      {foot ?? (
+        <div className="wt-commits-foot">
+          <button type="button" className="wt-commits-all" onClick={onOpenAll}>
+            All changes
+          </button>
+          <span className="wt-dim">
+            · {fileCount} {fileCount === 1 ? 'file' : 'files'}
+          </span>
+          <span className="wt-spacer" />
+          {baseLabel && <span className="wt-dim">based on {baseLabel}</span>}
+        </div>
+      )}
     </div>
   );
+}
+
+/** The drawer rail's heading when only commits are listed (the Main checkout's commits not pushed). */
+export function CommitRailTitle({ children }: { children: ReactNode }) {
+  return <div className="wt-rail-title">{children}</div>;
 }
 
 /** The drawer rail's switch between one commit at a time and the whole branch. */
@@ -257,9 +292,11 @@ export function CommitHead({ commit, mixed }: { commit: BranchCommit; mixed: boo
           · {commit.files.length} {commit.files.length === 1 ? 'file' : 'files'}
         </span>
         {saved && (
-          <span className="wt-commit-tag" title={saved.title}>
-            {saved.label}
-          </span>
+          <Tooltip content={saved.title} delay={TEXT_TOOLTIP_DELAY_MS}>
+            <span className="wt-commit-tag">
+              {saved.label}
+            </span>
+          </Tooltip>
         )}
       </div>
       {commit.body && <div className="wt-commit-head-body">{commit.body}</div>}

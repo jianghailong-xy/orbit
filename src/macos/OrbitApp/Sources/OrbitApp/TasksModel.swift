@@ -847,14 +847,19 @@ final class TasksModel {
     /// a null `requestId` and refuses the moment a run starts waiting. The panel only offers it
     /// while the read says nothing is waiting, and this re-reads either way so a refusal for
     /// staleness turns the button into the pointer it should have been.
+    ///
+    /// `requestId` answers the run that is waiting instead: the task card's Accept, offered only while
+    /// that run's report has no reviewer (docs/task-run-sidebar-design.md).
     @discardableResult
-    func confirmOwner(_ id: String) async -> Bool {
+    func confirmOwner(_ id: String, requestId: String? = nil) async -> Bool {
         guard selectedDetailID == id else { return false }
         mutatingTaskIDs.insert(id)
         errorText = nil
         defer { mutatingTaskIDs.remove(id) }
         do {
-            _ = try await api.decideOwnerConfirmation(taskID: id, OwnerConfirmations.panelRequest())
+            _ = try await api.decideOwnerConfirmation(taskID: id, requestId.map {
+                OwnerDecisionRequest(decision: .confirm, requestId: $0)
+            } ?? OwnerConfirmations.panelRequest())
             await loadOwnerConfirmation(id)
             await refreshChangedTasks([id])
             _ = await loadDetail(id)
@@ -915,6 +920,14 @@ final class TasksModel {
         }
     }
 
+    /// Re-run the check: the acceptance command once more, on the branch as it is now.
+    @discardableResult
+    func rerunCheck(_ id: String) async -> Bool {
+        let queued = await mutate(id) { try await self.api.rerunTaskCheck(id) }
+        if queued { _ = await loadDetail(id) }
+        return queued
+    }
+
     func setStatus(_ id: String, _ status: TaskStatus) async {
         _ = await mutate(id) { _ = try await self.api.updateTask(id, UpdateTaskRequest(status: status)) }
     }
@@ -936,8 +949,27 @@ final class TasksModel {
         return await mutate(id) { _ = try await self.api.updateTask(id, UpdateTaskRequest(runAt: field)) }
     }
 
+    /// The owner's Remove exemption (§12.15 P-C2, board 04 b): the task's landing runs the project's
+    /// landing check again.
+    func removeLandingCheckExemption(_ id: String) async {
+        guard await mutate(id, { _ = try await self.api.updateTask(id, TaskLandingCheckExemption.removeRequest) })
+        else { return }
+        // `mutate` rereads the detail only while the Tasks section is the one on screen; a task page
+        // opened from a project, a landing or a link must drop the row it just removed too.
+        _ = await loadDetail(id)
+    }
+
+    /// Who marked a task exempt and when: the project's record of it, as web's `TaskLandingExempt`
+    /// reads it. Nil when the read fails or lists none — the row then says what the task's own
+    /// fields do.
+    func exemptionMarked(projectID: String, taskID: String) async -> ProjectSettingChange? {
+        guard let changes = try? await api.project(projectID).settingChanges else { return nil }
+        return TaskLandingCheckExemption.marked(taskID: taskID, changes: changes)
+    }
+
     /// Save the acceptance block — the fields `TaskAcceptanceDraft.patch` says moved, and only those.
     @discardableResult
+
     func saveAcceptance(_ id: String, _ request: UpdateTaskRequest) async -> Bool {
         await mutate(id) { _ = try await self.api.updateTask(id, request) }
     }

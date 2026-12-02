@@ -14,7 +14,7 @@ import type { Runner } from './TasksSidePanel';
 /**
  * Several Antigravity (Google) accounts on one runner, kept the way Claude Code's and Codex's are
  * (docs/mocks/antigravity-accounts/04-web-providers.png): Default and every account added, each its
- * own row with its own sign-in and its own quota — agy's buckets, read as what is left — NEXT on the
+ * own row with its own sign-in and its own quota — agy's buckets, read as the share used — NEXT on the
  * one Automatic starts, and "Add account" only where the runner can add a Google account at all. The
  * runner's own page draws the same rows.
  *
@@ -87,7 +87,7 @@ const envKey = (accounts: RunnerEngineAccount[]): RunnerEngineHealth =>
     },
   });
 
-const LOGIN_CAPABILITIES = ['antigravity-google-login/v1', 'antigravity-account-login/v1', 'antigravity-account-remove/v1'];
+const LOGIN_CAPABILITIES = ['antigravity-google-login/v1', 'antigravity-account-login/v1', 'antigravity-account-remove/v1', 'antigravity-default-sign-out/v1'];
 
 const runner = (engine: RunnerEngineHealth = antigravity(), over: Partial<Runner> = {}): Runner => ({
   id: RUNNER_ID,
@@ -178,7 +178,7 @@ const loginPosts = () =>
   apiMock.mock.calls
     .filter(([path, options]) => path === `/runners/${RUNNER_ID}/login` && options?.method === 'POST')
     .map(([, options]) => options?.body);
-/** Each window a row draws: agy's bucket, its window and what is left of it. */
+/** Each window a row draws: agy's bucket, its window and the share used of it. */
 const windows = (row: Element) =>
   all(row, '.re-window').map((w) => all(w, '.re-quota-head').map((head) => head.textContent).join(' '));
 
@@ -204,18 +204,18 @@ describe('two Google accounts on one runner', () => {
       '~/.orbit/antigravity-accounts/5c2e91a0',
     ]);
     expect([defaultRow, workRow].map(tags)).toEqual([['Available'], ['Available']]);
-    // Each its own four buckets, by what is left: Default's from the engine's own, Work's from its entry.
+    // Each its own four buckets, by the share used: Default's from the engine's own, Work's from its entry.
     expect(windows(defaultRow)).toEqual([
-      'gemini-weekly Weekly100% remaining',
-      'gemini-5h 5-hour100% remaining',
-      '3p-weekly Weekly98% remaining',
-      '3p-5h 5-hour100% remaining',
+      'gemini-weekly Weekly0%',
+      'gemini-5h 5-hour0%',
+      '3p-weekly Weekly2%',
+      '3p-5h 5-hour0%',
     ]);
     expect(windows(workRow)).toEqual([
-      'gemini-weekly Weekly61% remaining',
-      'gemini-5h 5-hour4% remaining',
-      '3p-weekly Weekly100% remaining',
-      '3p-5h 5-hour100% remaining',
+      'gemini-weekly Weekly39%',
+      'gemini-5h 5-hour96%',
+      '3p-weekly Weekly0%',
+      '3p-5h 5-hour0%',
     ]);
     expect(all(workRow, '.runner-util.full')).toHaveLength(1);
     expect(all(defaultRow, '.runner-util.full')).toHaveLength(0);
@@ -236,7 +236,7 @@ describe('two Google accounts on one runner', () => {
     );
     expect(engineRow(page).querySelector('.re-meta')?.textContent).toBe('1.3.0 · 1 of 2 accounts available');
     expect(tags(accountRows(page)[1])[0]).toMatch(/^Spent · resets /);
-    // Its spent bucket's bar is full and red, not an empty track at 0% remaining.
+    // Its spent bucket's bar is full and red.
     const spentBars = all(accountRows(page)[1], '.runner-util.spent');
     expect(spentBars).toHaveLength(1);
     expect(spentBars[0].querySelector<HTMLElement>('.runner-util-fill')!.style.width).toBe('100%');
@@ -261,11 +261,12 @@ describe('two Google accounts on one runner', () => {
     expect(tags(workRow)).toEqual(['Signed out']);
     expect(workRow.querySelector('.re-quota')?.textContent).toBe('Sign in to see quota');
     await click(button(workRow, 'Sign in'));
-    expect(workRow.querySelector('.rsi')?.textContent).toContain('Google terms');
+    // The terms stay in view above the panel, on the engine's row, while its sign-in starts.
+    expect(engineRow(page).querySelector('.re-login-note')?.textContent).toContain('Google terms');
     const popup = { document: { write: vi.fn(), close: vi.fn() }, location: { replace: vi.fn() }, close: vi.fn() };
     const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
-    await click(button(workRow, 'Sign in with Google'));
-    expect(loginPosts()).toEqual([{ engine: 'antigravity', account: WORK.id }]);
+    // The row's press starts it: there is no second button to press.
+    await vi.waitFor(() => expect(loginPosts()).toEqual([{ engine: 'antigravity', account: WORK.id }]));
     open.mockRestore();
   });
 
@@ -275,7 +276,8 @@ describe('two Google accounts on one runner', () => {
     expect(buttons(defaultRow)).toEqual(['More actions']);
     const items = async (row: HTMLElement) =>
       all(await openRunnerMenu(row), '[role="menuitem"]').map((item) => item.textContent?.trim());
-    expect(await items(defaultRow)).toEqual(['Rename', 'Re-sign in', 'Pause account…', 'Remove account']);
+    // Sign out… is Default's alone: an added account's login goes with the account.
+    expect(await items(defaultRow)).toEqual(['Rename', 'Re-sign in', 'Pause account…', 'Sign out…', 'Remove account']);
     expect(await items(workRow)).toEqual(['Rename', 'Re-sign in', 'Pause account…', 'Remove account']);
 
     await clickRunnerMenuItem(workRow, 'Remove account');
@@ -303,7 +305,7 @@ describe('one Google account', () => {
     // No "· Google account" after its version: one account of any engine reads the same.
     expect(row.querySelector('.re-meta')?.textContent).toBe('1.3.0');
     expect(tags(row)).toEqual(['Available']);
-    expect(windows(row)[0]).toBe('gemini-weekly Weekly100% remaining');
+    expect(windows(row)[0]).toBe('gemini-weekly Weekly0%');
     expect(buttons(row)).toEqual(['Add account', 'More actions']);
     expect(row.querySelector('.re-login-note')?.textContent).toContain('Google terms');
   });
@@ -321,7 +323,7 @@ describe('one Google account', () => {
     [
       'a macOS runner',
       { antigravity: { supported: true, installed: true, version: '1.3.0', envKeyAvailable: true, authSource: 'google', googleLogin: 'unsupported_platform' } },
-      'Google sign-in is not supported on macOS runners yet. Use a Gemini API key.',
+      "Google sign-in is not supported on this runner's operating system. Use a Gemini API key.",
     ],
     [
       'an older runner',

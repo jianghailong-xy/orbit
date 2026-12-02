@@ -48,6 +48,7 @@ type fakeIngest struct {
 	batches         []fakeIngestBatch
 	live            []fakeLiveEvent
 	prefixAnswers   []*linkpb.TurnPrefixResponse
+	tailAnswers     []*linkpb.BackgroundJobTailResponse
 	refusals        []string
 }
 
@@ -280,6 +281,16 @@ func (g *fakeWorkGateway) onTurnPrefixAnswer(c *fakeWorkConn, resp *linkpb.TurnP
 	g.ingest.mu.Unlock()
 }
 
+// onBackgroundJobTailAnswer records the runner's answer to a BackgroundJobTailRequest.
+func (g *fakeWorkGateway) onBackgroundJobTailAnswer(resp *linkpb.BackgroundJobTailResponse) {
+	if g.ingest == nil {
+		return
+	}
+	g.ingest.mu.Lock()
+	g.ingest.tailAnswers = append(g.ingest.tailAnswers, resp)
+	g.ingest.mu.Unlock()
+}
+
 // setDown and setRefuse change what the ingest answers.
 func (in *fakeIngest) setDown(down bool) {
 	in.mu.Lock()
@@ -439,7 +450,10 @@ func superviseClaudeSessionOverLinkVia(t *testing.T, r *linkWorkRig, pool *sessi
 	r.cp.mu.Lock()
 	r.cp.delegate = s.serve
 	r.cp.mu.Unlock()
-	r.useLink(t)
+	// A later supervisor on the same rig (a session revived after its first supervisor ended) finds the link in use.
+	if r.m.work.current() == nil {
+		r.useLink(t)
+	}
 	if before != nil {
 		before(s)
 	}

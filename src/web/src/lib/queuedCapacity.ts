@@ -1,4 +1,6 @@
+import type { SessionSlotWait } from '@orbit/shared';
 import type { QueuedGate } from './runnerSlots';
+import { sessionRunStateOf, type SessionStateSource } from './sessionState';
 
 /**
  * What a queued message says while a full runner, run or batch holds it (docs/mocks/queued-card-runner-full,
@@ -18,6 +20,49 @@ export interface CapacityGate extends QueuedGate {
   queuedHeldByJobs?: number | null;
   /** When the session went PENDING: the wait's clock. */
   lastTurnAt?: string | null;
+  runNowAvailable?: boolean;
+  runNowRefusal?: string | null;
+}
+
+export interface RunningOverLimit {
+  active: number;
+  limit: number;
+  runnerName: string | null;
+}
+
+export const RUN_NOW = 'Run now';
+export const RUN_NOW_FAILED = "Couldn't run now";
+export const EXTRA_SESSIONS_ON_DEMAND = 'Extra sessions on demand';
+
+const ordinalRules = new Intl.PluralRules('en', { type: 'ordinal' });
+
+export function runNowNote(
+  gate: CapacityGate,
+  machine: string | null | undefined,
+  runnerActive?: number,
+  runnerLimit?: number,
+): string | null {
+  if (!isCapacityHeld(gate)) return null;
+  if (gate.runNowRefusal) return gate.runNowRefusal;
+  if (gate.runNowAvailable !== true) return null;
+  const runnerFull = gate.queuedReason === 'runner_at_capacity';
+  const active = runnerFull ? gate.queuedActive ?? runnerActive : runnerActive;
+  const limit = runnerFull ? gate.queuedLimit ?? runnerLimit : runnerLimit;
+  if (active == null || limit == null) return 'Starts this turn now. The limit stays the same.';
+  const next = active + 1;
+  const category = ordinalRules.select(next);
+  const suffix = category === 'one' ? 'st' : category === 'two' ? 'nd' : category === 'few' ? 'rd' : 'th';
+  const where = machine?.trim() ? `on ${machine.trim()}` : 'on this runner';
+  return `Starts it as the ${next}${suffix} session ${where}. This turn only; the limit stays ${limit}.`;
+}
+
+export function runningOverLimitTag({ active, limit }: RunningOverLimit): string {
+  return `over limit · ${active}/${limit}`;
+}
+
+export function runningOverLimitHint({ runnerName }: RunningOverLimit): string {
+  const runner = runnerName?.trim();
+  return runner ? `Started over ${runner}'s limit by you` : "Started over the runner's limit by you";
 }
 
 export const RUNNER_FULL_TITLE = 'Runner full';
@@ -32,6 +77,33 @@ export const BATCH_FULL_TAG = 'batch full';
  * went PENDING), so the line adds no clock; which gate is full is the row's tooltip, where there is one.
  */
 export const CAPACITY_HELD_LINE = 'Waiting for a free slot';
+
+/** A claimed session as the runner keeps it waiting for its slot (enginePhase `waiting_for_slot`). */
+export interface SlotWaitSource extends SessionStateSource {
+  enginePhase?: string | null;
+  enginePhaseSince?: string | null;
+  runClaimedAt?: string | null;
+  slotWait?: SessionSlotWait | null;
+}
+
+/**
+ * The full runner's gate for a claimed session it keeps waiting for a slot: a full runner gives such a claim back, and
+ * the session waits queued behind it (runner_at_capacity); the claim it could not give back — a message already handed
+ * out under it, another process's lease — is named instead (enginePhase `waiting_for_slot`, with the runner's counts).
+ * Either way it is the same wait, so it is said in the same words, by the same tag: `Queued · runner full`, the
+ * popover's counts and "This message is sent as soon as one frees up." Null for every other session.
+ */
+export function slotWaitGate(session?: SlotWaitSource | null): CapacityGate | null {
+  if (!session || session.enginePhase !== 'waiting_for_slot' || sessionRunStateOf(session) !== 'RUNNING') return null;
+  const counts = session.slotWait;
+  return {
+    queuedReason: 'runner_at_capacity',
+    queuedActive: counts?.active ?? null,
+    queuedLimit: counts?.limit ?? null,
+    queuedHeldByJobs: counts?.heldByJobs ?? null,
+    lastTurnAt: session.enginePhaseSince ?? session.runClaimedAt ?? null,
+  };
+}
 
 /** Whether a full runner, run or batch holds this queued session. */
 export function isCapacityHeld(gate?: QueuedGate | null): boolean {
@@ -79,25 +151,68 @@ function counted(gate: QueuedGate): string {
  * sent as soon as one finishes.`
  */
 export function capacityHeldMessageText(gate: CapacityGate, machine?: string | null): string {
+  const { headline, split, when } = capacityHeldWords(gate, machine);
+  return `${headline}${split ? `: ${split}` : ''}. This message is sent ${when}.`;
+}
+
+/** The sentence's three parts, which the popover lays out apart: `HPC is using all 16 slots`, the split, `as soon as …`. */
+function capacityHeldWords(gate: CapacityGate, machine?: string | null): { headline: string; split: string | null; when: string } {
   if (gate.queuedReason === 'tree_at_capacity') {
-    return `This run is already using all its slots${counted(gate)}. This message is sent as soon as one of its sessions finishes.`;
+    return { headline: `This run is already using all its slots${counted(gate)}`, split: null, when: 'as soon as one of its sessions finishes' };
   }
   if (gate.queuedReason === 'batch_at_capacity') {
-    return `This batch is running its maximum${counted(gate)}. This message is sent as soon as one of its sessions finishes.`;
+    return { headline: `This batch is running its maximum${counted(gate)}`, split: null, when: 'as soon as one of its sessions finishes' };
   }
   const who = machine?.trim() || 'The runner';
   const active = gate.queuedActive;
   const limit = gate.queuedLimit;
   const held = gate.queuedHeldByJobs ?? 0;
   if (typeof active !== 'number' || typeof limit !== 'number') {
-    return `${who} is using all its slots. This message is sent as soon as one frees up.`;
+    return { headline: `${who} is using all its slots`, split: null, when: 'as soon as one frees up' };
   }
   if (held > 0) {
     const turns = Math.max(0, active - held);
     const running = turns === 1 ? '1 session is running a turn' : `${turns} sessions are running a turn`;
-    return `${who} is using all ${limit} slots: ${running} and ${held} ${held === 1 ? 'holds' : 'hold'} a slot with a background job. This message is sent as soon as one frees up.`;
+    return {
+      headline: `${who} is using all ${limit} slots`,
+      split: `${running} and ${held} ${held === 1 ? 'holds' : 'hold'} a slot with a background job`,
+      when: 'as soon as one frees up',
+    };
   }
-  return `${who} is running ${active} of ${sessions(limit)}. This message is sent as soon as one finishes.`;
+  return { headline: `${who} is running ${active} of ${sessions(limit)}`, split: null, when: 'as soon as one finishes' };
+}
+
+/** The slots a full gate counts, as the popover's meter draws them; one segment a slot, plus one a session over the limit. */
+export interface SlotMeter {
+  turns: number;
+  jobs: number;
+  limit: number;
+}
+
+/**
+ * The popover, in the order the owner picked (docs/mocks/runner-full-popover ④): the count as a headline, a
+ * slot meter with its legend, then when the message is sent. The list row's tooltip keeps the one-sentence
+ * capacityHeldMessageText.
+ */
+export interface CapacityHeldPop {
+  headline: string;
+  meter: SlotMeter | null;
+  /** `8 running a turn`, `4 background jobs`; empty where no job holds a slot (the meter is then one colour). */
+  legend: string[];
+  when: string;
+}
+
+export function capacityHeldPop(gate: CapacityGate, machine?: string | null): CapacityHeldPop {
+  const active = gate.queuedActive;
+  const limit = gate.queuedLimit;
+  const counted = typeof active === 'number' && typeof limit === 'number';
+  const held = counted && gate.queuedReason === 'runner_at_capacity' ? Math.min(gate.queuedHeldByJobs ?? 0, active) : 0;
+  const meter = counted && limit > 0 ? { turns: active - held, jobs: held, limit } : null;
+  const legend = meter && held > 0
+    ? [`${meter.turns} running a turn`, held === 1 ? '1 background job' : `${held} background jobs`]
+    : [];
+  const { headline, when } = capacityHeldWords(gate, machine);
+  return { headline, meter, legend, when: `Sent ${when}.` };
 }
 
 /** The list row's tooltip: the popover's title, sentence and wait, one per line. */
@@ -115,4 +230,12 @@ export function capacityHeldWaited(gate: CapacityGate, now: number): string | nu
   if (minutes < 60) return `Waiting ${minutes} min`;
   const rest = minutes % 60;
   return `Waiting ${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
+}
+
+/**
+ * The popover's sentence said of a scheduled run waiting for its first turn (board scheduled-run-not-started ③):
+ * `HPC is running 20 of 20 sessions. The run starts as soon as one finishes.`
+ */
+export function capacityHeldRunText(gate: CapacityGate, machine?: string | null): string {
+  return capacityHeldMessageText(gate, machine).replace('This message is sent', 'The run starts');
 }

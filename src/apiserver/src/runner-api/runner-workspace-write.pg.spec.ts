@@ -21,11 +21,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { JwtService } from '@nestjs/jwt';
-import { Prisma, RunStatus, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { Prisma, SessionDispatchOrigin, type PrismaClient } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { toUuid, uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver } from '../auth/pat-test-apiserver';
+import { toolCallsInSession } from '../common/run-event-tool-calls';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { canonicalJson } from '../projects/canonical-json';
 import {
@@ -88,7 +90,7 @@ test('a session writes what decides a workspace\'s next session only on the owne
     await db.session.create({
       data: {
         id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: machine.id, title: `${mode} session`,
-        prompt: 'configure the workspace', provider: 'claude', providerBuiltin: true, status: RunStatus.AWAITING_INPUT,
+        prompt: 'configure the workspace', provider: 'claude', providerBuiltin: true, turnState: null,
         runtimeSessionId: randomUUID(), startedAt: new Date(), runClaimedAt: new Date(), dispatchOrigin: SessionDispatchOrigin.USER,
         permissionMode: mode as never,
       },
@@ -481,7 +483,7 @@ test('a session writes what decides a workspace\'s next session only on the owne
       }],
     });
     if (recorded.status < 300) {
-      const rows = await db.toolCall.findMany({ where: { sessionId: asker.sessionId, toolUseId: { in: [`call-${RUN}`, `other-${RUN}`] } }, select: { toolUseId: true, input: true } });
+      const rows = await toolCallsInSession(db, asker.sessionId, [`call-${RUN}`, `other-${RUN}`]);
       const inputs = Object.fromEntries(rows.map((r) => [r.toolUseId, r.input as Record<string, any>]));
       assert.equal(inputs[`call-${RUN}`]?.env?.TOKEN_G, '(set — not shown)');
       assert.equal(inputs[`other-${RUN}`]?.env?.NOT_A_WRITE, 'kept');

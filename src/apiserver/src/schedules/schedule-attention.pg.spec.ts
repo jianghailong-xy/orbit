@@ -21,7 +21,8 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 
 import { PermissionMode } from '@orbit/shared';
-import { PrismaClient, RunnerStatus, RunStatus, SessionDispatchOrigin } from '@prisma/client';
+import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import { firstValueFrom, take, timeout, toArray } from 'rxjs';
 
@@ -54,7 +55,7 @@ import {
 } from './schedule-access';
 import type { ScheduleAlert, ScheduleNotifier } from './schedule-attention';
 import { SessionsScheduleRunPort } from './schedule-run-sessions';
-import { ScheduleRunsService, type ScheduleRunSessionPort } from './schedule-runs.service';
+import { SCHEDULE_IDLE_SETTLE_MS, ScheduleRunsService, type ScheduleRunSessionPort } from './schedule-runs.service';
 import { SchedulesService, type ScheduleActor, type ScheduleCreateInput } from './schedules.service';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -251,10 +252,12 @@ test('§7.3 NO_CHANGE notifies nobody, files nothing and its session is complete
   const w = await world('no-change');
   const { schedule } = await created(w);
   const { sessionId } = await nextRun(schedule.id);
-  await db.session.update({ where: { id: sessionId }, data: { status: 'AWAITING_INPUT' } });
+  await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
   await report(w, sessionId, { outcome: 'NO_CHANGE', summary: 'Still 0.48.0.' });
   assert.deepEqual(alertsOf(schedule.id), []);
   assert.deepEqual(await items(schedule.id), []);
+  // §7.4: the worker's pass completes it, once nothing works in it.
+  assert.ok((await runs.completeNoChangeSessions(1000)).includes(sessionId), 'the pass completes the run\'s session');
   assert.ok((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).completedAt, 'the session is completed');
 });
 
@@ -313,25 +316,32 @@ test('§7.3 FAILED: push and Waiting on you; the third in a row says "failed 3 r
   assert.match(pending[0].why, /^The last run reported a failure: The releases page returned 503 \(Nov \d+, \d\d:\d\d\)\. /);
   assert.equal((await db.session.findUniqueOrThrow({ where: { id: one.sessionId } })).completedAt, null, 'a FAILED run\'s session stays open');
 
-  // The second fails without a report (its turn settled idle), the third past its limit.
+  // The second and the third fail without a report (their turns settled idle).
   const two = await nextRun(schedule.id);
   await db.conversationTurn.updateMany({ where: { sessionId: two.sessionId }, data: { status: 'ANSWERED' } });
-  await db.session.update({ where: { id: two.sessionId }, data: { status: 'AWAITING_INPUT' } });
+  await db.session.update({ where: { id: two.sessionId }, data: { turnState: null } });
+  // §7.1: idle fails the run only once it has read so for the settle time.
+  assert.equal(await runs.reconcileRun(two.run.id), 'UNCHANGED', 'idle is not settled at once');
+  advance(SCHEDULE_IDLE_SETTLE_MS);
   assert.equal(await runs.reconcileRun(two.run.id), 'FAILED');
+  assert.equal((await runOf(two.run.id)).failureReason, 'NO_REPORT');
   const three = await nextRun(schedule.id);
-  advance(31 * MINUTE);
+  await db.conversationTurn.updateMany({ where: { sessionId: three.sessionId }, data: { status: 'ANSWERED' } });
+  await db.session.update({ where: { id: three.sessionId }, data: { turnState: null } });
+  assert.equal(await runs.reconcileRun(three.run.id), 'UNCHANGED');
+  advance(SCHEDULE_IDLE_SETTLE_MS);
   assert.equal(await runs.reconcileRun(three.run.id), 'FAILED');
-  assert.equal((await runOf(three.run.id)).failureReason, 'RUN_LIMIT');
+  assert.equal((await runOf(three.run.id)).failureReason, 'NO_REPORT');
 
   pushed = alertsOf(schedule.id);
   assert.deepEqual(pushed.map((a) => a.kind), ['FAILED', 'FAILED', 'FAILED']);
   assert.match(pushed[2].title, / failed 3 runs in a row$/);
-  assert.equal(pushed[2].body, 'The last run ran past its run limit. It keeps running until you pause it.');
+  assert.equal(pushed[2].body, 'The last run ended without a report. It keeps running until you pause it.');
   pending = await pendingItems(schedule.id);
   assert.equal(pending.length, 1, 'one failure item at a time: the newest');
   assert.equal(pending[0].scheduleRunId, three.run.id);
   assert.match(pending[0].title, / failed 3 runs in a row$/);
-  assert.match(pending[0].why, /^The last run ran past its run limit \(Nov \d+, \d\d:\d\d\)\. It keeps running on schedule until you pause it\./);
+  assert.match(pending[0].why, /^The last run ended without a report \(Nov \d+, \d\d:\d\d\)\. It keeps running on schedule until you pause it\./);
   assert.equal((await scheduleOf(schedule.id)).state, 'ACTIVE', 'failures never pause the schedule');
 
   const four = await nextRun(schedule.id);
@@ -410,7 +420,7 @@ test('§6.4/§7.3 AWAITING_APPROVAL: push and an item that says what Always allo
   // Needs you counts the run once: the badge's sessions hold it once, and its row counts the card, not the card and its item.
   await db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
-    await tx.session.update({ where: { id: sessionId }, data: { status: RunStatus.RUNNING } });
+    await tx.session.update({ where: { id: sessionId }, data: { turnState: 'IN_FLIGHT' } });
   });
   const badges = new PushService(db as unknown as PrismaService, { get: () => undefined } as never);
   const needing = await badges.needsYouSessions(w.ownerId);
@@ -753,7 +763,7 @@ test('§8.3/Waiting on you: a run asking for a wider envelope files an item; All
   assert.equal(item.scheduleRunId, run.id);
   assert.equal(item.askedBySessionId, sessionId);
   assert.match(item.title, /^Let .+ run more often\?$/);
-  assert.match(item.why, /Now: Mondays 10:00 · up to 1 run a week\. Asked: Daily 10:00 · up to 7 runs a week, 30 min each$/);
+  assert.match(item.why, /Now: Mondays 10:00 · up to 1 run a week\. Asked: Daily 10:00 · up to 7 runs a week$/);
   const pushed = alertsOf(schedule.id);
   assert.deepEqual(pushed.map((a) => a.kind), ['WIDEN']);
   assert.equal(pushed[0].ownerRequestId, item.id);
@@ -770,7 +780,7 @@ test('§8.3/Waiting on you: a run asking for a wider envelope files an item; All
   assert.equal((await db.ownerRequest.findUniqueOrThrow({ where: { id: pending[0].id } })).state, 'DONE');
 
   // Decline closes it the same way, through the same decide code S4's door calls.
-  const declinedAsk = await schedules.update(asRun, schedule.id, { runLimitMinutes: 90 });
+  const declinedAsk = await schedules.update(asRun, schedule.id, { rule: { kind: 'DAILY', time: '10:00' } });
   assert.equal(declinedAsk.outcome, 'PENDING');
   const [toDecline] = await pendingItems(schedule.id);
   assert.equal(toDecline.kind, 'SCHEDULE_WIDEN');
@@ -785,7 +795,7 @@ test('§8.3/Waiting on you: a run asking for a wider envelope files an item; All
 
   // A person's own ask from a conversation is the card in that conversation, not an item in Waiting on you.
   const person = await conversation(w);
-  const own = await schedules.update({ kind: 'SESSION', ownerId: w.ownerId, sessionId: person }, schedule.id, { runLimitMinutes: 60 });
+  const own = await schedules.update({ kind: 'SESSION', ownerId: w.ownerId, sessionId: person }, schedule.id, { rule: { kind: 'DAILY', time: '10:00' } });
   assert.equal(own.outcome, 'PENDING');
   assert.deepEqual(await pendingItems(schedule.id), []);
 });
@@ -895,18 +905,23 @@ test('§7.4/§12.1 a run\'s session is in no list but its Scheduled runs folder,
   const counts = await sessionsService.workspaceSessionCounts(w.ownerId);
   const row = counts.find((c) => c.workspaceId === w.workspaceId);
   const people = await db.session.count({
-    where: { workspaceId: w.workspaceId, completedAt: null, deletedAt: null, status: { in: ['RUNNING', 'PENDING'] }, runSource: { not: 'SCHEDULE' } },
+    where: { workspaceId: w.workspaceId, completedAt: null, deletedAt: null, turnState: { in: ['IN_FLIGHT', 'QUEUED'] }, runSource: { not: 'SCHEDULE' } },
   });
   assert.equal(row?.active ?? 0, people, 'workspaceSessionCounts counts only the people\'s');
 
   assert.equal(await workspaceSessionCount(db as never, w.workspaceId), await db.session.count({
     where: { workspaceId: w.workspaceId, parentSessionId: null, deletedAt: null, runSource: { not: 'SCHEDULE' } },
   }), 'the workspace page\'s "N sessions" leaves the run out');
-  await db.session.update({ where: { id: sessionId }, data: { lastTurnAt: new Date('2026-12-01T00:00:00Z') } });
+  // The run is the workspace's newest session, and its last turn is later than the person's own: the
+  // read must still say the person's conversation was the last use. Compared with that row rather than
+  // a fixed date, which went stale the day after it was written.
+  await db.session.update({ where: { id: sessionId }, data: { lastTurnAt: new Date(Date.now() + 86_400_000) } });
   const lastActive = (await lastActiveByWorkspace(db as never, [w.workspaceId])).get(w.workspaceId);
-  assert.ok(!lastActive || lastActive < new Date('2026-12-01T00:00:00Z'), 'a run does not make the workspace "last used"');
+  const person = await db.session.findUniqueOrThrow({ where: { id: manual }, select: { createdAt: true, lastTurnAt: true } });
+  const personAt = new Date(Math.max(person.createdAt.getTime(), person.lastTurnAt?.getTime() ?? 0));
+  assert.equal(lastActive?.getTime(), personAt.getTime(), 'a run does not make the workspace "last used"');
   // v1 feeds no run to the wiki: no session_settled fact, and a backfill does not read it.
-  await db.session.update({ where: { id: sessionId }, data: { status: 'AWAITING_INPUT' } });
+  await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
   const scope = { ownerId: w.ownerId, spaceId: randomUUID(), workspaceIds: [w.workspaceId], projectIds: [], foreignSessionIds: [], maintenanceListId: null };
   const facts = await db.$queryRaw<Array<{ kind: string; sessionId: string | null }>>(factsSql(scope, null));
   assert.ok(!facts.some((f) => f.sessionId === sessionId), 'no wiki fact names the run');
@@ -932,8 +947,9 @@ test('§7.4/§12.1 a run\'s session is in no list but its Scheduled runs folder,
   assert.deepEqual(history.find((h) => h.id === run.id)?.session, { id: sessionId, state: 'OPEN' });
 
   // A NO_CHANGE run's completed session is not in Completed either.
-  await db.session.update({ where: { id: sessionId }, data: { status: 'AWAITING_INPUT' } });
+  await db.session.update({ where: { id: sessionId }, data: { turnState: null } });
   await report(w, sessionId, { outcome: 'NO_CHANGE', summary: 'Same.' });
+  assert.ok((await runs.completeNoChangeSessions(1000)).includes(sessionId), 'the worker\'s pass completes it');
   assert.ok(!ids(await sessionsService.list(w.ownerId, { view: 'completed' })).includes(sessionId), 'list (Completed)');
   assert.deepEqual(ids(await sessionsService.list(w.ownerId, { view: 'completed', workspaceId: w.workspaceId, scheduled: true })),
     [sessionId], 'the Scheduled runs folder\'s Completed lists it');

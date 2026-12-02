@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
-import { RunStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RunEventType, RunStatus as SharedRunStatus } from '@orbit/shared';
 import { renderRawQuery, noSessionRequests } from '../test-support/prisma-transaction-double';
 import { RunnerApiController } from './runner-api.controller';
@@ -37,12 +37,6 @@ function harness(options: HarnessOptions = {}) {
     runEvent: {
       createMany: async () => {
         writes.push('event');
-        return { count: 1 };
-      },
-    },
-    toolCall: {
-      createMany: async () => {
-        writes.push('tool-call');
         return { count: 1 };
       },
     },

@@ -137,6 +137,11 @@ test('Google account resolution on PostgreSQL: 0392, §5.2 row by row under both
       'disabled_at timestamp NULL',
       // 0451: when a `notify` naming no session last rang the account (PushService.notifyAgentMessage).
       'agent_notified_at timestamp NULL',
+      // 1913: when the account's owner deleted it (users/account-closure.ts).
+      'closed_at timestamp NULL',
+      // 1970: an administrator's Drive quota for the account (users/drive-quota).
+      'drive_quota_bytes int8 NULL',
+      'drive_quota_unlimited bool NOT NULL DEFAULT false',
     ];
     assert.deepEqual(await columns(), shape);
     const indexes = async () => (await rows(

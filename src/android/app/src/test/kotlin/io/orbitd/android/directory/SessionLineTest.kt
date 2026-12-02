@@ -126,7 +126,8 @@ class SessionLineTest {
         assertEquals("Ready to start", line(session("AWAITING_INPUT", pendingApprovals = 1, waitingKind = "START_REQUEST")).text)
         assertEquals("Ready to close", line(session("AWAITING_INPUT", pendingApprovals = 1, waitingKind = "DONE_REQUEST")).text)
         assertEquals("Record as done…", line(session("AWAITING_INPUT", pendingApprovals = 1, waitingKind = "RECORD_AS_DONE")).text)
-        assertEquals("Waiting on you", line(session("AWAITING_INPUT", pendingApprovals = 1, waitingKind = "OWNER_REQUEST")).text)
+        // An owner request says its kind's word (OwnerRequestRowWordsTest); with no requests listed beside it, never "Waiting on you".
+        assertEquals("Waiting for approval", line(session("AWAITING_INPUT", pendingApprovals = 1, waitingKind = "OWNER_REQUEST")).text)
         assertEquals("Waiting for approval", line(session("AWAITING_INPUT", pendingApprovals = 1, waitingKind = "UNKNOWN_KIND")).text)
         // An owner item: the oldest known kind's word; an unknown kind or an unreadable instant never wins.
         val items = """[{"itemId":"a","kind":"ESCALATED","title":"x","since":"2026-10-04T09:30:00Z"},
@@ -268,6 +269,9 @@ class SessionLineTest {
         val waiting = DirectorySession("s", "t", status = "AWAITING_INPUT", activity = "WAITING")
         assertEquals(SessionLine("Waiting to resume", Tone.WATCHING), line(waiting))
         assertEquals("Waiting to resume", SessionHeader.statusWord(waiting, now = now))
+        // With the server's facts it is IDLE, and Idle needs no words of its own: the row shows its reply (the owner, 2026-11-27).
+        val idle = waiting.copy(lastAssistantText = "Checked.", phase = "IDLE", released = false, lastTurnOutcome = "ANSWERED", waitingOn = "WAKE")
+        assertEquals(SessionLine("Checked.", Tone.PREVIEW), line(idle))
         // Nothing is invented when the server says nothing, or says something else.
         for (activity in listOf(null, "BACKGROUND_JOB", "SOMETHING_NEW"))
             assertEquals("Waiting for your reply", SessionHeader.statusWord(DirectorySession("s", "t", status = "AWAITING_INPUT", activity = activity), now = now))

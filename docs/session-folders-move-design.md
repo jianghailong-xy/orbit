@@ -60,8 +60,11 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 - 标题是文件夹名，下面一行小字是 Workspace 名；返回回到这个 Workspace 的列表。
 - 右上角 `⋯` 里是 `Rename…`、`Delete Folder…`；`✎` 新建的会话直接落在这个文件夹（新建请求带 `folderId`）。
+- `⋯` 左边是和 Workspace 列表同一个范围菜单（触发器写当前视图，如 `Open ▾`）：Open / Completed 在页内切换，仍停在这个文件夹页；Trash 没有文件夹，选它就回到 Workspace 的 Trash；Filter by Tag、Group by Tag 只作用于这个文件夹的会话（平铺，不显示项目行）；没有 `New Folder…`（文件夹不嵌套）。owner 2026-11-22，`docs/mocks/session-folder-page-filter`。
+- 标签筛选开着时，搜索框下面有一个标签 chip，点一下清掉；空页写清范围，如 `No completed sessions with “runner” in this folder.`，下面一个 `Clear filter`。
+- 标签筛选和 Group by Tag 属于设置它的那一页：进文件夹页时没有，返回 Workspace 列表时清掉（列表照旧显示文件夹）；Open / Completed 两边共用。
 - 列表和外面一样：Pinned 在前，然后按时间分组；行、左右滑、长按都相同。
-- 文件夹页沿用打开它时列表的范围：从 Open 进来看 Open 的会话，从 Completed 进来看已完成的。
+- 文件夹页沿用打开它时列表的范围：从 Open 进来看 Open 的会话，从 Completed 进来看已完成的；之后可以用页头的范围菜单切换。
 - iPhone：推到 Agents 那一栏的导航栈上（`NavNode` 新增一种页面），系统返回键和左缘右滑返回都可用；在文件夹页里点开会话，返回时回到文件夹页。
 - iPad（三栏）：中间栏现在没有自己的导航栈。进文件夹时中间栏换成这个文件夹的列表，栏顶有返回按钮；右侧详情栏照旧跟着选中的会话走。中间栏和 iPhone 用同一个列表视图，只是进出方式不同。
 - 被选中的会话搬出了当前文件夹（或文件夹被删）时，页面不跳走，列表里那一行消失即可；文件夹被删时退回 Workspace 列表。
@@ -70,8 +73,9 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 其他规则：
 
 - Open 显示全部文件夹（包括空的）；Completed 只显示里面有已完成会话的文件夹；Trash 平铺，不显示文件夹。
-- 按标签筛选或 Group by Tag 时不显示文件夹，列表平铺，避免两套分组叠在一起。
-- 搜索结果本来就是跨 Workspace 平铺的，不变。
+- Workspace 列表按标签筛选或 Group by Tag 时不显示文件夹，列表平铺，避免两套分组叠在一起。文件夹页里没有文件夹行，所以标签在文件夹页里照常可用（见上）。
+- 搜索结果跨 Workspace 平铺。从文件夹页打开 ⌘K 时，搜索框里先带一个 `In <folder>` chip，只搜这个文件夹的会话（`GET /sessions/search?folderId=`，Wiki 不搜）；点 chip 的 ✕、在空输入框里按 Backspace、或空结果里的 `Search everywhere`，都会去掉范围、回到全局搜索。
+- 以上文件夹页的范围菜单、标签和带范围的搜索先在 web 上做；iOS / Android 跟进。
 - 文件夹的分组在客户端算：Open / Completed 列表本来就是整页拉取再按 Workspace 过滤（`AgentsModel.loadSessions`），按 `folderId` 再分一次即可。纯函数放 OrbitKit，带单测。
 
 ### 3.4 管理
@@ -107,13 +111,13 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 会话自身：
 
-- 必须先**结束**（没有 runner 在托管它）。只有结束时 runner 才会收尾提交；没结束就改归属，原 runner 会直接撒手，未提交的改动会被晾在原机器上。
-  - 空闲但还没结束的会话：确认框的按钮写 `End and Move`，先结束再搬，一步完成。
+- 搬之前必须先**释放**（没有 runner 在托管它）。只有释放时 runner 才会收尾提交；没释放就改归属，原 runner 会直接撒手，未提交的改动会被晾在原机器上。
+  - 空闲但还没释放的会话：由服务端在 move 里先释放、等释放完成再搬（2026-11-27 起），用户只看到 `Move` 和 `Moving…`，不出现“结束会话”的字样。释放时写结束原因 `moved`（其余行为与 `ended` 相同）：各端把这样释放的会话画成普通的空闲会话，不显示 Ended 标记、不显示 “Session ended…” 提示，下一条消息照常恢复它（见 docs/mocks/session-move-released，2026-11-27 定）。已经在释放中的会话（已请求结束）同样等它释放完再搬。
   - 正在跑、有排队的消息、在等审批：不能搬，写 `Stop the session first.`
 - 不能搬：回收站里的会话；任务的执行会话（归属跟着任务走，暂停的执行会话也按 Workspace 找回）；项目为单件事开的判断会话（`dispatch_origin = PROJECT_COORDINATOR`）；还在导入中的会话。
-- 暂时不能搬，过一会儿再试：正在结束、合并或提交进行中、合并修复还没处理完、等自动重试。
+- 暂时不能搬，过一会儿再试：合并或提交进行中、合并修复还没处理完、等自动重试；服务端等释放超过 45 秒（`The session’s work is still being saved, so it wasn’t moved. Try again in a moment.`）。
 - 派生出来的子会话可以搬（子会话本来就能建在别的 Workspace）。
-- 需要结束时，原 runner 必须在线（收尾提交在它那里做）。已经结束的会话没有这个要求。
+- 需要释放时，原 runner 必须在线（收尾提交在它那里做），否则写 `<runner> has to be online to move this session.`。已经释放或正在释放的会话没有这个要求。
 
 运行时 × 目标 runner：
 
@@ -136,13 +140,13 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 - `The conversation moves with it. Your next message continues it in <workspace>.`
 - 换 runner 的 Claude 会话加一句：`Earlier parts of the conversation are summarized for the agent.`
 - 有改动时加一句：`Changes made so far stay on branch <branch> in <old workspace>.`；还有没合并的改动时写成 `3 changed files aren't merged into <target> yet. They stay on branch <branch> in <old workspace>.`
-- 按钮：`Cancel` / `Move`（需要先结束时是 `End and Move`）。
+- 按钮：`Cancel` / `Move`。
 
 搬完回到原列表，顶部 toast `Moved to <workspace>`；会话从当前列表消失，出现在目标 Workspace 的列表里。
 
 ### 5.4 控制面
 
-- `GET /sessions/:id/move-targets`：给 Move 面板用。返回当前 Workspace 的文件夹，以及其他每个 Workspace 能不能搬、不能的原因（文案由服务端给，客户端只渲染），还有这次搬家要不要先结束。判断依据（runner 能力、在线状态、运行时）只有服务端齐全。
+- `GET /sessions/:id/move-targets`：给 Move 面板用。返回当前 Workspace 的文件夹，以及其他每个 Workspace 能不能搬、不能的原因（文案由服务端给，客户端只渲染），还有这次搬家要不要先释放（`needsEnd`，字段名保留给旧客户端；新客户端只用它决定协调者确认框里那句 Orbit 更新去向）。判断依据（runner 能力、在线状态、运行时）只有服务端齐全。
 - `POST /sessions/:id/move`：`{workspaceId?, folderId?}`。
   - 只换文件夹：同一个 Workspace 内，任何非回收站状态都可以，运行中也可以。
   - 换 Workspace：先 `FOR SHARE` 锁目标 Workspace（`deleted_at IS NULL AND enabled`，同 `rebindCoordinator`；锁序 workspace 在 session 之前，`common/lock-order.ts`），再锁会话行，重新检查 5.2 的条件（不满足返回 409 和原因），然后一条 UPDATE 写完：
@@ -154,7 +158,7 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
     - 项目当前的协调会话（`project.coordinator_session_id`）可以搬（2026-11-11，docs/mocks/coordinator-move-workspace）：同一个事务里，会话行写完后再改 `project.coordinator_workspace_id`（project 锁序 40，在 session 之后；0126 的指针守卫此时读到的是新的一对）。`move-targets` 带 `coordinates`（项目 id 和名字）和每个目标的 `startsCoordinator`（对话带不过去时，能不能在那里新开一个 coordinator，走 `POST /projects/:id/coordinator/replace` 带 `workspaceId`）。被换下的旧协调会话就是普通会话，照常能搬，不动项目。
   - 之后：`publishSessionUpdated`；两个 Workspace 都发 `publishWorkspaceChanged`（Workspace 的默认运行时取自它最新的会话，搬家可能改变两边的默认值）；清掉 `RealtimeService` 里这个会话的 owner 缓存（缓存的 `workspaceId` 平时只在会话结束时淘汰）。
   - 新事务登记进 `common/db-write-inventory.ts`。
-  - `End and Move` 由客户端编排：先 `POST /sessions/:id/end`，等会话变成已结束，再调 move。move 自己只认已结束的会话，中间若被新消息唤醒就返回 409。
+  - 释放由服务端在 move 里完成（`SessionsService.releaseForMove`）：先把会话、目标 Workspace、文件夹的规则都问一遍，不能搬就直接 409，不动会话；能搬才请求结束、轮询到 `finished_at` 落下（最多 45 秒），再进事务搬。事务里仍按锁住的行重判一遍，中间被新消息唤醒返回 409 `The session is working again. Try again when it’s idle.`。客户端只发一次 move，不再调 `/end`、不轮询。
 - `POST /runner/sessions/worktrees-removable`：会话已搬到别的 runner 时，也算这台 runner 上的旧检出可回收。目前只看会话是否关闭，搬走的会话在原机器上的检出会一直留着。回收时分支保留，只删目录；有未提交改动的检出 runner 本来就不删。
 
 ### 5.5 Runner（新能力 `session-move/v1`）
@@ -186,7 +190,7 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 - **列表要拉全。** web 的会话列表原本分页（每页 40 条，滚到底再拉）。文件夹在客户端分组，文件夹的数量、状态标记和文件夹页都需要看到里面的每个会话，所以 Workspace 有文件夹时，这个视图一次拉整个列表（不带 `limit`，和原生客户端每次的请求一样）；没有文件夹的 Workspace 照旧分页。
 - **文件夹行。** 排在 Pinned 和时间分组上面，行高比会话行矮。标记沿用 web 侧栏里 Workspace 行的做法：有会话在跑时，文件夹图标上是静止的蓝点，只剩后台任务时是呼吸的蓝点；有会话等你时，行尾显示琥珀色数字。iOS 这里用转圈，web 的转圈只给会话行。文件夹图标用靛蓝色（Move 的颜色），和侧栏里灰色的 Workspace 文件夹区分开。
-- **文件夹页。** 会话栏原地换成文件夹的列表：‹ 回到 Workspace 的列表，标题是文件夹名，下面一行小字是 Workspace 名，⋯ 里是 Rename… 和 Delete Folder…。右边的对话不动。文件夹记在地址的 `?folder=<id>` 上，浏览器后退和刷新都对；在文件夹页里打开会话时这个参数跟着走。文件夹页里点 New session，新会话直接建在这个文件夹（新建请求带 `folderId`）。手机上进出文件夹用和打开会话一样的左右滑动。
+- **文件夹页。** 会话栏原地换成文件夹的列表：‹ 回到 Workspace 的列表，标题是文件夹名，下面一行小字是 Workspace 名，⋯ 里是 Rename… 和 Delete Folder…。右边的对话不动。列表自己的地址（`/workspaces/<id>`、它的 New session）把文件夹记在 `?folder=<id>` 上，浏览器后退和刷新都对。会话的地址不带它（owner 2026-11-25）：复制出去的 `/sessions/<id>` 在哪儿打开都一样，列表停在会话所在的地方——它的文件夹页，定时运行的会话是 Scheduled runs，否则是 Workspace 的列表；从当前页里打开的会话不挪列表，在会话开着时进出文件夹只改控制台自己的状态。旧链接带的 `?folder=` 读一次后从地址上去掉。文件夹页里点 New session，新会话直接建在这个文件夹（新建请求带 `folderId`）。手机上进出文件夹用和打开会话一样的左右滑动。
 - **管理。** New Folder… 放在列表顶部的 Open ▾ 菜单最下面，只在显示文件夹的视图里出现；Move 对话框里也有一个。新建和改名都直接在行内输入名字：Enter 保存，Esc 取消，离开输入框时有名字就保存；重名（409）的提示写在输入框下面。鼠标移到文件夹行上，› 换成 ⋯；删除用 web 现有的确认框。手机没有悬停，用文件夹页的 ⋯。
 - **Move 的入口。** Open 行鼠标悬停时，Pin、Complete 前面多一个 Move；会话页 ⋯ 菜单里，Move… 在 Complete 或 Move to Open 下面；Completed 行的 ⋯ 菜单里，Move… 在 Move to Open 下面；Trash 没有。手机左滑是 Share · Move · Delete，Share 打开会话页 ⋯ 里的同一个 Share… 对话框。
 - **Move 对话框。** 内容同第 4 节。第一组的会话数取 `move-targets` 返回的 `folders[].sessionCount`。搬到其他 Workspace 失败时，弹 web 的错误提示，内容是服务端给的原因。搬走的如果是右边正开着的会话，对话不关，控制台跟着它到新 Workspace 的列表：web 的会话栏本来就显示打开着的会话所在的 Workspace。

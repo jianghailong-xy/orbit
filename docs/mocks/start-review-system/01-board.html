@@ -1,0 +1,336 @@
+<!doctype html>
+<!-- Design board: the start card as one system across web, iOS, iPadOS, macOS and Android (the owner, 2026-12-01:
+     "think about the UI design of this card more systematically"). One renderer (the script at the end) draws every
+     frame from the same rules, so the frames cannot disagree with each other; they are wireframes at real sizes, not
+     screenshots, and stand for all four clients. What is live on the web today is 8bf56a7e68
+     (docs/mocks/start-review-graph-left board 02, plus the always-drawn graph); this board is what the system would
+     change from there. Notes in Chinese, product words in English. -->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Start 卡：一套设计，四个客户端</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../project-progress/mock.css">
+<style>
+  .m-sheet { width: 1880px; }
+  .m-sub { line-height: 1.75; max-width: 1720px; }
+  .m-sub code, .m-cap code, .rules code { font-size: 11.5px; }
+  .m-cap { font-size: 12.5px; line-height: 1.75; color: var(--text-2); margin: 10px 2px 0; }
+  .m-cap b { color: var(--text-1); }
+  .fl { font-size: 12.5px; font-weight: 700; color: var(--text-1); margin: 0 0 8px 2px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .fl .d { font-weight: 400; color: var(--text-3); }
+  .m-k.rec { background: #e8f7ee; color: #16833a; }
+  .m-k.ask { background: #fff1e8; color: #c2410c; }
+  .row { display: flex; flex-wrap: wrap; gap: 26px; align-items: flex-start; }
+  .rules { border-collapse: collapse; font-size: 12.5px; line-height: 1.65; width: 100%; }
+  .rules th, .rules td { border: 1px solid #dde0e6; padding: 8px 11px; text-align: left; vertical-align: top; }
+  .rules th { background: #f5f6f8; font-weight: 600; }
+  .ask { margin-top: 18px; padding: 14px 18px; border-radius: 10px; background: #fff8e6; border: 1px solid #f3dca4; font-size: 13px; line-height: 1.9; }
+  .zones { display: grid; grid-template-columns: 360px 1fr; gap: 30px; align-items: start; }
+  .zl { font-size: 13px; line-height: 1.8; }
+  .zl dt { font-weight: 700; margin-top: 10px; }
+  .zl dd { margin: 0; color: var(--text-2); }
+
+  /* ── the renderer's pieces ──────────────────────────────────────────── */
+  .f { position: relative; flex: none; background: #8e8e93; border-radius: 14px; overflow: hidden; font-family: Inter, -apple-system, "Segoe UI", Arial, sans-serif; color: #1d1d1f; }
+  .f.phone { border-radius: 30px; background: #1c1c1e; padding: 8px; box-sizing: border-box; }
+  .f.phone .sv { border-radius: 24px; }
+  .sv { position: absolute; background: #fff; display: flex; flex-direction: column; overflow: hidden; border-radius: 12px;
+        box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .t { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 34px; border-bottom: 1px solid #e5e5ea; font-size: 12.5px; font-weight: 650; }
+  .t .badge { font-size: 8.5px; font-weight: 700; letter-spacing: .06em; color: #2563eb; border: 1px solid #93b4f5; border-radius: 4px; padding: 1px 5px; }
+  .t .x { margin-left: auto; font-weight: 400; color: #8e8e93; font-size: 14px; }
+  .t .done { margin-left: auto; font-weight: 500; color: #0a64d8; font-size: 12px; }
+  .hd { flex: none; padding: 9px 14px 8px; }
+  .hd b { font-size: 13.5px; display: block; line-height: 1.3; }
+  .hd span { font-size: 10px; color: #86868b; }
+  .wide .hd { border-bottom: 1px solid #e5e5ea; }
+  .body { flex: 1; min-height: 0; overflow: hidden; }
+  .one { padding: 0 14px 10px; }
+  .two { display: grid; height: 100%; }
+  .two > div { overflow: hidden; padding: 10px 14px; min-height: 0; }
+  .two > div + div { border-left: 1px solid #e5e5ea; }
+  .sec { font-size: 9px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: #86868b; margin: 10px 0 5px; }
+  .quote { background: #f5f5f7; border-radius: 8px; padding: 6px 9px; font-size: 10px; line-height: 1.45; }
+  .quote small { display: block; color: #86868b; font-size: 9px; }
+  .quote a, .lnk { color: #0a64d8; }
+  .crit { margin: 0; padding-left: 15px; font-size: 10px; line-height: 1.45; }
+  .crit li { margin-bottom: 3px; }
+  .crit li span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .note { font-size: 9px; color: #86868b; margin-top: 4px; }
+  .comes { background: #eaf1fe; border-radius: 7px; padding: 5px 9px; font-size: 9.5px; line-height: 1.5; margin: 0 0 6px; }
+  .comes b { font-size: 8px; letter-spacing: .06em; color: #2563eb; display: block; }
+  .rows { border: 1px solid #e5e5ea; border-radius: 8px; font-size: 10.5px; }
+  .rows > div { display: flex; align-items: center; justify-content: space-between; padding: 6px 9px; gap: 8px; }
+  .rows > div + div { border-top: 1px solid #e5e5ea; }
+  .rows em { font-style: normal; color: #6e6e73; white-space: nowrap; }
+  .rows .open { display: block; background: #fafafc; }
+  .rows .open .ed { margin-top: 6px; border: 1px solid #d1d1d6; border-radius: 6px; background: #fff; padding: 5px 7px; font: 9.5px ui-monospace, Menlo, monospace; }
+  .rows .open .h { font-size: 9px; color: #86868b; margin-top: 4px; }
+  .sw { width: 24px; height: 14px; border-radius: 7px; background: #34c759; position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; right: 1px; top: 1px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .ft { flex: none; border-top: 1px solid #e5e5ea; background: #f8f8fa; padding: 8px 12px 7px; }
+  .ft .b { display: flex; justify-content: flex-end; gap: 8px; }
+  .ft.full .b > span { flex: 1; text-align: center; }
+  .btn { font-size: 10.5px; padding: 5px 12px; border-radius: 7px; border: 1px solid #d1d1d6; background: #fff; white-space: nowrap; }
+  .btn.pri { background: #0a64d8; color: #fff; border-color: #0a64d8; }
+  .btn.pri.dead { background: #a9c4ee; border-color: #a9c4ee; }
+  .btn kbd { font: inherit; opacity: .7; margin-left: 5px; font-size: 9px; }
+  .ft p { margin: 4px 0 0; text-align: right; font-size: 8.5px; color: #86868b; }
+  .ft .stale { text-align: left; color: #b45309; font-size: 9.5px; margin: 0 0 6px; }
+  .gp { position: relative; background: #f5f5f7; border-radius: 9px; overflow: hidden; }
+  .gp .fs { position: absolute; right: 6px; top: 6px; width: 18px; height: 18px; border-radius: 5px; background: #fff;
+            box-shadow: 0 0 0 .5px rgba(0,0,0,.2); font-size: 9px; display: grid; place-items: center; color: #555; z-index: 2; }
+  .gp .chip { position: absolute; left: 7px; top: 7px; font-size: 8.5px; color: #6e6e73; background: #fff; border-radius: 5px; padding: 1px 6px; box-shadow: 0 0 0 .5px rgba(0,0,0,.15); z-index: 2; }
+  .gp .zoom { position: absolute; left: 7px; bottom: 7px; display: flex; flex-direction: column; background: #fff; border-radius: 6px; box-shadow: 0 0 0 .5px rgba(0,0,0,.2); font-size: 10px; z-index: 2; }
+  .gp .zoom b { width: 18px; height: 16px; display: grid; place-items: center; font-weight: 400; }
+  .gp .zoom b + b { border-top: 1px solid #e5e5ea; }
+  .gp .tap { position: absolute; inset: auto 0 0 0; height: 46px; background: linear-gradient(transparent, #f5f5f7 70%); display: flex; align-items: flex-end;
+             justify-content: center; padding-bottom: 7px; font-size: 10px; color: #0a64d8; font-weight: 600; z-index: 2; }
+  .gn { position: absolute; background: #fff; border-radius: 5px; box-shadow: 0 0 0 .6px rgba(0,0,0,.18); border-left: 2.5px solid #c7c7cc; padding: 3px 5px; box-sizing: border-box; overflow: hidden; }
+  .gn.ready { border-left-color: #0a64d8; }
+  .gn b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+  .gn i { font-style: normal; display: block; font-size: .8em; color: #86868b; margin-top: 1px; }
+  .gn.ready i { color: #0a64d8; font-weight: 600; }
+  .gn.you i { color: #0a64d8; }
+  svg.ge { position: absolute; left: 0; top: 0; overflow: visible; }
+  .lv { font-size: 10px; }
+  .lv div { display: flex; gap: 8px; padding: 3px 0; align-items: center; }
+  .lv u { text-decoration: none; width: 16px; height: 16px; border-radius: 50%; border: 1px solid #d1d1d6; font-size: 8.5px; display: grid; place-items: center; color: #86868b; flex: none; }
+  .lv em { font-style: normal; margin-left: auto; color: #86868b; font-size: 9px; }
+  .pv { width: 420px; border: 1px solid #93b4f5; background: #eef3fe; border-radius: 10px; padding: 12px 14px; font-family: Inter, -apple-system, Arial, sans-serif; }
+  .pv b { font-size: 13px; display: block; }
+  .pv span { font-size: 12px; display: block; margin-top: 4px; }
+  .pv small { display: block; color: #b45309; font-size: 11px; margin-top: 4px; }
+  .pv i { display: flex; justify-content: space-between; font-style: normal; color: #2563eb; font-weight: 600; font-size: 12px; border-top: 1px solid #c9d8f8; margin-top: 10px; padding-top: 8px; }
+  .pv.rec { border-color: #d1d1d6; background: #fff; }
+  .pv.rec i { color: #1d1d1f; font-weight: 500; }
+  .lab { position: absolute; z-index: 5; font-size: 10px; font-weight: 700; color: #fff; background: #f97316; border-radius: 4px; padding: 1px 6px; }
+  .zb { position: absolute; z-index: 4; border: 1.5px dashed; border-radius: 6px; pointer-events: none; }
+</style>
+</head>
+<body class="m">
+<section class="m-sheet">
+  <h1 class="m-h1 zh">Start 卡：一套设计，四个客户端（web、iOS、iPadOS、macOS、Android）</h1>
+  <p class="m-sub zh">到现在为止每轮都只修眼前那一处：预览卡、两栏、合并两个弹窗、图的规则……结果规则散在各处：web 按浏览器窗口切两栏，计划有三种画法且随界面不同，弹窗里还套着一张带边框和标题的卡，按钮顺序随宽度翻转，设置行越加越长，四个客户端各写一份。这张板把它收成<b>一套规则</b>：两个界面（会话里的预览、审阅面板），三个区（谁请求的、要你决定的、计划），按<b>审阅面板自己的宽度</b>分三种版式，计划、设置、按钮各一条规则，四个客户端照同一份画。图都是同一段脚本按这些规则画的线框（真实尺寸，不是截图）；标「要你定」的是我的建议，等你拍板。</p>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">①</span>两个界面、三个区</div>
+    <div class="zones">
+      <dl class="zl zh">
+        <dt>预览（会话里）</dt><dd>标题、「项目 · N criteria · N tasks」、View details &amp; act ›。web 和 iOS 已是这样。过期时一行原因，按下仍能看（View details）；开始之后变成记录。</dd>
+        <dt>审阅（所有入口同一个）</dt><dd>会话预览、项目侧栏的 Review and start、项目页的 Start… 都打开它：桌面是对话框，iPhone / iPad 是 sheet，Android 是全屏 sheet。<b>里面不再套一张卡</b>：没有卡的边框，标题只有面板自己的那个，FROM ORBIT 挨着标题。</dd>
+        <dt>三个区（页面里永远这个顺序）</dt><dd><b>A 头</b>：项目名、谁请求的、多久前。<br><b>B 决定</b>：协调者原话、Done when、How it runs。<br><b>C 计划</b>：图。<br>底栏固定在面板底部：说明行 + 按钮。</dd>
+      </dl>
+      <div class="row">
+        <div><div class="fl zh">预览：在等你</div><div class="pv" id="pv-live"></div></div>
+        <div><div class="fl zh">预览：过期了</div><div class="pv" id="pv-stale"></div></div>
+        <div><div class="fl zh">预览：已开始（记录）</div><div class="pv rec" id="pv-rec"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">②</span>版式按审阅面板的宽度，不按设备 <span class="m-k ask">要你定 1</span></div>
+    <div class="row" id="layouts"></div>
+    <p class="m-cap zh"><b>紧凑（&lt; 720）</b>：iPhone、Android 手机、很窄的窗口——单栏 A → B → C。<b>常规（720–1100）</b>：iPad 竖屏、分屏、小窗口、web 1200 以下——同样单栏、同样顺序（我建议不在这档把计划提前：单栏只有一个顺序，好记好测）。<b>宽（≥ 1100）</b>：Mac、iPad 横屏、web 大窗口——A 横跨，C 在左（680），B 在右，两栏各自滚动。分界按各平台单位定（pt / px / dp），规则一样，并写成共享常量 + 一致性测试。</p>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">③</span>计划：有图的数据就画图 <span class="m-k ask">要你定 2</span></div>
+    <div class="row" id="plans"></div>
+    <p class="m-cap zh">一条规则：<b>放得下（按计划区宽度 ≥ 0.7 倍）就整张画</b>，多高都行；<b>放不下</b>：宽版式里在左栏画可拖可缩放的图（0.75 倍、从起点开始、铺满这一栏）；单栏里（会跟着页面滚）画<b>固定高度的预览</b>（约 260），从起点开始，点一下全屏（我建议这样：手机上画布里拖动会和滚动 sheet 抢手势）。<b>只有拿不到图时</b>（旧服务器、折叠/截断的数据、图的代码没加载上）才退回分层清单 + Task graph。</p>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">④</span>设置：一项一行，按下就地展开 <span class="m-k ask">要你定 3</span></div>
+    <div class="row" id="settings"></div>
+    <p class="m-cap zh">每项一行：名字 + 当前值 + ›。说明写在菜单和展开后的编辑器里，不常驻在行下面。「Comes to you」留在 Automatic 下面，因为那是开关的后果。没有线的请求只画一行 <i>Lands on the project's branch when a task commits</i>（D1）；Delivery 只在直进 main 时出现。<b>这就是你之前让我撤回的那次改动</b>，所以单独请你定。</p>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">⑤</span>按钮和几种状态</div>
+    <div class="row" id="states"></div>
+    <p class="m-cap zh">底栏<b>所有宽度一个顺序</b>：次要在左、主要在最右 [Chat about this] [Start the project ⏎]（web、Apple、Android 的对话框惯例都是这样）。手机上两个按钮等宽并排。Return / Enter 只在审阅打开时算 Start。项目页自己的 Start…（没人请求）没有 Chat，头里写「Nobody asked yet」。过期：原因写在底栏上方，Start 变灰，仍可看。</p>
+  </div>
+
+  <div class="m-stage">
+    <div class="m-stage-l zh"><span class="m-k">⑥</span>四个客户端各怎么落 <span class="m-k ask">要你定 4</span></div>
+    <table class="rules zh">
+      <tr><th style="width:120px">客户端</th><th>审阅面板</th><th>能到的版式</th><th>计划放不下时</th><th>今天差什么</th></tr>
+      <tr><td>Web</td><td>对话框（≥ 1200 窗口最宽 1320）；手机浏览器是底部 sheet</td><td>紧凑 / 常规 / 宽</td><td>宽：左栏可拖图（已上线）；单栏：固定高预览，点开全屏</td><td>按容器宽度切版式（现在按窗口）；去掉套在里面的卡框；按钮顺序统一；单栏的计划规则；设置一项一行</td></tr>
+      <tr><td>iOS（iPhone）</td><td>sheet（large）</td><td>紧凑</td><td>固定高预览，点开全屏</td><td>按钮顺序（现在 Start 在前）；计划规则（现在退回清单）；设置一项一行</td></tr>
+      <tr><td>iPadOS</td><td>sheet：竖屏 form，横屏 page</td><td>常规 / 宽</td><td>同 web</td><td>宽版式两栏；其余同 iOS</td></tr>
+      <tr><td>macOS</td><td>sheet（最小 720 × 560，可拉到 1320 × 820）</td><td>常规 / 宽</td><td>同 web</td><td>宽版式两栏；面板尺寸；其余同 iOS</td></tr>
+      <tr><td>Android</td><td>全屏 sheet</td><td>紧凑（平板横屏可到宽）</td><td>固定高预览，点开全屏</td><td>预览卡（会话里现在是否整张画要核）；其余同 iOS</td></tr>
+    </table>
+    <div class="ask zh"><b>要你定的：</b><br>① 单栏里的顺序：保持 A → B → C（推荐），还是常规宽度时把计划提到头后面？<br>② 单栏里计划放不下时：固定高度预览、点开全屏（推荐），还是在 sheet 里直接可拖？<br>③ 设置一项一行、按下就地展开：现在做（推荐），还是先不动？<br>④ 范围：四个客户端一起（推荐，规则和一致性测试才写一次），还是先 web + Apple？</div>
+  </div>
+</section>
+
+<script>
+const T = (id, t, s, cls = '') => ({ t: `${id} · ${t}`, s, cls });
+const small = {
+  levels: [['t1', 't6'], ['t2', 't3'], ['t4', 't5'], ['t7']],
+  nodes: { t1: T('T1', "Pin today's reap-then-reconnect behaviour", 'Ready to run', 'ready'), t6: T('T6', 'Document why managed runners keep reclaim', 'Ready to run', 'ready'),
+    t2: T('T2', 'Keep the spool on a revived session', 'Waiting on 1'), t3: T('T3', 'Conversations survive runner silence', 'Waiting on 1'),
+    t4: T('T4', 'Retry on the same session', 'Waiting on 2'), t5: T('T5', 'Released signal and WIP commit', 'Waiting on 1'),
+    t7: T('T7', "End-to-end walk: cut a real runner's link", 'Waiting on 3') },
+  edges: [['t1', 't2'], ['t1', 't3'], ['t2', 't4'], ['t3', 't4'], ['t1', 't5'], ['t4', 't7'], ['t5', 't7'], ['t6', 't7']],
+};
+const bigLevels = [['T0'], ['T3', 'T2', 'T1'], ['T8', 'T7', 'T9', 'T4'], ['T10', 'T6', 'T5'], ['T12', 'T11'], ['T15', 'T13', 'T17'], ['T14'], ['T16'], ['T18'], ['T19'], ['T20']];
+const bigTitles = { T0: 'Bring the sandbox design onto the project line', T1: 'gVisor spike', T2: 'Sandbox manager skeleton', T3: 'Collect the operator and owner inputs',
+  T4: 'Snapshot and restore of /work', T7: 'Isolation: per-account routes', T8: 'Caps, deadlines and failure rules', T9: 'Copy-out of hostile tars',
+  T5: 'Wake keeps packages and data', T6: 'Session header checks', T10: 'Plan-mode create refused', T11: 'Lifecycle and sweep', T12: 'Runner sleep and switch',
+  T13: 'Sandbox routes in the apiserver', T15: 'Web sandbox panel', T17: 'macOS and Windows clients', T14: 'orbit sandbox CLI',
+  T16: 'bg_run in a sandbox', T18: 'Lab acceptance of all of §12', T19: 'Roll sandboxes out on .3', T20: 'Owner sign-off on sandboxes' };
+const big = { levels: bigLevels, nodes: {}, edges: [] };
+bigLevels.flat().forEach((id) => { const you = id === 'T19' || id === 'T20'; big.nodes[id] = T(id, bigTitles[id], id === 'T0' ? 'Ready to run' : you ? 'You confirm it' : 'Waiting on 1', id === 'T0' ? 'ready' : you ? 'you' : ''); });
+bigLevels.forEach((l, i) => { if (i) l.forEach((id, n) => big.edges.push([bigLevels[i - 1][n % bigLevels[i - 1].length], id])); });
+
+/** The graph, top to bottom, 168 × 52 cards at `scale`, centred in `width`, starting `top` down. */
+function graph(host, plan, scale, width, top) {
+  const W = 168 * scale, H = 52 * scale, gx = 24 * scale, gy = 40 * scale, pos = {};
+  const widest = Math.max(...plan.levels.map((l) => l.length)), total = widest * W + (widest - 1) * gx;
+  const left = (width - total) / 2;
+  plan.levels.forEach((level, r) => {
+    const rowW = level.length * W + (level.length - 1) * gx;
+    level.forEach((id, c) => { pos[id] = { x: left + (total - rowW) / 2 + c * (W + gx), y: top + r * (H + gy) }; });
+  });
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'ge'); svg.setAttribute('width', '1'); svg.setAttribute('height', '1');
+  for (const [a, b] of plan.edges) {
+    const p = pos[a], q = pos[b], x1 = p.x + W / 2, y1 = p.y + H, x2 = q.x + W / 2, ym = y1 + gy / 2;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', `M${x1},${y1} V${ym} H${x2} V${q.y}`);
+    path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#9a9aa0'); path.setAttribute('stroke-width', String(Math.max(.6, scale)));
+    svg.appendChild(path);
+  }
+  host.appendChild(svg);
+  for (const [id, p] of Object.entries(pos)) {
+    const n = plan.nodes[id], d = document.createElement('div');
+    d.className = `gn ${n.cls}`;
+    Object.assign(d.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${W}px`, height: `${H}px`, fontSize: `${11 * scale}px` });
+    d.innerHTML = `<b>${n.t}</b><i>${n.s}</i>`;
+    host.appendChild(d);
+  }
+  return plan.levels.length * (H + gy) - gy + top;
+}
+
+/** Zone C at `width`: fitted, explorable (fills `fill`), a fixed preview, or the list. */
+function plan(mode, p, width, fill) {
+  const n = Object.keys(p.nodes).length;
+  const box = document.createElement('div');
+  box.innerHTML = `<div class="sec">Plan · ${n} tasks${mode === 'list' ? ` in ${p.levels.length} levels` : ''}</div>`;
+  if (mode === 'list') {
+    const lv = document.createElement('div'); lv.className = 'lv';
+    lv.innerHTML = p.levels.slice(0, 7).map((l, i) => `<div><u>${i + 1}</u><b>${l.map((id) => p.nodes[id].t.split(' · ')[0]).join(' · ')}</b>${l.length > 1 ? `<em>${l.length} in parallel</em>` : `<span>${p.nodes[l[0]].t.split(' · ')[1]}</span>`}</div>`).join('');
+    box.appendChild(lv);
+    box.insertAdjacentHTML('beforeend', '<div class="note lnk">View tasks ›&nbsp;&nbsp; Task graph ⤢</div>');
+    return box;
+  }
+  const gp = document.createElement('div'); gp.className = 'gp'; box.appendChild(gp);
+  if (mode === 'fit') {
+    const scale = Math.min(.85, (width - 24) / (3 * 168 + 2 * 24));
+    gp.style.height = `${graph(gp, p, scale, width, 12) + 12}px`;
+    gp.insertAdjacentHTML('beforeend', '<span class="fs">⤢</span>');
+  } else if (mode === 'explore') {
+    gp.style.height = `${fill}px`;
+    graph(gp, p, .5, width + 90, 30);
+    gp.insertAdjacentHTML('beforeend', `<span class="chip">${n} tasks · 1 ready to run · zoom out for the whole plan</span><span class="fs">⤢</span><span class="zoom"><b>+</b><b>−</b><b>⤡</b></span>`);
+  } else {
+    gp.style.height = `${fill}px`;
+    graph(gp, p, .42, width + 60, 12);
+    gp.insertAdjacentHTML('beforeend', '<span class="fs">⤢</span><span class="tap">Tap to open the whole graph ⤢</span>');
+  }
+  box.insertAdjacentHTML('beforeend', '<div class="note lnk">View tasks ›</div>');
+  return box;
+}
+
+const crit = (n) => Array.from({ length: n }, (_, i) => `Criterion ${i + 1}: a runner that reconnects after its session was reaped keeps its spool, and the revived session stores every event exactly once.`);
+function decision(n, { settings = 'rows', asked = true } = {}) {
+  const d = document.createElement('div');
+  d.innerHTML = (asked ? `<div class="sec" style="margin-top:6px">Coordinator</div><div class="quote">All ${n} criteria have tasks, and their order is set (tests first). They land on one project branch, checked before main, with Automatic on… <a>More</a></div>` : '')
+    + `<div class="sec">Done when · ${n} criteria</div><ol class="crit">${crit(n).slice(0, Math.min(n, 4)).map((c) => `<li><span>${c}</span></li>`).join('')}</ol><div class="note lnk">Read all ${n} in full</div>`
+    + `<div class="sec">How it runs</div>` + settingsRows(settings);
+  return d;
+}
+function settingsRows(kind) {
+  const open = kind === 'open';
+  return `<div class="rows"><div><span>Automatic</span><span class="sw"></span></div>
+    <div style="display:block"><div class="comes"><b>COMES TO YOU</b>· Any change to the criteria<br>· Problems it can't resolve within 2 h</div></div>
+    <div><span>Tasks land on</span><em>A project branch ›</em></div>
+    <div><span>Main branch</span><em>main ›</em></div>
+    <div><span>Landing check</span><em>Uses merge check ›</em></div>
+    ${open ? `<div class="open"><div style="display:flex;justify-content:space-between"><span>Merge check</span><em>Set ⌄</em></div><div class="ed">bash scripts/merge-check.sh</div><div class="h">Runs before merging into main. Times out after 5400 seconds.</div></div>` : '<div><span>Merge check</span><em>None ›</em></div>'}
+    <div><span>At most</span><em>3 tasks at a time ›</em></div></div>`;
+}
+
+/** One review surface: `layout` is compact | regular | wide; `planMode` fit | explore | preview | list. */
+function review({ frame, w, h, sw, sh, layout, p = small, planMode = 'fit', n = 7, chat = true, asked = true, stale = false, settings = 'rows', title = 'Runner disconnects keep their work', phone = false, label }) {
+  const f = document.createElement('div');
+  f.className = `f${phone ? ' phone' : ''}`;
+  Object.assign(f.style, { width: `${w}px`, height: `${h}px` });
+  const s = document.createElement('div');
+  s.className = `sv ${layout}`;
+  Object.assign(s.style, phone ? { inset: '8px' } : { width: `${sw}px`, height: `${sh}px`, left: `${(w - sw) / 2}px`, top: `${(h - sh) / 2}px` });
+  s.innerHTML = `<div class="t">Start this project?<span class="badge">FROM ORBIT</span>${phone ? '<span class="done">Close</span>' : '<span class="x">✕</span>'}</div>
+    <div class="hd"><b>${title}</b><span>${asked ? 'The coordinator asked 42m ago' : 'Nobody asked yet · opens a coordinator when it starts'}</span></div>
+    <div class="body"></div>
+    <div class="ft${phone ? ' full' : ''}">${stale ? '<p class="stale">The request changed after this was drawn: read the new one before starting.</p>' : ''}<div class="b">${chat ? '<span class="btn">Chat about this</span>' : ''}<span class="btn pri${stale ? ' dead' : ''}">Start the project${phone ? '' : '<kbd>⏎</kbd>'}</span></div><p>Starts ${p === small ? 'T1 and T6' : 'T0'} now · confirms these ${n} criteria · seal 1469e6cccfee</p></div>`;
+  f.appendChild(s);
+  const body = s.querySelector('.body');
+  const inner = (phone ? w - 16 : sw);
+  if (layout === 'wide') {
+    const left = Math.min(680, Math.round(inner * .52));
+    const two = document.createElement('div'); two.className = 'two'; two.style.gridTemplateColumns = `${left}px 1fr`;
+    const a = document.createElement('div'), b = document.createElement('div');
+    a.appendChild(plan(planMode, p, left - 28, sh - 34 - 46 - 62 - 60));
+    b.appendChild(decision(n, { settings, asked }));
+    two.append(a, b); body.appendChild(two);
+  } else {
+    const one = document.createElement('div'); one.className = 'one';
+    one.appendChild(decision(n, { settings, asked }));
+    one.appendChild(plan(planMode, p, inner - 28, 260));
+    body.appendChild(one);
+  }
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<div class="fl zh">${label}</div>`;
+  wrap.appendChild(f);
+  frame.appendChild(wrap);
+  return s;
+}
+
+// ① previews
+document.getElementById('pv-live').innerHTML = '<b>Start this project?</b><span>Orbit Cloud sandboxes v1 · 10 criteria · 21 tasks</span><i>View details &amp; act<span>›</span></i>';
+document.getElementById('pv-stale').innerHTML = '<b>Start this project?</b><span>Orbit Cloud sandboxes v1 · 10 criteria · 21 tasks</span><small>The request changed after this was drawn.</small><i style="color:#6e6e73">View details<span>›</span></i>';
+document.getElementById('pv-rec').innerHTML = '<b>Started</b><span>Orbit Cloud sandboxes v1 · T0 running · 26m ago</span><i>View project<span>›</span></i>';
+
+// ② the three layouts, same content
+const L = document.getElementById('layouts');
+review({ frame: L, w: 330, h: 700, layout: 'compact', phone: true, label: '紧凑 · iPhone / Android 手机 · 390 宽 <span class="d">（缩小）</span>' });
+review({ frame: L, w: 560, h: 700, sw: 520, sh: 660, layout: 'regular', label: '常规 · iPad 竖屏 / 小窗口 · 720–1100' });
+review({ frame: L, w: 900, h: 700, sw: 860, sh: 620, layout: 'wide', label: '宽 · Mac / iPad 横屏 / web 大窗口 · ≥ 1100 <span class="d">（缩小）</span>' });
+
+// ③ the plan rule
+const P = document.getElementById('plans');
+review({ frame: P, w: 560, h: 620, sw: 520, sh: 580, layout: 'regular', p: small, planMode: 'fit', label: '放得下：整张画（单栏）' });
+review({ frame: P, w: 330, h: 620, layout: 'compact', phone: true, p: big, n: 10, planMode: 'preview', title: 'Orbit Cloud sandboxes v1', label: '单栏放不下：固定高预览，点开全屏 <span class="m-k rec">推荐</span>' });
+review({ frame: P, w: 900, h: 620, sw: 860, sh: 580, layout: 'wide', p: big, n: 10, planMode: 'explore', title: 'Orbit Cloud sandboxes v1', label: '宽版式放不下：左栏可拖可缩放（web 已上线）' });
+review({ frame: P, w: 330, h: 620, layout: 'compact', phone: true, p: big, n: 10, planMode: 'list', title: 'Orbit Cloud sandboxes v1', label: '拿不到图时才退回清单' });
+// scroll the single-column frames down to their plan so the rule is what shows
+P.querySelectorAll('.one').forEach((o) => { o.style.transform = `translateY(-${o.scrollHeight - o.parentElement.clientHeight + 6}px)`; });
+
+// ④ settings
+const S = document.getElementById('settings');
+review({ frame: S, w: 560, h: 560, sw: 520, sh: 540, layout: 'regular', label: '收起：一项一行' }).querySelector('.one').style.transform = 'translateY(-230px)';
+review({ frame: S, w: 560, h: 560, sw: 520, sh: 540, layout: 'regular', settings: 'open', label: '按下 Merge check：就地展开' }).querySelector('.one').style.transform = 'translateY(-230px)';
+
+// ⑤ actions and states
+const X = document.getElementById('states');
+review({ frame: X, w: 560, h: 330, sw: 520, sh: 310, layout: 'regular', label: '协调者请求的：有 Chat about this' }).querySelector('.one').style.transform = 'translateY(-560px)';
+review({ frame: X, w: 560, h: 330, sw: 520, sh: 310, layout: 'regular', chat: false, asked: false, label: '项目页自己的 Start…：没有 Chat，Nobody asked yet' }).querySelector('.one').style.transform = 'translateY(-500px)';
+review({ frame: X, w: 560, h: 330, sw: 520, sh: 310, layout: 'regular', stale: true, label: '过期：原因在底栏上方，Start 变灰' }).querySelector('.one').style.transform = 'translateY(-560px)';
+</script>
+</body>
+</html>

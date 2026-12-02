@@ -8,6 +8,7 @@ import {
   useState,
   type JSX,
   type Ref,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -28,7 +29,6 @@ import { acceptanceConfirmationKey, acceptanceConfirmationQuery } from '../lib/a
 import { markStatus, type ProjectDependencyGraphResponse } from '../lib/projectDependencyGraph';
 import {
   projectDependencyGraphQuery,
-  projectIntegrationQuery,
   projectOpenItemsQuery,
 } from '../lib/queries';
 import {
@@ -53,6 +53,7 @@ import {
   START_COMES_TO_YOU,
   START_COORDINATOR,
   START_HOW_IT_RUNS,
+  START_NO_LINE,
   START_LESS,
   START_MORE,
   START_NOT_RECORDED,
@@ -63,6 +64,9 @@ import {
   START_REQUEST_GONE,
   START_TASK_GRAPH,
   START_VIEW_TASKS,
+  START_VIEW_DETAILS,
+  START_VIEW_DETAILS_AND_ACT,
+  startPreviewSummary,
   START_YOU,
   mainBranchRef,
   planLevels,
@@ -82,6 +86,7 @@ import {
   runTasksAtATime,
   startAskedLine,
   startBarCaption,
+  startCardBranch,
   startComesToYou,
   startDoneWhenHead,
   startExplanation,
@@ -105,14 +110,14 @@ import {
 } from './AcceptanceConfirmationCard';
 import { AppLink } from './AppLink';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { ENTER_HINT, refreshCardKeys, useDecisionCardKeys } from './CardHotkey';
 import { PROVENANCE_LABEL, shortSeal } from './CriteriaDecisionCard';
 import { LazyBoundary } from './ErrorBoundary';
 import { MainBranchSelect } from './MainBranchSelect';
 import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import { ago } from '../lib/watches';
-import { ReviewCard } from './ReviewCard';
-import { useIsMobile } from '../lib/useMediaQuery';
+import './ReviewCard.css';
+import { START_REVIEW_WIDE_QUERY, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
 import { Dialog } from './ui/Dialog';
@@ -123,6 +128,8 @@ import { Spinner } from './ui/Spinner';
 import { Switch } from './ui/Switch';
 import { Textarea } from './ui/Textarea';
 import { streamPoll } from '../lib/listBudget';
+import { useProjectIntegration } from '../lib/pollOwner';
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
  * "Start this project?" — the one card on which the account owner starts a project: the criteria
@@ -160,7 +167,9 @@ import { streamPoll } from '../lib/listBudget';
 
 /** The settings as the card edits them: the number box can be empty mid-edit, the text box is text. */
 export interface StartSettingsDraft {
-  line: ProjectStartSettings['line'];
+  /** Null for a request that named no line (P-M2): the card draws one sentence, offers no line, main
+   *  branch or landing check, and the press sends no `line` — the line is decided when the first task commits. */
+  line: NonNullable<ProjectStartSettings['line']> | null;
   /** The main branch by name, `refs/heads/` left off: what the menu shows and the reader types —
    *  null for a project with no repository, which has no main branch to choose. */
   upstream: string | null;
@@ -196,10 +205,10 @@ export function startDraftOf(
   > | null = null,
 ): StartSettingsDraft {
   return {
-    line: settings.line,
-    // Only a project with a repository has a main branch to choose; a read that does not say whether
-    // it has one offers none.
-    upstream: standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,
+    line: settings.line ?? null,
+    // Only a project with a repository has a main branch to choose, and a request with no line offers
+    // none (the line, and so the branch, is decided later); a read that does not say offers none.
+    upstream: settings.line && standing?.repository ? startMainBranch(settings.upstreamRef, standing) : null,
     automatic: true,
     maxConcurrentTasks: settings.maxConcurrentTasks,
     mergeCheckCommand: settings.mergeCheckCommand ?? '',
@@ -239,7 +248,8 @@ export function startBody(
   const branch = request.settings.projectBranchName;
   return {
     criteriaDigest: request.criteriaDigest,
-    line: draft.line,
+    // No line on the card is no `line` key: the door then writes nothing about the line or its checks.
+    ...(draft.line ? { line: draft.line } : {}),
     ...(draft.line === 'PROJECT_BRANCH' && branch ? { projectBranchName: branch } : {}),
     ...(draft.upstream ? { upstreamRef: mainBranchRef(draft.upstream) } : {}),
     automatic: draft.automatic,
@@ -326,6 +336,7 @@ export function StartProjectCard({
   busy = false,
   error = null,
   keys = false,
+  wide = false,
   projectHref,
   onDraft,
   onStart,
@@ -364,6 +375,9 @@ export function StartProjectCard({
   error?: Error | null;
   /** Whether this card holds the keyboard — see `CardHotkey.ts`. */
   keys?: boolean;
+  /** The review is wide enough for two columns (`START_REVIEW_WIDE_QUERY`): its presses then sit at
+   *  the right, Chat about this before Start, in that order for Tab as well as for the eye. */
+  wide?: boolean;
   /** Where "View tasks" goes when there is nothing on this page to open. */
   projectHref: string;
   onDraft: (next: StartSettingsDraft) => void;
@@ -447,20 +461,34 @@ export function StartProjectCard({
       ))}
     </ol>
   ) : null;
+  const chatButton = onChatAbout ? (
+    <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
+      {OWNER_SEND_BACK_ACTION}
+    </CardActionButton>
+  ) : null;
   return (
     <div ref={ref} className="approval-card settlement-card start-card">
       <div className="approval-head settlement-card-head">
         <span className="settlement-card-heading">{START_PROJECT_TITLE}</span>
-        <span className="criteria-provenance prov-brand" title={ACCEPTANCE_PROVENANCE_TITLE}>
-          {PROVENANCE_LABEL}
-        </span>
+        <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="criteria-provenance prov-brand">
+            {PROVENANCE_LABEL}
+          </span>
+        </Tooltip>
       </div>
       <div className="approval-body is-questions settlement-card-body">
+        {/* Three parts, one under the other on the card: the project and who asks, the decision (the
+            coordinator's words, the criteria, how it runs) and the plan. A wide review dialog sets the
+            plan's graph on the left of the decision under the project's name, so the graph is in view
+            the moment it opens (`.start-review-dialog`, docs/mocks/start-review-graph-left board 02). */}
+        <div className="start-card-head">
         {/* Who is asking, and in their own words: the card is the coordinator asking to begin. */}
         <div className="start-card-project">{projectTitle}</div>
         <div className="settlement-card-meta">
           {asked ? startAskedLine(ago(askedAt, Date.now())) : startNobodyAskedLine(facts.hasCoordinator)}
         </div>
+        </div>
+        <div className="start-card-main">
         {asked && request.why ? (
           <div className="start-card-quote">
             <div className="start-card-quote-head">{START_COORDINATOR}</div>
@@ -540,6 +568,11 @@ export function StartProjectCard({
               </ul>
             </div>
           </div>
+          {draft.line === null ? (
+            <div className="start-card-row start-card-no-line" data-no-line="true">
+              <div className="start-card-hint">{START_NO_LINE}</div>
+            </div>
+          ) : <>
           <div className="start-card-row">
             <div className="start-card-row-head">
               <span>{RUN_TASKS_LAND_ON}</span>
@@ -567,10 +600,11 @@ export function StartProjectCard({
               />
             </div>
           </div>
+          </>}
           {/* How the work reaches main (§10.5 O-L1, A-Q21): Orbit lands it, or the agent pushes it
               there itself — a choice only a project landing directly into main has. On a project
               branch the menu stays on Orbit's and the line under it says why. */}
-          {draft.deliveryMode !== null ? (
+          {draft.line !== null && draft.deliveryMode !== null ? (
             <div className="start-card-row">
               <div className="start-card-row-head">
                 <span>{RUN_DELIVERY}</span>
@@ -622,7 +656,7 @@ export function StartProjectCard({
               ) : null}
             </div>
           ) : null}
-          <div className="start-card-row" data-landing-check="true">
+          {draft.line !== null ? <div className="start-card-row" data-landing-check="true">
             <div className="start-card-row-head"><span>{LANDING_CHECK_COPY.LABEL}</span></div>
             {draft.line === 'MAIN' ? <div className="start-card-hint">{LANDING_CHECK_COPY.MAIN}</div> : <>
               <Textarea value={draft.landingCheckCommand ?? ''} disabled={!editable}
@@ -637,7 +671,7 @@ export function StartProjectCard({
               <div className="start-card-hint">{LANDING_CHECK_COPY.TIMEOUT_HINT}</div>
               {draft.landingCheckTimeoutSeconds == null && <div className="start-card-hint">{inheritedLandingTimeout(draft.mergeCheckTimeoutSeconds)}</div>}
             </>}
-          </div>
+          </div> : null}
           <div className="start-card-row">
             <button
               type="button"
@@ -708,6 +742,8 @@ export function StartProjectCard({
         <p className="start-card-note">
           {startHowItRunsNote(asked, asked && request.settings.automatic === false)}
         </p>
+        </div>
+        <div className="start-card-side">
 
         {/* The plan: the project page's task graph while the whole of it fits the card legibly —
             what waits on what, task by task — and otherwise by level (what starts now, what runs
@@ -719,7 +755,7 @@ export function StartProjectCard({
         <div className="start-card-plan">
           {graph ? (
             <LazyBoundary fallback={levels}>
-              <LazyStartPlanGraph projectId={projectId} data={graph} fallback={levels} onDrawn={setGraphDrawn} />
+              <LazyStartPlanGraph projectId={projectId} data={graph} fallback={levels} onDrawn={setGraphDrawn} column={wide} />
             </LazyBoundary>
           ) : (
             levels
@@ -742,6 +778,7 @@ export function StartProjectCard({
             </LazyBoundary>
           ) : null}
         </div>
+        </div>
         {error ? (
           <Alert
             className="settlement-card-error"
@@ -753,15 +790,12 @@ export function StartProjectCard({
       </div>
       <div className="start-card-bar">
         <CardActions className="approval-actions settlement-card-actions">
+          {wide ? chatButton : null}
           <CardActionButton tone="primary" disabled={!startable} onClick={onStart}>
             {START_PROJECT_ACTION}
             {keys && startable && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
-          {onChatAbout ? (
-            <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
-              {OWNER_SEND_BACK_ACTION}
-            </CardActionButton>
-          ) : null}
+          {wide ? null : chatButton}
         </CardActions>
         <p className="start-card-caption">
           {startBarCaption({
@@ -875,7 +909,13 @@ export function SessionStartProjectCard({
   onViewTasks?: () => void;
 }): JSX.Element | null {
   const [reviewOpen, setReviewOpen] = useState(false);
-  const narrow = useIsMobile();
+  const wide = useMediaQuery(START_REVIEW_WIDE_QUERY);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Which card holds the keys moves as the review opens and closes (`CardHotkey.ts`).
+  useEffect(() => {
+    refreshCardKeys();
+    return refreshCardKeys;
+  }, [reviewOpen]);
   const qc = useQueryClient();
   const project = projectId ?? '';
   const enabled = Boolean(projectId);
@@ -916,10 +956,7 @@ export function SessionStartProjectCard({
   // repository, and the branches the Main branch menu offers. The card waits for the read: a card
   // drawn before it answered would open on a main branch the answer then moves. One that fails
   // offers no main branch, and the start keeps the one the project stands on.
-  const integrationRead = useQuery({
-    ...projectIntegrationQuery(project),
-    enabled: enabled && started === false,
-  });
+  const integrationRead = useProjectIntegration(project, enabled && started === false);
   const integration = integrationRead.isError ? null : (integrationRead.data ?? null);
   const draft = shown && request && !integrationRead.isLoading
     ? (edited?.itemId === shown.itemId ? edited.draft : startDraftOf(request.settings, integration))
@@ -986,7 +1023,7 @@ export function SessionStartProjectCard({
   };
   const anchor = useRef<HTMLDivElement>(null);
   const keys = useDecisionCardKeys({
-    confirmEnabled: (!narrow || reviewOpen || bare) && onScreen && !start.isPending && stale === null && draft !== null && startDraftComplete(draft),
+    confirmEnabled: (reviewOpen || bare) && onScreen && !start.isPending && stale === null && draft !== null && startDraftComplete(draft),
     onConfirm: press,
     anchor,
   });
@@ -1004,7 +1041,6 @@ export function SessionStartProjectCard({
       <Alert type="info" title={unread ? CONFIRMATION_UNREAD_EXPLANATION : START_REQUEST_GONE} />
     );
   }
-  const branchRef = request.settings.projectBranchName ?? `refs/heads/project/${project}`;
   const card = (
     <StartProjectCard
       ref={anchor}
@@ -1018,7 +1054,7 @@ export function SessionStartProjectCard({
       plan={startPlanView(graphRead.data ?? null, document?._count?.tasks ?? 0)}
       graph={graphRead.data ?? null}
       facts={startProjectFacts(document, true)}
-      branch={branchRef.replace(/^refs\/heads\//u, '')}
+      branch={startCardBranch(request, project)}
       branches={integration?.branches ?? null}
       lastMainBranch={integration?.lastMainBranch ?? null}
       draft={draft}
@@ -1027,6 +1063,8 @@ export function SessionStartProjectCard({
       // The refusal of a press on THIS request: a newer request starts with a clean card.
       error={start.isError && start.variables?.requestId === shown.itemId ? start.error : null}
       keys={keys}
+      // The project's own sessions page draws the card in its single-column dialog.
+      wide={wide}
       projectHref={`/projects/${encodeURIComponent(project)}`}
       onDraft={(next) => setEdited({ itemId: shown.itemId, draft: next })}
       onStart={press}
@@ -1035,12 +1073,33 @@ export function SessionStartProjectCard({
     />
   );
   if (bare) return card;
+  // In the conversation the question is a small preview on every width, as iOS draws it
+  // (`ApprovalReviewLayout`): the heading, the project and its tally, and a press opens the whole
+  // card in the one start dialog every way in opens (`StartDialog`). Drawn whole, the criteria,
+  // settings and plan took screens of the transcript. The card stays mounted behind the preview, so
+  // closing the dialog keeps what was edited and opened in it.
+  const preview = (
+    <>
+      <span className="review-card-title">{START_PROJECT_TITLE}</span>
+      <span className="review-card-summary">{startPreviewSummary(title, criteria?.length ?? 0, document?._count?.tasks ?? 0)}</span>
+      {stale ? <span className="review-card-meta">{stale}</span> : null}
+      <span className="start-card-preview-open">
+        {stale ? START_VIEW_DETAILS : START_VIEW_DETAILS_AND_ACT}
+        <span aria-hidden="true">›</span>
+      </span>
+    </>
+  );
   return (
-    <ReviewCard id="settlement-preview" title={START_PROJECT_TITLE} summary={title}
-      meta={stale ?? `${criteria?.length ?? 0} criteria · ${document?._count?.tasks ?? 0} tasks`}
-      open={reviewOpen} onOpenChange={setReviewOpen}>
-      {card}
-    </ReviewCard>
+    <div className="review-card" id="settlement-preview">
+      <button ref={trigger} type="button"
+        className={stale ? 'review-card-preview approval-card start-card-preview is-stale' : 'review-card-preview approval-card start-card-preview'}
+        aria-haspopup="dialog" aria-expanded={reviewOpen} onClick={() => setReviewOpen(true)}>
+        {preview}
+      </button>
+      <StartDialog open={reviewOpen} onClose={() => setReviewOpen(false)} returnFocus={trigger} keepMounted>
+        {card}
+      </StartDialog>
+    </div>
   );
 }
 
@@ -1119,7 +1178,7 @@ function OwnerStartProjectCard({
     meta: { entities: ['project', 'task'] },
     queryFn: () => api<StartProjectDocument>(`/projects/${encodeURIComponent(projectId)}`),
   });
-  const integrationRead = useQuery(projectIntegrationQuery(projectId));
+  const integrationRead = useProjectIntegration(projectId);
   const graphRead = useQuery(projectDependencyGraphQuery(projectId));
   const standing = standingRead.isError ? null : (standingRead.data ?? null);
   const document = documentRead.isError ? null : (documentRead.data ?? null);
@@ -1135,6 +1194,8 @@ function OwnerStartProjectCard({
       planDigest: '',
       repository: null,
       warnings: [],
+      // The branch the server would name, for a card with none named: it is the server's to say.
+      ...(view?.defaultProjectBranch ? { defaultProjectBranchName: `refs/heads/${view.defaultProjectBranch}` } : {}),
     }
     : null;
   // The owner's edits, once there are any; until then the defaults, as the reads resolve them.
@@ -1167,7 +1228,6 @@ function OwnerStartProjectCard({
     );
   }
   const criteria = document?.acceptanceCriteriaItems ?? null;
-  const branchRef = request.settings.projectBranchName ?? `refs/heads/project/${projectId}`;
   return (
     <StartProjectCard
       projectId={projectId}
@@ -1178,7 +1238,7 @@ function OwnerStartProjectCard({
       plan={startPlanView(graph, document?._count?.tasks ?? 0)}
       graph={graph}
       facts={startProjectFacts(document, false)}
-      branch={branchRef.replace(/^refs\/heads\//u, '')}
+      branch={startCardBranch(request, projectId)}
       branches={view?.branches ?? null}
       lastMainBranch={view?.lastMainBranch ?? null}
       draft={draft}
@@ -1197,9 +1257,8 @@ function OwnerStartProjectCard({
 }
 
 /** The start card over a page: the owner's own "Start…", or — `asked` — the coordinator's request,
- *  answered here (the project's sessions page, docs/mocks/project-start-sessions-page). A dialog on a
- *  wide screen and a sheet from the bottom on a phone, as iOS puts it up. Mounted only while open, so
- *  a page nobody starts from never reads the plan's graph for it. */
+ *  answered here (the project's sessions page, docs/mocks/project-start-sessions-page). Mounted only
+ *  while open, so a page nobody starts from never reads the plan's graph for it. */
 export function ProjectStartDialog({
   projectId,
   open,
@@ -1214,9 +1273,40 @@ export function ProjectStartDialog({
   onViewTasks?: () => void;
   asked?: boolean;
 }): JSX.Element {
+  return (
+    <StartDialog open={open} onClose={onClose}>
+      {!open ? null : asked ? (
+        <SessionStartProjectCard projectId={projectId} bare onStarted={onClose} onViewTasks={onViewTasks} />
+      ) : (
+        <OwnerStartProjectCard projectId={projectId} onStarted={onClose} onViewTasks={onViewTasks} />
+      )}
+    </StartDialog>
+  );
+}
+
+/** The one dialog the whole start card is read and answered in, however it was opened: the
+ *  conversation's preview, the project panel's "Review and start", the project page's "Start…". A
+ *  dialog on a wide screen — two columns from 1200px, the plan's graph on the left
+ *  (docs/mocks/start-review-graph-left, board 02) — and a sheet from the bottom on a phone, as iOS
+ *  puts it up. */
+function StartDialog({
+  open,
+  onClose,
+  returnFocus,
+  keepMounted = false,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** The press that opened it, which focus goes back to. */
+  returnFocus?: RefObject<HTMLElement | null>;
+  /** The card stays mounted while the dialog is closed: the conversation's preview keeps its draft. */
+  keepMounted?: boolean;
+  children: ReactNode;
+}): JSX.Element {
   const narrow = useIsMobile();
-  // A task opened from the card's graph opens over the project's page: the dialog gets out of its
-  // way rather than standing over it.
+  // A task opened from the card's graph opens over the page: the dialog gets out of its way rather
+  // than standing over it.
   const { pathname } = useLocation();
   const openedAt = useRef(pathname);
   useEffect(() => {
@@ -1226,20 +1316,16 @@ export function ProjectStartDialog({
     }
     if (pathname !== openedAt.current) onClose();
   }, [onClose, open, pathname]);
-  const card = !open ? null : asked ? (
-    <SessionStartProjectCard projectId={projectId} bare onStarted={onClose} onViewTasks={onViewTasks} />
-  ) : (
-    <OwnerStartProjectCard projectId={projectId} onStarted={onClose} onViewTasks={onViewTasks} />
-  );
   return narrow ? (
     <Drawer open={open} onClose={onClose} title={START_PROJECT_TITLE} placement="bottom" height="92%"
-      className="start-card-sheet">
-      {card}
+      className="start-card-sheet" returnFocus={returnFocus} keepMounted={keepMounted}>
+      {children}
     </Drawer>
   ) : (
     // No title of its own on a wide screen: the card's head is its heading.
-    <Dialog open={open} onClose={onClose} title={null} width={640} className="start-card-dialog">
-      {card}
+    <Dialog open={open} onClose={onClose} title={null} width="var(--start-review-width, 640px)"
+      className="start-card-dialog" returnFocus={returnFocus} keepMounted={keepMounted}>
+      {children}
     </Dialog>
   );
 }

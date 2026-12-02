@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>An HTML file in a reply opens in the right panel</title>
+<!-- The right panel is the project sessions column's card (WorkspaceView.tsx .session-project-column), and it follows
+     docs/mocks/right-panel-stack: one right panel that drills in. Window 1600 x 960 in every frame.
+     Render: playwright fullPage screenshot at 1700 px wide, file:// with access to ../task-link-card/board.html. -->
+<style>
+:root{--canvas:#eef0f3;--bg:#fff;--sunken:#f7f8fa;--bd:#eceef1;--bd2:#dee0e3;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--brand:#3370ff;--sel:#eaf0ff;}
+*{box-sizing:border-box}
+body{margin:0;padding:36px 48px 70px;background:#e4e6ea;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--t1)}
+h1{margin:0 0 6px;font-size:26px} .lede{max-width:1200px;margin:0 0 30px;color:var(--t2);font-size:15px}
+.ft{display:flex;align-items:center;gap:10px;margin:0 0 4px;font-size:19px;font-weight:650}
+.num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#ff7a00;color:#fff;font-size:13px;font-weight:700}
+.fn{margin:0 0 12px;color:var(--t2);max-width:1300px}
+.win{position:relative;width:1600px;height:960px;background:var(--canvas);border-radius:12px;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.12);display:flex;padding:8px;gap:8px;margin-bottom:44px}
+.nav{width:176px;flex:none;padding:14px 6px;font-size:13.5px}
+.nav div{padding:6px 10px;border-radius:7px;color:var(--t1)} .nav .h{color:var(--t3);font-size:12px;margin-top:14px} .nav .on{background:#e1e7f5;color:var(--brand)}
+.card{background:var(--bg);border:1px solid var(--bd);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);min-width:0}
+.main{flex:1;display:flex}
+.list{width:268px;flex:none;border-right:1px solid var(--bd);padding:18px 12px}
+.list .ttl{font-weight:650;padding:0 8px 10px} .list .h{color:var(--t3);font-size:12px;padding:6px 8px}
+.row{padding:8px 10px;border-radius:9px;margin-bottom:2px}.row .a{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .b{font-size:12px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.on{background:var(--sel);box-shadow:inset 0 0 0 1.5px #7da2ff}
+.conv{flex:1;min-width:0;display:flex;flex-direction:column}
+.ch{height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 22px;border-bottom:1px solid var(--bd);font-weight:600}
+.ch .sp{flex:1}.pill{font-size:12px;color:var(--brand);background:var(--sel);border-radius:8px;padding:3px 9px;font-weight:500}
+.cb{flex:1;overflow:hidden;padding:22px 0}
+.col{max-width:720px;margin:0 auto;padding:0 26px}
+.bub{margin:0 0 18px auto;width:fit-content;max-width:75%;background:#f2f3f5;border-radius:14px;padding:9px 13px}
+.rp p{margin:0 0 10px}.rp ul{margin:0 0 10px;padding-left:20px}.rp li{margin-bottom:5px}
+.zh{color:var(--t1)} .en{color:var(--t3);font-size:13px;margin-top:-6px!important}
+.shot{height:150px;border:1px solid var(--bd);border-radius:8px;overflow:hidden;margin:6px 0 12px}
+.shot iframe{width:1500px;height:1000px;border:0;transform:scale(.46);transform-origin:0 0;pointer-events:none}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border:1px solid var(--bd2);border-radius:8px;font-size:13px;background:#fff;vertical-align:1px}
+.chip.on{border-color:var(--brand);background:var(--sel);color:var(--brand)}
+.comp{flex:none;margin:0 auto 16px;width:calc(100% - 52px);max-width:680px;height:96px;border:1px solid var(--bd2);border-radius:16px;padding:12px 14px;color:var(--t3)}
+.gap{width:0;position:relative}
+.gap.hot::after{content:"";position:absolute;left:-5px;top:0;bottom:0;width:2px;background:var(--brand);border-radius:2px}
+.rp-panel{flex:none;display:flex;flex-direction:column;overflow:hidden}
+.ph{flex:none;display:flex;align-items:flex-start;gap:10px;padding:18px 18px 12px 22px}
+.ph .tt{flex:1;min-width:0}.ph .t{font-weight:650;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph .s{font-size:12.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph .back{font-size:13px;color:var(--brand);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ic{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;color:var(--t2);font-size:15px}
+.ic.on{background:var(--sel);color:var(--brand)}
+.tools{display:flex;align-items:center;gap:2px;margin-top:-3px}
+.seg{display:inline-flex;border:1px solid var(--bd);border-radius:7px;overflow:hidden;font-size:12px;margin-right:4px}.seg span{padding:3px 9px;color:var(--t2)}.seg .on{background:var(--sel);color:var(--brand)}
+.pb{flex:1;min-height:0;margin:0 12px 12px;border:1px solid var(--bd);border-radius:9px;overflow:hidden;background:#fff}
+.pb iframe{border:0;display:block;transform-origin:0 0;pointer-events:none}
+.prog{margin:0 18px 14px;background:var(--sunken);border-radius:9px;padding:9px 14px;font-size:13px;color:var(--t2)}
+.prog i{display:inline-block;width:80px;height:3px;background:#2ea043;border-radius:2px;vertical-align:3px;margin-right:10px}
+.sec{color:var(--t3);font-size:12.5px;padding:10px 22px 4px}
+.prow{padding:9px 22px;border-bottom:1px solid var(--bd);font-size:13.5px}.prow .b{font-size:12.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.call{position:absolute;z-index:9;background:#1f2329;color:#fff;font-size:12.5px;line-height:1.4;padding:6px 10px;border-radius:8px;max-width:270px;box-shadow:0 4px 14px rgba(0,0,0,.22)}
+.call b{display:inline-grid;place-items:center;width:17px;height:17px;margin-right:6px;border-radius:50%;background:#3370ff;font-size:11px}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:1600px}
+.notes .card{padding:16px 20px;font-size:13.5px;color:var(--t2)} .notes h4{margin:0 0 8px;color:var(--t1)} .notes ol,.notes ul{margin:0;padding-left:18px} .notes li{margin-bottom:5px}
+</style></head><body>
+<h1>An HTML file in a reply opens in the right panel</h1>
+<p class="lede">Instead of a dialog over everything, the file opens as the right-hand panel, the same card the project's sessions open in, so the reply that explains the board stays readable and you can answer it. It follows the right-panel rule (docs/mocks/right-panel-stack): the right side holds one panel, and something opened from the conversation replaces what is there with a way back.</p>
+<div class="ft"><span class="num">1</span> In the reply</div><p class="fn">The conversation as it is now, no panel open. The link to the HTML file is a chip.</p><div class="win"><div class="nav"><div>Projects</div><div>Tasks</div><div>Scheduled</div><div>Wiki</div><div>Drive</div><div class="h">Workspaces</div><div class="on">orbit-ws01</div><div>orbit-ws02</div><div>orbit-ws03</div></div><div class="card main"><div class="list"><div class="ttl">Orbit Session</div><div class="h">Working</div>
+<div class="row on"><div class="a">Improve the Task card rendering</div><div class="b">Running · 56 turns</div></div>
+<div class="row"><div class="a">Images and HTML handling</div><div class="b">Idle · 2h ago</div></div>
+<div class="row"><div class="a">Low disk: Start anyway</div><div class="b">3/4 · Queued</div></div>
+<div class="h">Yesterday</div><div class="row"><div class="a">Think through the design</div><div class="b">Idle</div></div>
+<div class="row"><div class="a">Drive web: agent-first header</div><div class="b">Done</div></div></div><div class="conv"><div class="ch">Improve the Task card rendering<span class="sp"></span><span class="pill">⊞ 31</span><span class="ic">⋯</span></div>
+<div class="cb"><div class="col"><div class="bub">Can the Task card rendering be improved?</div><div class="rp">
+<p class="zh">我做了一个 mockup 板，用四种方案呈现你截图里同一条回复，并按真实聊天宽度显示：</p>
+<p class="en">I made a mockup board with four treatments of the same reply from your screenshot, shown at real chat width:</p>
+<div class="shot"><iframe src="../task-link-card/board.html" tabindex="-1" style="transform:scale(.46)"></iframe></div>
+<p>HTML 源码是 <span class="chip">📎 board.html</span>。</p>
+<p class="en">The HTML source is board.html.</p>
+<ul><li><b>A · Compact card:</b> two lines per card.</li><li><b>B · One list for adjacent cards (recommended):</b> one bordered list.</li><li><b>C · Plain lines:</b> the lightest.</li></ul>
+</div></div></div><div class="comp">Reply…</div></div></div><div class="call" style="left:760px;top:470px"><b>1</b>Click the chip. Nothing else on the screen moves until the panel opens.</div></div>
+<div class="ft"><span class="num">2</span> Opens as the right panel</div><p class="fn">The conversation narrows and stays live; the board is fitted to the panel's width.</p><div class="win"><div class="nav"><div>Projects</div><div>Tasks</div><div>Scheduled</div><div>Wiki</div><div>Drive</div><div class="h">Workspaces</div><div class="on">orbit-ws01</div><div>orbit-ws02</div><div>orbit-ws03</div></div><div class="card main"><div class="list"><div class="ttl">Orbit Session</div><div class="h">Working</div>
+<div class="row on"><div class="a">Improve the Task card rendering</div><div class="b">Running · 56 turns</div></div>
+<div class="row"><div class="a">Images and HTML handling</div><div class="b">Idle · 2h ago</div></div>
+<div class="row"><div class="a">Low disk: Start anyway</div><div class="b">3/4 · Queued</div></div>
+<div class="h">Yesterday</div><div class="row"><div class="a">Think through the design</div><div class="b">Idle</div></div>
+<div class="row"><div class="a">Drive web: agent-first header</div><div class="b">Done</div></div></div><div class="conv"><div class="ch">Improve the Task card rendering<span class="sp"></span><span class="ic">⋯</span></div>
+<div class="cb"><div class="col"><div class="bub">Can the Task card rendering be improved?</div><div class="rp">
+<p class="zh">我做了一个 mockup 板，用四种方案呈现你截图里同一条回复，并按真实聊天宽度显示：</p>
+<p class="en">I made a mockup board with four treatments of the same reply from your screenshot, shown at real chat width:</p>
+<div class="shot"><iframe src="../task-link-card/board.html" tabindex="-1" style="transform:scale(.36)"></iframe></div>
+<p>HTML 源码是 <span class="chip on">📎 board.html</span>。</p>
+<p class="en">The HTML source is board.html.</p>
+<ul><li><b>A · Compact card:</b> two lines per card.</li><li><b>B · One list for adjacent cards (recommended):</b> one bordered list.</li><li><b>C · Plain lines:</b> the lightest.</li></ul>
+</div></div></div><div class="comp">Reply…</div></div></div><div class="gap hot"></div><div class="card rp-panel" style="width:700px"><div class="ph"><div class="tt"><div class="t">board.html</div><div class="s">HTML · docs/mocks/task-link-card/board.html · from this conversation</div></div>
+<div class="tools"><span class="seg"><span class="on">Fit</span><span class="">100%</span></span><span class="ic">⤓</span><span class="ic">⤢</span><span class="ic">✕</span></div></div>
+<div class="pb"><iframe src="../task-link-card/board.html" tabindex="-1" style="width:1500px;height:1700px;transform:scale(0.449);"></iframe></div></div><div class="call" style="left:1120px;top:270px"><b>2</b>The same card as the project panel: title, a gray line naming the file, icons at the top right.</div><div class="call" style="left:540px;top:790px;max-width:330px"><b>3</b>Drag the gap to resize. An HTML file gets its own width (default 700 px, up to leaving the conversation 480 px), remembered apart from the project panel's 320.</div><div class="call" style="left:1350px;top:420px;max-width:230px"><b>4</b>Fit scales the page to the panel; 100% shows it 1:1 and scrolls. ⤓ Download, ⤢ Expand, ✕ Close.</div><div class="call" style="left:200px;top:620px;max-width:230px"><b>5</b>The open file's chip stays marked; another HTML chip swaps the panel's page.</div></div>
+<div class="ft"><span class="num">3</span> When the project panel was open</div><p class="fn">One right panel: the file takes the project panel's place, with a way back.</p><div class="win"><div class="nav"><div>Projects</div><div>Tasks</div><div>Scheduled</div><div>Wiki</div><div>Drive</div><div class="h">Workspaces</div><div class="on">orbit-ws01</div><div>orbit-ws02</div><div>orbit-ws03</div></div><div class="card main"><div class="list"><div class="ttl">Orbit Session</div><div class="h">Working</div>
+<div class="row on"><div class="a">Improve the Task card rendering</div><div class="b">Running · 56 turns</div></div>
+<div class="row"><div class="a">Images and HTML handling</div><div class="b">Idle · 2h ago</div></div>
+<div class="row"><div class="a">Low disk: Start anyway</div><div class="b">3/4 · Queued</div></div>
+<div class="h">Yesterday</div><div class="row"><div class="a">Think through the design</div><div class="b">Idle</div></div>
+<div class="row"><div class="a">Drive web: agent-first header</div><div class="b">Done</div></div></div><div class="conv"><div class="ch">Improve the Task card rendering<span class="sp"></span><span class="ic">⋯</span></div>
+<div class="cb"><div class="col"><div class="bub">Can the Task card rendering be improved?</div><div class="rp">
+<p class="zh">我做了一个 mockup 板，用四种方案呈现你截图里同一条回复，并按真实聊天宽度显示：</p>
+<p class="en">I made a mockup board with four treatments of the same reply from your screenshot, shown at real chat width:</p>
+<div class="shot"><iframe src="../task-link-card/board.html" tabindex="-1" style="transform:scale(.36)"></iframe></div>
+<p>HTML 源码是 <span class="chip on">📎 board.html</span>。</p>
+<p class="en">The HTML source is board.html.</p>
+<ul><li><b>A · Compact card:</b> two lines per card.</li><li><b>B · One list for adjacent cards (recommended):</b> one bordered list.</li><li><b>C · Plain lines:</b> the lightest.</li></ul>
+</div></div></div><div class="comp">Reply…</div></div></div><div class="gap"></div><div class="card rp-panel" style="width:700px"><div class="ph"><div class="tt"><div class="back">‹ Remove Waiting on you: requests and…</div><div class="t">board.html</div><div class="s">HTML · docs/mocks/task-link-card/board.html · from this conversation</div></div>
+<div class="tools"><span class="seg"><span class="on">Fit</span><span class="">100%</span></span><span class="ic">⤓</span><span class="ic">⤢</span><span class="ic">✕</span></div></div>
+<div class="pb"><iframe src="../task-link-card/board.html" tabindex="-1" style="width:1500px;height:1700px;transform:scale(0.449);"></iframe></div></div><div class="call" style="left:540px;top:800px;max-width:330px"><b>6</b>The project panel was open: the file opens inside it (one right panel, docs/mocks/right-panel-stack). "‹ Project" returns to the project page at its own width; ✕ closes both.</div></div>
+<div class="ft"><span class="num">4</span> Expanded</div><p class="fn">For a board that needs the room: the panel covers the conversation, the session list stays.</p><div class="win"><div class="nav"><div>Projects</div><div>Tasks</div><div>Scheduled</div><div>Wiki</div><div>Drive</div><div class="h">Workspaces</div><div class="on">orbit-ws01</div><div>orbit-ws02</div><div>orbit-ws03</div></div><div class="card main" style="flex:none;width:268px"><div class="list"><div class="ttl">Orbit Session</div><div class="h">Working</div>
+<div class="row on"><div class="a">Improve the Task card rendering</div><div class="b">Running · 56 turns</div></div>
+<div class="row"><div class="a">Images and HTML handling</div><div class="b">Idle · 2h ago</div></div>
+<div class="row"><div class="a">Low disk: Start anyway</div><div class="b">3/4 · Queued</div></div>
+<div class="h">Yesterday</div><div class="row"><div class="a">Think through the design</div><div class="b">Idle</div></div>
+<div class="row"><div class="a">Drive web: agent-first header</div><div class="b">Done</div></div></div></div><div class="gap"></div><div class="card rp-panel" style="flex:1"><div class="ph"><div class="tt"><div class="t">board.html</div><div class="s">HTML · docs/mocks/task-link-card/board.html · from this conversation</div></div>
+<div class="tools"><span class="seg"><span class="">Fit</span><span class="on">100%</span></span><span class="ic">⤓</span><span class="ic on">⤡</span><span class="ic">✕</span></div></div>
+<div class="pb"><iframe src="../task-link-card/board.html" tabindex="-1" style="width:1500px;height:1000px;"></iframe></div></div><div class="call" style="left:200px;top:640px;max-width:240px"><b>7</b>⤢ Expand: the panel takes the conversation's place, at 100%. ⤡ or Esc puts the conversation back; the list stays so you can switch session.</div></div>
+<div class="notes">
+<div class="card"><h4>The rules</h4><ol><li>An HTML chip opens the file in the right panel, never a dialog.</li><li>One right panel: it replaces the project page (or a task) and its head reads "‹ name" back.</li><li>Its width is its own: default 700 px, resizable to leave the conversation 480 px; remembered.</li><li>Fit (default) or 100%; ⤓ Download; ⤢ Expand over the conversation; ✕ or Esc closes.</li><li>Another HTML chip swaps the page; the open one's chip is marked.</li></ol></div>
+<div class="card"><h4>Narrow windows and phones</h4><ul><li>Too narrow to keep the conversation 480 px beside it: the panel lies over the conversation, as the project column already does (.session-project-column-over).</li><li>Phone: the file opens full screen as a sheet, with ✕.</li></ul></div>
+<div class="card"><h4>Open questions</h4><ul><li>Fit by default, or 100%? At 700 px a 1,500 px board fits at about 45 %: the shape is clear, small text is not. Proposed: Fit, with 100% one click away.</li><li>Should Expand also hide the session list (whole window)? Proposed: no, the list stays.</li><li>Changed files (diff drawer) still open in their own drawer: move them here later?</li></ul></div>
+</div></body></html>

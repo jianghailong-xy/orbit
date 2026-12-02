@@ -47,10 +47,10 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import {
   CreatorType,
   type PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 import { uuidToBase62 } from '@orbit/shared';
 import {
@@ -61,6 +61,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { TaskCompletionEvidenceService } from './task-completion-evidence.service';
 import { TasksService } from './tasks.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const suite = URL ? test : test.skip;
@@ -164,7 +165,7 @@ suite('a project task is decided against the standard it declares, or its own', 
       title: 'the project coordinator',
       prompt: 'coordinate the project',
       provider: 'claude',
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
     },
   });
@@ -195,21 +196,19 @@ suite('a project task is decided against the standard it declares, or its own', 
         title: `${label}: the run that did the work`,
         prompt: 'run the task',
         provider: 'claude',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: true,
       },
     });
     const cited = `toolu_${label}`;
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: runSessionId,
         name: 'Bash',
         toolUseId: cited,
         input: { command: 'npm --prefix src/apiserver test', description: label },
         isError: false,
-      },
-    });
+      });
     return { id: created.id, key: uuidToBase62(created.id), runSessionId, cited };
   }
 

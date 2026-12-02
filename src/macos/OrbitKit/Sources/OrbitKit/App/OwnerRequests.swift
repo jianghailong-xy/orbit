@@ -1,9 +1,8 @@
 import Foundation
 
 /// Owner requests: what a session asked the account owner to do, as a card in the conversation that
-/// asked, in the "Waiting on you" inbox, and behind a push's actions. Every word and rule the views
-/// draw is here, pure and tested; the web says the same things (`lib/ownerRequests.ts`,
-/// `components/OwnerRequestCard.tsx`, `pages/WaitingOnYouPage.tsx`).
+/// asked, and behind a push's actions. Every word and rule the views draw is here, pure and tested;
+/// the web says the same things (`lib/ownerRequests.ts`, `components/OwnerRequestCard.tsx`).
 public enum OwnerRequests {
     public static let waitingOnYou = "Waiting on you"
 
@@ -17,6 +16,11 @@ public enum OwnerRequests {
         case .manualStep: return "STEPS"
         case .confirm:    return "CONFIRM"
         case .wikiCreate: return "WIKI"
+        case .settingsChange: return "SETTINGS"
+        case .browserSignIn: return "SIGN IN"
+        case .change: return ChangeCopy.tag
+        case .projectReopen: return "REOPEN"
+        case .gitIdentity: return GitIdentityCopy.tag
         }
     }
 
@@ -28,6 +32,11 @@ public enum OwnerRequests {
         case .manualStep: return "Mark done"
         case .confirm:    return "Confirm"
         case .wikiCreate: return "Create wiki"
+        case .settingsChange: return SettingsChangeCopy.save
+        case .browserSignIn: return BrowserSignInCopy.openBrowser
+        case .change: return ChangeCopy.primary
+        case .projectReopen: return ProjectReopenCopy.reopen
+        case .gitIdentity: return GitIdentityCopy.primary
         }
     }
 
@@ -36,34 +45,22 @@ public enum OwnerRequests {
         kind == .manualStep ? "Can’t do this…" : "Decline…"
     }
 
-    /// The button on an inbox row, which opens the card under it.
-    public static func inboxAction(_ kind: OwnerRequestKind) -> String {
-        switch kind {
-        case .decision:   return "Answer"
-        case .secret:     return "Provide"
-        case .manualStep: return "Open steps"
-        case .confirm:    return "Review"
-        case .wikiCreate: return "Review"
-        }
-    }
-
-    /// An inbox row's SF Symbol.
-    public static func symbol(_ kind: OwnerRequestKind) -> String {
-        switch kind {
-        case .decision:   return "questionmark"
-        case .secret:     return "key.fill"
-        case .manualStep: return "list.number"
-        case .confirm:    return "checkmark.shield"
-        case .wikiCreate: return "books.vertical"
-        }
-    }
-
     // MARK: the pending card
 
     /// A pending request whose deadline has passed. The door refuses it; the sweep writes EXPIRED.
     public static func pastDeadline(_ request: OwnerRequest, now: Date = Date()) -> Bool {
         guard let at = request.expiresAt.flatMap(RelativeTime.parse) else { return false }
         return at <= now
+    }
+
+    /// The open owner requests Complete would withdraw. Schedule and condition cards decode
+    /// separately from `OwnerRequest` and so never appear in this list.
+    public static func questionsCompleteEnds(_ requests: [OwnerRequest], sessionID: String,
+                                             now: Date = Date()) -> [OwnerRequest] {
+        let key = PublicID.storageKey(sessionID)
+        return requests.filter {
+            PublicID.storageKey($0.askedBySessionId) == key && $0.state == .pending && !pastDeadline($0, now: now)
+        }
     }
 
     /// "expires in 3d", "expired", or nil when there is no deadline.
@@ -187,14 +184,16 @@ public enum OwnerRequests {
     }
 
     /// Whether the primary button may be pressed: a secret needs a key (or a saved one), a decision
-    /// an option or words; the rest only need to be pending and inside their deadline.
+    /// an option or words, a git identity a usable name and email; the rest only need to be pending and
+    /// inside their deadline.
     public static func canSubmit(_ request: OwnerRequest, draft: SecretDraft, option: Int?, text: String,
-                                 now: Date = Date()) -> Bool {
+                                 identity: OwnerRequestGitIdentityBody? = nil, now: Date = Date()) -> Bool {
         guard request.state == .pending, !pastDeadline(request, now: now) else { return false }
         switch request.kind {
         case .secret:   return draft.body != nil
         case .decision: return option != nil || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        case .manualStep, .confirm, .wikiCreate: return true
+        case .manualStep, .confirm, .wikiCreate, .settingsChange, .browserSignIn, .change, .projectReopen: return true
+        case .gitIdentity: return identity != nil
         }
     }
 
@@ -217,6 +216,8 @@ public enum OwnerRequests {
     /// What came of it: the summary's second line.
     public static func outcomeLine(_ request: OwnerRequest, runner: String) -> String {
         let note = request.resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if request.kind == .projectReopen { return ProjectReopenCopy.outcomeLine(request) }
+        if request.kind == .browserSignIn, request.state == .declined { return BrowserSignInCopy.notNow }
         switch request.state {
         case .declined:  return note.map { $0.isEmpty ? "Declined" : "Declined: “\($0)”" } ?? "Declined"
         case .expired:   return "Expired before anyone answered"
@@ -236,6 +237,19 @@ public enum OwnerRequests {
             return words.map { "“\($0)”" } ?? "Answered"
         }
         if request.kind == .wikiCreate { return WikiStartCopy.created(request.answer?.name) }
+        if request.kind == .settingsChange {
+            return SettingsChangeCopy.changed(SettingsFromConversation.entries(request.payload).count)
+        }
+        if request.kind == .change, let spec = request.changeSpec {
+            return ChangeCopy.applied(runner: runner, from: request.answer?.actualBefore ?? spec.before,
+                                      to: request.answer?.applied ?? spec.requested, requested: spec.requested)
+        }
+        if request.kind == .browserSignIn { return request.browserSite.map(BrowserSignInCopy.signedIn) ?? "Signed in" }
+        if request.kind == .gitIdentity {
+            guard let name = request.answer?.name, !name.isEmpty,
+                  let email = request.answer?.email, !email.isEmpty else { return "Saved" }
+            return GitIdentityCopy.saved(name, email)
+        }
         return request.kind == .confirm ? "Confirmed" : "Marked done"
     }
 
@@ -305,56 +319,7 @@ public enum OwnerRequests {
         return request.state == .done || removalToTell(grant) ? grant : nil
     }
 
-    // MARK: the inbox
-
-    public enum InboxTab: String, CaseIterable, Sendable, Identifiable {
-        case open, done, declined
-        public var id: String { rawValue }
-        public var label: String {
-            switch self {
-            case .open: return "Open"
-            case .done: return "Done"
-            case .declined: return "Declined"
-            }
-        }
-        public var empty: String {
-            switch self {
-            case .open: return "Nothing is waiting on you."
-            case .done: return "Nothing has been done yet."
-            case .declined: return "Nothing has been declined."
-            }
-        }
-        /// The list door's `state`.
-        public var filter: String { rawValue }
-    }
-
-    /// "3 steps", "decision · recommended: auth", "confirmation" — the row's first detail.
-    public static func inboxDetail(_ request: OwnerRequest) -> String? {
-        switch request.kind {
-        case .manualStep:
-            let steps = request.steps?.count ?? 0
-            return "\(steps) \(steps == 1 ? "step" : "steps")"
-        case .decision:
-            let label = request.recommendedOption.flatMap { index in
-                request.options.flatMap { $0.indices.contains(index) ? $0[index].label : nil }
-            }
-            return label.map { "decision · recommended: \($0)" } ?? "decision"
-        case .confirm:
-            return "confirmation"
-        case .secret, .wikiCreate:
-            return nil
-        }
-    }
-
-    /// "holds 2 tasks", and for how long once that has passed a day: the part of the row that is overdue.
-    public static func holdsText(_ request: OwnerRequest, now: Date = Date()) -> String? {
-        let count = request.blocksTaskIds.count
-        guard count > 0 else { return nil }
-        let base = "holds \(count) \(count == 1 ? "task" : "tasks")"
-        guard let asked = RelativeTime.parse(request.createdAt) else { return base }
-        let waited = now.timeIntervalSince(asked)
-        return waited >= 86_400 ? "\(base) for \(RelativeTime.span(waited))" : base
-    }
+    // MARK: the account's reads
 
     /// One session's requests, oldest first: the order they were asked in its conversation.
     public static func forSession(_ requests: [OwnerRequest], sessionID: String) -> [OwnerRequest] {
@@ -390,15 +355,6 @@ public enum OwnerRequests {
         return requests.first { PublicID.storageKey($0.id) == key }
     }
 
-    /// The count beside "Waiting on you": open requests, less those put off until later.
-    public static func waitingCount(_ open: [OwnerRequest], snoozes: [String: Date], now: Date = Date()) -> Int {
-        open.filter { $0.state == .pending && !isSnoozed($0.id, snoozes: snoozes, now: now) }.count
-    }
-
-    public static func isSnoozed(_ id: String, snoozes: [String: Date], now: Date = Date()) -> Bool {
-        (snoozes[PublicID.storageKey(id)] ?? .distantPast) > now
-    }
-
     /// "Remind me later" choices that come back before the deadline.
     public struct SnoozeChoice: Equatable, Sendable, Identifiable {
         public let id: String
@@ -427,8 +383,8 @@ public enum OwnerRequests {
 }
 
 /// Reminders the owner set with "Remind me later" or a push's Later. The server has no snooze, so a
-/// reminder belongs to this device, as the web's belongs to its browser: it folds the card and takes
-/// the request out of the count, and changes nothing about the request itself.
+/// reminder belongs to this device, as the web's belongs to its browser: it folds the card until it
+/// comes back, and changes nothing about the request itself.
 public struct OwnerRequestSnoozes: Sendable {
     public static let defaultsKey = "orbit.ownerRequestSnoozes"
     private let defaults: UserDefaults
@@ -454,10 +410,10 @@ public struct OwnerRequestSnoozes: Sendable {
     }
 }
 
-/// `orbit://owner-request/<id>`: the "Waiting on you" inbox with that request's card open and its
-/// input focused — where a push's "Provide key", "Answer" or "Mark done" lands. It rides beside
-/// `Route` rather than in it, as `SessionRecordLink` does: `Route` is switched over exhaustively in
-/// the app shells, and this names no page of its own.
+/// `orbit://owner-request/<id>`: the conversation that asked, landed on that request's card — where
+/// a push's "Provide key", "Answer" or "Mark done" leads. It names the request only; the app reads
+/// it for `askedBySessionId`. It rides beside `Route` rather than in it, as `SessionRecordLink`
+/// does: this names no page of its own.
 public enum OwnerRequestLink {
     public static let host = "owner-request"
 
@@ -472,114 +428,120 @@ public enum OwnerRequestLink {
               PublicID.toUUID(id) != nil else { return nil }
         return PublicID.toPublic(id)
     }
+}
 
-    /// What the card puts the cursor on when a link opens it: the key, the answer, or the button.
-    public enum Focus: Equatable, Sendable { case secret, answer, primary }
+/// The BROWSER_SIGN_IN card's words (web `BROWSER_SIGN_IN_COPY`). The card opens the runner's browser tab on the web,
+/// answers I'm signed in (as the tab's banner does), or says Not now: a command-line login ends on a page that says to
+/// close the window, and the owner comes back to the card.
+public enum BrowserSignInCopy {
+    public static let eyebrow = "Sign in needed · Orbit Cloud browser"
+    public static func fromSession(_ title: String) -> String { "From session \(title)" }
+    public static let note = "You sign in yourself; Orbit never sees your password. The login stays on this runner, and every agent on it can use it."
+    public static let openBrowser = "Open browser"
+    public static let imSignedIn = "I’m signed in"
+    public static let notNow = "Not now"
+    public static func signedIn(_ site: String) -> String { "Signed in to \(site)" }
+    /// The push's first action.
+    public static let action = "Sign in"
 
-    public static func focus(_ kind: OwnerRequestKind) -> Focus {
-        switch kind {
-        case .secret: return .secret
-        case .decision: return .answer
-        case .manualStep, .confirm, .wikiCreate: return .primary
-        }
+    /// The "From session …" line, or nil when the server named no session title.
+    public static func fromSessionLine(_ request: OwnerRequest) -> String? {
+        guard let title = request.askedBySessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty else { return nil }
+        return fromSession(title)
+    }
+
+    /// The runner's browser tab, which only the web draws: `<baseURL>/runners/<id>/browser?control=1`. Nil without a
+    /// runner to open it on.
+    public static func browserURL(baseURL: URL, runnerId: String?) -> URL? {
+        guard let runnerId, !runnerId.isEmpty else { return nil }
+        var base = baseURL.absoluteString
+        while base.hasSuffix("/") { base.removeLast() }
+        return URL(string: "\(base)/runners/\(PublicID.toPublic(runnerId))/browser?control=1")
     }
 }
 
-// MARK: one inbox — owner requests and the coordinators' questions
+/// The CHANGE card's words: the web's `CHANGE_COPY` (lib/ownerRequests.ts), said the same way.
+public enum ChangeCopy {
+    public static let tag = "SETTING"
+    public static let primary = "Apply"
+    public static let numberLabel = "Max Concurrent"
+    public static func setting(_ runner: String) -> String { "\(runner) · Max Concurrent" }
+    public static func runningNow(_ n: Int) -> String { "\(n) running now" }
+    public static func wasWhenAsked(_ before: Int) -> String { "Was \(before) when asked." }
+    public static func lowering(_ n: Int) -> String { "Nothing running stops. New sessions wait until fewer than \(n) run." }
+    public static func raising(_ n: Int) -> String { "Up to \(n) sessions can run at once on this machine." }
+    public static func applied(runner: String, from: Int, to: Int, requested: Int) -> String {
+        "Applied: \(runner) Max Concurrent \(from) → \(to)\(to != requested ? " (asked for \(requested))" : "")"
+    }
 
-/// An open question a project's coordinator put to the owner (`ask_owner`, a COORDINATOR_QUESTION open
-/// item). It stays on its own table, but to the owner it is one more thing waiting, listed and counted
-/// beside the owner requests (owner decision: one "Waiting on you" inbox; web `WaitingOnYouPage`).
-public struct OwnerInboxQuestion: Equatable, Sendable, Identifiable {
-    public let projectID: String
-    public let projectTitle: String
-    /// The conversation the question's card is drawn in, which Answer opens. Nil while unknown.
-    public let coordinatorSessionID: String?
-    public let coordinatorWorkspaceID: String?
-    public let row: ProjectOpenItemRow
-    public var id: String { row.itemId }
-
-    public init(projectID: String, projectTitle: String, coordinatorSessionID: String? = nil,
-                coordinatorWorkspaceID: String? = nil, row: ProjectOpenItemRow) {
-        self.projectID = projectID
-        self.projectTitle = projectTitle
-        self.coordinatorSessionID = coordinatorSessionID
-        self.coordinatorWorkspaceID = coordinatorWorkspaceID
-        self.row = row
+    /// The line under the number: what it would do against the live value (nil when equal).
+    public static func effect(value: Int, live: Int) -> String? {
+        value < live ? lowering(value) : value > live ? raising(value) : nil
     }
 }
 
-/// One row of the inbox's Open tab.
-public enum OwnerInboxEntry: Equatable, Sendable, Identifiable {
-    case request(OwnerRequest)
-    case question(OwnerInboxQuestion)
+/// The GIT_IDENTITY card (the web's `GIT_IDENTITY_COPY` and `gitIdentityValueError`, @orbit/shared): an unattended git
+/// write is paused because git has no name or email for one repository on one runner. The title and why are the
+/// server's own; these are the card's words under them.
+public enum GitIdentityCopy {
+    public static let tag = "GIT"
+    public static let primary = "Save and continue"
+    public static let nameLabel = "Name"
+    public static let emailLabel = "Email"
+    /// The longest name or email an answer may carry (`MAX_GIT_IDENTITY_VALUE`).
+    public static let maxValue = 256
 
-    public var id: String {
-        switch self {
-        case .request(let request): return "request-\(PublicID.storageKey(request.id))"
-        case .question(let question): return "question-\(question.row.itemId)"
-        }
+    /// Under the form: where the answer goes.
+    public static func whereSaved(runner: String, root: String) -> String {
+        "Saved to \(root)/.git/config on \(runner). Your global git config is not changed."
+    }
+    public static func pausedCount(_ n: Int) -> String { "\(n) paused write\(n == 1 ? "" : "s") will run again." }
+    public static func saved(_ name: String, _ email: String) -> String {
+        "Saved \(name) <\(email)>; the paused work is running again."
     }
 
-    /// When it started waiting: a request's `createdAt`, a question's `waitingSince`.
-    public var at: String {
-        switch self {
-        case .request(let request): return request.createdAt
-        case .question(let question): return question.row.waitingSince
+    /// Why a name or email cannot be saved, as the server says it, or nil when it can. `what` is "name" or "email".
+    public static func valueError(_ what: String, _ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "The git \(what) is blank. Enter one." }
+        // Scalars, so a CR LF pair, which is one Character, counts too.
+        if value.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" || $0 == "\0" }) {
+            return "The git \(what) must be one line."
         }
+        // UTF-16 units, as the server's `value.trim().length` counts them.
+        if trimmed.utf16.count > maxValue { return "The git \(what) is longer than \(maxValue) characters." }
+        return nil
+    }
+
+    /// What a refused answer says after "That was not recorded": the server's own sentence where it sent one.
+    public static func refusal(_ error: Error) -> String { ScheduleDisplay.pressFailure(error) }
+
+    /// The body a press sends, or nil while either field cannot be saved.
+    public static func body(name: String, email: String) -> OwnerRequestGitIdentityBody? {
+        guard valueError("name", name) == nil, valueError("email", email) == nil else { return nil }
+        return OwnerRequestGitIdentityBody(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                           email: email.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }
 
-public extension OwnerRequests {
-    /// The open projects whose coordinator has a question waiting on the owner: the only ones whose
-    /// open items are read, as the web reads them (`projectsWithQuestions`).
-    static func projectsAsking(_ projects: [ProjectSummary]) -> [ProjectSummary] {
-        projects.filter { project in
-            project.status == .open
-                && (project.attention?.ownerItems ?? []).contains { $0.kind == .coordinatorQuestion && $0.count > 0 }
-        }
+/// What a GIT_IDENTITY request's payload holds that the card draws (`GitIdentityPayload`). The payload carries no name
+/// or email git already has, so the fields start empty.
+public struct GitIdentityRequest: Equatable, Sendable {
+    public let runnerName: String
+    public let root: String
+    public let pausedCount: Int
+
+    /// Nil for a request that is not a GIT_IDENTITY or whose payload names no repository.
+    public init?(_ request: OwnerRequest) {
+        guard request.kind == .gitIdentity, case .object(let payload)? = request.payload,
+              case .string(let runnerName)? = payload["runnerName"],
+              case .string(let root)? = payload["root"] else { return nil }
+        self.runnerName = runnerName
+        self.root = root
+        if case .array(let paused)? = payload["paused"] { pausedCount = paused.count } else { pausedCount = 0 }
     }
 
-    /// One project's open questions, from its open-items read.
-    static func questions(project: ProjectSummary, items: ProjectOpenItemsView?, coordinatorSessionID: String?,
-                          coordinatorWorkspaceID: String?) -> [OwnerInboxQuestion] {
-        CoordinatorQuestions.open(items).map {
-            OwnerInboxQuestion(projectID: project.id, projectTitle: project.title,
-                               coordinatorSessionID: coordinatorSessionID,
-                               coordinatorWorkspaceID: coordinatorWorkspaceID, row: $0)
-        }
-    }
-
-    /// The Open tab: pending requests and open questions, newest first.
-    static func openEntries(_ requests: [OwnerRequest], questions: [OwnerInboxQuestion]) -> [OwnerInboxEntry] {
-        let entries = requests.filter { $0.state == .pending }.map(OwnerInboxEntry.request)
-            + questions.map(OwnerInboxEntry.question)
-        return entries.enumerated().sorted { a, b in
-            let x = RelativeTime.parse(a.element.at) ?? .distantPast
-            let y = RelativeTime.parse(b.element.at) ?? .distantPast
-            return x != y ? x > y : a.offset < b.offset
-        }.map(\.element)
-    }
-
-    /// The one count: requests not put off until later, plus every open coordinator question.
-    static func waitingCount(_ open: [OwnerRequest], questions: [OwnerInboxQuestion], snoozes: [String: Date],
-                             now: Date = Date()) -> Int {
-        waitingCount(open, snoozes: snoozes, now: now) + questions.count
-    }
-
-    /// A question row's title: its opening as plain text.
-    static func questionTitle(_ question: OwnerInboxQuestion) -> String {
-        question.row.question.map(CoordinatorQuestions.lead) ?? question.row.title
-    }
-
-    /// "Payments · decision · recommended: auth" — the web row's detail, word for word.
-    static func questionDetail(_ question: OwnerInboxQuestion) -> String {
-        let asked = question.row.question
-        let label = asked?.recommendedOption.flatMap { index in
-            asked.flatMap { $0.options.indices.contains(index) ? $0.options[index].label : nil }
-        }
-        return "\(question.projectTitle) · \(label.map { "decision · recommended: \($0)" } ?? "decision")"
-    }
-
-    static let answer = "Answer"
+    public var whereSaved: String { GitIdentityCopy.whereSaved(runner: runnerName, root: root) }
+    public var pausedLine: String? { pausedCount > 0 ? GitIdentityCopy.pausedCount(pausedCount) : nil }
 }

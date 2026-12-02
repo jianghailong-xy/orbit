@@ -32,13 +32,13 @@ type discoveryContext struct {
 // off, one with Watch and the wiki off, and a headless process on the runner credential.
 var discoveryContexts = []discoveryContext{
 	{"session-fullest", map[string]string{"ORBIT_SESSION_ID": "s-test", "ORBIT_AGENT_ID": "a-test", "ORBIT_TASK_ID": "t-test",
-		envMCPOrchestration: "true", envOrchestrationToken: "token", envWatches: "on", envWiki: "on"}},
+		envMCPOrchestration: "true", envOrchestrationToken: "token", envWatches: "on", envWiki: "on", envBrowser: "on"}},
 	{"session-orchestration-off", map[string]string{"ORBIT_SESSION_ID": "s-test", "ORBIT_AGENT_ID": "a-test", "ORBIT_TASK_ID": "",
-		envMCPOrchestration: "", envOrchestrationToken: "", envWatches: "on", envWiki: "on"}},
+		envMCPOrchestration: "", envOrchestrationToken: "", envWatches: "on", envWiki: "on", envBrowser: "on"}},
 	{"session-switches-off", map[string]string{"ORBIT_SESSION_ID": "s-test", "ORBIT_AGENT_ID": "a-test", "ORBIT_TASK_ID": "t-test",
-		envMCPOrchestration: "true", envOrchestrationToken: "token", envWatches: "off", envWiki: "off"}},
+		envMCPOrchestration: "true", envOrchestrationToken: "token", envWatches: "off", envWiki: "off", envBrowser: "off"}},
 	{"headless", map[string]string{"ORBIT_SESSION_ID": "", "ORBIT_AGENT_ID": "", "ORBIT_TASK_ID": "",
-		envMCPOrchestration: "", envOrchestrationToken: "", envWatches: "on", envWiki: "on"}},
+		envMCPOrchestration: "", envOrchestrationToken: "", envWatches: "on", envWiki: "on", envBrowser: "on"}},
 }
 
 func enterDiscoveryContext(t *testing.T, c discoveryContext) {
@@ -55,8 +55,8 @@ func TestGradedViewsAnswerForExactlyWhatTheFullDocumentOffers(t *testing.T) {
 	for _, c := range discoveryContexts {
 		t.Run(c.name, func(t *testing.T) {
 			enterDiscoveryContext(t, c)
-			d := newCLIDiscovery("/opt/orbit")
-			full := buildCLICapabilities("/opt/orbit")
+			d := newCLIDiscovery(testOrbitExe)
+			full := buildCLICapabilities(testOrbitExe)
 			offered := map[string]cliCapability{}
 			for _, capability := range full.Capabilities {
 				offered[capability.ID] = capability
@@ -114,7 +114,8 @@ func TestGradedViewsAnswerForExactlyWhatTheFullDocumentOffers(t *testing.T) {
 				}
 			}
 			for _, op := range operationCatalog().Ops {
-				if op.CLI == nil {
+				// With the browser off its commands are absent, neither offered nor explained (browser_tools.go).
+				if op.CLI == nil || browserOpAbsent(op) {
 					continue
 				}
 				_, isOffered := offered[op.Tool]
@@ -149,6 +150,12 @@ func TestGradedViewsAnswerForExactlyWhatTheFullDocumentOffers(t *testing.T) {
 				}
 			}
 			for _, op := range operationCatalog().Ops {
+				if browserOpAbsent(op) {
+					if _, err := d.id(op.Tool); err == nil {
+						t.Errorf("id %s: the browser is off and its view still answers", op.Tool)
+					}
+					continue
+				}
 				doc, err := d.id(op.Tool)
 				if err != nil {
 					t.Fatalf("id %s: %v", op.Tool, err)
@@ -222,8 +229,8 @@ func checkCapabilityViewAgainstOffer(t *testing.T, where string, view capability
 func TestGradedViewsCarryTheContextAndAbsoluteArgv(t *testing.T) {
 	catalogFullestCLIContext(t)
 	t.Setenv("ORBIT_TASK_ID", "catalog-test-task")
-	d := newCLIDiscovery("/opt/orbit")
-	want := buildCLICapabilities("/opt/orbit").Context
+	d := newCLIDiscovery(testOrbitExe)
+	want := buildCLICapabilities(testOrbitExe).Context
 	if want.Actor != "agent" || want.SessionID == "" || want.TaskID == "" || want.AgentID == "" {
 		t.Fatalf("the fullest context is not an agent's session with a task: %+v", want)
 	}
@@ -265,10 +272,10 @@ func TestGradedViewsAreStableJSON(t *testing.T) {
 		return b.Bytes()
 	}
 	build := func() [][]byte {
-		d := newCLIDiscovery("/opt/orbit")
+		d := newCLIDiscovery(testOrbitExe)
 		family, _ := d.family("task")
 		id, _ := d.id("task_create")
-		g := cliGuideFacts("/opt/orbit")
+		g := cliGuideFacts(testOrbitExe)
 		index, _ := guideAnswer(g, "")
 		topic, _ := guideAnswer(g, "task-create")
 		return [][]byte{encode(d.summary()), encode(family), encode(id), encode(index), encode(topic)}
@@ -668,6 +675,9 @@ func TestEveryGradedAnswerIsBounded(t *testing.T) {
 				checkDiscoveryAnswer(t, "family "+family, encode(doc))
 			}
 			for _, op := range operationCatalog().Ops {
+				if browserOpAbsent(op) {
+					continue
+				}
 				doc, err := d.id(op.Tool)
 				if err != nil {
 					t.Fatal(err)

@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -77,9 +79,20 @@ type liveSession struct {
 	// epoch. detaching distinguishes that no-finalize handoff from a real UI cancel.
 	detaching bool
 	detach    context.CancelFunc
-	doneOnce  sync.Once
+	// released: this detach is the control plane's release of the session for a replacement run
+	// (detachExpectedForRelease), not a takeover, so the supervisor WIP-commits its checkout before it returns.
+	released bool
+	doneOnce sync.Once
 
-	active bool // owns one maxConcurrent turn permit
+	active        bool // owns a turn permit
+	permitPending bool // server claim is installed but still waiting for local capacity
+	// returningSlot: waitActive is giving this session's pending claim back (returnFullSlot); no permit is granted
+	// under it meanwhile, since the control plane may already have put the session back in its queue.
+	returningSlot bool
+	// slotReturnRefused is the permit generation whose claim the control plane would not take back (a turn was
+	// already leased under it, or another process of this runner holds its lease): that claim waits here for its slot,
+	// and the control plane, refusing, names the wait on the session (enginePhase waiting_for_slot).
+	slotReturnRefused uint64
 	// Incremented for every server claim, including a claim that races the tail
 	// of the prior turn while active is still true locally. A late ack may release
 	// only the exact permit generation under which its turn ran.
@@ -114,7 +127,10 @@ type liveSession struct {
 
 	idleGeneration uint64
 	warmTimer      poolTimer
-	lastActive     time.Time // LRU key: when active -> warm most recently
+	// coldSince is when this supervisor last went cold (coldLocked), zero while it is not: what retireCold measures
+	// supervisorRetireAfter from. Kept by noteColdLocked, which every state change passes through (signalLocked).
+	coldSince  time.Time
+	lastActive time.Time // LRU key: when active -> warm most recently
 	// lastOrbitTurnAt is when the last turn ORBIT delivered ended — park, and nothing else. The
 	// warm timer moves lastActive at the end of a turn the engine started on its own, and the
 	// Monitor pin must not move with it: an engine a Monitor keeps waking would otherwise push
@@ -130,6 +146,9 @@ type liveSession struct {
 	// (subagent.go), nil where no job service is at stake. Lock-free on the service's side, like
 	// monitorProbe, because it is called under p.mu.
 	subagentProbe func() bool
+	// executingProbe is this run's "what is executing in it" (session_executing.go), nil until the run has its
+	// tailer and adopted jobs. Unlike the two above it is never called under p.mu (executingEntries).
+	executingProbe func(resident bool) executingSnapshot
 }
 
 // heartbeatSupervisorSnapshot binds a heartbeat response to the exact local
@@ -198,10 +217,11 @@ type bgHold struct {
 // Warm engines only consume capacity not promised to active turns. Activating a
 // cold session therefore evicts the least-recently-active warm engine first. The
 // victim remains counted as resident until its process Wait completes, so a new
-// process can never transiently push resident engines over max.
+// process can never transiently push resident engines past its claim's limit.
 type sessionPool struct {
 	mu          sync.Mutex
 	max         int
+	burst       int // extra permits and engines available to over-capacity claims
 	clock       poolClock
 	sessions    map[string]*liveSession
 	worktreeOps map[string]*worktreeOperationState
@@ -222,6 +242,22 @@ type sessionPool struct {
 	// (admissionIdleCapacity) and that its checkout is live (ids).
 	reclaiming map[string]bool
 	changed    chan struct{}
+	// capacityClaims: the control plane takes a full runner's claim scope (fullScope, claimScope) and gives back a
+	// claim the runner has no slot for (return-slot reason runner_full). Set from each heartbeat answer; false for an
+	// older control plane, which gets the claims it always got.
+	capacityClaims bool
+	// claimRefusedFull: the last claim went out with a full runner's claim scope and came back empty, so sessions
+	// may be queued for this runner that it had no room for. The next release of capacity (signalLocked) says
+	// capacityFreed once and clears it; a runner whose last claim was not refused for capacity never does.
+	claimRefusedFull bool
+	// capacityFreed makes the claim gate due (linkGates.markClaim). Called under p.mu: it must not block. Nil where
+	// no link stands behind the pool.
+	capacityFreed func()
+	// returnFullSlot gives back to the control plane the claim of a session this runner has no slot for
+	// (POST /runner/sessions/:id/return-slot, reason runner_full), answering the session's status after it and whether
+	// the slot was given back. Set by runLoop; nil in a pool no control plane stands behind.
+	returnFullSlot func(ctx context.Context, sessionID string) (status string, returned bool, err error)
+
 	// closedForUpdate is set once, by closeForUpdate, when this runner has decided to re-execute
 	// into a newer release; from then on no turn begins here (waitActive).
 	closedForUpdate bool
@@ -239,6 +275,14 @@ type sessionPool struct {
 	// accountSwap is the Claude login swap in progress, nil when none is: every session on one of its
 	// two folders starts no turn until it ends (claude_account_swap_relay.go).
 	accountSwap *poolAccountSwap
+
+	// admissionHold is why this runner takes no new work now, or "" (managed_disk_reserve.go). Read
+	// without p.mu, so whoever sets it never measures anything under the pool's lock.
+	admissionHold atomic.Pointer[string]
+
+	// claimInFlight: a claim has been asked for and its answer, which may name any session, has not been taken on yet
+	// (setClaimInFlight). No supervisor retires meanwhile (retireCold).
+	claimInFlight bool
 }
 
 func newSessionPool(max int) *sessionPool {
@@ -385,18 +429,14 @@ func (p *sessionPool) backgroundJobCountsLocked() map[string]int {
 	return counts
 }
 
-// admissionIdleCapacity spends the account above: it reports how many more sessions
-// this runner may be given, counting a session as occupying a slot while it holds a
-// turn permit OR while runner-hosted jobs of its own are still running. Per session
-// and not per job — several jobs of one session share one checkout, and a session is
-// the unit that new work displaces. A watch is not among those jobs: it only waits.
+// admissionIdleCapacity reports the number of ordinary slots available. A shared
+// checkout with several runner-hosted jobs still takes just one slot.
 func (p *sessionPool) admissionIdleCapacity() int {
 	idle, _ := p.admissionOccupancy()
 	return idle
 }
 
-// admissionOccupancy is the one count admission and the heartbeat both read: the idle
-// capacity admissionIdleCapacity reports, and the sessions that occupy a slot only
+// admissionOccupancy reports ordinary idle capacity and sessions that occupy a slot only
 // through background jobs of their own — no turn permit, no reclaim under way — which
 // the heartbeat reports as backgroundJobSessionIds, so the control plane can show them
 // as running (sorted). A draining runner offers no capacity, and its job holders still
@@ -404,9 +444,17 @@ func (p *sessionPool) admissionIdleCapacity() int {
 func (p *sessionPool) admissionOccupancy() (int, []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	occupied, backgroundOnly := p.admissionOccupancyLocked()
+	if p.drainingForUpdate || p.admissionHoldReason() != "" {
+		return 0, backgroundOnly
+	}
+	return max(0, p.max-occupied), backgroundOnly
+}
+
+func (p *sessionPool) admissionOccupancyLocked() (int, []string) {
 	occupied := make(map[string]bool, len(p.sessions))
 	for id, s := range p.sessions {
-		if s.active {
+		if s.active || s.permitPending {
 			occupied[id] = true
 		}
 	}
@@ -424,14 +472,150 @@ func (p *sessionPool) admissionOccupancy() (int, []string) {
 		}
 	}
 	sort.Strings(backgroundOnly)
-	if p.drainingForUpdate {
-		return 0, backgroundOnly
+	return len(occupied), backgroundOnly
+}
+
+// canClaim says whether this runner asks for a claim at all. It reads admissionOccupancyLocked — permits, claims still
+// pending, reclaims under way and background-only holders, the count the heartbeat reports as idleCapacity — which is
+// at least canAdmitTurnLocked's (permits plus other sessions' holders) for every session but a holder itself, whose
+// own job canAdmitTurnLocked leaves out. So: below max, any claim; at or over it, only one claimScope names — a Run now
+// claim while burst room is left, or a message for one of those holders, which the slot its own job holds admits —
+// and a claim it is handed anyway is given back (waitActive). An older control plane takes no scope: there, as before,
+// the runner asks while burst room is left, and a claim it cannot start waits here for its slot.
+func (p *sessionPool) canClaim() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.drainingForUpdate || p.closedForUpdate || p.admissionHoldReason() != "" {
+		return false
 	}
-	idle := p.max - len(occupied)
-	if idle < 0 {
-		idle = 0
+	occupied, holders := p.admissionOccupancyLocked()
+	if occupied < p.max {
+		return true
 	}
-	return idle, backgroundOnly
+	if !p.capacityClaims {
+		return occupied-p.max < p.burst
+	}
+	scope, _ := p.fullClaimScopeLocked(occupied, holders)
+	return len(scope) > 0 || occupied-p.max < p.burst
+}
+
+// claimScope is what a claim from a full runner may take (GET /runner/sessions/claim?fullScope=): full is false while a
+// slot is free, or for an older control plane, and the claim is ordinary. On a full runner, an ordinary claim may take
+// only the sessions scope names — those held by a background job alone, whose message the slot their own job holds
+// admits (canAdmitTurnLocked leaves a session's own jobs out), and only while the runner is not past max — and a Run
+// now claim may take any session while burst room is left. An empty scope takes no ordinary claim at all.
+func (p *sessionPool) claimScope() (scope []string, full bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	occupied, holders := p.admissionOccupancyLocked()
+	if !p.capacityClaims || occupied < p.max {
+		return nil, false
+	}
+	return p.fullClaimScopeLocked(occupied, holders)
+}
+
+func (p *sessionPool) fullClaimScopeLocked(occupied int, holders []string) ([]string, bool) {
+	if occupied > p.max {
+		return []string{}, true
+	}
+	return append([]string{}, holders...), true
+}
+
+// setCapacityClaims records whether the control plane takes a full runner's claim scope and its returned claims. A
+// change wakes every waiter: a claim that landed before the first heartbeat answer said so — a cold supervisor's
+// included — is given back now rather than at some later change of the pool.
+func (p *sessionPool) setCapacityClaims(on bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.capacityClaims == on {
+		return
+	}
+	p.capacityClaims = on
+	p.signalLocked(nil)
+}
+
+// idleForTmpSweep says whether nothing is running here that could be using /tmp: no session holds a turn, an
+// engine, a self-driven turn or a reclaim, and no background job runs (managed_tmp.go).
+func (p *sessionPool) idleForTmpSweep() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, s := range p.sessions {
+		if s.active || s.resident || s.selfDrivenTurn {
+			return false
+		}
+	}
+	for _, active := range p.reclaiming {
+		if active {
+			return false
+		}
+	}
+	for _, jobs := range p.bgJobs {
+		if len(jobs) > 0 {
+			return false
+		}
+	}
+	return len(p.hostless) == 0
+}
+
+// setAdmissionHold sets why this runner takes no new work ("" for none) and returns what it was before.
+func (p *sessionPool) setAdmissionHold(reason string) string {
+	if before := p.admissionHold.Swap(&reason); before != nil {
+		return *before
+	}
+	return ""
+}
+
+// admissionHoldReason is why this runner takes no new work now, or "" when it takes work: while it is set the
+// pool offers no capacity (admissionOccupancy) and no reclaimed RUNNING session starts (waitReclaimPermit).
+func (p *sessionPool) admissionHoldReason() string {
+	if reason := p.admissionHold.Load(); reason != nil {
+		return *reason
+	}
+	return ""
+}
+
+// waitReclaimPermit holds the start of a reclaimed RUNNING session until it can take a turn permit as a claim takes
+// one: fewer sessions hold a slot than max, counted as admissionOccupancy counts them but without the sessions still
+// being reclaimed, this one among them (a claim counts those as holding their slots, so none can take the slot meanwhile),
+// memory has room for one more turn (mem), and the data volume is above its free-space reserve (admissionHoldReason,
+// managed_disk_reserve.go). The reclaim's starts call it one at a time (reclaimStarter.run), so each one started is a
+// permit holder the next one counts. It returns when the permit is free, or when ctx ends: a start then still runs, and
+// detaches on the cancelled loop. Each reserve says in the log when it refuses and when it lifts, once per change.
+func (p *sessionPool) waitReclaimPermit(ctx context.Context, mem *turnMemoryGate) {
+	for {
+		p.mu.Lock()
+		free := p.reclaimSlotsTakenLocked() < p.max
+		changed := p.changed
+		p.mu.Unlock()
+		if free && p.admissionHoldReason() == "" && mem.admits() {
+			return
+		}
+		// A permit coming free signals the pool; memory coming back signals nothing, so it is read again.
+		recheck := time.NewTimer(mem.recheckEvery())
+		select {
+		case <-ctx.Done():
+			recheck.Stop()
+			return
+		case <-changed:
+		case <-recheck.C:
+		}
+		recheck.Stop()
+	}
+}
+
+// reclaimSlotsTakenLocked is how many sessions hold a slot for a reclaimed start: every turn permit holder, and every
+// session whose runner-hosted jobs still run.
+func (p *sessionPool) reclaimSlotsTakenLocked() int {
+	occupied := make(map[string]bool, len(p.sessions))
+	for id, s := range p.sessions {
+		if s.active {
+			occupied[id] = true
+		}
+	}
+	for id := range p.backgroundJobCountsLocked() {
+		occupied[id] = true
+	}
+	return len(occupied)
 }
 
 // holdWorktreeForBackgroundJob records one background shell as a live writer of
@@ -482,12 +666,16 @@ func (p *sessionPool) releaseWorktreeBackgroundJob(sessionID, jobID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	jobs := p.bgJobs[sessionID]
-	if _, held := jobs[jobID]; !held {
+	hold, held := jobs[jobID]
+	if !held {
 		return
 	}
 	delete(jobs, jobID)
 	if len(jobs) == 0 {
 		delete(p.bgJobs, sessionID)
+	}
+	if hold.runnerHosted && !hold.watch {
+		p.signalLocked(nil)
 	}
 }
 
@@ -583,7 +771,7 @@ func (p *sessionPool) beginWorktreeTakeover(id string) (<-chan struct{}, func())
 				// has to come down here or it stays up until that turn ends or the engine is
 				// evicted — the fence-outliving-its-reason shape of the 2026-09-15 incident.
 				if state.takeovers == 0 {
-					if supervisor := p.sessions[id]; supervisor == nil || !supervisor.active {
+					if supervisor := p.sessions[id]; supervisor == nil || (!supervisor.active && !supervisor.permitPending) {
 						p.releaseWorktreeFenceLocked(id, supervisor)
 					}
 				}
@@ -724,12 +912,37 @@ func appendWorktreeReceipt(message, note string) string {
 }
 
 func (p *sessionPool) signalLocked(s *liveSession) {
+	p.noteCapacityLocked()
 	if s != nil {
+		p.noteColdLocked(s)
 		close(s.wake)
 		s.wake = make(chan struct{})
 	}
 	close(p.changed)
 	p.changed = make(chan struct{})
+}
+
+// noteCapacityLocked asks for a claim once a slot is free after a claim was refused for want of one: a turn that
+// completed, a warm engine evicted, or a raised maxConcurrent all pass through signalLocked.
+func (p *sessionPool) noteCapacityLocked() {
+	if !p.claimRefusedFull {
+		return
+	}
+	if occupied, _ := p.admissionOccupancyLocked(); occupied < p.max {
+		p.claimRefusedFull = false
+		if p.capacityFreed != nil {
+			p.capacityFreed()
+		}
+	}
+}
+
+// claimRefusedForCapacity records that a claim sent with a full runner's scope came back empty. A slot that freed
+// while that claim was in flight is not lost: it is noted at once.
+func (p *sessionPool) claimRefusedForCapacity() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.claimRefusedFull = true
+	p.noteCapacityLocked()
 }
 
 func (p *sessionPool) activeCountLocked() int {
@@ -740,6 +953,28 @@ func (p *sessionPool) activeCountLocked() int {
 		}
 	}
 	return n
+}
+
+// canAdmitTurnLocked counts actual permits and background holders other than
+// this session. A pending claim or reclaim has yet to acquire its own permit.
+func (p *sessionPool) canAdmitTurnLocked(job *ClaimedSession) bool {
+	occupied := p.activeCountLocked() + p.otherBackgroundHoldersLocked(job)
+	if job.OverCapacity {
+		return occupied-p.max < p.burst
+	}
+	return occupied < p.max
+}
+
+// otherBackgroundHoldersLocked is how many sessions other than job's, with no permit, hold a slot through
+// background jobs alone: what canAdmitTurnLocked counts beside the permits.
+func (p *sessionPool) otherBackgroundHoldersLocked(job *ClaimedSession) int {
+	holders := 0
+	for id := range p.backgroundJobCountsLocked() {
+		if s := p.sessions[id]; id != job.SessionID && (s == nil || !s.active) {
+			holders++
+		}
+	}
+	return holders
 }
 
 // turnsInFlightLocked counts the sessions a turn is running in right now: every permit holder — a
@@ -867,8 +1102,7 @@ func (p *sessionPool) forgetUpdateAskedByOwner() {
 }
 
 // drainForUpdate stops this runner taking new work so that the turns in flight can run out: from
-// now on admissionIdleCapacity is 0, which the claim loop reads before every claim, and the
-// heartbeat says it is draining, which keeps the control plane's merges, commits, landings and
+// now on canClaim is false and the heartbeat says it is draining, which keeps merges, commits, landings and
 // repository operations for later. Nothing running is touched, and nothing takes it back: the
 // drain ends in the update's stop.
 func (p *sessionPool) drainForUpdate() {
@@ -936,6 +1170,23 @@ func (p *sessionPool) endTurnCompletion(s *liveSession) {
 	defer p.mu.Unlock()
 	s.completingTurn = false
 	s.startedWhileCompleting = false
+}
+
+// residentEngineSessionIDs are the sessions whose engine process runs in this process now and is not on its way out
+// (GET /runner/sessions/claim and /reclaim, residentEngines=): a claim of one hands its turn to that engine, which is
+// not spawned again in the claim's mode, so the control plane does not record the claim's mode over what the engine
+// itself reported. An engine recycled after this is read spawns again and reports the mode it settles on.
+func (p *sessionPool) residentEngineSessionIDs() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var ids []string
+	for id, s := range p.sessions {
+		if s.resident && !s.evictRequested && !s.detaching {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 // liveEngineTurnSessionIDs are the sessions whose engine is running a turn in this process right now:
@@ -1144,9 +1395,8 @@ func runCancels(cancels []context.CancelFunc) {
 }
 
 // register adds a new supervisor. Reclaimed AWAITING_INPUT sessions register
-// cold/inactive; a normal claim registers active and will reserve an engine in
-// runInteractiveSession.
-func (p *sessionPool) register(job *ClaimedSession, cancel context.CancelFunc, active bool) (*liveSession, bool) {
+// cold/inactive; a claim registers with a permit or waits for one in waitActive.
+func (p *sessionPool) register(job *ClaimedSession, cancel context.CancelFunc, claimed bool) (*liveSession, bool) {
 	p.mu.Lock()
 	if existing := p.sessions[job.SessionID]; existing != nil {
 		p.mu.Unlock()
@@ -1156,7 +1406,6 @@ func (p *sessionPool) register(job *ClaimedSession, cancel context.CancelFunc, a
 		id:               job.SessionID,
 		cancel:           cancel,
 		job:              job,
-		active:           active,
 		permitGeneration: 0,
 		wake:             make(chan struct{}),
 		done:             make(chan struct{}),
@@ -1165,12 +1414,14 @@ func (p *sessionPool) register(job *ClaimedSession, cancel context.CancelFunc, a
 		// rather than zero so a pin can never be measured from the year 1.
 		lastOrbitTurnAt: p.clock.Now(),
 	}
-	if active {
+	if claimed {
+		s.active = p.canAdmitTurnLocked(job)
+		s.permitPending = !s.active
 		s.permitGeneration = 1
 		p.markActivityLocked()
 	}
 	p.sessions[s.id] = s
-	if active {
+	if claimed {
 		p.fenceWorktreeOperationLocked(s.id)
 	} else {
 		p.releaseWorktreeFenceLocked(s.id, s)
@@ -1250,6 +1501,40 @@ func (p *sessionPool) detachExpectedForTakeover(expected *liveSession) (<-chan s
 	return done, true
 }
 
+// detachExpectedForRelease is detachExpectedForTakeover for a session the heartbeat names released
+// (releasedSessionIds, session-released-v1): the control plane released it because a replacement run took its place,
+// and no newer process takes its checkout over. The supervisor still detaches without finalizing (the control plane
+// has already settled the session), but it is marked released, and on its way out it WIP-commits what its checkout
+// holds onto its branch (saveReleasedWork) before pool.finish lowers its worktree fence. A supervisor already
+// detaching for a takeover is left to that takeover: it commits nothing, as before.
+func (p *sessionPool) detachExpectedForRelease(expected *liveSession) (<-chan struct{}, bool) {
+	if expected == nil {
+		return nil, false
+	}
+	p.mu.Lock()
+	if p.sessions[expected.id] != expected {
+		p.mu.Unlock()
+		return nil, false
+	}
+	if !expected.detaching {
+		expected.released = true
+	}
+	done, cancel := p.startDetachLocked(expected)
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return done, true
+}
+
+// releasedOnDetach is whether this supervisor is detaching because the control plane released its session
+// (detachExpectedForRelease), and so is to WIP-commit its checkout before it returns.
+func (p *sessionPool) releasedOnDetach(s *liveSession) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return s.detaching && s.released
+}
+
 func (p *sessionPool) isDetaching(s *liveSession) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1291,8 +1576,8 @@ func (p *sessionPool) beginFinalization(ctx context.Context, s *liveSession) boo
 	}
 }
 
-// activate consumes a server-side claim. A resident warm engine is reused; a
-// cold/evicting supervisor is woken and will reserve capacity before spawning.
+// activate installs a server-side claim. A warm engine can be reused once its
+// turn permit is available. A cold supervisor also reserves an engine slot.
 func (p *sessionPool) activate(job *ClaimedSession) (*liveSession, bool) {
 	return p.activatePrepared(job, nil)
 }
@@ -1306,6 +1591,11 @@ func (p *sessionPool) activatePrepared(job *ClaimedSession, prepare func()) (*li
 	// engine is spawned (runSessionProcess). Asked before the lock, since the check can go to the
 	// network, and only of a session with an idle engine to reuse.
 	regionRefused := p.idleEngineFor(job.SessionID) && claudeRegionRefusal(context.Background(), job) != ""
+	// Nor a Drive chat's warm engine standing on a drive that was mounted again since it started, or on a connection
+	// that died (drive_chat_cwd.go, S7b): it is recycled the same way, and the cold start that takes its place resumes
+	// the conversation in a fresh process in the drive as it is now, or refuses the turn while it is not mounted.
+	remounted := isDriveChat(job) && p.idleEngineFor(job.SessionID) &&
+		driveEngineCwdStale(sessionEnginePID(job.SessionID), expandTilde(job.WorkDir))
 	p.mu.Lock()
 	s := p.sessions[job.SessionID]
 	if s == nil || s.detaching {
@@ -1328,14 +1618,23 @@ func (p *sessionPool) activatePrepared(job *ClaimedSession, prepare func()) (*li
 		job.IsolationStatus = s.job.IsolationStatus
 		job.CheckoutCreation = s.job.CheckoutCreation
 		job.SourceRefusal = s.job.SourceRefusal
+		// The session's live mode, too: the job service started for this run (startSessionBgJobService) keeps the
+		// first claim's job and reads the mode from this holder, for its Plan gate and for what a read-only Kimi
+		// SubAgent's shell calls follow. A mode the owner chose while the engine was cold arrives only in this
+		// claim, so it is published here; left alone, the holder would go on saying the mode the run began in.
+		job.liveMode = s.job.liveMode
+		job.notePermissionMode(job.Agent.PermissionMode)
 	}
 	s.job = job
 	var cancels []context.CancelFunc
-	if regionRefused {
+	if regionRefused || remounted {
 		// Before the permit below: an engine that holds one is not recycled.
 		cancels = append(cancels, p.requestEvictLocked(s))
 	}
-	s.active = true
+	// A claim can arrive before the prior turn's completion has released its
+	// permit. Retain the existing permit and engine protection in that case.
+	s.active = s.active || p.canAdmitTurnLocked(job)
+	s.permitPending = !s.active
 	p.markActivityLocked()
 	// A claim taken while the pool drains for an update is one for a session whose engine is already
 	// running a turn here (drainClaimScope): its message waits for the update, as a held follow-up
@@ -1387,8 +1686,13 @@ func (p *sessionPool) park(s *liveSession, expectedPermit uint64) {
 	p.markActivityLocked()
 	p.releaseWorktreeFenceLocked(s.id, s)
 	p.armWarmTimerLocked(s)
+	var cancels []context.CancelFunc
+	if p.residentCountLocked() > p.max {
+		cancels = p.evictWarmExcessLocked()
+	}
 	p.signalLocked(s)
 	p.mu.Unlock()
+	runCancels(cancels)
 }
 
 // armWarmTimerLocked starts the warm TTL of an engine that has just gone idle, and makes
@@ -1456,24 +1760,28 @@ func engineTurnSignal(eventType string, payload map[string]interface{}) (generat
 // start one. A turn that ends parked leaves an idle engine, whose warm TTL starts over
 // from that moment the way park starts it; one that a claim took over in the meantime
 // ends with the permit protecting the engine, and park still to come.
-func (p *sessionPool) engineTurnEvent(s *liveSession, eventType string, payload map[string]interface{}) {
+//
+// It reports whether the slot is to be given back (returnHeldSlot): the engine's own turn ended while the pool drains
+// for an update, under a claim taken for that turn (drainClaimScope) whose message waits for the update. Nothing runs
+// under that permit any more, so it is not kept for the follow-up (docs/runner-update-drain-design.md §7.1, §7.3).
+func (p *sessionPool) engineTurnEvent(s *liveSession, eventType string, payload map[string]interface{}) (returnSlot bool) {
 	generating, ended := engineTurnSignal(eventType, payload)
 	if !generating && !ended {
-		return
+		return false
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.sessions[s.id] != s || !s.resident {
-		return
+		return false
 	}
 	if generating {
 		if !s.active && !s.evictRequested {
 			s.selfDrivenTurn = true
 		}
-		return
+		return false
 	}
 	if !s.selfDrivenTurn {
-		return
+		return false
 	}
 	s.selfDrivenTurn = false
 	p.markActivityLocked()
@@ -1482,6 +1790,36 @@ func (p *sessionPool) engineTurnEvent(s *liveSession, eventType string, payload 
 	}
 	// A cold start waiting at the resident cap may take this engine now.
 	p.signalLocked(s)
+	return p.drainingForUpdate && s.active && !s.completingTurn && !s.detaching
+}
+
+// returnHeldSlot gives back, while the pool drains for an update, the slot a session holds with nothing running under
+// it (docs/runner-update-drain-design.md §7.3): the claim taken for an engine's own turn once that turn has ended
+// (engineTurnEvent), or a permit whose session was stopped while its queued message waited for the update (the
+// poller, on an interrupt). send asks the control plane, which decides from the session's turns: a turn in flight
+// answers RUNNING and the permit is kept; otherwise the session is queued behind the update or idle, and the permit is
+// parked, its engine warm and its background work untouched. Only the permit asked about is parked, so a claim that
+// came in the meantime keeps its own. Nothing is asked when the pool is not draining, the session holds no permit, its
+// engine is at work on a turn of its own, or a turn's completion is already out.
+func (p *sessionPool) returnHeldSlot(id string, send func() (string, error)) {
+	p.mu.Lock()
+	s := p.sessions[id]
+	if s == nil || !p.drainingForUpdate || !s.active || s.detaching || s.completingTurn || s.selfDrivenTurn {
+		p.mu.Unlock()
+		return
+	}
+	permit := s.permitGeneration
+	p.mu.Unlock()
+	status, err := send()
+	if err != nil {
+		logln(fmt.Sprintf("the slot of %s, under which nothing runs while the runner drains for an update, was not given back: %v", id, err))
+		return
+	}
+	if status == stRunning || status == "" {
+		return
+	}
+	logln(fmt.Sprintf("gave back the slot of %s while draining for an update: nothing ran under it (now %s)", id, status))
+	p.park(s, permit)
 }
 
 func (p *sessionPool) permitGeneration(s *liveSession) uint64 {
@@ -1520,6 +1858,58 @@ func (p *sessionPool) expireWarm(s *liveSession, idleGeneration uint64) {
 	}
 }
 
+// canReturnFullSlotLocked says whether s's pending claim is one to give back (waitActive): the control plane takes
+// such returns, the claim is no Run now claim, no turn of the engine's own and no completion is under way, the pool is
+// not draining or closed for an update, and the claim still cannot start.
+func (p *sessionPool) canReturnFullSlotLocked(s *liveSession) bool {
+	return p.capacityClaims && p.returnFullSlot != nil && s.job != nil && !s.job.OverCapacity &&
+		!s.selfDrivenTurn && !s.completingTurn && !s.heldForUpdate &&
+		!p.closedForUpdate && !p.drainingForUpdate && !p.canAdmitTurnLocked(s.job)
+}
+
+// giveBackFullSlot asks the control plane to take back s's claim under permit, retrying a control plane it cannot
+// reach until the session or the runner ends. Taken back — or no longer held there at all — the claim is withdrawn
+// here and the session waits cold for its next claim. Refused (a turn was already leased under the claim, or another
+// process holds its lease), the claim stays and waits here for its slot; the control plane names that wait.
+func (p *sessionPool) giveBackFullSlot(s *liveSession, permit uint64, ret func(context.Context, string) (string, bool, error), sessionCtx, shutdown context.Context) {
+	status, returned, err := "", false, error(nil)
+	for delay := time.Second; ; delay = min(2*delay, 30*time.Second) {
+		ctx, cancel := context.WithTimeout(sessionCtx, 30*time.Second)
+		status, returned, err = ret(ctx, s.id)
+		cancel()
+		if err == nil || !isRetryableTransportError(err) || sessionCtx.Err() != nil || shutdown.Err() != nil {
+			break
+		}
+		select {
+		case <-time.After(delay):
+		case <-sessionCtx.Done():
+		case <-shutdown.Done():
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s.returningSlot = false
+	defer p.signalLocked(s)
+	if s.permitGeneration != permit || !s.permitPending {
+		return // a newer claim came meanwhile, or this one started: it is that claim's now
+	}
+	if err != nil || (!returned && status == stRunning) {
+		s.slotReturnRefused = permit
+		if err != nil {
+			logln(fmt.Sprintf("the claim of %s, which this full runner cannot start, was not given back (%v); it waits here for a slot", s.id, err))
+		} else {
+			logln(fmt.Sprintf("the claim of %s, which this full runner cannot start, stays: a turn was already handed out under it; it waits here for a slot", s.id))
+		}
+		return
+	}
+	// Withdrawn as park ends a permit: the checkout's fence is lifted, and an engine left warm winds its idle timer.
+	s.permitPending = false
+	p.markActivityLocked()
+	p.releaseWorktreeFenceLocked(s.id, s)
+	p.armWarmTimerLocked(s)
+	logln(fmt.Sprintf("gave back the claim of %s: every slot here is taken (now %s)", s.id, status))
+}
+
 // waitActive keeps a cold supervisor cheap while its Orbit session remains
 // AWAITING_INPUT. shutdown is separate from session cancellation: shutdown must
 // detach without /complete, while a real cancel must finalize normally.
@@ -1533,12 +1923,33 @@ func (p *sessionPool) waitActive(s *liveSession, sessionCtx, shutdown context.Co
 			p.mu.Unlock()
 			return false
 		}
-		if s.active && !p.closedForUpdate && !s.heldForUpdate && p.accountSwapHoldsLocked(s) {
+		if s.permitPending && !s.returningSlot && !p.closedForUpdate && !p.drainingForUpdate && p.canAdmitTurnLocked(s.job) {
+			s.active = true
+			s.permitPending = false
+			cancels := p.evictWarmExcessLocked()
+			p.signalLocked(s)
+			p.mu.Unlock()
+			runCancels(cancels)
+			continue
+		}
+		// A claim this runner has no slot for goes back to the control plane's queue rather than waiting here: the
+		// session reads queued behind a full runner there, and is claimed again once a slot is free. Not a Run now
+		// claim (its burst room is gone, and its pass is the owner's), not while the pool drains for an update (that
+		// wait is the update's), and only once per claim.
+		if s.permitPending && !s.returningSlot && s.slotReturnRefused != s.permitGeneration && p.canReturnFullSlotLocked(s) {
+			s.returningSlot = true
+			permit, ret := s.permitGeneration, p.returnFullSlot
+			p.mu.Unlock()
+			p.giveBackFullSlot(s, permit, ret, sessionCtx, shutdown)
+			continue
+		}
+		ready := s.active && !s.evictRequested && !p.closedForUpdate && !s.heldForUpdate
+		if ready && p.accountSwapHoldsLocked(s) {
 			if !s.heldForSwap {
 				s.heldForSwap = true
 				p.signalLocked(nil) // the swap waiting on this session's turn looks again
 			}
-		} else if s.active && !p.closedForUpdate && !s.heldForUpdate {
+		} else if ready {
 			s.heldForSwap = false
 			if s.completingTurn {
 				s.startedWhileCompleting = true
@@ -1547,6 +1958,9 @@ func (p *sessionPool) waitActive(s *liveSession, sessionCtx, shutdown context.Co
 			return true
 		}
 		wake := s.wake
+		if s.permitPending {
+			wake = p.changed
+		}
 		p.mu.Unlock()
 		select {
 		case <-wake:
@@ -1573,7 +1987,12 @@ func (p *sessionPool) reserveEngine(s *liveSession, sessionCtx, shutdown context
 			p.mu.Unlock()
 			return gen, job, true
 		}
-		if p.residentCountLocked() < p.max {
+		resident := p.residentCountLocked()
+		var cancel context.CancelFunc
+		if resident >= p.max {
+			cancel = p.requestEvictLocked(p.oldestWarmLocked(s.id))
+		}
+		if resident < p.max || (s.job.OverCapacity && resident-p.max < p.burst && !p.evictionPendingLocked()) {
 			s.resident = true
 			s.engineGeneration++
 			s.engineCancel = nil
@@ -1584,8 +2003,6 @@ func (p *sessionPool) reserveEngine(s *liveSession, sessionCtx, shutdown context
 			return gen, job, true
 		}
 
-		victim := p.oldestWarmLocked(s.id)
-		cancel := p.requestEvictLocked(victim)
 		changed := p.changed
 		p.mu.Unlock()
 		if cancel != nil {
@@ -1599,6 +2016,17 @@ func (p *sessionPool) reserveEngine(s *liveSession, sessionCtx, shutdown context
 			return 0, nil, false
 		}
 	}
+}
+
+// Evicting engines still use memory until Wait returns. Give them time to
+// release it before using an extra resident slot.
+func (p *sessionPool) evictionPendingLocked() bool {
+	for _, s := range p.sessions {
+		if s.evictRequested {
+			return true
+		}
+	}
+	return false
 }
 
 // engineStarted installs the cancel func for the exact reserved generation. If
@@ -1713,12 +2141,20 @@ func (p *sessionPool) finish(s *liveSession) {
 	s.doneOnce.Do(func() { close(s.done) })
 }
 
-func (p *sessionPool) setMax(max int) {
-	if max < 1 {
-		max = 1
-	}
+func (p *sessionPool) applyConcurrency(maxConcurrent int, burstConcurrent *int) {
 	p.mu.Lock()
-	p.max = max
+	if maxConcurrent <= 0 {
+		maxConcurrent = p.max
+	}
+	burst := p.burst
+	if burstConcurrent != nil {
+		burst = max(0, *burstConcurrent)
+	}
+	if p.max == maxConcurrent && p.burst == burst {
+		p.mu.Unlock()
+		return
+	}
+	p.max, p.burst = maxConcurrent, burst
 	cancels := p.evictWarmExcessLocked()
 	p.signalLocked(nil)
 	p.mu.Unlock()
@@ -1803,16 +2239,15 @@ func (p *sessionPool) ids() map[string]bool {
 	return ids
 }
 
-// reclaimStates snapshots whether each locally known supervisor already owns an
-// active-turn permit. An ambiguous claim must revive a known cold/warm session
-// when reclaim says RUNNING, while a genuinely active one must not be activated
-// twice and advance its permit generation.
+// reclaimStates snapshots whether each locally known supervisor has already
+// installed its server claim. An ambiguous claim must revive a known cold/warm
+// session when reclaim says RUNNING, while an installed claim must not be replaced.
 func (p *sessionPool) reclaimStates() map[string]bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	states := make(map[string]bool, len(p.sessions))
 	for id, session := range p.sessions {
-		states[id] = session.active
+		states[id] = session.active || session.permitPending
 	}
 	return states
 }

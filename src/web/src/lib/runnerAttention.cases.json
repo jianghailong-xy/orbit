@@ -1680,6 +1680,165 @@
     }
   },
   {
+    "name": "Claude's Default signed out but another Claude account signed in: the machine is not called signed out",
+    "input": {
+      "runner": {
+        "name": "lab",
+        "hostname": "lab-host",
+        "version": "0.1.240",
+        "online": true,
+        "lastHeartbeatAt": "2026-09-29T00:14:45Z",
+        "maxConcurrent": 4,
+        "activeSessions": 0,
+        "runsAsRoot": true,
+        "engines": [
+          {
+            "engine": "claude",
+            "installed": true,
+            "version": "2.1.302 (Claude Code)",
+            "auth": "no",
+            "accounts": [
+              { "id": "default", "home": "/root/.claude", "auth": "no" },
+              { "id": "fad98727", "name": "Work", "home": "/root/.orbit/claude-accounts/fad98727", "auth": "yes" }
+            ]
+          }
+        ]
+      },
+      "workspaces": [],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.240"
+    },
+    "expected": { "items": [], "listLine": null, "subtitle": "lab-host · v0.1.240", "disk": null }
+  },
+  {
+    "name": "Claude's Default signed out but another account signed in: its workspace on that login is not told it is signed out",
+    "input": {
+      "runner": {
+        "name": "lab",
+        "hostname": "lab-host",
+        "version": "0.1.240",
+        "online": true,
+        "lastHeartbeatAt": "2026-09-29T00:14:45Z",
+        "maxConcurrent": 4,
+        "activeSessions": 0,
+        "runsAsRoot": true,
+        "engines": [
+          {
+            "engine": "claude",
+            "installed": true,
+            "version": "2.1.302 (Claude Code)",
+            "auth": "no",
+            "accounts": [
+              { "id": "default", "home": "/root/.claude", "auth": "no" },
+              { "id": "fad98727", "name": "Work", "home": "/root/.orbit/claude-accounts/fad98727", "auth": "yes" }
+            ]
+          }
+        ]
+      },
+      "workspaces": [
+        { "id": "ws-app", "name": "app", "lastProvider": "claude", "workDir": "~/app" }
+      ],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.240"
+    },
+    "expected": { "items": [], "listLine": null, "subtitle": "lab-host · v0.1.240", "disk": null }
+  },
+  {
+    "name": "Claude signed out beside a Codex whose Default is signed out while another account is in: only Claude is named",
+    "input": {
+      "runner": {
+        "name": "lab",
+        "hostname": "lab-host",
+        "version": "0.1.240",
+        "online": true,
+        "lastHeartbeatAt": "2026-09-29T00:14:45Z",
+        "maxConcurrent": 4,
+        "activeSessions": 0,
+        "runsAsRoot": true,
+        "engines": [
+          { "engine": "claude", "installed": true, "version": "2.1.302 (Claude Code)", "auth": "no" },
+          {
+            "engine": "codex",
+            "installed": true,
+            "version": "codex-cli 0.164.0",
+            "auth": "no",
+            "accounts": [
+              { "id": "default", "home": "/root/.codex", "auth": "no" },
+              { "id": "1fda3f43", "name": "Work", "home": "/root/.orbit/codex-accounts/1fda3f43", "auth": "yes" }
+            ]
+          }
+        ]
+      },
+      "workspaces": [
+        { "id": "ws-app", "name": "app", "lastProvider": "claude", "workDir": "~/app" },
+        { "id": "ws-tools", "name": "tools", "lastProvider": "codex", "workDir": "~/tools" }
+      ],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.240"
+    },
+    "expected": {
+      "items": [
+        {
+          "kind": "engineSignedOut",
+          "tone": "bad",
+          "short": "Claude signed out",
+          "title": "Claude is signed out",
+          "actionKind": "signIn"
+        }
+      ],
+      "listLine": "Claude signed out",
+      "subtitle": "lab-host · v0.1.240",
+      "disk": null
+    }
+  },
+  {
+    "name": "Claude's Default and every account signed out: its workspace is still told",
+    "input": {
+      "runner": {
+        "name": "lab",
+        "hostname": "lab-host",
+        "version": "0.1.240",
+        "online": true,
+        "lastHeartbeatAt": "2026-09-29T00:14:45Z",
+        "maxConcurrent": 4,
+        "activeSessions": 0,
+        "runsAsRoot": true,
+        "engines": [
+          {
+            "engine": "claude",
+            "installed": true,
+            "version": "2.1.302 (Claude Code)",
+            "auth": "no",
+            "accounts": [
+              { "id": "default", "home": "/root/.claude", "auth": "no" },
+              { "id": "fad98727", "name": "Work", "home": "/root/.orbit/claude-accounts/fad98727", "auth": "no" }
+            ]
+          },
+          { "engine": "codex", "installed": true, "version": "codex-cli 0.164.0", "auth": "yes" }
+        ]
+      },
+      "workspaces": [
+        { "id": "ws-app", "name": "app", "lastProvider": "claude", "workDir": "~/app" }
+      ],
+      "nowMs": 1790640900000,
+      "latestVersion": "0.1.240"
+    },
+    "expected": {
+      "items": [
+        {
+          "kind": "engineSignedOut",
+          "tone": "bad",
+          "short": "Claude signed out",
+          "title": "Claude is signed out",
+          "actionKind": "signIn"
+        }
+      ],
+      "listLine": "Claude signed out",
+      "subtitle": "lab-host · v0.1.240",
+      "disk": null
+    }
+  },
+  {
     "name": "heartbeat exactly 90s old: still online",
     "input": {
       "runner": {

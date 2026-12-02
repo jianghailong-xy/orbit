@@ -2,8 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   GoneException,
-  HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -21,7 +19,7 @@ import { Readable } from 'node:stream';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { sessionJudgesEvidence } from '../tasks/task-evidence-decision';
-import { citedFileIds, fileSize, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
+import { citedFileIds, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
 import {
   LocalFileStore,
   filesConfigFrom,
@@ -42,13 +40,14 @@ import { IMAGE_HEADER_BYTES, imageSizeOf, type ImageSize } from './image-size';
 import { S3FileStore } from './s3-file-store';
 import { parseTestReport, type TestReportSummary, type TEST_REPORT_UPLOAD } from './test-report';
 import { attachmentDisposition, inlineType } from './user-file-response';
+import { driveShareSql, otherSql, trashOnlySql } from '../drive/drive-usage-sql';
 
 /** A FilesConfig to use instead of the environment's; nothing provides one but a spec. */
 export const FILES_CONFIG = Symbol('FILES_CONFIG');
 
 /** An attachment's bytes, ready to be answered with. */
 export interface OpenedFile {
-  /** A stream from the file store, or the bytes of a row from before Orbit Files. */
+  /** A stream from the file store, or the bytes of a row from before Drive. */
   content: Readable | Buffer;
   mimeType: string;
   sizeBytes: number;
@@ -78,9 +77,8 @@ const FILE_LIST_LIMIT = 200;
 
 /** How often `open` says that one store made it answer from `data`: a store gone bad does that on every read. */
 const STORE_FALLBACK_WARNING_MS = 60_000;
+const STORE_USAGE_CACHE_MS = 3 * 60_000;
 
-/** The code of an upload refused because the account has used its quota (ORBIT_FILES_QUOTA_BYTES). */
-export const FILE_QUOTA_EXCEEDED = 'FILE_QUOTA_EXCEEDED';
 
 /** How many projects and tasks the usage read names, largest first. */
 const USAGE_RANKING_ROWS = 10;
@@ -93,13 +91,24 @@ export interface StorageUsage {
   /** What the account keeps now, each content once. */
   totalBytes: number;
   fileCount: number;
-  /** ORBIT_FILES_QUOTA_BYTES, when this deployment sets one. */
-  quotaBytes: number | null;
   /** Largest first. A file counts under its task, and its task's project. */
   projects: { projectId: string; title: string; bytes: number; fileCount: number }[];
   tasks: { taskId: string; title: string; bytes: number; fileCount: number }[];
   /** What arrived each week, oldest first, ending with this week, which starts on a Monday, UTC. */
   weeks: { weekStart: string; bytes: number }[];
+}
+
+/** What `driveUsage` answers. `totalBytes` is `driveBytes + otherBytes`; `trashBytes` is the part of the drive's share only Trash holds. */
+export interface DriveUsage {
+  totalBytes: number;
+  driveBytes: number;
+  trashBytes: number;
+  otherBytes: number;
+  storeUsedBytes?: number;
+  storeQuotaBytes?: number;
+  nearQuota?: boolean;
+  /** The account's Drive quota, which `driveBytes` counts against; absent when it has none (`DriveQuotaService`). */
+  quotaBytes?: number;
 }
 
 /** How many files one page of a Storage file list holds. */
@@ -174,7 +183,7 @@ export interface FileView {
   label: string | null;
   mimeType: string;
   sizeBytes: number;
-  /** Null on a row from before Orbit Files, until its bytes are moved. */
+  /** Null on a row from before Drive, until its bytes are moved. */
   sha256: string | null;
   sessionId: string | null;
   taskId: string | null;
@@ -278,7 +287,7 @@ type EvidenceFileSection =
   | { fileCount: 1; totalBytes: number; file: EvidenceFileView }
   | { fileCount: number; totalBytes: number; folder: EvidenceFileRow };
 
-/** A folder bundle's manifest: what its bytes are (docs/orbit-files-design.md §2.2). Ids are public ids. */
+/** A folder bundle's manifest: what its bytes are (docs/drive-design.md §2.2). Ids are public ids. */
 export interface FileBundleManifest {
   kind: 'orbit-file-bundle';
   version: 1;
@@ -298,10 +307,10 @@ function assertBundlePath(filePath: string): void {
 }
 
 /**
- * Orbit Files' storage layer (docs/orbit-files-design.md §2.1): an attachment row describes a file, and
+ * Drive' storage layer (docs/drive-design.md §2.1): an attachment row describes a file, and
  * its bytes are kept once per content in a file store — the files directory, or an S3-compatible bucket —
  * under their sha256, with a `file_blob` row saying which. Every attachment upload is kept here; every read
- * of an attachment's bytes comes through `open`, which serves a row from before Orbit Files from its own
+ * of an attachment's bytes comes through `open`, which serves a row from before Drive from its own
  * `data` column until the copy of old attachments reaches it (attachment-migration.ts). What agents keep with
  * `file_upload` and find with `file_list` is the same rows, with the doors at the end of this class.
  */
@@ -313,6 +322,7 @@ export class FilesService implements OnApplicationBootstrap {
   private readonly s3: S3FileStore | null;
   /** When each store last made `open` say so, and how many reads it has made it answer from `data` since. */
   private readonly storeFallbacks = new Map<string, { warnedAt: number; readsSince: number }>();
+  private storeUsageCache?: { bytes: Promise<number>; expiresAt: number };
 
   constructor(
     private readonly prisma: PrismaService,
@@ -390,8 +400,8 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * A new attachment row for an upload the route has accepted: the bytes kept, then the row naming them. An upload past the
-   * account's quota is refused before anything is kept; the route removes its temporary file.
+   * A new attachment row for an upload the route has accepted: the bytes kept, then the row naming them. Attachments are
+   * never limited by a quota (the account's quota is its Drive's, drive/drive-quota.service.ts).
    */
   async createAttachment(
     upload: FileUpload,
@@ -406,7 +416,6 @@ export class FilesService implements OnApplicationBootstrap {
       uploadedByGuestId?: string | null;
     },
   ): Promise<{ id: string }> {
-    await this.assertWithinQuota(scope.ownerId, upload);
     const sha256 = await this.store(upload);
     const createdAt = new Date();
     return this.prisma.attachment.create({
@@ -552,7 +561,7 @@ export class FilesService implements OnApplicationBootstrap {
 
   /**
    * What citing these files as evidence takes from the file store (§2.4), before the transaction that saves it, which holds
-   * the task's lock: a row from before Orbit Files gets the sha256 the citation binds, and an image's header says how big
+   * the task's lock: a row from before Drive gets the sha256 the citation binds, and an image's header says how big
    * it is, which is kept on the citation so that no later read of it has to come here. Keyed by file. The citation
    * itself is judged in that transaction, so this reads the owner's rows whether or not it will hold. An expired row has
    * nothing to take: that transaction refuses a new version citing it. It answers a retry of the version that already did,
@@ -843,7 +852,7 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * What an account keeps (§2.10), for its Settings and for the quota: each content once, however many rows name it, because
+   * What an account keeps (§2.10), for its Settings: each content once, however many rows name it, because
    * that is what is kept. A row with a tombstone no longer counts, its bytes being on their way out.
    */
   private async storedTotals(ownerId: string): Promise<{ bytes: number; files: number }> {
@@ -859,32 +868,40 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * Refuses an upload that would take the account past its quota, when the deployment sets one. Bytes the account already
-   * keeps cost nothing more. Read without a lock, so uploads racing at the limit can pass it by what they carry, at most
-   * 25 MiB each: a quota is there to bound what an account keeps, not to count its last byte.
+   * What the account keeps in all (§2.5): the drive's share, the rest, and their sum, each content once. A content the
+   * drive names (a chunk of a version, current or in Trash, or of a write not committed yet) is the drive's even when an
+   * attachment holds the same bytes, so it is never counted twice. `driveBytes` is what the account's Drive quota counts
+   * (drive/drive-quota.service.ts).
    */
-  private async assertWithinQuota(ownerId: string, upload: Pick<HashedTempFile, 'sha256' | 'size'>): Promise<void> {
-    const quota = this.config.quotaBytes;
-    if (!quota) return;
-    const kept = await this.prisma.attachment.findFirst({
-      where: { ownerId, sha256: upload.sha256, expiredAt: null },
-      select: { id: true },
+  async driveUsage(ownerId: string): Promise<DriveUsage> {
+    const [row] = await this.prisma.$queryRaw<Array<{ drive: bigint; trash: bigint; other: bigint }>>`
+      SELECT COALESCE((SELECT bytes FROM (${driveShareSql(ownerId)}) AS d), 0)::bigint AS drive,
+             (${trashOnlySql(ownerId)}) AS trash,
+             (${otherSql(ownerId)}) AS other`;
+    const driveBytes = Number(row.drive);
+    const otherBytes = Number(row.other);
+    const usage = { totalBytes: driveBytes + otherBytes, driveBytes, trashBytes: Number(row.trash), otherBytes };
+    const { storeQuotaBytes } = this.config;
+    if (storeQuotaBytes === undefined) return usage;
+    const storeUsedBytes = await this.s3StoreUsedBytes();
+    return { ...usage, storeUsedBytes, storeQuotaBytes, nearQuota: storeUsedBytes >= storeQuotaBytes - Math.floor(storeQuotaBytes / 5) };
+  }
+
+  /** Count the bytes Orbit still keeps in S3. Refresh on request and share the read across concurrent callers. */
+  private s3StoreUsedBytes(): Promise<number> {
+    if (this.storeUsageCache && Date.now() < this.storeUsageCache.expiresAt) return this.storeUsageCache.bytes;
+    const bytes = this.prisma.fileBlob.aggregate({
+      where: { storage: 's3', bytesDeletedAt: null },
+      _sum: { sizeBytes: true },
+    }).then(({ _sum }) => {
+      this.storeUsageCache = { bytes, expiresAt: Date.now() + STORE_USAGE_CACHE_MS };
+      return _sum.sizeBytes ?? 0;
+    }).catch((error: unknown) => {
+      this.storeUsageCache = undefined;
+      throw error;
     });
-    if (kept) return;
-    const { bytes } = await this.storedTotals(ownerId);
-    if (bytes + upload.size <= quota) return;
-    throw new HttpException(
-      {
-        code: FILE_QUOTA_EXCEEDED,
-        message:
-          `This account's file storage is full: ${fileSize(bytes)} of ${fileSize(quota)} is in use and this file is `
-          + `${fileSize(upload.size)}, so nothing was kept. Older uploads free up room as they expire, or ask this `
-          + "instance's administrator for a larger quota.",
-        usedBytes: bytes,
-        quotaBytes: quota,
-      },
-      HttpStatus.PAYLOAD_TOO_LARGE,
-    );
+    this.storeUsageCache = { bytes, expiresAt: Infinity };
+    return bytes;
   }
 
   /** What Settings shows of an account's files (§2.10): what it keeps, where most of that is, and how fast it grows. */
@@ -933,7 +950,6 @@ export class FilesService implements OnApplicationBootstrap {
     return {
       totalBytes: totals.bytes,
       fileCount: totals.files,
-      quotaBytes: this.config.quotaBytes ?? null,
       projects: projects.map(({ id, title, bytes, files }) => ({ projectId: id, title, bytes: Number(bytes), fileCount: Number(files) })),
       tasks: tasks.map(({ id, title, bytes, files }) => ({ taskId: id, title, bytes: Number(bytes), fileCount: Number(files) })),
       weeks: Array.from({ length: USAGE_WEEKS }, (_, index) => {

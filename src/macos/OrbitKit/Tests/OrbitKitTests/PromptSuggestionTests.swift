@@ -70,10 +70,10 @@ final class PromptSuggestionTests: XCTestCase {
     private func offered(_ suggestion: String? = "run the tests", session: SessionRunState? = .awaitingInput,
                          generating: Bool = false, stream: RunStatus = .awaitingInput,
                          hasText: Bool = false, hasAttachments: Bool = false, replying: Bool = false,
-                         waitingOnReader: Bool = false, sendable: Bool = true) -> String? {
+                         waitingOnReader: Bool = false, sendable: Bool = true, heldTurns: Bool = false) -> String? {
         ComposerLogic.offeredPromptSuggestion(suggestion, session: session, generating: generating, stream: stream,
                                               hasText: hasText, hasAttachments: hasAttachments, replying: replying,
-                                              waitingOnReader: waitingOnReader, sendable: sendable)
+                                              waitingOnReader: waitingOnReader, sendable: sendable, heldTurns: heldTurns)
     }
 
     func testAnIdleEmptyBoxOffersIt() {
@@ -96,6 +96,7 @@ final class PromptSuggestionTests: XCTestCase {
         XCTAssertNil(offered(replying: true), "the box belongs to a reply")
         XCTAssertNil(offered(waitingOnReader: true), "a card waits on the reader")
         XCTAssertNil(offered(sendable: false), "the conversation cannot take a message")
+        XCTAssertNil(offered(heldTurns: true), "a message sent waits for its turn (a full runner): the session still reads parked")
     }
 
     // MARK: - The account's switch
@@ -156,6 +157,8 @@ final class PromptSuggestionTests: XCTestCase {
                       "and gives it the placeholder's line")
         XCTAssertTrue(composer.contains("console.sending || console.awaitingReply"),
                       "a message on its way keeps the suggestion it answered out of the box it just left")
+        XCTAssertTrue(composer.contains("heldTurns: !console.state.accepted.isEmpty || !console.state.queued.isEmpty"),
+                      "and so does one sent and waiting in the tail, from this device or another")
         let accept = try XCTUnwrap(composer.range(of: "private func acceptSuggestion() {"))
         let body = String(composer[accept.upperBound...].prefix(240))
         XCTAssertTrue(body.contains("console.composerText = suggestion"), "Use fills the box")

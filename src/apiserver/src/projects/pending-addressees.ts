@@ -1,7 +1,9 @@
-import { RunStatus, TaskStatus } from '@prisma/client';
+import { TaskStatus } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 
+import { isHeld } from '../common/session-release';
+import { turnStateOf } from '../sessions/session-turn-state';
 import { criterionStandingRefusal } from '../tasks/task-evidence-decision';
 import {
   heldStandard,
@@ -41,7 +43,8 @@ import {
  *   * TASK_RUN — a run of the task whose conversation has not ended. It is its own addressee, told
  *     when it was started — unless it has reported no progress, taken no turn, and has no background
  *     job running and no wake-up waiting for the project's window (`exceptionEscalationSeconds`),
- *     in which case nobody is moving it.
+ *     in which case nobody is moving it. A run is reported quiet once: a run that takes a turn and goes
+ *     quiet again keeps its key, so the owner is not told again about the same session.
  *   * DEPENDENCIES — an OPEN task with a prerequisite that is not DONE: the prerequisite's own
  *     addressee, followed down the chain. A prerequisite with nothing of its own pending is the
  *     platform's when it will be started by itself (auto-run, not held), and nobody's otherwise.
@@ -177,7 +180,9 @@ type CoordinatorSession = CoordinatorConversationState & { id: string };
  */
 function coordinatorTakesItLater(session: CoordinatorSession): boolean {
   if (conversationIsPaused(session)) return true;
-  return session.status !== RunStatus.AWAITING_INPUT && session.status !== RunStatus.INTERRUPTED;
+  // Not held and idle (plan §2.1: AI): a turn queued or in flight, or released.
+  const turn = turnStateOf(session);
+  return !(isHeld(session) && (turn === null || turn === 'ABANDONED'));
 }
 
 function later(...dates: Array<Date | null | undefined>): Date {
@@ -195,6 +200,36 @@ export async function readPendingAddressees(
   projectId: string,
   readAt: Date = new Date(),
 ): Promise<PendingAddresseeRead | null> {
+  return (await readPendingWithEvidence(tx, ownerId, projectId, readAt))?.read ?? null;
+}
+
+/** One unanswered latest revision, read as an EVIDENCE item whether or not it is its task's own item. */
+export interface PendingEvidence {
+  item: PendingItem;
+  /** The decision door's reason it would refuse every answer (`criterionStandingRefusal`), or null when decidable. */
+  undecidableReason: string | null;
+}
+
+export interface PendingReadWithEvidence {
+  read: PendingAddresseeRead;
+  /**
+   * Every unanswered latest revision of the project's unfinished tasks, as an EVIDENCE item of its
+   * own. A task's one pending item is its exception item when it has one, and that hides the
+   * revision: on 2026-11-12 M2 (34wRI2JqCvMMQ4hruFvch) had an open MAIN_SYNC item its coordinator
+   * had been handed, so its undecidable revision 3 never read as an orphan and nobody was told for
+   * 33 hours. The orphan sweep reads these too, so a revision nobody can decide or nobody was handed
+   * is reported whatever else the task waits on.
+   */
+  evidence: PendingEvidence[];
+}
+
+/** `readPendingAddressees`, with every unanswered revision beside the per-task items. */
+export async function readPendingWithEvidence(
+  tx: Prisma.TransactionClient,
+  ownerId: string,
+  projectId: string,
+  readAt: Date = new Date(),
+): Promise<PendingReadWithEvidence | null> {
   const own = await tx.project.findFirst({ where: { id: projectId, ownerId }, select: { id: true } });
   if (!own) return null;
   const population = await tx.task.findMany({
@@ -466,7 +501,7 @@ export async function readPendingAddressees(
       kind: 'TASK_RUN',
       subjectId: run.id,
       since: quietSince,
-      orphanKey: `TASK_RUN:${run.id}:QUIET:${quietSince.getTime()}`,
+      orphanKey: `TASK_RUN:${run.id}:QUIET`,
       detail: `${detail} It has reported no progress, taken no turn, and has no background job running and no wake-up `
         + `waiting since ${quietSince.toISOString()}.`,
       addressee: null,
@@ -577,7 +612,7 @@ export async function readPendingAddressees(
     };
   };
 
-  return {
+  const read: PendingAddresseeRead = {
     projectId,
     readAt,
     items: population.flatMap((task) => {
@@ -585,6 +620,14 @@ export async function readPendingAddressees(
       return item ? [item] : [];
     }),
   };
+  const evidence = population.flatMap((task): PendingEvidence[] => {
+    const own = evidenceItem(task);
+    if (!own) return [];
+    const item: PendingItem = { taskId: task.id, title: task.title, status: task.status, waitsOnTaskId: null, ...own, orphan: false };
+    item.orphan = isOrphan(item, readAt);
+    return [{ item, undecidableReason: standing.get(task.id) ?? null }];
+  });
+  return { read, evidence };
 }
 
 /** No addressee, or one never told, once the state it is in has had `ORPHAN_SETTLE_MS` to settle. */

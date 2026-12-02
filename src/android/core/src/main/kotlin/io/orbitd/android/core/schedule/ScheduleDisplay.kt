@@ -120,6 +120,7 @@ object ScheduleDisplay {
                 else fill(ScheduleConditionCopy.rulesLong, mapOf("condition" to lowerFirst(rule.condition.text)))
             is ScheduleRule.Once -> if (short) C.Rules.shortOnce else C.Rules.longOnce
             is ScheduleRule.Daily -> fill(daily, mapOf("time" to rule.time))
+            is ScheduleRule.Every -> everyRuleText(rule)
             is ScheduleRule.Weekly -> {
                 val time = rule.time
                 val days = weekdayOrder.filter { it in rule.weekdays }
@@ -138,6 +139,64 @@ object ScheduleDisplay {
         }
     }
 
+    /** An EVERY rule's sentence, the same in both forms: "Every 30 min, 09:00–18:00, Mon–Fri", "Every hour". */
+    internal fun everyRuleText(rule: ScheduleRule.Every): String {
+        val e = C.Every
+        val interval = when {
+            rule.minutes < 60 -> fill(e.minutes, mapOf("count" to rule.minutes.toString()))
+            rule.minutes == 60 -> e.hour
+            else -> fill(e.hours, mapOf("count" to (rule.minutes / 60).toString()))
+        }
+        val text = when {
+            rule.until != null -> fill(e.window, mapOf("interval" to interval, "time" to rule.time, "until" to rule.until))
+            rule.time == "00:00" -> interval
+            else -> fill(e.from, mapOf("interval" to interval, "time" to rule.time))
+        }
+        val days = weekdayOrder.filter { it in rule.weekdays }
+        if (days.size == 7) return text
+        val named = when {
+            days.size == 5 && days.containsAll(listOf("MON", "TUE", "WED", "THU", "FRI")) -> e.workweek
+            days.size == 2 && days.containsAll(listOf("SAT", "SUN")) -> e.weekend
+            else -> days.joinToString(C.Rules.daysSeparator) { C.weekdaysShort[it] ?: it }
+        }
+        return fill(e.days, mapOf("rule" to text, "days" to named))
+    }
+
+    /** A schedule's planned end as one line: "until 18:00 today", "until Nov 25", "3 runs left", or both; null without an end. */
+    fun endText(schedule: ScheduleView, now: Instant, timezone: String): String? {
+        val e = C.End
+        val parts = mutableListOf<String>()
+        schedule.endAt?.let(::parse)?.let { at ->
+            val time = localParts(at, timezone).time
+            val day = dayText(at, now, timezone)
+            val whenText = when (day) {
+                C.Dates.today -> fill(e.today, mapOf("time" to time))
+                C.Dates.tomorrow -> fill(e.tomorrow, mapOf("time" to time))
+                else -> dateText(at, timezone)
+            }
+            parts += fill(e.until, mapOf("when" to whenText))
+        }
+        schedule.maxRuns?.let {
+            val left = schedule.runsLeft ?: it
+            parts += if (left == 1) e.runLeft else fill(e.runsLeft, mapOf("count" to left.toString()))
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(C.separator)
+    }
+
+    /** "16 slots missed, 01:00–08:30": consecutive MISSED runs of one schedule as one line. */
+    fun missedText(runs: List<ScheduleRunView>, timezone: String): String {
+        val times = runs.mapNotNull { parse(it.plannedAt) }.sorted()
+        val first = times.firstOrNull() ?: return fill(C.End.missed, mapOf("count" to runs.size.toString(), "from" to "", "to" to ""))
+        val last = times.last()
+        val a = localParts(first, timezone)
+        val b = localParts(last, timezone)
+        if (a.month == b.month && a.day == b.day) {
+            return fill(C.End.missed, mapOf("count" to runs.size.toString(), "from" to a.time, "to" to b.time))
+        }
+        return fill(C.End.missedDated, mapOf("count" to runs.size.toString(), "fromDate" to dateText(first, timezone), "from" to a.time,
+            "toDate" to dateText(last, timezone), "to" to b.time))
+    }
+
     /** Whether a row shows the repeat mark before its rule: a one-off does not. */
     fun ruleRepeats(rule: ScheduleRule): Boolean = rule !is ScheduleRule.Once
 
@@ -145,22 +204,22 @@ object ScheduleDisplay {
     fun runsPerWeekText(runsPerWeek: Int): String =
         fill(if (runsPerWeek == 1) C.Costs.runsOne else C.Costs.runsOther, mapOf("count" to runsPerWeek.toString()))
 
-    /** The Costs line, "Up to 7 runs a week, 30 min each", with the part the card sets in bold. */
+    /** The Costs line, "Up to 7 runs a week", with the part the card sets in bold. */
     data class CostsParts(val text: String, val before: String, val emphasis: String, val after: String)
 
-    fun costsParts(runsPerWeek: Int, runLimitMinutes: Int): CostsParts {
+    fun costsParts(runsPerWeek: Int): CostsParts {
         val emphasis = runsPerWeekText(runsPerWeek)
-        val text = fill(C.Costs.upTo, mapOf("runs" to emphasis, "minutes" to runLimitMinutes.toString()))
+        val text = fill(C.Costs.upTo, mapOf("runs" to emphasis))
         val at = text.indexOf(emphasis)
         if (at < 0) return CostsParts(text, text, "", "")
         return CostsParts(text, text.substring(0, at), emphasis, text.substring(at + emphasis.length))
     }
 
-    fun costsText(runsPerWeek: Int, runLimitMinutes: Int): String = costsParts(runsPerWeek, runLimitMinutes).text
+    fun costsText(runsPerWeek: Int): String = costsParts(runsPerWeek).text
 
-    /** "Allowed: up to 7 runs a week, 30 min each", under This month. */
-    fun allowedText(runsPerWeek: Int, runLimitMinutes: Int): String = fill(C.Costs.allowed, mapOf("costs" to
-        fill(C.Costs.upToLower, mapOf("runs" to runsPerWeekText(runsPerWeek), "minutes" to runLimitMinutes.toString()))))
+    /** "Allowed: up to 7 runs a week", under This month. */
+    fun allowedText(runsPerWeek: Int): String = fill(C.Costs.allowed, mapOf("costs" to
+        fill(C.Costs.runsOnly, mapOf("runs" to runsPerWeekText(runsPerWeek)))))
 
     /** "14 runs · 41 min". */
     fun usageText(runs: Int, minutes: Int): String =
@@ -367,6 +426,10 @@ object ScheduleDisplay {
         data class Run(val schedule: ScheduleView, val run: ScheduleRunView, override val at: String) : TimelineItem() {
             override val id: String get() = "run-${run.id}"
         }
+        /** Two or more consecutive MISSED runs of one schedule, as one line ([missedText]); [at] is the last one's slot. */
+        data class Missed(val schedule: ScheduleView, val runs: List<ScheduleRunView>, override val at: String) : TimelineItem() {
+            override val id: String get() = "missed-${runs.first().id}"
+        }
         data class Draft(val card: ScheduleCard, override val at: String) : TimelineItem() {
             override val id: String get() = "draft-${card.id}"
         }
@@ -428,13 +491,28 @@ object ScheduleDisplay {
 
         for (s in schedules) if (s.state == "ACTIVE") s.nextDueAt?.let { place(TimelineItem.Schedule(s, it), it) }
         for (card in drafts) card.`when`?.firstRunAt?.let { place(TimelineItem.Draft(card, it), it) }
+        // A streak of MISSED runs of one schedule (two or more, with no other run of it between) shows as one item at its last slot.
+        val streakOf = mutableMapOf<String, List<ScheduleRunView>>()
+        if (showPastRuns) {
+            for (list in runs.groupBy { it.scheduleId }.values) {
+                var streak = mutableListOf<ScheduleRunView>()
+                fun close() { if (streak.size > 1) streak.forEach { streakOf[it.id] = streak }; streak = mutableListOf() }
+                for (run in list.sortedBy { parse(it.plannedAt) ?: Instant.EPOCH }) if (run.state == "MISSED") streak += run else close()
+                close()
+            }
+        }
+        val collapsed = mutableSetOf<List<ScheduleRunView>>()
         for (run in runs) {
             val schedule = byId[run.scheduleId] ?: continue
             if (run.state in inProgress) {
                 place(TimelineItem.Run(schedule, run, run.plannedAt), run.plannedAt)
             } else if (showPastRuns) {
                 val planned = parse(run.plannedAt)
-                if (planned != null && localParts(planned, timezone).dayNumber == today) place(TimelineItem.Run(schedule, run, run.plannedAt), run.plannedAt)
+                if (planned != null && localParts(planned, timezone).dayNumber == today) {
+                    val streak = streakOf[run.id]
+                    if (streak == null) place(TimelineItem.Run(schedule, run, run.plannedAt), run.plannedAt)
+                    else if (collapsed.add(streak)) place(TimelineItem.Missed(schedule, streak, streak.last().plannedAt), streak.last().plannedAt)
+                }
             }
         }
 
@@ -469,7 +547,6 @@ object ScheduleDisplay {
         if (after.workspaceId != before.workspaceId) add("WORKSPACE")
         if ((accessOrder[after.accessLevel] ?: 0) > (accessOrder[before.accessLevel] ?: 0)) add("ACCESS_LEVEL")
         if (after.runsPerWeek > before.runsPerWeek) add("RUNS_PER_WEEK")
-        if (after.runLimitMinutes > before.runLimitMinutes) add("RUN_LIMIT")
         if (after.commandHash != null && after.commandHash != before.commandHash) add("PROBE_COMMAND")
     }
 
@@ -477,10 +554,10 @@ object ScheduleDisplay {
     data class EnvelopeSide(val lead: String, val detail: String, val text: String)
     data class EnvelopeSides(val now: EnvelopeSide?, val asked: EnvelopeSide)
 
-    /** The part a card is about: access first, then where it runs, how often, how long. */
-    internal fun headPart(widens: List<String>): String? = listOf("ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK", "RUN_LIMIT").firstOrNull { it in widens }
+    /** The part a card is about: access first, then where it runs, how often. */
+    internal fun headPart(widens: List<String>): String? = listOf("ACCESS_LEVEL", "WORKSPACE", "PROBE_COMMAND", "RUNS_PER_WEEK").firstOrNull { it in widens }
 
-    /** An envelope card's Now and Asked lines (board 2/2 ② ③). Now names the run limit only where it differs. */
+    /** An envelope card's Now and Asked lines (board 2/2 ② ③). */
     fun envelopeSides(widens: List<String>, now: ScheduleEnvelope?, asked: ScheduleEnvelope, ruleNow: ScheduleRule? = null,
                       ruleAsked: ScheduleRule? = null, workspaceNames: Map<String, String> = emptyMap()): EnvelopeSides {
         val part = headPart(widens)
@@ -495,9 +572,7 @@ object ScheduleDisplay {
                 val command = rule?.condition?.command ?: ""
                 return EnvelopeSide(command, "", command)
             }
-            val sameLimit = now?.runLimitMinutes == asked.runLimitMinutes
-            val costs = if (isNow && sameLimit) fill(C.Costs.runsOnly, mapOf("runs" to runsPerWeekText(e.runsPerWeek)))
-                else fill(C.Costs.upToLower, mapOf("runs" to runsPerWeekText(e.runsPerWeek), "minutes" to e.runLimitMinutes.toString()))
+            val costs = fill(C.Costs.runsOnly, mapOf("runs" to runsPerWeekText(e.runsPerWeek)))
             val lead = if (part == "WORKSPACE") workspaceNames[e.workspaceId] ?: e.workspaceId
                 else rule?.let { ruleText(it, RuleForm.short) } ?: ""
             return EnvelopeSide(lead, costs, if (lead.isEmpty()) capitalize(costs) else "$lead${C.separator}$costs")
@@ -517,7 +592,6 @@ object ScheduleDisplay {
         val part = headPart(widens)
         if (part == "ACCESS_LEVEL" && now?.accessLevel == "CHECK_ONLY") return C.keep.getValue("ACCESS_LEVEL")
         if (part == "RUNS_PER_WEEK" && now?.runsPerWeek == 1) return C.keep.getValue("RUNS_PER_WEEK")
-        if (part == "RUN_LIMIT" && now != null) return fill(C.keep.getValue("RUN_LIMIT"), mapOf("minutes" to now.runLimitMinutes.toString()))
         if (part == "WORKSPACE" && workspaceName != null) return fill(C.keep.getValue("WORKSPACE"), mapOf("workspace" to workspaceName))
         if (part == "PROBE_COMMAND") return ScheduleConditionCopy.keep
         return C.keep.getValue("other")
@@ -578,7 +652,6 @@ object ScheduleDisplay {
         val text = asString(value)
         return when (field) {
             "accessLevel" -> C.access[text ?: ""]?.label ?: text ?: ""
-            "runLimitMinutes" -> fill(C.History.minutes, mapOf("minutes" to (text ?: "")))
             "workspaceId" -> names[text ?: ""] ?: text ?: ""
             else -> text ?: ""
         }
@@ -646,8 +719,19 @@ object ScheduleDisplay {
     /** The web takes the first key the change wrote; the field list's order (`history.fields`) stands in for it, as on
      * OrbitKit, so the two clients agree. */
     internal fun orderedFirst(fields: List<String>): String? =
-        listOf("title", "prompt", "intent", "rule", "timezone", "endAt", "accessLevel", "runLimitMinutes", "workspaceId")
+        listOf("title", "prompt", "intent", "rule", "timezone", "endAt", "accessLevel", "workspaceId")
             .firstOrNull { it in fields } ?: fields.firstOrNull()
+
+    /** A person's rename as the history says it (§8.4 *Rename*): "Renamed from “Codex check”". Null for any other record,
+     * an agent's new title included (OrbitKit `renamedText`). */
+    fun renamedText(record: ScheduleChangeRecord): String? {
+        if (record.changedBy != "USER" || record.after.keys != setOf("title")) return null
+        val before = record.before ?: return null
+        return fill(C.History.renamed, mapOf("title" to (asString(before["title"]) ?: "")))
+    }
+
+    /** The title a rename field would save: trimmed, and null when that is empty or the name it opened with. */
+    fun renameTitle(draft: String, from: String): String? = draft.trim().takeIf { it.isNotEmpty() && it != from.trim() }
 
     fun recordText(record: ScheduleChangeRecord, names: Map<String, String> = emptyMap()): String =
         recordParts(record.revision, record.before, record.after, names).text

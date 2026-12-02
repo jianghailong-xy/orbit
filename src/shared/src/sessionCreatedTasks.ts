@@ -35,7 +35,7 @@ export interface SessionCreatedTaskRow<Instant = string> {
 }
 
 export interface SessionCreatedTasks<Instant = string> {
-  /** Every row, whatever `limit` was. */
+  /** Every row but a cancelled one, whatever `limit` was: a cancelled task is listed, not counted. */
   total: number;
   /** Rows whose `running` is true. */
   running: number;
@@ -183,6 +183,8 @@ export function sessionTaskCard(
     total: created?.total ?? 0,
   };
   for (const row of elsewhere) {
+    // A cancelled task is a row, counted nowhere, as the server counts the created ones.
+    if (row.standing?.status === 'CANCELLED') continue;
     counts.total += 1;
     if (row.standing?.running) counts.running += 1;
     if (row.standing?.status === 'FAILED') counts.failed += 1;

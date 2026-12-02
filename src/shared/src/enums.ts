@@ -34,6 +34,9 @@ export enum SessionEndReason {
   COMPLETED = 'completed', // user moved it to Completed
   DELETED = 'deleted', // user deleted it (trash)
   CANCELLED = 'cancelled', // user stopped the run (batch-stop)
+  /** A move to another workspace released it (POST /sessions/:id/move): resumable like ENDED, and every client draws it as
+   *  a held idle session, since the person only moved it. */
+  MOVED = 'moved',
 }
 
 /**
@@ -230,7 +233,7 @@ export function deriveSessionState(input: SessionStateInput): SessionState {
 /**
  * Terminal RunStatus for a session whose end was a *graceful* recycle, or null when it
  * wasn't one (a hard complete/delete/batch-stop, or no reason recorded). TASK_DONE settles
- * SUCCEEDED; TASK_CANCELLED/ENDED settle CANCELLED. Returning an explicit status is
+ * SUCCEEDED; TASK_CANCELLED/ENDED/MOVED settle CANCELLED. Returning an explicit status is
  * load-bearing for the reaper: its forceFinalize defaults to FAILED, so null would
  * resurface an unacknowledged graceful recycle as a run failure. Shared so the runner's
  * /finalize and the reaper's backstop cannot drift apart.
@@ -241,6 +244,7 @@ export function gracefulEndStatus(endReason: string | null | undefined): RunStat
       return RunStatus.SUCCEEDED;
     case SessionEndReason.TASK_CANCELLED:
     case SessionEndReason.ENDED:
+    case SessionEndReason.MOVED:
       return RunStatus.CANCELLED;
     default:
       return null;
@@ -433,6 +437,18 @@ export enum RunEventType {
   // translation.ts). The breaker is per process and the same for every account, so it reaches every user; only a
   // nudge, to read `GET /users/me` again.
   TRANSLATION_STATUS_CHANGED = 'translation_status_changed',
+  // The owner's drive changed (docs/drive-technical-design.md §4.1, §5.4): a commit, create, rename, move,
+  // delete or restore wrote rows to the change feed. Owner-scoped, and only a nudge carrying the feed's seq: a client
+  // reads `GET /drive/changes` for what changed.
+  DRIVE_CHANGED = 'drive_changed',
+  // An agent's directory sync into the owner's Drive started, moved or ended (docs/drive-directory-sync-design.md
+  // S4). Owner-scoped, and only a nudge naming the sync: a client reads `GET /drive/syncs`.
+  DRIVE_SYNC = 'drive_sync',
+  // What some sessions' schedule cards (`GET /sessions/:id/schedule-cards`) read may have moved: a card was put up or
+  // decided, a change was recorded or undone, or a schedule its cards and records name changed. Owner-scoped like the
+  // libraries above, and only a nudge naming those sessions: streamForUser maps it to
+  // ControlEventType.SCHEDULE_CARDS_CHANGED, for a stream that declared `hints=schedule_cards` only.
+  SCHEDULE_CARDS_CHANGED = 'schedule_cards_changed',
 }
 
 /** Control-plane-internal lifecycle signals (see RunEventType): published through the realtime
@@ -453,7 +469,10 @@ export function isLifecycleType(t: RunEventType): boolean {
     t === RunEventType.WATCH_CHANGED ||
     t === RunEventType.WIKI_CHANGED ||
     t === RunEventType.TERMINALS_CHANGED ||
-    t === RunEventType.TRANSLATION_STATUS_CHANGED
+    t === RunEventType.TRANSLATION_STATUS_CHANGED ||
+    t === RunEventType.DRIVE_CHANGED ||
+    t === RunEventType.DRIVE_SYNC ||
+    t === RunEventType.SCHEDULE_CARDS_CHANGED
   );
 }
 

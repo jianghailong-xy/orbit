@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"testing"
@@ -801,4 +803,102 @@ func TestSessionPoolTerminalMergeAllowsNilSupervisorOnly(t *testing.T) {
 		t.Fatal("commit without a resident supervisor was admitted")
 	}
 	release()
+}
+
+// A mode chosen while the engine was cold arrives only in the claim that wakes it. The run's job service keeps the
+// first claim's job and reads its live mode holder, so the claim adopts that holder and publishes its own mode there:
+// before, the holder went on saying the run's first mode (a read-only Kimi SubAgent of a session switched from Auto
+// to Default ran its shell calls with no card, 2026-11-20).
+func TestSessionPoolActivationPublishesTheClaimsModeToTheRunsLiveMode(t *testing.T) {
+	p := newSessionPool(1)
+	first := poolJob("a")
+	first.Agent.PermissionMode = "auto"
+	first.liveMode = &sessionLiveMode{mode: "auto"}
+	s, added := p.register(first, func() {}, false)
+	if !added {
+		t.Fatal("the session was not registered")
+	}
+	claim := poolJob("a")
+	claim.Agent.PermissionMode = "default"
+	if _, ok := p.activate(claim); !ok {
+		t.Fatal("the claim did not activate the supervisor")
+	}
+	if _, claimed, ok := p.reserveEngine(s, context.Background(), context.Background()); !ok || claimed != claim {
+		t.Fatalf("the supervisor did not adopt the claim: %v %p", ok, claimed)
+	}
+	if claim.liveMode != first.liveMode {
+		t.Fatal("the claim must share the run's live mode holder")
+	}
+	if got := first.liveMode.current(); got != "default" {
+		t.Fatalf("the run's live mode = %q after a Default claim, want default", got)
+	}
+	// What a read-only Kimi SubAgent started by the run's job service (whose job is the first claim) now reads.
+	child := subagentChildJob(first, AgentExecConfig{Provider: providerKimi}, subagentDefinition{Name: "explore", Readonly: true}, "run1", providerKimi, "")
+	if _, decided := readonlySubagentAnswer(child, "Bash"); decided {
+		t.Fatal("a read-only Kimi SubAgent of a session now in Default must file a card")
+	}
+}
+
+// The heartbeat's two signals (applyLeaseLoss): a session named released is detached for release, every other lease
+// loss for a takeover, and an answer from a control plane that sends no releasedSessionIds detaches as it always did.
+// A supervisor already detaching for a takeover stays a takeover: a later release does not turn it into a commit.
+func TestApplyLeaseLossTellsReleaseFromTakeover(t *testing.T) {
+	p := newSessionPool(3)
+	released := registerPoolSession(t, p, "released", true)
+	takenOver := registerPoolSession(t, p, "taken-over", true)
+	earlier := registerPoolSession(t, p, "earlier-takeover", true)
+	for _, s := range []*liveSession{released, takenOver, earlier} {
+		p.installDetach(s, func() {})
+	}
+	if _, detached := p.detachExpectedForTakeover(earlier); !detached {
+		t.Fatal("the earlier takeover did not detach")
+	}
+	supervisors, _ := p.heartbeatSnapshot()
+	applyLeaseLoss(p, supervisors, &HeartbeatResponse{
+		LeaseLostSessionIDs: []string{"released", "taken-over", "earlier-takeover"},
+		ReleasedSessionIDs:  []string{"released", "earlier-takeover"},
+	})
+	if !p.isDetaching(released) || !p.releasedOnDetach(released) {
+		t.Error("a session named released should be detaching for release")
+	}
+	if !p.isDetaching(takenOver) || p.releasedOnDetach(takenOver) {
+		t.Error("a lease lost without a release should be detaching for a takeover, which commits nothing")
+	}
+	if !p.isDetaching(earlier) || p.releasedOnDetach(earlier) {
+		t.Error("a supervisor already detaching for a takeover should stay a takeover")
+	}
+
+	// An older control plane: leaseLostSessionIds alone.
+	older := registerPoolSession(t, p, "older", true)
+	p.installDetach(older, func() {})
+	supervisors, _ = p.heartbeatSnapshot()
+	applyLeaseLoss(p, supervisors, &HeartbeatResponse{LeaseLostSessionIDs: []string{"older"}})
+	if !p.isDetaching(older) || p.releasedOnDetach(older) {
+		t.Error("an answer with no releasedSessionIds should detach for a takeover, as before")
+	}
+	for _, s := range []*liveSession{released, takenOver, earlier, older} {
+		p.finish(s)
+	}
+}
+
+// saveReleasedWork leaves a checkout with nothing to commit as it is, and one with a detached HEAD uncommitted.
+func TestSaveReleasedWorkEdges(t *testing.T) {
+	repo := initRepo(t)
+	base := mustGit(t, repo, "rev-parse", "HEAD")
+	checkout := filepath.Join(t.TempDir(), "wt")
+	mustGit(t, repo, "worktree", "add", "-b", "orbit/released-edge", checkout)
+	wt := &Worktree{Path: checkout, Branch: "orbit/released-edge", BaseSha: base, RepoDir: repo, Session: "s-edge"}
+	if sha, err := saveReleasedWork("s-edge", wt); err != nil || sha != "" {
+		t.Fatalf("a clean checkout should commit nothing; got %q, %v", sha, err)
+	}
+	mustGit(t, checkout, "checkout", "--detach")
+	if err := os.WriteFile(filepath.Join(checkout, "loose.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if sha, err := saveReleasedWork("s-edge", wt); err == nil || sha != "" {
+		t.Fatalf("a detached checkout should be refused, its work left uncommitted; got %q, %v", sha, err)
+	}
+	if head := mustGit(t, checkout, "rev-parse", "HEAD"); head != base {
+		t.Errorf("nothing should be committed on a detached HEAD; HEAD moved to %s", head)
+	}
 }

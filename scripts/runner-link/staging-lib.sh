@@ -43,6 +43,10 @@ compose_files() {
   fi
   if [ "$(setting STAGING_GATEWAYS 1)" = 2 ]; then
     printf '%s\n' -f "$here/staging.gateways.compose.yml"
+    # The load test's settings for the second node too, after its own definition so that they win.
+    if [ "$(setting STAGING_LOADGEN 0)" = 1 ]; then
+      printf '%s\n' -f "$here/staging.loadgen.gateways.compose.yml"
+    fi
   fi
   if [ "$(setting STAGING_SPREAD 0)" = 1 ]; then
     printf '%s\n' -f "$here/staging.spread.compose.yml"

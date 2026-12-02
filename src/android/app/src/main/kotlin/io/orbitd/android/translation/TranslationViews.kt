@@ -34,15 +34,21 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.management.LocalTranslation
+import io.orbitd.android.text.LocalTaskLinkCards
 import io.orbitd.android.text.MarkdownText
+import io.orbitd.android.text.TaskLinkList
+import io.orbitd.android.text.TaskLinkPlacement
 
 /** Settings › Translation's words, identical on Web (`TRANSLATION_COPY`, SettingsPage's Translation card) and iOS/macOS. */
 object TranslationCopy {
@@ -73,6 +79,7 @@ object TranslationCopy {
     const val SEND_FAILED = "Couldn't translate, so it wasn't sent"
     const val RETRY = "Retry"
     const val SEND_AS_WRITTEN = "Send as written"
+    const val CANCEL = "Cancel"
     const val REPLY_PENDING = "Translates when the reply is done"
     const val REPLY_FAILED = "Couldn't translate this reply"
     // Both languages in a conversation (frames 2–4).
@@ -172,34 +179,49 @@ internal fun inlineCode(english: String, ground: Color): AnnotatedString = build
  * tables and images are drawn once, from the translation. Never collapsed.
  */
 @Composable
-fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> Unit, modifier: Modifier = Modifier) {
+fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> Unit, modifier: Modifier = Modifier, tail: AnnotatedString? = null) {
+    // In a conversation view a pair whose translation is nothing but a task reference is its card (no bullet beside it), and two or
+    // more in a row one task list, drawn once from the translation (TaskLinkPlacement.interleaved).
+    val taskCards = LocalTaskLinkCards.current != null
+    val runs = remember(pairs, taskCards) {
+        if (taskCards) TaskLinkPlacement.interleaved(pairs) else pairs.map { TaskLinkPlacement.Run.Item(it) }
+    }
+    // The tail ends the last pair's original; a reply ending in a task list or a pair with none (code, a table) has it on its own line.
+    val lastPair = (runs.lastOrNull() as? TaskLinkPlacement.Run.Item)?.item?.takeIf { it.original != null }
     Column(modifier.fillMaxWidth().testTag("translation-interleaved"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        pairs.forEach { pair ->
+        runs.forEach { run ->
+            val pair = when (run) {
+                is TaskLinkPlacement.Run.Item -> run.item
+                is TaskLinkPlacement.Run.Card -> { InterleavedWords(run.item, open, Modifier.padding(start = (run.item.depth * 24).dp)); return@forEach }
+                is TaskLinkPlacement.Run.Group -> { TaskLinkList(run.refs, open); return@forEach }
+            }
             val indent = Modifier.padding(start = (pair.depth * 24).dp, top = if (pair.kind == Translation.BlockKind.HEADING) 4.dp else 0.dp)
             when (pair.kind) {
                 // The marker drawn here, as MarkdownText draws a list's, so the original sits under the item's words.
                 Translation.BlockKind.ITEM -> Row(indent) {
                     Text(pair.number?.let { "$it. " } ?: "• ", Modifier.widthIn(min = 24.dp))
-                    InterleavedWords(pair, open, Modifier.weight(1f))
+                    InterleavedWords(pair, open, Modifier.weight(1f), tail?.takeIf { pair === lastPair })
                 }
                 Translation.BlockKind.QUOTE -> Row(indent.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
-                    InterleavedWords(pair, open)
+                    InterleavedWords(pair, open, tail = tail?.takeIf { pair === lastPair })
                 }
-                else -> InterleavedWords(pair, open, indent)
+                else -> InterleavedWords(pair, open, indent, tail?.takeIf { pair === lastPair })
             }
         }
+        if (lastPair == null) tail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
 /** One pair's words: the translated block, and its original right under it in the bilingual style. */
 @Composable
-private fun InterleavedWords(pair: Translation.BilingualPair, open: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun InterleavedWords(pair: Translation.BilingualPair, open: (String) -> Unit, modifier: Modifier = Modifier, tail: AnnotatedString? = null) {
     val muted = footColor()
     val code = MaterialTheme.colorScheme.surfaceVariant
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         MarkdownText(pair.text, open = open)
         pair.original?.let { original ->
-            Text(remember(original, code) { inlineCode(original, code) }, Modifier.testTag("translation-original"),
+            val words = remember(original, code) { inlineCode(original, code) }
+            Text(if (tail != null) words + tail else words, Modifier.testTag("translation-original"),
                 color = muted, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -212,7 +234,7 @@ private fun InterleavedWords(pair: Translation.BilingualPair, open: (String) -> 
  */
 @Composable
 fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Modifier = Modifier,
-    agentLanguage: String = LocalTranslation.current.agentLanguage) {
+    agentLanguage: String = LocalTranslation.current.agentLanguage, tail: AnnotatedString? = null) {
     var open by remember(english) { mutableStateOf(false) }
     val lines = Translation.bilingualLineCount(english)
     val collapsed = collapsible && !open && lines > Translation.BILINGUAL_COLLAPSE_LINES
@@ -224,13 +246,36 @@ fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Mo
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
         }
         val code = MaterialTheme.colorScheme.surfaceVariant
-        Text(remember(english, code) { inlineCode(english, code) }, Modifier.testTag(if (collapsed) "translation-english-collapsed" else "translation-english-text")
+        val words = remember(english, code) { inlineCode(english, code) }
+        // A reply's tail ends the English's last line; while that line is out of sight, it follows "Show English · N lines".
+        Text(if (tail != null && !collapsed) words + tail else words, Modifier.testTag(if (collapsed) "translation-english-collapsed" else "translation-english-text")
             .then(if (collapsed) Modifier.graphicsLayer { alpha = 0.99f }.drawWithContent {
                 drawContent()
                 drawRect(Brush.verticalGradient(0.4f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
             } else Modifier),
             color = muted, style = MaterialTheme.typography.bodySmall, maxLines = if (collapsed) 2 else Int.MAX_VALUE)
-        if (collapsed) FootAction(TranslationCopy.showEnglishLabel(lines, agentLanguage), muted) { open = true }
+        if (collapsed) Row(verticalAlignment = Alignment.CenterVertically) {
+            FootAction(TranslationCopy.showEnglishLabel(lines, agentLanguage), muted) { open = true }
+            tail?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+        }
+    }
+}
+
+/**
+ * A reply's foot drawn at the end of its last line (docs/mocks/translation-bilingual-hover, web `.chat-translate-foot.is-tail`):
+ * "  Translated · Hide original", in the line but clear and inert until [shown], so showing it never re-wraps the text.
+ */
+@Composable
+fun replyTail(lead: String, action: String, shown: Boolean, onPress: () -> Unit): AnnotatedString {
+    val color = if (shown) footColor() else Color.Transparent
+    val size = MaterialTheme.typography.labelSmall.fontSize
+    return buildAnnotatedString {
+        withStyle(SpanStyle(color = color, fontSize = size)) {
+            append("  $lead · ")
+            val actionStyle = SpanStyle(color = color, fontSize = size, textDecoration = TextDecoration.Underline)
+            if (shown) withLink(LinkAnnotation.Clickable("translation-action:$action", TextLinkStyles(actionStyle)) { onPress() }) { append(action) }
+            else withStyle(actionStyle) { append(action) }
+        }
     }
 }
 
@@ -324,11 +369,12 @@ fun TranslationChip(text: String) {
 /**
  * The owner's message (board frames 4–6, web `UserTranslationFoot`): "Show original" ↔ "Show translation" once delivered, the press
  * alone (docs/mocks/translation-foot-one-line, B); the "Translating…" chip while held; and, held because the translation failed (1A), why
- * ([TranslationFailureCopy.message], e.g. "The translator didn't answer in time, so it wasn't sent") · Retry · Send as written. A message sent as written has no foot.
+ * ([TranslationFailureCopy.message], e.g. "The translator didn't answer in time, so it wasn't sent") · Retry · Send as written · Cancel
+ * (only where [cancel] can withdraw it). A message sent as written has no foot.
  */
 @Composable
 fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> Unit, retry: (() -> Unit)?, sendAsWritten: (() -> Unit)?,
-    modifier: Modifier = Modifier, bilingual: Boolean = false, originalHidden: Boolean = false, onHideOriginal: (() -> Unit)? = null) {
+    modifier: Modifier = Modifier, bilingual: Boolean = false, originalHidden: Boolean = false, onHideOriginal: (() -> Unit)? = null, cancel: (() -> Unit)? = null) {
     val muted = footColor()
     // Both languages on: the English is in the message, so there is nothing to flip to (mark C); "Hide original" hides it.
     if (bilingual && turn.state == Translation.TurnState.DONE) {
@@ -343,11 +389,12 @@ fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> 
         Translation.TurnState.FAILED -> {
             val error = MaterialTheme.colorScheme.error
             Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                // The reason's sentence wraps on a narrow phone; Retry and Send as written keep their width beside it.
+                // The reason's sentence wraps on a narrow phone; the presses keep their width beside it.
                 Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus) ?: TranslationCopy.SEND_FAILED, Modifier.weight(1f, fill = false),
                     color = error, style = MaterialTheme.typography.labelSmall)
                 Sep(error); FootAction(TranslationCopy.RETRY, error, retry)
                 Sep(error); FootAction(TranslationCopy.SEND_AS_WRITTEN, error, sendAsWritten)
+                cancel?.let { Sep(error); FootAction(TranslationCopy.CANCEL, error, it) }
             }
         }
         Translation.TurnState.DONE -> Row(modifier.testTag("translation-foot"), verticalAlignment = Alignment.CenterVertically) {

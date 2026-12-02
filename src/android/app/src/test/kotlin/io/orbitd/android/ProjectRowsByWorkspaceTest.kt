@@ -37,7 +37,8 @@ class ProjectRowsByWorkspaceTest {
     private val dev = "w-dev"
     private val project = "p-search"
     private val title = "Search moves to the new index"
-    private val hint = "Part of $title · open its sessions"
+    /** The mark's hover words, with the progress the sidebar read brings (owner 2026-11-29: the mark itself names the project). */
+    private val hint = "$title · 10/12 done · open its sessions"
     private fun ago(minutes: Long) = Instant.now().minusSeconds(minutes * 60).toString()
     private fun session(id: String, name: String, workspace: String, minutes: Long, role: String? = "TASK", lifecycle: String = "OPEN") =
         DirectorySession(id, name, status = "AWAITING_INPUT", runState = "AWAITING_INPUT", lifecycleState = lifecycle, workspaceId = workspace,
@@ -94,16 +95,16 @@ class ProjectRowsByWorkspaceTest {
 
     @Test fun whereTheCoordinatorDoesNotRunItsMembersAreRowsLedByTheProjectsProgress() {
         show(prod)
-        // The progress comes with the sidebar's read.
-        compose.waitUntil(30_000) { exists(hasText("10/12") and hasAnyAncestor(hasRowMenu("Options for Production deploy")), unmerged = true) }
+        // The progress comes with the sidebar's read, in what the mark says to a screen reader.
+        compose.waitUntil(30_000) { exists(marked("Production deploy"), unmerged = true) }
         compose.onAllNodes(projectRow()).assertCountEquals(0)
         for (name in listOf("Production read-only check", "Production deploy")) {
             compose.onNode(marked(name), useUnmergedTree = true).assertExists()
-            compose.onNode(hasText("10/12") and hasAnyAncestor(hasRowMenu("Options for $name")), useUnmergedTree = true).assertExists()
+            compose.onNode(hasText("SMTN") and hasAnyAncestor(hasRowMenu("Options for $name")), useUnmergedTree = true).assertExists()
             compose.onNode(hasText("The reply of $name.") and hasAnyAncestor(hasRowMenu("Options for $name")), useUnmergedTree = true).assertExists()
         }
         // The workspace's ordinary session carries no mark, and every row is in its own time order.
-        compose.onAllNodes(hasTestTag("project-progress-chip") and hasAnyAncestor(hasRowMenu("Options for Certificate rotation script")),
+        compose.onAllNodes(hasTestTag("session-project-mark:$project") and hasAnyAncestor(hasRowMenu("Options for Certificate rotation script")),
             useUnmergedTree = true).assertCountEquals(0)
         assertEquals(listOf("Certificate rotation script", "Production read-only check", "Production deploy"), rows())
     }

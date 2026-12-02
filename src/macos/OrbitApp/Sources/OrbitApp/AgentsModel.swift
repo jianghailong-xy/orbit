@@ -26,6 +26,8 @@ final class AgentsModel {
     /// The online machines no workspace is on yet, each a Set up row after the workspaces (board rule
     /// 9). Empty until the workspace list has answered: every machine would read as bare until it lands.
     private(set) var machinesToSetUp: [MachineToSetUp] = []
+    /// Every machine of the account, for the Workspaces group's + (docs/mocks/new-workspace-form/02-apple-entry).
+    private(set) var newWorkspaceMachines: [NewWorkspaceMachine] = []
     /// The first runner online: where an account with no workspace lands, and where New session goes.
     private(set) var firstOnlineMachine: String?
     /// A workspace list from the server is in hand, not one a launch snapshot left.
@@ -52,8 +54,8 @@ final class AgentsModel {
     /// keys, and what each engine can run on. Read when that page asks, unlike the catalogue above.
     private(set) var ownKeys: [ConfiguredProvider] = []
     private(set) var ownKeysState = ListLoadState()
-    /// Every provider with its models' SubAgent tiers (GET /providers/subagent-tiers): the Infrastructure
-    /// page's Model tiers and an Agent's SubAgents provider list. Nil until read.
+    /// Every provider with its models' SubAgent tiers (GET /providers/subagent-tiers): the Model routing
+    /// page's models and an Agent's SubAgents provider list. Nil until read.
     private(set) var subagentTiers: SubagentTiersResponse?
     private(set) var subagentTiersFailed = false
     /// The shared Codex pools this account is in (GET /providers/shared-pools), read into their own
@@ -260,11 +262,17 @@ final class AgentsModel {
         }
     }
 
-    /// Set or clear (nil) the owner's tier for one model of their own key, then read the table again.
-    /// Answers why it failed, or nil.
-    func setModelTier(providerID: String, model: String, tier: String?) async -> String? {
+    /// How each model's SubAgent runs went in a period (GET /tasks/model-routing/report/subagents): the Model routing
+    /// page's runs beside each model's tier. Read by the page itself, each time its period changes.
+    func subagentRoutingReport(_ period: ModelRoutingPeriod) async throws -> SubagentRoutingReport {
+        try await api.subagentRoutingReport(since: period.since(now: Date()))
+    }
+
+    /// Set or clear (nil) the owner's tier for one model (of their own key, or of a built-in engine's catalogue),
+    /// then read the table again. Answers why it failed, or nil.
+    func setModelTier(path: String, model: String, tier: String?) async -> String? {
         do {
-            try await api.setModelTier(providerID: providerID, model: model, tier: tier)
+            try await api.setModelTier(path: path, model: model, tier: tier)
         } catch {
             return SubagentSettings.tierSaveFailed + ": " + APIClient.failureReason(error)
         }
@@ -420,6 +428,8 @@ final class AgentsModel {
         guard workspacesAnswered else { return }
         let machines = AgentListLogic.machinesToSetUp(runners: runnerRows, agents: items, managedStatus: managedStatus)
         if machines != machinesToSetUp { machinesToSetUp = machines }
+        let offered = AgentListLogic.newWorkspaceMachines(runners: runnerRows, agents: items, managedStatus: managedStatus)
+        if offered != newWorkspaceMachines { newWorkspaceMachines = offered }
         let first = runnerRows.first { AgentListLogic.isOnline($0) || ManagedRunnerLogic.managedSetupState(runnerID: $0.id, status: managedStatus) != nil }?.id
         if first != firstOnlineMachine { firstOnlineMachine = first }
     }

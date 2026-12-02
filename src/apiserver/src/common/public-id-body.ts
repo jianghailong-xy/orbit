@@ -130,13 +130,28 @@ export function addTwins(value: unknown, replaceSource: boolean, depth = 0): unk
  * filter that re-derived it from the path would be re-deriving it from the thing the marker exists
  * to stop being the test (see `machine-protocol.ts`).
  */
-const BOUNDARY = Symbol('orbit:public-id:replace-source');
+const BOUNDARY = Symbol('orbit:public-id:boundary');
+const MACHINE = Symbol('orbit:public-id:machine');
 
-export function rememberBoundary(host: ArgumentsHost, replaceSource: boolean): void {
+export function rememberBoundary(host: ArgumentsHost, replaceSource: boolean, machine = false): void {
   // A global enhancer is not promised an HTTP context, and specs drive `intercept` with a bare
   // `{ getClass }` stub. Nothing to park it on, and nothing downstream that could read it.
   if (host.getType?.() !== 'http') return;
-  (host.switchToHttp().getRequest() as Record<symbol, unknown>)[BOUNDARY] = replaceSource;
+  const request = host.switchToHttp().getRequest() as Record<symbol, unknown>;
+  request[BOUNDARY] = replaceSource;
+  request[MACHINE] = machine;
+}
+
+/**
+ * Whether the answer belongs to the machine protocol (`machine-protocol.ts`): the surface that
+ * keeps UUIDs. It carries no twin either — every id there is a key the runner already holds, no
+ * runner reads a `*PublicId` field (src/runner-go has none), and on a reclaim snapshot of every
+ * open session the twins were bytes on a frame the link could not carry (2026-11-29). Unknown — a
+ * refusal decided before the interceptor ran — is not the machine protocol, so its twin stays.
+ */
+export function machineProtocolOf(host: ArgumentsHost): boolean {
+  if (host.getType?.() !== 'http') return false;
+  return (host.switchToHttp().getRequest() as Record<symbol, unknown>)[MACHINE] === true;
 }
 
 /**

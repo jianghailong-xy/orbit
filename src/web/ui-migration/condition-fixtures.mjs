@@ -100,8 +100,8 @@ function schedule(over) {
   const { ws: _ws, ...rest } = over;
   return {
     intent: '', prompt: '', ruleText: '', timezone: 'UTC', workspaceId: ws.id, workspaceName: ws.name,
-    agentId: null, agentName: null, engine: 'claude', accessLevel: access, may: '', runLimitMinutes: 30, runsPerWeek,
-    envelope: { workspaceId: ws.id, accessLevel: access, runsPerWeek, runLimitMinutes: 30 },
+    agentId: null, agentName: null, engine: 'claude', accessLevel: access, may: '', runsPerWeek,
+    envelope: { workspaceId: ws.id, accessLevel: access, runsPerWeek },
     state: 'ACTIVE', heldReason: null, endedReason: null, note: null, revision: 1, startAt: '2026-11-17T09:20:00.000Z',
     endAt: null, nextDueAt: null, consecutiveFailures: 0, createdFromSessionId: null, createdAt: '2026-11-17T09:20:00.000Z',
     endedAt: null, condition: null, lastRun: null, pausedAt: null,
@@ -231,7 +231,7 @@ function envelopeLines(ws, access, runs) {
   return {
     runsIn: { workspaceId: ws.id, workspaceName: ws.name, engine: 'claude', text: `${ws.name} · Claude agent` },
     may: { accessLevel: access, text: access },
-    costs: { runsPerWeek: runs, runLimitMinutes: 30, text: '' },
+    costs: { runsPerWeek: runs, text: '' },
   };
 }
 

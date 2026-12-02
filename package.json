@@ -1,6 +1,6 @@
 {
   "name": "orbit",
-  "version": "0.1.261-beta.60",
+  "version": "0.1.261-beta.133",
   "private": true,
   "description": "Orbit — AI Agent task scheduling platform (control plane + distributed coding-agent runners)",
   "license": "MIT",
@@ -11,10 +11,14 @@
   ],
   "overrides": {
     "@nestjs/cli": {
-      "minimatch": "^11.0.1"
+      "minimatch": "^11.0.10"
+    },
+    "@prisma/config": {
+      "effect": "3.22.1"
     },
     "basic-ftp": "^6.2.4",
     "deepmerge-ts": "^8.0.2",
+    "cross-spawn": "^7.1.2",
     "katex": "^0.18.2",
     "mysql2": "^3.24.3",
     "multer": "^2.5.0",
@@ -44,6 +48,7 @@
     "test:upgrade-runner-link": "node --test test/upgrade-runner-link.test.mjs",
     "test:upgrade-two-stage": "node --test test/upgrade-two-stage.test.mjs",
     "test:pg-backup-offhost": "node --test test/pg-backup-offhost.test.mjs",
+    "test:pg-backup-s3": "node --test test/pg-backup-s3.test.mjs",
     "test:macos-runner-signing": "node --test test/macos-runner-signing.test.mjs",
     "test:compose-topology": "node --test --test-reporter=tap test/compose-topology.test.mjs",
     "test:sidecar-removal-orphans": "node --test --test-reporter=tap test/sidecar-removal-orphans.test.mjs",
@@ -56,6 +61,6 @@
     "github-slugger": "2.0.0",
     "markdown-it": "15.0.3",
     "markdown-link-check": "3.15.0",
-    "markdownlint": "0.41.1"
+    "markdownlint": "0.42.2"
   }
 }

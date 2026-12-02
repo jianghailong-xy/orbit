@@ -1,5 +1,6 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.directory.RunningOverLimit
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import io.orbitd.android.cards.LocalQueuedHeld
 import io.orbitd.android.cards.QueuedFoot
 import io.orbitd.android.directory.QueuedGate
@@ -41,6 +45,20 @@ class RunnerUpdatingViewsTest {
 
     private fun text(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
         .config[SemanticsProperties.Text].joinToString("") { it.text }
+
+    /** Keep Free's hold (web `.chat-disk-low`): the reason, then Start anyway, which presses once and waits while pending. */
+    @Test fun theLowDiskCardSaysWhyAndEndsInStartAnyway() {
+        var pressed = 0
+        var pending by mutableStateOf(false)
+        compose.setContent { OrbitTheme { DiskLowCard(pending, { pressed++ }) } }
+        compose.onNodeWithTag("disk-low-card").assertExists()
+        compose.onNodeWithText("Low disk space").assertExists()
+        compose.onNodeWithText("This runner has less free disk space than its Keep Free setting. This session starts once space is freed.").assertExists()
+        compose.onNodeWithTag("start-anyway").assertTextEquals("Start anyway").assertIsEnabled().performClick()
+        assertEquals(1, pressed)
+        pending = true
+        compose.onNodeWithTag("start-anyway").assertIsNotEnabled()
+    }
 
     @Test fun theBlockSaysWhyAndHowLongWithNoButtonsUntilLaterIsHanded() {
         compose.setContent { OrbitTheme { RunnerUpdatingQueued(gate, "studio-mac", {}, now = now) } }
@@ -99,6 +117,80 @@ class RunnerUpdatingViewsTest {
         compose.setContent { OrbitTheme { QueuedFoot {} } }
         assertTrue(compose.onAllNodesWithTag("runner-updating-foot", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Queued").assertExists()
+    }
+
+    private val full = QueuedGate("runner_at_capacity", 16, queuedLimit = 16, queuedHeldByJobs = 0, since = now.minusSeconds(5 * 60L).toString(),
+        runNowAvailable = true)
+
+    private fun openFull(gate: QueuedGate, press: () -> Unit) {
+        compose.setContent { OrbitTheme {
+            RunnerUpdatingFoot(gate, "HPC", now = now, runNow = { RunNowAction(gate, "HPC", 16, 16, pending = false, press = press) })
+        } }
+        compose.onNodeWithTag("runner-updating-foot:reason", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+    }
+
+    /** docs/mocks/queued-run-now ①. */
+    @Test fun aFullRunnersPopoverOffersRunNowWithWhatItDoesUnderIt() {
+        var pressed = 0
+        openFull(full) { pressed++ }
+        // docs/mocks/runner-full-popover ④: the count, a meter of its 16 slots, then when it is sent.
+        assertEquals("HPC is running 16 of 16 sessions", text("capacity-pop:headline"))
+        assertEquals(16, compose.onAllNodesWithTag("capacity-meter:turn", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertTrue(compose.onAllNodesWithTag("capacity-legend", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        assertEquals("Sent as soon as one finishes. Waiting 5 min.", text("runner-updating-pop:text"))
+        assertEquals("Starts it as the 17th session on HPC. This turn only; the limit stays 16.", text("run-now:note"))
+        compose.onNodeWithTag("run-now").assertTextEquals("Run now").assertIsEnabled().performClick()
+        assertEquals(1, pressed)
+    }
+
+    /** docs/mocks/runner-full-popover ④: turns, slots background jobs hold, and a turn past the limit, each its own segment. */
+    @Test fun theMeterCountsTurnsJobsAndATurnPastTheLimit() {
+        openFull(full.copy(queuedActive = 17, queuedHeldByJobs = 4)) {}
+        fun count(kind: String) = compose.onAllNodesWithTag("capacity-meter:$kind", useUnmergedTree = true).fetchSemanticsNodes().size
+        assertEquals(listOf(13, 3, 0, 1), listOf("turn", "job", "free", "over").map(::count))
+        assertEquals("HPC is using all 16 slots", text("capacity-pop:headline"))
+        compose.onNode(hasText("13 running a turn"), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("4 background jobs"), useUnmergedTree = true).assertExists()
+    }
+
+    /** ③: at the extra cap the button explains, it does not run. */
+    @Test fun aRefusedRunNowIsDisabledOverTheServersSentence() {
+        val refusal = "HPC is already 2 over its limit, the most it can take. Wait, or stop another session."
+        openFull(full.copy(queuedActive = 18, runNowAvailable = false, runNowRefusal = refusal)) {}
+        assertEquals(refusal, text("run-now:note"))
+        compose.onNodeWithTag("run-now").assertIsNotEnabled()
+    }
+
+    @Test fun aServerThatOffersNoRunNowDrawsNoButton() {
+        openFull(full.copy(runNowAvailable = false)) {}
+        compose.onNodeWithTag("runner-updating-pop:text").assertExists()
+        assertTrue(compose.onAllNodesWithTag("run-now").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun theUpdatesPopoverHasNoRunNow() {
+        compose.setContent { OrbitTheme { RunnerUpdatingFoot(gate, "HPC", now = now, runNow = { RunNowAction(full, "HPC", 16, 16, false) {} }) } }
+        compose.onNodeWithTag("runner-updating-foot:reason", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithTag("run-now").fetchSemanticsNodes().isEmpty())
+    }
+
+    /** ②. */
+    @Test fun aTurnOverTheLimitReadsRunningWithItsTagWhichExplainsItself() {
+        compose.setContent { OrbitTheme { RunningOverLimitFoot(RunningOverLimit(17, 16, "HPC")) } }
+        compose.onNodeWithText("Running").assertExists()
+        assertEquals("over limit · 17/16", text("over-limit"))
+        compose.onNodeWithTag("over-limit", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertEquals("Started over HPC's limit by you", text("over-limit:hint"))
+    }
+
+    @Test fun theTagSitsUnderTheMessageThatOpenedTheTurnStillRunning() {
+        fun event(type: String, seq: Long, steer: Boolean = false) = io.orbitd.android.core.realtime.RunEvent(type, seq,
+            kotlinx.serialization.json.buildJsonObject { if (steer) put("steer", kotlinx.serialization.json.JsonPrimitive(true)) }, "t$seq")
+        assertEquals(1L, openTurnUserSeq(listOf(event("user", 1), event("assistant", 2), event("user", 3, steer = true))))
+        assertNull(openTurnUserSeq(listOf(event("user", 1), event("turn_end", 2))))
+        assertNull(openTurnUserSeq(emptyList()))
     }
 
     @Test fun onlyATurnWaitingForItsOwnTurnIsHeld() {

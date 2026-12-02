@@ -32,6 +32,8 @@ export type SessionOpenedBy =
   | 'COORDINATOR_JUDGMENT'
   | 'TASK_LIST_CONSOLE'
   | 'WIKI_CHAT'
+  /** A chat opened from Drive (drive/drive-chat.ts, migration 1680). */
+  | 'DRIVE_CHAT'
   | 'FEISHU'
   | 'SERVICE_TOKEN'
   | 'MENTION_REPLY'
@@ -184,6 +186,38 @@ export async function lastProviderByWorkspace(
     seeds.set(r.workspace_id, { engine, provider: r.provider, providerBuiltin: r.provider_builtin, model: r.model ?? null });
   }
   return seeds;
+}
+
+/**
+ * The seed of a workspace with no history on the owner's managed runner, as `lastProviderByWorkspace` answers it for
+ * one, read from the mapping alone, so it holds before any such workspace exists: the runner's `initialProvider` once
+ * it was READY (a built-in engine, or one of the owner's keys on the engine its row names), else the owner's key READY
+ * would record (managedFirstSessionKey), else the floor. The Drive chat's composer starts from it
+ * (docs/drive-chat-runs-on-cloud.md S4): the owner's Drive-chat workspace takes only Drive chats, which no seed counts.
+ */
+export async function managedRunnerSeed(
+  prisma: Prisma.TransactionClient,
+  ownerId: string,
+  initialProvider: string | null,
+): Promise<AgentProviderSeed> {
+  if (initialProvider) {
+    const engine = recordedEngine(initialProvider);
+    if (engine) return { engine, provider: initialProvider, providerBuiltin: true, model: null };
+    return {
+      engine: await legacySessionEngine(prisma, { provider: initialProvider, providerBuiltin: false, ownerId }),
+      provider: initialProvider,
+      providerBuiltin: false,
+      model: null,
+    };
+  }
+  const key = await managedFirstSessionKey(prisma, ownerId);
+  if (!key) return DEFAULT_AGENT_PROVIDER;
+  return {
+    engine: await legacySessionEngine(prisma, { provider: key, providerBuiltin: false, ownerId }),
+    provider: key,
+    providerBuiltin: false,
+    model: null,
+  };
 }
 
 /** The seed for one workspace, with the floor applied. */

@@ -327,7 +327,7 @@ class ComposerDeviceTest {
         val original=instrument.context.assets.open("composer-images/exif-6.jpg").use { it.readBytes() }
         resolver.openOutputStream(uri)!!.use { it.write(original) }
         resolver.update(uri,ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING,0) },null,null)
-        // API29 DocumentsUI obtains image metadata from the media scan, unlike the new picker.
+        // API29 DriveUI obtains image metadata from the media scan, unlike the new picker.
         val path=resolver.query(uri,arrayOf(MediaStore.Images.Media.DATA),null,null,null)!!.use { it.moveToFirst();it.getString(0) }
         val scanned=java.util.concurrent.CountDownLatch(1)
         android.media.MediaScannerConnection.scanFile(app,arrayOf(path),arrayOf("image/jpeg")) { _,_ -> scanned.countDown() }
@@ -396,6 +396,119 @@ class ComposerDeviceTest {
             assertEquals(2,stats()["attachments"]!!.jsonObject.size)
         } finally { resolver.delete(uri,null,null) }
     }
+    /** `@` a recent session, `#` a project, a pasted session link, and one backspace that takes a chip whole (docs/composer-references-design.md
+     * rev. 3; boards docs/mocks/session-at-references 02, 04, 06, 09). Typed through the keyboard's own InputConnection, as a soft keyboard
+     * types: what the server is sent is the fixture's record of the turn. */
+    @Test fun atAndHashReferencesBecomeLinksOnSend() = journey("composer-references") {
+        val project = "01a0cca7-8609-70ed-a0e2-d4b55b832b69"
+        val deploy = "01a0cca7-8609-70ed-a0e2-d4b55b832c01"
+        val upgrade = "01a0cca7-8609-70ed-a0e2-d4b55b832c05"
+        login()
+        // The conversation belongs to a project, which `#` lists first. Given after the list is read, which files a member session under its
+        // project, so the home list still shows the conversation to open.
+        control("""{"extraDetail":{"projectMembership":{"projectId":"$project","projectTitle":"Runner link hardening","isCoordinator":false}}}""")
+        compose.runOnIdle { app.realtime.refreshSession() }
+        compose.waitUntil(10000) { (app.realtime.state.value.session?.snapshot?.detail?.get("projectMembership") as? JsonObject) != null }
+        // A loaded emulator can show the system process's "isn't responding" over the app, which takes the keyboard's focus and the
+        // screenshot: it is not this app's, and it is closed (as CoordinatorHandoffDeviceTest does).
+        fun calm() {
+            instrument.uiAutomation.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS").close()
+            systemNode("Wait")?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            compose.waitForIdle()
+        }
+        fun shot(name: String) { calm(); SystemClock.sleep(500); capture(name) }
+        calm()
+        compose.onNodeWithTag("composer-input").performClick()
+        fun editor(view: View): View? {
+            if (view.onCheckIsTextEditor()) return view
+            if (view is ViewGroup) for (i in 0 until view.childCount) editor(view.getChildAt(i))?.let { return it }
+            return null
+        }
+        fun ime(type: (android.view.inputmethod.InputConnection) -> Unit) {
+            compose.runOnIdle { type(editor(compose.activity.window.decorView)!!.onCreateInputConnection(EditorInfo())!!) }
+            compose.waitForIdle()
+        }
+        fun row(title: String) = hasTestTag("composer-ref-row") and hasText(title, substring = true)
+        fun awaitRow(title: String) = compose.waitUntil(15000) { compose.onAllNodes(row(title)).fetchSemanticsNodes().isNotEmpty() }
+        fun pick(title: String) = compose.onNode(row(title)).performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+        fun draft() = model.state.value.draft.text
+
+        // `@`: the most recent sessions, without this conversation and without the task run the server also answered.
+        ime { it.commitText("@", 1) }
+        awaitRow("Deploy main to staging")
+        awaitRow("Help center article sweep")
+        assertTrue(compose.onAllNodes(row("Composer conversation")).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(row("Task: write the release notes")).fetchSemanticsNodes().isEmpty())
+        awaitText("Recent sessions"); awaitText("Running"); awaitText("Failed"); awaitText("Waiting on you")
+        shot("at-menu")
+
+        // Picked, the title is a chip; one backspace (the keyboard's delete before the caret) takes it and its space.
+        pick("Deploy main to staging")
+        compose.waitUntil(5000) { draft() == "@Deploy main to staging " }
+        // The pick closes the menu: the chip is not a new query.
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("composer-ref-menu").fetchSemanticsNodes().isEmpty() }
+        shot("chip-before-backspace")
+        ime { it.deleteSurroundingText(1, 0) }
+        compose.waitUntil(5000) { draft() == "" }
+        shot("chip-after-backspace")
+        // A hardware keyboard's Delete at the chip's end does the same.
+        ime { it.commitText("@Upg", 1) }
+        awaitRow("Upgrade compose stack"); pick("Upgrade compose stack")
+        compose.waitUntil(5000) { draft() == "@Upgrade compose stack " }
+        calm()
+        instrument.sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
+        compose.waitUntil(5000) { draft() == "" }
+
+        // The message: a typed `@depl` query, a `#` project, and a pasted session page link.
+        ime { it.commitText("Why does @depl", 1) }
+        awaitText("matching “depl”"); awaitRow("Deploy main to staging")
+        assertTrue(compose.onAllNodes(row("Upgrade compose stack")).fetchSemanticsNodes().isEmpty())
+        pick("Deploy main to staging")
+        ime { it.commitText("still show Running? See #", 1) }
+        awaitRow("Runner link hardening"); awaitRow("Help center")
+        awaitText("This conversation's project · 3 of 8 tasks done")
+        shot("hash-menu")
+        pick("Runner link hardening")
+        ime { it.commitText("and ", 1) }
+        val pasted = "$server/sessions/${io.orbitd.android.navigation.ObjectId.toPublic(upgrade)}"
+        ime { it.commitText(pasted, 1) }
+        compose.waitUntil(15000) { draft().endsWith("and @Upgrade compose stack") }
+        shot("pasted-link-chip")
+        assertEquals("Why does @Deploy main to staging still show Running? See #Runner link hardening and @Upgrade compose stack", draft())
+
+        ready()
+        clickSendWhenEnabled()
+        compose.waitUntil(10000) { stats()["uniqueTurns"]!!.jsonPrimitive.int == 1 }
+        val sent = stats()["turns"]!!.jsonObject.values.single().jsonObject["request"]!!.jsonObject["content"]!!.jsonPrimitive.content
+        File(evidence, "composer-references-sent.txt").writeText(sent + "\n")
+        assertEquals("Why does [Deploy main to staging](orbit-session:$deploy) still show Running? See " +
+            "[Runner link hardening](orbit-project:$project) and [Upgrade compose stack](orbit-session:${io.orbitd.android.navigation.ObjectId.toPublic(upgrade)})", sent)
+        compose.waitUntil(10000) { model.state.value.draft.pending == null }
+        SystemClock.sleep(1500)
+        shot("sent")
+    }
+    /**
+     * Files → Storage with a full Drive (docs/mocks/drive-account-quota/02-storage): 52.1 GiB of a 50 GiB Drive quota, 8.3 GiB of
+     * everything else. The attachments read still carries the 50 GiB attachment quota production had before the Drive quota, so
+     * one capture serves before (the page drew that) and after (the page draws the Drive's).
+     */
+    @Test fun driveStorageQuota() = journey("drive-storage") {
+        val gib = 1024L * 1024 * 1024
+        login("""{"driveUsage":{"totalBytes":${(60.4 * gib).toLong()},"driveBytes":${(52.1 * gib).toLong()},"trashBytes":${(4.8 * gib).toLong()},
+            "otherBytes":${(8.3 * gib).toLong()},"quotaBytes":${50 * gib}},
+            "storageUsage":{"totalBytes":${(8.3 * gib).toLong()},"fileCount":3120,"quotaBytes":${50 * gib},"projects":[],"tasks":[],
+            "weeks":[{"weekStart":"2026-11-23","bytes":${2 * gib}},{"weekStart":"2026-11-30","bytes":${5 * gib}}]}}""")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Open navigation").performClick()
+        val driveTab = hasText("Drive") and SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab)
+        compose.waitUntil(15000) { compose.onAllNodes(driveTab).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(driveTab).performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-row").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("drive-storage-row").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("drive-storage-total").fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(1200)
+        capture("drive-storage-full")
+    }
     private fun login(setup: String? = null) {
         compose.waitUntil(10000) { app.session.state.value !is AuthState.Restoring }
         runBlocking { app.session.logout() }; control("""{"reset":true}""")
@@ -411,6 +524,35 @@ class ComposerDeviceTest {
         compose.waitUntil(10000) { app.realtime.state.value.session?.fresh==true && model.state.value.loaded }
         if (setup == null) awaitText("No messages yet")
     }
+    /** A new session's first message waits as the bubble in the engine picker's place (docs/mocks/composer-sending-bubble/03-new-session.html):
+     * Sending… while the create is out; past 20 s Not sent, and Retry resends the same clientRequestId — one session, never two. */
+    @Test fun newSessionFirstMessageSendingBubbleStates() = journey("new-session-bubble") {
+        login()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.startNewSession()
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("new-session-engine") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        control("""{"createDelay":6}""")
+        compose.onNodeWithTag("composer-input").performTextInput("Build me a thing")
+        clickSendWhenEnabled()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("pending-send:sending").fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(1500); compose.waitForIdle(); capture("new-session-sending")
+        awaitCreatedSession()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.startNewSession()
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("new-session-engine") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        control("""{"createDelay":25}""")
+        compose.onNodeWithTag("composer-input").performTextInput("Second first message")
+        clickSendWhenEnabled()
+        compose.waitUntil(24000) { compose.onAllNodesWithTag("pending-send:not-sent").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle(); capture("new-session-not-sent")
+        control("""{"createDelay":0}""")
+        compose.onNodeWithTag("pending-send:retry").performClick()
+        awaitCreatedSession()
+        val ids = stats()["creations"]!!.jsonArray.map { it.jsonObject["clientRequestId"]!!.jsonPrimitive.content }
+        assertEquals("one create per message, the Retry added none", 2, ids.toSet().size)
+        assertEquals(2, ids.size)
+    }
+
     @Test fun newSessionUsesWorkspaceDraftAndNavigatesAfterCreation() = journey("new-session") {
         login()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -449,6 +591,65 @@ class ComposerDeviceTest {
         capture("after-back")
     }
 
+    /** A full runner holds the reader's next message, accepted but taken by no runner (web e90dc6fb93): its foot row reads
+     * `Queued · runner full · Cancel`, and Cancel takes it back to the composer. */
+    @Test fun aMessageAFullRunnerHoldsCanBeCancelled() = journey("runner-full-cancel") {
+        val held = "01a0cca7-8609-70ed-a0e2-d4b55b832b91"
+        login("""{"status":"PENDING","extraDetail":{"runState":"QUEUED","queuedReason":"runner_at_capacity","queuedActive":4,"queuedLimit":4},
+            "rows":[{"seq":1,"type":"user","turnId":"t-1","payload":{"text":"Start task 6"}},
+            {"seq":2,"type":"assistant","turnId":"t-1","payload":{"text":"Task 6 is filed and waiting for a runner."}},
+            {"seq":3,"type":"turn_end","turnId":"t-1","payload":{"subtype":"success"}}],
+            "queuedTurns":[{"id":"$held","turnId":"$held","kind":"message","placement":"accepted","content":"Why is task 6 still queued?","attachments":[]}]}""")
+        compose.waitUntil(20000) { compose.onAllNodes(hasTestTag("runner-updating-foot:cancel"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        capture("runner-full-cancel")
+        compose.onNodeWithTag("runner-updating-foot:cancel", useUnmergedTree = true).performClick()
+        compose.waitUntil(10000) { model.state.value.draft.text == "Why is task 6 still queued?" }
+        compose.waitUntil(10000) { compose.onAllNodes(hasTestTag("accepted:$held")).fetchSemanticsNodes().isEmpty() }
+        assertTrue(stats()["controls"]!!.jsonArray.any { it.jsonObject["turnId"]?.jsonPrimitive?.content == held })
+        capture("runner-full-cancelled")
+    }
+
+    /** A message a full runner holds, with the session row as `GET /sessions` sends it beside a capacity gate. */
+    private fun heldByFullRunner(active: Int, runNow: String) = """{"status":"PENDING",
+        "extraDetail":{"runState":"QUEUED","queuedReason":"runner_at_capacity","queuedActive":$active,"queuedLimit":16,"queuedHeldByJobs":0,
+        "queuedBurstLimit":2,"runningOverLimit":null,$runNow,
+        "lastTurnAt":"${java.time.Instant.now().minusSeconds(5 * 60L)}"},
+        "runnerExtra":{"name":"HPC","maxConcurrent":16,"activeSessions":$active,"burstConcurrent":2},
+        "rows":[{"seq":1,"type":"user","turnId":"t-1","payload":{"text":"Start task 6"}},
+        {"seq":2,"type":"assistant","turnId":"t-1","payload":{"text":"Task 6 is filed and waiting for a runner."}},
+        {"seq":3,"type":"turn_end","turnId":"t-1","payload":{"subtype":"success"}}],
+        "queuedTurns":[{"id":"01a0cca7-8609-70ed-a0e2-d4b55b832b92","turnId":"01a0cca7-8609-70ed-a0e2-d4b55b832b92","kind":"message",
+        "placement":"accepted","content":"Android: draw the session page the way iOS does.","attachments":[]}]}"""
+
+    private fun openRunnerFull() {
+        compose.waitUntil(20000) { compose.onAllNodes(hasTestTag("runner-updating-foot:reason"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("runner-updating-foot:reason", useUnmergedTree = true).performClick()
+        compose.waitUntil(10000) { compose.onAllNodes(hasTestTag("run-now:note"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** docs/mocks/queued-run-now ① and ②: Run now in the popover, then the turn running over the limit with its tag. */
+    @Test fun runNowStartsAHeldMessageOverTheLimit() = journey("run-now") {
+        login(heldByFullRunner(16, """"runNowAvailable":true,"runNowRefusal":null"""))
+        openRunnerFull()
+        compose.onNodeWithTag("run-now").assertIsEnabled()
+        capture("run-now-enabled")
+        compose.onNodeWithTag("run-now").performClick()
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("over-limit"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(stats()["controls"]!!.jsonArray.any { it.jsonObject["action"]?.jsonPrimitive?.content == "run-now" })
+        capture("over-limit")
+        compose.onNodeWithTag("over-limit", useUnmergedTree = true).performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(hasTestTag("over-limit:hint"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        capture("over-limit-hint")
+    }
+
+    /** ③: at the extra cap the button explains, it does not run. */
+    @Test fun runNowAtTheCapExplainsInsteadOfRunning() = journey("run-now-refused") {
+        login(heldByFullRunner(18, """"runNowAvailable":false,"runNowRefusal":"HPC is already 2 over its limit, the most it can take. Wait, or stop another session.""""))
+        openRunnerFull()
+        compose.onNodeWithTag("run-now").assertIsNotEnabled()
+        capture("run-now-disabled")
+    }
+
     @Test fun explicitRejectionRestoresMessageAndAttachmentThenResumes() = journey("rejected-send") {
         login()
         compose.runOnIdle { model.importAttachment(StagedAttachment("reject-file","retry.txt","text/plain"),
@@ -456,8 +657,10 @@ class ComposerDeviceTest {
         compose.waitUntil(10000) { model.state.value.draft.attachments.singleOrNull()?.remoteId != null }
         compose.onNodeWithTag("composer-input").performTextInput("拒绝后恢复同一草稿")
         control("""{"rejectTurnOnce":true}"""); clickSendWhenEnabled()
-        compose.waitUntil(10000) { !model.state.value.busy && model.state.value.error != null }
-        assertNull(model.state.value.draft.pending)
+        // Refused: the bubble reads Not sent, the words come back only with Put back (docs/mocks/composer-sending-bubble).
+        compose.waitUntil(10000) { !model.state.value.busy && model.state.value.notSentReason != null }
+        compose.onNodeWithTag("pending-send:put-back").performClick()
+        compose.waitUntil(10000) { model.state.value.draft.pending == null }
         compose.onNodeWithTag("composer-input").assertTextContains("拒绝后恢复同一草稿")
         assertEquals("retry.txt",model.state.value.draft.attachments.single().name)
         assertEquals(0,stats()["uniqueTurns"]!!.jsonPrimitive.int)
@@ -470,6 +673,43 @@ class ComposerDeviceTest {
         capture("resume-accepted")
     }
 
+    // The Sending… / Not sent bubble, each state photographed for docs/mocks/composer-sending-bubble (04-native-parity.html).
+    @Test fun sendingBubbleStates() = journey("sending-bubble") {
+        login()
+        control("""{"postDelay":6}"""); ready()
+        compose.onNodeWithTag("composer-input").performTextInput("Ship the quarterly report")
+        clickSendWhenEnabled()
+        compose.waitUntil(10000) { model.state.value.draft.pending != null && model.state.value.sending }
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("pending-send:sending").fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(1500); compose.waitForIdle(); capture("bubble-sending")
+        compose.waitUntil(20000) { !model.state.value.busy && model.state.value.draft.pending == null }
+        control("""{"postDelay":0}"""); SystemClock.sleep(2500); compose.waitForIdle(); capture("bubble-sent")
+        assertEquals(1, compose.onAllNodesWithText("Ship the quarterly report").fetchSemanticsNodes().size)
+        // Held past 20 s: the device ends the request and the bubble reads Not sent with why. The fixture takes it at 25 s, and its echo
+        // then replaces the bubble.
+        control("""{"postDelay":25}"""); ready()
+        compose.onNodeWithTag("composer-input").performTextInput("Second message that never gets an answer")
+        clickSendWhenEnabled()
+        compose.waitUntil(24000) { model.state.value.notSentReason == PendingSendCopy.NOT_ANSWERED }
+        compose.waitUntil(3000) { compose.onAllNodesWithTag("pending-send:not-sent").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle(); capture("bubble-not-sent-unanswered")
+        compose.waitUntil(30000) { model.state.value.draft.pending == null }
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("pending-send:not-sent").fetchSemanticsNodes().isEmpty() }
+        control("""{"postDelay":0}"""); SystemClock.sleep(1500); compose.waitForIdle(); capture("bubble-echo-replaced")
+        assertEquals(1, compose.onAllNodesWithText("Second message that never gets an answer").fetchSemanticsNodes().size)
+        // Refused (409, the session has ended): Not sent, the server's reason one red line under the foot.
+        ready()
+        compose.onNodeWithTag("composer-input").performTextInput("Ship the quarterly report again")
+        control("""{"rejectTurnOnce":true}"""); clickSendWhenEnabled()
+        compose.waitUntil(10000) { model.state.value.notSentReason == "the session has ended" }
+        compose.waitUntil(3000) { compose.onAllNodesWithText("the session has ended").fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(800); compose.waitForIdle(); capture("bubble-refused")
+        compose.onNodeWithTag("pending-send:put-back").performClick()
+        compose.waitUntil(10000) { model.state.value.draft.pending == null }
+        compose.onNodeWithTag("composer-input").assertTextContains("Ship the quarterly report again")
+        SystemClock.sleep(800); compose.waitForIdle(); capture("bubble-put-back")
+    }
+
     @Test fun explicit413RestoresEditableMessageAndAttachment() = journey("oversize-rejection") {
         login()
         compose.runOnIdle { model.importAttachment(StagedAttachment("oversize-file","retained.txt","text/plain"),
@@ -479,8 +719,9 @@ class ComposerDeviceTest {
         // HTTP response injection exercises the UI. The unit regression uses the actual 10 MiB + 1 text.
         compose.onNodeWithTag("composer-input").performTextInput("正文过大，拒绝后可以缩短")
         control("""{"rejectTurnOnce":true,"rejectTurnStatus":413}"""); clickSendWhenEnabled()
-        compose.waitUntil(10000) { !model.state.value.busy && model.state.value.error != null }
-        assertNull(model.state.value.draft.pending)
+        compose.waitUntil(10000) { !model.state.value.busy && model.state.value.notSentReason != null }
+        compose.onNodeWithTag("pending-send:put-back").performClick()
+        compose.waitUntil(10000) { model.state.value.draft.pending == null }
         compose.onNodeWithTag("composer-input").assertTextContains("正文过大，拒绝后可以缩短")
         assertEquals(attachment,model.state.value.draft.attachments.single())
         assertEquals(0,stats()["uniqueTurns"]!!.jsonPrimitive.int)
@@ -699,6 +940,91 @@ class ComposerDeviceTest {
         assertEquals("no engine's name is cut with Harness ticked: $report", emptyList<String>(), ticked.filterValues { it }.keys.toList())
     }
 
+    /** The session page with one finished exchange, to set beside iOS's (compare-android-ios: the iOS probe's S2, same words). */
+    @Test fun sessionPageWithOneFinishedExchange() = journey("session-page") {
+        login("""{"rows":[{"seq":1,"type":"user","turnId":"t1","payload":{"text":"Highlight the matches in wiki search results."}},
+              {"seq":2,"type":"assistant","turnId":"t1","payload":{"text":"Done — matches are highlighted in titles and in the body excerpt.","messageId":"m2"}},
+              {"seq":3,"type":"result","turnId":"t1","payload":{"subtype":"success","result":"done"}}]}""")
+        awaitText("Done — matches are highlighted in titles and in the body excerpt.")
+        // The page as it rests: the composer drawn and the stream connected. Sign-in's keyboard can still be closing as the page
+        // opens, and the page folds its composer away while the window reports one; the fixture also drops its stream now and then.
+        fun composerShown() = compose.onAllNodes(hasTestTag("composer-input")).fetchSemanticsNodes().any { it.size.height > 0 }
+        if (runCatching { compose.waitUntil(5000) { composerShown() } }.isFailure) {
+            compose.activityRule.scenario.onActivity { activity ->
+                (activity.currentFocus ?: activity.window.decorView).let { view ->
+                    activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken, 0)
+                    view.clearFocus()
+                }
+            }
+        }
+        compose.waitUntil(15000) { composerShown() && compose.onAllNodes(hasText("Reconnect", substring = true)).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+        capture("session-page")
+    }
+
+    /** The main checkout bar and its commits not pushed (board docs/mocks/main-checkout-unpushed-commits/02-native frames E-G). */
+    @Test fun mainCheckoutBarTapsIntoItsCommitsNotPushed() = journey("main-checkout-commits") {
+        login("""{"mainCheckout":{"files":0},"rows":[{"seq":1,"type":"user","turnId":"t1","payload":{"text":"The Share tray now opens 14 px from the top."}},
+              {"seq":2,"type":"assistant","turnId":"t1","payload":{"text":"Done.","messageId":"m2"}},
+              {"seq":3,"type":"result","turnId":"t1","payload":{"subtype":"success","result":"done"}}]}""")
+        compose.waitUntil(30000) { compose.onAllNodes(hasTestTag("main-checkout-bar")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle(); capture("bar")
+        compose.onNodeWithTag("main-checkout-bar").performTouchInput { click(percentOffset(0.3f, 0.5f)) }  // the row, not its Push pill
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("main-checkout-commit")).fetchSemanticsNodes().size == 20 }
+        capture("sheet-clean")
+        compose.onNodeWithText("and 1 more not listed").performScrollTo()
+        capture("sheet-clean-end")
+        compose.onAllNodes(hasTestTag("main-checkout-commit"))[0].performScrollTo()
+        compose.onAllNodes(hasTestTag("main-checkout-commit"))[0].performClick()
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("commit-screen")).fetchSemanticsNodes().isNotEmpty() }
+        capture("commit")
+        compose.onNodeWithText("index.css", substring = true).performClick()
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("worktree-diff")).fetchSemanticsNodes().isNotEmpty() }
+        capture("commit-file")
+        instrument.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("worktree-diff")).fetchSemanticsNodes().isEmpty() }
+        instrument.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("commit-screen")).fetchSemanticsNodes().isEmpty() }
+        compose.onAllNodes(hasTestTag("main-checkout-commit")).assertCountEquals(20)
+        // Dirty: the files first, the group folded to one row and "3 more".
+        control("""{"mainCheckout":{"files":3}}""")
+        instrument.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("main-checkout-sheet")).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(30000) { compose.onAllNodesWithText("3 uncommitted files", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("main-checkout-bar").performTouchInput { click(percentOffset(0.3f, 0.5f)) }
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("main-checkout-more-commits")).fetchSemanticsNodes().isNotEmpty() }
+        capture("sheet-dirty")
+    }
+
+    /** The reader's own turn as iOS draws it (OrbitApp `UserBubbleView`): a sent screenshot over the trailing bubble, the Chinese the
+     * owner wrote with the English the agent got under it ("Show both languages"), copy · time · the translation foot; the reply under
+     * it the document alone. Compared against the iPhone's frame of the same transcript. */
+    @Test fun userBubbleImageAndBothLanguages() = journey("user-bubble") {
+        val shot = Bitmap.createBitmap(540, 1170, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(shot).apply {
+            drawColor(android.graphics.Color.rgb(248, 248, 250))
+            val grey = android.graphics.Paint().apply { color = android.graphics.Color.rgb(200, 200, 206) }
+            for (i in 0 until 14) drawRect(40f, 160f + i * 64f, if (i % 3 == 2) 330f else 500f, 184f + i * 64f, grey)
+            drawRect(30f, 1060f, 510f, 1130f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(30, 110, 220) })
+        }
+        val png = java.io.ByteArrayOutputStream().also { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val image = "01a0cca7-8609-70ed-a0e2-d4b55b832b70"
+        login("""{"me":{"id":"a07-user","email":"a07@example.test","name":"A07","translationAvailable":true,
+              "preferences":{"translationEnabled":true,"translationLanguage":"zh-Hans","translationBilingual":true}},
+            "files":{"$image":{"name":"Screenshot_1259.png","mime":"image/png","base64":"${java.util.Base64.getEncoder().encodeToString(png)}"}},
+            "rows":[{"seq":1,"type":"user","turnId":"t-1","ts":"${now(-130)}","payload":{"text":"Please review the rendering of the Android session chat window.",
+                "translation":{"state":"DONE","from":"zh-Hans","original":"Android session 聊天窗口的渲染请 review 下"},
+                "attachments":[{"id":"$image","name":"Screenshot_1259.png","mime":"image/png"}]}},
+              {"seq":2,"type":"assistant","turnId":"t-1","ts":"${now(-100)}","payload":{"text":"I'll compare it with the iPhone frame and send you both.",
+                "translation":{"lang":"zh-Hans","text":"我会把它和 iPhone 的画面对比，然后把两张都发给你。"}}},
+              {"seq":3,"type":"turn_end","turnId":"t-1","payload":{"subtype":"success"}}]}""")
+        awaitText("Hide original")
+        compose.waitUntil(15000) { compose.onAllNodes(hasTestTag("user-turn-image"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("user-bubble", useUnmergedTree = true).performScrollTo()
+        compose.waitForIdle()
+        capture("user-bubble-image-bilingual")
+    }
+
     /** The auto-retry card (baseline): a spent quota counts down to its reset, and its switch turns the armed retry off. */
     @Test fun a07cAutoRetryCardCountsDownAndItsSwitchTurnsItOff() = journey("a07c-auto-retry") {
         login("""{"rows":[{"seq":1,"type":"user","payload":{"text":"Ship the release notes"}},
@@ -732,6 +1058,25 @@ class ComposerDeviceTest {
         assertEquals("Continue where you left off.", turns.values.single().jsonObject["request"]!!.jsonObject["content"]!!.jsonPrimitive.content)
         assertEquals("the lost attempt and its replay, one key", 2, stats()["attempts"]!!.jsonObject.values.single().jsonPrimitive.int)
         capture("a07c-continue-sent")
+    }
+
+    /** The task card over a task's own run (docs/task-run-sidebar-design.md): ⋯ → Open Task in the conversation draws the web
+     * column's blocks in its order, in each of its four states (src/android/scripts/task_card_states.py, the iOS probe's data too). */
+    @Test fun taskRunCardFollowsTheWebColumn() = journey("task-run-card") {
+        for ((state, words) in listOf("failed" to "Why it failed", "running" to "Now", "needs-you" to "Review the evidence", "done" to "Delivered")) {
+            login("""{"taskCard":"$state"}""")
+            awaitCreatedSession()
+            appClick("Session actions")
+            awaitText("Open Task")
+            appClick("Open Task")
+            compose.waitUntil(15000) { compose.onAllNodesWithTag("task-run-card").fetchSemanticsNodes().isNotEmpty() }
+            awaitText(words)
+            compose.waitUntil(15000) { compose.onAllNodesWithTag("task-card-done-means").fetchSemanticsNodes().isNotEmpty() }
+            capture("task-card-$state")
+            compose.onNodeWithTag("task-detail").performScrollToNode(hasTestTag("task-card-activity"))
+            compose.waitForIdle()
+            capture("task-card-$state-end")
+        }
     }
 
     /** A07-4 (and A13-3's composer part): an Antigravity session's failure is its repair card — the CLI's install, said while it

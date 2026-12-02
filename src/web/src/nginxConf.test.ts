@@ -100,6 +100,22 @@ describe('nginx: the script a page waits for', () => {
   });
 });
 
+describe('nginx: the service worker', () => {
+  it('is revalidated on every check, so a deploy\'s worker replaces the old one, and says nothing of a file it does not have', () => {
+    expect(locationDirectives('= /sw.js')).toEqual(['add_header Cache-Control "no-cache"']);
+  });
+});
+
+describe('nginx: the icons the shell links', () => {
+  it.each(['/favicon.ico', '/favicon.svg', '/favicon-32.png', '/apple-touch-icon.png'])(
+    '%s is kept for a day, so a tab does not revalidate it, with no header of the shell\'s',
+    (name) => {
+      // Not `no-cache` from `location /`, and not a year or `immutable`: the names carry no hash.
+      expect(locationDirectives(`= ${name}`)).toEqual(['add_header Cache-Control "public, max-age=86400"']);
+    },
+  );
+});
+
 describe('nginx: runner downloads', () => {
   const dl = locationDirectives('/dl/');
 
@@ -211,5 +227,36 @@ describe('nginx: the managed runner browser\'s viewer', () => {
       expect(locationDirectives('/api/')).toContain(`proxy_set_header ${header}`);
     }
     expect(viewer.filter((d) => d.startsWith('add_header'))).toEqual([]);
+  });
+});
+
+/**
+ * The files a link to this site opens the Orbit apps by (src/web/well-known/, copied in by the Dockerfile): served as
+ * JSON, never as the SPA shell, and naming the apps the stores ship — the Team ID the release signs with, the
+ * Android release certificate (the GitHub release's android-identity.json `certificateSha256`).
+ */
+describe('nginx: the app link files', () => {
+  const read = (name: string) => JSON.parse(readFileSync(new URL(`../well-known/${name}`, import.meta.url), 'utf8'));
+
+  it('serves each as a file, a missing one a 404, and the extensionless one as JSON', () => {
+    const apple = locationDirectives('= /.well-known/apple-app-site-association');
+    expect(apple).toContain('default_type application/json');
+    expect(apple).toContain('try_files $uri =404');
+    expect(locationDirectives('= /.well-known/assetlinks.json')).toContain('try_files $uri =404');
+    expect(readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8'))
+      .toContain('COPY src/web/well-known /usr/share/nginx/html/.well-known');
+  });
+
+  it('names the iOS app and the page paths it opens natively', () => {
+    const [detail] = read('apple-app-site-association').applinks.details;
+    expect(detail.appIDs).toEqual(['S27N9A88JC.io.orbitd.app']);
+    expect(detail.components.map((c: { '/': string }) => c['/'])).toEqual(['/enroll', '/tasks/*', '/sessions/*', '/projects/*', '/lists/*']);
+  });
+
+  it('names the Android release app by its signing certificate', () => {
+    const [link] = read('assetlinks.json');
+    expect(link.target.package_name).toBe('io.orbitd.android');
+    expect(link.target.sha256_cert_fingerprints.map((f: string) => f.replace(/:/g, '').toLowerCase()))
+      .toEqual(['1535cc478f09a4209585518569428c9a0f12bd14add7309fba3547609ca82310']);
   });
 });

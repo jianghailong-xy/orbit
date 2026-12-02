@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,54 +64,107 @@ func probeEngineHealthOf(engine string) []EngineHealthReport {
 }
 
 func probeEngines(specs []engineSpec, servicePath string) []EngineHealthReport {
+	reports, _ := probeEnginesTimed(specs, servicePath)
+	return reports
+}
+
+// engineProbeTiming is how long one engine's probe took, and the part of it spent asking its added accounts.
+type engineProbeTiming struct {
+	total, accounts time.Duration
+}
+
+// probeEnginesTimed is probeEngines with each engine's timing, in the specs' order.
+func probeEnginesTimed(specs []engineSpec, servicePath string) ([]EngineHealthReport, []engineProbeTiming) {
 	// What the updater last managed to do here, read fresh each probe: the update loop and
 	// `orbit engine-update` both write it, and neither can reach into this snapshot.
 	updates := loadEngineUpdateLog()
-	out := make([]EngineHealthReport, 0, len(specs))
-	for _, spec := range specs {
-		h := checkEngine(spec, servicePath)
-		report := EngineHealthReport{
-			Engine:            spec.bin,
-			Installed:         h.installed,
-			Version:           h.version,
-			Auth:              authWord(h.auth),
-			AuthSource:        h.authSource,
-			PlanUsage:         h.planUsage,
-			InstallationError: h.installError,
-			KimiRegion:        h.kimiRegion,
-			OpenCodeNoKey:     h.openCodeNoKey,
-		}
-		if spec.bin == providerDsh {
-			report.Auth = "unknown"
-			report.Dsh = dshRuntimeHealth(h.version, false, h.installed && h.installError == "" && dshCatalogReadable())
-		}
-		// What every request then declares of Cursor CLI (cursorDeclared): the pinned build, ready.
-		if spec.bin == providerCursor {
-			noteCursorInstallReady(h.installed && h.installError == "")
-		}
-		// An engine that isn't here has no update state worth reporting — the record is about
-		// a binary, and a stale one left by an uninstall would describe something gone.
-		if rec, ok := updates[spec.bin]; ok && h.installed && rec.Status != "" {
-			report.Update = &rec
-		}
-		// An engine whose CLI keeps a login per directory reports one entry per account: the one
-		// the user added, and Default. The engines without accounts simply say nothing here.
-		if kind, ok := accountSlotKindFor(spec.bin); ok && h.installed {
-			defaultAuth := h.auth
-			// Antigravity's Default account is the runner's Google sign-in. A runner that runs agy on
-			// its own GEMINI_API_KEY is signed in as an engine, but that account is not.
-			if spec.bin == providerAntigravity && h.authSource != "google" {
-				defaultAuth = authNo
-			}
-			var usage map[string]*PlanUsage
-			report.Accounts, usage = accountHealthWithUsage(kind, h.path, defaultAuth, h.kimiRegion)
-			if len(usage) > 0 {
-				report.PlanUsage = withAccountUsage(report.PlanUsage, spec.bin, usage)
-			}
-		}
-		out = append(out, report)
+	// One engine's answer does not depend on another's, so every engine is asked at once: asked one after another,
+	// a managed runner's first heartbeat, which waits for this probe (managedStartupBeat), went 8–10 s after its
+	// start in production on 2026-11-25, the sum of every CLI's start; at once it is about the slowest one's.
+	out := make([]EngineHealthReport, len(specs))
+	timings := make([]engineProbeTiming, len(specs))
+	var wg sync.WaitGroup
+	for i, spec := range specs {
+		wg.Add(1)
+		go func(i int, spec engineSpec) {
+			defer wg.Done()
+			started := time.Now()
+			out[i], timings[i].accounts = probeEngine(spec, servicePath, updates)
+			timings[i].total = time.Since(started)
+		}(i, spec)
 	}
-	return out
+	wg.Wait()
+	return out, timings
+}
+
+// engineProbeTimingLine is what the runner logs of its first engine probe: how long it took, and each engine's share,
+// so that a start whose first heartbeat is late says which engine held it (managedStartupBeat waits for this probe).
+func engineProbeTimingLine(total time.Duration, specs []engineSpec, timings []engineProbeTiming) string {
+	parts := make([]string, 0, len(specs))
+	for i, spec := range specs {
+		if i >= len(timings) {
+			break
+		}
+		part := spec.bin + " " + roundedDuration(timings[i].total)
+		if timings[i].accounts.Round(time.Millisecond) > 0 {
+			part += " (accounts " + roundedDuration(timings[i].accounts) + ")"
+		}
+		parts = append(parts, part)
+	}
+	return "engine probe: first answer in " + roundedDuration(total) + ": " + strings.Join(parts, ", ")
+}
+
+// roundedDuration is d to the millisecond, as the startup lines say their times.
+func roundedDuration(d time.Duration) string {
+	return d.Round(time.Millisecond).String()
+}
+
+// probeEngine is probeEngines' answer for one engine, and how long it spent asking the engine's added accounts.
+func probeEngine(spec engineSpec, servicePath string, updates map[string]EngineUpdateReport) (EngineHealthReport, time.Duration) {
+	var accountsTook time.Duration
+	h := checkEngine(spec, servicePath)
+	report := EngineHealthReport{
+		Engine:            spec.bin,
+		Installed:         h.installed,
+		Version:           h.version,
+		Auth:              authWord(h.auth),
+		AuthSource:        h.authSource,
+		PlanUsage:         h.planUsage,
+		InstallationError: h.installError,
+		KimiRegion:        h.kimiRegion,
+		OpenCodeNoKey:     h.openCodeNoKey,
+	}
+	if spec.bin == providerDsh {
+		report.Auth = "unknown"
+		report.Dsh = dshRuntimeHealth(h.version, false, h.installed && h.installError == "" && dshCatalogReadable())
+	}
+	// What every request then declares of Cursor CLI (cursorDeclared): the pinned build, ready.
+	if spec.bin == providerCursor {
+		noteCursorInstallReady(h.installed && h.installError == "")
+	}
+	// An engine that isn't here has no update state worth reporting — the record is about
+	// a binary, and a stale one left by an uninstall would describe something gone.
+	if rec, ok := updates[spec.bin]; ok && h.installed && rec.Status != "" {
+		report.Update = &rec
+	}
+	// An engine whose CLI keeps a login per directory reports one entry per account: the one
+	// the user added, and Default. The engines without accounts simply say nothing here.
+	if kind, ok := accountSlotKindFor(spec.bin); ok && h.installed {
+		defaultAuth := h.auth
+		// Antigravity's Default account is the runner's Google sign-in. A runner that runs agy on
+		// its own GEMINI_API_KEY is signed in as an engine, but that account is not.
+		if spec.bin == providerAntigravity && h.authSource != "google" {
+			defaultAuth = authNo
+		}
+		var usage map[string]*PlanUsage
+		accountsStarted := time.Now()
+		report.Accounts, usage = accountHealthWithUsage(kind, h.path, defaultAuth, h.kimiRegion)
+		accountsTook = time.Since(accountsStarted)
+		if len(usage) > 0 {
+			report.PlanUsage = withAccountUsage(report.PlanUsage, spec.bin, usage)
+		}
+	}
+	return report, accountsTook
 }
 
 // accountHealth asks every added account slot on this machine whether it is signed in. An account's
@@ -325,6 +379,8 @@ type engineHealthProbe struct {
 	kimiRegions map[string]string
 	// Closed once a probe has completed (`probed`), made on first use; kept under mu.
 	done chan struct{}
+	// Whether the first probe's timing has been logged (engineProbeTimingLine); kept under refreshMu.
+	timingLogged bool
 	// What run also starts at its start and on every tick: the Claude region check (claude_region.go),
 	// on a goroutine of its own, so that a proxy slow to answer never holds the probe up. Nil where
 	// nothing checks, as in tests.
@@ -353,11 +409,18 @@ func (p *engineHealthProbe) refresh() {
 }
 
 func (p *engineHealthProbe) refreshLocked() {
-	probe := p.probe
-	if probe == nil {
-		probe = probeEngineHealth
+	var next []EngineHealthReport
+	if p.probe != nil {
+		next = p.probe()
+	} else {
+		started := time.Now()
+		var timings []engineProbeTiming
+		next, timings = probeEnginesTimed(engineSpecs, serviceLoginPath())
+		if !p.timingLogged {
+			p.timingLogged = true
+			logln(engineProbeTimingLine(time.Since(started), engineSpecs, timings))
+		}
 	}
-	next := probe()
 	p.mu.Lock()
 	p.snapshot = next
 	select {
@@ -374,7 +437,7 @@ func (p *engineHealthProbe) refreshLocked() {
 
 // refreshEngine re-probes one engine and puts its answer in place of the one the snapshot had,
 // leaving every other engine's as it was. A sign-in that just landed changes one engine, and a full
-// refresh asks every CLI on the machine one after another — seconds, more on a loaded box — before
+// refresh asks every CLI on the machine — seconds, more on a loaded box — before
 // the heartbeat can say the engine is signed in. Serialised with refresh, for the reason given there.
 // Before the first full probe there is nothing to put it into, so that one runs instead.
 func (p *engineHealthProbe) refreshEngine(engine string) {
@@ -504,6 +567,17 @@ func (p *engineHealthProbe) run(ctx context.Context) {
 			p.startRegionCheck()
 			p.refresh()
 		}
+	}
+}
+
+// awaitFirstEngineProbe holds startup work that would spawn engine CLIs of its own until the first engine probe has
+// answered (or the loop stops): a managed runner's first heartbeat waits for that probe to say what is installed and
+// signed in here (managedStartupBeat), and on a Cloud runner's two CPUs an engine CLI started beside it is what made
+// the probe take 10 s there: eight concurrent kimi starts took its own handshake from 0.7 s to 19 s (2026-11-28).
+func awaitFirstEngineProbe(ctx context.Context, probed <-chan struct{}) {
+	select {
+	case <-probed:
+	case <-ctx.Done():
 	}
 }
 

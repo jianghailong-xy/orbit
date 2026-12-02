@@ -34,12 +34,15 @@ import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
 import { uuidToBase62 } from '@orbit/shared';
-import type { Prisma, PrismaClient, RunStatus } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import type { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -84,8 +87,8 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
   server = await startApiserver(url, jwtSecret, {
     PROVIDER_SECRET_KEY,
     MODEL_CATALOG_URL: 'http://127.0.0.1:9/',
-    ORBIT_FILES_BACKEND: 'local',
-    ORBIT_FILES_DIR: dir,
+    ORBIT_DRIVE_BACKEND: 'local',
+    ORBIT_DRIVE_DIR: dir,
   });
   const api = server;
 
@@ -104,11 +107,11 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
   await db.workspace.create({ data: { id: workspaceId, ownerId, runnerId, name: 'one', enabled: true } });
   const bearer = await new JwtService({ secret: jwtSecret }).signAsync({ sub: ownerId, email });
 
-  const sessionOf = async (title: string, taskId?: string, parentSessionId?: string, status: RunStatus = 'AWAITING_INPUT') => {
+  const sessionOf = async (title: string, taskId?: string, parentSessionId?: string, status: `${RunStatus}` = 'AWAITING_INPUT') => {
     const id = randomUUID();
     await db.session.create({
       data: {
-        id, title, prompt: title, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, status,
+        id, title, prompt: title, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, turnState: turnStateOfWord(status),
         startedAt: new Date(), runtimeSessionId: `runtime-${id}`, provider: 'claude', taskId, startsTaskWork: taskId !== undefined, parentSessionId,
       },
     });
@@ -217,7 +220,7 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
   /** One revision of evidence on a task, the way its run submits it. */
   const submitted = async (work: Work, on: Project | null, key = on ? on.definitionId : work.taskId) => {
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId: work.sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+    await seedToolCalls(db, { sessionId: work.sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
     ok(await call(api, 'POST', `/api/runner/tasks/${b62(work.taskId)}/evidence`, token, {
       evidence: { claim: 'the suite passed', criterion: { key: b62(key), text: STANDARD }, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },
     }, header(work.sessionId)), 'the evidence');
@@ -471,7 +474,8 @@ test('what a run answers for', { skip: !URL, concurrency: 1, timeout: 900_000 },
       ok(await patch(conversation, sibling, { description: 'by a conversation' }), `${who} editing`);
       ok(await patch(conversation, sibling, { verdict: 'PASS' }), `${who} concluding`);
       const other = await taskOf(`a verifier for ${who}`, null, verifierExtra(lonelySubject));
-      ok(await pin(conversation, { taskIds: [b62(other)], model: 'pinned' }), `${who} pinning`);
+      // A model with Auto: a task runs only on one (task-run-auto.ts).
+      ok(await pin(conversation, { taskIds: [b62(other)], model: 'claude-opus-5-5' }), `${who} pinning`);
       const prerequisite = await taskOf(`a prerequisite for ${who}`, null);
       ok(await addEdge(conversation, other, prerequisite), `${who} adding an edge`);
       ok(await report(conversation, other, { phase: 'by a conversation' }), `${who} reporting`);

@@ -4,7 +4,10 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
+  Logger,
   NotFoundException,
+  Optional,
   Patch,
   Put,
   StreamableFile,
@@ -19,10 +22,14 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { UploadedFile } from '../attachments/attachments.media';
+import { AccountClosure } from './account-closure';
 import { AVATAR_MAX_BYTES, readAvatar } from './avatar';
 import { UpdatePreferencesDto, UpdateProfileDto } from './dto';
 import { SIGN_IN_METHODS_SELECT, signInMethodsOf } from './sign-in-methods';
 import { normalizeDefaultModels } from '../providers/engine-provider';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { senderClientColumns, senderClientOfRequest } from '../sessions/turn-sender-client';
+import { changedByOf, mergePreferences, recordDefaultPermissionModeChange, withChangedBy, type SettingChangedBy } from './preferences-merge';
 import { translationAvailable, translationUnavailableUntil } from '../sessions/translation';
 import { promptOptimizerAvailable } from '../sessions/prompt-optimizer';
 
@@ -66,13 +73,38 @@ function asMe<T extends { avatar?: { updatedAt: Date } | null; passwordHash: str
 @PatForbidden('ACCOUNT')
 @Controller('users')
 export class UsersController {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(UsersController.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    // Optional only so the specs' harnesses that mount this controller for other routes need not provide it;
+    // UsersModule always does.
+    @Optional() private readonly closure?: AccountClosure,
+  ) {}
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
   async me(@CurrentUser() user: AuthUser) {
     const account = await this.prisma.user.findUnique({ where: { id: user.userId }, select: ME_SELECT });
-    return account && asMe(account);
+    return account && this.answer(account);
+  }
+
+  /**
+   * The account as `me` answers with it, with `changedBy`: each setting last changed from a conversation's card
+   * (docs/settings-from-conversation-design.md §5.3) with that conversation's title, which the Settings row names it by.
+   * A session since deleted reads with a null title.
+   */
+  private async answer(account: Prisma.UserGetPayload<{ select: typeof ME_SELECT }>) {
+    const marks = changedByOf((account.preferences ?? {}) as Record<string, unknown>);
+    const sessionIds = [...new Set(Object.values(marks).map((mark) => mark.sessionId))];
+    const sessions = sessionIds.length === 0 ? [] : await this.prisma.session.findMany({
+      where: { id: { in: sessionIds }, ownerId: account.id, deletedAt: null },
+      select: { id: true, title: true },
+    });
+    const titles = new Map(sessions.map((session) => [session.id, session.title]));
+    const changedBy: Record<string, SettingChangedBy & { sessionTitle: string | null }> = {};
+    for (const [key, mark] of Object.entries(marks)) changedBy[key] = { ...mark, sessionTitle: titles.get(mark.sessionId) ?? null };
+    return { ...asMe(account), changedBy };
   }
 
   /**
@@ -86,7 +118,7 @@ export class UsersController {
   async updateProfile(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto) {
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('name must not be empty');
-    return asMe(await this.prisma.user.update({
+    return this.answer(await this.prisma.user.update({
       where: { id: user.userId },
       data: { name },
       select: ME_SELECT,
@@ -110,6 +142,19 @@ export class UsersController {
       update: { mimeType, data, updatedAt },
     });
     return this.me(user);
+  }
+
+  /**
+   * Delete the current user's account (users/account-closure.ts): closed at once — signed out
+   * everywhere, every credential and linked identity removed, email, name and photo replaced — and
+   * its content erased by the purge within ACCOUNT_PURGE_DAYS. Answers `{closed, purgeBy}`. Refused
+   * ACCOUNT_LAST_ADMIN for the server's only enabled administrator. Never to an access token: the
+   * class is PatForbidden.
+   */
+  @UseGuards(JwtAuthGuard)
+  @Delete('me')
+  closeAccount(@CurrentUser() user: AuthUser) {
+    return this.closure!.close(user.userId);
   }
 
   /** Remove the current user's profile photo, so every client draws the name's first letter again.
@@ -145,45 +190,34 @@ export class UsersController {
    */
   @UseGuards(JwtAuthGuard)
   @Patch('me/preferences')
-  async updatePreferences(@CurrentUser() user: AuthUser, @Body() dto: UpdatePreferencesDto) {
-    const current = await this.prisma.user.findUnique({
-      where: { id: user.userId },
-      select: { preferences: true },
-    });
-    const merged = { ...((current?.preferences ?? {}) as Record<string, unknown>) };
-    if (dto.theme !== undefined) merged.theme = dto.theme;
-    if (dto.defaultModel !== undefined) merged.defaultModel = dto.defaultModel;
+  async updatePreferences(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: UpdatePreferencesDto,
+    @Headers('x-orbit-client') client?: string,
+    @Headers('x-orbit-device') device?: string,
+  ) {
+    const values: Record<string, unknown> = { ...dto };
     if (dto.defaultModels !== undefined) {
       // Keyed by (engine, provider) — `<engine>:<provider>` — and an older client's own keys kept as it
       // wrote them, beside the new key each means (docs/provider-engine-contract.md §6.5).
-      merged.defaultModels = {
-        ...((merged.defaultModels ?? {}) as Record<string, string>),
-        ...(await normalizeDefaultModels(this.prisma, user.userId, dto.defaultModels)),
-      };
+      values.defaultModels = await normalizeDefaultModels(this.prisma, user.userId, dto.defaultModels);
     }
-    if (dto.defaultPermissionMode !== undefined) merged.defaultPermissionMode = dto.defaultPermissionMode;
-    if (dto.defaultEffort !== undefined) merged.defaultEffort = dto.defaultEffort;
-    if (dto.notifySessionFinished !== undefined)
-      merged.notifySessionFinished = dto.notifySessionFinished;
-    if (dto.notifyAgentMessage !== undefined) merged.notifyAgentMessage = dto.notifyAgentMessage;
-    if (dto.enableOrchestration !== undefined) merged.enableOrchestration = dto.enableOrchestration;
-    if (dto.modelRouting !== undefined) merged.modelRouting = dto.modelRouting;
-    if (dto.optimizeFor !== undefined) merged.optimizeFor = dto.optimizeFor;
-    if (dto.promptSuggestions !== undefined) merged.promptSuggestions = dto.promptSuggestions;
-    if (dto.recaps !== undefined) merged.recaps = dto.recaps;
-    if (dto.translationEnabled !== undefined) merged.translationEnabled = dto.translationEnabled;
-    if (dto.translationLanguage !== undefined) merged.translationLanguage = dto.translationLanguage;
-    if (dto.translationAgentLanguage !== undefined) merged.translationAgentLanguage = dto.translationAgentLanguage;
-    if (dto.promptOptimizer !== undefined) merged.promptOptimizer = dto.promptOptimizer;
-    if (dto.translationBilingual !== undefined) merged.translationBilingual = dto.translationBilingual;
-    if (dto.subagentBlockedProviders !== undefined) merged.subagentBlockedProviders = [...new Set(dto.subagentBlockedProviders)];
-    // null goes back to the default (session-create-allowance.ts), which is an absent key.
-    if (dto.cardFreeTaskCreates === null) delete merged.cardFreeTaskCreates;
-    else if (dto.cardFreeTaskCreates !== undefined) merged.cardFreeTaskCreates = dto.cardFreeTaskCreates;
-    return asMe(await this.prisma.user.update({
-      where: { id: user.userId },
-      data: { preferences: merged as Prisma.InputJsonValue },
-      select: ME_SELECT,
-    }));
+    const sender = senderClientColumns(senderClientOfRequest(user.credential, client, device));
+    const account = await withTransactionRetry(this.prisma, async (tx) => {
+      const [row] = await tx.$queryRaw<Array<{ preferences: Prisma.JsonValue }>>`
+        SELECT "preferences" FROM "user" WHERE "id" = ${user.userId}::uuid FOR NO KEY UPDATE`;
+      const current = (row?.preferences ?? {}) as Record<string, unknown>;
+      const { merged, written } = mergePreferences(current, values);
+      // Settings changed directly by the owner lose their conversation-card mark.
+      const preferences = withChangedBy(merged, written);
+      const updated = await tx.user.update({
+        where: { id: user.userId },
+        data: { preferences: preferences as Prisma.InputJsonValue },
+        select: ME_SELECT,
+      });
+      await recordDefaultPermissionModeChange(tx, user.userId, current, preferences, sender);
+      return updated;
+    }, loggedRetry(this.logger, 'users.updatePreferences'));
+    return this.answer(account);
   }
 }

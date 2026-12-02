@@ -57,11 +57,14 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
     'mcp__orbit__task_list',
     'mcp__orbit__session_get',
     'mcp__orbit__session_search',
+    'mcp__orbit__session_turns',
     'mcp__orbit__project_get',
     'mcp__orbit__wiki_search',
     'mcp__orbit__wiki_get',
+    'mcp__orbit__wiki_read',
     'mcp__orbit__file_fetch',
     'mcp__orbit__file_list',
+    'mcp__orbit__browser_status',
     'mcp__orbit__guide',
     'WebFetch',
     'WebSearch',
@@ -87,7 +90,7 @@ test('a CHECK_ONLY run on Claude Code is allowed what a check needs and nothing 
   }
   // Only Orbit tools that read, report the run, or touch the run's own schedule.
   for (const tool of allowed.filter((t) => t.startsWith('mcp__orbit__'))) {
-    assert.match(tool, /^mcp__orbit__(schedule_(run_report|get|list|update|end)|notify|guide|[a-z]+_(get|list|search|fetch))$/, tool);
+    assert.match(tool, /^mcp__orbit__(schedule_(run_report|get|list|update|end)|notify|guide|browser_status|[a-z]+_(get|list|search|fetch)|wiki_read|session_turns)$/, tool);
   }
   // A rule for a file edit is not carried: Edit is denied anyway, and no rule but a shell command's is the run's.
   assert.ok(!allowed.includes('Edit'));
@@ -157,13 +160,13 @@ test('every Orbit tool orbit mcp serves is allowed or denied by name for a CHECK
   assert.ok(served.length > 100, `read ${served.length} tools off the catalogue`);
   // Served beside the catalogue (runner-go subagent.go); runner-go TestEveryServedOrbitToolIsOnACheckOnlyList checks
   // every tool `orbit mcp` lists, these included, against this file.
-  served.push('mcp__orbit__delegate', 'mcp__orbit__workflow');
+  served.push('mcp__orbit__delegate', 'mcp__orbit__workflow', 'mcp__orbit__subagent_send');
   const denied = scheduleRunDisallowedTools([], 'CHECK_ONLY', 'claude');
   for (const tool of served) {
     assert.ok(CHECK_ONLY_CLAUDE_ALLOWED_TOOLS.includes(tool) !== denied.includes(tool), `${tool}: allowed xor denied`);
   }
   for (const tool of CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS) assert.ok(served.includes(tool), `${tool} is served`);
-  for (const tool of ['bg_run', 'bg_kill', 'task_update', 'session_merge', 'task_start', 'session_send', 'ask_owner', 'delegate', 'workflow']) {
+  for (const tool of ['bg_run', 'bg_kill', 'task_update', 'session_merge', 'task_start', 'session_send', 'ask_owner', 'delegate', 'workflow', 'subagent_send']) {
     assert.ok(denied.includes(`mcp__orbit__${tool}`), tool);
   }
   // permission_prompt is the engine's door for every ask, a shell command's included: never denied.
@@ -234,8 +237,10 @@ test('both claim paths hand the runner the run\'s allow and deny lists, by the s
     ['runner-api/runner-api.controller.ts', 's', 'runner.capabilities'],
   ] as const) {
     const source = readFileSync(join(root, file), 'utf8');
+    // The mode is claimPermissionMode's, which applies scheduleRunPermissionMode to the level handed here
+    // (queue/claim-permission-mode.spec.ts holds it to the rule).
     assert.ok(
-      source.includes(`scheduleRunPermissionMode(permissionMode, runAccessLevel(${session}.scheduleRun), provider),`),
+      source.includes(`claimPermissionMode(provider, permissionMode, runAccessLevel(${session}.scheduleRun), `),
       `${file}: the mode by the run's level`,
     );
     const level = `runAccessLevel(${session}.scheduleRun),`;
@@ -296,7 +301,8 @@ test('a scheduled run\'s SubAgents, local and remote, get the run\'s mode and de
   ] as const) {
     const source = readFileSync(join(root, file), 'utf8');
     assert.ok(source.includes(`const level = runAccessLevel(${parent}.scheduleRun);`), `${file}: reads the run's level`);
-    assert.ok(source.includes('scheduleRunPermissionMode(childMode, level, provider)'), `${file}: the run's mode`);
+    // As a claim takes it (claimPermissionMode applies scheduleRunPermissionMode, and records the substitution).
+    assert.ok(source.includes('claimPermissionMode(provider, childMode, level, '), `${file}: the run's mode`);
     assert.ok(source.includes('disallowedTools: scheduleRunDisallowedTools((workspace'), `${file}: the run's denials`);
   }
 });

@@ -12,7 +12,7 @@ import type {
   StartProjectRequestBody,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
-import { MOBILE_QUERY } from '../lib/useMediaQuery';
+import { MOBILE_QUERY, START_REVIEW_WIDE_QUERY } from '../lib/useMediaQuery';
 import { meQuery } from '../lib/queries';
 import { TRANSLATION_COPY } from '../lib/translation';
 import { OWNER_LANG, ownerMe } from '../test/ownerCardTranslation';
@@ -49,6 +49,7 @@ import {
   runSettingsLine,
   shortBranch,
   startAskedLine,
+  startCardBranch,
   startBarCaption,
   startComesToYou,
   startExplanation,
@@ -273,6 +274,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let client: QueryClient | null = null;
 let narrow = false;
+let wide = false;
 
 function answer<T>(value: Answer<T>): Promise<T> {
   return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
@@ -280,6 +282,7 @@ function answer<T>(value: Answer<T>): Promise<T> {
 
 beforeEach(() => {
   narrow = false;
+  wide = false;
   startedCalls = 0;
   planGraph.fits = false;
   planGraph.loads = true;
@@ -305,7 +308,7 @@ beforeEach(() => {
     disconnect(): void {}
   });
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: narrow && query === MOBILE_QUERY, media: query, onchange: null,
+    matches: (narrow && query === MOBILE_QUERY) || (wide && query === START_REVIEW_WIDE_QUERY), media: query, onchange: null,
     addListener: () => {}, removeListener: () => {},
     addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
   }));
@@ -409,8 +412,12 @@ async function delivered(options: { onViewTasks?: () => void } = {}) {
       && cardIn(node)!.querySelector('.start-card-plan span, .start-card-plan [data-testid="start-plan-graph"]') !== null,
     'the card and its plan',
   );
-  expect(node.querySelector('.review-card-preview')).toBeNull();
-  expect(node.contains(cardIn(node))).toBe(true);
+  // The conversation draws the preview on every width; its press opens the whole card.
+  const preview = node.querySelector<HTMLButtonElement>('.review-card-preview');
+  if (preview && preview.getAttribute('aria-expanded') !== 'true') {
+    await act(async () => preview.click());
+    await until(() => preview.getAttribute('aria-expanded') === 'true', 'the review to open');
+  }
   const card = (): HTMLElement => {
     const found = cardIn(node);
     if (!found) throw new Error('the card is not on the page');
@@ -553,7 +560,13 @@ describe('the words, as the copy table has them', () => {
 
   it('writes the settings line the way the receipts do', () => {
     expect(shortBranch('refs/heads/project/34WvwUS8YMXfOfWbMqVuu')).toBe('project/34Wvw…');
+    expect(shortBranch('project/352xNyEH2ocPve03J9jKb')).toBe('project/352xN…');
     expect(shortBranch('refs/heads/release/next')).toBe('release/next');
+    // A readable name is the name: shown whole, the 8-character form with no title words too.
+    expect(shortBranch('refs/heads/project/readable-project-branch-names-352xNyEH'))
+      .toBe('project/readable-project-branch-names-352xNyEH');
+    expect(shortBranch('project/352xNyEH')).toBe('project/352xNyEH');
+    expect(shortBranch('project/bg-jobs')).toBe('project/bg-jobs');
     expect(runSettingsLine(requestOf().settings))
       .toBe('project/34Wvw… · Automatic on · 3 tasks at a time · merge check set');
     expect(runSettingsLine({ line: 'MAIN', automatic: false, maxConcurrentTasks: 1, mergeCheckCommand: null }))
@@ -682,6 +695,26 @@ describe('what a press sends', () => {
     expect(startDraftOf(requestOf().settings).mergeCheckTimeoutSeconds).toBeNull();
   });
 
+  it('words the Automatic sentence and the Comes-to-you list without a branch for a request with no line', () => {
+    expect(runAutomaticSays(true, null, false)).toBe('The coordinator decides when each task is done.');
+    expect(runAutomaticSays(false, null, true)).toBe('You decide when each task is done.');
+    for (const automatic of [true, false]) {
+      const list = startComesToYou({ automatic, line: null, ownerConfirmed: [], evidenceJudged: 0, escalationSeconds: 7_200 });
+      expect(list.map((item) => item.text).join(' ')).not.toMatch(/\bmain\b|merge/i);
+    }
+    // With a line the sentences are today's.
+    expect(runAutomaticSays(true, 'PROJECT_BRANCH', false)).toContain('merges into main by itself');
+  });
+
+  it('opens a request with no line on no line, and the body carries no line key', () => {
+    const request = requestOf({ settings: { automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: null } });
+    const draft = startDraftOf(request.settings, integrationOf());
+    expect(draft.line).toBeNull();
+    expect(draft.upstream).toBeNull();
+    const body = startBody(request, draft, 'item-1');
+    expect(Object.keys(body)).not.toContain('line');
+  });
+
   it('sends the seal it was asked about, every setting as the card shows it, and the request', () => {
     const request = requestOf();
     expect(startBody(request, {
@@ -718,6 +751,36 @@ describe('what a press sends', () => {
 // ── the card, wired ─────────────────────────────────────────────────────────────────────────
 
 describe('when the card is drawn', () => {
+  it('is a preview in the conversation, in iOS’s words, and its press opens the whole card', async () => {
+    const { node } = await mount();
+    await until(() => node.querySelector('.review-card-preview') !== null, 'the preview');
+    const preview = node.querySelector<HTMLButtonElement>('.review-card-preview')!;
+    expect(preview.querySelector('.review-card-title')?.textContent).toBe(START_PROJECT_TITLE);
+    await until(() => preview.querySelector('.review-card-summary')?.textContent === `${TITLE} · ${CRITERIA.length} criteria · 5 tasks`,
+      'the project and its tally');
+    expect(preview.querySelector('.start-card-preview-open')?.textContent).toBe('View details & act›');
+    // Nothing of the form is drawn in the conversation itself.
+    expect(node.querySelector('.start-card')).toBeNull();
+    await act(async () => preview.click());
+    // The one start dialog every way in opens (`StartDialog`), which lays the decision and the plan
+    // side by side on a wide screen.
+    await until(() => document.querySelector('.start-card-dialog[data-open] .start-card') !== null, 'the whole card');
+    const review = document.querySelector('.start-card-dialog[data-open]')!;
+    expect(review.querySelector('.start-card-main .settlement-card-criteria')).not.toBeNull();
+    expect(review.querySelector('.start-card-side .start-card-plan')).not.toBeNull();
+    // The project's name and who asks are a row of their own, which the wide review lays across the top.
+    expect(review.querySelector('.start-card-head .start-card-project')?.textContent).toBe(TITLE);
+    // Not wide: Start first, as on every other card.
+    expect(actionsOf(review as HTMLElement).map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
+  });
+
+  it('puts Chat about this before Start in a wide review, where the presses sit at the right', async () => {
+    wide = true;
+    const { card } = await delivered();
+    expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
+    expect(action(card(), START_PROJECT_ACTION).querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
+  });
+
   it('draws nothing for a plan nobody asked to start, however ready it looks, and the card once asked', async () => {
     server.row = null;
     const { node, qc } = await mount();
@@ -744,6 +807,37 @@ describe('when the card is drawn', () => {
     await until(() => cardIn(node) !== null, 'the card');
     await until(() => reports.includes('START'), 'the router to report the start question');
     expect(document.querySelectorAll('.settlement-card'), 'another settlement card was drawn beside it').toHaveLength(1);
+  });
+});
+
+describe('the project branch the card names', () => {
+  const READABLE = 'refs/heads/project/runner-ios-macos-web-34WvwUS8';
+  const { projectBranchName: _named, ...unnamed } = requestOf().settings;
+
+  it('names the branch the request names, else the server’s default, else project/<id> from an older server', () => {
+    expect(startCardBranch(requestOf(), PROJECT)).toBe(`project/${PROJECT}`);
+    expect(startCardBranch(requestOf({ defaultProjectBranchName: READABLE }), PROJECT))
+      .toBe(`project/${PROJECT}`);
+    expect(startCardBranch(requestOf({ settings: unnamed, defaultProjectBranchName: READABLE }), PROJECT))
+      .toBe('project/runner-ios-macos-web-34WvwUS8');
+    expect(startCardBranch(requestOf({ settings: unnamed }), PROJECT)).toBe(`project/${PROJECT}`);
+  });
+
+  it('draws the server’s default in the line menu when the coordinator named none', async () => {
+    server.row = rowOf('item-1', requestOf({ settings: unnamed, defaultProjectBranchName: READABLE }));
+    const { card } = await delivered();
+    await pointerPress(settingRow(card(), 'Tasks land on').querySelector('[role="combobox"]'), 'the line menu');
+    await until(() => menuOptions().length === 2, 'the line menu');
+    expect(menuOptions()[0]!.querySelector('.start-card-branch')?.textContent)
+      .toBe('project/runner-ios-macos-web-34WvwUS8');
+  });
+
+  it('draws project/<id> from a server that sends no default', async () => {
+    server.row = rowOf('item-1', requestOf({ settings: unnamed }));
+    const { card } = await delivered();
+    await pointerPress(settingRow(card(), 'Tasks land on').querySelector('[role="combobox"]'), 'the line menu');
+    await until(() => menuOptions().length === 2, 'the line menu');
+    expect(menuOptions()[0]!.querySelector('.start-card-branch')?.textContent).toBe(`project/${PROJECT}`);
   });
 });
 
@@ -1098,10 +1192,10 @@ describe('the compact project preview', () => {
     expect(bodies).toEqual([]);
     await act(async () => { expect(revealSettlementCard()).toBe(true); });
     expect(preview.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'instant' });
-    expect(document.querySelector('.review-card-dialog[data-open]')).not.toBeNull();
+    expect(document.querySelector('.start-card-sheet[data-open]')).not.toBeNull();
     expect(bodies).toEqual([]);
     await type(await mergeCheckBox(cardIn(node)!), 'npm run my-check');
-    await act(async () => { document.querySelector<HTMLButtonElement>('.review-card-dialog [aria-label="Close"]')!.click(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>('.start-card-sheet [aria-label="Close"]')!.click(); });
     await key();
     expect(bodies).toEqual([]);
     await act(async () => { node.querySelector<HTMLButtonElement>('.review-card-preview')!.click(); });
@@ -1294,6 +1388,29 @@ describe('the main branch on the card', () => {
     expect(bodies[0]).not.toHaveProperty('upstreamRef');
   });
 
+  it('draws one sentence for a request with no line, and the press sends no line key', async () => {
+    server.integration = integrationOf();
+    server.row = rowOf('item-1', requestOf({
+      settings: { automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: null },
+    }));
+    const { card } = await delivered();
+    expect(rowNames(card())).toEqual(['Automatic', 'Merge check', 'At most']);
+    // Nothing about the line is decided, so no sentence on the card names main.
+    expect(settingRow(card(), 'Automatic').textContent).toContain('The coordinator decides when each task is done.');
+    expect(settingRow(card(), 'Automatic').textContent).not.toMatch(/\bmain\b/);
+    expect(card().querySelector('.start-card-comes')?.textContent).not.toMatch(/\bmain\b/);
+    expect(card().querySelector('[data-no-line="true"]')?.textContent).toBe('Lands on the project’s branch when a task commits');
+    expect(card().querySelector('[data-landing-check="true"]')).toBeNull();
+    await act(async () => {
+      action(card(), START_PROJECT_ACTION).click();
+    });
+    await until(() => bodies.length === 1, 'the press');
+    expect(bodies[0]).not.toHaveProperty('line');
+    expect(bodies[0]).not.toHaveProperty('upstreamRef');
+    expect(bodies[0]).not.toHaveProperty('landingCheckCommand');
+    expect(bodies[0]).toMatchObject({ requestId: 'item-1', mergeCheckCommand: null });
+  });
+
   it('is read-only once the request no longer stands', async () => {
     server.integration = integrationOf();
     const { qc, card } = await delivered();
@@ -1320,6 +1437,18 @@ describe('the main branch on the card', () => {
     });
     await until(() => bodies.length === 1, 'the press');
     expect(bodies[0]).toMatchObject({ line: 'MAIN', upstreamRef: 'refs/heads/master', requestId: null });
+  });
+
+  it('names the server’s default project branch on the owner’s own Start…', async () => {
+    server.row = null;
+    server.integration = integrationOf({ defaultProjectBranch: 'project/payments-api-34WvwUS8' });
+    await mount({ own: true });
+    await until(() => document.querySelector('.start-card-dialog .start-card') !== null
+      && document.querySelector('.start-card-plan span') !== null, 'the card over the page');
+    const card = document.querySelector<HTMLElement>('.start-card')!;
+    await pointerPress(settingRow(card, 'Tasks land on').querySelector('[role="combobox"]'), 'the line menu');
+    await until(() => menuOptions().length === 2, 'the line menu');
+    expect(menuOptions()[0]!.querySelector('.start-card-branch')?.textContent).toBe('project/payments-api-34WvwUS8');
   });
 });
 

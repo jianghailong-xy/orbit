@@ -99,7 +99,7 @@ public struct AccountChoice: Equatable, Sendable, Identifiable {
     public let id: String
     public let label: String
     /// Its own quota's tightest window — the one closest to its limit, which is the one that stops it —
-    /// compactly: "5h 100%", "Weekly 0%"; an Antigravity bucket by what is left, "gemini-5h 4% left".
+    /// compactly: "5h 100%", "Weekly 0%"; an Antigravity bucket by agy's name for it, "gemini-5h 96%".
     /// "env key" for Antigravity's Default on a runner that runs it on its own Gemini key. Nil when
     /// none is reported.
     public let quota: String?
@@ -243,9 +243,9 @@ public enum SessionProviderChoices {
             let own = account.auth == "yes" ? CodexAccounts.snapshot(usage, account: account.id) : nil
             let rows = own?.rows ?? []
             // The window closest to its limit: a Claude login's 5-hour window can read 0% while its
-            // weekly one is spent, and the first window alone would say it has room. An Antigravity
-            // bucket's row counts what is left rather than what is used, so its tightest is the one
-            // with least left: the binding row, judged by use.
+            // weekly one is spent, and the first window alone would say it has room. A row that counts
+            // what is left rather than what is used has its tightest in the one with least left: the
+            // binding row, judged by use.
             let row: PlanUsageRow?
             if rows.contains(where: \.remaining) {
                 row = own?.bindingRow()
@@ -257,15 +257,18 @@ public enum SessionProviderChoices {
             return AccountChoice(
                 id: account.id,
                 label: CodexAccounts.label(account.id, accounts: accounts),
-                quota: row.map(quotaText),
+                quota: row.map { quotaText($0, engine: health.engine) },
                 nearLimit: (row?.window.utilization ?? 0) >= 90)
         }
     }
 
-    /// One account's tightest window, compactly: "5h 100%" — or, for one that counts what is left, its
-    /// bucket and that: "gemini-5h 4% left".
-    static func quotaText(_ row: PlanUsageRow) -> String {
-        guard row.remaining else { return "\(compactWindowLabel(row.label)) \(row.percent)%" }
+    /// One account's tightest window, compactly: "5h 100%"; an Antigravity bucket by agy's name for it,
+    /// "gemini-5h 96%" — or, for one that counts what is left, its bucket and that: "Included 4% left".
+    static func quotaText(_ row: PlanUsageRow, engine: String? = nil) -> String {
+        guard row.remaining else {
+            let name = engine == "antigravity" ? row.groupLabel ?? row.label : compactWindowLabel(row.label)
+            return "\(name) \(row.percent)%"
+        }
         return "\(row.groupLabel ?? row.label) \(row.percent)% left"
     }
 
@@ -298,12 +301,20 @@ public enum SessionProviderChoices {
         CursorRuntime.engine: CursorRuntime.keyPreset,
     ]
 
-    /// Missing outranks signed out. Only the CLI's own "no" counts for auth: `unknown` is an engine
-    /// that wouldn't answer, which is not evidence enough to take the choice away.
+    /// Whether the runner reports another of the engine's accounts signed in. The engine's own `auth`
+    /// is Default's sign-in; an engine that keeps accounts can run a session on one of the others while
+    /// Default is signed out, so that alone is not the engine being signed out.
+    static func anAccountSignedIn(_ health: RunnerEngineHealth?) -> Bool {
+        health?.accounts?.contains { $0.auth == "yes" } ?? false
+    }
+
+    /// Missing outranks signed out. Only the CLI's own "no" counts for auth, and only while none of
+    /// its other accounts is signed in: `unknown` is an engine that wouldn't answer, which is not
+    /// evidence enough to take the choice away.
     static func engineBlocker(_ health: RunnerEngineHealth?) -> String? {
         guard let health else { return nil }
         if health.installed == false { return "Not installed" }
-        if health.auth == "no" { return "Not signed in" }
+        if health.auth == "no", !anAccountSignedIn(health) { return "Not signed in" }
         return nil
     }
 
@@ -326,7 +337,7 @@ public enum SessionProviderChoices {
     static func cursorBlocker(_ state: CursorRuntime.RunnerState?, health: RunnerEngineHealth? = nil,
                               login: Bool = false) -> String? {
         if let state, state != .ready { return state.label }
-        return login && health?.auth == "no" ? "Not signed in" : nil
+        return login ? engineBlocker(health) : nil
     }
 
     /// Why an Anthropic-bound credential can't run Claude Code on this runner, or nothing: the runner's
@@ -548,7 +559,7 @@ public enum SessionProviderChoices {
     private static let keyVendors: [String: String] = [
         "anthropic": "Anthropic", "openai": "OpenAI", "gemini": "Google Gemini", "deepseek": "DeepSeek",
         DshRuntime.presetSlug: "DeepSeek", "moonshot": "Moonshot", CursorRuntime.keyPreset: "Cursor", "glm": "Z.AI",
-        "minimax": "MiniMax", "qwen": "Qwen",
+        "minimax": "MiniMax", "qwen": "Qwen", "qwen-coding-plan": "Qwen",
     ]
 
     /// A key as a sentence names it, lowercase for the middle of one: `the DeepSeek key “DeepSeek 2”` —

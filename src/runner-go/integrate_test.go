@@ -440,6 +440,96 @@ func TestIntegrationNewSyncTaskResolvesPromotionMergeConflict(t *testing.T) {
 	}
 }
 
+// TestIntegrationHeldLandingLandsAfterSyncTask is R1 of docs/design/project-line-upstream-sync.md §9: the
+// git half of the line-sync path. Main moves and conflicts with the project branch, so task X's landing
+// stops CONFLICT at MAIN_SYNC before its own commits are looked at. Nothing about X changes: no new
+// commit, no reopen. A sync task cut from the line tip merges main and resolves the ledger; it lands by
+// MERGE with no MAIN_SYNC of its own. X's landing then runs again with the very same command and the same
+// untouched branch, finds main already in the line, and lands with no MAIN_SYNC either. The line ends up
+// holding X's work, main's tip and the resolution, and its old tip is an ancestor of all of it.
+func TestIntegrationHeldLandingLandsAfterSyncTask(t *testing.T) {
+	t.Parallel()
+	r := newIntegrationRepo(t)
+	lineTip, mainTip := contestedLine(t, r)
+
+	// Task X, DONE: its own work on a branch cut from the line, unrelated to the ledger.
+	r.checkoutNew("task/x", lineTip)
+	r.write("x.txt", "task X's own work\n")
+	xSha := r.commit("task X")
+	r.push("task/x")
+	r.checkout("main")
+
+	xCommand := r.command("task/x", "project/line")
+	xCommand.SessionBaseSha = lineTip
+	first := runIntegrationJob(xCommand, silent)
+	if first.State != "CONFLICT" || first.Phase != "MAIN_SYNC" {
+		t.Fatalf("X's first landing = %s at %s (%s), want CONFLICT at MAIN_SYNC", first.State, first.Phase, first.ErrorCode)
+	}
+	if !slices.Contains(first.Conflicts, "ledger.txt") {
+		t.Fatalf("conflicts = %v, want the ledger", first.Conflicts)
+	}
+	if first.UpstreamSha != mainTip || first.TargetShaBefore != lineTip {
+		t.Fatalf("reported U/T0 = %s/%s, want %s/%s", first.UpstreamSha, first.TargetShaBefore, mainTip, lineTip)
+	}
+	if got := r.originRev("refs/heads/project/line"); got != lineTip {
+		t.Fatalf("the conflicted landing moved the line to %s", got)
+	}
+
+	// The sync task: cut from the line tip, merges main, resolves the ledger, commits only that merge.
+	r.checkoutNew("task/sync", lineTip)
+	syncSha := absorbMain(t, r)
+	r.push("task/sync")
+	r.checkout("main")
+	syncCommand := r.command("task/sync", "project/line")
+	syncCommand.SessionBaseSha = lineTip
+	var syncPhases []string
+	synced := runIntegrationJob(syncCommand, func(phase string, _ *IntegrationUpstreamMoved) {
+		syncPhases = append(syncPhases, phase)
+	})
+	if synced.State != "LANDED" {
+		t.Fatalf("sync landing = %s (%s %s, conflicts %v), want LANDED", synced.State, synced.ErrorCode, synced.Phase, synced.Conflicts)
+	}
+	if slices.Contains(syncPhases, "MAIN_SYNC") || synced.MainSyncSha != "" || !slices.Contains(syncPhases, "MERGE") {
+		t.Fatalf("sync phases %v, mainSyncSha %q: want MERGE and no MAIN_SYNC", syncPhases, synced.MainSyncSha)
+	}
+	if !isAncestor(r.work, syncSha, synced.LandedSha) {
+		t.Fatal("the sync task's commit is not in what landed")
+	}
+
+	// X's held landing runs again: the same command, the same source, X's branch untouched.
+	if got := r.originRev("refs/heads/task/x"); got != xSha {
+		t.Fatalf("X's branch moved to %s; it must stay %s", got, xSha)
+	}
+	var xPhases []string
+	second := runIntegrationJob(xCommand, func(phase string, _ *IntegrationUpstreamMoved) {
+		xPhases = append(xPhases, phase)
+	})
+	if second.State != "LANDED" {
+		t.Fatalf("X's held landing = %s (%s %s, conflicts %v), want LANDED", second.State, second.ErrorCode, second.Phase, second.Conflicts)
+	}
+	if slices.Contains(xPhases, "MAIN_SYNC") || second.MainSyncSha != "" {
+		t.Fatalf("X's held landing absorbed main again (phases %v, mainSyncSha %q)", xPhases, second.MainSyncSha)
+	}
+	if second.SourceSha != xSha || second.TargetShaBefore != synced.LandedSha {
+		t.Fatalf("source/target before = %s/%s, want X %s onto the sync landing %s", second.SourceSha, second.TargetShaBefore, xSha, synced.LandedSha)
+	}
+	landed := r.originRev("refs/heads/project/line")
+	if landed != second.LandedSha {
+		t.Fatalf("origin holds %s, the result claims %s", landed, second.LandedSha)
+	}
+	for _, ancestor := range []string{lineTip, mainTip, syncSha} {
+		if !isAncestor(r.work, ancestor, landed) {
+			t.Fatalf("%s is not an ancestor of the line: history was rewritten or a side is missing", ancestor)
+		}
+	}
+	if body, _ := git(r.work, "show", landed+":ledger.txt"); body+"\n" != resolvedLedger {
+		t.Fatalf("the sync task's resolution did not survive X's landing: %q", body)
+	}
+	if body, _ := git(r.work, "show", landed+":x.txt"); body != "task X's own work" {
+		t.Fatalf("X's work is not on the line: %q", body)
+	}
+}
+
 // TestIntegrationLandsASourceWhoseAbsorbedUpstreamMovedOn is the clean half of J-S2's source-absorb
 // branch. A source that absorbed main at an earlier tip and carries the resolution — the sync-task
 // shape, or the absorb of a reworked task — is the branch the CURRENT upstream must be merged into
@@ -822,6 +912,91 @@ func TestIntegrationAlreadyLandedPushesNothing(t *testing.T) {
 	}
 }
 
+// TestIntegrationAlreadyLandedPushesTheMainSyncItRestsOn is the 2026-11-27 incident (project INV-A):
+// the batch queue had merged the task's branch into main, the project line was behind main, and the
+// LAND_TASK found the source only in the main sync J-S2 had just made. It answered ALREADY_LANDED and
+// dropped that sync, so the line never took the task's work and the dependent's start was refused
+// DEPENDENCY_BASE_NOT_LANDED on a receipt that said the work was there. The answer stays ALREADY_LANDED,
+// and the line now holds what it says: the sync is pushed, forward only — the upstream tip itself when
+// the line has no commits of its own, the merge J-S2 made when it does — and the result names it.
+func TestIntegrationAlreadyLandedPushesTheMainSyncItRestsOn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		// Builds project/line from main.
+		line func(r *integrationRepo)
+		// Whether the line ends at the upstream tip itself: a line with nothing of its own takes a
+		// fast-forward rather than a merge commit main does not have.
+		fastForward bool
+	}{
+		{name: "a line that mirrors the upstream", line: func(r *integrationRepo) {
+			r.checkoutNew("project/line", "main")
+			r.push("project/line")
+		}, fastForward: true},
+		{name: "a line with commits of its own", line: func(r *integrationRepo) {
+			r.checkoutNew("project/line", "main")
+			r.write("line.txt", "on the line\n")
+			r.commit("project branch")
+			r.push("project/line")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newIntegrationRepo(t)
+			tc.line(r)
+			before := r.rev("project/line")
+			// The task forked from the line, and the batch queue merged its branch into main.
+			r.checkoutNew("task/v13", "main")
+			r.write("v13.txt", "from v13\n")
+			source := r.commit("task v13")
+			r.push("task/v13")
+			r.checkout("main")
+			mustRun(t, r.work, "git", "merge", "--quiet", "--no-ff", "-m", "batch merge of task/v13", "task/v13")
+			r.write("other.txt", "main moved on\n")
+			r.commit("main moved")
+			r.push("main")
+			upstream := r.rev("main")
+
+			command := r.command("task/v13", "project/line")
+			command.SessionBaseSha = before
+			var phases []string
+			result := runIntegrationJob(command, func(phase string, _ *IntegrationUpstreamMoved) {
+				phases = append(phases, phase)
+			})
+			if result.State != "ALREADY_LANDED" {
+				t.Fatalf("state = %s / %s (%s), want ALREADY_LANDED", result.State, result.Phase, result.ErrorCode)
+			}
+			after := r.originRev("refs/heads/project/line")
+			if after == before {
+				t.Fatalf("the line stayed at %s: the main sync the answer rests on was not pushed", before)
+			}
+			if result.LandedSha != after {
+				t.Fatalf("landedSha = %q, the line is at %s", result.LandedSha, after)
+			}
+			tree, _ := git(r.origin, "rev-parse", after+"^{tree}")
+			if result.LandedTreeSha != tree {
+				t.Errorf("landedTreeSha = %q, want %s", result.LandedTreeSha, tree)
+			}
+			for what, sha := range map[string]string{"the line it was": before, "the source": source, "the upstream": upstream} {
+				if !isAncestor(r.origin, sha, after) {
+					t.Errorf("the line at %s does not contain %s (%s)", after, what, sha)
+				}
+			}
+			if tc.fastForward && after != upstream {
+				t.Errorf("the line is at %s, want a fast-forward to the upstream tip %s", after, upstream)
+			}
+			if !tc.fastForward && after != result.MainSyncSha {
+				t.Errorf("the line is at %s, want the main sync %s", after, result.MainSyncSha)
+			}
+			if want := []string{"FETCH", "MAIN_SYNC", "PUSH", "VERIFY"}; !slices.Equal(phases, want) {
+				t.Errorf("phases = %v, want %v", phases, want)
+			}
+			if len(result.Checks) != 0 {
+				t.Errorf("checks ran on a landing that adds no task work: %+v", result.Checks)
+			}
+		})
+	}
+}
+
 // TestIntegrationNothingToLandForAnEmptyBranch: a branch whose tip is the commit its session
 // started at carries nothing of the task's own — and J-S3's "already contained" is trivially true
 // of it, because a fork point is in the target it forked from. That answer is NOTHING_TO_LAND
@@ -1146,7 +1321,8 @@ func emptyBranchAt(t *testing.T, r *integrationRepo, at string) string {
 
 // landOntoTheLine lands a branch on project/line under a check that fails if it ever runs and drops a
 // marker when it does. It answers what the job came to, the steps it reported and whether the check
-// ran. No case here may move the line, whichever way it ends, so that is asserted for all of them.
+// ran. No case here may move the line, whichever way it ends, so that is asserted for all of them —
+// except to the main sync an ALREADY_LANDED names as `landedSha` (J-S3), which keptPath asks for.
 func landOntoTheLine(t *testing.T, r *integrationRepo, branch, sessionBase string) (integrationResult, []string, bool) {
 	t.Helper()
 	marker := filepath.Join(t.TempDir(), "check-ran")
@@ -1163,7 +1339,8 @@ func landOntoTheLine(t *testing.T, r *integrationRepo, branch, sessionBase strin
 	result := runIntegrationJob(command, func(phase string, _ *IntegrationUpstreamMoved) {
 		phases = append(phases, phase)
 	})
-	if got := r.originRev("refs/heads/project/line"); got != before {
+	if got := r.originRev("refs/heads/project/line"); got != before &&
+		(result.State != "ALREADY_LANDED" || got != result.LandedSha) {
 		t.Errorf("the target moved: %s -> %s", before, got)
 	}
 	_, err := os.Stat(marker)
@@ -1230,7 +1407,9 @@ type keptPath struct {
 	state, phase string
 	phases       []string
 	// Whether the answer names the absorb it made.
-	mainSync  bool
+	mainSync bool
+	// Whether the answer pushed that absorb: an ALREADY_LANDED whose source the line holds only through it.
+	syncsLine bool
 	conflicts []string
 	checkRan  bool
 }
@@ -1250,6 +1429,9 @@ func (want keptPath) assert(t *testing.T, result integrationResult, phases []str
 	}
 	if !slices.Equal(result.Conflicts, want.conflicts) {
 		t.Errorf("conflicts = %v, want %v", result.Conflicts, want.conflicts)
+	}
+	if synced := result.LandedSha != ""; synced != want.syncsLine {
+		t.Errorf("landed %q, want the line synced: %v", result.LandedSha, want.syncsLine)
 	}
 	if checkRan != want.checkRan {
 		t.Errorf("the check ran: %v, want %v", checkRan, want.checkRan)
@@ -1316,10 +1498,16 @@ func TestIntegrationMainSyncConflictStandsForABranchWithCommits(t *testing.T) {
 // from a landing that already happened (`merge-base S T` answers S in both), so it gets no empty-branch
 // answer. A tip on either side is ALREADY_LANDED after the absorb, and a conflicting absorb stands. The
 // two rows on an upstream commit are what keeps sourceCarriesTheAbsorb and sourceCarriesAnEarlierAbsorb
-// from pushing a bare main sync, now that a tip named as its own base never reaches either.
+// from landing a bare main sync as the task's work, now that a tip named as its own base never reaches
+// either. Their answer is still ALREADY_LANDED, and the line holds it: the tip is on the line only
+// through the sync, so J-S3 pushes that sync (the 2026-11-27 incident) and checks nothing.
 func TestIntegrationWithoutASessionBaseKeepsItsPath(t *testing.T) {
 	t.Parallel()
 	alreadyLanded := keptPath{state: "ALREADY_LANDED", phase: "REBASE", phases: []string{"FETCH", "MAIN_SYNC"}, mainSync: true}
+	syncedLine := keptPath{
+		state: "ALREADY_LANDED", phase: "VERIFY", phases: []string{"FETCH", "MAIN_SYNC", "PUSH", "VERIFY"},
+		mainSync: true, syncsLine: true,
+	}
 	for _, tc := range []struct {
 		name string
 		line func(t *testing.T, r *integrationRepo)
@@ -1332,8 +1520,8 @@ func TestIntegrationWithoutASessionBaseKeepsItsPath(t *testing.T) {
 		},
 		{name: "behind, clean absorb, the tip on both sides", line: lineBehindCleanly, at: "main~1", want: alreadyLanded},
 		{name: "behind, clean absorb, the tip on the line alone", line: lineBehindCleanly, at: "project/line", want: alreadyLanded},
-		{name: "behind, clean absorb, the upstream's tip", line: lineBehindWithNothingOfItsOwn, at: "main", want: alreadyLanded},
-		{name: "behind, clean absorb, an upstream commit before its tip", line: lineBehindWithNothingOfItsOwn, at: "main~1", want: alreadyLanded},
+		{name: "behind, clean absorb, the upstream's tip", line: lineBehindWithNothingOfItsOwn, at: "main", want: syncedLine},
+		{name: "behind, clean absorb, an upstream commit before its tip", line: lineBehindWithNothingOfItsOwn, at: "main~1", want: syncedLine},
 		{name: "behind, conflicting absorb", line: lineBehindConflicting, at: "main~1", want: keptMainSyncConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2257,8 +2445,13 @@ func TestIntegrationLandingPathsExempt(t *testing.T) {
 			}
 			result := runIntegrationJob(cmd, silent)
 			expectedChecks := 2
-			if scenario == "upstream-absorbed" {
-				expectedChecks = 3 // K3 attributes the red landing check on M.
+			if scenario != "exempt" && scenario != "bare-directory" && scenario != "promotion" {
+				// K3 attributes every red landing check: on M after an absorb, on T0 otherwise. "exit 7"
+				// is red there too.
+				expectedChecks = 3
+				if !result.BaselineRed || len(result.Checks) != 3 || result.Checks[2].Scope != "BASELINE" {
+					t.Fatalf("red landing check not attributed: %+v", result)
+				}
 			}
 			if len(result.Checks) != expectedChecks || !strings.Contains(result.Checks[0].OutputTail, "acceptance-ran") {
 				t.Fatalf("acceptance did not run: %+v", result)
@@ -2279,8 +2472,78 @@ func TestIntegrationLandingPathsExempt(t *testing.T) {
 	}
 }
 
+// §12.15 P-C2: an exempt task's landing is handed its acceptance alone (the control plane leaves the
+// landing check out of the command) and the reason. The acceptance runs on the combined tree; the
+// landing check is recorded skipped as TASK_EXEMPT with that reason, and nothing else is skipped.
+func TestIntegrationLandingTaskExempt(t *testing.T) {
+	const reason = "Docs-only change; the landing build has nothing to say about it."
+	for _, scenario := range []string{"exempt", "acceptance-red", "older-command"} {
+		t.Run(scenario, func(t *testing.T) {
+			r := newIntegrationRepo(t)
+			r.checkoutNew("project/line", "main")
+			r.write("line.txt", "line\n")
+			r.commit("line work")
+			r.push("project/line")
+			r.checkoutNew("task/exempt", "main")
+			r.write("task.txt", "task\n")
+			r.commit("task work")
+			r.push("task/exempt")
+			r.checkout("main")
+			lineBefore := r.originRev("refs/heads/project/line")
+			// The acceptance sees the combined tree: the task's file and the line's together.
+			script := "test -f task.txt && test -f line.txt && echo acceptance-ran"
+			if scenario == "acceptance-red" {
+				script = "echo acceptance-ran; exit 3"
+			}
+			acceptance := IntegrationCheckSpec{Name: "TASK_ACCEPTANCE", Command: script, ExpectedExitCode: 0, TimeoutSeconds: 10}
+			cmd := r.command("task/exempt", "project/line", acceptance)
+			if scenario != "older-command" {
+				cmd.LandingCheckExemptReason = reason
+			}
+			result := runIntegrationJob(cmd, silent)
+			if len(result.Checks) == 0 || result.Checks[0].Name != "TASK_ACCEPTANCE" || !strings.Contains(result.Checks[0].OutputTail, "acceptance-ran") {
+				t.Fatalf("the acceptance did not run: %+v", result)
+			}
+			switch scenario {
+			case "exempt":
+				if result.State != "LANDED" || len(result.Checks) != 2 || result.Checks[0].ExitCode == nil || *result.Checks[0].ExitCode != 0 {
+					t.Fatalf("exempt landing: %+v", result)
+				}
+				skipped := result.Checks[1]
+				if skipped.Name != "LANDING_CHECK" || skipped.Skipped != "TASK_EXEMPT" || skipped.Reason != reason || skipped.ExitCode != nil || len(skipped.Files) != 0 {
+					t.Fatalf("skip record: %+v", skipped)
+				}
+				encoded, _ := json.Marshal(skipped)
+				if !strings.Contains(string(encoded), `"skipped":"TASK_EXEMPT"`) || !strings.Contains(string(encoded), `"reason":"`+reason+`"`) {
+					t.Fatalf("wire result: %s", encoded)
+				}
+				if r.originRev("refs/heads/project/line") == lineBefore {
+					t.Fatalf("the exempt task did not land on the line")
+				}
+			case "acceptance-red":
+				// The exemption covers the project's landing check only: a red acceptance still stops the landing.
+				if result.State != "CHECK_FAILED" || len(result.Checks) != 1 || result.Checks[0].ExitCode == nil || *result.Checks[0].ExitCode != 3 {
+					t.Fatalf("a red acceptance must stop an exempt landing: %+v", result)
+				}
+				if r.originRev("refs/heads/project/line") != lineBefore {
+					t.Fatalf("a red acceptance pushed")
+				}
+			case "older-command":
+				// A command without the reason (what a runner without TASK_EXEMPT reads too) runs what it holds.
+				if result.State != "LANDED" || len(result.Checks) != 1 {
+					t.Fatalf("plain landing: %+v", result)
+				}
+			}
+		})
+	}
+}
+
+// K3: a red landing check is run again on the tree without the task, whether or not this generation
+// absorbed upstream. "no-absorb*" land on a line already at upstream's tip; "fresh-line*" on a line
+// that does not exist on origin yet, whose T0 is main's own tip (task 352ZEtmx7cOXY91yIodUk: a red
+// main read as each task's own CHECK_FAILED and was handed to its session).
 func TestIntegrationBaselineAttribution(t *testing.T) {
-	for _, scenario := range []string{"baseline-red", "task-red", "no-absorb", "timed-out", "baseline-timed-out", "source-absorb", "baseline-unprepared", "baseline-worktree-failed"} {
+	for _, scenario := range []string{"baseline-red", "task-red", "no-absorb", "no-absorb-red", "fresh-line", "fresh-line-red", "timed-out", "baseline-timed-out", "source-absorb", "baseline-unprepared", "baseline-worktree-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			r := newIntegrationRepo(t)
 			recipe := "#!/bin/sh\nmkdir -p node_modules\ntouch node_modules/ready\n"
@@ -2290,14 +2553,17 @@ func TestIntegrationBaselineAttribution(t *testing.T) {
 			r.writeIn("scripts/worktree-overlay.sh", recipe)
 			r.commit("environment recipe")
 			r.push("main")
+			fresh := strings.HasPrefix(scenario, "fresh-line")
 			r.checkoutNew("project/line", "main")
-			r.push("project/line")
+			if !fresh {
+				r.push("project/line")
+			}
 			r.checkoutNew("task/red", "project/line")
 			r.write("task.txt", "task\n")
 			r.commit("task")
 			r.push("task/red")
 			r.checkout("main")
-			if scenario != "no-absorb" {
+			if !strings.HasPrefix(scenario, "no-absorb") {
 				r.write("upstream.txt", "upstream\n")
 				r.commit("upstream")
 				r.push("main")
@@ -2312,7 +2578,7 @@ func TestIntegrationBaselineAttribution(t *testing.T) {
 				r.push("main")
 			}
 			command := "test -f node_modules/ready || exit 9; test ! -f task.txt"
-			if scenario == "baseline-red" {
+			if scenario == "baseline-red" || scenario == "no-absorb-red" || scenario == "fresh-line-red" {
 				command = "test -f node_modules/ready || exit 9; exit 7"
 			}
 			if scenario == "timed-out" {
@@ -2326,8 +2592,15 @@ func TestIntegrationBaselineAttribution(t *testing.T) {
 			}
 			spec := IntegrationCheckSpec{Name: "LANDING_CHECK", Command: command, ExpectedExitCode: 0, TimeoutSeconds: 1}
 			result := runIntegrationJob(r.command("task/red", "project/line", spec), silent)
-			if result.State != "CHECK_FAILED" || result.BaselineRed != (scenario == "baseline-red") {
+			baselineRed := scenario == "baseline-red" || scenario == "no-absorb-red" || scenario == "fresh-line-red"
+			if result.State != "CHECK_FAILED" || result.BaselineRed != baselineRed {
 				t.Fatalf("result: %+v", result)
+			}
+			if fresh {
+				// The line still does not exist, and the job measured against main's own tip.
+				if r.originRev("refs/heads/project/line") != "" || result.TargetShaBefore != result.UpstreamSha || result.MainSyncSha != "" {
+					t.Fatalf("fresh line: %+v", result)
+				}
 			}
 			if scenario == "baseline-unprepared" || scenario == "baseline-worktree-failed" {
 				original := result.Checks[0]
@@ -2336,7 +2609,7 @@ func TestIntegrationBaselineAttribution(t *testing.T) {
 				}
 			}
 			expected := 2
-			if scenario == "no-absorb" || scenario == "timed-out" || scenario == "baseline-unprepared" || scenario == "baseline-worktree-failed" {
+			if scenario == "timed-out" || scenario == "baseline-unprepared" || scenario == "baseline-worktree-failed" {
 				expected = 1
 			}
 			if len(result.Checks) != expected {
@@ -2355,10 +2628,10 @@ func TestIntegrationBaselineAttribution(t *testing.T) {
 				if baseline.Scope != "BASELINE" {
 					t.Fatalf("scope: %+v", baseline)
 				}
-				if scenario == "baseline-red" && (baseline.ExitCode == nil || *baseline.ExitCode != 7) {
+				if baselineRed && (baseline.ExitCode == nil || *baseline.ExitCode != 7) {
 					t.Fatalf("baseline was not prepared: %+v", baseline)
 				}
-				if (scenario == "task-red" || scenario == "source-absorb") && (baseline.ExitCode == nil || *baseline.ExitCode != 0) {
+				if (scenario == "task-red" || scenario == "source-absorb" || scenario == "no-absorb" || scenario == "fresh-line") && (baseline.ExitCode == nil || *baseline.ExitCode != 0) {
 					t.Fatalf("task leaked into baseline or recipe did not run: %+v", baseline)
 				}
 			}

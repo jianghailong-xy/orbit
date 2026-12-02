@@ -3,6 +3,7 @@ import { HttpException, Inject, Injectable, Logger, forwardRef } from '@nestjs/c
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { taskMovesRowWord } from '@orbit/shared';
 import { readOwnerDecisionsBySession } from '../projects/owner-decision-signal';
 import { orbitUrl } from '../push/feishu-transport';
 import { PushService } from '../push/push.service';
@@ -23,6 +24,7 @@ import { openSlotStarted, releaseOpenSlot, reserveOpenSlot, type FeishuOpenReque
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
 import { credentialsOf, FeishuOwnerService, type FeishuOwnerApp } from './feishu-owner.service';
 import type { FeishuActor } from './feishu-router';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /** What the bot answers the owner's direct messages with (§7.3). English, as every word the bot sends (CLAUDE.md §5). */
 export const FEISHU_DIRECT_REPLIES = {
@@ -217,7 +219,7 @@ export class FeishuDirectService {
     const message = directMessageOf(payload);
     if (!message) return false;
     const workspace = app.openWorkspaceId
-      ? await this.prisma.workspace.findFirst({ where: { id: app.openWorkspaceId, ownerId: app.ownerId, deletedAt: null }, select: { id: true } })
+      ? await this.prisma.workspace.findFirst({ where: { id: app.openWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } })
       : null;
     if (!workspace) return false;
     if (message.text === null) {
@@ -302,6 +304,8 @@ export class FeishuDirectService {
     try {
       await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text }, {
         senderClient: { client: 'feishu' },
+        // A person's message, as at the owner's own doors: the row moves to the top of the list.
+        listed: true,
         externalSender: sender,
         // Written with the turn, so a replay of this clientTurnId records nothing again. The chain is the one the slot
         // was held on, stamped as spoken in; no other chain is written for the session.
@@ -335,7 +339,7 @@ export class FeishuDirectService {
     const workspaceId = str(value.workspaceId);
     // Only a workspace of the app's own account: any other id is answered as one that is gone, and nothing is written.
     const workspace = workspaceId && /^[0-9a-f-]{36}$/i.test(workspaceId)
-      ? await this.prisma.workspace.findFirst({ where: { id: workspaceId, ownerId: app.ownerId, deletedAt: null }, select: { id: true, name: true } })
+      ? await this.prisma.workspace.findFirst({ where: { id: workspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } })
       : null;
     if (!workspace) return { toast: { type: 'error', content: FEISHU_DIRECT_REPLIES.workspaceGone } };
     await this.prisma.feishuApp.updateMany({ where: { appId: app.appId, ownerId: app.ownerId }, data: { defaultWorkspaceId: workspace.id } });
@@ -362,6 +366,8 @@ export class FeishuDirectService {
       await this.sessions.createTurn(app.ownerId, sessionId, { clientTurnId: feishuTurnKey(app.appId, eventId), content: text }, {
         ...(translation && langs ? { translated: { content: translation.text, from: langs.owner } } : {}),
         senderClient: { client: 'feishu' },
+        // A person's message, as at the owner's own doors: the row moves to the top of the list.
+        listed: true,
         // Written with the turn, so a second handling — a replay of this clientTurnId — records nothing again.
         onTurnWritten: async (tx, turn) => {
           await this.registerChain(tx, app, message.chatId, root, sessionId);
@@ -401,7 +407,7 @@ export class FeishuDirectService {
   /** A new message: a session in the default workspace, and the receipt (§7.3, 2). */
   private async start(app: FeishuDirectApp, actor: FeishuActor, message: DirectMessage, text: string): Promise<void> {
     const workspace = app.defaultWorkspaceId
-      ? await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, deletedAt: null }, select: { id: true, name: true } })
+      ? await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } })
       : null;
     if (!workspace) {
       await this.offerWorkspaces(app, message);
@@ -441,7 +447,7 @@ export class FeishuDirectService {
   /** No default workspace: a card to choose one, or how to make one. */
   private async offerWorkspaces(app: FeishuDirectApp, message: DirectMessage): Promise<void> {
     const workspaces = await this.prisma.workspace.findMany({
-      where: { ownerId: app.ownerId, deletedAt: null, enabled: true },
+      where: { ownerId: app.ownerId, ...VISIBLE_WORKSPACE, enabled: true },
       // The order the workspace list shows them in (workspaces.service.ts).
       orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
       take: DIRECT_CARD_MAX_ENTRIES,
@@ -463,7 +469,11 @@ export class FeishuDirectService {
     ]);
     const entries = sessions.map((s) => ({
       title: s.title,
-      ownerItems: (decisions.get(s.id)?.ownerItems ?? []).map((item) => item.title),
+      ownerItems: [
+        ...(decisions.get(s.id)?.ownerItems ?? []).map((item) => item.title),
+        ...(decisions.get(s.id)?.ownerRequests ?? []).map((request) => request.title),
+        ...(decisions.get(s.id)?.taskMoves ?? []).map((group) => `${taskMovesRowWord(group.count)}: ${group.title}`),
+      ],
       url: orbitUrl({ sessionId: s.id }),
     }));
     await this.replyCard(app, message.messageId, 'status', renderStatusCard(entries, app.showOrbit));

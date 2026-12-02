@@ -3,6 +3,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Drive uploads run as background work in the foreground-service slot, with the one upload notification (board 04-android ⑥). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- In-app updates hand verified GitHub release APKs to PackageInstaller. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <queries>
@@ -38,6 +41,9 @@
         </provider>
         <receiver android:name=".update.UpdateInstallReceiver" android:exported="false" />
         <receiver android:name=".push.OwnerRequestLaterReceiver" android:exported="false" />
+        <receiver android:name=".drive.DrivePauseReceiver" android:exported="false" />
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService" android:foregroundServiceType="dataSync"
+            tools:node="merge" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -73,6 +79,20 @@
                 <data android:scheme="orbit-project" />
                 <data android:scheme="orbit-list" />
                 <data android:scheme="orbit-wiki" />
+            </intent-filter>
+            <!-- App Links: an orbitd.io page this app opens natively (OrbitLinks.parse) comes here instead of the browser, once
+                 Android has verified the site's /.well-known/assetlinks.json (src/web/well-known/). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="orbitd.io" />
+                <data android:path="/enroll" />
+                <data android:pathPrefix="/tasks/" />
+                <data android:pathPrefix="/sessions/" />
+                <data android:pathPrefix="/projects/" />
+                <data android:pathPrefix="/lists/" />
             </intent-filter>
         </activity>
         <!-- Share to Orbit (docs/share-to-orbit-design.md §3.2): its own task, so Close returns to the app that shared, and singleTask so

@@ -24,6 +24,7 @@
 set -euo pipefail
 # shellcheck source=staging-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/staging-lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/session-word.sh"
 
 cmd="${1:-}"
 case "$cmd" in seed|arm|disarm|remove) ;; *) sed -n '2,25p' "$0" >&2; exit 2 ;; esac
@@ -42,7 +43,8 @@ done
 pg="$project-postgres"
 psql_run() {
   docker exec -i "$pg" psql -U orbit -d orbit -v ON_ERROR_STOP=1 -q -X \
-    -v owners="$owners" -v runners="$runners" -v sessions="$sessions" -v active="$active" "$@"
+    -v owners="$owners" -v runners="$runners" -v sessions="$sessions" -v active="$active" \
+    -v word="$(session_word_sql s)" "$@"
 }
 
 case "$cmd" in
@@ -91,10 +93,10 @@ WITH s AS (
 INSERT INTO loadgen.session (session_id, runner_n, owner_n, running)
   SELECT gen_random_uuid(), p.runner_ns[1 + (s.round % array_length(p.runner_ns, 1))], s.owner_n, false
   FROM s JOIN per_owner p ON p.owner_n = s.owner_n;
-INSERT INTO session (id, title, prompt, owner_id, creator_id, updated_at, workspace_id, assigned_runner_id, status, engine,
-                     runtime_session_id, inbox_lease_owner, last_turn_at)
+INSERT INTO session (id, title, prompt, owner_id, creator_id, updated_at, workspace_id, assigned_runner_id, engine,
+                     runtime_session_id, inbox_lease_owner, last_turn_at, turn_state, started_at)
   SELECT ls.session_id, format('Load test session %s', ls.session_id), 'load test', o.user_id, o.user_id, now(), r.workspace_id,
-         r.runner_id, 'AWAITING_INPUT', 'claude', gen_random_uuid()::text, r.process, now()
+         r.runner_id, 'claude', gen_random_uuid()::text, r.process, now(), NULL, NULL
   FROM loadgen.session ls JOIN loadgen.runner r ON r.n = ls.runner_n JOIN loadgen.owner o ON o.n = ls.owner_n;
 COMMIT;
 ANALYZE "user"; ANALYZE runner; ANALYZE workspace; ANALYZE session;
@@ -107,8 +109,8 @@ arm)
 BEGIN;
 -- The previous run's running sessions are over; the reaper may have finished some of them already. A cancellation it
 -- queued for one would be handed to the runner's next process for five minutes (RealtimeService.drainCancellations).
-UPDATE session s SET status = 'SUCCEEDED', finished_at = now(), updated_at = now()
-  FROM loadgen.session ls WHERE ls.session_id = s.id AND ls.running AND s.status IN ('RUNNING', 'PENDING', 'INTERRUPTED');
+UPDATE session s SET finished_at = now(), turn_state = NULL, phase = 'IDLE', updated_at = now()
+  FROM loadgen.session ls WHERE ls.session_id = s.id AND ls.running AND s.finished_at IS NULL AND :word IN ('RUNNING', 'PENDING', 'INTERRUPTED');
 UPDATE session s SET cancel_requested_at = NULL
   FROM loadgen.owner o WHERE s.owner_id = o.user_id AND s.cancel_requested_at IS NOT NULL;
 DELETE FROM loadgen.session WHERE running;
@@ -119,10 +121,10 @@ WITH chosen AS (
 )
 INSERT INTO loadgen.session (session_id, runner_n, owner_n, running)
   SELECT gen_random_uuid(), runner_n, owner_n, true FROM chosen;
-INSERT INTO session (id, title, prompt, owner_id, creator_id, updated_at, workspace_id, assigned_runner_id, status, engine,
-                     runtime_session_id, inbox_lease_owner, last_turn_at)
+INSERT INTO session (id, title, prompt, owner_id, creator_id, updated_at, workspace_id, assigned_runner_id, engine,
+                     runtime_session_id, inbox_lease_owner, last_turn_at, turn_state, started_at)
   SELECT ls.session_id, format('Load test session %s', ls.session_id), 'load test', o.user_id, o.user_id, now(), r.workspace_id,
-         r.runner_id, 'RUNNING', 'claude', gen_random_uuid()::text, r.process, now()
+         r.runner_id, 'claude', gen_random_uuid()::text, r.process, now(), 'IN_FLIGHT', now()
   FROM loadgen.session ls JOIN loadgen.runner r ON r.n = ls.runner_n JOIN loadgen.owner o ON o.n = ls.owner_n
   WHERE ls.running;
 -- Every runner heard from just now: the reaper reads 90 s of silence as a runner gone (runners/runner-presence.ts),
@@ -147,8 +149,8 @@ SQL
 disarm)
   log "ending the running sessions in $pg"
   psql_run <<'SQL'
-UPDATE session s SET status = 'SUCCEEDED', finished_at = now(), updated_at = now()
-  FROM loadgen.session ls WHERE ls.session_id = s.id AND ls.running AND s.status IN ('RUNNING', 'PENDING', 'INTERRUPTED');
+UPDATE session s SET finished_at = now(), turn_state = NULL, phase = 'IDLE', updated_at = now()
+  FROM loadgen.session ls WHERE ls.session_id = s.id AND ls.running AND s.finished_at IS NULL AND :word IN ('RUNNING', 'PENDING', 'INTERRUPTED');
 SQL
   ;;
 remove)

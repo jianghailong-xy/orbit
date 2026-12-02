@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   handleProjectsShortcut,
   handleNavActivation,
@@ -14,6 +14,17 @@ import {
   workspaceRunnerIsOffline,
   workspaceShortcutLabel,
 } from './TasksSidePanel';
+
+// The app Tooltip draws its words only while open: this file reads them off the trigger, as `data-tip`.
+vi.mock('./ui/Tooltip', async () => {
+  const { cloneElement } = await import('react');
+  return {
+    CONTROL_TOOLTIP_DELAY_MS: 100,
+    TEXT_TOOLTIP_DELAY_MS: 600,
+    Tooltip: ({ children, content }: { children: import('react').ReactElement; content?: import('react').ReactNode }) =>
+      cloneElement(children, (content ? { 'data-tip': content } : {}) as object),
+  };
+});
 
 // TasksSidePanel itself reaches for localStorage, several polled queries and an SSE hook on
 // mount, none of which exist in this Node test environment — so instead of mounting it, this
@@ -89,7 +100,7 @@ describe('TasksSidePanel nav', () => {
     expect(projectsShortcutLabel(true)).toBe('⌘P');
     expect(projectsShortcutLabel(false)).toBe('Ctrl P');
     expect(source).toContain('className="tp-count tp-nav-shortcut"');
-    expect(source).toContain("title={`${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`}");
+    expect(source).toContain("<Tooltip key={t.key} content={`${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`}");
     expect(styles).toMatch(
       /\.tp-workspace-shortcut,\s*\.tp-nav-shortcut\s*\{[\s\S]*?display:\s*none;/,
     );
@@ -110,8 +121,11 @@ describe('TasksSidePanel nav', () => {
     // Tasks went in between when the rail's foot became the open projects: the task lists that
     // stood there are picked from the Tasks page's title, and this is the way to it. Runners and
     // Providers became the one Infrastructure (docs/mocks/infrastructure-page), which, renamed Machines &
-    // models, moved to Settings and the account menu (docs/mocks/machines-and-models, 02).
-    expect(keys).toEqual(['projects', 'tasks', 'scheduled', 'waiting', 'wiki']);
+    // models, moved to Settings and the account menu (docs/mocks/machines-and-models, 02). Waiting on
+    // you left (docs/mocks/waiting-on-you-removal): a request lights the row of the session that filed it.
+    // Scheduled keeps its own entry and count. Files, the account's drive, went in directly under the
+    // Wiki (docs/mocks/drive/02-web, frame 1).
+    expect(keys).toEqual(['projects', 'tasks', 'scheduled', 'wiki', 'drive']);
     // The rows' own group head (WorkspacesHead) names them the way Projects names its rows; it is
     // no destination, so it is no TOP entry either.
     expect(source).not.toContain('tp-workspaces-head');
@@ -122,7 +136,9 @@ describe('TasksSidePanel nav', () => {
     // account the server has not switched it on for — so a TOP entry reaches both surfaces without
     // either render site needing its own list. Nothing is appended for admins: Admin is a row of the
     // account menu (TasksSidePanel.admin.test.tsx).
-    expect(source).toContain("const topItems = wikiShown(wikiSpaces) ? TOP : TOP.filter((t) => t.key !== 'wiki');");
+    expect(source).toContain(
+      "const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));",
+    );
     expect(source.match(/\{topItems\.map\(\(t\) => \(/g)).toHaveLength(2);
   });
 
@@ -246,7 +262,6 @@ describe('TasksSidePanel workspace rows', () => {
         active={false}
         offline={false}
         running={false}
-        jobs={0}
         needsYou={0}
         onOpen={() => undefined}
       />,
@@ -268,6 +283,28 @@ describe('TasksSidePanel workspace rows', () => {
     expect(block).toMatch(/\.tp-workspace-runner \{\n {4}flex: none;\n {4}max-width: 60%;/);
   });
 
+  // Board docs/mocks/workspace-machine-icon, B: Orbit Cloud's cloud, every other machine the folder.
+  it('draws Orbit Cloud workspaces with its cloud and keeps the folder for your own machines', () => {
+    const render = (cloud: boolean) =>
+      renderToStaticMarkup(
+        <WorkspaceRow
+          workspace={workspace}
+          runnerLabel={cloud ? 'Orbit Cloud' : 'hpc-01'}
+          cloud={cloud}
+          active={false}
+          offline={false}
+          running={false}
+          needsYou={0}
+          onOpen={() => undefined}
+        />,
+      );
+    expect(render(true)).toContain('anticon-cloud');
+    expect(render(true)).not.toContain('anticon-folder');
+    expect(render(false)).toContain('anticon-folder');
+    expect(render(false)).not.toContain('anticon-cloud');
+    expect(source).toContain('cloud={onCloud}');
+  });
+
   it('puts a folder in the shared first-level icon column and keeps the collapsed rail unchanged', () => {
     const html = renderToStaticMarkup(
       <WorkspaceRow
@@ -276,7 +313,6 @@ describe('TasksSidePanel workspace rows', () => {
         active
         offline={false}
         running={false}
-        jobs={0}
         needsYou={0}
         onOpen={() => undefined}
       />,
@@ -302,7 +338,6 @@ describe('TasksSidePanel workspace rows', () => {
         active={false}
         offline={false}
         running={false}
-        jobs={0}
         needsYou={0}
         shortcutLabel="⌘1"
         onOpen={() => undefined}
@@ -315,7 +350,6 @@ describe('TasksSidePanel workspace rows', () => {
         active={false}
         offline={false}
         running
-        jobs={0}
         needsYou={0}
         shortcutLabel="⌘1"
         onOpen={() => undefined}
@@ -328,7 +362,6 @@ describe('TasksSidePanel workspace rows', () => {
         active={false}
         offline={false}
         running
-        jobs={0}
         needsYou={2}
         shortcutLabel="⌘1"
         onOpen={() => undefined}
@@ -347,6 +380,33 @@ describe('TasksSidePanel workspace rows', () => {
     expect(source).toContain('orderedWorkspaces.map((a, index) => {');
     // A held row previews the order it would leave behind; otherwise the label is the row's index.
     expect(source).toContain('shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}');
+  });
+
+  it('badges the folder in amber while Keep Free holds one of its sessions (board workspace-disk-low-mark, B)', () => {
+    const row = (props: { diskHeld: boolean; running?: boolean; offline?: boolean }) =>
+      renderToStaticMarkup(
+        <WorkspaceRow
+          workspace={workspace}
+          runnerLabel="wikova"
+          active={false}
+          offline={props.offline ?? false}
+          running={props.running ?? false}
+          diskHeld={props.diskHeld}
+          needsYou={0}
+          onOpen={() => undefined}
+        />,
+      );
+    expect(row({ diskHeld: true })).toContain('tp-workspace-icon-disk');
+    expect(row({ diskHeld: true })).toContain('aria-label="Low disk space"');
+    expect(row({ diskHeld: false })).not.toContain('tp-workspace-icon-disk');
+    // It takes the corner from the running dot, and yields it to an offline runner's mark.
+    expect(row({ diskHeld: true, running: true })).not.toContain('tp-workspace-icon-running');
+    expect(row({ diskHeld: true, offline: true })).not.toContain('tp-workspace-icon-disk');
+    expect(row({ diskHeld: true, offline: true })).toContain('tp-workspace-icon-offline');
+    expect(styles).toMatch(/\.tp-workspace-icon-disk\s*\{[\s\S]*?color:\s*var\(--warning-solid\)/);
+    // The collapsed rail marks it too, and the list reads the server's tally.
+    expect(renderToStaticMarkup(<WorkspaceStateMark compact offline={false} running diskHeld needsYou={0} />)).toContain('tp-rail-disk');
+    expect(source).toContain('diskHeld={workspaceDiskHeld.has(a.id)}');
   });
 
   it('gives the drawer the folder dot rather than a trailing spinner of its own', () => {
@@ -369,13 +429,12 @@ describe('TasksSidePanel workspace rows', () => {
         active
         offline={false}
         running
-        jobs={0}
         needsYou={0}
         onOpen={() => undefined}
       />,
     );
     expect(html).toContain('tp-workspace-icon-running');
-    expect(html).toContain('title="Running"');
+    expect(html).toContain('data-tip="Running"');
     expect(html).toContain('aria-label="Workspace has a running session"');
     expect(html).not.toContain('anticon-loading');
     expect(styles).toMatch(
@@ -413,62 +472,11 @@ describe('TasksSidePanel workspace rows', () => {
     expect(collapsedDotRule).not.toContain('animation');
   });
 
-  it('marks background work the rail was silent about, one slot below the working dot', () => {
-    const row = (jobs: number, running = false) =>
-      renderToStaticMarkup(
-        <WorkspaceRow
-          workspace={workspace}
-          runnerLabel="wikova"
-          active={false}
-          offline={false}
-          running={running}
-          jobs={jobs}
-          needsYou={0}
-          onOpen={() => undefined}
-        />,
-      );
-
-    // A job in flight with nobody generating: the workspace row was previously blank here.
-    const jobsOnly = row(2);
-    expect(jobsOnly).toContain('tp-workspace-icon-jobs');
-    expect(jobsOnly).toContain('title="2 background jobs running"');
-    expect(jobsOnly).toContain('aria-label="Workspace has a background job running"');
-    expect(jobsOnly).not.toContain('tp-workspace-icon-running');
-
-    // The same count with a turn also in flight: generation is the louder claim and keeps the slot.
-    const both = row(2, true);
-    expect(both).toContain('tp-workspace-icon-running');
-    expect(both).not.toContain('tp-workspace-icon-jobs');
-
-    // The drawer draws this same breathing dot on the folder; its trailing slot stays the count's.
-    const trailing = renderToStaticMarkup(
-      <WorkspaceStateMark offline={false} running={false} jobs={1} needsYou={0} />,
-    );
-    expect(trailing).toBe('');
-
-    // Same brand blue as the dot above — work in flight is activity too — and the only animated
-    // mark in this rail: the dot beside it stays still.
-    const jobsRule = styles.match(/\.tp-workspace-icon-jobs\s*\{([\s\S]*?)\}/)?.[1] ?? '';
-    expect(jobsRule).toMatch(/background:\s*var\(--brand\)/);
-    expect(jobsRule).toContain('animation: status-glyph-breathe');
-    expect(styles).toMatch(
-      /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.tp-workspace-icon-jobs\s*\{\s*animation:\s*none;/,
-    );
-
-    // The collapsed rail keeps the language it already has for the spinner: the mark sits at the
-    // avatar's corner and becomes the same brand dot there, breathing instead of still.
-    const collapsed = renderToStaticMarkup(
-      <WorkspaceStateMark compact offline={false} running={false} jobs={1} needsYou={0} />,
-    );
-    expect(collapsed).toContain('tp-rail-jobs');
-    expect(styles).toMatch(/\.tp-rail-jobs\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?right:\s*1px;/);
+  it('draws no breathing mark: a background job in flight lights the same still running dot', () => {
+    // `running` already counts every session whose row spins, a background job's included (see `workspaceRunning`).
+    expect(styles).not.toMatch(/tp-workspace-icon-jobs|tp-rail-jobs/);
     const desktopBlock = styles.slice(styles.indexOf('@media (min-width: 961px)'));
-    expect(desktopBlock).toMatch(
-      /\.app-shell \.app-nav\.collapsed \.tp-rail-jobs > svg\s*\{\s*visibility:\s*hidden;/,
-    );
-    expect(
-      desktopBlock.match(/\.app-shell \.app-nav\.collapsed \.tp-rail-jobs::after\s*\{([\s\S]*?)\}/)?.[1] ?? '',
-    ).toMatch(/background:\s*var\(--brand\);[\s\S]*animation:\s*status-glyph-breathe/);
+    expect(desktopBlock).not.toContain('status-glyph-breathe');
   });
 
   it('shows activity beside a needs-you count in every density, and keeps offline ahead of it', () => {
@@ -480,7 +488,6 @@ describe('TasksSidePanel workspace rows', () => {
           active={false}
           offline={false}
           running={running}
-          jobs={3}
           needsYou={2}
           onOpen={() => undefined}
         />,
@@ -492,35 +499,31 @@ describe('TasksSidePanel workspace rows', () => {
         active={false}
         offline
         running
-        jobs={3}
         needsYou={0}
         onOpen={() => undefined}
       />,
     );
     // The count and the dot sit at opposite ends of the row and say different things: the server
-    // leaves the sessions waiting on you out of `running`/`jobs`, so the dot is other work.
+    // leaves the sessions waiting on you out of `running`, so the dot is other work.
     expect(needsYou(true)).toContain('tp-count needs-you');
     expect(needsYou(true)).toContain('tp-workspace-icon-running');
-    expect(needsYou(true)).not.toContain('tp-workspace-icon-jobs');
     // The drawer shows the same folder dot, so no spinner squeezes in front of the count there.
     expect(needsYou(true)).not.toContain('anticon-loading');
     expect(needsYou(false)).toContain('tp-count needs-you');
-    expect(needsYou(false)).toContain('tp-workspace-icon-jobs');
     expect(needsYou(false)).not.toContain('tp-workspace-icon-running');
     expect(offline).toContain('tp-workspace-icon-offline');
     expect(offline).not.toContain('tp-workspace-icon-running');
-    expect(offline).not.toContain('tp-workspace-icon-jobs');
     expect(offline).not.toContain('anticon-loading');
 
     // The collapsed rail: the count in the avatar's top corner, activity in its bottom one.
-    const rail = (running: boolean, jobs: number) =>
+    const rail = (running: boolean) =>
       renderToStaticMarkup(
-        <WorkspaceStateMark compact offline={false} running={running} jobs={jobs} needsYou={2} />,
+        <WorkspaceStateMark compact offline={false} running={running} needsYou={2} />,
       );
-    expect(rail(true, 0)).toContain('tp-rail-badge needs-you');
-    expect(rail(true, 0)).toContain('tp-rail-running');
-    expect(rail(false, 1)).toContain('tp-rail-badge needs-you');
-    expect(rail(false, 1)).toContain('tp-rail-jobs');
+    expect(rail(true)).toContain('tp-rail-badge needs-you');
+    expect(rail(true)).toContain('tp-rail-running');
+    expect(rail(false)).toContain('tp-rail-badge needs-you');
+    expect(rail(false)).not.toContain('tp-rail-running');
     expect(styles).toMatch(/\.tp-rail-badge\s*\{[\s\S]*?top:\s*1px;[\s\S]*?right:\s*1px;/);
     expect(styles).toMatch(/\.tp-rail-running\s*\{[\s\S]*?right:\s*1px;[\s\S]*?bottom:\s*1px;/);
   });
@@ -533,7 +536,6 @@ describe('TasksSidePanel workspace rows', () => {
         active={false}
         offline
         running
-        jobs={0}
         needsYou={0}
         onOpen={() => undefined}
       />,
@@ -562,7 +564,6 @@ describe('TasksSidePanel workspace rows', () => {
         active={false}
         offline
         running
-        jobs={0}
         needsYou={2}
         onOpen={() => undefined}
       />,
@@ -627,7 +628,6 @@ describe('TasksSidePanel arranging the Workspace rows', () => {
         active
         offline
         running
-        jobs={1}
         needsYou={2}
         shortcutLabel="⌘1"
         onOpen={noop}
@@ -680,7 +680,7 @@ describe('TasksSidePanel project rows', () => {
   });
 
   it('breathes the dot for a running task or a working coordinator alike', () => {
-    expect(row({ buckets: { running: 1 } })).toContain('class="tp-list-dot running" title="Work in flight"');
+    expect(row({ buckets: { running: 1 } })).toContain('class="tp-list-dot running" aria-label="Work in flight" data-tip="Work in flight"');
     expect(row({ coordinatorActivity: { working: true, lastTurnAt: null } })).toContain(
       'class="tp-list-dot running"',
     );
@@ -689,7 +689,7 @@ describe('TasksSidePanel project rows', () => {
 
   it('keeps the project active while a landing or project merge is queued or running', () => {
     expect(row({ integration: { line: 'PROJECT_BRANCH', ref: 'project/x', activeJobCount: 1 } }))
-      .toContain('class="tp-list-dot running" title="Work in flight"');
+      .toContain('class="tp-list-dot running" aria-label="Work in flight" data-tip="Work in flight"');
     expect(row({ integration: { line: 'PROJECT_BRANCH', ref: 'project/x', activeJobCount: 0 } }))
       .not.toContain('tp-list-dot running');
   });
@@ -704,7 +704,7 @@ describe('TasksSidePanel project rows', () => {
         ],
       },
     });
-    expect(html).toContain('class="tp-count needs-you" title="3 waiting on you" aria-label="3 waiting on you">3</span>');
+    expect(html).toContain('class="tp-count needs-you" aria-label="3 waiting on you" data-tip="3 waiting on you">3</span>');
     expect(html).toContain('tp-list-dot running');
   });
 

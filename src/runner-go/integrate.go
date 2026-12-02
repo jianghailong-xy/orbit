@@ -107,7 +107,8 @@ const (
 	integrationFailureScanBytes = 4 * integrationFailureLineRunes
 )
 
-// integrationLocks serialises jobs on this machine by repository root and target ref. The database
+// integrationLocks serialises jobs on this machine by repository root and integrationLockRef: the
+// target ref for a job that writes it, a key of its own for one that does not. The database
 // serialises them across machines (J1's partial unique index over RUNNING rows); this is the local
 // half, and it is what keeps two goroutines of THIS process from staging two worktrees onto one
 // checkout's refs at once.
@@ -192,6 +193,14 @@ type integrationResult struct {
 	UnknownPushes []IntegrationUnknownPushCheck
 	// Observations is an OBSERVED job's answer, one per task its command named (§10.6 O-S2).
 	Observations []IntegrationObservation
+	// LandingRefSha and PushRefusal are a PULL_REQUEST answer's (docs/design/protected-branch-landing.md §4.2
+	// J-T14): the commit the landing branch holds after the push, and GitHub's words for the refused target push.
+	LandingRefSha string
+	PushRefusal   string
+	// PushedAs and BypassedRules are a LANDED Push as me answer's (§5.2): "OWNER", and the rules GitHub said the
+	// owner's push bypassed.
+	PushedAs      string
+	BypassedRules []string
 	// Interrupted is a job this runner stopped because the runner itself is stopping
 	// (runIntegrationJobUntil): it pushed nothing, so it is handed back rather than answered, and
 	// Phase says where it was. Never part of a report.
@@ -255,7 +264,7 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 	// project's FIRST landing hits. Same expansion the session path does in sessionExecDir, done
 	// once so the checkout check and the scratch worktree both work from the resolved path.
 	workDir := expandTilde(cmd.WorkDir)
-	repoRoot, err := git(workDir, "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(workDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": fmt.Sprintf("%s is not a git checkout: %v", workDir, err),
@@ -288,6 +297,11 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 			progress.setRound(1)
 		}
 		return observeLanding(jobCtx, cmd, repoRoot, reached)
+	}
+	// Every other job may merge or replay, committing as the user: with no identity for git, it is
+	// refused before a scratch worktree is staged or a ref written.
+	if ie := asGitIdentityError(requireGitIdentity(repoRoot)); ie != nil {
+		return integrationIdentityResult("FETCH", ie)
 	}
 
 	scratch := integrationScratchPath(cmd)
@@ -331,6 +345,11 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 		}
 		removeIntegrationWorktree(repoRoot, scratch)
 		last = one(jobCtx, cmd, repoRoot, scratch, reached, progress)
+		// A merge or replay git refused with no path in conflict, because the identity went missing
+		// while the job ran, is that refusal and not a conflict.
+		if last.State == "CONFLICT" && len(last.Conflicts) == 0 && gitIdentityMissing(repoRoot) {
+			return integrationIdentityResult(last.Phase, &gitIdentityError{Root: gitIdentityRoot(repoRoot)})
+		}
 		// The one thing worth doing again inside a single job: the target moved between the check
 		// and the push, so the tree that was tested is no longer the tree that would land. Re-read
 		// the refs and re-run the checks on the new combination (§2.5 J5). A LAND_TASK only: a
@@ -498,10 +517,18 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 	// the empty branch's answer took, and the absorb's own merge commit, which a source can only be if
 	// it carries that absorb (sourceCarriesTheAbsorb), and then J-S2 did not make it.
 	if isAncestor(scratch, sourceSha, containedIn) {
-		// Nothing to land, and the absorb commit is discarded with the worktree: a merge of
-		// upstream that carries no task work is not this job's to push.
+		// Nothing of the task's to land.
 		result.State, result.Phase = "ALREADY_LANDED", "REBASE"
-		return result
+		if isAncestor(scratch, sourceSha, targetSha) {
+			// The target holds the source already, and any absorb is discarded with the worktree: a
+			// merge of upstream that carries no task work is not this job's to push.
+			return result
+		}
+		// The answer rests on the main sync J-S2 just made (③): the source reached the upstream
+		// another way (a batch queue, a merge on GitHub) and the target has it only through that
+		// sync. Dropping it is what left INV-A's line 309 commits behind main on 2026-11-27, under
+		// a receipt saying the work was there, and its dependent refused DEPENDENCY_BASE_NOT_LANDED.
+		return pushMainSync(stop, cmd, repoRoot, scratch, remote, local, result, report, progress)
 	}
 
 	// ── J-S4 REBASE or MERGE ──────────────────────────────────────────────────────────────────
@@ -603,7 +630,13 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 			// Nothing is pushed. The branch a person is looking at is untouched, which is what the
 			// item says (§4.2's `branchUnchanged`).
 			result.State, result.Phase = "CHECK_FAILED", "CHECK"
-			if spec.Name == "LANDING_CHECK" && outcome.ExitCode != nil && !outcome.TimedOut && base != targetSha {
+			// K3 attributes every red landing check, absorb or not: T0 is no proof of a green line. A
+			// fresh line's T0 is upstream's own tip, which no landing check has passed, and a line can
+			// be red without an absorb (a landing check set that the line already fails, §12 P-C1).
+			// Left unattributed, either would read as the task's own CHECK_FAILED and be handed to its
+			// session (§12.3 W4). The baseline is base without the task's commits: M after an absorb,
+			// T0 otherwise. The cost is one more run of the check, on failures only.
+			if spec.Name == "LANDING_CHECK" && outcome.ExitCode != nil && !outcome.TimedOut {
 				// Attribution failures leave the combined CHECK_FAILED verdict intact.
 				// Nest it under this job so scratch sweeping protects both trees together.
 				baseline := filepath.Join(scratch, ".baseline")
@@ -644,6 +677,15 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 		}
 	}
 
+	// The task is exempt from the project's landing check (§12.15 P-C2): the command carried only its
+	// acceptance, which passed above. Record the check that was not run, and why, where it would have
+	// run, so the result says the landing was not checked rather than leaving it to be inferred.
+	if cmd.Kind == "LAND_TASK" && cmd.LandingCheckExemptReason != "" {
+		result.Checks = append(result.Checks, IntegrationCheckResult{
+			Name: "LANDING_CHECK", Skipped: "TASK_EXEMPT", Reason: cmd.LandingCheckExemptReason,
+		})
+	}
+
 	// ── J-S6a the tree that is about to land ──────────────────────────────────────────────────
 	head, _ := git(scratch, "rev-parse", "HEAD")
 	dirty, _ := git(scratch, "status", "--porcelain", "--untracked-files=no")
@@ -666,25 +708,13 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 
 	// ── J-S6 PUSH ─────────────────────────────────────────────────────────────────────────────
 	report("PUSH", nil)
-	if progress != nil {
-		// §2.2 J-T4's push boundary: a v2 claim asks before it pushes and pushes only on a clear
-		// answer. Nothing about the tree changes between here and the push — the check that would
-		// refuse it (J-S6a) already ran above.
-		switch progress.reportPush(stop, integrationPushFacts{
-			TestedSha: tested, TestedTreeSha: treeSha,
-			SourceSha: result.SourceSha, TargetShaBefore: targetSha,
-		}) {
-		case integrationPushReportCancelled:
-			return integrationResult{State: "CANCELLED", Phase: "PUSH"}
-		case integrationPushReportStopped:
-			return integrationResult{Stopped: true, Phase: "PUSH"}
-		case integrationPushReportInterrupted:
-			return integrationResult{Interrupted: true, Phase: "PUSH"}
-		case integrationPushReportUnreachable:
-			return errorResult("PUSH", "PUSH_REPORT_UNREACHABLE", map[string]any{
-				"detail": "the synchronous PUSH report could not be delivered within the lease window; nothing was pushed",
-			})
-		}
+	// §2.2 J-T4's push boundary. Nothing about the tree changes between here and the push — the
+	// check that would refuse it (J-S6a) already ran above.
+	if stopped, ok := askBeforePush(stop, progress, integrationPushFacts{
+		TestedSha: tested, TestedTreeSha: treeSha,
+		SourceSha: result.SourceSha, TargetShaBefore: targetSha,
+	}); !ok {
+		return stopped
 	}
 	// mergeLock, not only the per-target lock above: this is the same repository root's refs that
 	// a session's own "merge to main" moves, and the two must not interleave.
@@ -696,22 +726,52 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
 	}
+	// docs/design/protected-branch-landing.md §9 item 2: the subject's pull request is open, so this attempt pushes
+	// only its landing branch. The target refused this subject before, and the pull request is how it lands now.
+	viaPullRequest := landsThroughPullRequest(cmd.LandVia, cmd.LandingRef, local)
+	if viaPullRequest && cmd.PullRequestOpen {
+		return toLandingBranch(result, cmd, scratch, remote, tested, treeSha, targetSha, "")
+	}
+	// docs/design/protected-branch-landing.md §5.2: Push as me pushes the target with the owner's token, asked for
+	// here, past the push boundary, and held for this push alone. Not to be had, the landing branch is pushed instead.
+	owner, refusal := ownerCredentialForJob(cmd, scratch, remote, viaPullRequest, progress)
+	if refusal != "" {
+		return toLandingBranch(result, cmd, scratch, remote, tested, treeSha, targetSha, refusal)
+	}
 	mergeLock.Lock()
 	unlockCheckout := lockMainCheckout(repoRoot)
-	pushErr := integrationPush(repoRoot, scratch, remote, cmd.TargetRef, tested, targetSha, local)
+	ownerSaid, pushErr := pushIntegrationTarget(owner, repoRoot, scratch, remote, cmd.TargetRef, tested, targetSha, local)
 	if pushErr == nil {
 		advanceLocalRef(repoRoot, cmd.TargetRef, tested)
 	}
 	unlockCheckout()
 	mergeLock.Unlock()
+	if pushErr != nil && owner != nil {
+		// §5.2 "No second credential": refused by the branch's rules, or the token not accepted, the target is not
+		// pushed again with any other credential; the landing branch is.
+		if refusal, ok := ownerPushRefusal(ownerSaid, pushErr); ok {
+			return toLandingBranch(result, cmd, scratch, remote, tested, treeSha, targetSha, refusal)
+		}
+	}
 	if pushErr != nil {
+		stderr := gitStderr(pushErr)
+		// §9 item 1: GitHub refused the push because of the branch's rules. The target did not move, so this is
+		// never TARGET_MOVED: a landing that goes through a pull request pushes its landing branch instead, and one
+		// with no pull request to fall back to says the branch is protected. A control plane that named no landVia
+		// knows neither answer and is told PUSH_REJECTED, as it always was.
+		if cmd.LandVia != "" && isProtectedRefusal(stderr) {
+			if viaPullRequest {
+				return toLandingBranch(result, cmd, scratch, remote, tested, treeSha, targetSha, githubRefusalWords(stderr))
+			}
+			return protectedPushResult(result, stderr)
+		}
 		result.State, result.Phase = "ERROR", "PUSH"
-		if isNonFastForward(gitStderr(pushErr)) {
+		if isNonFastForward(stderr) {
 			result.ErrorCode = "TARGET_MOVED"
 		} else {
 			result.ErrorCode = "PUSH_REJECTED"
 		}
-		result.ErrorDetail = map[string]any{"detail": clip(gitStderr(pushErr), 2000)}
+		result.ErrorDetail = map[string]any{"detail": clip(stderr, 2000)}
 		return result
 	}
 
@@ -743,7 +803,116 @@ func integrateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, sc
 			result.AheadOfUpstream = &n
 		}
 	}
+	if owner != nil {
+		result.PushedAs, result.BypassedRules = pushedAsOwner, bypassedRulesOf(ownerSaid)
+	}
 	result.State, result.Phase = "LANDED", "VERIFY"
+	return result
+}
+
+// askBeforePush is §2.2 J-T4's push boundary: a v2 claim (progress set) asks before it pushes and pushes
+// only on a clear answer. False with the result to return when the answer is anything else.
+func askBeforePush(stop context.Context, progress *integrationProgress, facts integrationPushFacts) (integrationResult, bool) {
+	if progress == nil {
+		return integrationResult{}, true
+	}
+	switch progress.reportPush(stop, facts) {
+	case integrationPushReportCancelled:
+		return integrationResult{State: "CANCELLED", Phase: "PUSH"}, false
+	case integrationPushReportStopped:
+		return integrationResult{Stopped: true, Phase: "PUSH"}, false
+	case integrationPushReportInterrupted:
+		return integrationResult{Interrupted: true, Phase: "PUSH"}, false
+	case integrationPushReportUnreachable:
+		return errorResult("PUSH", "PUSH_REPORT_UNREACHABLE", map[string]any{
+			"detail": "the synchronous PUSH report could not be delivered within the lease window; nothing was pushed",
+		}), false
+	}
+	return integrationResult{}, true
+}
+
+// pushMainSync is J-S3's ALREADY_LANDED when the target holds the source only through the main sync J-S2
+// just made (③): that sync is pushed, so the line holds what the answer — and the receipt written from it
+// — says, and a dependent started from the line's tip finds its prerequisite there (G5). It answers
+// ALREADY_LANDED still, naming the commit the line ended at as `landedSha`.
+//
+// Forward only, like every landing: the upstream tip itself when the line has no commits of its own — a
+// fast-forward, because a merge commit there would put a mirror of main one empty commit ahead of it — and
+// the merge J-S2 made otherwise, whose first parent is the line's tip. No check runs: the push carries no
+// task work, and its tree is the upstream's, or the line's and the upstream's merged cleanly, which is
+// the very sync the DEPENDENCY_BASE_NOT_LANDED card tells a person to push by hand. A landing that goes
+// through a pull request keeps the old answer and pushes nothing: a bare sync is not one to open a pull
+// request for.
+func pushMainSync(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch, remote string, local bool, result integrationResult, report integrationReporter, progress *integrationProgress) integrationResult {
+	if landsThroughPullRequest(cmd.LandVia, cmd.LandingRef, local) {
+		return result
+	}
+	targetSha := result.TargetShaBefore
+	sync := result.MainSyncSha
+	if isAncestor(scratch, targetSha, result.UpstreamSha) {
+		sync = result.UpstreamSha
+	}
+	treeSha, _ := git(scratch, "rev-parse", sync+"^{tree}")
+
+	report("PUSH", nil)
+	if stopped, ok := askBeforePush(stop, progress, integrationPushFacts{
+		TestedSha: sync, TestedTreeSha: treeSha,
+		SourceSha: result.SourceSha, TargetShaBefore: targetSha,
+	}); !ok {
+		return stopped
+	}
+	if refusal := secretPushRefusalOf(repoRoot, []string{sync}, targetSha); refusal != "" {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
+		result.ErrorDetail = map[string]any{"detail": refusal}
+		return result
+	}
+	mergeLock.Lock()
+	unlockCheckout := lockMainCheckout(repoRoot)
+	_, pushErr := pushIntegrationTarget(nil, repoRoot, scratch, remote, cmd.TargetRef, sync, targetSha, local)
+	if pushErr == nil {
+		advanceLocalRef(repoRoot, cmd.TargetRef, sync)
+	}
+	unlockCheckout()
+	mergeLock.Unlock()
+	if pushErr != nil {
+		// The same answers as J-S6's: a line that moved is fetched again by the loop around this job.
+		stderr := gitStderr(pushErr)
+		if cmd.LandVia != "" && isProtectedRefusal(stderr) {
+			return protectedPushResult(result, stderr)
+		}
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
+		if isNonFastForward(stderr) {
+			result.ErrorCode = "TARGET_MOVED"
+		}
+		result.ErrorDetail = map[string]any{"detail": clip(stderr, 2000)}
+		return result
+	}
+
+	report("VERIFY", nil)
+	if !local {
+		if err := integrationFetch(repoRoot, remote, cmd.TargetRef); err != nil {
+			result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
+			result.ErrorDetail = map[string]any{"detail": "could not read the target back: " + gitStderr(err)}
+			return result
+		}
+	}
+	landed, _ := integrationTip(repoRoot, remote, cmd.TargetRef, local)
+	landedTree, _ := git(repoRoot, "rev-parse", landed+"^{tree}")
+	if landed != sync || landedTree != treeSha {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "VERIFY", "LANDED_TREE_MISMATCH"
+		result.ErrorDetail = map[string]any{
+			"expectedSha": sync, "actualSha": landed,
+			"expectedTree": treeSha, "actualTree": landedTree,
+		}
+		return result
+	}
+	result.LandedSha, result.LandedTreeSha = landed, landedTree
+	if ahead, err := git(repoRoot, "rev-list", "--count", result.UpstreamSha+".."+landed); err == nil {
+		if n, convErr := strconv.Atoi(strings.TrimSpace(ahead)); convErr == nil {
+			result.AheadOfUpstream = &n
+		}
+	}
+	result.Phase = "VERIFY"
 	return result
 }
 
@@ -1045,18 +1214,41 @@ func promoteOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scra
 		result.ErrorDetail = map[string]any{"detail": refusal}
 		return result
 	}
+	// docs/design/protected-branch-landing.md §9 item 2, as in J-S6: the candidate's pull request is open, so this
+	// attempt pushes only its landing branch.
+	viaPullRequest := landsThroughPullRequest(cmd.LandVia, cmd.LandingRef, local)
+	if viaPullRequest && cmd.PullRequestOpen {
+		return toLandingBranch(result, cmd, scratch, remote, tested, treeSha, upstreamSha, "")
+	}
+	// Push as me, as in J-S6 (§5.2).
+	owner, refusal := ownerCredentialForJob(cmd, scratch, remote, viaPullRequest, progress)
+	if refusal != "" {
+		return toLandingBranch(result, cmd, scratch, remote, tested, treeSha, upstreamSha, refusal)
+	}
 	mergeLock.Lock()
 	unlockCheckout := lockMainCheckout(repoRoot)
 	// The same push for both kinds, and it is a fast-forward either way: a merge commit and a rebased
 	// commit both carry the upstream tip as an ancestor. What differs is the commit being pushed, not
 	// the way it travels — and no force, so an upstream that moved underneath is refused (J-S6).
-	pushErr := integrationPush(repoRoot, scratch, remote, cmd.UpstreamRef, tested, upstreamSha, local)
+	ownerSaid, pushErr := pushIntegrationTarget(owner, repoRoot, scratch, remote, cmd.UpstreamRef, tested, upstreamSha, local)
 	if pushErr == nil {
 		advanceLocalRef(repoRoot, cmd.UpstreamRef, tested)
 	}
 	unlockCheckout()
 	mergeLock.Unlock()
+	if pushErr != nil && owner != nil {
+		if refusal, ok := ownerPushRefusal(ownerSaid, pushErr); ok {
+			return toLandingBranch(result, cmd, scratch, remote, tested, treeSha, upstreamSha, refusal)
+		}
+	}
 	if pushErr != nil {
+		// §9 item 1, as in J-S6: refused by the branch's rules, never TARGET_MOVED.
+		if stderr := gitStderr(pushErr); cmd.LandVia != "" && isProtectedRefusal(stderr) {
+			if viaPullRequest {
+				return toLandingBranch(result, cmd, scratch, remote, tested, treeSha, upstreamSha, githubRefusalWords(stderr))
+			}
+			return protectedPushResult(result, stderr)
+		}
 		result.State, result.Phase = "ERROR", "PUSH"
 		if isNonFastForward(gitStderr(pushErr)) {
 			result.ErrorCode = "TARGET_MOVED"
@@ -1103,6 +1295,9 @@ func promoteOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scra
 	}
 	result.LandedSha = landed
 	result.LandedTreeSha = landedTree
+	if owner != nil {
+		result.PushedAs, result.BypassedRules = pushedAsOwner, bypassedRulesOf(ownerSaid)
+	}
 	result.State, result.Phase = "LANDED", "VERIFY"
 	return result
 }
@@ -1111,6 +1306,10 @@ func promoteOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scra
 // the conflicting paths when git refuses. A refusal is always cleaned up: the worktree is removed
 // after the job either way, but an aborted merge is what makes the paths readable.
 func integrationMerge(scratch, what, message string) (string, []string, error) {
+	// The merge commit is the user's: none is invented (git_identity.go).
+	if err := requireGitIdentity(scratch); err != nil {
+		return "", nil, err
+	}
 	if _, err := git(scratch, "merge", "--no-ff", "-m", message, what); err != nil {
 		conflicts := conflictPaths(scratch)
 		_, _ = git(scratch, "merge", "--abort")
@@ -1124,6 +1323,10 @@ func integrationMerge(scratch, what, message string) (string, []string, error) {
 // result. The rebase runs in the scratch worktree and touches no branch: what it produces is a
 // detached HEAD, which is exactly what the push then names.
 func integrationRebase(scratch, base, onto, source string) (string, []string, error) {
+	// The replay commits as the user, the original authors kept: none is invented (git_identity.go).
+	if err := requireGitIdentity(scratch); err != nil {
+		return "", nil, err
+	}
 	if _, err := git(scratch, "checkout", "--detach", source); err != nil {
 		return "", nil, err
 	}
@@ -1166,6 +1369,43 @@ var integrationPush = func(repoRoot, scratch, remote, targetRef, tested, expecte
 	}
 	_, err := networkGit(scratch, networkGitTimeout, "push", remote, tested+":"+targetRef)
 	return err
+}
+
+// pushIntegrationTarget is J-S6 / M-S4's target push: integrationPush as always, or with owner set (Push as me) the
+// owner's push, which answers git's stderr on success too (pushAsOwner).
+func pushIntegrationTarget(owner *orbitGitCredential, repoRoot, scratch, remote, targetRef, tested, expectedBefore string, local bool) (string, error) {
+	if owner == nil {
+		return "", integrationPush(repoRoot, scratch, remote, targetRef, tested, expectedBefore, local)
+	}
+	return pushAsOwner(scratch, remote, owner, tested+":"+targetRef)
+}
+
+// ownerCredentialForJob is the owner's credential for a Push as me job's target push (§5.2), asked for once per claim,
+// right after its first synchronous PUSH report was accepted, and held on the claim's progress for its later rounds.
+// Nil with no refusal for every other landing, which pushes as it always did; nil with a refusal, in Orbit's words,
+// when the token is not to be had — or when the claim is not one that reports its push first (no progress), so there
+// is no push boundary to ask at. The target is then not pushed at all, and the landing branch is.
+func ownerCredentialForJob(cmd IntegrationJobCommand, scratch, remote string, viaPullRequest bool, progress *integrationProgress) (*orbitGitCredential, string) {
+	if !pushesAsOwner(cmd.LandVia, viaPullRequest, cmd.PullRequestOpen) {
+		return nil, ""
+	}
+	if progress == nil {
+		return nil, pushAsMeWithoutPushReport
+	}
+	// Not under progress.mu, which the progress ticker takes: the ask may take orbitGitCredentialTimeout, and these
+	// fields are only ever touched here, on the job's own goroutine, one round after another.
+	if !progress.ownerAsked {
+		progress.ownerAsked = true
+		credential, err := askOwnerGitCredential(scratch, remote, RunnerGitCredentialRequest{
+			JobID: cmd.JobID, ClaimGeneration: cmd.ClaimGeneration, LeaseOwner: cmd.LeaseOwner,
+		})
+		if err != nil {
+			logln("integration job", cmd.JobID, "could not have the owner's GitHub token for its push; pushing its landing branch:", err)
+			progress.ownerRefusal = pushAsMeUnavailablePrefix + err.Error()
+		}
+		progress.owner = credential
+	}
+	return progress.owner, progress.ownerRefusal
 }
 
 // advanceLocalRef moves this checkout's own copy of the target forward, the way rebaseFastForward
@@ -1686,7 +1926,7 @@ func (s *integrationFailureScan) section(redactor *integrationOutputRedactor) st
 // that leaves a child holding the output is not a failure).
 func runIntegrationCommand(ctx context.Context, dir, command string, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
 	output := newIntegrationOutput()
-	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
+	cmd := exec.CommandContext(ctx, agentBash(), "-lc", command)
 	cmd.Dir = dir
 	configureSessionProcessTree(cmd)
 	cmd.Stdout = output
@@ -1694,7 +1934,10 @@ func runIntegrationCommand(ctx context.Context, dir, command string, onStart fun
 	if onStart != nil {
 		onStart(output)
 	}
-	runErr := cmd.Run()
+	runErr := startSessionProcessTree(cmd)
+	if runErr == nil {
+		runErr = cmd.Wait()
+	}
 	// Normal end or not, what the command left behind in its process group goes now, and the
 	// uploader sends what the command printed before the next step starts.
 	_ = terminateSessionProcessTree(cmd)
@@ -1772,6 +2015,13 @@ type integrationProgress struct {
 	stepAt    time.Time
 	afterPush bool
 	noted     bool
+	// Push as me (§5.2): the owner's token, or Orbit's reason it is not to be had, from this claim's one request
+	// for it. The server answers once per claim generation, and a LAND_TASK's refetch rounds push again under the
+	// same claim, so the answer is held here — for this job's push attempts, and dropped with it. Only the job's own
+	// goroutine reads or writes these (ownerCredentialForJob), so they are not under mu.
+	ownerAsked   bool
+	owner        *orbitGitCredential
+	ownerRefusal string
 
 	done chan struct{}
 	wg   sync.WaitGroup
@@ -2110,7 +2360,7 @@ func sweepIntegrationScratch(roots []string, active func(jobID string) bool) {
 // directory itself names; one whose repository is gone, or that is not a worktree at all, is
 // removed as a plain directory.
 func removeIntegrationScratch(path string) {
-	if common, err := git(path, "rev-parse", "--git-common-dir"); err == nil && common != "" {
+	if common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir")); err == nil && common != "" {
 		if !filepath.IsAbs(common) {
 			common = filepath.Join(path, common)
 		}
@@ -2300,6 +2550,12 @@ func countCommits(dir, from, to string) int {
 	return n
 }
 
+// integrationIdentityResult is a job refused because git has no name or email for the repository: the
+// shared code, with the repository whose .git/config the answer is saved to in the detail.
+func integrationIdentityResult(phase string, ie *gitIdentityError) integrationResult {
+	return errorResult(phase, gitIdentityMissingCode, map[string]any{"root": ie.Root, "detail": ie.Error()})
+}
+
 func errorResult(phase, code string, detail map[string]any) integrationResult {
 	return integrationResult{State: "ERROR", Phase: phase, ErrorCode: code, ErrorDetail: detail}
 }
@@ -2422,6 +2678,10 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		ErrorDetail:          result.ErrorDetail,
 		UpstreamMovedCommits: result.UpstreamMovedCommits,
 		UnknownPushes:        result.UnknownPushes,
+		LandingRefSha:        result.LandingRefSha,
+		PushRefusal:          result.PushRefusal,
+		PushedAs:             result.PushedAs,
+		BypassedRules:        result.BypassedRules,
 	}
 	if result.State == "OBSERVED" {
 		observations := append([]IntegrationObservation{}, result.Observations...)

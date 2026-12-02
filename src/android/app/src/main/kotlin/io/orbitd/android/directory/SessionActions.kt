@@ -1,11 +1,14 @@
 package io.orbitd.android.directory
 
 import io.orbitd.android.OrbitApplication
+import io.orbitd.android.cards.OwnerRequestStore
+import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.projects.failureReason
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastGlyph
 import io.orbitd.android.toast.ToastTone
+import io.orbitd.android.toast.ToastUndo
 import io.orbitd.android.toast.toastTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -24,15 +27,32 @@ import kotlinx.serialization.json.contentOrNull
  * in [trashing] until [reread] — the directory read again behind the move — has landed.
  */
 internal class SessionActions(private val api: DirectoryApi, private val scope: CoroutineScope, private val trashing: TrashingSessions,
-    private val reread: suspend () -> Unit, private val changed: () -> Unit) {
+    private val reread: suspend () -> Unit, private val changed: () -> Unit,
+    /** How many questions a Complete of this session would withdraw ([OwnerRequests.questionsCompleteEnds]). */
+    private val waitingQuestions: (String) -> Int = { 0 }) {
     constructor(api: DirectoryApi, app: OrbitApplication, changed: () -> Unit) :
-        this(api, app.processScope, app.trashing, app.realtime::rereadDirectory, changed)
+        this(api, app.processScope, app.trashing, app.realtime::rereadDirectory, changed, { id ->
+            val handle = (app.session.state.value as? AuthState.SignedIn)?.handle
+            if (handle == null) 0 else OwnerRequestStore.of(app.session, handle, app.processScope).questionsCompleteEnds(id).size
+        })
 
-    /** [done] once it is: the session page asking takes itself away (iOS `dropIfOpen`). */
-    fun complete(id: String, title: String?, done: () -> Unit = {}) = act(id, title, "Couldn't complete the session") {
-        api.complete(id)
-        done()
-        OrbitToasts.show("Session completed", toastTitle(title), id, canUndo = true)
+    /** [done] once it is: the session page asking takes itself away (iOS `dropIfOpen`). A session with a question waiting on the owner
+     * asks first: Complete would withdraw it, and only [CompleteAsk]'s Complete and withdraw goes on; Keep it open sends nothing. */
+    fun complete(id: String, title: String?, done: () -> Unit = {}): Job {
+        val waiting = waitingQuestions(id)
+        if (waiting == 0) return completeNow(id, title, false, done)
+        CompleteAsk.show(CompleteAsk.Ask(id, waiting) { completeNow(id, title, true, done) })
+        return Job().also { it.complete() }
+    }
+
+    private fun completeNow(id: String, title: String?, withdraw: Boolean, done: () -> Unit) = scope.launch {
+        try {
+            api.complete(id, withdraw)
+            done()
+            OrbitToasts.show("Session completed", toastTitle(title), id, canUndo = true)
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (failure: Exception) { OrbitToasts.show("Couldn't complete the session", toastTitle(title), id, toastDetail(failure), ToastTone.ERROR) }
+        changed()
     }
 
     /** Complete on a finished project's row (design §4.3, §3.6; iOS `AppModel.completeProjectSessions`): one press on the
@@ -44,6 +64,40 @@ internal class SessionActions(private val api: DirectoryApi, private val scope: 
             OrbitToasts.show("Couldn't complete the project's sessions", toastTitle(title), detail = toastDetail(failure), tone = ToastTone.ERROR)
         }
         changed()
+    }
+
+    /** Pause on a running project's row (design §4.3; iOS `AppModel.pauseProject`): no confirmation, since it can be undone — the
+     * toast says what still moves and its Undo is Resume. Runs already going finish. */
+    fun pauseProject(row: SessionProjectRow) = scope.launch {
+        try {
+            api.pauseProject(row.projectId)
+            OrbitToasts.show(ProjectPauseCopy.pausedTitle, toastTitle(row.title), detail = ProjectPauseCopy.pausedDetail(row.runningCount),
+                undo = ToastUndo(ProjectPauseCopy.undoDescription) { resumeProject(row.copy(pause = ProjectPause.NONE)) })
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (failure: Exception) { refused(row, false, failure) }
+        ProjectSidebarNudge.nudge()
+        changed()
+    }
+
+    /** Resume on a paused row: the daily limit's door when that pause holds (never raising the limit, and saying so), else the
+     * project's own. A resume of yours leaves no toast and no Undo; pausing again is one swipe. */
+    fun resumeProject(row: SessionProjectRow) = scope.launch {
+        try {
+            val episode = row.pause.fuseEpisodeId?.takeIf { row.pause.fusePaused }
+            if (episode != null) {
+                api.resumeFuse(row.projectId, episode)
+                OrbitToasts.show(ProjectPauseCopy.resumedTitle, toastTitle(row.title), detail = ProjectPauseCopy.limitNotRaised)
+            } else api.resumeProject(row.projectId)
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (failure: Exception) { refused(row, true, failure) }
+        ProjectSidebarNudge.nudge()
+        changed()
+    }
+
+    private fun refused(row: SessionProjectRow, resume: Boolean, failure: Exception) {
+        val error = failure as? ApiError
+        OrbitToasts.show(ProjectPauseCopy.couldNot(resume), toastTitle(row.title), tone = ToastTone.ERROR,
+            detail = ProjectPauseCopy.refusal(resume, error?.status, error?.code, error?.messages?.joinToString("\n")) ?: toastDetail(failure))
     }
 
     /** Also every Undo: the server's `restore` clears both completion and trash. An Undo can come while the move to Trash is still

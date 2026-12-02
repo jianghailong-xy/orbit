@@ -37,14 +37,16 @@ final class ConsoleRegistry {
     /// The account's managed runner (docs/managed-runner-design.md), set once by `AppModel` and handed
     /// to every console this registry makes, as `onToast` is.
     @ObservationIgnored weak var managedRunner: ManagedRunnerModel?
+    /// The runners a console just read, handed to the app's runner snapshot (`ConsoleModel.onRunnersRead`).
+    @ObservationIgnored var onRunnersRead: ([Runner]) -> Void = { _ in }
 
     private var models: [String: ConsoleModel] = [:]
     /// The one session whose SSE stream is currently running (at most one), or nil when no console is
     /// focused. Driven by `focus(_:agentID:)` off the app's focus state.
     private var streamingSessionID: String?
     private var lru: LRUOrder
-    /// `maxSeq` last written to disk per session — lets `persist` skip no-op saves.
-    private var savedSeq: [String: Int] = [:]
+    /// What is already on disk per session — lets `persist` skip no-op saves.
+    private var saved = TranscriptSaveLedger()
     /// Records a link asked a console to open at, held until that console is made (`openRecord`).
     private var pendingRecords: [String: String] = [:]
     /// The account a draft about to open for a workspace starts on, by workspace id: what the usage-limit
@@ -111,8 +113,11 @@ final class ConsoleRegistry {
     /// `folderID` is the folder whose page opened this draft (a folder page's ✎): the session it
     /// creates is filed in that folder as it is created (design §3.3). Nil from a list.
     /// Words the next draft opened for a workspace starts with, by workspace id (a main checkout line's
-    /// Open in a new session). Taken by that draft, once.
-    var pendingDraftText: [String: String] = [:]
+    /// Open in a new session). Taken by that draft, once. Not observed: the draft takes it while a
+    /// page's `body` makes the draft, so a tracked take would invalidate every page that made one — and
+    /// two compose pages alive at once (a draft refiled from its place pill) would re-render each
+    /// other without end.
+    @ObservationIgnored var pendingDraftText: [String: String] = [:]
     /// What the next draft shown for a workspace is handed, by workspace id: shared items to stage
     /// in its composer (Share to Orbit). Taken by the draft on screen as it appears, once — not as a
     /// draft model is made, since a view may make several and keep only the first.
@@ -155,10 +160,31 @@ final class ConsoleRegistry {
             }
             onCreated(session)
         }
+        wireDraft(model)
+        return model
+    }
+
+    func driveDraftModel(seed: DriveChatCloud.Seed, runnerID: String?, agents: AgentsModel?,
+                         accountDefaultEffort: String?) -> ConsoleModel {
+        let defaultModel = seed.model ?? agents?.effectiveDefaultModel(
+            engine: "claude", provider: seed.provider, runnerId: runnerID)
+            ?? AgentDefaults.defaultModel(engine: "claude", provider: seed.provider, catalog: nil, configured: [])
+        let model = ConsoleModel(
+            draftFor: nil, defaultModel: defaultModel, driveSeed: seed, driveRunnerID: runnerID,
+            configuredProviders: agents?.configuredProviders ?? [],
+            configuredProvidersLoaded: agents?.configuredProvidersLoaded ?? false,
+            providerPools: agents?.providerPools ?? [], sharedPools: agents?.sharedPools ?? [],
+            modelCatalog: agents?.modelCatalog(for: runnerID), accountDefaultEffort: accountDefaultEffort,
+            baseURL: baseURL, tokenStore: tokenStore, attachments: attachments)
+        wireDraft(model)
+        return model
+    }
+
+    private func wireDraft(_ model: ConsoleModel) {
         model.onToast = { [weak self] request in self?.onToast(request, nil) }
         wireAccountDefaults(model)
         model.managedRunner = managedRunner
-        return model
+        model.onRunnersRead = { [weak self] rows in self?.onRunnersRead(rows) }
     }
 
     /// Open a session's console at one record — a link that named it (`AppModel.followRecord`). A
@@ -196,7 +222,7 @@ final class ConsoleRegistry {
         model(for: sessionID, agentID: agentID).startStreaming()   // hydrate + mark MRU, then stream
     }
 
-    /// Persist a session's transcript if it advanced since the last write. Called for the focused
+    /// Persist a session's transcript if it changed since the last write. Called for the focused
     /// session on the poll cadence (so a crash loses at most a few seconds) and when leaving it.
     func flush(_ sessionID: String?) {
         guard let sessionID, let model = models[sessionID] else { return }
@@ -228,10 +254,11 @@ final class ConsoleRegistry {
         }
     }
 
-    /// A GitHub workspace's clone moved to another state: the cached consoles whose conversation made that workspace
+    /// A GitHub workspace's clone moved to another state: the cached consoles whose conversation made or runs in that workspace
     /// read their detail again, which carries the state the server stored and, for a failure, why.
     func cloneStateMoved(workspaceID: String) {
-        for model in models.values where WorkspaceClone.sameWorkspace(model.madeWorkspaceID, workspaceID) {
+        for model in models.values where WorkspaceClone.sameWorkspace(model.madeWorkspaceID, workspaceID)
+            || WorkspaceClone.sameWorkspace(model.cloneWorkspace?.id, workspaceID) {
             Task { await model.refreshMadeWorkspace() }
         }
     }
@@ -243,7 +270,7 @@ final class ConsoleRegistry {
         for model in models.values { model.stopStreaming() }
         streamingSessionID = nil
         models.removeAll()
-        savedSeq.removeAll()
+        saved.forgetAll()
         lru = LRUOrder(capacity: lru.capacity)
         // A result read after sign-out would land on whoever signs in next.
         operationsPoll?.cancel()
@@ -258,7 +285,7 @@ final class ConsoleRegistry {
         models[sessionID]?.stopStreaming()
         if streamingSessionID == sessionID { streamingSessionID = nil }
         models[sessionID] = nil
-        savedSeq[sessionID] = nil
+        saved.forget(sessionID)
         lru.remove(sessionID)
         store.remove(sessionID: sessionID)
     }
@@ -267,7 +294,7 @@ final class ConsoleRegistry {
 
     private func makeModel(_ sessionID: String, agentID: String?) -> ConsoleModel {
         let restored = store.load(sessionID: sessionID)
-        if let restored { savedSeq[sessionID] = restored.state.maxSeq }
+        if let restored { saved.restored(sessionID, restored) }
         let model = ConsoleModel(sessionID: sessionID, agentID: agentID, baseURL: baseURL,
                                  tokenStore: tokenStore, attachments: attachments, restoring: restored)
         model.onToast = { [weak self] request in self?.onToast(request, sessionID) }
@@ -279,6 +306,7 @@ final class ConsoleRegistry {
         }
         wireAccountDefaults(model)
         model.managedRunner = managedRunner
+        model.onRunnersRead = { [weak self] rows in self?.onRunnersRead(rows) }
         seedSessionContext(model)
         if let record = pendingRecords.removeValue(forKey: sessionID) { model.openRecord(record) }
         return model
@@ -337,7 +365,7 @@ final class ConsoleRegistry {
         }
     }
 
-    /// Snapshot a console's reducer and write it, unless nothing advanced since the last write.
+    /// Snapshot a console's reducer and write it, unless nothing durable changed since the last write.
     ///
     /// `synchronously: false` hands the write to a background task. Encoding a whole transcript to
     /// JSON and writing it is tens of milliseconds on a long session, and the focused console repeats
@@ -355,11 +383,9 @@ final class ConsoleRegistry {
         // stays on disk instead.
         guard !model.detached else { return }
         let reducer = model.snapshotReducer()
-        guard savedSeq[sessionID] != reducer.state.maxSeq else { return }   // nothing new durable
-        // Claimed before the write, so a later tick can't queue a second write of the same state.
-        // A failed write was already indistinguishable from a successful one (the store swallows it)
-        // and self-heals on the next advance.
-        savedSeq[sessionID] = reducer.state.maxSeq
+        // Nothing durable the disk copy lacks: no newer event, and no reply a translation was folded
+        // into since. Claimed before the write (see `TranscriptSaveLedger.claim`).
+        guard saved.claim(sessionID, reducer) else { return }
         guard !synchronously else {
             store.save(sessionID: sessionID, reducer: reducer)
             return

@@ -112,6 +112,20 @@ public enum OrbitLinkParser {
         return target(segments: segments)
     }
 
+    /// The code an `/enroll?code=<code>` page URL of this deployment carries — the link `orbit register`
+    /// prints for the owner to approve the machine — in its one spelling (`RunnerPageFormat.deviceCode`),
+    /// or nil for any other page, another server, or a code that is not a whole one. The app answers
+    /// such a link with its own approve sheet instead of the browser's /enroll page.
+    public static func enrollCode(forPageURL url: String, host: String) -> String? {
+        guard let parts = splitAbsoluteURL(url) else { return nil }
+        let expected = Host(host)
+        guard parts.host == expected.name, parts.port == expected.port,
+              parts.path.split(separator: "/") == ["enroll"],
+              let raw = URLComponents(string: url)?.queryItems?.first(where: { $0.name == "code" })?.value
+        else { return nil }
+        return RunnerPageFormat.deviceCode(raw)
+    }
+
     /// The path table. Everything else — `/api/…`, `/dl/…`, `/install`, `/s/…`, the deployment's
     /// own pages — is not a link to an object.
     private static func target(segments: [String]) -> OrbitLinkTarget? {

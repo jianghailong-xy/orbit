@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { base62ToUuid, uuidToBase62, type EvidenceGapClause } from '@orbit/shared';
+import { sessionsWithToolUse, toolCallOfOwner } from '../common/run-event-tool-calls';
 import type { ImageSize } from '../files/image-size';
 import { testReportLine, type TestReportSummary } from '../files/test-report';
 
@@ -22,10 +23,10 @@ import { testReportLine, type TestReportSummary } from '../files/test-report';
  *     refused outright rather than reported unresolved — borrowing another task's work is a
  *     boundary violation, not weak evidence. A FILE citation that finds nothing is refused too,
  *     because the digest binds its bytes (`resolveEvidenceCitations`).
- *  3. **Consistency** — a declared command must equal the cited `tool_call.input.command`
- *     byte for byte, and declaring success over a `tool_call` that recorded `isError` is refused.
+ *  3. **Consistency** — a declared command must equal the cited call's `input.command`
+ *     byte for byte, and declaring success over a call whose result recorded `isError` is refused.
  *
- * What this deliberately does NOT check is exit codes: `tool_call` has no exit-code column, only
+ * What this deliberately does NOT check is exit codes: a tool result carries no exit code, only
  * `isError`, and the code itself sits unparsed inside `output` text. Work whose answer really is
  * an exit code belongs to EXECUTABLE acceptance, which runs the command itself.
  *
@@ -185,6 +186,19 @@ function refuseShape(why: string): never {
     message: `evidence must be the completion-evidence envelope: ${why}`,
     requiredAction: 'SUBMIT_THE_FOUR_FIELD_ENVELOPE',
   });
+}
+
+/**
+ * Whether a FILE reference names a drive file (docs/drive-technical-design.md §4.5): an `orbit-document:` link
+ * (or `orbit-drive:`, its scheme before the Drive rename), or a path by any of the drive's spellings on Orbit Cloud. The drive's content changes under its name (D17), so it is
+ * never what evidence binds; `file_upload` of the path makes the evidence copy that is.
+ */
+export function namesDriveFile(ref: string): boolean {
+  const text = ref.trim();
+  return /^orbit-(?:document|drive):/i.test(text)
+    || /^(?:~|\/home\/orbit)\/(?:Drive|Documents|Files)(?:\/|$)/.test(text)
+    // /run/orbit-documents and /run/orbit-files are the mount roots of Pods of the older CSI drivers.
+    || /^\/run\/orbit-(?:drive|documents|files)\/drive(?:\/|$)/.test(text);
 }
 
 function refuseCitation(code: string, message: string, requiredAction: string): never {
@@ -365,38 +379,32 @@ interface CitedFile {
 
 type FoundRow = {
   found: true;
-  toolCall?: { name: string; input: unknown; isError: boolean };
+  call?: { name: string; input: unknown; isError: boolean };
   file?: CitedFile;
 };
 
 type ResolvedRow = FoundRow | { found: false; foreign: boolean };
 
 /** TOOL_CALL. The handle is the tool_use id the runtime assigned, which is what pairs a call to
- * its result (`tool_call.tool_use_id`); the row it names carries the input and the error flag the
+ * its result in `run_event`; the call it names carries the input and the error flag the
  * consistency layer needs. */
 async function resolveToolCall(
   tx: Prisma.TransactionClient,
   scope: CitationScope,
   ref: string,
 ): Promise<ResolvedRow> {
-  const owned = await tx.toolCall.findFirst({
-    where: { toolUseId: ref, session: { ownerId: scope.ownerId, taskId: scope.taskId } },
-    select: { name: true, input: true, isError: true },
-  });
+  const owned = await toolCallOfOwner(tx, ref, scope);
   if (owned) {
     return {
       found: true,
-      toolCall: { name: owned.name, input: owned.input, isError: owned.isError },
+      call: { name: owned.name, input: owned.input, isError: owned.isError },
     };
   }
   // Asked separately, and only within this owner: "does this id exist somewhere else of MINE" is
   // answerable without reading another account, and one query ordered the other way round could
   // report a foreign row while an in-scope one existed.
-  const foreign = await tx.toolCall.findFirst({
-    where: { toolUseId: ref, session: { ownerId: scope.ownerId } },
-    select: { id: true },
-  });
-  return { found: false, foreign: !!foreign };
+  const foreign = await sessionsWithToolUse(tx, ref, scope.ownerId, { take: 1 });
+  return { found: false, foreign: foreign.length > 0 };
 }
 
 /** COMMIT. The two places Orbit records a commit FOR a task: the checkpoint it verified and the
@@ -452,7 +460,7 @@ async function resolveArtifact(
  * bundle is its manifest's row, whose sha256 binds every file it lists (`FileBundleManifest`). Whose a row is can be read
  * off the row, so this takes one query where the other resolvers take two.
  *
- * A row with no sha256 has no bytes to bind and is not found. Only a row from before Orbit Files could be one, and saving
+ * A row with no sha256 has no bytes to bind and is not found. Only a row from before Drive could be one, and saving
  * a citation gives such a row its sha256 first (`FilesService.prepareCitedFiles`).
  */
 async function resolveFile(
@@ -563,11 +571,11 @@ function fileLabel(file: CitedFile, check: EvidenceCheck): string {
  */
 function citationLabel(row: FoundRow, check: EvidenceCheck): string | null {
   if (row.file) return fileLabel(row.file, check);
-  if (!row.toolCall) return null;
-  const command = citedCommand(row.toolCall.input);
-  if (command === null) return row.toolCall.name;
+  if (!row.call) return null;
+  const command = citedCommand(row.call.input);
+  if (command === null) return row.call.name;
   const line = labelLine(command, MAX_LABEL_COMMAND);
-  return line === '' ? row.toolCall.name : `${row.toolCall.name} · ${line}`;
+  return line === '' ? row.call.name : `${row.call.name} · ${line}`;
 }
 
 /** A citation that resolved. A file's is spelled by its public id whichever spelling `check` used. */
@@ -614,6 +622,15 @@ export async function resolveEvidenceCitations(
 ): Promise<EvidenceCitation[]> {
   const citations: EvidenceCitation[] = [];
   for (const [index, submitted] of envelope.checks.entries()) {
+    if (submitted.kind === 'FILE' && namesDriveFile(submitted.ref)) {
+      refuseCitation(
+        'EVIDENCE_FILE_IS_A_DRIVE_PATH',
+        `evidence.checks[${index}] names a file in the Drive; nothing was written. A drive file can be `
+        + 'overwritten after it is cited, so evidence never cites one. Keep it with file_upload, which makes an evidence '
+        + 'copy of it under the evidence rules, and cite the id that answers',
+        'UPLOAD_THE_FILE_AND_CITE_ITS_ID',
+      );
+    }
     const row = await RESOLVERS[submitted.kind](tx, scope, submitted.ref);
     const check = row.found && row.file ? { ...submitted, ...images.get(row.file.id) } : submitted;
     if (!row.found) {
@@ -644,7 +661,7 @@ export async function resolveEvidenceCitations(
       continue;
     }
     if (check.command !== undefined) {
-      const actual = citedCommand(row.toolCall?.input);
+      const actual = citedCommand(row.call?.input);
       if (actual !== check.command) {
         refuseCitation(
           'EVIDENCE_CITATION_COMMAND_MISMATCH',
@@ -654,7 +671,7 @@ export async function resolveEvidenceCitations(
         );
       }
     }
-    if (check.succeeded === true && row.toolCall?.isError) {
+    if (check.succeeded === true && row.call?.isError) {
       refuseCitation(
         'EVIDENCE_CITATION_CONTRADICTS_TOOL_RESULT',
         `evidence.checks[${index}] declares success over a tool call Orbit recorded as failed; `
@@ -765,7 +782,7 @@ export async function describeCitedFiles(
 }
 
 /**
- * What a revision's decider reads about its files (docs/orbit-files-design.md §2.7): each one, and the call that fetches
+ * What a revision's decider reads about its files (docs/drive-design.md §2.7): each one, and the call that fetches
  * it. Listed rather than delivered, because the p90 of evidence is 142 files and a judgment usually wants a few.
  */
 export function citedFilesBlock(files: ReadonlyArray<CitedFileLine>): string {

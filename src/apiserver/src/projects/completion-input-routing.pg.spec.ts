@@ -5,10 +5,10 @@ import test from 'node:test';
 
 import {
   CreatorType,
-  RunStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -29,6 +29,8 @@ import { CriterionUnlandedProducer } from './criterion-unlanded.producer';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskExceptionInputProducer } from './task-exception-input.producer';
 import { WakeDispositionService } from './wake-disposition.service';
+import { wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -123,7 +125,7 @@ suite('OPEN work and AWAITING_INPUT do not gate evidence/request/decision input 
         title: 'person-opened long-running coordinator',
         prompt: 'stay open for the person',
         provider: 'codex',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: false,
       },
@@ -172,22 +174,20 @@ suite('OPEN work and AWAITING_INPUT do not gate evidence/request/decision input 
         title: 'resumable evidence source',
         prompt: 'evidence has committed; transport remains resumable',
         provider: 'codex',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: true,
       },
     });
 
     // The envelope needs a row of this task's own to cite; this is the one the evidence is about.
-    await db.toolCall.create({
-      data: {
+    await seedToolCalls(db, {
         sessionId: sourceSessionId,
         name: 'Bash',
         toolUseId: 'toolu_n7_build',
         input: { command: 'npm test', description: 'the command this evidence is about' },
         isError: false,
-      },
-    });
+      });
     const n7Envelope = (claim: string, gaps: string[]) => ({
       claim,
       criterion: { key: 'n7-routing', text: 'the evidence revision reaches the router exactly once' },
@@ -209,7 +209,7 @@ suite('OPEN work and AWAITING_INPUT do not gate evidence/request/decision input 
 
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: siblingId } })).status, 'OPEN');
     assert.equal(
-      (await db.session.findUniqueOrThrow({ where: { id: sourceSessionId } })).status,
+      wordOf((await db.session.findUniqueOrThrow({ where: { id: sourceSessionId } }))),
       'AWAITING_INPUT',
     );
     assert.deepEqual(

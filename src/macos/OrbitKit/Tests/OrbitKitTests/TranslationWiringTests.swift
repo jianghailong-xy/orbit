@@ -31,6 +31,9 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(bubbles.contains("SessionTranslation.replyFoot(bubble.translation, pending: awaiting, flipped: flipped,"))
         XCTAssertTrue(bubbles.contains("case .retryTurn: if let id = bubble.turnId { translationActions?.retryTurn(id) }"))
         XCTAssertTrue(bubbles.contains("case .sendAsWritten: if let id = bubble.turnId { translationActions?.sendAsWritten(id) }"))
+        XCTAssertTrue(bubbles.contains("case .cancelTurn: translationActions?.cancelTurn(bubble)"))
+        XCTAssertTrue(bubbles.contains("cancellable: translationActions != nil && SessionTranslation.offersCancel(bubble))"),
+                      "no Cancel without a door, or under the opening prompt")
         XCTAssertTrue(bubbles.contains("case .retryReply: if let seq = bubble.seq { translationActions?.retryReply(seq) }"))
     }
 
@@ -45,10 +48,10 @@ final class TranslationWiringTests: XCTestCase {
         // "Hide original" (docs/mocks/translation-hide-original): each bubble hides its own original.
         XCTAssertEqual(bubbles.components(separatedBy: "case .hideOriginal: originalHidden.toggle()").count - 1, 2)
         XCTAssertTrue(bubbles.contains("SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)"))
-        XCTAssertTrue(bubbles.contains("BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true)"))
+        XCTAssertTrue(bubbles.contains("BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)"))
         // A reply whose blocks pair is drawn block by block, its originals under them (03-interleaved.png).
         XCTAssertTrue(bubbles.contains("if bubble.isFinalized, let pairs {"))
-        XCTAssertTrue(bubbles.contains("InterleavedReplyView(pairs: pairs)"))
+        XCTAssertTrue(bubbles.contains("InterleavedReplyView(pairs: pairs, tail: tail)"))
         let views = try source(app + "Views/Console/TranslationViews.swift")
         XCTAssertTrue(views.contains("struct InterleavedReplyView: View {"))
         XCTAssertTrue(views.contains("Text(BilingualEnglishView.inline(original))"))
@@ -58,6 +61,21 @@ final class TranslationWiringTests: XCTestCase {
         // Inline code in the English is drawn as code, not as backticks.
         XCTAssertTrue(views.contains("Text(Self.inline(english))"))
         XCTAssertTrue(views.contains("interpretedSyntax: .inlineOnlyPreservingWhitespace"))
+        // "Translated · Hide original" ends the reply's last line (docs/mocks/translation-bilingual-hover):
+        // shown on hover (macOS) or after a tap (iOS), and always once the original is hidden.
+        XCTAssertTrue(bubbles.contains("url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden)"))
+        XCTAssertTrue(bubbles.contains(".simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })"))
+        XCTAssertTrue(bubbles.contains("} else if url == Self.hideOriginalURL {\n                originalHidden.toggle()"))
+        XCTAssertTrue(views.contains("(Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text(\"\") : Text(\"\")))"))
+        XCTAssertTrue(views.contains("(Text(Self.inline(english)) + (collapsed ? Text(\"\") : tail?.text ?? Text(\"\")))"))
+        let markdown = try source(app + "Views/MarkdownView.swift")
+        XCTAssertTrue(markdown.contains("tail: tailInline && i == groups.count - 1 ? tail : nil)"), "iOS draws the tail too")
+        // iOS tints a Text's links: a shown tail keeps its grey, wherever it is drawn as a SwiftUI Text.
+        XCTAssertTrue(markdown.contains("tint(tail?.shown == true ? Color.secondary : nil)"))
+        XCTAssertTrue(views.contains(".tailTint(last ? tail : nil)"))
+        XCTAssertTrue(views.contains(".tailTint(collapsed ? nil : tail)"))
+        let selectable = try source(app + "Views/Console/SelectableText.swift")
+        XCTAssertTrue(selectable.contains("if url.scheme == MarkdownTail.scheme {"))
         let console = try source(app + "Views/Console/ConsoleView.swift")
         XCTAssertTrue(console.contains("bilingual: SessionTranslation.bilingual(appModel.user?.preferences),"))
         XCTAssertTrue(console.contains("agentLanguage: SessionTranslation.agentLanguage(appModel.user?.preferences),"))
@@ -83,7 +101,18 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("api.retryTurnTranslation(sessionID: sessionID, turnId: turnId)"))
         XCTAssertTrue(model.contains("api.sendTurnAsWritten(sessionID: sessionID, turnId: turnId)"))
         XCTAssertTrue(model.contains("api.retryReplyTranslation(sessionID: sessionID, seq: seq)"))
-        XCTAssertTrue(model.contains("translation: accepted.turnTranslation)"), "the send answer's chip")
+        XCTAssertTrue(console.contains("cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },"))
+        let start = try XCTUnwrap(model.range(of: "func cancelUntranslated(_ bubble: UserBubble) async {"))
+        let cancel = String(model[start.upperBound...].prefix(1600))
+        // Files are read before the DELETE, which deletes them with the turn.
+        let read = try XCTUnwrap(cancel.range(of: "attachments.data(for: ref.id)"))
+        let withdraw = try XCTUnwrap(cancel.range(of: "try await api.withdrawTurn(sessionID: sessionID, turnId: turnId)"))
+        XCTAssertLessThan(read.lowerBound, withdraw.lowerBound)
+        XCTAssertTrue(cancel.contains("ToastRequest(message: \"Couldn't cancel the message\""))
+        XCTAssertTrue(cancel.contains("reducer.removeWithdrawnSteer(turnId: turnId)"))
+        XCTAssertTrue(cancel.contains("composerText = HeldCancel.composer(composerText, restoring: words)"))
+        XCTAssertTrue(cancel.contains("attach(filename: ref.name"))
+        XCTAssertTrue(model.contains("translation: accepted.turnTranslation,"), "the send answer's chip")
         XCTAssertTrue(model.contains("catch where SessionTranslation.refusedUntranslated(error) {"))
     }
 
@@ -103,7 +132,8 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(composer.contains("unavailableUntil: SessionTranslation.temporarilyUnavailableUntil(app.user),"))
         XCTAssertTrue(tag.contains("TimelineView(.explicit([until])) { context in"))
         let appModel = try source(app + "AppModel.swift")
-        XCTAssertTrue(appModel.contains("case .account:\n            Task { @MainActor [weak self] in\n                if let self, let me = try? await self.api?.me() { self.assignIfChanged(\\.user, me) }"))
+        XCTAssertTrue(appModel.contains("case .account:\n            whenSeen(\"account\") { app in\n                Task { @MainActor [weak app] in\n"
+                                        + "                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\\.user, me) }"))
         // A refused card answer draws the reason its 422 gave.
         XCTAssertTrue(cards.contains("if let refusedFoot = console.answersRefusedUntranslated[row.itemId] {"))
         XCTAssertTrue(tag.contains("TranslationFootView(parts: held.foot) { action in"))

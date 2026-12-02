@@ -55,6 +55,7 @@ import { WikiPlanController } from './wiki-plan.controller';
 import { WikiRetrieval } from './wiki-retrieval';
 import { WikiController } from './wiki.controller';
 import { WikiService, type WikiPrincipal } from './wiki.service';
+import { recordToolCall } from './wiki-tool-call-fixture';
 
 const URL = process.env.COORDINATOR_PG_URL;
 
@@ -237,8 +238,8 @@ async function session(h: Harness, ownerId: string, workspaceId: string, runnerI
   const id = randomUUID();
   await h.sql.query(
     `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","assigned_runner_id",
-                            "task_id","status","dispatch_origin","updated_at")
-     VALUES ($1,$2,'p',$3,$3,$4,$5,$6,'RUNNING'::run_status,'USER',now())`,
+                            "task_id","turn_state","dispatch_origin","updated_at")
+     VALUES ($1,$2,'p',$3,$3,$4,$5,$6,'IN_FLIGHT','USER',now())`,
     [id, title, ownerId, workspaceId, runnerId, taskId],
   );
   return id;
@@ -257,16 +258,8 @@ async function turn(h: Harness, sessionId: string, content: string, owner = true
 }
 
 async function toolCall(h: Harness, sessionId: string, name: string, input: unknown, output: string, isError = false): Promise<string> {
-  const id = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","input","output","is_error","started_at") VALUES ($1,$2,$3,$4,$5,$6,now())`, [
-    id,
-    sessionId,
-    name,
-    JSON.stringify(input),
-    JSON.stringify(output),
-    isError,
-  ]);
-  return id;
+  // Its events and its tool_call row, as ingestion records one; a `tool_call` source names the call by its tool_use id.
+  return (await recordToolCall(h.sql, { sessionId, name, input, output, isError })).toolUseId!;
 }
 
 async function comment(h: Harness, taskId: string, authorId: string, body: string, author: 'AGENT' | 'USER' = 'AGENT', at: string | null = null): Promise<string> {
@@ -299,6 +292,9 @@ interface Scene {
   writer: WikiPrincipal;
   ordinary: string;
   projectId: string;
+  /** The session of one of the project's tasks. */
+  taskSession: string;
+  /** The records: turns, a comment, and two calls' result events (`long`, `plain`), what their sources are stored as. */
   r: { owner: string; old: string; notOwners: string; delivery: string; long: string; plain: string };
   entries: { keyword: string; path: string; unrelated: string };
 }
@@ -335,9 +331,11 @@ async function scene(h: Harness): Promise<Scene> {
     old: await turn(h, coordinator, OLD_OWNER_WORDS, true, '2026-08-01T10:00:00Z'),
     notOwners: await turn(h, taskSession, NOT_OWNERS, false, '2026-09-21T10:00:00Z'),
     delivery: await comment(h, projectTask, owner.id, DELIVERY, 'AGENT', '2026-09-22T10:00:00Z'),
-    long: await toolCall(h, ordinary, 'Bash', { command: 'go test ./...' }, LONG_OUTPUT, true),
-    plain: await toolCall(h, ordinary, 'Bash', { command: 'git status' }, 'nothing to commit, working tree clean'),
   };
+  // Two calls of the ordinary session's, cited by their tool_use ids: each stored, and handed out, as its result event.
+  const longCall = await recordToolCall(h.sql, { sessionId: ordinary, name: 'Bash', input: { command: 'go test ./...' }, output: LONG_OUTPUT, isError: true });
+  const plainCall = await recordToolCall(h.sql, { sessionId: ordinary, name: 'Bash', input: { command: 'git status' }, output: 'nothing to commit, working tree clean' });
+  const records = { ...r, long: longCall.resultEventId!, plain: plainCall.resultEventId! };
 
   // The entries the space holds: one a keyword finds, one an anchor path finds, one neither does.
   const agent = { runner: machine.token, session: ordinary };
@@ -354,7 +352,7 @@ async function scene(h: Harness): Promise<Scene> {
   const entries = {
     keyword: await propose(
       { kind: 'concept', title: '全量测试在 runner 宿主上跑', summary: 'The whole suite runs on the runner host.', fields: { definition: 'where the suite runs', boundaries: 'tests only' } },
-      [{ kind: 'tool_call', ref: r.long, quote: 'the suite must run on the runner 宿主' }],
+      [{ kind: 'tool_call', ref: longCall.toolUseId, quote: 'the suite must run on the runner 宿主' }],
     ),
     path: await propose(
       {
@@ -364,11 +362,11 @@ async function scene(h: Harness): Promise<Scene> {
         fields: { definition: 'a clean tree', boundaries: 'the checkout' },
         anchors: [{ type: 'path', path: 'src/runner-go/runloop.go' }],
       },
-      [{ kind: 'tool_call', ref: r.plain, quote: 'nothing to commit' }],
+      [{ kind: 'tool_call', ref: plainCall.toolUseId, quote: 'nothing to commit' }],
     ),
     unrelated: await propose(
       { kind: 'concept', title: '别的事', summary: 'Something else entirely.', fields: { definition: 'something else', boundaries: 'none' } },
-      [{ kind: 'tool_call', ref: r.plain, quote: 'working tree clean' }],
+      [{ kind: 'tool_call', ref: plainCall.toolUseId, quote: 'working tree clean' }],
     ),
   };
   return {
@@ -380,7 +378,8 @@ async function scene(h: Harness): Promise<Scene> {
     writer: wikiDocsBuildJobPrincipal(owner.id),
     ordinary,
     projectId,
-    r,
+    taskSession,
+    r: records,
     entries,
   };
 }
@@ -465,8 +464,8 @@ async function gathered(h: Harness, s: Scene, key: string) {
 }
 
 /** A record's text as a footnote's check reads it: the one reader, redacted with the owner's env values. */
-async function redactedRecord(h: Harness, ownerId: string, kind: 'turn' | 'tool_call' | 'task_comment', ref: string): Promise<string[]> {
-  const reader: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null, toolCallId: null };
+async function redactedRecord(h: Harness, ownerId: string, kind: 'turn' | 'event' | 'tool_call' | 'task_comment', ref: string): Promise<string[]> {
+  const reader: WikiPrincipal = { origin: 'maintenance', ownerId, userId: null, sessionId: null };
   const found = await h.service.sourceText(h.prisma as never, reader, { kind, ref });
   assert.ok(found?.text, `${kind} ${ref} reads`);
   return Array.from(redactSecrets(found.text, { literals: [LITERAL] }).text.normalize('NFC'));
@@ -481,7 +480,7 @@ test('the document as it is written is read by the server\'s own jobs alone: a s
   expectStatus(await served(() => h.docs.writerDoc(s.writer, s.spaceId, SLUG)), 200, 'the server\'s writer reads the document');
   // A principal with a session — maintenance or agent — is no writer of the space's documents, and reads nothing of them.
   for (const origin of ['maintenance', 'agent'] as const) {
-    const asSession: WikiPrincipal = { origin, ownerId: s.owner.id, userId: null, sessionId: s.ordinary, toolCallId: null };
+    const asSession: WikiPrincipal = { origin, ownerId: s.owner.id, userId: null, sessionId: s.ordinary };
     await assert.rejects(h.docs.writerDoc(asSession, s.spaceId, SLUG), /written by the server's own jobs or import/u, `a session reads it as ${origin}`);
   }
   expectStatus(await served(() => h.docs.writerDoc(s.writer, s.spaceId, 'no-such-doc')), 404, 'a document the plan does not have');
@@ -504,7 +503,7 @@ test('every record handed out is redacted and placed where a footnote\'s check r
   assert.ok(!all.includes(TOKEN), 'a GitHub token is taken out');
   assert.ok(all.includes('[redacted]'), 'where they stood says so');
 
-  type Rec = { kind: 'turn' | 'tool_call' | 'task_comment'; ref: string; found: string; text: string; chars: { start: number; end: number }; length: number; via: { entryId: string; title: string } | null; weight: string; ownerWords: boolean; sessionTitle: string | null; projectTitle: string | null; taskTitle: string | null };
+  type Rec = { kind: 'turn' | 'event' | 'tool_call' | 'task_comment'; ref: string; found: string; text: string; chars: { start: number; end: number }; length: number; via: { entryId: string; title: string } | null; weight: string; ownerWords: boolean; sessionTitle: string | null; projectTitle: string | null; taskTitle: string | null };
   const records = material.records as unknown as Rec[];
   const byRef = new Map(records.map((record) => [toUuid(record.ref), record]));
   // Each one placed: its text is exactly the range it names of the record's redacted text.
@@ -550,7 +549,7 @@ test('every record handed out is redacted and placed where a footnote\'s check r
       key: keys[2],
       materialSha256: 'd'.repeat(64),
       markdown: '整包测试在 runner 宿主上跑[1]。',
-      footnotes: [{ kind: 'tool_call', ref: long.ref, chars: long.chars, quote, viaEntryId: long.via!.entryId }],
+      footnotes: [{ kind: long.kind, ref: long.ref, chars: long.chars, quote, viaEntryId: long.via!.entryId }],
     }],
   }, AS_BUILD));
   expectStatus(written, 200, 'a section written from the material');
@@ -561,6 +560,108 @@ test('every record handed out is redacted and placed where a footnote\'s check r
   // A section with no session condition has no server half.
   const mechanism = await gathered(h, s, keys[1]);
   assert.deepEqual([mechanism.condition, mechanism.entries, mechanism.records], [null, [], []]);
+});
+
+test('a call that reads the wiki, cited by a picked entry, is no record of the section\'s material; a call of another tool is', { skip }, async () => {
+  const h = await boot();
+  const s = await scene(h);
+  const { keys } = await confirmPlan(h, s);
+  const long = await h.prisma.runEvent.findUniqueOrThrow({ where: { id: s.r.long }, select: { sessionId: true } });
+  const READ = 'WIKI-READ-WORDS the suite must run on the runner 宿主';
+  const reads = [
+    await toolCall(h, long.sessionId, 'mcp__orbit__wiki_get', { ids: ['34abc'] }, READ),
+    await toolCall(h, long.sessionId, 'wiki_read', { id: '34abc' }, READ),
+    await toolCall(h, long.sessionId, 'Bash', { command: 'orbit wiki read 34abc' }, READ),
+  ];
+  const fine = await toolCall(h, long.sessionId, 'Bash', { command: 'cat notes.txt' }, 'WIKI-NOT-READ words the suite must run on the runner 宿主');
+  // Cited by the entry the keyword finds (written by hand: no door takes a wiki read as a source any more).
+  const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: s.entries.keyword }, select: { currentRevision: true } });
+  const revision = await h.prisma.wikiEntryRevision.findFirstOrThrow({ where: { entryId: s.entries.keyword, revision: entry.currentRevision }, select: { id: true } });
+  // An entry takes at most `sourcesPerEntry` records, so each read is cited on its own beside the one source it already has.
+  for (const read of reads) {
+    const added = [];
+    for (const ref of [read, fine]) {
+      added.push(await h.prisma.wikiSource.create({ data: { revisionId: revision.id, ownerId: s.owner.id, kind: 'tool_call', ref, locator: {}, quote: null, state: 'live' }, select: { id: true } }));
+    }
+    const material = await gathered(h, s, keys[2]);
+    // A row's id comes back as a public id, a tool_use id as it is.
+    const asId = (ref: string) => (/^toolu_/u.test(ref) ? ref : toUuid(ref));
+    const refs = material.records.map((record) => asId(record.ref));
+    assert.ok(!refs.includes(read), `a wiki read ${read} is not in the material`);
+    assert.ok(!JSON.stringify(material).includes('WIKI-READ-WORDS'), 'nor its words');
+    assert.ok(refs.includes(fine), 'a call of another tool is');
+    assert.ok(refs.includes(s.r.long), 'and so are the entry\'s other records');
+    assert.ok(material.unresolved.every((one) => asId(one.ref) !== read), 'a dropped record is not counted unresolved');
+    await h.prisma.wikiSource.deleteMany({ where: { id: { in: added.map((row) => row.id) } } });
+  }
+});
+
+test('a tool call cited by its tool_use id is read from its events alone: stored as its result, its entry is the project\'s, its record is placed, and a footnote on it verifies and links to the result', { skip }, async () => {
+  const h = await boot();
+  const s = await scene(h);
+  const { version, keys } = await confirmPlan(h, s);
+  // A call of the project's task session, recorded as the runner's events with no tool_call row (as after ingest stops
+  // writing one); its result came in a later batch, twice — the later one is the call's.
+  const WORDS = 'TOOL-USE-WORDS: the flaky suite needs ulimit -n 4096 on this host';
+  const failing = await recordToolCall(h.sql, { sessionId: s.taskSession, name: 'Bash', input: { command: 'make check' }, output: 'an earlier attempt', isError: true, row: false });
+  const latest = randomUUID();
+  await h.sql.query(
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload")
+     VALUES ($1,$2,(SELECT COALESCE(MAX("seq"), 0) + 1 FROM "run_event" WHERE "session_id" = $2),'tool_result',$3)`,
+    [latest, s.taskSession, JSON.stringify({ toolUseId: failing.toolUseId, content: WORDS, isError: true })],
+  );
+  // Cited by the task session's own agent, by the tool_use id it read in its transcript: the source is stored as the
+  // event of the result the call ended with, which names that call for a reader with no calling session.
+  const proposed = await call(h, { runner: s.runner.token, session: s.taskSession }, 'POST', '/runner/wiki/changesets', {
+    rationale: 'what the task session learned',
+    idempotencyKey: `docs-build-tool-use-${randomUUID()}`,
+    ops: [{
+      op: 'add',
+      entry: {
+        kind: 'pitfall',
+        title: 'The flaky suite runs out of file handles',
+        summary: 'Raise the open-file limit before the suite.',
+        fields: { trigger: { paths: [], commands: ['make check'] }, symptom: 'Too many open files.', cause: 'A low limit.', fix: 'Raise it.' },
+      },
+      sources: [{ kind: 'tool_call', ref: failing.toolUseId, quote: 'ulimit -n 4096 on this host' }],
+    }],
+  });
+  expectStatus(proposed, 200, 'the task session proposes');
+  assert.equal(proposed.body.ops[0].status, 'applied', JSON.stringify(proposed.body.ops[0]).slice(0, 400));
+  const entryId = toUuid(proposed.body.ops[0].entryId as string);
+  const stored = await h.prisma.wikiSource.findMany({ where: { ownerId: s.owner.id, revision: { entryId } }, select: { kind: true, ref: true, quoteVerified: true } });
+  assert.deepEqual(stored, [{ kind: 'event', ref: latest, quoteVerified: true }], 'stored as the later result, its quote found in it');
+
+  // Picked by the section's project alone (no keyword, no path): the call's session is the project's.
+  const material = await gathered(h, s, keys[2]);
+  assert.ok(material.entries.some((entry) => toUuid(entry.id) === entryId), `the project's entry is picked: ${JSON.stringify(material.entries.map((e) => e.title))}`);
+  const record = material.records.find((one) => one.kind === 'event' && toUuid(one.ref) === latest);
+  assert.ok(record, `its record is handed out: ${JSON.stringify(material.records.map((one) => [one.kind, one.ref]))}`);
+  assert.deepEqual([record!.found, record!.weight, record!.label, record!.taskTitle, record!.projectTitle, toUuid(record!.sessionId!)],
+    ['entry', 'error', 'tool_result', '整包测试在宿主上跑', 'Runner 托管后台作业', s.taskSession], 'an error result, in the project\'s task');
+  assert.ok(record!.at, 'with when it returned');
+  assert.ok(record!.text.includes('make check'), `read with its call: ${record!.text}`);
+  assert.ok(record!.text.includes('ulimit -n 4096'), record!.text);
+  assert.ok(!material.unresolved.some((one) => toUuid(one.ref) === latest));
+
+  // A footnote that names it as the material handed it out verifies, and links to its session at the result.
+  const quote = 'ulimit -n 4096 on this host';
+  const written = await served(() => h.docs.write(s.writer, s.spaceId, SLUG, {
+    planVersion: version,
+    repoSha: 'c'.repeat(40),
+    sections: [{
+      key: keys[2],
+      materialSha256: 'd'.repeat(64),
+      markdown: 'The suite needs a higher open-file limit[1].',
+      footnotes: [{ kind: 'event', ref: record!.ref, chars: record!.chars, quote, viaEntryId: entryId }],
+    }],
+  }, AS_BUILD));
+  expectStatus(written, 200, 'a section written from the material');
+  const footnote = await h.prisma.wikiDocFootnote.findFirst({ where: { ownerId: s.owner.id, ref: latest }, select: { verdict: true, locator: true } });
+  assert.equal(footnote?.verdict, 'verified', JSON.stringify(footnote));
+  const link = footnote!.locator as { sessionId?: string; seq?: number; label?: string };
+  const seq = (await h.prisma.runEvent.findUniqueOrThrow({ where: { id: latest }, select: { seq: true } })).seq;
+  assert.deepEqual([link.sessionId, link.seq, link.label], [s.taskSession, seq, 'tool_result'], 'opened at its result');
 });
 
 // ── 3. another tenant ───────────────────────────────────────────────────────────────────────────
@@ -610,7 +711,7 @@ test('what became of each piece of material is written with its section, refused
     { material: 'C1', kind: 'code', ref: 'src/runner-go/runloop.go#L10-40', action: 'adopt', into: null, reason: '讲 runLoop 怎么领取' },
     { material: 'S1', kind: 'turn', ref: s.r.owner, action: 'merge', into: 'S2', reason: `与 S2 说的是同一件事，S2 更新；密钥 ${LITERAL}` },
     { material: 'S2', kind: 'task_comment', ref: s.r.delivery, action: 'adopt', into: null, reason: '交付记录' },
-    { material: 'S3', kind: 'tool_call', ref: s.r.plain, action: 'drop', into: null, reason: '与本节无关' },
+    { material: 'S3', kind: 'event', ref: s.r.plain, action: 'drop', into: null, reason: '与本节无关' },
     { material: 'S4', kind: 'turn', ref: s.r.notOwners, action: 'filtered', into: null, reason: '平台自动生成的复查模板' },
     { material: 'D1', kind: 'design_doc', ref: 'docs/architecture.md#L1-80', action: 'over_cap', into: null, reason: '超出本节材料上限' },
   ];

@@ -4,7 +4,8 @@
 // every heartbeat and event was answered); the kernel's listen overflows, conntrack, socket memory and softirqs; and the
 // host, the loadgen shards', the stubs' and NATS's own CPU and memory, so a limit of the rig can be told from one of the
 // gateway. Every figure is over the level's steady window, the part of it every shard was in, except the handshakes,
-// which happen in the ramp, and the shards' end of run checks, which count the whole level.
+// which happen in the ramp, and the shards' end of run checks, which count the whole level. A heartbeat still in flight
+// when its shard stopped (the loadgen's heartbeatsInFlight) is not one that went unanswered.
 //
 //   node scripts/runner-link/gateway-limit-report.mjs <run dir> > <run dir>/report.md     # also writes report.json
 //
@@ -355,7 +356,8 @@ for (const n of levelDirs) {
     steadyErrors, steadyErrorTotal: sum(Object.values(steadyErrors)), wholeErrors, wholeErrorTotal: sum(Object.values(wholeErrors)),
     refusals: Object.fromEntries(Object.entries(wholeErrors).filter(([k]) => isRefusal(k))),
     steadyCounters: counters('steady'), wholeCounters, unacknowledgedEvents: unacknowledged,
-    everyHeartbeatAnswered: (wholeCounters.heartbeatsSent ?? 0) > 0 && wholeCounters.heartbeatsSent === wholeCounters.heartbeatAcks,
+    everyHeartbeatAnswered: (wholeCounters.heartbeatsSent ?? 0) > 0 &&
+      wholeCounters.heartbeatsSent - (wholeCounters.heartbeatsInFlight ?? 0) === wholeCounters.heartbeatAcks,
     everyEventAnswered: (wholeCounters.eventsProduced ?? 0) > 0 && wholeCounters.eventsProduced === wholeCounters.eventsAcked && unacknowledged === 0,
   };
 
@@ -565,7 +567,8 @@ for (const l of levels) {
   row('token mint ms (whole level)', lat(r.tokenMint));
   row('errors in the window; over the whole level', `${r.steadyErrorTotal} (${kv(r.steadyErrors)}); ${r.wholeErrorTotal} (${kv(r.wholeErrors)})`);
   row('refusals (whole level)', kv(r.refusals));
-  row('heartbeats sent, acknowledged (whole level)', `${r.wholeCounters.heartbeatsSent}, ${r.wholeCounters.heartbeatAcks}: ${r.everyHeartbeatAnswered ? 'every one answered' : '**not every one answered**'}`);
+  row('heartbeats sent, acknowledged (whole level)', `${r.wholeCounters.heartbeatsSent}, ${r.wholeCounters.heartbeatAcks}` +
+    `${r.wholeCounters.heartbeatsInFlight ? ` (${r.wholeCounters.heartbeatsInFlight} more in flight when the shards stopped)` : ''}: ${r.everyHeartbeatAnswered ? 'every one answered' : '**not every one answered**'}`);
   row('events produced, acknowledged, unacknowledged at the end', `${r.wholeCounters.eventsProduced}, ${r.wholeCounters.eventsAcked}, ${r.unacknowledgedEvents}: ${r.everyEventAnswered ? 'every one answered' : '**not every one answered**'}`);
   row('renewals, reconnects, tokens minted (whole level)', `${r.wholeCounters.renewals}, ${r.wholeCounters.reconnects}, ${r.wholeCounters.tokensMinted}`);
   md.push('', '**The kernel** (changes over the window, or the most seen)', '');

@@ -39,11 +39,11 @@ import { JwtService } from '@nestjs/jwt';
 import {
   CreatorType,
   ProjectStatus,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   type PrismaClient,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -77,6 +77,7 @@ import { ProjectsController } from './projects.controller';
 import { ProjectsService } from './projects.service';
 import { SessionAttemptService } from './session-attempt.service';
 import { TaskCheckpointService } from './task-checkpoint.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 // What `main.ts` installs: the project document this door answers with carries BIGINT columns.
 (BigInt.prototype as unknown as { toJSON: () => string }).toJSON = function toJSON(this: bigint): string {
@@ -295,7 +296,7 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
         title,
         prompt: title,
         provider: 'claude',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startedAt: new Date(),
         runtimeSessionId: randomUUID(),
@@ -325,20 +326,22 @@ test('the owner’s Reopen project stands until the facts it was pressed over ch
         taskId,
         title: `ran ${taskId}`,
         prompt: 'do the work',
-        status: RunStatus.SUCCEEDED,
+        turnState: null,
+        // Finished, as the runner's /finalize writes SUCCEEDED: a work session with no `finished_at`
+        // is work still moving, and a DONE over it has its landing deferred to the finish (§12.15
+        // P-M1), which the closing guardrail reads as LANDING_IN_FLIGHT.
+        finishedAt: new Date(), 
         branch: `orbit/${taskId}`,
         isolationStatus: 'worktree',
       },
     });
-    await prisma.toolCall.create({
-      data: {
+    await seedToolCalls(prisma, {
         sessionId: id,
         name: 'Bash',
         toolUseId: `toolu_${id}`,
         input: { command: 'true', description: 'the work this evidence cites' },
         isError: false,
-      },
-    });
+      });
     return id;
   }
 

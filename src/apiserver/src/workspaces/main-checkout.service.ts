@@ -15,9 +15,11 @@ import { Prisma, ProjectStatus } from '@prisma/client';
 import {
   MAIN_CHECKOUT_ACTION_KINDS,
   MAIN_CHECKOUT_ACTION_TIMEOUT_SECONDS,
+  MAIN_CHECKOUT_COMMITS_MAX,
   MAIN_CHECKOUT_DIFF_PATHS_MAX,
   MAIN_CHECKOUT_DISCARD_CAPABILITY,
   MAIN_CHECKOUT_GIT_CAPABILITY,
+  MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY,
   MAIN_CHECKOUT_NOTICE_KINDS,
   MAIN_CHECKOUT_REFUSAL_CODES,
   MAIN_CHECKOUT_SNAPSHOT_WAIT_SECONDS,
@@ -28,6 +30,7 @@ import {
   type MainCheckoutActionCommand,
   type MainCheckoutActionKind,
   type MainCheckoutActionPost,
+  type MainCheckoutActionRequest,
   type MainCheckoutActionResult,
   type MainCheckoutManagedBranch,
   type MainCheckoutRefusalCode,
@@ -41,9 +44,11 @@ import {
 } from '@orbit/shared';
 import { readRunnerRepoHealth, repoHealthForWorkspace } from '../common/runner-repo-health';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { isHeldPastClaim } from '../common/session-release';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
-import { RUNNER_BEATS, runnerIsOnline, runnerLastBeatAt } from '../runners/runner-presence';
+import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
+import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 
 /**
  * The main checkout's read and its four actions (docs/main-checkout-git-contract.md §2, §5–§7, §10).
@@ -62,7 +67,10 @@ import { RUNNER_BEATS, runnerIsOnline, runnerLastBeatAt } from '../runners/runne
 const CONTROL_PLANE_CODES: ReadonlySet<string> = new Set(['ACTION_IN_FLIGHT', 'CHECKOUT_NOT_REPORTED', 'RUNNER_OFFLINE', 'TIMEOUT', 'CANCELLED']);
 const PATH_MAX = 4096;
 const MESSAGE_MAX = 64 * 1024;
+/** set_identity: the longest git name or email taken. */
+const IDENTITY_MAX = 256;
 const REQUEST_ID_MAX = 200;
+const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** How often the timeout sweep runs on its own, besides on every read, action and heartbeat. */
 const SWEEP_EVERY_MS = 30_000;
 /** The conversation_turn key a result line rides on for a live session (`notice` turns), per request and occasion. */
@@ -122,9 +130,11 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
 
   // ── the person's side ─────────────────────────────────────────────────────────────────────────────
 
-  /** GET /workspaces/:id/main-checkout: a fresh snapshot from the runner, with the patches of `diffPaths`. */
-  async read(ownerId: string, workspaceId: string, diffPaths: string[] = []): Promise<MainCheckoutView> {
+  /** GET /workspaces/:id/main-checkout: a fresh snapshot from the runner, with the patches of `diffPaths` — taken
+   *  from `commit` when one is named, which the runner holds to `upstream..HEAD`. */
+  async read(ownerId: string, workspaceId: string, diffPaths: string[] = [], commit?: unknown): Promise<MainCheckoutView> {
     const paths = validDiffPaths(diffPaths);
+    const sha = validCommit(commit);
     const { workspace, health, actionsSupported, discardSupported } = await this.checkout(ownerId, workspaceId);
     if (!health) throw new NotFoundException(NOT_REPORTED);
     const runner = workspace.runner!;
@@ -146,7 +156,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
         runnerId: runner.id,
         root: health.root,
         op: 'snapshot',
-        input: { root: health.root, ...(paths.length ? { diffPaths: paths } : {}) },
+        input: { root: health.root, ...(paths.length ? { diffPaths: paths } : {}), ...(sha ? { commit: sha } : {}) },
         expiresAt: new Date(now.getTime() + MAIN_CHECKOUT_SNAPSHOT_WAIT_SECONDS * 1000),
       },
       select: { id: true, expiresAt: true },
@@ -180,7 +190,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
 
     // A checkout the runner has not reported yet is not a 404 here: the card that asked comes from a turn that just
     // ended, so the person gets a refusal line in the conversation (board 03), not a toast.
-    const { workspace, health, actionsSupported, discardSupported } = await this.checkout(ownerId, workspaceId);
+    const { workspace, health, actionsSupported, discardSupported, identitySupported } = await this.checkout(ownerId, workspaceId);
     const runner = workspace.runner!;
     if (!actionsSupported) {
       throw new ConflictException({
@@ -192,6 +202,12 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException({
         code: MAIN_CHECKOUT_UNSUPPORTED_CODE,
         message: `${runner.displayName ?? runner.name} runs an Orbit runner too old to discard files. Update it, then try again.`,
+      });
+    }
+    if (request.kind === 'set_identity' && !identitySupported) {
+      throw new ConflictException({
+        code: MAIN_CHECKOUT_UNSUPPORTED_CODE,
+        message: `${runner.displayName ?? runner.name} runs an Orbit runner too old to set the git name and email. Update it, then try again.`,
       });
     }
     if (health && request.root !== health.root) {
@@ -223,6 +239,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       ...(request.files ? { files: request.files } : {}),
       ...(request.message !== undefined ? { message: request.message } : {}),
       ...(request.targetSessionId ? { targetSessionId: request.targetSessionId } : {}),
+      ...(request.kind === 'set_identity' ? { name: request.name, email: request.email } : {}),
       requestId: request.requestId,
       ...(targetBranch ? { targetBranch } : {}),
       requestedAt: requestedAt.toISOString(),
@@ -278,7 +295,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
     this.realtime?.notifyRunnerWake(runner.id);
     // Said at once when the runner has gone quiet: nothing has run, and it runs when the runner is back.
     if (!runnerIsOnline(runner) && initiatedFrom) {
-      const beat = runnerLastBeatAt(runner);
+      const beat = runnerPresentAt(runner);
       const minutes = beat ? Math.max(1, Math.round((Date.now() - beat.getTime()) / 60_000)) : 0;
       const waiting: MainCheckoutActionResult = {
         ...this.controlPlaneResult(request.kind, request.requestId, health.root, 'RUNNER_OFFLINE', health.branch),
@@ -343,6 +360,7 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
           op: 'snapshot',
           root: row.root,
           ...(diffPaths?.length ? { diffPaths } : {}),
+          ...(typeof body.commit === 'string' ? { commit: body.commit } : {}),
           requestedAt: row.createdAt.toISOString(),
           expiresAt: row.expiresAt.toISOString(),
         };
@@ -371,6 +389,11 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
     const row = await this.prisma.mainCheckoutRequest.findFirst({ where: { id, runnerId, op: 'action' } });
     if (!row) throw new NotFoundException('main checkout action not found');
     const result = validRunnerResult(body, row as RequestRow);
+    // The identity line names the runner whose git has no name or email; the runner does not name itself.
+    if (result.code === 'GIT_IDENTITY_MISSING' || result.kind === 'set_identity') {
+      const runner = await this.prisma.runner.findUnique({ where: { id: runnerId }, select: { name: true, displayName: true } });
+      if (runner) result.runnerName = runner.displayName ?? runner.name;
+    }
     if (await this.finish(row.id, ['pending', 'claimed'], result)) return { accepted: true };
     const late = await withTransactionRetry(this.prisma, async (tx) => {
       // Only after an outcome the control plane decided: a second copy of the runner's own result is the same result.
@@ -497,7 +520,8 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
     const session = await tx.session.findUniqueOrThrow({
       where: { id: sessionId },
       select: {
-        status: true,
+        // isHeldPastClaim's (common/session-release.ts).
+        ...TURN_STATE_SELECT,
         isolationStatus: true,
         assignedRunnerId: true,
         assignedRunner: { select: { capabilities: true } },
@@ -512,9 +536,19 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
       ...(targetTitle ? { targetTitle } : {}),
       isolated: session.isolationStatus === 'worktree',
     });
-    const payload: MainCheckoutResultNotice = { noticeKind: MAIN_CHECKOUT_NOTICE_KINDS.result, notice: line.text, result };
+    // A missing identity is answered on the line itself: it carries the action to send again once one is set.
+    const retry =
+      result.code === 'GIT_IDENTITY_MISSING'
+        ? retryOf((await tx.mainCheckoutRequest.findUnique({ where: { id: requestRowId }, select: { input: true } }))?.input)
+        : undefined;
+    const payload: MainCheckoutResultNotice = {
+      noticeKind: MAIN_CHECKOUT_NOTICE_KINDS.result,
+      notice: line.text,
+      result,
+      ...(retry ? { retry } : {}),
+    };
     const live =
-      LIVE_STATUSES.has(session.status) &&
+      isHeldPastClaim(session) &&
       !!session.assignedRunnerId &&
       !!session.assignedRunner?.capabilities.includes(MAIN_CHECKOUT_GIT_CAPABILITY);
     if (live) {
@@ -570,7 +604,8 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
     const health = repoHealthForWorkspace(readRunnerRepoHealth(workspace.runner.repoHealth), workspace.id);
     const actionsSupported = workspace.runner.capabilities.includes(MAIN_CHECKOUT_GIT_CAPABILITY);
     const discardSupported = actionsSupported && workspace.runner.capabilities.includes(MAIN_CHECKOUT_DISCARD_CAPABILITY);
-    return { workspace, health, actionsSupported, discardSupported };
+    const identitySupported = actionsSupported && workspace.runner.capabilities.includes(MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY);
+    return { workspace, health, actionsSupported, discardSupported, identitySupported };
   }
 
   /** A session of the owner's in this workspace, or a 400 naming the field. */
@@ -661,8 +696,6 @@ export class MainCheckoutService implements OnModuleInit, OnModuleDestroy {
 
 const NOT_REPORTED = "This workspace's runner hasn't reported its main checkout yet. Try again in a minute.";
 
-const LIVE_STATUSES: ReadonlySet<string> = new Set(['RUNNING', 'AWAITING_INPUT', 'INTERRUPTED']);
-
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
@@ -707,6 +740,14 @@ function validDiffPaths(value: unknown): string[] {
   return [...new Set(list as string[])];
 }
 
+function validCommit(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !COMMIT_SHA.test(value)) {
+    throw new BadRequestException('commit must be a full commit sha (40 or 64 lowercase hex characters)');
+  }
+  return value;
+}
+
 /** The request, held to its kind's fields (§5's table). A malformed one is a 400 and writes nothing. */
 function validAction(body: unknown): MainCheckoutActionPost {
   if (!body || typeof body !== 'object') throw new BadRequestException('body must be an object');
@@ -743,6 +784,17 @@ function validAction(body: unknown): MainCheckoutActionPost {
   } else if (b.targetSessionId !== undefined) {
     throw new BadRequestException(`${kind} takes no targetSessionId`);
   }
+  for (const field of ['name', 'email'] as const) {
+    if (kind !== 'set_identity') {
+      if (b[field] !== undefined) throw new BadRequestException(`${kind} takes no ${field}`);
+      continue;
+    }
+    const v = b[field];
+    if (typeof v !== 'string' || !v.trim() || v.length > IDENTITY_MAX) {
+      throw new BadRequestException(`set_identity needs a non-blank ${field}`);
+    }
+    if (/[\r\n\0]/.test(v)) throw new BadRequestException(`set_identity: the ${field} must be one line`);
+  }
   if (b.initiatedFromSessionId !== undefined && typeof b.initiatedFromSessionId !== 'string') {
     throw new BadRequestException('initiatedFromSessionId must be a session id');
   }
@@ -753,6 +805,7 @@ function validAction(body: unknown): MainCheckoutActionPost {
     ...(takesFiles ? { files: [...new Set(b.files as string[])] } : {}),
     ...(kind === 'commit' ? { message: b.message as string } : {}),
     ...(kind === 'move' ? { targetSessionId: b.targetSessionId as string } : {}),
+    ...(kind === 'set_identity' ? { name: (b.name as string).trim(), email: (b.email as string).trim() } : {}),
     requestId,
     ...(typeof b.initiatedFromSessionId === 'string' ? { initiatedFromSessionId: b.initiatedFromSessionId } : {}),
   };
@@ -760,7 +813,7 @@ function validAction(body: unknown): MainCheckoutActionPost {
 
 const RESULT_STRINGS = [
   'branch', 'rescueBranch', 'head', 'subject', 'upstream', 'remoteBefore', 'remoteAfter', 'targetSessionId', 'targetBranch',
-  'state', 'gitMessage', 'runnerName',
+  'state', 'gitMessage', 'runnerName', 'identityName', 'identityEmail',
 ] as const;
 const RESULT_COUNTS = ['fileCount', 'remaining', 'ahead', 'behind', 'minutes'] as const;
 
@@ -801,8 +854,23 @@ function validRunnerResult(body: unknown, row: RequestRow): MainCheckoutActionRe
   return out;
 }
 
+/** The action a GIT_IDENTITY_MISSING line offers to send again: the request as it was asked, without its requestId (a
+ *  retry is a new request) or what the control plane added. */
+function retryOf(input: Prisma.JsonValue | undefined): Omit<MainCheckoutActionRequest, 'requestId'> | undefined {
+  const c = input as Partial<MainCheckoutActionCommand> | null | undefined;
+  if (!c || typeof c.kind !== 'string' || typeof c.root !== 'string' || typeof c.fingerprint !== 'string') return undefined;
+  return {
+    kind: c.kind,
+    root: c.root,
+    fingerprint: c.fingerprint,
+    ...(c.files ? { files: c.files } : {}),
+    ...(c.message !== undefined ? { message: c.message } : {}),
+    ...(c.targetSessionId ? { targetSessionId: c.targetSessionId } : {}),
+  };
+}
+
 /** A runner's snapshot answer, kept to its shape and bounds. */
-function validSnapshotAnswer(body: unknown): MainCheckoutSnapshotAnswer {
+export function validSnapshotAnswer(body: unknown): MainCheckoutSnapshotAnswer {
   if (!body || typeof body !== 'object') throw new BadRequestException('answer must be an object');
   const b = body as Record<string, unknown>;
   if (typeof b.error === 'string' && b.error) return { error: b.error.slice(0, 500) };
@@ -811,7 +879,10 @@ function validSnapshotAnswer(body: unknown): MainCheckoutSnapshotAnswer {
     || typeof s.fingerprint !== 'string' || typeof s.fileCount !== 'number') {
     throw new BadRequestException('snapshot is missing or malformed');
   }
-  const answer: MainCheckoutSnapshotAnswer = { snapshot: s as unknown as MainCheckoutSnapshot };
+  const { commits, commitsTruncated, ...snapshot } = s;
+  if (Array.isArray(commits)) snapshot.commits = commits.slice(0, MAIN_CHECKOUT_COMMITS_MAX);
+  if (typeof commitsTruncated === 'boolean') snapshot.commitsTruncated = commitsTruncated;
+  const answer: MainCheckoutSnapshotAnswer = { snapshot: snapshot as unknown as MainCheckoutSnapshot };
   if (Array.isArray(b.diffs)) answer.diffs = (b.diffs as MainCheckoutSnapshotAnswer['diffs'])!.slice(0, MAIN_CHECKOUT_DIFF_PATHS_MAX);
   return answer;
 }

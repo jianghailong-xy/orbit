@@ -602,7 +602,7 @@ test('what needs review is proposed a batch at a time, and the rest waits for th
   for (let i = 0; i < 6; i += 1) {
     const filler = await sessionOf(h, who.ownerId, who.workspaceId, who.runnerId);
     for (let j = 0; j < 2 && (i * 10 + j * 5) < 30 - 7; j += 1) {
-      await h.service.submitChangeset({ origin: 'agent', ownerId: who.ownerId, userId: null, sessionId: filler, toolCallId: null }, who.spaceId, {
+      await h.service.submitChangeset({ origin: 'agent', ownerId: who.ownerId, userId: null, sessionId: filler }, who.spaceId, {
         rationale: 'filling the review queue',
         ops: Array.from({ length: 5 }, (_, k) => ({
           op: 'add',

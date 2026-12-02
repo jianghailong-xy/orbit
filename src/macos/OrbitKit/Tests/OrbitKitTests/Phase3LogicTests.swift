@@ -44,6 +44,17 @@ final class Phase3LogicTests: XCTestCase {
         XCTAssertNotEqual(ReferenceLink.route(URL(string: "orbit-list:\(listUUID)")!), .list(listUUID))
     }
 
+    /// What the composer's `@` names besides a session (docs/mocks/at-workspace-machine): a machine
+    /// opens its page in Machines & models; a workspace has no page here, so its name reads as prose.
+    func testAtMachineRoutesAndAtWorkspaceReadsAsProse() {
+        XCTAssertEqual(ReferenceLink.route(URL(string: "orbit-machine:34MUgGQQWqTXPwyihadZ7")!),
+                       .runner("34MUgGQQWqTXPwyihadZ7"))
+        XCTAssertFalse(ReferenceLink.isInert(URL(string: "orbit-machine:34MUgGQQWqTXPwyihadZ7")!))
+        let workspace = URL(string: "orbit-workspace:34MUgGQQWqTXPwyihadZ7")!
+        XCTAssertNil(ReferenceLink.route(workspace))
+        XCTAssertTrue(ReferenceLink.isInert(workspace))
+    }
+
     /// A project is not inert either — it opens its own page, which is not a `Route`, through the
     /// app's own link door. So `route` has nothing to return for it, but a view must still draw its
     /// title as a link (`isInert` false), because a tap does lead somewhere.
@@ -188,15 +199,25 @@ final class Phase3LogicTests: XCTestCase {
                        .open(.runner(PublicID.toPublic("019a0000-0000-7000-8000-000000000003"))))
         XCTAssertNil(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
                                           userInfo: ["kind": "runner-updating"]), "it names its runner")
-        // An engine signed out and Claude blocked in the runner's region name the runner too, and open it.
-        for kind in ["engine-signed-out", "claude-region-blocked"] {
+        // An engine signed out, Claude blocked in the runner's region, and the runner gone offline or back name the runner
+        // too, and open it.
+        for kind in ["engine-signed-out", "claude-region-blocked", "runner-offline", "runner-online"] {
             XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
                                                 userInfo: ["kind": kind, "runnerID": "019a0000-0000-7000-8000-000000000003"]),
                            .open(.runner(PublicID.toPublic("019a0000-0000-7000-8000-000000000003"))), kind)
             XCTAssertNil(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
                                               userInfo: ["kind": kind]), "\(kind) names its runner")
         }
-        // A project nobody has opens the project; without its id there is nothing to open.
+        // A project nobody has opens the quiet run's session, else its task; an older push naming
+        // neither opens the project; without any id there is nothing to open.
+        XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
+                                            userInfo: ["kind": "project-orphan", "projectID": "p1",
+                                                       "taskID": "019a0000-0000-7000-8000-000000000027", "sessionID": "s1"]),
+                       .open(.session("s1")))
+        XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
+                                            userInfo: ["kind": "project-orphan", "projectID": "p1",
+                                                       "taskID": "019a0000-0000-7000-8000-000000000027"]),
+                       .open(.task(PublicID.toPublic("019a0000-0000-7000-8000-000000000027"))))
         XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
                                             userInfo: ["kind": "project-orphan", "projectID": "p1"]),
                        .openProject(projectID: "p1"))
@@ -231,6 +252,20 @@ final class Phase3LogicTests: XCTestCase {
         XCTAssertNil(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
                                           userInfo: ["kind": "crossing-request", "handoffID": "h1"]),
                      "nothing to open without a conversation or a project")
+
+        // A decision card that became the owner's opens the conversation its card is drawn in — a project's
+        // card too, whose payload also names the project — and names nothing to open without one.
+        XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
+                                            userInfo: ["kind": Notifications.decisionCardKind, "cardKind": "EVIDENCE",
+                                                       "sessionID": "s4", "taskID": "t1"]),
+                       .open(.session("s4")))
+        XCTAssertEqual(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
+                                            userInfo: ["kind": "decision-card", "cardKind": "DONE_REQUEST",
+                                                       "sessionID": "s5", "projectID": "p1"]),
+                       .open(.session("s5")), "the coordinator conversation, not the project page")
+        XCTAssertNil(Notifications.intent(actionId: "com.apple.UNNotificationDefaultActionIdentifier",
+                                          userInfo: ["kind": "decision-card", "cardKind": "STANDARD_SET", "projectID": "p1"]),
+                     "a decision card names the conversation its card is drawn in")
     }
 
     // MARK: menu-bar summary

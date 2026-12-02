@@ -221,8 +221,8 @@ async function session(h: Harness, ownerId: string, workspaceId: string, runnerI
   const id = randomUUID();
   await h.sql.query(
     `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","assigned_runner_id",
-                            "task_id","status","dispatch_origin","updated_at")
-     VALUES ($1,'a session','p',$2,$2,$3,$4,$5,'RUNNING'::run_status,'USER',now())`,
+                            "task_id","turn_state","dispatch_origin","updated_at")
+     VALUES ($1,'a session','p',$2,$2,$3,$4,$5,'IN_FLIGHT','USER',now())`,
     [id, ownerId, workspaceId, runnerId, taskId],
   );
   return id;
@@ -897,16 +897,16 @@ test('only the server\'s own articles job, or its import, writes articles: no do
       await assert.rejects(asked(), /written by the server's own articles job or import/u, why);
     }
   };
-  await refusedAs({ origin: 'owner', ownerId: s.owner.id, userId: s.owner.id, sessionId: null, toolCallId: null }, 'the owner principal');
-  await refusedAs({ origin: 'agent', ownerId: s.owner.id, userId: null, sessionId: s.ordinary, toolCallId: null }, 'an agent');
-  await refusedAs({ origin: 'maintenance', ownerId: s.owner.id, userId: null, sessionId: s.ordinary, toolCallId: null }, 'a session calling itself maintenance');
-  await refusedAs({ origin: 'import', ownerId: s.owner.id, userId: null, sessionId: s.ordinary, toolCallId: null }, 'an import that carries a session');
+  await refusedAs({ origin: 'owner', ownerId: s.owner.id, userId: s.owner.id, sessionId: null }, 'the owner principal');
+  await refusedAs({ origin: 'agent', ownerId: s.owner.id, userId: null, sessionId: s.ordinary }, 'an agent');
+  await refusedAs({ origin: 'maintenance', ownerId: s.owner.id, userId: null, sessionId: s.ordinary }, 'a session calling itself maintenance');
+  await refusedAs({ origin: 'import', ownerId: s.owner.id, userId: null, sessionId: s.ordinary }, 'an import that carries a session');
   assert.equal(await h.prisma.wikiTopicSummary.count({ where: { topic: { spaceId: s.spaceId, slug: 'workflow-owner' }, entrySetSha256: own.body.entrySetSha256, title: 'x' } }), 0,
     'none of them wrote anything');
 
   // The writers of another owner do not find this space: the plain 404.
   const stranger = await account(h, 'stranger');
-  const importer: WikiPrincipal = { origin: 'import', ownerId: s.owner.id, userId: null, sessionId: null, toolCallId: null, authorKind: 'system' };
+  const importer: WikiPrincipal = { origin: 'import', ownerId: s.owner.id, userId: null, sessionId: null, authorKind: 'system' };
   await assert.rejects(h.articles.write({ ...importer, ownerId: stranger.id }, s.spaceId, 'workflow-owner', body), /no such wiki space/u,
     'the import principal of another owner does not find this space');
   await assert.rejects(h.articles.plan(wikiArticlesJobPrincipal(stranger.id), s.spaceId), /no such wiki space/u,

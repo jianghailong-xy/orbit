@@ -152,7 +152,7 @@ jobs:
           ./src/macos/scripts/build-dmg.sh
 
       - name: Upload DMG
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Orbit-dmg
           path: src/macos/build/Orbitd-v*
@@ -184,7 +184,7 @@ jobs:
 
       - name: Upload the Sparkle appcast
         if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sparkle-appcast
           path: ${{ runner.temp }}/updates/out/appcast.xml
@@ -266,6 +266,19 @@ jobs:
               echo "::error::Profile '$name' does not carry the App Group group.io.orbitd.app; regenerate it after enabling the group on its App ID."
               exit 1
             fi
+            # The app (not the share extension) signs in with Apple: its profile must carry the capability.
+            if [ "$2" = PROVISION_PROFILE_NAME ] \
+              && ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesignin' "$RUNNER_TEMP/$2.plist" >/dev/null 2>&1; then
+              echo "::error::Profile '$name' does not carry Sign in with Apple; enable it on the io.orbitd.app App ID, then regenerate the profile."
+              exit 1
+            fi
+            # Universal links (applinks:orbitd.io): until the App ID has Associated Domains and the profile is regenerated,
+            # the build ships without them rather than failing — links then open the site, as before.
+            if [ "$2" = PROVISION_PROFILE_NAME ] \
+              && ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.associated-domains' "$RUNNER_TEMP/$2.plist" >/dev/null 2>&1; then
+              echo "::warning::Profile '$name' does not carry Associated Domains: this build ships without universal links. Enable it on the io.orbitd.app App ID, then regenerate the profile."
+              /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.associated-domains' "$GITHUB_WORKSPACE/src/ios/Support/Orbit.entitlements"
+            fi
             cp "$file" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
             echo "$2=$name" >> "$GITHUB_ENV"
             echo "Installed profile '$name' ($uuid)"
@@ -308,6 +321,16 @@ jobs:
             MARKETING_VERSION="$MKT" \
             CURRENT_PROJECT_VERSION="$BUILD" \
             archive
+
+      # App Store Connect keeps a build's symbols but offers no download, and a rebuild is not
+      # byte-identical: a TestFlight crash report is only symbolicated against this archive's dSYM.
+      - name: Keep the iOS dSYM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-dsym-${{ github.run_id }}-${{ github.run_attempt }}   # a dispatched branch name may hold a slash
+          path: ${{ runner.temp }}/Orbit.xcarchive/dSYMs
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Export + upload to TestFlight
         working-directory: src/ios
@@ -363,7 +386,7 @@ jobs:
           python3 src/android/scripts/github-release.py validate --tag "$GITHUB_REF_NAME" \
             --version-code "$(git rev-list --count HEAD)" --source-sha "$(git rev-parse HEAD)" \
             --application-id "$ORBIT_ANDROID_APPLICATION_ID" --repository "$GITHUB_REPOSITORY" --output "$GITHUB_OUTPUT"
-      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: steps.version.outputs.skip == 'false'
         with:
           distribution: temurin
@@ -410,7 +433,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/android-internal-signing.jks"
       - name: Keep signed APK and identity
         if: steps.version.outputs.skip == 'false'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-release-${{ github.run_id }}
           path: ${{ runner.temp }}/android-internal-apk
@@ -441,24 +464,24 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.x'
           cache-dependency-path: src/runner-go/go.sum
 
       - name: Download the macOS build
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: Orbit-dmg
           path: ${{ runner.temp }}/artifacts/dmg
       - name: Download the Sparkle appcast
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sparkle-appcast
           path: ${{ runner.temp }}/artifacts/appcast
       - name: Download the Android build
         if: needs.android-build.outputs.skip == 'false'
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-release-${{ github.run_id }}
           path: ${{ runner.temp }}/artifacts/android
@@ -528,11 +551,11 @@ jobs:
             --tag "$GITHUB_REF_NAME" --source-sha "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" \
             --tree . --require-ci
       - name: Attest the bundle
-        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/supply-chain/bundle/*
       - name: Keep the verified bundle
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: supply-chain-${{ github.run_id }}
           path: ${{ runner.temp }}/supply-chain/bundle
@@ -555,7 +578,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: supply-chain-${{ github.run_id }}
           path: ${{ runner.temp }}/supply-chain
@@ -619,7 +642,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: android-release-${{ github.run_id }}
           path: ${{ runner.temp }}/android-release

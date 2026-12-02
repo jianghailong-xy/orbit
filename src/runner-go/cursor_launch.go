@@ -55,6 +55,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -277,6 +278,9 @@ func prepareCursorLaunch(job *ClaimedSession, execDir, exe, dir string) (CursorL
 		"ORBIT_ALLOW_ORCHESTRATION":      orchestrationEnv(job.AllowOrchestration),
 		envWatches:                       watchesEnv(job.WatchesDisabled),
 		envWiki:                          wikiEnv(job.WikiDisabled),
+		envDocuments:                     documentsEnv(job.DocumentsDisabled),
+		envBrowser:                       browserEnv(job.BrowserEnabled),
+		envWorkflows:                     workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun:                   scheduleRunEnv(job.ScheduleRun),
 		envSpawnDepth:                    strconv.Itoa(job.SpawnDepth),
 	}
@@ -296,6 +300,8 @@ func prepareCursorLaunch(job *ClaimedSession, execDir, exe, dir string) (CursorL
 		}
 		spec.Env = append(kept, credential+"="+value)
 	}
+	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
+	spec.Env = browserOpenerEnv(spec.Env, job.BrowserEnabled)
 	if err := prepareCursorShellSandbox(job, &spec, dir); err != nil {
 		return CursorLaunchSpec{}, fmt.Errorf("CURSOR_CONFIG_CONFLICT: cannot prepare Auto sandbox: %w", err)
 	}
@@ -518,6 +524,9 @@ func writeCursorShellWrapper(dir string, agentEnv map[string]string, launcher ..
 
 // cursorBash is the bash orbit-bash hands commands to.
 func cursorBash() string {
+	if runtime.GOOS == "windows" {
+		return agentBash()
+	}
 	if info, err := os.Stat("/bin/bash"); err == nil && !info.IsDir() {
 		return "/bin/bash"
 	}

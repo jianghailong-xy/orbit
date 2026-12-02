@@ -14,7 +14,7 @@
  * ---------------
  *   (1) One session's seqs stay contiguous through an event the link refused: a tombstone holds its seq, the events
  *       after it are stored, and the answer's durableSeq covers the batch. A batch sent again, even after newer ones,
- *       answers the same and writes no row twice: no run_event, no tombstone, no tool_call, and the session's state
+ *       answers the same and writes no row twice: no run_event, no tombstone, no tool call, and the session's state
  *       stays as the newest batch left it. The batches after the tombstone are stored, and the session's state derived
  *       from them, as before. No reader is ever handed the tombstone, while after_seq counts it as stored.
  *   (2) Values the database itself refuses (a lone surrogate in a jsonb payload, SQLSTATE class 22; a tool id too long
@@ -55,7 +55,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { type INestApplication, Logger, Module, ValidationPipe } from '@nestjs/common';
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
-import { type PrismaClient, RunStatus } from '@prisma/client';
+import { type PrismaClient } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { RunEventType, type NormalizedRunEvent } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -63,6 +64,7 @@ import { sha256 } from '../common/crypto.util';
 import { publicIdHeaders } from '../common/public-id-headers';
 import { PublicIdExceptionFilter } from '../common/public-id.filter';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
+import { listToolCalls } from '../common/run-event-tool-calls';
 import { RunnerLinkErrorFilter } from '../common/runner-link-error.filter';
 import { TOMBSTONE_EVENT_TYPE } from '../common/system-noise';
 import { TransientDbConflictFilter } from '../common/transient-db-conflict.filter';
@@ -321,7 +323,7 @@ test('durable events over the runner link: one bad event fails alone, seqs stay 
         prompt: title,
         provider: 'claude',
         providerBuiltin: true,
-        status: RunStatus.RUNNING,
+        turnState: 'IN_FLIGHT',
         dispatchOrigin: 'USER',
         startsTaskWork: false,
         startedAt: new Date(),
@@ -381,14 +383,19 @@ test('durable events over the runner link: one bad event fails alone, seqs stay 
     return rows[0] as Record<string, unknown>;
   }
 
-  /** The tool calls the ingest recorded for the session: how many rows each tool id has, and its outcome. */
+  /**
+   * The tool calls the ingest recorded for the session, read from run_event as every reader reads them
+   * (common/run-event-tool-calls.ts): how many calls each tool id has, and its outcome. Ingest writes no tool_call row.
+   */
   async function toolCalls(sessionId: string) {
-    const { rows } = await sql.query<{ toolUseId: string; rows: number; output: unknown }>(
-      `SELECT tool_use_id AS "toolUseId", count(*)::int AS rows, min(output::text)::jsonb AS output
-         FROM "tool_call" WHERE session_id = $1 GROUP BY tool_use_id ORDER BY tool_use_id`,
-      [sessionId],
-    );
-    return rows;
+    const { rows: [{ n }] } = await sql.query<{ n: number }>('SELECT count(*)::int AS n FROM "tool_call" WHERE session_id = $1', [sessionId]);
+    assert.equal(n, 0, 'ingest writes no tool_call row');
+    const calls = new Map<string | null, { toolUseId: string | null; rows: number; output: unknown }>();
+    for (const call of await listToolCalls(prisma, [sessionId], { output: true })) {
+      const seen = calls.get(call.toolUseId);
+      calls.set(call.toolUseId, { toolUseId: call.toolUseId, rows: (seen?.rows ?? 0) + 1, output: seen ? seen.output : call.output });
+    }
+    return [...calls.values()].sort((x, y) => String(x.toolUseId).localeCompare(String(y.toolUseId)));
   }
 
   await t.test('(1) one session over the link: seqs stay contiguous through a refused event, a batch sent again writes nothing twice, and what follows is stored as before', async () => {
@@ -526,11 +533,8 @@ test('durable events over the runner link: one bad event fails alone, seqs stay 
       { code: rows[2].payload.code, type: rows[2].payload.type },
       { code: 'EVENT_UNSTORABLE', type: RunEventType.ASSISTANT },
     );
-    const { rows: calls } = await sql.query<{ toolUseId: string; output: unknown }>(
-      `SELECT tool_use_id AS "toolUseId", output FROM "tool_call" WHERE session_id = $1`,
-      [s.sessionId],
-    );
-    assert.deepEqual(calls, [{ toolUseId: 'toolu_ok', output: 'seven' }], 'the refused call left no row of its own');
+    assert.deepEqual(await toolCalls(s.sessionId), [{ toolUseId: 'toolu_ok', rows: 1, output: 'seven' }],
+      'the refused call left no call of its own');
     const { rows: [session] } = await sql.query<{ lastAssistantText: string | null }>(
       `SELECT last_assistant_text AS "lastAssistantText" FROM "session" WHERE id = $1`,
       [s.sessionId],
@@ -646,7 +650,7 @@ test('durable events over the runner link: one bad event fails alone, seqs stay 
     assert.deepEqual((await storedRows(s.sessionId)).map((r) => r.seq), [1, 2], 'and nothing of it is stored');
 
     // A batch retried over HTTPS is taken whole again, as it always has been: its events once each (by seq), and what
-    // is derived from them again, a second tool_call row of its tool_use included.
+    // is derived from them again. Its tool call is its events', so it is one call.
     const retried = [
       ev(3, RunEventType.TOOL_USE, { id: 'toolu_https', name: 'Bash', input: {} }, s.turnId),
       ev(4, RunEventType.TOOL_RESULT, { toolUseId: 'toolu_https', content: 'done' }, s.turnId),
@@ -654,7 +658,7 @@ test('durable events over the runner link: one bad event fails alone, seqs stay 
     assert.deepEqual((await viaHttpsBatch(s.sessionId, retried)).body, { ok: true });
     assert.deepEqual((await viaHttpsBatch(s.sessionId, retried)).body, { ok: true });
     assert.deepEqual((await storedRows(s.sessionId)).map((r) => r.seq), [1, 2, 3, 4]);
-    assert.deepEqual(await toolCalls(s.sessionId), [{ toolUseId: 'toolu_https', rows: 2, output: 'done' }]);
+    assert.deepEqual(await toolCalls(s.sessionId), [{ toolUseId: 'toolu_https', rows: 1, output: 'done' }]);
   });
 
   await t.test('(6) a failure that is not an event\'s own fails the link batch whole, and tombstones nothing', async () => {

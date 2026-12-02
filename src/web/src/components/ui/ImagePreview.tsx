@@ -49,6 +49,8 @@ export interface ImagePreviewProps {
   caption?: ReactNode;
   /** More buttons, after the zoom buttons. */
   actions?: readonly ImagePreviewAction[];
+  /** Open every picture whole, as a file browser does, rather than at its actual size (see opensWhole). */
+  whole?: boolean;
 }
 
 // ── zoom, drag and pinch ──────────────────────────────────────────────────────────────────────────
@@ -164,7 +166,7 @@ function useImageTransform(
  * moves it; ←/→ page a group. Esc, the close button or a press on the mask
  * closes it, and focus goes back where it was.
  */
-export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [] }: ImagePreviewProps) {
+export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false }: ImagePreviewProps) {
   const layer = useOverlayChild(open, onClose);
   const image = useRef<HTMLImageElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -247,7 +249,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   useLayoutEffect(() => {
     if (!size) return;
     setTransition(false);
-    reset(rested({ ...INITIAL, scale: opensWhole() ? fitScale(0) : Math.max(1, fitScale(0)), x: Infinity, y: Infinity }));
+    reset(rested({ ...INITIAL, scale: whole || opensWhole() ? fitScale(0) : Math.max(1, fitScale(0)), x: Infinity, y: Infinity }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size]);
 
@@ -447,7 +449,9 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
               src={item?.src}
               alt={item?.alt}
               style={{
-                ...(size ? { width: size.width, height: size.height, maxWidth: 'none', maxHeight: 'none' } : null),
+                // Hidden until it has loaded: a browser draws an img with alt text and no src yet (or bytes still
+                // arriving) as a broken image.
+                ...(size ? { width: size.width, height: size.height, maxWidth: 'none', maxHeight: 'none' } : { visibility: 'hidden' as const }),
                 transform: `translate3d(${x}px, ${y}px, 0) scale3d(${flipX ? '-' : ''}${scale}, ${flipY ? '-' : ''}${scale}, 1) rotate(${rotate}deg)`,
                 transitionDuration: !transition || touching || instant ? '0s' : undefined,
               }}

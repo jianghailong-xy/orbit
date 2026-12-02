@@ -1,5 +1,5 @@
 /**
- * Orbit Files' retention (docs/orbit-files-design.md §2.8, §2.10; migration 0466; files/file-retention.ts,
+ * Drive' retention (docs/drive-design.md §2.8, §2.10; migration 0466; files/file-retention.ts,
  * files/file-retention-sweep.ts), walked with a fake clock: uploads, citations, decisions and pins go through the production
  * apiserver — `build/main.js`, every guard and pipe in front of the routes — and the sweep is the real one, over the same
  * database and files directory, told what time it is:
@@ -48,7 +48,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -67,7 +67,8 @@ import { ReaperService } from '../realtime/reaper.service';
 import { LET_GO_RETENTION_MS, UPLOAD_RETENTION_MS, citedFileExpiry, fileGraceMs } from './file-retention';
 import { FileRetentionSweep } from './file-retention-sweep';
 import { filesConfigFrom, writeHashedTempFile, type FileStore } from './file-store';
-import { FILE_QUOTA_EXCEEDED, FilesService } from './files.service';
+import { FilesService } from './files.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -84,7 +85,7 @@ const fresh = (name: string) => `${name} ${randomBytes(12).toString('hex')}\n`;
 
 const SAMPLES = path.resolve(__dirname, '../../src/files/test-report-samples');
 
-test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, async (t) => {
+test('Documents retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, async (t) => {
   const url = URL!;
   assertCoordinatorPgUrlIsIsolated(url);
   const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
@@ -102,11 +103,11 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
   });
   const jwtSecret = `file-retention-${randomUUID()}`;
   const QUOTA = 1000;
-  const environment = { PROVIDER_SECRET_KEY, MODEL_CATALOG_URL: 'http://127.0.0.1:9/', ORBIT_FILES_BACKEND: 'local', ORBIT_FILES_DIR: dir };
+  const environment = { PROVIDER_SECRET_KEY, MODEL_CATALOG_URL: 'http://127.0.0.1:9/', ORBIT_DRIVE_BACKEND: 'local', ORBIT_DRIVE_DIR: dir };
   const api = await startApiserver(url, jwtSecret, environment);
   servers.push(api);
 
-  const config = filesConfigFrom({ ORBIT_FILES_DIR: dir });
+  const config = filesConfigFrom({ ORBIT_DRIVE_DIR: dir });
   const files = new FilesService(db as never, config);
   const sweep = new FileRetentionSweep(db as never, files);
   /** The real sweep, told the time. */
@@ -117,7 +118,7 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     const runnerId = randomUUID();
     const workspaceId = randomUUID();
     const token = `${runnerId}-${RUN}`;
-    const email = `${name}-${RUN}@orbit-files.invalid`;
+    const email = `${name}-${RUN}@orbit-documents.invalid`;
     await db.user.create({ data: { id: ownerId, email, name, passwordHash: 'x' } });
     await db.runner.create({
       data: {
@@ -140,7 +141,7 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     await db.session.create({
       data: {
         id, title, prompt: title, ownerId: who.ownerId, creatorId: who.ownerId, workspaceId: who.workspaceId,
-        assignedRunnerId: who.runnerId, status: 'AWAITING_INPUT', startedAt: new Date(), runtimeSessionId: `runtime-${id}`,
+        assignedRunnerId: who.runnerId, turnState: null, startedAt: new Date(), runtimeSessionId: `runtime-${id}`,
         provider: 'claude', taskId, startsTaskWork: taskId !== undefined,
       },
     });
@@ -289,11 +290,11 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     assert.equal(fileGraceMs(filesConfigFrom({ ORBIT_BASE_BACKUP_KEEP: '10' })), 11 * DAY);
     assert.equal(fileGraceMs(filesConfigFrom({ ORBIT_BASE_BACKUP_INTERVAL: '604800', ORBIT_BASE_BACKUP_KEEP: '4' })), 35 * DAY);
     assert.throws(() => filesConfigFrom({ ORBIT_BASE_BACKUP_KEEP: 'two' }), /ORBIT_BASE_BACKUP_KEEP must be a whole number/);
-    assert.throws(() => filesConfigFrom({ ORBIT_FILES_QUOTA_BYTES: '-1' }), /ORBIT_FILES_QUOTA_BYTES must be a whole number/);
+    assert.throws(() => filesConfigFrom({ ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: '-1' }), /ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES must be a whole number/);
 
     const session = await sessionOf('a conversation');
     const file = await kept(session);
-    const longer = new FileRetentionSweep(db as never, new FilesService(db as never, filesConfigFrom({ ORBIT_FILES_DIR: dir, ORBIT_BASE_BACKUP_KEEP: '10' })));
+    const longer = new FileRetentionSweep(db as never, new FilesService(db as never, filesConfigFrom({ ORBIT_DRIVE_DIR: dir, ORBIT_BASE_BACKUP_KEEP: '10' })));
     const tombstone = (await row(file.id)).expiresAt!;
     await longer.sweep(tombstone);
     const released = (await blob(file.sha256)).releasedAt!;
@@ -342,7 +343,7 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     const cited = await kept(plain.runId);
     await cite(plain, cited.publicId);
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId: plain.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+    await seedToolCalls(db, { sessionId: plain.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false });
     const reply = await call(api, 'POST', `/api/runner/tasks/${b62(plain.taskId)}/evidence`, owner.token, {
       evidence: { claim: 'no file', criterion: { key: b62(plain.taskId), text: STANDARD }, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },
     }, asRun(plain));
@@ -848,7 +849,7 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     const usage = await read();
     assert.equal(usage.totalBytes, 1000 + 500 + 100 + 10, 'each content once');
     assert.equal(usage.fileCount, 4);
-    assert.equal(usage.quotaBytes, null, 'no quota unless the deployment sets one');
+    assert.equal('quotaBytes' in usage, false, 'attachments have no quota');
     assert.deepEqual(
       usage.tasks.map(({ title, bytes, fileCount }: { title: string; bytes: number; fileCount: number }) => [title, bytes, fileCount]),
       [['a large task', 1500, 2], ['a small task', 1100, 2]],
@@ -962,56 +963,25 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     assert.notEqual((weekAfter['big.txt'] as unknown as { expiredAt: string | null }).expiredAt, null, 'a week still lists what arrived, as expired');
   });
 
-  await t.test('(18) past its quota an upload is refused, with a code and a sentence', async () => {
-    const limited = await startApiserver(url, jwtSecret, { ...environment, ORBIT_FILES_QUOTA_BYTES: String(QUOTA) });
+  await t.test('(18) attachments are never limited: the Drive quota does not refuse one, whatever the account keeps', async () => {
+    // Owner, 2026-12-01 (docs/mocks/drive-account-quota): the quota is the Drive's; attachments are not restricted.
+    const limited = await startApiserver(url, jwtSecret, { ...environment, ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES: String(QUOTA) });
     servers.push(limited);
     const who = await accountOf('limited');
     const session = await sessionOf('a conversation', undefined, who);
     const sized = (length: number) => randomBytes(Math.ceil(length / 2)).toString('hex').slice(0, length);
-    const inTmp = () => (existsSync(path.join(dir, 'tmp')) ? readdirSync(path.join(dir, 'tmp')).length : 0);
     const doors: Array<[string, string, Record<string, string>]> = [
       ['file_upload', `/api/runner/sessions/${b62(session)}/files`, { authorization: `Bearer ${who.token}` }],
       ['a reply\'s file', `/api/runner/sessions/${b62(session)}/attachments`, { authorization: `Bearer ${who.token}` }],
       ['a person\'s upload', '/api/attachments', { authorization: `Bearer ${who.bearer}` }],
     ];
-    const content = sized(800);
-    const first = await upload(limited, 'POST', doors[0][1], doors[0][2], { name: 'first.txt', type: 'text/plain', content });
-    assert.equal(first.status, 201, first.text.slice(0, 300));
-    const usage = await call(limited, 'GET', '/api/attachments/usage', who.bearer);
-    assert.equal(usage.json.quotaBytes, QUOTA, 'Settings is told the quota');
-    assert.equal(usage.json.totalBytes, 800);
-
-    const rows = await db.attachment.count({ where: { ownerId: who.ownerId } });
     for (const [name, route, headers] of doors) {
-      const before = inTmp();
-      const extra = sized(201);
-      const refused = await upload(limited, 'POST', route, headers, { name: 'over.txt', type: 'text/plain', content: extra });
-      assert.equal(refused.status, 413, `${name} answered ${refused.status}: ${refused.text.slice(0, 300)}`);
-      assert.equal(refused.json.code, FILE_QUOTA_EXCEEDED, name);
-      assert.match(refused.json.message, /This account's file storage is full: 800 B of 1000 B is in use and this file is 201 B, so nothing was kept/);
-      assert.equal(refused.json.usedBytes, 800);
-      assert.equal(refused.json.quotaBytes, QUOTA);
-      assert.equal(onDisk(sha256Of(extra)), false, 'no bytes kept');
-      assert.equal(await db.fileBlob.count({ where: { sha256: sha256Of(extra) } }), 0, 'no file_blob row');
-      assert.ok(inTmp() <= before, 'and no temporary file');
+      const past = await upload(limited, 'POST', route, headers, { name: 'past.txt', type: 'text/plain', content: sized(QUOTA + 1) });
+      assert.equal(past.status, 201, `${name} answered ${past.status}: ${past.text.slice(0, 300)}`);
     }
-    assert.equal(await db.attachment.count({ where: { ownerId: who.ownerId } }), rows, 'and no row');
-
-    const exact = await upload(limited, 'POST', doors[0][1], doors[0][2], { name: 'exact.txt', type: 'text/plain', content: sized(200) });
-    assert.equal(exact.status, 201, 'up to the quota itself is allowed');
-    const same = await upload(limited, 'POST', doors[0][1], doors[0][2], { name: 'same.txt', type: 'text/plain', content });
-    assert.equal(same.status, 201, 'bytes it already keeps cost nothing');
-
-    // Another account has a quota of its own.
-    const other = await accountOf('limited-other');
-    const room = await upload(limited, 'POST', '/api/attachments', { authorization: `Bearer ${other.bearer}` }, { name: 'own.txt', type: 'text/plain', content: sized(900) });
-    assert.equal(room.status, 201);
-
-    // Expiry makes room.
-    const firstRow = toUuid(first.json.id);
-    await db.attachment.updateMany({ where: { ownerId: who.ownerId, sha256: (await row(firstRow)).sha256 }, data: { expiredAt: new Date() } });
-    const after = await upload(limited, 'POST', doors[0][1], doors[0][2], { name: 'after.txt', type: 'text/plain', content: sized(800) });
-    assert.equal(after.status, 201, after.text.slice(0, 300));
+    const usage = await call(limited, 'GET', '/api/attachments/usage', who.bearer);
+    assert.equal(usage.json.totalBytes, 3 * (QUOTA + 1), 'all three kept, past the quota');
+    assert.equal('quotaBytes' in usage.json, false, 'and Settings is told of no attachment quota');
   });
 
   await t.test('(19) a session in Trash waits while evidence holds one of its files', async () => {
@@ -1072,7 +1042,7 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     assert.ok(date, 'there is a date under the pin');
     const uncited = await kept(work.runId);
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId: work.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+    await seedToolCalls(db, { sessionId: work.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false });
     await toTrash(work.runId);
 
     const pastAll = later(decidedAt, LET_GO_RETENTION_MS + 1);
@@ -1081,7 +1051,7 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     await purgeTrash();
     assert.equal(await sessionStays(work.runId), true, 'the session waits for the pin');
     assert.ok((await row(file.id)).pinnedAt);
-    assert.equal(await db.toolCall.count({ where: { sessionId: work.runId, toolUseId } }), 1, 'with what else is in it');
+    assert.equal(await db.runEvent.count({ where: { sessionId: work.runId, type: 'tool_use', payload: { path: ['id'], equals: toolUseId } } }), 1, 'with what else is in it');
 
     await sweepAt(later(pastAll, 2 * GRACE));
     assert.ok(onDisk(file.sha256), 'and the bytes stay, past any grace period');
@@ -1163,7 +1133,7 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
       // By a version citing no file, so that nothing else in this session holds it.
       ['replaced', async (work) => {
         const toolUseId = `toolu_${randomUUID()}`;
-        await db.toolCall.create({ data: { sessionId: work.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+        await seedToolCalls(db, { sessionId: work.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false });
         const reply = await call(api, 'POST', `/api/runner/tasks/${b62(work.taskId)}/evidence`, owner.token, {
           evidence: { claim: 'no file', criterion: { key: b62(work.taskId), text: STANDARD }, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },
         }, asRun(work));
@@ -1280,7 +1250,7 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     await decide(withFile, version.revision, 'SEND_BACK');
     const withoutFile = await workOf('its evidence cites a tool call');
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId: withoutFile.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false } });
+    await seedToolCalls(db, { sessionId: withoutFile.runId, name: 'Bash', toolUseId, input: { command: 'true' }, isError: false });
     const submitted = await call(api, 'POST', `/api/runner/tasks/${b62(withoutFile.taskId)}/evidence`, owner.token, {
       evidence: { claim: 'ran', criterion: { key: b62(withoutFile.taskId), text: STANDARD }, checks: [{ kind: 'TOOL_CALL', ref: toolUseId }], gaps: [] },
     }, asRun(withoutFile));
@@ -1399,5 +1369,52 @@ test('Orbit Files retention', { skip: !URL, concurrency: 1, timeout: 900_000 }, 
     await sweepAt(later(decades, 1));
     await purgeTrash();
     assert.equal(await sessionStays(kept2.runId), false);
+  });
+
+  await t.test('(27) the off-host date of an s3 blob is set only when the bucket is mirrored, and a local blob always gets it', async () => {
+    const s3Env = {
+      ORBIT_DRIVE_DIR: dir,
+      ORBIT_DRIVE_BACKEND: 's3',
+      ORBIT_DRIVE_S3_ENDPOINT: 'http://127.0.0.1:9',
+      ORBIT_DRIVE_S3_BUCKET: 'orbit',
+      ORBIT_DRIVE_S3_ACCESS_KEY_ID: 'key',
+      ORBIT_DRIVE_S3_SECRET_ACCESS_KEY: 'secret',
+    };
+    // A bucket that answers every delete, standing in for the real one: this case is about the date, not the transport.
+    const sweepWith = (env: NodeJS.ProcessEnv) => {
+      const service = new FilesService(db as never, filesConfigFrom(env));
+      const removed: string[] = [];
+      const realStoreOf = service.storeOf.bind(service);
+      service.storeOf = (storage: string) => {
+        if (storage !== 's3') return realStoreOf(storage);
+        return { remove: async (sha256: string) => { removed.push(sha256); } } as unknown as FileStore;
+      };
+      return { sweep: new FileRetentionSweep(db as never, service), removed };
+    };
+    const released = new Date(Date.now() - 400 * DAY);
+    const blobRow = async (storage: 'local' | 's3', name: string) => {
+      const sha256 = sha256Of(fresh(name));
+      await db.fileBlob.create({ data: { sha256, sizeBytes: 1, storage, lastReferencedAt: released, releasedAt: released } });
+      return sha256;
+    };
+    const end = new Date();
+
+    for (const [label, env, expectS3] of [
+      ['mirror declared', { ...s3Env, ORBIT_DRIVE_S3_MIRROR: '1' }, true],
+      ['no mirror declared', s3Env, false],
+      ['mirror switched off', { ...s3Env, ORBIT_DRIVE_S3_MIRROR: '0' }, false],
+    ] as const) {
+      const s3 = await blobRow('s3', `an s3 blob, ${label}`);
+      const local = await blobRow('local', `a local blob, ${label}`);
+      const { sweep: swept, removed } = sweepWith(env);
+      await swept.sweep(end);
+      assert.ok(removed.includes(s3), `${label}: the bucket's bytes go`);
+      const gone = await blob(s3);
+      assert.deepEqual(gone.bytesDeletedAt, end, `${label}: and the row says so`);
+      assert.deepEqual(gone.offHostPruneAt, expectS3 ? later(end, GRACE) : null, `${label}: the s3 blob's off-host date`);
+      const goneLocal = await blob(local);
+      assert.deepEqual(goneLocal.bytesDeletedAt, end);
+      assert.deepEqual(goneLocal.offHostPruneAt, later(end, GRACE), `${label}: a local blob's off-host date is the same either way`);
+    }
   });
 });

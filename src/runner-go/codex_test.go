@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -63,9 +65,10 @@ func assertCodexOrbitMCPContextForwarded(t *testing.T, args []string) {
 	// never arrives (ORBIT_BG_SOCKET/ORBIT_BG_TOKEN are on it for that reason, and a managed runner's
 	// instance identity, without which its control plane refuses the credential `orbit mcp` uses, and
 	// ORBIT_SPAWN_DEPTH, without which a nested session's wait is as long as a root's, ORBIT_SCHEDULE_RUN, without which a
-	// scheduled run's session lists no schedule_run_report, and the runner's mark, without
-	// which the Plan gate cannot tell a session process that lost its socket from a terminal).
-	want := `mcp_servers.orbit.env_vars=["ORBIT_HOME","ORBIT_SESSION_ID","ORBIT_AGENT_ID","ORBIT_TASK_ID","ORBIT_ALLOW_ORCHESTRATION","ORBIT_WATCHES","ORBIT_WIKI","ORBIT_SCHEDULE_RUN","ORBIT_MCP_PERMISSION_PROMPT","ORBIT_SPAWN_DEPTH","ORBIT_RUNNER_CHILD","ORBIT_BG_SOCKET","ORBIT_BG_TOKEN","ORBIT_MANAGED_RUNNER_GENERATION","ORBIT_MANAGED_RUNNER_POD_UID","ORBIT_SUBAGENT_RUN_ID"]`
+	// scheduled run's session lists no schedule_run_report, ORBIT_BROWSER, without which the browser tools are absent,
+	// ORBIT_WORKFLOWS, without which a session whose Agent has Workflows off is offered the workflow tool, and the
+	// runner's mark, without which the Plan gate cannot tell a session process that lost its socket from a terminal).
+	want := `mcp_servers.orbit.env_vars=["ORBIT_HOME","ORBIT_SESSION_ID","ORBIT_AGENT_ID","ORBIT_TASK_ID","ORBIT_ALLOW_ORCHESTRATION","ORBIT_WATCHES","ORBIT_WIKI","ORBIT_DOCUMENTS","ORBIT_BROWSER","ORBIT_WORKFLOWS","ORBIT_SCHEDULE_RUN","ORBIT_MCP_PERMISSION_PROMPT","ORBIT_SPAWN_DEPTH","ORBIT_RUNNER_CHILD","ORBIT_BG_SOCKET","ORBIT_BG_TOKEN","ORBIT_MANAGED_RUNNER_GENERATION","ORBIT_MANAGED_RUNNER_POD_UID","ORBIT_SUBAGENT_RUN_ID","ORBIT_SUBAGENT_REMOTE_MODE","ORBIT_TOOL_OOM_BASELINE"]`
 	for i, arg := range args {
 		if arg == want {
 			if i == 0 || args[i-1] != "-c" {
@@ -306,8 +309,9 @@ func TestCodexAppServerTurnParams(t *testing.T) {
 		}
 		cliParts = append(cliParts, value)
 	}
-	if len(cliParts) < 2 || strings.Join(cliParts, "\n\n") != orbitCLIInstructions(exe, false, true, true) {
-		t.Fatalf("orbit CLI context in %d values = %q, want %q", len(cliParts), strings.Join(cliParts, "\n\n"), orbitCLIInstructions(exe, false, true, true))
+	wantCLI := compose(testShape(exe, false, true, true, true), codexProfile).System
+	if len(cliParts) < 2 || strings.Join(cliParts, "\n\n") != wantCLI {
+		t.Fatalf("orbit CLI context in %d values = %q, want %q", len(cliParts), strings.Join(cliParts, "\n\n"), wantCLI)
 	}
 	if !strings.HasPrefix(cliParts[0], agentPrimerLead) {
 		t.Fatalf("the first orbit CLI value does not open with the agent primer: %q", cliParts[0])
@@ -370,7 +374,7 @@ func TestCodexCompactionRefreshesInstructionContextOnNextTurn(t *testing.T) {
 	if generation != 1 {
 		t.Fatalf("post-compaction generation = %d, want 1", generation)
 	}
-	refreshed := codexAgentAdditionalContext(AgentExecConfig{}, "", generation, false, true)
+	refreshed := codexAgentAdditionalContextOf(AgentExecConfig{}, "", generation, false, true, true)
 	imageDelivery, ok := refreshed["orbit_00000001_image_delivery"].(map[string]interface{})
 	if !ok || imageDelivery["value"] != codexImageDeliveryInstructions {
 		t.Fatalf("image delivery instructions not restored after compaction: %#v", refreshed)
@@ -557,7 +561,7 @@ func TestCodexLegacyInstructionDeliveryDoesNotReplaceDeveloperInstructions(t *te
 	if !strings.Contains(input[0]["text"].(string), codexImageDeliveryInstructions) {
 		t.Fatalf("legacy input is missing image delivery instructions: %#v", input)
 	}
-	items := codexInjectedAgentItems(job.Agent, "/usr/local/bin/orbit", false, true)
+	items := codexInjectedAgentItemsOf(job.Agent, "/usr/local/bin/orbit", false, true, true)
 	if len(items) != 1 || items[0]["role"] != "developer" {
 		t.Fatalf("injected items = %#v", items)
 	}
@@ -576,7 +580,7 @@ func TestCodexLegacyInstructionDeliveryDoesNotReplaceDeveloperInstructions(t *te
 
 func TestCodexAdditionalContextChunksLongOwnerInstructionsLosslessly(t *testing.T) {
 	want := strings.Repeat("界abc", 900)
-	context := codexAgentAdditionalContext(AgentExecConfig{AppendSystemPrompt: want}, "/usr/local/bin/orbit", 7, false, true)
+	context := codexAgentAdditionalContextOf(AgentExecConfig{AppendSystemPrompt: want}, "/usr/local/bin/orbit", 7, false, true, true)
 	keys := make([]string, 0, len(context))
 	for key := range context {
 		if strings.HasPrefix(key, "orbit_00000007_agent_append_") {
@@ -1468,6 +1472,95 @@ func TestRewriteLocalMarkdownImagesSkipsOutsideRootFileLink(t *testing.T) {
 	}
 	if got != text {
 		t.Fatalf("rewritten = %q, want unchanged", got)
+	}
+}
+
+// An agent may link its files as file:// URLs. Left as written, the web drops the scheme and shows a broken image, so
+// each goes the way of the absolute path it names: uploaded inside the session, refused outside it, reported when gone.
+func TestRewriteLocalMarkdownLinksHandlesFileURLs(t *testing.T) {
+	dir := t.TempDir()
+	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	image := filepath.Join(dir, "shot.png")
+	encoded := filepath.Join(dir, "桌面端 预览.png")
+	svg := filepath.Join(dir, "concept.svg")
+	outsideImage := filepath.Join(t.TempDir(), "secret.png")
+	for path, body := range map[string][]byte{image: png, encoded: png, svg: []byte("<svg></svg>"), outsideImage: png} {
+		if err := os.WriteFile(path, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := map[string]string{image: "att-image", encoded: "att-encoded", svg: "att-svg"}
+	rewrite := func(text string) (string, []string, []string) {
+		return rewriteLocalMarkdownLinks(context.Background(), text, []string{dir},
+			func(ctx context.Context, file *os.File, path, mimeType string) (string, error) {
+				id, ok := ids[path]
+				if !ok {
+					t.Fatalf("uploader called for %q", path)
+				}
+				return id, nil
+			}, nil)
+	}
+	encodedURL := "file://" + filepath.ToSlash(dir) + "/" + url.PathEscape("桌面端 预览.png")
+	gone := "file://" + filepath.Join(dir, "gone.png")
+	for _, tc := range []struct {
+		name, text, want string
+		outside, missing []string
+	}{
+		{name: "image", text: "![mock](file://" + image + ")", want: "![mock](orbit-attachment:att-image)"},
+		{name: "localhost", text: "![mock](file://localhost" + image + ")", want: "![mock](orbit-attachment:att-image)"},
+		{name: "percent-encoded", text: "![mock](" + encodedURL + ")", want: "![mock](orbit-attachment:att-encoded)"},
+		{name: "file link", text: "[the logo](file://" + svg + ")", want: `[the logo](orbit-attachment:att-svg "concept.svg")`},
+		{name: "outside", text: "![mock](file://" + outsideImage + ")", want: "![mock](file://" + outsideImage + ")",
+			outside: []string{"file://" + outsideImage}},
+		{name: "missing", text: "![mock](" + gone + ")", want: "![mock](" + gone + ")", missing: []string{gone}},
+		{name: "single slash", text: "![mock](file:" + image + ")", want: "![mock](orbit-attachment:att-image)"},
+		{name: "fragment", text: "[the logo](file://" + svg + "#symbol)", want: `[the logo](orbit-attachment:att-svg "concept.svg")`},
+		{name: "query", text: "![mock](file://" + image + "?v=2)", want: "![mock](orbit-attachment:att-image)"},
+		{name: "drive letter", text: "![mock](file:///C:/work/shot.png)", want: "![mock](file:///C:/work/shot.png)",
+			missing: []string{"file:///C:/work/shot.png"}},
+		{name: "other host", text: "![mock](file://otherhost" + image + ")", want: "![mock](file://otherhost" + image + ")"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, outside, missing := rewrite(tc.text)
+			if got != tc.want {
+				t.Fatalf("rewritten = %q, want %q", got, tc.want)
+			}
+			if !slices.Equal(outside, tc.outside) || !slices.Equal(missing, tc.missing) {
+				t.Fatalf("outside = %q, missing = %q, want %q and %q", outside, missing, tc.outside, tc.missing)
+			}
+		})
+	}
+}
+
+func TestFileURLPath(t *testing.T) {
+	for src, want := range map[string]string{
+		"file:///abs/a.png":           "/abs/a.png",
+		"FILE://LOCALHOST/abs/a.png":  "/abs/a.png",
+		"file:/abs/a.png":             "/abs/a.png",
+		"file:///abs/a%20b.png":       "/abs/a%20b.png",
+		"file:///abs/p.html#logo":     "/abs/p.html",
+		"file:///abs/p.html?v=1#logo": "/abs/p.html",
+		"file:///abs/a%23b.png":       "/abs/a%23b.png",
+		"file:///C:/work/a.png":       "C:/work/a.png",
+		"file:///c:":                  "c:",
+		"file:///Cx:/work/a.png":      "/Cx:/work/a.png",
+		"file://otherhost/abs/a.png":  "",
+		"file://localhost":            "",
+		"file:relative/a.png":         "",
+		"files:///abs/a.png":          "",
+		"/abs/a.png":                  "",
+		"https://example.com/a.png":   "",
+	} {
+		got, ok := fileURLPath(src)
+		if want == "" {
+			if ok || got != src {
+				t.Errorf("fileURLPath(%q) = %q, %v; want it left as written", src, got, ok)
+			}
+			continue
+		}
+		if !ok || got != want {
+			t.Errorf("fileURLPath(%q) = %q, %v; want %q", src, got, ok, want)
+		}
 	}
 }
 

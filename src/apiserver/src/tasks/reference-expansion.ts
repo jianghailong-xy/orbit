@@ -1,8 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, RunStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { classifyFailure, FailureCause, toUuid, uuidToBase62 } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { releaseWasFailureFilter } from '../common/session-release';
+import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import { countTaskWorkCarriers } from '../sessions/task-work-carrier';
+import { readProjectPanorama } from '../projects/project-panorama';
+import { runnerOs } from '../common/runner-platform';
+import { RUNNER_BEATS, runnerIsOnline, runnerPresentAt } from '../runners/runner-presence';
+import { sanitizeRunnerEngines } from '../common/runner-engines';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * `orbit-list:<id>` / `orbit-task:<id>` inside a markdown link, the same custom scheme the
@@ -14,14 +21,64 @@ import { countTaskWorkCarriers } from '../sessions/task-work-carrier';
  * pinning this to the 36-char uuid made every reference the composer produced expand to nothing —
  * silently, since an unmatched reference is indistinguishable from a message with none.
  */
-const REFERENCE_RE = /\(\s*<?orbit-(list|task):([0-9a-zA-Z-]+)>?\s*\)/g;
+const REFERENCE_RE = /\(\s*<?orbit-(list|task|session|project|workspace|machine):([0-9a-zA-Z-]+)>?\s*\)/g;
+
+/**
+ * An Orbit web URL naming a session, project or task — the way people point at a session most
+ * (206 of 413 references on production, 2026-11-28; docs/composer-references-design.md §1). Any
+ * origin: what makes it a reference is that the id resolves to something the sender owns, and a
+ * deployment reached by two names is still one deployment.
+ */
+const URL_RE =
+  /https?:\/\/[^\s<>()"'`]+?\/(sessions|projects|tasks)\/([0-9A-Za-z]{20,22}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?![0-9A-Za-z-])/g;
+
+/**
+ * A bare id: a base62 public id (21–22 characters, mixing digits, upper and lower case, as every
+ * one of 128 bits does) or a canonical uuid, standing on its own rather than inside a path or a
+ * link. The other half of how people point at a session (209 of 413). A match is only a candidate:
+ * it becomes a reference when it resolves to a session, project or task the sender owns, which is
+ * what keeps a commit hash, a key or a word of base62 from turning into one.
+ */
+const BARE_RE =
+  /(?<![0-9A-Za-z_/.:-])([0-9A-Za-z]{21,22}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?![0-9A-Za-z_-])/g;
 
 /** How many distinct references one message may expand. */
 const MAX_REFERENCES = 8;
 
+/** How many bare candidates one message may look up: a pasted log is not a reason for a long query. */
+const MAX_BARE_CANDIDATES = 32;
+
+type ReferenceKind = 'list' | 'task' | 'session' | 'project' | 'workspace' | 'machine';
+
+/** The kinds only the owner's own message expands: the composer's `@` and `#` chips. */
+const OWNER_KINDS: ReadonlySet<ReferenceKind> = new Set(['session', 'project', 'workspace', 'machine']);
+
 interface Reference {
-  kind: 'list' | 'task';
+  kind: ReferenceKind;
   id: string;
+  /** A session URL's `?at=<record id>` (web lib/transcriptDeepLink.ts RECORD_PARAM), as a uuid: the point in the session it names. */
+  at?: string;
+}
+
+/** The query parameter a session URL names its record in; the web's RECORD_PARAM. */
+const RECORD_PARAM = 'at';
+
+/** How much of a turn's prompt the block carries. */
+const MAX_TURN_PROMPT = 160;
+
+/** Who sent the message being expanded, and from where. */
+export interface ExpandOptions {
+  /**
+   * The owner typed this message themselves. Only then are sessions, projects, pasted URLs and bare
+   * ids recognised: an agent's `session_send` and Orbit's own notices are delivered as they always
+   * were (design §8 decision B), and a guest's or a Feishu sender's id never makes the owner's agent
+   * read out another of the owner's sessions.
+   */
+  byOwner?: boolean;
+  /** The session receiving the message: a reference to itself says nothing new and is skipped. */
+  sessionId?: string;
+  /** The runner it runs on, so a referenced session can say whether it is on this machine. */
+  runnerId?: string | null;
 }
 
 /**
@@ -51,6 +108,9 @@ interface Reference {
 export class ReferenceExpansionService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** The project card's lane counts (projects/project-panorama.ts); a field so a spec can answer it. */
+  panorama: typeof readProjectPanorama = readProjectPanorama;
+
   /**
    * Append a `<referenced-*>` block for every reference in `content`, or return it unchanged when
    * there are none — which is the overwhelmingly common case, so it costs one regex scan and no
@@ -60,20 +120,340 @@ export class ReferenceExpansionService {
    * rather than to an error. The message is still theirs to send, and a stray id in prose should
    * not fail delivery of the turn that carries it.
    */
-  async expand(ownerId: string, content: string | null | undefined): Promise<string | null | undefined> {
+  async expand(
+    ownerId: string,
+    content: string | null | undefined,
+    opts: ExpandOptions = {},
+  ): Promise<string | null | undefined> {
     if (!content) return content;
-    const refs = parseReferences(content);
+    let refs = parseReferences(content, { recognise: opts.byOwner === true });
+    if (opts.byOwner) refs = await this.withBareIds(ownerId, content, refs);
+    if (opts.sessionId) refs = refs.filter((r) => !(r.kind === 'session' && r.id === opts.sessionId));
     if (refs.length === 0) return content;
     const blocks: string[] = [];
-    for (const ref of refs) {
+    for (const ref of refs.slice(0, MAX_REFERENCES)) {
       const block =
         ref.kind === 'list'
           ? await this.describeList(ownerId, ref.id)
-          : await this.describeTask(ownerId, ref.id);
+          : ref.kind === 'task'
+            ? await this.describeTask(ownerId, ref.id)
+            : ref.kind === 'session'
+              ? await this.describeSession(ownerId, ref.id, opts.runnerId ?? null, ref.at)
+              : ref.kind === 'workspace'
+                ? await this.describeWorkspace(ownerId, ref.id, opts.runnerId ?? null)
+                : ref.kind === 'machine'
+                  ? await this.describeMachine(ownerId, ref.id, opts.runnerId ?? null)
+                  : await this.describeProject(ownerId, ref.id);
       if (block) blocks.push(block);
     }
     if (blocks.length === 0) return content;
     return `${content}\n\n${blocks.join('\n\n')}`;
+  }
+
+  /**
+   * `refs` plus the bare ids in `content` that name a session, project or task the owner has, in the
+   * order they appear. Three indexed lookups by primary key, and none when the message holds no
+   * candidate — the common case.
+   */
+  private async withBareIds(ownerId: string, content: string, refs: Reference[]): Promise<Reference[]> {
+    const known = new Set(refs.map((r) => r.id));
+    const candidates = parseBareIds(content).filter((id) => !known.has(id));
+    if (candidates.length === 0 || refs.length >= MAX_REFERENCES) return refs;
+    const [sessions, projects, tasks] = await Promise.all([
+      this.prisma.session.findMany({ where: { id: { in: candidates }, ownerId }, select: { id: true } }),
+      this.prisma.project.findMany({ where: { id: { in: candidates }, ownerId }, select: { id: true } }),
+      this.prisma.task.findMany({ where: { id: { in: candidates }, ownerId }, select: { id: true } }),
+    ]);
+    const kindOf = new Map<string, ReferenceKind>([
+      ...tasks.map((r) => [r.id, 'task'] as const),
+      ...projects.map((r) => [r.id, 'project'] as const),
+      ...sessions.map((r) => [r.id, 'session'] as const),
+    ]);
+    const out = [...refs];
+    for (const id of candidates) {
+      const kind = kindOf.get(id);
+      if (kind) out.push({ kind, id });
+    }
+    return out;
+  }
+
+  /**
+   * What the agent needs to look into a session someone pointed at — the question behind ~70% of
+   * session references ("it finished but still shows Running", "why did it fail"). Facts and ids,
+   * never its conversation: `session_turns` reads that, and `session_get` where it stands now.
+   *
+   * `List shows` is the phase every client's session list draws the row from, beside the facts it is
+   * derived from, so a mismatch between what the person sees and what happened is visible on the
+   * first read. `Runs on` says outright when it is another machine — a third of the sessions people
+   * reference — so the agent does not go looking for local logs that are not there.
+   */
+  private async describeSession(
+    ownerId: string,
+    id: string,
+    runnerId: string | null,
+    at?: string,
+  ): Promise<string | null> {
+    const s = await this.prisma.session.findFirst({
+      where: { id, ownerId },
+      select: {
+        id: true,
+        title: true,
+        openedBy: true,
+        createdAt: true,
+        lastTurnAt: true,
+        numTurns: true,
+        phase: true,
+        ...LEGACY_STATUS_SELECT,
+        error: true,
+        deletedAt: true,
+        branch: true,
+        branchMerged: true,
+        mergeStatus: true,
+        worktreeDirty: true,
+        assignedRunnerId: true,
+        assignedRunner: { select: { name: true } },
+        workspace: { select: { name: true } },
+        task: { select: { id: true, title: true, status: true, project: { select: { id: true, title: true } } } },
+        coordinatorForProject: { select: { id: true, title: true } },
+      },
+    });
+    if (!s) return null;
+    const pendingApprovals = await this.prisma.approval.count({ where: { sessionId: id, status: 'PENDING' } });
+    const where =
+      s.assignedRunnerId == null
+        ? 'no runner yet'
+        : `runner ${s.assignedRunner?.name ?? '(unnamed)'}` +
+          (runnerId == null ? '' : s.assignedRunnerId === runnerId ? ' (this runner)' : ' (not this runner)');
+    const status = s.sessionKind === 'LANDING' ? null : legacySessionStatus(s);
+    const project = s.coordinatorForProject ?? s.task?.project ?? null;
+    const turnLines = at ? await this.describeTurnAt(id, at) : [];
+    const lines = [
+      `<referenced-session id="${uuidToBase62(s.id)}">`,
+      `  Title       ${s.title}`,
+      `  Opened      ${s.createdAt.toISOString()} by ${s.openedBy.toLowerCase()} · workspace ${s.workspace?.name ?? '(none)'}`,
+      `  Runs on     ${where}`,
+      `  List shows  ${s.phase ?? 'unknown'}${status ? ` · status ${status}` : ''}${s.deletedAt ? ' · in Trash' : ''}`,
+      `  Turns       ${s.numTurns}; last ${s.lastTurnOutcome ?? 'none'}${s.lastTurnAt ? ` at ${s.lastTurnAt.toISOString()}` : ''}` +
+        `${s.finishedAt ? ' · released' : ''}`,
+      ...(s.task
+        ? [`  Task        "${s.task.title}" (id ${uuidToBase62(s.task.id)}) ${s.task.status}`]
+        : []),
+      ...(project
+        ? [`  Project     "${project.title}" (id ${uuidToBase62(project.id)})${s.coordinatorForProject ? ' · its coordinator' : ''}`]
+        : []),
+      ...(s.branch
+        ? [
+            `  Code        branch ${s.branch} · merged ${s.branchMerged == null ? 'unknown' : s.branchMerged ? 'yes' : 'no'}` +
+              `${s.mergeStatus ? ` (${s.mergeStatus})` : ''}` +
+              `${s.worktreeDirty == null ? '' : s.worktreeDirty ? ' · uncommitted changes' : ' · nothing uncommitted'}`,
+          ]
+        : []),
+      `  Last error  ${s.error ? firstLine(s.error) : 'none'}`,
+      `  Pending     ${pendingApprovals} approval${pendingApprovals === 1 ? '' : 's'}`,
+      ...turnLines,
+      `  Read more   session_get for its status and latest output; session_turns for its turns (around a turn id to centre on one).`,
+      `</referenced-session>`,
+    ];
+    return lines.join('\n');
+  }
+
+  /**
+   * The lines for the turn a pasted `?at=<record>` names in session `sessionId`: its prompt, how it
+   * ended, the first line of its error and when. The record may be the turn itself or a run event of
+   * it — a tool call is named by its tool_use event; a link still carrying a `tool_call` row id
+   * names nothing (owner decision 2026-12-01, project 356v5h8LCV5f0GRibgpOd). Every read is keyed by the
+   * session the owner was already shown, so a record of another session resolves to nothing; so does a
+   * failed lookup, which must cost the section and never the delivery.
+   */
+  private async describeTurnAt(sessionId: string, at: string): Promise<string[]> {
+    try {
+      const rows = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        SELECT t.id FROM conversation_turn t
+         WHERE t.id = ${at}::uuid AND t.session_id = ${sessionId}::uuid
+        UNION ALL
+        SELECT e.turn_id FROM run_event e
+         WHERE e.id = ${at}::uuid AND e.session_id = ${sessionId}::uuid AND e.turn_id IS NOT NULL
+        LIMIT 1`);
+      if (rows.length === 0) return [];
+      const turn = await this.prisma.conversationTurn.findFirst({
+        where: { id: rows[0].id, sessionId },
+        select: { content: true, displayPrompt: true, outcome: true, status: true, error: true, answeredAt: true, createdAt: true },
+      });
+      if (!turn) return [];
+      const prompt = (turn.displayPrompt ?? turn.content ?? '').replace(/\s+/g, ' ').trim();
+      const shown = prompt.length > MAX_TURN_PROMPT ? `${prompt.slice(0, MAX_TURN_PROMPT - 1)}…` : prompt;
+      return [
+        `  Linked turn "${shown || '(no text)'}"`,
+        `  Turn result ${turn.outcome ?? turn.status}${turn.error ? ` · error ${firstLine(turn.error)}` : ''}` +
+          ` · at ${(turn.answeredAt ?? turn.createdAt).toISOString()}`,
+      ];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Where a project stands — "what is left", the question behind a `#` project reference: its task
+   * lanes as the project card counts them (readProjectPanorama), what is blocking it, and what waits
+   * on the owner, with its coordinator to ask. Which criteria are met is project_get's to answer.
+   */
+  private async describeProject(ownerId: string, id: string): Promise<string | null> {
+    const project = await this.prisma.project.findFirst({
+      where: { id, ownerId },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        coordinatorSessionId: true,
+        coordinatorSession: { select: { phase: true } },
+      },
+    });
+    if (!project) return null;
+    const [{ buckets, shape }, blockers, ownerItems, criteria] = await Promise.all([
+      this.panorama(this.prisma, ownerId, id),
+      this.prisma.projectBlocker.count({ where: { projectId: id, resolvedAt: null } }),
+      // Counted, never assigned: the census in push/owner-item-push-sites.spec.ts is of the writers.
+      this.prisma.projectOpenItem.count({ where: { projectId: id, state: 'OPEN', assignee: { equals: 'OWNER' } } }),
+      this.prisma.projectAcceptanceCriterionDefinition.count({ where: { projectId: id } }),
+    ]);
+    const lanes = (
+      [
+        ['running', buckets.running],
+        ['ready', buckets.ready],
+        ['blocked', buckets.blocked],
+        ['awaiting verification', buckets.awaitingVerification],
+        ['done', buckets.done],
+        ['failed', buckets.failed],
+        ['cancelled', buckets.cancelled],
+      ] as const
+    )
+      .filter(([, n]) => n > 0)
+      .map(([k, n]) => `${k} ${n}`)
+      .join(' / ');
+    return [
+      `<referenced-project id="${uuidToBase62(project.id)}">`,
+      `  Title        ${project.title}`,
+      `  Status       ${project.status}`,
+      `  Tasks        ${shape.taskCount} in total${lanes ? `: ${lanes}` : ''}`,
+      `  Criteria     ${criteria} stated; project_get says which are met`,
+      `  Blockers     ${blockers} open · ${ownerItems} item${ownerItems === 1 ? '' : 's'} waiting on the owner`,
+      `  Coordinator  ${project.coordinatorSessionId ? `session ${uuidToBase62(project.coordinatorSessionId)} · ${project.coordinatorSession?.phase ?? 'unknown'}` : 'none'}`,
+      `  For the details, fetch them yourself with project_get / task_list — this gives the shape, not the contents.`,
+      `</referenced-project>`,
+    ].join('\n');
+  }
+
+  /**
+   * Where a workspace stands — what an `@workspace` chip asks (board docs/mocks/at-workspace-machine):
+   * which machine it runs on and whether that machine is up, its directory, its defaults, and what its
+   * sessions are doing. Never its env, prompts or accounts: settings detail, and env may hold secrets.
+   */
+  private async describeWorkspace(ownerId: string, id: string, runnerId: string | null): Promise<string | null> {
+    const ws = await this.prisma.workspace.findFirst({
+      where: { id, ownerId, deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        workDir: true,
+        workDirExists: true,
+        workDirIsGit: true,
+        workDirFreeBytes: true,
+        enableWorktree: true,
+        model: true,
+        effort: true,
+        maxConcurrentTasks: true,
+        runnerId: true,
+        runner: { select: { name: true, displayName: true, status: true, ...RUNNER_BEATS } },
+      },
+    });
+    if (!ws) return null;
+    const live = { workspaceId: id, deletedAt: null, finishedAt: null };
+    const [byPhase, waiting, latest] = await Promise.all([
+      this.prisma.session.groupBy({ by: ['phase'], where: { ...live, phase: { in: ['RUNNING', 'PENDING'] } }, _count: { _all: true } }),
+      this.prisma.session.count({ where: { ...live, approvals: { some: { status: 'PENDING' } } } }),
+      this.prisma.session.findFirst({
+        where: { workspaceId: id, deletedAt: null },
+        orderBy: [{ lastTurnAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+        select: { id: true, title: true, phase: true, lastTurnAt: true, createdAt: true },
+      }),
+    ]);
+    const count = (phase: string): number => byPhase.find((r) => r.phase === phase)?._count._all ?? 0;
+    const machine = ws.runner
+      ? `${ws.runner.displayName || ws.runner.name} · ${runnerIsOnline(ws.runner) ? 'online' : 'offline'}` +
+        (runnerId == null ? '' : ws.runnerId === runnerId ? ' (this runner)' : ' (not this runner)')
+      : 'none bound';
+    const dir = ws.workDir
+      ? [
+          ws.workDir,
+          ws.workDirExists === false ? 'missing' : null,
+          ws.workDirIsGit == null ? null : ws.workDirIsGit ? 'git' : 'not git',
+          ws.enableWorktree ? 'worktrees on' : null,
+          ws.workDirFreeBytes == null ? null : `${formatGb(ws.workDirFreeBytes)} free`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : 'none set';
+    return [
+      `<referenced-workspace id="${uuidToBase62(ws.id)}">`,
+      `  Name        ${ws.name}`,
+      `  Machine     ${machine}`,
+      `  Directory   ${dir}`,
+      `  Defaults    model ${ws.model ?? 'engine default'} · effort ${ws.effort ?? 'default'}` +
+        ` · ${ws.maxConcurrentTasks == null ? 'no task cap' : `${ws.maxConcurrentTasks} concurrent tasks`}`,
+      `  Sessions    ${count('RUNNING')} running, ${count('PENDING')} queued, ${waiting} waiting on the owner`,
+      `  Latest      ${latest ? `"${latest.title}" (id ${uuidToBase62(latest.id)}) ${latest.phase ?? 'unknown'}, at ${(latest.lastTurnAt ?? latest.createdAt).toISOString()}` : 'no sessions'}`,
+      `  Read more   agent_list for its settings; session_list for its sessions.`,
+      `</referenced-workspace>`,
+    ].join('\n');
+  }
+
+  /**
+   * Whether a machine can take work — what an `@machine` chip asks: up or down and since when, its
+   * runner build, slots in use, the workspaces on it, and its engines.
+   */
+  private async describeMachine(ownerId: string, id: string, runnerId: string | null): Promise<string | null> {
+    const r = await this.prisma.runner.findFirst({
+      where: { id, ownerId },
+      select: {
+        id: true,
+        name: true,
+        displayName: true,
+        hostname: true,
+        status: true,
+        version: true,
+        ...RUNNER_BEATS,
+        maxConcurrent: true,
+        burstConcurrent: true,
+        capabilities: true,
+        engines: true,
+        // The names the owner sees: not the Drive-chat workspace's (visible-workspace.ts).
+        workspaces: { where: { ...VISIBLE_WORKSPACE }, select: { name: true }, orderBy: { name: 'asc' } },
+      },
+    });
+    if (!r) return null;
+    const [inFlight, queued] = await Promise.all([
+      this.prisma.session.count({ where: { assignedRunnerId: id, turnState: 'IN_FLIGHT' } }),
+      this.prisma.session.count({ where: { assignedRunnerId: id, turnState: 'QUEUED', finishedAt: null } }),
+    ]);
+    const os = runnerOs(r.capabilities);
+    const online = runnerIsOnline(r);
+    const beat = runnerPresentAt(r)?.toISOString() ?? 'never';
+    const names = r.workspaces.map((w) => w.name);
+    const engines = (sanitizeRunnerEngines(r.engines) ?? [])
+      .map((e) => `${e.engine}${e.version ? ` ${e.version}` : ''}${e.auth === 'no' ? ' (signed out)' : ''}`)
+      .join(', ');
+    return [
+      `<referenced-machine id="${uuidToBase62(r.id)}">`,
+      `  Name        ${r.displayName || r.name}${r.hostname && r.hostname !== r.name ? ` (hostname ${r.hostname})` : ''}${os ? ` · ${os}` : ''}` +
+        (runnerId == null ? '' : r.id === runnerId ? ' · this runner' : ' · not this runner'),
+      `  State       ${online ? `${r.status === 'DRAINING' ? 'online, draining for an update' : 'online'} · last heartbeat ${beat}` : `offline since ${beat}`}` +
+        ` · runner ${r.version ?? 'version unknown'}`,
+      ...(online ? [`  Slots       ${inFlight} of ${r.maxConcurrent} busy (burst ${r.burstConcurrent}) · ${queued} queued`] : []),
+      `  Workspaces  ${names.length}${names.length ? `: ${names.slice(0, 8).join(', ')}${names.length > 8 ? ', …' : ''}` : ''}`,
+      `  Engines     ${engines || 'none reported'}`,
+      `  Read more   runner_list for its full state; agent_list for its workspaces.`,
+      `</referenced-machine>`,
+    ].join('\n');
   }
 
   private async describeList(ownerId: string, id: string): Promise<string | null> {
@@ -102,7 +482,7 @@ export class ReferenceExpansionService {
           SELECT list_task."id" FROM "task" list_task WHERE list_task."list_id" = ${id}::uuid)`,
       ),
       this.prisma.session.findMany({
-        where: { task: { listId: id }, status: RunStatus.FAILED },
+        where: { task: { listId: id }, ...releaseWasFailureFilter() },
         select: { error: true },
       }),
       // "为什么卡住了" is the reason people reference a list at all, and the answer is here rather
@@ -163,7 +543,7 @@ export class ReferenceExpansionService {
       this.prisma.session.findFirst({
         where: { taskId: id },
         orderBy: { createdAt: 'desc' },
-        select: { status: true, numTurns: true, error: true },
+        select: { ...LEGACY_STATUS_SELECT, numTurns: true, error: true },
       }),
     ]);
     // The evidence question, answered up front — it is the one that decided every verification
@@ -172,7 +552,8 @@ export class ReferenceExpansionService {
       where: { taskId: id, numTurns: { gt: 0 } },
     });
     const lastLine = lastRun
-      ? `${lastRun.status}${lastRun.error ? ` (${classifyFailure(lastRun.error)})` : ''}, ${lastRun.numTurns} turns`
+      // The word derived from the facts (plan §3.1). A task's run is never a LANDING container, so no landing row.
+      ? `${legacySessionStatus(lastRun)}${lastRun.error ? ` (${classifyFailure(lastRun.error)})` : ''}, ${lastRun.numTurns} turns`
       : 'never run';
     // Read back by the clients, which draw the block as a card (web lib/referencedTask.ts, OrbitKit
     // Transcript/ReferencedTask.swift): a label or a sentence reworded here is reworded there too.
@@ -196,25 +577,86 @@ export class ReferenceExpansionService {
  * one message ("pause X, and tell me why X stalled"), and expanding it twice would spend context
  * repeating itself.
  */
-export function parseReferences(content: string): Reference[] {
+export function parseReferences(content: string, opts: { recognise?: boolean } = {}): Reference[] {
   const seen = new Set<string>();
   const out: Reference[] = [];
-  for (const m of content.matchAll(REFERENCE_RE)) {
-    const kind = m[1] as 'list' | 'task';
+  const push = (kind: ReferenceKind, raw: string, record?: string): void => {
     // Normalised so the two spellings of one id dedupe against each other, and so a value that
     // is neither is dropped rather than reaching a `::uuid` cast: prose is allowed to contain
     // anything, and a malformed reference must cost the expansion, not the delivery.
     let id: string;
     try {
-      id = toUuid(m[2]);
+      id = toUuid(raw);
     } catch {
-      continue;
+      return;
     }
-    const key = `${kind}:${id}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ kind, id });
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push(record ? { kind, id, at: record } : { kind, id });
+  };
+  // In the order they were written, links and URLs alike, so the cap keeps the first ones.
+  const found: Array<{ at: number; kind: ReferenceKind; raw: string; record?: string }> = [];
+  for (const m of content.matchAll(REFERENCE_RE)) {
+    const kind = m[1] as ReferenceKind;
+    // A session, project, workspace or machine link is the composer's chip on the owner's message;
+    // elsewhere (an agent's message, Orbit's notice) only the two kinds expanded before are, so their
+    // prompts do not grow.
+    if (!opts.recognise && OWNER_KINDS.has(kind)) continue;
+    found.push({ at: m.index, kind, raw: m[2] });
+  }
+  if (opts.recognise) {
+    for (const m of content.matchAll(URL_RE)) {
+      const kind = ({ sessions: 'session', projects: 'project', tasks: 'task' } as const)[m[1] as 'sessions'];
+      found.push({ at: m.index, kind, raw: m[2], ...(kind === 'session' ? recordOf(content, m.index + m[0].length) : {}) });
+    }
+  }
+  found.sort((a, b) => a.at - b.at);
+  for (const f of found) {
+    push(f.kind, f.raw, f.record);
     if (out.length >= MAX_REFERENCES) break;
   }
   return out;
+}
+
+/** The `at` of a query string that starts at `from` (right after a URL's id), as `{ record: uuid }`, or nothing. */
+function recordOf(content: string, from: number): { record?: string } {
+  if (content[from] !== '?') return {};
+  const query = /^[^\s<>()"'`#]*/.exec(content.slice(from + 1))![0];
+  const raw = new URLSearchParams(query).get(RECORD_PARAM)?.trim();
+  if (!raw) return {};
+  try {
+    return { record: toUuid(raw) };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The bare ids in `content`, as uuids, de-duplicated and capped. A base62 candidate must mix
+ * digits, upper and lower case, as a random 128-bit id almost always does and a word never does.
+ */
+export function parseBareIds(content: string): string[] {
+  const out = new Set<string>();
+  for (const m of content.matchAll(BARE_RE)) {
+    const raw = m[1];
+    if (!raw.includes('-') && !(/[0-9]/.test(raw) && /[A-Z]/.test(raw) && /[a-z]/.test(raw))) continue;
+    try {
+      out.add(toUuid(raw));
+    } catch {
+      continue;
+    }
+    if (out.size >= MAX_BARE_CANDIDATES) break;
+  }
+  return [...out];
+}
+
+/** An error's first line, short enough for a facts block. */
+function firstLine(text: string): string {
+  const line = text.split('\n', 1)[0].trim();
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+}
+
+/** Bytes as whole gigabytes, for a facts line. */
+function formatGb(bytes: bigint): string {
+  return `${Number(bytes / 1_000_000_000n)} GB`;
 }

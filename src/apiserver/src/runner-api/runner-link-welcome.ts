@@ -2,6 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import { toUuid } from '@orbit/shared';
 
 import type { PrismaService } from '../prisma/prisma.service';
+import { sessionHeldSql } from '../common/session-release';
+import { MAX_SUPERVISED_SESSIONS } from './link-heartbeat';
 
 /**
  * Where a runner process's sessions stand as it connects to the runner link (docs/runner-link-design.md §5.3, §5.4,
@@ -53,7 +55,7 @@ export interface RunnerLinkWelcomeAnswer {
 }
 
 /** As many sessions as a heartbeat may name (RunnerApiController.heartbeat). */
-export const MAX_WELCOME_SESSIONS = 10_000;
+export const MAX_WELCOME_SESSIONS = MAX_SUPERVISED_SESSIONS;
 
 /** The sessions a request names; 400 for a body that names none as a list of strings. */
 export function welcomeSessionIds(body: unknown): string[] {
@@ -105,7 +107,7 @@ export async function readRunnerLinkSessionStates(
                  (SELECT max(e."seq") FROM "run_event" e WHERE e."session_id" = s.id AND e."seq" > 0),
                  0
                )::int AS "durableSeq",
-               (s.status IN ('PENDING', 'RUNNING', 'AWAITING_INPUT', 'INTERRUPTED')
+               (${sessionHeldSql('s')}
                  AND s."kind" = 'CONVERSATION'
                  AND s."inbox_lease_owner" = ${leaseOwner}::uuid) AS "leaseHeld"
         FROM "session" s

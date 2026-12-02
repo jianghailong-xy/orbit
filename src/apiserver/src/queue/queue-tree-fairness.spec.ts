@@ -49,8 +49,8 @@ test('the tree ceiling is a share of the runner, not a constant', async () => {
  */
 test('claims go to the tree holding the fewest active turns first', async () => {
   const { sql } = await claimCall();
-  const order = sql.slice(sql.indexOf('ORDER BY'));
-  assert.match(order, /busy\."root_session_id" = s\."root_session_id"/);
-  assert.match(order, /busy\."status" = 'RUNNING'/);
-  assert.match(order, /\)\s*ASC,\s*s\."created_at" ASC/, 'least-loaded tree first, then oldest');
+  assert.match(sql, /busy\."root_session_id" = queued_tree\."root_session_id"/);
+  assert.match(sql, /busy\."finished_at" IS NULL\s+AND busy\."turn_state" = 'IN_FLIGHT'/);
+  assert.match(sql, /LEFT JOIN tree_load ON tree_load\."root_session_id" = s\."root_session_id"/);
+  assert.match(sql, /ORDER BY COALESCE\(tree_load\.active_turns, 0\) ASC,\s*s\."created_at" ASC/);
 });

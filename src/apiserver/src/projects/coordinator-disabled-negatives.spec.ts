@@ -302,8 +302,14 @@ const WIRED: readonly WiredWakeFact[] = [
     // turn's completion. The control is the same stop as the case beside it, with the switch off.
     event: 'TASK_RUN_STOPPED',
     producedBy: [
+      'projects/coordinator-wake.ts#lineBlockedFact',
+      'projects/coordinator-wake.ts#taskRunIdleFact',
       'projects/coordinator-wake.ts#taskRunStoppedFact',
+      'projects/project-line-blocked.service.ts#escalate',
+      'projects/project-line-blocked.ts#findBlockedLineFacts',
+      'projects/task-run-idle.service.ts#tick',
       'projects/task-run-stopped.producer.ts#factFor',
+      'projects/task-run-stopped.producer.ts#idleFactFor',
     ],
     negatives: [
       {
@@ -344,6 +350,22 @@ const WIRED: readonly WiredWakeFact[] = [
       {
         spec: 'projects/project-settled-unpromoted-work.pg.spec.ts',
         test: '(4) a settled project whose coordinator is switched off produces the fact and wakes nobody',
+      },
+    ],
+  },
+  {
+    // A promotion that merged the project's line into main, delivered by its own producer from the
+    // after-commit step every door ending a promotion job runs. The control is the same merge with
+    // the switch off: one refusal, and nothing written on the conversation.
+    event: 'PROJECT_MERGED_INTO_UPSTREAM',
+    producedBy: [
+      'projects/coordinator-wake.ts#projectMergedIntoUpstreamFact',
+      'projects/project-merged.producer.ts#factFor',
+    ],
+    negatives: [
+      {
+        spec: 'projects/project-merged-wake.pg.spec.ts',
+        test: 'a merge under a switched-off coordinator is refused once and wakes nobody',
       },
     ],
   },

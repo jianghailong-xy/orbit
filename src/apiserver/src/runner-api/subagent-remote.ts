@@ -6,24 +6,27 @@ import {
   RunEventType,
   type RemoteSubagentEvent,
   SUBAGENT_REMOTE_IN_PLACE_V1,
+  type SubagentAttempt,
   type SubagentCandidateTarget,
   type SubagentDecision,
   type SubagentRunCreateRequest,
   type SubagentWorkspaceChoice,
 } from '@orbit/shared';
-import { Prisma, RunStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import {
   ALWAYS_ALLOWED_TOOLS,
   isWiderThanParent,
-  resolvePermissionMode,
+  runningPermissionMode,
+  subagentChildMode,
 } from '../common/permission-mode';
 import { dispatchAllowedTools } from '../common/permission-rules';
-import { normalizeBuiltinPermissionMode, normalizeEffortForRuntimeModel } from '../common/runtime-provider';
+import { normalizeEffortForRuntimeModel } from '../common/runtime-provider';
+import { claimPermissionMode } from '../queue/claim-permission-mode';
 import { isBuiltinProvider, resolveProviderExec } from '../providers/custom-provider';
 import { dispatchKeyRow } from '../providers/engine-provider';
-import { runAccessLevel, scheduleRunDisallowedTools, scheduleRunPermissionMode } from '../schedules/schedule-access';
+import { runAccessLevel, scheduleRunDisallowedTools } from '../schedules/schedule-access';
 import type { PrismaService } from '../prisma/prisma.service';
-import { runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
+import { RUNNER_PRESENCE, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
 import { routeSubagent, subagentCandidateRefusal, subagentRunnableModels } from '../tasks/model-routing';
 import { engineState, taskRouteReads } from '../tasks/task-route-decision';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
@@ -31,6 +34,9 @@ import { agentProviderSeed } from '../workspaces/workspace-provider';
 import { stripNul } from './strip-nul';
 import { appliedDecision, fallbackCandidates, noProviderMessage } from './subagent-run';
 import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
+import { sessionReleasedSql } from '../common/session-release';
+import { assertEngineSession } from '../sessions/engine-session';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * Cross-workspace SubAgents (docs/subagent-design.md §10): a delegate call that runs on another workspace of the
@@ -79,7 +85,7 @@ const CANDIDATE_SELECT = {
   workDirIsGit: true,
   subagentsEnabled: true,
   runnerId: true,
-  runner: { select: { id: true, status: true, capabilities: true, lastHeartbeatAt: true, presence: { select: { lastBeatAt: true } } } },
+  runner: { select: { id: true, status: true, capabilities: true, lastHeartbeatAt: true, presence: { select: RUNNER_PRESENCE } } },
 } satisfies Prisma.WorkspaceSelect;
 type CandidateRow = Prisma.WorkspaceGetPayload<{ select: typeof CANDIDATE_SELECT }>;
 
@@ -174,8 +180,9 @@ export async function chooseSubagentWorkspace(
   const needText = needs.join(', ');
 
   if (named) {
+    // A name the owner gave: never the Drive-chat workspace's (visible-workspace.ts).
     const row = await db.workspace.findFirst({
-      where: { ownerId: args.ownerId, name: named, deletedAt: null },
+      where: { ownerId: args.ownerId, name: named, ...VISIBLE_WORKSPACE },
       orderBy: [{ enabled: 'desc' }, { createdAt: 'asc' }],
       select: CANDIDATE_SELECT,
     });
@@ -218,7 +225,8 @@ export async function chooseSubagentWorkspace(
 
   // By capability: the owner's enabled workspaces in the Agents list's order (position, then creation).
   const rows = await db.workspace.findMany({
-    where: { ownerId: args.ownerId, enabled: true, deletedAt: null },
+    // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
+    where: { ownerId: args.ownerId, enabled: true, ...VISIBLE_WORKSPACE },
     orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
     select: CANDIDATE_SELECT,
   });
@@ -304,6 +312,10 @@ export interface RemoteSubagentExec {
   provider?: string;
   model?: string;
   effort?: string | null;
+  /** The parent session's mode, which a read-only child's requests are answered by on the target runner. */
+  parentMode?: PermissionMode;
+  /** When `exec.permissionMode` is not the mode the child asked for: what it asked for, and why (claimPermissionMode). */
+  permissionModeSubstitution?: NonNullable<SubagentAttempt['permissionModeSubstitution']>;
   refusal?: string;
 }
 
@@ -339,7 +351,7 @@ export async function remoteSubagentExec(
   const parent = await tx.session.findUnique({
     where: { id: args.parentSessionId },
     select: {
-      engine: true, provider: true, permissionMode: true, owner: { select: { preferences: true } },
+      engine: true, provider: true, permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } },
       scheduleRun: { select: { accessLevel: true, schedule: { select: { accessLevel: true } } } },
     },
   });
@@ -387,33 +399,32 @@ export async function remoteSubagentExec(
   const provider = resolved.provider;
   const runnerModel = resolved.runnerModel ?? resolved.model;
   const catalog = workspace.runner.modelCatalog;
-  const parentMode = resolvePermissionMode(parent.permissionMode, parent.owner);
+  // R3: the mode the parent is actually running in.
+  const parentMode = runningPermissionMode(parent, parent.owner);
   const parentEngine = parent.engine ?? parent.provider ?? provider;
   // Never wider than the parent's mode (§5.3), judged on the engine the child runs on.
   const asked = !args.facts.readonly && args.facts.permissionMode
     && !isWiderThanParent({ mode: parentMode, engine: parentEngine }, args.facts.permissionMode, provider)
     ? args.facts.permissionMode
     : null;
-  // A read-only Claude child keeps the parent's mode, its edit tools withheld; any other engine reads in Plan.
-  const childMode = (args.facts.readonly
-    ? (provider === AgentProvider.CLAUDE ? parentMode : PermissionMode.PLAN)
-    : asked ?? parentMode) as PermissionMode;
+  // The parent's mode on every engine, read-only or not: the runner keeps a read-only child read-only (§5.3).
+  const childMode = subagentChildMode(parentMode, { readonly: args.facts.readonly, asked }, provider);
   const effort = normalizeEffortForRuntimeModel(
     provider, (target ? target.effort : null) ?? workspace.effort ?? undefined, runnerModel, catalog, resolved.reasoningLevels,
   );
   // A scheduled run's SubAgent is held to the run's level, as the run is: Auto on Claude Code, the level's denials on
   // every engine (schedule-access.ts). It never waits on a card nobody is there to answer.
   const level = runAccessLevel(parent.scheduleRun);
+  // The child's mode as a claim hands a session's (claim-permission-mode.ts): Auto stays Auto on a model whose catalogue
+  // row lists none; only a scheduled run, Bypass on a root runner and DeepSeek Harness's and Cursor's refusals remain.
+  const handed = claimPermissionMode(provider, childMode, level, workspace.runner.runsAsRoot);
   return {
     exec: {
       provider,
       model: runnerModel,
       allowedTools: dispatchAllowedTools(provider, ALWAYS_ALLOWED_TOOLS, workspace.permissionRules ?? []),
       disallowedTools: scheduleRunDisallowedTools((workspace.disallowedTools as string[] | null) ?? [], level, provider),
-      permissionMode: normalizeBuiltinPermissionMode(
-        provider, runnerModel, scheduleRunPermissionMode(childMode, level, provider), keyRow?.enabled === true,
-        workspace.runner.runsAsRoot, catalog,
-      ),
+      permissionMode: handed.mode,
       effort,
       env: resolved.env,
     },
@@ -421,6 +432,8 @@ export async function remoteSubagentExec(
     provider: seed.provider,
     model: resolved.model,
     effort: effort ?? null,
+    parentMode,
+    ...(handed.substitution ? { permissionModeSubstitution: { ...handed.substitution, mode: handed.mode } } : {}),
   };
 }
 
@@ -642,10 +655,30 @@ export async function runOfTarget(
   return run;
 }
 
+/**
+ * The parent session a remote SubAgent keeps a file under (§10.2): its `file_upload` acts for the parent's session, which
+ * the run's target runner does not host. Only while the run is RUNNING, of this session and account, and handed to this
+ * runner; null otherwise, and the caller's own door then decides as for any session.
+ */
+export async function sessionOfRemoteSubagent(
+  db: Prisma.TransactionClient,
+  runner: { id: string; ownerId?: string },
+  sessionId: string,
+  subagentRunId: string | undefined,
+) {
+  if (!subagentRunId || !runner.ownerId) return null;
+  const run = await db.subagentRun.findFirst({
+    where: { id: subagentRunId, sessionId, ownerId: runner.ownerId, targetRunnerId: runner.id, status: 'RUNNING' },
+    select: { id: true },
+  });
+  if (!run) return null;
+  const session = await db.session.findFirst({ where: { id: sessionId, ownerId: runner.ownerId, deletedAt: null } });
+  if (session) assertEngineSession(session);
+  return session;
+}
+
 /** A run whose parent stopped it or ended: the target is to stop it. */
-const PARENT_GONE = Prisma.sql`(r."stop_requested_at" IS NOT NULL OR s."status"::text IN (${Prisma.join([
-  RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED,
-])}) OR s."cancel_requested_at" IS NOT NULL)`;
+const PARENT_GONE = Prisma.sql`(r."stop_requested_at" IS NOT NULL OR ${sessionReleasedSql('s')} OR s."cancel_requested_at" IS NOT NULL)`;
 
 /**
  * What a runner's heartbeat says of the remote SubAgent runs it is the target of (§10.2, §10.3): the ones to claim,

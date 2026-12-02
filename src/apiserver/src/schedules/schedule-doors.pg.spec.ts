@@ -37,6 +37,7 @@ import { RunnerSchedulesController } from '../runner-api/runner-schedules.contro
 import { SessionsService } from '../sessions/sessions.service';
 import { ScheduleReadsService } from './schedule-reads.service';
 import { ScheduleRunsService, type ScheduleRunSessionPort } from './schedule-runs.service';
+import { ScheduleChangeConversations } from './schedule-change-conversation';
 import { SchedulesController } from './schedules.controller';
 import { SchedulesService } from './schedules.service';
 
@@ -76,7 +77,7 @@ before(async () => {
   // The real create door, as the quick-add line uses it; its runner and realtime sides are no-ops here.
   const quiet = new Proxy({}, { get: () => () => undefined });
   const sessions = new SessionsService(db as never, quiet as never, quiet as never);
-  rest = new SchedulesController(schedules, runs, reads, sessions);
+  rest = new SchedulesController(schedules, runs, reads, sessions, new ScheduleChangeConversations(prisma, sessions));
 });
 
 after(async () => {
@@ -162,6 +163,9 @@ const CREATE = {
   baseline: { key: 'codex@0.48.0', summary: 'Codex 0.48.0, same as pinned. Nothing to report.' },
 };
 
+/** Every hour of every day: 168 runs a week, more than a daily schedule's envelope allows. */
+const HOURLY = { kind: 'EVERY', minutes: 60, time: '00:00', weekdays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] };
+
 /** A schedule made the only way there is: a session's create card, and the owner's Create. */
 async function createdThroughCard(w: World, over: Record<string, unknown> = {}) {
   const pending = await tools.create(w.runner, w.sessionId, { ...CREATE, timezone: 'Asia/Shanghai', ...over } as never);
@@ -227,7 +231,8 @@ test('schedule_create: a card, no schedule; Create writes one whose envelope is 
   assert.equal(card.runsIn.workspaceId, w.workspaceId);
   assert.equal(card.runsIn.text, `${w.workspaceName} · Claude agent`);
   assert.equal(card.may.text, 'Check only · reads and reports, edits nothing');
-  assert.equal(card.costs.text, 'Up to 7 runs a week, 30 min each');
+  assert.equal(card.costs.text, 'Up to 7 runs a week');
+  assert.equal(card.costs.runLimitMinutes, 30, 'still sent for clients shipped before the run limit was removed');
   assert.equal(card.today?.text, CREATE.baseline.summary);
   assert.equal(card.notice, "You'll hear about new findings and failures only.");
 
@@ -250,13 +255,11 @@ test('schedule_create: a card, no schedule; Create writes one whose envelope is 
       workspaceId: schedule.envelopeWorkspaceId,
       accessLevel: schedule.envelopeAccessLevel,
       runsPerWeek: schedule.envelopeRunsPerWeek,
-      runLimitMinutes: schedule.envelopeRunLimitMinutes,
     },
     {
       workspaceId: card.runsIn.workspaceId,
       accessLevel: card.may.accessLevel,
       runsPerWeek: card.costs.runsPerWeek,
-      runLimitMinutes: card.costs.runLimitMinutes,
     },
     'the envelope is what the card showed',
   );
@@ -309,7 +312,7 @@ test('owner channel: a PAT cannot Create, Allow or Decline a card', { skip }, as
   await refusedWith(rest.allow(w.pat, id, {}, NO_SESSION), 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
   await refusedWith(rest.decline(w.pat, id, NO_SESSION), 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
   const s = await createdThroughCard(w);
-  const widen = await tools.update(w.runner, w.sessionId, s.id, { runLimitMinutes: 90 } as never);
+  const widen = await tools.update(w.runner, w.sessionId, s.id, { rule: HOURLY } as never);
   await refusedWith(rest.allow(w.pat, (widen as { card: { id: string } }).card.id, {}, NO_SESSION), 'OWNER_INTERACTIVE_CREDENTIAL_REQUIRED');
   assert.equal((await db.scheduleChangeRequest.findUniqueOrThrow({ where: { id } })).state, 'PENDING');
 });
@@ -369,7 +372,7 @@ test('schedule_update inside the envelope applies at once and leaves a record wi
 test('schedule_update outside the envelope leaves an envelope card (Now / Asked); Allow writes the envelope', { skip }, async () => {
   const w = await world('outside');
   const s = await createdThroughCard(w);
-  const pending = await tools.update(w.runner, w.sessionId, s.id, { runLimitMinutes: 60 } as never);
+  const pending = await tools.update(w.runner, w.sessionId, s.id, { rule: HOURLY } as never);
   assert.equal(pending.outcome, 'PENDING');
   const { card, note } = pending as unknown as {
     card: { id: string; kind: string; envelope: { widens: string[]; now: { costs: { text: string } }; asked: { costs: { text: string } } } };
@@ -377,31 +380,31 @@ test('schedule_update outside the envelope leaves an envelope card (Now / Asked)
   };
   assert.match(note, /^Not changed yet/);
   assert.equal(card.kind, 'UPDATE');
-  assert.deepEqual(card.envelope.widens, ['RUN_LIMIT']);
-  assert.equal(card.envelope.now.costs.text, 'Up to 7 runs a week, 30 min each');
-  assert.equal(card.envelope.asked.costs.text, 'Up to 7 runs a week, 60 min each');
-  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: s.id } })).runLimitMinutes, 30, 'nothing applied yet');
+  assert.deepEqual(card.envelope.widens, ['RUNS_PER_WEEK']);
+  assert.equal(card.envelope.now.costs.text, 'Up to 7 runs a week');
+  assert.equal(card.envelope.asked.costs.text, 'Up to 168 runs a week');
+  assert.deepEqual((await db.schedule.findUniqueOrThrow({ where: { id: s.id } })).rule, CREATE.rule, 'nothing applied yet');
   const allowed = await rest.allow(w.user, card.id, {}, NO_SESSION);
   assert.equal(allowed.outcome, 'ALLOWED');
   const now = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
-  assert.equal(now.runLimitMinutes, 60);
-  assert.equal(now.envelopeRunLimitMinutes, 60);
+  assert.deepEqual(now.rule, HOURLY);
+  assert.equal(now.envelopeRunsPerWeek, 168);
   // An envelope card takes no zone: only a create card does.
-  const next = await tools.update(w.runner, w.sessionId, s.id, { runLimitMinutes: 90 } as never);
+  const next = await tools.update(w.runner, w.sessionId, s.id, { workspaceId: w.otherWorkspaceId } as never);
   await refusedWith(rest.allow(w.user, (next as { card: { id: string } }).card.id, { timezone: 'UTC' }, NO_SESSION), 'SCHEDULE_TIMEZONE_NOT_TAKEN');
 });
 
 test('Allow re-judges: a card asked of an older revision is withdrawn, not applied', { skip }, async () => {
   const w = await world('stale');
   const s = await createdThroughCard(w);
-  const pending = await tools.update(w.runner, w.sessionId, s.id, { runLimitMinutes: 60 } as never);
+  const pending = await tools.update(w.runner, w.sessionId, s.id, { rule: HOURLY } as never);
   const id = (pending as { card: { id: string } }).card.id;
   await tools.update(w.runner, w.sessionId, s.id, { title: 'Codex check' } as never);
   await refusedWith(rest.allow(w.user, id, {}, NO_SESSION), 'SCHEDULE_REQUEST_STALE');
   assert.equal((await db.scheduleChangeRequest.findUniqueOrThrow({ where: { id } })).state, 'SUPERSEDED');
   const now = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
-  assert.equal(now.runLimitMinutes, 30);
-  assert.equal(now.envelopeRunLimitMinutes, 30);
+  assert.deepEqual(now.rule, CREATE.rule);
+  assert.equal(now.envelopeRunsPerWeek, 7);
 });
 
 // -----------------------------------------------------------------------------------------------------------------
@@ -638,7 +641,7 @@ test('two accounts: another account\'s ids name nothing on every door and every 
   const a = await world('two-a');
   const b = await world('two-b');
   const s = await createdThroughCard(a);
-  const pending = await tools.update(a.runner, a.sessionId, s.id, { runLimitMinutes: 90 } as never);
+  const pending = await tools.update(a.runner, a.sessionId, s.id, { rule: HOURLY } as never);
   const card = (pending as { card: { id: string } }).card.id;
   const run = await db.scheduleRun.create({
     data: { scheduleId: s.id, scheduleRevision: 1, plannedAt: new Date(), trigger: 'MANUAL', state: 'RUNNING', startedAt: new Date() },
@@ -701,20 +704,21 @@ test('presses at once: Allow with Decline, and Allow with Allow, apply exactly o
 test('Allow on a card whose schedule has ended, or whose envelope was narrowed since, applies nothing', { skip }, async () => {
   const w = await world('after-ask');
   const ended = await createdThroughCard(w);
-  const widen = await tools.update(w.runner, w.sessionId, ended.id, { runLimitMinutes: 60 } as never);
+  const widen = await tools.update(w.runner, w.sessionId, ended.id, { rule: HOURLY } as never);
   await rest.remove(w.user, ended.id, NO_SESSION);
   await refusedWith(rest.allow(w.user, (widen as { card: { id: string } }).card.id, {}, NO_SESSION), 'SCHEDULE_REQUEST_DECIDED');
-  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: ended.id } })).runLimitMinutes, 30);
+  assert.deepEqual((await db.schedule.findUniqueOrThrow({ where: { id: ended.id } })).rule, CREATE.rule);
 
-  const narrowed = await createdThroughCard(w, { accessLevel: 'CHECK_ONLY', runLimitMinutes: 60 });
-  const ask = await tools.update(w.runner, w.sessionId, narrowed.id, { runLimitMinutes: 90 } as never);
-  // The person narrows it after the ask: the envelope shrinks to 20 minutes.
-  await tools.update(w.runner, w.sessionId, narrowed.id, { runLimitMinutes: 20 } as never);
-  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: narrowed.id } })).envelopeRunLimitMinutes, 20);
+  const narrowed = await createdThroughCard(w, { accessLevel: 'CHECK_ONLY' });
+  const ask = await tools.update(w.runner, w.sessionId, narrowed.id, { rule: HOURLY } as never);
+  // The person narrows it after the ask: the envelope shrinks to one run a week.
+  const weekly = { kind: 'WEEKLY', time: '10:00', weekdays: ['MON'] };
+  await tools.update(w.runner, w.sessionId, narrowed.id, { rule: weekly } as never);
+  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: narrowed.id } })).envelopeRunsPerWeek, 1);
   await refusedWith(rest.allow(w.user, (ask as { card: { id: string } }).card.id, {}, NO_SESSION), 'SCHEDULE_REQUEST_STALE');
   const after = await db.schedule.findUniqueOrThrow({ where: { id: narrowed.id } });
-  assert.equal(after.runLimitMinutes, 20);
-  assert.equal(after.envelopeRunLimitMinutes, 20, 'not applied blind over the narrowing');
+  assert.deepEqual(after.rule, weekly);
+  assert.equal(after.envelopeRunsPerWeek, 1, 'not applied blind over the narrowing');
 });
 
 // -----------------------------------------------------------------------------------------------------------------
@@ -730,7 +734,7 @@ test('a run\'s widen through the tool is a Waiting on you item; Allow and Declin
   const s = await createdThroughCard(w);
   const run = await runSession(w, s.id);
   for (const verb of ['allow', 'decline'] as const) {
-    const asked = await tools.update(w.runner, run.sessionId, s.id, { runLimitMinutes: verb === 'allow' ? 45 : 90 } as never);
+    const asked = await tools.update(w.runner, run.sessionId, s.id, (verb === 'allow' ? { rule: HOURLY } : { accessLevel: 'OPEN_PR' }) as never);
     const card = (asked as { card: { id: string } }).card.id;
     const item = await widenItem(card);
     assert.ok(item, `${verb}: the run's widen is filed in Waiting on you`);
@@ -741,7 +745,9 @@ test('a run\'s widen through the tool is a Waiting on you item; Allow and Declin
     else await rest.decline(w.user, card, NO_SESSION);
     assert.equal((await widenItem(card))!.state, 'DONE', `${verb}: the press closes the item`);
   }
-  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: s.id } })).runLimitMinutes, 45);
+  const pressed = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
+  assert.equal(pressed.envelopeRunsPerWeek, 168, 'the allowed ask applied');
+  assert.equal(pressed.accessLevel, 'CHECK_ONLY', 'the declined one did not');
 });
 
 test('a widen card the press finds stale is superseded, and its Waiting on you item WITHDRAWN', { skip }, async () => {
@@ -749,7 +755,7 @@ test('a widen card the press finds stale is superseded, and its Waiting on you i
   const s = await createdThroughCard(w);
   const run = await runSession(w, s.id);
   // REVISION_MOVED: the schedule changed inside its envelope after the ask.
-  const moved = await tools.update(w.runner, run.sessionId, s.id, { runLimitMinutes: 60 } as never);
+  const moved = await tools.update(w.runner, run.sessionId, s.id, { rule: HOURLY } as never);
   const movedCard = (moved as { card: { id: string } }).card.id;
   await tools.update(w.runner, w.sessionId, s.id, { title: 'Renamed after the ask' } as never);
   await refusedWith(rest.allow(w.user, movedCard, {}, NO_SESSION), 'SCHEDULE_REQUEST_STALE');
@@ -769,12 +775,18 @@ test('over the weekly budget: schedule_run_now from a session and a PAT\'s run a
   const w = await world('budget');
   const s = await createdThroughCard(w);
   assert.equal(s.envelope.runsPerWeek, 7);
-  // Seven runs started in the past 7 days: the budget is used.
+  // Seven Run now presses by sessions or tokens in the past 7 days: their budget is used (§8.4).
   const now = Date.now();
   for (let i = 1; i <= 7; i++) {
     const at = new Date(now - i * 60 * 60_000);
+    // Delivered: only a run whose first turn reached its engine counts toward the budget (§4).
+    const runId = randomUUID();
     await db.scheduleRun.create({
-      data: { scheduleId: s.id, scheduleRevision: 1, plannedAt: at, trigger: 'SCHEDULED', state: 'NO_CHANGE', startedAt: at, endedAt: at },
+      data: { id: runId, scheduleId: s.id, scheduleRevision: 1, plannedAt: at, trigger: 'MANUAL', state: 'NO_CHANGE', startedAt: at, endedAt: at },
+    });
+    const sessionId = await makeSession(w.ownerId, w.workspaceId, PermissionMode.PLAN, null, { scheduleRunId: runId });
+    await db.conversationTurn.create({
+      data: { sessionId, seq: 1, clientTurnId: `initial-${sessionId}`, content: 'x', status: 'IN_FLIGHT', deliveredAt: at },
     });
   }
   // A slot the start found over budget, as the run list reads it.
@@ -803,7 +815,7 @@ test('over the weekly budget: schedule_run_now from a session and a PAT\'s run a
   assert.equal(pressed.run.trigger, 'MANUAL');
   const started = await db.scheduleRun.findUniqueOrThrow({ where: { id: pressed.run.id } });
   assert.equal(started.state, 'RUNNING', "the owner's own press starts over budget");
-  assert.ok(started.startedAt, 'and it counts as a start');
+  assert.equal(started.byOwner, true, 'and counts toward no budget');
 });
 
 // -----------------------------------------------------------------------------------------------------------------
@@ -947,7 +959,6 @@ test('schedule_update: a correction of the time does not overwrite what was aske
   const back = await tools.update(w.runner, w.sessionId, s.id, {
     rule: { kind: 'WEEKLY', time: '10:00', weekdays: ['TUE'] },
     timezone: 'Asia/Shanghai',
-    runLimitMinutes: 20,
     intent: 'On second thought, Monday is a bad day. Move it to Tuesdays at 10:00 Beijing time.',
   } as never);
   assert.equal(back.outcome, 'APPLIED');
@@ -1012,4 +1023,94 @@ test('a timing change without readBack keeps what the check does and reads the c
   assert.ok(latest.revision > movedRevision);
   assert.equal((await rest.undo(w.user, s.id, { revision: latest.revision }, NO_SESSION)).outcome, 'APPLIED');
   assert.equal((await rest.get(w.user, s.id)).readBack, rezoned);
+});
+
+// -----------------------------------------------------------------------------------------------------------------
+// Rename (§8.4, owner 2026-11-26): the one REST door that changes a schedule, and the title alone
+// -----------------------------------------------------------------------------------------------------------------
+
+const revisionsOf = (scheduleId: string) => db.scheduleRevision.findMany({ where: { scheduleId }, orderBy: { revision: 'asc' } });
+
+test('rename writes a USER revision of the title alone, and the list and the schedule read the new one', { skip }, async () => {
+  const w = await world('rename');
+  const s = await createdThroughCard(w);
+  const answer = await rest.rename(w.user, s.id, { title: '  Codex releases  ' }, NO_SESSION);
+  assert.equal(answer.outcome, 'APPLIED');
+  const applied = answer as unknown as {
+    schedule: { title: string };
+    record: { revision: number; changedBy: string; before: unknown; after: unknown; undo: unknown };
+  };
+  assert.equal(applied.schedule.title, 'Codex releases', 'trimmed');
+  assert.equal(applied.record.changedBy, 'USER');
+  assert.ok(applied.record.undo, 'the record offers Undo');
+  const revision = (await revisionsOf(s.id)).at(-1)!;
+  assert.equal(revision.revision, 2);
+  assert.equal(revision.changedBy, 'USER');
+  assert.equal(revision.sessionId, null);
+  assert.deepEqual(revision.fields, { before: { title: CREATE.title }, after: { title: 'Codex releases' } });
+  assert.equal((await rest.get(w.user, s.id)).schedule.title, 'Codex releases');
+  assert.equal((await rest.list(w.user)).schedules.find((row) => row.id === s.id)!.title, 'Codex releases');
+  // Nothing waits on a card, and nothing else of the schedule moved.
+  assert.equal(await db.scheduleChangeRequest.count({ where: { scheduleId: s.id, kind: 'UPDATE' } }), 0);
+  const row = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
+  assert.deepEqual(
+    [row.intent, row.prompt, row.readBack, row.nextDueAt?.toISOString()],
+    [CREATE.intent, CREATE.prompt, CREATE.readBack, s.nextDueAt],
+  );
+});
+
+test('rename: the same text after trimming writes nothing, and an empty one is refused', { skip }, async () => {
+  const w = await world('rename-same');
+  const s = await createdThroughCard(w);
+  const answer = await rest.rename(w.user, s.id, { title: `  ${CREATE.title} ` }, NO_SESSION);
+  assert.equal(answer.outcome, 'UNCHANGED');
+  assert.equal(answer.changed, false);
+  await refusedWith(rest.rename(w.user, s.id, { title: '   ' }, NO_SESSION), 'SCHEDULE_FIELD_INVALID');
+  assert.equal((await revisionsOf(s.id)).length, 1);
+});
+
+test('rename is refused once the schedule has ENDED', { skip }, async () => {
+  const w = await world('rename-ended');
+  const s = await createdThroughCard(w);
+  await rest.remove(w.user, s.id, NO_SESSION);
+  await refusedWith(rest.rename(w.user, s.id, { title: 'Codex releases' }, NO_SESSION), 'SCHEDULE_ENDED');
+  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: s.id } })).title, CREATE.title);
+  assert.equal((await revisionsOf(s.id)).length, 2);
+});
+
+test('Undo restores the old title, and a later schedule_update from a session still applies: no hold', { skip }, async () => {
+  const w = await world('rename-undo');
+  const s = await createdThroughCard(w);
+  await rest.rename(w.user, s.id, { title: 'Codex releases' }, NO_SESSION);
+  assert.equal((await rest.undo(w.user, s.id, { revision: 2 }, NO_SESSION)).outcome, 'APPLIED');
+  assert.equal((await rest.get(w.user, s.id)).schedule.title, CREATE.title);
+  await rest.rename(w.user, s.id, { title: 'My Codex watch' }, NO_SESSION);
+  const byAgent = await tools.update(w.runner, w.sessionId, s.id, { title: 'Codex stable releases' } as never);
+  assert.equal(byAgent.outcome, 'APPLIED');
+  assert.equal((await rest.get(w.user, s.id)).schedule.title, 'Codex stable releases');
+  const last = (await revisionsOf(s.id)).at(-1)!;
+  assert.equal(last.changedBy, 'SESSION');
+  assert.deepEqual(last.fields, { before: { title: 'My Codex watch' }, after: { title: 'Codex stable releases' } });
+});
+
+test('rename: a token is the person; allowed paused, held and while a run is under way, leaving a due slot due', { skip }, async () => {
+  const w = await world('rename-states');
+  const s = await createdThroughCard(w);
+  const run = await runSession(w, s.id);
+  // A slot that has come round and not been taken yet: a new name must not move the schedule past it.
+  const due = new Date(Date.now() - 60_000);
+  await db.schedule.update({ where: { id: s.id }, data: { nextDueAt: due } });
+  assert.equal((await rest.rename(w.pat, s.id, { title: 'While running' }, NO_SESSION)).outcome, 'APPLIED');
+  assert.equal((await revisionsOf(s.id)).at(-1)!.changedBy, 'USER');
+  assert.equal((await db.schedule.findUniqueOrThrow({ where: { id: s.id } })).nextDueAt?.toISOString(), due.toISOString());
+  const underWay = await db.scheduleRun.findUniqueOrThrow({ where: { id: run.runId } });
+  assert.deepEqual([underWay.state, underWay.scheduleRevision], ['RUNNING', 1], 'the run keeps its revision');
+  assert.equal((await db.session.findUniqueOrThrow({ where: { id: run.sessionId } })).title, 'chat');
+
+  await rest.pause(w.user, s.id, NO_SESSION);
+  assert.equal((await rest.rename(w.user, s.id, { title: 'While paused' }, NO_SESSION)).outcome, 'APPLIED');
+  await db.schedule.update({ where: { id: s.id }, data: { state: 'HELD', heldReason: 'AGENT_DISABLED' } });
+  assert.equal((await rest.rename(w.user, s.id, { title: 'While held' }, NO_SESSION)).outcome, 'APPLIED');
+  const row = await db.schedule.findUniqueOrThrow({ where: { id: s.id } });
+  assert.deepEqual([row.title, row.state, row.heldReason, row.nextDueAt], ['While held', 'HELD', 'AGENT_DISABLED', null]);
 });

@@ -97,7 +97,9 @@ type bgJobService struct {
 	endSessionOnce sync.Once
 	// The session's claim, which a SubAgent's child engine is launched from (subagent.go), and the SubAgents it
 	// hosts. A nil job hosts none.
-	job       *ClaimedSession
+	job *ClaimedSession
+	// claimMu guards env and job, which the session's next claim replaces while this service serves (adoptClaim).
+	claimMu   sync.RWMutex
 	subagents subagentRegistry
 	// The workflows it hosts (subagent_workflow.go), whose calls are among subagents.
 	workflows workflowRegistry
@@ -114,6 +116,11 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 			len(socketPath), bgSocketPathCap, socketPath)
 	}
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o755); err != nil {
+		return nil, err
+	}
+	// Windows ignores the modes below: the directory's access list is what keeps another user of this machine
+	// from connecting or reading the token.
+	if err := protectOwnerOnlyDir(filepath.Dir(socketPath)); err != nil {
 		return nil, err
 	}
 	// A previous run of this same session left its socket file behind; that run is
@@ -199,6 +206,11 @@ func (s *bgJobService) serveConn(conn net.Conn) {
 		s.serveSecretLease(conn, req.Args)
 		return
 	}
+	if req.Op == memoryToolExitOp {
+		s.reportMemoryToolExit(conn, req.Args)
+		writeBgResponse(conn, bgSocketResponse{OK: true})
+		return
+	}
 	writeBgResponse(conn, s.handle(req))
 }
 
@@ -229,17 +241,20 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 		if err != nil {
 			return bgSocketResponse{Error: err.Error()}
 		}
+		env, job := s.claim()
 		spec := bgJobSpec{
 			Command:      getString(args, "command"),
 			Kind:         getString(args, "kind"),
 			Dir:          dir,
 			ScratchDir:   s.scratchDir,
 			Description:  getString(args, "description"),
-			Env:          mergedBgEnv(s.env, args["env"]),
+			Env:          mergedBgEnv(env, args["env"]),
 			SessionID:    s.sessionID,
 			WakeOnExit:   wakeOnExit,
 			WakeOnOutput: wakeOnOutput,
 			WakeOnStall:  wakeOnStall,
+			// A tool the job runs opens its pages as one the engine's shell runs does (browser_opener.go).
+			BrowserOpener: job != nil && job.BrowserEnabled,
 		}
 		if err := validateBgJobSpec(spec); err != nil {
 			return bgSocketResponse{Error: err.Error()}
@@ -262,7 +277,7 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	case "owner_wait":
 		return s.startOwnerWait(args)
 
-	case "subagent_start", "subagent_wait", "subagent_detach":
+	case "subagent_start", "subagent_wait", "subagent_detach", "subagent_send":
 		return s.handleSubagent(req.Op, args)
 	case "workflow_start":
 		return s.handleWorkflow(req.Op, args)
@@ -295,6 +310,11 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	case browserMCPAcquireOp:
 		// One browser tool call by this session (browser_mcp.go).
 		return s.serveBrowserAcquire()
+	case browserSignInYieldOp:
+		// browser_request_sign_in gives the lease up while the owner signs in (browser_tools.go).
+		return s.serveBrowserSignInYield()
+	case browserSignInEndOp:
+		return s.serveBrowserSignInEnd(getBool(args, "retake"))
 
 	case "secret_scan":
 		return s.secretScan(getString(args, "path"))
@@ -303,6 +323,10 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 		return bgSocketResponse{OK: true, Result: map[string]interface{}{
 			"jobs": s.bg.listJobs(getBool(args, "includeFinished")), "liveCount": s.bg.liveJobCount(),
 		}}
+
+	case driveProgressOp:
+		// How far a drive_put or drive_get call has got, as its live tool_output (drive_progress.go).
+		return s.serveDriveProgress(args)
 
 	case planGateModeOp:
 		// The session's permission mode as it is now, for Orbit's own Plan gate (plan_gate.go): `orbit mcp` and
@@ -448,6 +472,17 @@ func bgSocketCall(socketPath, token, op string, args map[string]interface{}) (js
 // startSessionBgJobService wires one session's job service: a fresh token per
 // run (so a socket left by a predecessor cannot be talked to with an old one)
 // and the session's own directories as the only places a job may run.
+// bgJobDirs is where a session's background jobs start when they name no cwd, and the other directories one may name:
+// the session's working directory, with its uploads directory and the drive beside it. A Drive chat's jobs start in
+// its uploads directory and stay there, never in the drive: a remount would strand a process whose cwd is in it, and
+// every file it wrote there would show in the owner's Drive at once (drive_chat_cwd.go, S7b).
+func bgJobDirs(job *ClaimedSession, execDir string) (string, []string) {
+	if isDriveChat(job) {
+		return uploadsDir(job.SessionID), nil
+	}
+	return execDir, append([]string{uploadsDir(job.SessionID)}, driveGrantRoots()...)
+}
+
 func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, job *ClaimedSession, execDir, scratchDir string) (func(), error) {
 	token, err := newBgSessionToken()
 	if err != nil {
@@ -455,12 +490,13 @@ func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, j
 	}
 	liveMode := &sessionLiveMode{mode: job.Agent.PermissionMode}
 	job.liveMode = liveMode
+	jobDir, jobDirs := bgJobDirs(job, execDir)
 	svc := &bgJobService{
 		bg:                 bg,
 		token:              token,
-		execDir:            execDir,
+		execDir:            jobDir,
 		scratchDir:         scratchDir,
-		extraDirs:          []string{uploadsDir(job.SessionID)},
+		extraDirs:          jobDirs,
 		env:                job.Agent.Env,
 		sessionID:          job.SessionID,
 		mode:               liveMode.current,
@@ -487,6 +523,39 @@ func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, j
 		bgSessionServices.CompareAndDelete(key, svc)
 		stop()
 	}, nil
+}
+
+// claim is the env a job starts with and the claim the service serves, as the session's latest claim left them.
+func (s *bgJobService) claim() (map[string]string, *ClaimedSession) {
+	s.claimMu.RLock()
+	defer s.claimMu.RUnlock()
+	return s.env, s.job
+}
+
+func (s *bgJobService) currentEnv() map[string]string {
+	env, _ := s.claim()
+	return env
+}
+
+func (s *bgJobService) currentJob() *ClaimedSession {
+	_, job := s.claim()
+	return job
+}
+
+// adoptClaim serves job from now on: the claim a cold supervisor adopts before its engine starts. A cold reclaim row's
+// env, from which the service started, may be withheld (ClaimedSession.configOnClaim); every job and SubAgent started
+// after the claim runs with the claim's.
+func (s *bgJobService) adoptClaim(job *ClaimedSession) {
+	s.claimMu.Lock()
+	defer s.claimMu.Unlock()
+	s.env, s.job = job.Agent.Env, job
+}
+
+// adoptSessionClaim hands a session's job service the claim its supervisor adopted; nothing where none is serving.
+func adoptSessionClaim(job *ClaimedSession) {
+	if svc, ok := bgSessionServices.Load(decodeSessionID(job.SessionID)); ok {
+		svc.(*bgJobService).adoptClaim(job)
+	}
 }
 
 // bgSessionServices is each live session's job service, by session id, for endSessionLeases.

@@ -28,6 +28,18 @@ class OrbitNavigationTest {
         assertEquals(Destination.WORKSPACES, signedIn.back().current.destination)
     }
 
+    /** A filed session opened over another destination's page gets its workspace's list and its folder's page under it, in the
+     * session's view; the stack it leaves notes no folder page. */
+    @Test fun aFiledSessionLandsOverItsFoldersPage() {
+        val session = OrbitRoute(Destination.SESSION, "s1", origin = Origin.LINK)
+        val shown = OrbitNavigation().bindAccount("server|user").land("Tasks", OrbitRoute(Destination.TASKS)).push(session)
+        val landed = shown.underFolder("w1", "f1", "completed")
+        assertEquals("w1", landed.section)
+        assertEquals(listOf(OrbitRoute(Destination.WORKSPACE, "w1", "w1"), OrbitRoute(Destination.FOLDER, "f1", "w1", sessionView = "completed"), session),
+            landed.frames)
+        assertEquals(OrbitRoute(Destination.FOLDER, "f1", "w1", sessionView = "completed"), landed.back().current)
+    }
+
     /** A05-8 (iOS 3d50935b4, the coordinator's call to follow it): within a destination Back walks its return path —
      * a folder, a search, a session the search opened and the objects it links to — and a drawer row for another
      * destination lands on that destination's root, the stack it leaves going with it. This replaces
@@ -227,6 +239,17 @@ class OrbitNavigationTest {
      * goes where iOS sends it. The two lists are what OrbitKit's own DeepLink.parse answered for these links over Foundation's
      * URL(string:) (swift-foundation, Swift 6.1.3): a blank inside the host is no URL there, so nothing opens; one after it is
      * percent-encoded and never read. Text that is no `orbit:` link stays no link, and the object links keep their pages. */
+    /** The link `orbit register` prints opens Machines & models with that machine's approval over it — this server's link only. */
+    @Test fun anEnrollLinkOpensMachinesAndModelsOnItsCode() {
+        val expected = OrbitRoute(Destination.RUNNER, recordId = "${ENROLL_RECORD}MY5C2-F8HSW", origin = Origin.LINK)
+        listOf("https://orbitd.io/enroll?code=MY5C2-F8HSW", "https://orbitd.io/enroll/?code=my5c2f8hsw",
+            "https://orbitd.io:443/enroll?x=1&code=MY5C2-F8HSW#top").forEach { assertEquals(it, expected, OrbitLinks.parse(it, "https://orbitd.io")) }
+        listOf("https://example.com/enroll?code=MY5C2-F8HSW", "https://orbitd.io:8443/enroll?code=MY5C2-F8HSW",
+            "https://orbitd.io/enroll?code=MY5C2", "https://orbitd.io/enroll", "https://orbitd.io/x/enroll?code=MY5C2-F8HSW").forEach {
+            assertNull(it, OrbitLinks.parse(it, "https://orbitd.io"))
+        }
+    }
+
     @Test fun aBareOrbitLinkAndEachOfItsVariantsGoWhereIosDeepLinkSendsThem() {
         val home = OrbitRoute(Destination.WORKSPACES, origin = Origin.EXTERNAL)
         listOf("orbit://", "orbit:///", "ORBIT://", "Orbit://", "ORBIT:///", "orbit:/// ", "orbit:///\n", "orbit://?x=1", "orbit://#top",

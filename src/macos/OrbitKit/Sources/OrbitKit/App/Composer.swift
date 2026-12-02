@@ -103,6 +103,9 @@ public enum ComposerLogic {
         case .awaitingInput, .interrupted: return .sendNow
         case .running, .pending: return .queue
         case .succeeded, .failed, .cancelled: return .sendNow
+        // A status word this build does not know is never treated as running: send, and let the
+        // server's capabilities and answer decide.
+        case .unknown: return .sendNow
         }
     }
 
@@ -130,13 +133,15 @@ public enum ComposerLogic {
 
     /// True when a terminal-but-resumable session should be revived via POST /resume rather
     /// than POST /turns.
-    public static func shouldResume(status: RunStatus) -> Bool { status.isTerminal }
+    public static func shouldResume(status: RunStatus, released: Bool? = nil) -> Bool {
+        released ?? status.isTerminal
+    }
 
     /// Server capability wins when present, but execution state still chooses the endpoint:
     /// terminal + resumable uses `/resume`; a live send always uses `/turns`.
-    public static func shouldResume(status: RunStatus,
+    public static func shouldResume(status: RunStatus, released: Bool? = nil,
                                     capabilities: SessionCapabilities?) -> Bool {
-        guard shouldResume(status: status) else { return false }
+        guard shouldResume(status: status, released: released) else { return false }
         guard let capabilities else { return true }
         return capabilities.canSend && capabilities.canResume
     }
@@ -146,12 +151,12 @@ public enum ComposerLogic {
     /// Keyed on `canSend` for the same reason `availability` is: a NOT_TERMINAL denial is the
     /// server telling us the session is fine, not a reason to stop the user sending — and showing
     /// it as a standing banner made a recoverable disagreement look like a dead session.
-    public static func blockedMessage(status: RunStatus,
+    public static func blockedMessage(status: RunStatus, released: Bool? = nil,
                                       capabilities: SessionCapabilities?) -> String? {
         guard let capabilities, !capabilities.canSend else { return nil }
         // Resume-flavoured copy while the session looks terminal to us ("…cannot be resumed"),
         // send-flavoured while it looks live ("…cannot accept messages").
-        if shouldResume(status: status) {
+        if shouldResume(status: status, released: released) {
             return resumeBlockedMessage(reason: capabilities.resumeBlockedReason)
                 ?? "This session cannot be resumed right now."
         }
@@ -233,11 +238,14 @@ public enum ComposerLogic {
     /// flight. That last one reads the AUTHORITATIVE record where it is loaded, as `showsInterrupt`
     /// does — `generating` included, for a turn the engine started on its own while parked — and the
     /// stream only until it is. Not after a run that failed either: its own card says what next.
+    /// Nor while a message already sent waits in the tail (`heldTurns`: the accepted head or the
+    /// queue): one held for a full runner leaves the session parked and lands no `user` event yet.
     public static func offeredPromptSuggestion(_ suggestion: String?, session: SessionRunState?,
                                                generating: Bool, stream: RunStatus,
                                                hasText: Bool, hasAttachments: Bool, replying: Bool,
-                                               waitingOnReader: Bool, sendable: Bool) -> String? {
-        guard let suggestion, !suggestion.isEmpty, !generating,
+                                               waitingOnReader: Bool, sendable: Bool,
+                                               heldTurns: Bool) -> String? {
+        guard let suggestion, !suggestion.isEmpty, !generating, !heldTurns,
               !hasText, !hasAttachments, !replying, !waitingOnReader, sendable else { return nil }
         let parked: Bool
         if let session {
@@ -364,7 +372,7 @@ public enum ComposerLogic {
     /// validation failure); the raw body when it isn't one, nil when there's nothing to show. A page
     /// of markup is nothing to show: what a proxy in front of the server answers a 502 with is a whole
     /// HTML document, and the project's sessions page once drew every line of it.
-    static func serverMessage(_ body: String?) -> String? {
+    public static func serverMessage(_ body: String?) -> String? {
         let trimmed = body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmed.isEmpty, !trimmed.hasPrefix("<") else { return nil }
         guard let data = trimmed.data(using: .utf8),
@@ -385,6 +393,7 @@ public enum ComposerLogic {
     public static func makeTurn(clientTurnId: String, text: String, shell: Bool,
                                 attachmentIds: [String], queueForNextTurn: Bool = false,
                                 wikiContext: WikiChatContext? = nil,
+                                driveContext: DriveChatContext? = nil,
                                 skipTranslation: Bool = false,
                                 optimizedTranslation: String? = nil) -> SessionTurnRequest {
         SessionTurnRequest(clientTurnId: clientTurnId,
@@ -393,6 +402,7 @@ public enum ComposerLogic {
                            attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds,
                            intent: queueForNextTurn ? "NEXT_TURN" : nil,
                            wikiContext: wikiContext,
+                           driveContext: driveContext,
                            // Only ever `true` or absent: a body without it is what every send was.
                            skipTranslation: skipTranslation ? true : nil,
                            optimizedTranslation: optimizedTranslation)

@@ -24,6 +24,7 @@ import (
 
 const (
 	runnerCapabilitiesHeader = "X-Orbit-Runner-Capabilities"
+	overCapacityCapabilityV1 = "over-capacity/v1"
 	// The operating system this binary was built for (runtime.GOOS). The control plane offers a
 	// sign-in only where it works — Antigravity's Google login is Linux-only for now.
 	runnerOSHeader                   = "X-Orbit-Runner-Os"
@@ -60,9 +61,32 @@ const (
 	// rather than listed here — see declaredSteerCapabilities — because a runner that names
 	// it is telling the control plane to file codex steers for this machine, and one whose
 	// loop still refuses them would make every mid-turn message fail instead of queue.
-	sessionCodexSteerV1            = "session-codex-steer-v1"
+	sessionCodexSteerV1 = "session-codex-steer-v1"
+	// A cold session's supervisor takes its config from its claim: the job service's env and job, and the Claude
+	// transcript watcher's directory, follow the claim's (runInteractiveSession), and nothing before the claim reads
+	// the reclaim row's env, tools or prompts (ClaimedSession.configOnClaim). The control plane then reclaims such a
+	// row with its scalars alone, and none of its secrets.
+	reclaimColdConfigOnClaimV1 = "reclaim-cold-config-on-claim/v1"
+	// This runner supervises by need (docs/design/runner-sync-at-scale.md §5.2, §5.3): its startup reclaim reads the
+	// sessions a supervisor is needed for (scope=needed) and the ones only it knows need one (ids=), and nothing else,
+	// so a dormant session has no supervisor here until its claim. A full heartbeat reconcile then names the needed
+	// sessions this process does not supervise (attachSessionIds), which the claim loop attaches by id.
+	sessionAttachV1                = "session-attach/v1"
 	orchestrationCredentialMissing = "ORCHESTRATION_CREDENTIAL_MISSING"
 	orchestrationCredentialInvalid = "ORCHESTRATION_CREDENTIAL_INVALID"
+
+	// This runner reads a link refusal of SESSION_CLOSED_REVIVABLE: the session is closed and will be open again (a
+	// retry armed, or revived and waiting for its claim), so it keeps the session's events in its spool for the revived
+	// session's supervisor rather than drop them (link_events.go failLocked). The control plane answers it only to a
+	// runner that declares this: an older one would send such a batch again until it gave the stream up.
+	linkEventsRevivableV1 = "link-events-revivable-v1"
+
+	// This runner reads the heartbeat's releasedSessionIds: of the sessions whose lease it lost, those released by the
+	// control plane because a replacement run took their place (an auto-run task's run held for its lost runner,
+	// apiserver sessions/lost-runner-run.ts). It WIP-commits such a session's checkout onto its branch before its
+	// supervisor detaches, where a takeover by a newer process still commits nothing (session_pool.go
+	// detachExpectedForRelease). The control plane names the field only to a runner that declares this.
+	sessionReleasedV1 = "session-released-v1"
 )
 
 // runnerCapabilitiesV1 is what this binary declares on every call it makes: the fixed set of
@@ -92,12 +116,17 @@ func init() {
 		sessionCodexCoordinatorContextV1,
 		sessionSourcePinV1,
 		codexRateLimitResetCapabilityV1,
+		codexRateLimitResetCapabilityV2,
 		integrationJobCapabilityV1,
 		integrationObserveCapabilityV1,
 		integrationProgressV2Capability,
 		promotionAutomaticLandCapabilityV1,
+		integrationPullRequestCapabilityV1,
+		sessionMergePullRequestCapabilityV1,
+		pushAsMeCapabilityV1,
 		codexAccountLoginCapabilityV1,
 		antigravityGoogleLoginCapabilityV1,
+		antigravityGoogleLoginMacOSCapabilityV1,
 		codexAccountRemoveCapabilityV1,
 		codexAccountMoveCapabilityV1,
 		claudeAccountLoginCapabilityV1,
@@ -120,27 +149,37 @@ func init() {
 		dirProbeCapabilityV1,
 		createWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV1,
+		cloneWorkDirCapabilityV2,
 		conditionProbeCapabilityV1,
 		createWorkDirCapabilityV2,
 		claudeRegionCapabilityV1,
 		mainCheckoutGitCapabilityV1,
 		mainCheckoutDiscardCapabilityV1,
+		gitIdentityCapabilityV1,
 		selfUpdatePostponeCapabilityV1,
 		selfUpdateNowCapabilityV1,
 		taskForkCapabilityV1,
 		codelessCheckoutCapabilityV1,
 		machineResourcesCapabilityV1,
 		helpAskCapabilityV1,
+		driveChatCwdCapabilityV1,
 		subagentRemoteResumeCapabilityV1,
 		subagentRemoteInPlaceCapabilityV1,
-	}, cursorAccountCapabilities()...), declaredSteerCapabilities()...), ",")
+		bgOwnerStopCapabilityV1,
+		bgOutputTailCapabilityV1,
+		overCapacityCapabilityV1,
+		reclaimColdConfigOnClaimV1,
+		sessionAttachV1,
+		linkEventsRevivableV1,
+		sessionReleasedV1,
+	}, append(cursorAccountCapabilities(), defaultSignOutCapabilities()...)...), declaredSteerCapabilities()...), ",")
 	// Where 0600 means something (secret_file_unix.go); a Windows runner is never handed a secret.
 	if secretFilesSupported {
 		runnerCapabilitiesV1 += "," + ownerSecretCapabilityV1
 	}
 	// Only a runner the managed image's entrypoint started has the browser (browser_supervisor.go).
 	if declaresBrowserClear(os.LookupEnv) {
-		runnerCapabilitiesV1 += "," + browserClearCapabilityV1
+		runnerCapabilitiesV1 += "," + browserClearCapabilityV1 + "," + browserOpenCapabilityV1 + "," + loginRunnerBrowserCapabilityV1
 	}
 }
 
@@ -154,6 +193,9 @@ type transportHTTPError struct {
 	// explained is what the answer means and what to do about it, said in place of the raw answer: a
 	// personal access token's 401, which every command acting as the person words the same way.
 	explained string
+	// permanent is a refusal the runner link says sending the call again will not change (linkFailureAnswer): its
+	// status is the far side's, 502, but no caller retries it.
+	permanent bool
 }
 
 func (e *transportHTTPError) Error() string {
@@ -262,9 +304,57 @@ type Transport struct {
 	// noTakeoverBatch is set once the control plane has answered the batch takeover 404 or 405: it
 	// predates it, and every takeover from then on is one request per session, as before it.
 	noTakeoverBatch atomic.Bool
+	// releaseOffered is what the latest successful heartbeat answer said of the session-release protocol
+	// (session_release.go): false until one says it, and on the first that does not.
+	releaseOffered atomic.Bool
+	// draining is whether this runner's pool drains for an update (sessionPool.isDrainingForUpdate), which every
+	// inbox fetch says (draining=1, docs/runner-update-drain-design.md §7.2). Set by runLoop once it has a pool,
+	// before any session starts; nil on every other transport, whose fetches say nothing.
+	draining func() bool
+	// returnHeldSlot gives back, while the pool drains for an update, the slot a session holds with no turn running
+	// under it (sessionPool.returnHeldSlot, §7.3), waiting for the control plane's answer, so its callers run it on a
+	// goroutine of their own. Set by runLoop with draining; nil on every other transport.
+	returnHeldSlot func(sessionID string)
+	// fullClaimScope is, on a full runner, the claim scope its next claim sends (sessionPool.claimScope); ok is false
+	// while a slot is free or for an older control plane. Set by runLoop; nil on every other transport.
+	fullClaimScope func() (scope []string, ok bool)
+	// fullClaimRefused is told that a claim sent with a full scope came back empty (sessionPool.claimRefusedForCapacity).
+	fullClaimRefused func()
+	// residentEngines are the sessions whose engine runs in this process now (sessionPool.residentEngineSessionIDs),
+	// which a claim and a reclaim name to the control plane. Set by runLoop; nil on every other transport.
+	residentEngines func() []string
 	// observer hears about every request and card of the tool call it was set for (transport_observe.go).
 	observerMu sync.Mutex
 	observer   func(transportEvent)
+	// approvalReaders counts, by session, the readers in this process waiting on one of its approval cards
+	// (awaitApprovalDecision). A supervisor whose session has one is not retired (sessionPool.retireCold).
+	approvalReadersMu sync.Mutex
+	approvalReaders   map[string]int
+}
+
+// readingApproval counts one reader of the session's approval card until the func it returns is called.
+func (t *Transport) readingApproval(sessionID string) func() {
+	key := decodeSessionID(sessionID)
+	t.approvalReadersMu.Lock()
+	if t.approvalReaders == nil {
+		t.approvalReaders = map[string]int{}
+	}
+	t.approvalReaders[key]++
+	t.approvalReadersMu.Unlock()
+	return func() {
+		t.approvalReadersMu.Lock()
+		if t.approvalReaders[key]--; t.approvalReaders[key] <= 0 {
+			delete(t.approvalReaders, key)
+		}
+		t.approvalReadersMu.Unlock()
+	}
+}
+
+// readsApproval reports whether a reader in this process waits on one of the session's approval cards.
+func (t *Transport) readsApproval(sessionID string) bool {
+	t.approvalReadersMu.Lock()
+	defer t.approvalReadersMu.Unlock()
+	return t.approvalReaders[decodeSessionID(sessionID)] > 0
 }
 
 // eventStreams is the sessions' event streams of the daemon's transport (link_events.go). Nil on any
@@ -319,6 +409,9 @@ func isRetryableTransportError(err error) bool {
 	httpErr, ok := err.(*transportHTTPError)
 	if !ok {
 		return true // network/timeout failures
+	}
+	if httpErr.permanent {
+		return false
 	}
 	return httpErr.statusCode == http.StatusRequestTimeout ||
 		httpErr.statusCode == http.StatusTooManyRequests ||
@@ -532,9 +625,18 @@ func (t *Transport) claimSession(ctx context.Context, ids *linkRequestIDs, scope
 	}
 	var r ClaimedSession
 	path := "/runner/sessions/claim"
+	sentFullScope := false
 	if len(scope) > 0 {
 		path = linkWithQuery(path, "drainScope", strings.Join(scope, ","))
+	} else if t.fullClaimScope != nil {
+		// A full runner says which claims it can still start (sessionPool.claimScope), so that it is never handed one it
+		// cannot: an empty scope takes only a Run now claim.
+		if full, ok := t.fullClaimScope(); ok {
+			path = linkWithQuery(path, "fullScope", strings.Join(full, ","))
+			sentFullScope = true
+		}
 	}
+	path = t.withResidentEngines(path)
 	err := t.do(ids.with(ctx), "GET", path, nil, &r, fetchCallTimeout)
 	ids.settle(err)
 	if ids.kept() {
@@ -544,7 +646,15 @@ func (t *Transport) claimSession(ctx context.Context, ids *linkRequestIDs, scope
 		return nil, err
 	}
 	if r.SessionID == "" {
+		if sentFullScope && t.fullClaimRefused != nil {
+			t.fullClaimRefused() // the next slot to free asks again, without waiting for a heartbeat's HintState
+		}
 		return nil, nil
+	}
+	if t.link != nil {
+		// One gate stands for every ClaimHint that came while it was due, so a claim that was handed a session asks
+		// again: the queue may hold more, and only a claim answered with none says it does not.
+		t.link.gates.markClaim()
 	}
 	return &r, nil
 }
@@ -559,12 +669,141 @@ func (t *Transport) waitForWake(ctx context.Context) (bool, error) {
 // reclaim lists every open session assigned to this runner so its lightweight
 // supervisor and checkout survive a runner restart. Only entries whose status is
 // RUNNING start active; other open states stay cold until a normal claim arrives.
+//
+// The snapshot is read in pages of reclaimPageSize sessions, in ascending id order, joined here into one: over the
+// runner link an answer is at most one frame, 8 MiB, and on 2026-11-29 the whole snapshot of a runner holding 1692 open
+// sessions was 8.4 MB, which the gateway refused to relay. A page that is still too large is asked for again in
+// halves. A control plane that pages nothing answers the whole snapshot with no nextAfter, which ends the reading.
 func (t *Transport) reclaim(ctx context.Context) (*ReclaimResponse, error) {
-	var r ReclaimResponse
-	if err := t.do(ctx, "GET", "/runner/sessions/reclaim", nil, &r, 15*time.Second); err != nil {
-		return nil, err
+	return t.reclaimWhere(ctx, nil)
+}
+
+// reclaimWhere is reclaim of the open sessions whose status is one of statuses, every open session when there are none.
+// A restart reads the RUNNING and PENDING rows before its claim loop opens and the rest in the background, and the
+// check for a late claim reads the RUNNING rows alone: on 2026-11-29 the whole snapshot of 65,535 sessions took four
+// minutes to read, and a restart read it twice before it could claim. A control plane older than the filter ignores it
+// and answers every open session, so a caller judges each row's status itself as well.
+func (t *Transport) reclaimWhere(ctx context.Context, statuses []string) (*ReclaimResponse, error) {
+	base := t.withResidentEngines("/runner/sessions/reclaim")
+	if len(statuses) > 0 {
+		base = linkWithQuery(base, "status", strings.Join(statuses, ","))
 	}
-	return &r, nil
+	return t.reclaimPages(ctx, base, nil)
+}
+
+// errReclaimUnfiltered is a reclaim read answered without the filter it asked for: a control plane older than the filter
+// ignores the word and answers every open row (docs/design/runner-sync-at-scale.md §6), and during a rolling upgrade one
+// page can come from such a replica. Nothing more of the read is read. Sending it again asks the same question, so it is
+// never retried as a transport failure is; what to read instead is the caller's.
+var errReclaimUnfiltered = errors.New("the control plane answered the reclaim without the filter it was asked for")
+
+// reclaimNeeded reads the open sessions a supervisor is needed for (scope=needed): the startup reclaim of a runner that
+// supervises by need. Every page must echo the scope; one that does not ends the read with errReclaimUnfiltered.
+func (t *Transport) reclaimNeeded(ctx context.Context) (*ReclaimResponse, error) {
+	base := linkWithQuery(t.withResidentEngines("/runner/sessions/reclaim"), "scope", reclaimScopeNeeded)
+	return t.reclaimPages(ctx, base, func(page *ReclaimResponse) bool { return page.Scope == reclaimScopeNeeded })
+}
+
+// reclaimNamed reads exactly the named sessions (ids=), those still open and assigned to this runner: reclaimIDsMax of
+// them a request, each request paged as the snapshot is, in public ids, which keep the request line short. The control
+// plane echoes nothing for ids, so a row that was not named is what says it ignored the filter, and ends the read with
+// errReclaimUnfiltered. No ids reads nothing.
+func (t *Transport) reclaimNamed(ctx context.Context, ids []string) (*ReclaimResponse, error) {
+	var all ReclaimResponse
+	for start := 0; start < len(ids); start += reclaimIDsMax {
+		chunk := ids[start:min(start+reclaimIDsMax, len(ids))]
+		named := make(map[string]bool, len(chunk))
+		spelled := make([]string, len(chunk))
+		for k, id := range chunk {
+			named[decodeSessionID(id)] = true
+			spelled[k] = publicID(id)
+		}
+		base := linkWithQuery(t.withResidentEngines("/runner/sessions/reclaim"), "ids", strings.Join(spelled, ","))
+		rec, err := t.reclaimPages(ctx, base, func(page *ReclaimResponse) bool {
+			for _, row := range page.Sessions {
+				if !named[decodeSessionID(row.SessionID)] {
+					return false
+				}
+			}
+			return true
+		})
+		if err != nil {
+			return nil, err
+		}
+		all.Sessions = append(all.Sessions, rec.Sessions...)
+	}
+	return &all, nil
+}
+
+// reclaimScopeNeeded is the reclaim's scope=needed, and the echo a control plane that honours it answers with.
+const reclaimScopeNeeded = "needed"
+
+// reclaimIDsMax is the most sessions one ids= of the reclaim names: the control plane's RECLAIM_IDS_MAX.
+const reclaimIDsMax = 200
+
+// reclaimPages reads base in pages and joins them. honoured, if set, judges each page, and a page it refuses ends the
+// read with errReclaimUnfiltered.
+func (t *Transport) reclaimPages(ctx context.Context, base string, honoured func(*ReclaimResponse) bool) (*ReclaimResponse, error) {
+	limit := reclaimPageSize
+	var all ReclaimResponse
+	after := ""
+	for pages := 0; ; pages++ {
+		if pages == reclaimMaxPages {
+			return nil, reclaimRefused(fmt.Sprintf("the reclaim snapshot still names a next page after %d of them", pages))
+		}
+		path := linkWithQuery(base, "limit", strconv.Itoa(limit))
+		if after != "" {
+			path = linkWithQuery(path, "after", after)
+		}
+		var page ReclaimResponse
+		err := t.do(ctx, "GET", path, nil, &page, 15*time.Second)
+		if err != nil && limit > 1 && linkAnswerTooLarge(err) {
+			limit /= 2
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if honoured != nil && !honoured(&page) {
+			return nil, errReclaimUnfiltered
+		}
+		all.Sessions = append(all.Sessions, page.Sessions...)
+		all.Scope = page.Scope
+		if page.NextAfter == "" {
+			return &all, nil
+		}
+		if page.NextAfter == after {
+			return nil, reclaimRefused("the reclaim page after " + after + " names itself as the next")
+		}
+		after = page.NextAfter
+	}
+}
+
+// reclaimPageSize is how many sessions one page of the reclaim snapshot asks for: about 1 MB of a snapshot's ~5 KB a
+// session, well inside the 8 MiB one link frame carries.
+const reclaimPageSize = 200
+
+// reclaimMaxPages bounds the pages of one snapshot: 200,000 sessions at reclaimPageSize, past anything one runner holds.
+// A control plane that names next pages without end is refused rather than followed.
+const reclaimMaxPages = 1000
+
+// reclaimRefused is a snapshot the reading will not follow. It is permanent: a bare error reads as a network failure,
+// which reclaimSessions retries forever without a word, and asking again asks the same broken question.
+func reclaimRefused(why string) error {
+	return &transportHTTPError{method: "GET", path: "/runner/sessions/reclaim", permanent: true, explained: why}
+}
+
+// withResidentEngines is path naming the sessions whose engine runs in this process now (residentEngines), so the
+// control plane does not record a claim's mode over the mode such an engine reported. Nothing is added when there are
+// none; an older control plane ignores the parameter.
+func (t *Transport) withResidentEngines(path string) string {
+	if t.residentEngines == nil {
+		return path
+	}
+	if ids := t.residentEngines(); len(ids) > 0 {
+		return linkWithQuery(path, "residentEngines", strings.Join(ids, ","))
+	}
+	return path
 }
 
 // pinSessionSource reports this machine's resolution and receives what is frozen (§6.3 step 3).
@@ -650,6 +889,12 @@ func (t *Transport) inbox(ctx context.Context, sessionID, leaseGeneration string
 	path := "/runner/sessions/" + sessionID + "/inbox?acceptsSteer=1"
 	if leaseGeneration != "" {
 		path += "&leaseGeneration=" + url.QueryEscape(leaseGeneration)
+	}
+	// While the pool drains for an update the control plane hands this fetch no new message, shell or reload, and
+	// still hands it every control turn. A control plane that predates the field ignores it, and the runner's own
+	// hold (heldForUpdate, and the poller's wait for a held turn's permit) is the backstop.
+	if t.draining != nil && t.draining() {
+		path += "&draining=1"
 	}
 	if err := t.do(ctx, "GET", path, nil, &r, fetchCallTimeout); err != nil {
 		return nil, err
@@ -739,7 +984,14 @@ func (t *Transport) takeoverTurnLeases(ctx context.Context, sessionID, expectedL
 }
 
 func retryTakeoverTurnLeases(ctx context.Context, takeover func(context.Context) error) error {
-	return retryIdempotentWhile(ctx, takeover, isRetryableTransportError)
+	failing := newPersistentFailure("reclaim", "POST /runner/sessions/{id}/takeover-leases")
+	return retryIdempotentWhile(ctx, takeover, func(err error) bool {
+		retry := isRetryableTransportError(err)
+		if retry {
+			failing.note(err)
+		}
+		return retry
+	})
 }
 
 // takeoverBatchMax is the most sessions one batch takeover names: the control plane's
@@ -838,12 +1090,17 @@ func takeoverClaimedSessions(ctx context.Context, t *Transport, jobs []*ClaimedS
 		return nil, errTakeoverBatchUnsupported
 	}
 	var rows []takeoverRow
+	failing := newPersistentFailure("reclaim", "POST /runner/sessions/takeover-leases")
 	err := retryIdempotentWhile(ctx, func(attemptCtx context.Context) error {
 		var err error
 		rows, err = t.takeoverTurnLeasesBatch(attemptCtx, jobs)
 		return err
 	}, func(err error) bool {
-		return !errors.Is(err, errTakeoverBatchUnsupported) && isRetryableTransportError(err)
+		retry := !errors.Is(err, errTakeoverBatchUnsupported) && isRetryableTransportError(err)
+		if retry {
+			failing.note(err)
+		}
+		return retry
 	})
 	if err != nil {
 		return nil, err
@@ -886,6 +1143,10 @@ func takeoverClaimedSession(ctx context.Context, t *Transport, job *ClaimedSessi
 func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCompleteRequest) (string, error) {
 	var r TurnCompleteResponse
 	b.LeaseOwner = t.leaseOwner
+	// A turn that ends while the pool drains for an update keeps no slot for a follow-up (§7.3): the control plane
+	// answers PENDING, and the permit is parked below rather than held for the update. An older control plane ignores
+	// the field and answers RUNNING, which the hold (holdFollowUpForUpdate) still covers.
+	b.Draining = t.draining != nil && t.draining()
 	// Every path a completion is sent by, a kept one an earlier process journaled included (secret_wire.go).
 	b = scrubTurnComplete(b, sessionID)
 	// What this completion reports of the worktree is newer than any heartbeat sample scanned before
@@ -941,6 +1202,35 @@ func (t *Transport) releaseTurnLeases(ctx context.Context, sessionID, leaseGener
 		body["leaseGeneration"] = leaseGeneration
 	}
 	return t.do(ctx, "POST", "/runner/sessions/"+sessionID+"/release-leases", body, nil, 15*time.Second)
+}
+
+// returnFullSlot gives back the claim of a session this full runner cannot start (POST
+// /runner/sessions/:id/return-slot, reason runner_full): the control plane puts the session back in its queue, where it
+// reads queued behind a full runner, unless a turn was already handed out under the claim. The answer is the session's
+// status after it, and whether the slot was given back.
+func (t *Transport) returnFullSlot(ctx context.Context, sessionID string) (string, bool, error) {
+	var r struct {
+		Status   string `json:"status"`
+		Returned bool   `json:"returned"`
+	}
+	err := t.do(ctx, "POST", "/runner/sessions/"+sessionID+"/return-slot",
+		map[string]string{"leaseOwner": t.leaseOwner, "reason": returnSlotReasonRunnerFull}, &r, 15*time.Second)
+	return r.Status, r.Returned, err
+}
+
+// returnSlotReasonRunnerFull is the reason a full runner gives back a claim for (returnFullSlot).
+const returnSlotReasonRunnerFull = "runner_full"
+
+// returnSlot gives back the slot this process holds for a session under which no turn runs, while its pool drains
+// for an update (POST /runner/sessions/:id/return-slot, docs/runner-update-drain-design.md §7.3). The answer is the
+// session's status after it: PENDING or AWAITING_INPUT when the slot was given back (or the session no longer held
+// one), RUNNING when a turn in flight keeps it.
+func (t *Transport) returnSlot(ctx context.Context, sessionID string) (string, error) {
+	var r struct {
+		Status string `json:"status"`
+	}
+	err := t.do(ctx, "POST", "/runner/sessions/"+sessionID+"/return-slot", map[string]string{"leaseOwner": t.leaseOwner}, &r, 15*time.Second)
+	return r.Status, err
 }
 
 // activateTurnLeases makes a freshly reserved process generation the only inbox consumer.
@@ -1213,12 +1503,17 @@ const maxSessionAttachmentBytes = 25 << 20
 var errAttachmentTooLarge = errors.New("File exceeds the 25 MiB limit")
 
 func (t *Transport) uploadSessionAttachmentFile(ctx context.Context, sessionID string, file *os.File, mimeType, filename string) (id string, err error) {
-	noteTransportAttempt()
-	defer func() { noteTransportResult(http.MethodPost, err) }()
-	return t.uploadSessionAttachmentFileOnce(ctx, sessionID, file, mimeType, filename)
+	return t.uploadSessionAttachmentFileWithin(ctx, 35*time.Second, sessionID, file, mimeType, filename)
 }
 
-func (t *Transport) uploadSessionAttachmentFileOnce(ctx context.Context, sessionID string, file *os.File, mimeType, filename string) (string, error) {
+// uploadSessionAttachmentFileWithin is uploadSessionAttachmentFile with the time the request may take.
+func (t *Transport) uploadSessionAttachmentFileWithin(ctx context.Context, timeout time.Duration, sessionID string, file *os.File, mimeType, filename string) (id string, err error) {
+	noteTransportAttempt()
+	defer func() { noteTransportResult(http.MethodPost, err) }()
+	return t.uploadSessionAttachmentFileOnce(ctx, timeout, sessionID, file, mimeType, filename)
+}
+
+func (t *Transport) uploadSessionAttachmentFileOnce(ctx context.Context, timeout time.Duration, sessionID string, file *os.File, mimeType, filename string) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -1264,7 +1559,7 @@ func (t *Transport) uploadSessionAttachmentFileOnce(ctx context.Context, session
 		return "", err
 	}
 
-	cctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, "POST", t.baseURL+"/api/runner/sessions/"+sessionID+"/attachments", &body)
 	if err != nil {
@@ -1537,6 +1832,22 @@ func (t *Transport) backgroundWake(sessionID string, wake bgWake) (backgroundWak
 	return receipt, err
 }
 
+// replyFileWakeReceipt is what the control plane did with a reply-file wake: queued a turn of the session, whose id
+// it names (ENQUEUED), or nothing (DROPPED) — the session has ended, or the reply was itself a correction's.
+type replyFileWakeReceipt struct {
+	Outcome string `json:"outcome"`
+	TurnID  string `json:"turnId,omitempty"`
+}
+
+// replyFileWake asks the control plane to queue a turn telling the agent which files turnID's reply linked that
+// could not be attached (requestReplyFileSelfFix).
+func (t *Transport) replyFileWake(sessionID, turnID, message string) (replyFileWakeReceipt, error) {
+	var receipt replyFileWakeReceipt
+	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/reply-file-wake",
+		map[string]string{"turnId": turnID, "message": message}, &receipt, 15*time.Second)
+	return receipt, err
+}
+
 // scheduledWakeupReceipt is what the control plane did with a schedule_wakeup call: holds a wakeup for
 // the session until dueAt, or a loop whose first tick is due then (SCHEDULED), or cancelled what was
 // waiting (CANCELLED). The shapes are docs/long-running-loop-contract.md §1.1's.
@@ -1572,6 +1883,16 @@ func (t *Transport) scheduleWakeup(sessionID string, body map[string]interface{}
 	var receipt scheduledWakeupReceipt
 	err := t.do(nil, "POST", "/runner/sessions/"+sessionID+"/scheduled-wakeup", body, &receipt, taskOpTimeout)
 	return receipt, err
+}
+
+func (t *Transport) rateSubagentRun(sessionID, runID string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(runID); err != nil {
+		return nil, fmt.Errorf("runId: %w", err)
+	}
+	var out json.RawMessage
+	path := "/runner/sessions/" + url.PathEscape(sessionID) + "/subagents/" + url.PathEscape(runID) + "/rating"
+	err := t.do(nil, "POST", path, body, &out, taskOpTimeout)
+	return out, err
 }
 
 // listTaskPage returns one page of tasks plus the cursor that continues it — an empty cursor
@@ -2079,6 +2400,20 @@ func (t *Transport) requestProjectDone(sessionID, id string, body map[string]int
 	}
 	var out json.RawMessage
 	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(id)+"/done-requests", body,
+		&out, taskOpTimeout, sessionHeader(sessionID))
+	return out, err
+}
+
+// requestProjectReopen files a session's request that the account owner reopen a DONE or CANCELLED
+// project, and returns at once: the owner answers on the card. Any session may ask; the session
+// header names the asker. A project already OPEN is 409 PROJECT_ALREADY_OPEN and an ask the owner
+// declined is 409 REOPEN_REQUEST_DECLINED, both travelling as the server raised them.
+func (t *Transport) requestProjectReopen(sessionID, id string, body map[string]interface{}) (json.RawMessage, error) {
+	if err := validatePathSegmentID(id); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doHeaders(nil, "POST", "/runner/projects/"+url.PathEscape(id)+"/reopen-requests", body,
 		&out, taskOpTimeout, sessionHeader(sessionID))
 	return out, err
 }
@@ -2766,6 +3101,17 @@ func (t *Transport) getSession(callerSessionID, orchestrationToken, id string) (
 	return out, err
 }
 
+// sessionTurns reads a bounded page of one of the owner's sessions' turns (`session_turns`). The query
+// is sessionTurnsQuery's; the server bounds the page and every text whatever it says.
+func (t *Transport) sessionTurns(callerSessionID, orchestrationToken, id, query string) (json.RawMessage, error) {
+	if err := validatePathSegmentID(id); err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err := t.doOrchestration("GET", "/runner/sessions/"+url.PathEscape(id)+"/turns"+query, nil, &out, callerSessionID, orchestrationToken)
+	return out, err
+}
+
 func (t *Transport) sendSessionMessage(callerSessionID, orchestrationToken, id string, body interface{}) (json.RawMessage, error) {
 	if err := validatePathSegmentID(id); err != nil {
 		return nil, err
@@ -3031,6 +3377,23 @@ func (t *Transport) writeWikiNote(sessionID string, body interface{}) (json.RawM
 func (t *Transport) draftWiki(sessionID string, body interface{}) (json.RawMessage, error) {
 	var out json.RawMessage
 	_, err := t.doWiki(http.MethodPost, "/runner/wiki/drafts", body, &out, taskOpTimeout, sessionHeader(sessionID), wikiRecordsOnce(body))
+	return out, err
+}
+
+// readWiki is a wiki chat's read of its space (`wiki_read`, contract `chat.read`). Only a read: it is sent again like one.
+func (t *Transport) readWiki(sessionID string, query wikiReadQueryArgs) (json.RawMessage, error) {
+	values := url.Values{}
+	for name, value := range map[string]string{"q": query.Q, "doc": query.Doc, "section": query.Section, "draft": query.Draft, "more": query.More} {
+		if value != "" {
+			values.Set(name, value)
+		}
+	}
+	path := "/runner/wiki/read"
+	if encoded := values.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var out json.RawMessage
+	_, err := t.doWiki(http.MethodGet, path, nil, &out, taskOpTimeout, sessionHeader(sessionID), true)
 	return out, err
 }
 

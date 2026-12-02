@@ -33,12 +33,14 @@ import {
  * and what the pass keeps of an answer. The reads of real rows are `wiki-dossier.pg.spec.ts`'s.
  *
  * Off is the promise everything else stands on, so the bytes are pinned: the digests below were read from the code
- * as it was before the switch existed, on these same records (commit 47ae19fbb).
+ * as it was before the switch existed, on these same records (commit 47ae19fbb). `hash` alone was read again when the
+ * tool lines came to cite their call by tool_use id rather than by its tool_call row's id (project "Remove the
+ * tool_call table"): it covers the sources a line names, and the text and the prompt kept their bytes.
  */
 
 const GOLDEN_OFF = {
   textSha256: 'd3b5e8c5e62c99ca531a13861c079ea6390fc2a1ddb1627986da66fe3bc74259',
-  hash: '9faf849c416400af26ee4b36c1d66855f6cae9fff34f04209970d3669a1237d5',
+  hash: '9b2e65b2db0ee4a5250ba48a8c4ffad57c547a5cd53aeb6857dafe3ae2a992d2',
   promptSha256: 'fe990d5ef312e5648e3f50bb43096b3538509279cde8081598e219f28e0a0ed5',
 };
 
@@ -125,29 +127,39 @@ class Records {
 
   records(): DossierRecords {
     return {
-      session: { id: this.sessionId, title: 'a session', provider: 'claude', model: 'claude-opus-5', status: 'SUCCEEDED', createdAt: moment(0), taskId: null, parentSessionId: null, dispatchOrigin: 'USER' },
+      session: { id: this.sessionId, title: 'a session', provider: 'claude', model: 'claude-opus-5', legacyStatus: 'SUCCEEDED', createdAt: moment(0), taskId: null, parentSessionId: null, dispatchOrigin: 'USER' },
       turns: this.turns, approvals: [], events: this.events,
-      toolCallIds: new Map(this.calls.map((call) => [call.toolUseId, call.id])),
+      toolCallRefs: new Map(this.calls.map((call) => [call.toolUseId, call.toolUseId])),
       task: null, comments: [], receipts: [], blockers: [], tainted: false,
       ...(this.wikiNotes.length > 0 ? { wikiNotes: this.wikiNotes } : {}),
     };
   }
 
-  /** The reads `buildDossier` makes through its reader, answered from the rows above as the SQL answers them. */
+  /**
+   * The reads `buildDossier` makes through its reader, answered from the rows above as the SQL answers them: the
+   * run_event helper's (common/run-event-tool-calls.ts), each a `Prisma.Sql` whose values come flattened in order.
+   */
   reader(): DossierReader {
-    const { calls } = this;
-    const queryRaw = async (strings: TemplateStringsArray, ...values: unknown[]): Promise<unknown[]> => {
-      const sql = strings.join('?');
-      if (sql.includes('"tool_use_id" AS "toolUseId", c."output"')) {
-        const words = values.find((value) => Array.isArray(value) && !value.includes('Write')) as string[];
+    const { calls, sessionId } = this;
+    const paired = (call: (typeof calls)[number]) => ({
+      sessionId, toolUseId: call.toolUseId, name: call.name, input: call.input, output: call.output, isError: false,
+      startedAt: moment(0), finishedAt: moment(0), turnId: null, useEventId: call.id, useSeq: 0, resultEventId: call.id, resultSeq: 0,
+    });
+    const queryRaw = async (query: { strings: readonly string[]; values: readonly unknown[] }): Promise<unknown[]> => {
+      const sql = query.strings.join('?');
+      const arrays = query.values.filter(Array.isArray) as string[][];
+      if (sql.includes('unnest(') && sql.includes('position(')) {
+        // listToolCalls with outputContainsAny: the words are its last array, newest first.
+        const words = arrays[arrays.length - 1]!;
         return calls
           .filter((call) => !['Write', 'Edit', 'MultiEdit'].includes(call.name) && words.some((word) => JSON.stringify(call.output).includes(word)))
           .sort((a, b) => (a.id < b.id ? 1 : -1))
-          .map((call) => ({ toolUseId: call.toolUseId, output: call.output }));
+          .map(paired);
       }
-      if (sql.includes('FROM "tool_call" c')) {
-        const ids = values.find(Array.isArray) as string[];
-        return calls.filter((call) => ids.includes(call.id));
+      if (sql.includes(`u."payload"->>'id' = ANY(`)) {
+        // toolCallsInSession: the tool_use ids are its one array.
+        const ids = arrays[0]!;
+        return calls.filter((call) => ids.includes(call.toolUseId)).map(paired);
       }
       return [];
     };
@@ -469,7 +481,7 @@ test('what bears on a note is carried: the tool line that names its words, and t
   /** The dossier's line for the tool call whose tool_use event is `id`. */
   const line = (id: string) => {
     const use = s.events.find((event) => event.id === id)!;
-    return dossier.sources.find((one) => one.id === s.records().toolCallIds.get(use.toolUseId!));
+    return dossier.sources.find((one) => one.id === s.records().toolCallRefs.get(use.toolUseId!));
   };
 
   assert.match(dossier.text, /\$ bash \.claude\/skills\/release\/release\.sh next → ok: line one of a long result … tagging v0\.1\.2-beta\.104/u,

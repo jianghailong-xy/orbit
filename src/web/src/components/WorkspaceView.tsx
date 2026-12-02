@@ -1,7 +1,12 @@
 import {
   COORDINATOR_HANDOFF_COPY,
+  ownerRequestRowWord,
   managedSetupState,
   firstSessionProvider,
+  TRASH_RETENTION_DAYS,
+  type CoordinatorHandoffSuccessor,
+  type LinkPreview,
+  type LinkPreviewsResponse,
   type MergeRecoveryAction,
   type ProjectSidebarTaskCounts,
   type SessionCoordinatorHandoff,
@@ -27,6 +32,7 @@ import {
   EditOutlined,
   EllipsisOutlined,
   EyeOutlined,
+  ExclamationCircleFilled,
   ExclamationCircleOutlined,
   ExportOutlined,
   FieldTimeOutlined,
@@ -41,26 +47,35 @@ import {
   MoreOutlined,
   SettingOutlined,
   PaperClipOutlined,
+  FolderOpenOutlined,
   PauseCircleOutlined,
+  PauseOutlined,
+  PlayCircleOutlined,
   PictureOutlined,
   PlusOutlined,
+  ProjectOutlined,
   PushpinFilled,
   PushpinOutlined,
   RightOutlined,
   SearchOutlined,
+  TagOutlined,
   TeamOutlined,
   ThunderboltOutlined,
   UndoOutlined,
+  UnorderedListOutlined,
 } from '@ant-design/icons';
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AgentToolsDrawer, agentToolsMenuStatus } from './AgentToolsDrawer';
+import { useReportChatOnScreen } from './BootGate';
 import {
   applyReferencePick,
+  chipDeletionRange,
   materializeReferences,
   referenceToken,
+  sigilOf,
   type ReferenceMap,
 } from '../lib/composerRefs';
-import { WAITING_ON_YOU } from '../lib/ownerRequests';
+import { publicId, targetForPageURL } from '../lib/orbitLink';
 import {
   ContextActions,
   CoordinatorHandedOverBanner,
@@ -93,8 +108,10 @@ import {
 } from '../lib/transcriptDeepLink';
 import { plainPreview } from '../lib/plainPreview';
 import { navigateWithPaneSlide, showsConversation } from '../lib/paneTransition';
+import { setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
 import {
   type ComponentProps,
+  type CSSProperties,
   type Dispatch,
   type DragEvent as ReactDragEvent,
   Fragment,
@@ -103,6 +120,7 @@ import {
   type RefObject,
   type SetStateAction,
   type TouchEvent as ReactTouchEvent,
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -111,11 +129,12 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useMatch, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import { copyText } from '../lib/clipboard';
 import { REPO_CLEANUP_QUEUED, repoCleanupConfirm } from '../lib/repoCleanup';
 import { routeId, encodeId } from '../lib/idCodec';
-import { useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
+import { TASK_COLUMN_QUERY, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
+import { rememberTaskRunSidebar, taskRunSidebarClosed } from '../lib/taskRunSidebar';
 import {
   dragOffset,
   isFullSwipe,
@@ -123,10 +142,8 @@ import {
   sessionMovable,
   sessionSwipeActions,
   settleSwipe,
-  swipeActionsOnScreen,
-  swipeGeometry,
-  swipeWidths,
-  SWIPE_ACTION_WIDTH,
+  actionGeometry,
+  actionWidths,
   type SwipeAction,
   type SwipeGeometry,
   type SwipeSide,
@@ -134,6 +151,15 @@ import {
 import { useControlPlaneLive, useRefreshSessionLists } from '../lib/useControlPlane';
 import { listPollMs, pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
 import { useSessionProjectData } from '../lib/useSessionProjectData';
+import { listingFolderRows, listingProjectRows, sessionListingView } from '../lib/sessionListing';
+import {
+  dropProjectFromListings,
+  listingEntryCount,
+  listingRows,
+  patchListingRows,
+  patchListings,
+  type SessionListingPage,
+} from '../lib/sessionListingData';
 import {
   workspacesQuery,
   type Me,
@@ -143,33 +169,49 @@ import {
   sessionQuery,
   sessionFoldersQuery,
   type SessionListView,
+  sessionListingQuery,
   sessionsQuery,
   sessionTagsQuery,
   ownerConfirmationQuery,
   openProjectsQuery,
+  sessionSearchQuery,
   projectDetailsQuery,
   projectSessionsQuery,
   PROJECT_SESSION_REFRESH_MS,
   runnersQuery,
+  workspaceSessionCountsQuery,
   pendingCriteriaDecisionsQuery,
   pendingDecisionsQuery,
-  projectIntegrationQuery,
   projectMergedPromotionsQuery,
   projectOpenItemsQuery,
   projectPromotionQuery,
   sessionCreatedTasksQuery,
   watchesQuery,
   projectDependencyGraphQuery,
+  ownerRequestsQuery,
 } from '../lib/queries';
-import { SEARCH_HINT, openSessionSearch } from './SessionSearch';
-import { SessionMoveModal, type MoveDialogSession } from './SessionMoveModal';
+import { SEARCH_HINT, openSessionSearch, setSessionSearchScope } from './SessionSearch';
+import { SessionMoveModal, useSessionFolderFiling, type MoveDialogSession } from './SessionMoveModal';
+import {
+  SESSION_DRAG_TYPE,
+  dragCarriesFiles,
+  dragCarriesSession,
+  dragEdgeScrollStep,
+  folderDropVerdict,
+  sessionRowDraggable,
+  type DraggedSession,
+} from '../lib/sessionDrag';
 import {
   FOLDER_COPY,
   MOVE_COPY,
   folderDeleteFailure,
   folderNameDraft,
+  folderPageEmpty,
   folderNameFailure,
+  filedListPage,
   listShowsFolders,
+  placedByOwnFiling,
+  sessionsInFolder,
   SCHEDULED_RUNS_COPY,
   SCHEDULED_RUNS_FOLDER,
   type SessionFolderRow,
@@ -178,28 +220,40 @@ import { rememberListFolder } from '../lib/workspaceListFolder';
 import {
   SESSION_LANDINGS_COPY,
   SESSION_PROJECT_COPY,
+  PROJECT_ROW_FULL_SWIPE,
+  projectAbbreviation,
+  projectStateAction,
   landingsRowSummary,
   listShowsProjects,
   projectSessionsButtonActive,
   sessionProjectListing,
   sourceLandingLabel,
+  type ProjectRowPause,
+  type ProjectStateAction,
   type SessionProjectRow,
   type SessionProjectEntry,
 } from '../lib/sessionProjects';
+import { moveProject } from './ProjectRunSettings';
 import { SidebarNavIcon } from './SidebarNavIcon';
+import { HeaderMoreIcon, HeaderShareIcon } from './SessionHeaderIcons';
 import {
   type SessionTagRef,
+  compareListed,
+  sessionElapsed,
+  sessionListedAt,
+  sessionListSectionOptions,
   sessionTagSections,
   sessionTimeSections,
   sessionsWithTag,
 } from '../lib/sessionGrouping';
 import {
   type ConfiguredProvider,
-  clampPermissionModeForModel,
+  clampPermissionModeForEngine,
   fallbackPermissionMode,
   permissionModeSupported,
   contextWindowFor,
   DEFAULT_MODEL,
+  DEFAULT_PERMISSION_MODE,
   defaultEngineOf,
   defaultModelFor,
   effectiveSessionEffort,
@@ -258,14 +312,18 @@ import {
   type ContextSeedState,
 } from '../lib/contextSeed';
 import { InitializeGitSteps, SessionOutputs } from './SessionOutputs';
-import { SessionBrowserChip } from './SessionBrowserChip';
 import { mergeRepairLoopLive } from './MergeRecoveryPanel';
-import { BrandMark, NewSessionProviderHero } from './NewSessionProviderHero';
+import { pullRequestCard } from './LandingPullRequest';
+import { BrandMark, NewSessionProviderHero, type NewSessionPlace } from './NewSessionProviderHero';
+import { orderWorkspaces, workspaceRunnerId } from '../lib/workspaceOrder';
+import { runnerUpdateIndicator } from '../lib/runnerUpdateIndicator';
 import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
-import { MachineSetupCard, RevealedOnArrival, setupCredentialOf } from './MachineSetupCard';
+import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
+import { startHistoryImport } from '../lib/claudeHistoryImport';
 import { ManagedRunnerNotice } from './ManagedRunnerNotice';
 import { useNewAccount } from './WelcomeCard';
 import type { LoginEngine } from '@orbit/shared';
+import { useDriveEnabled } from '../lib/driveSwitch';
 import { managedRowOf, managedRunnerStatusQuery, useManagedRunnerId, type ManagedRunner } from '../lib/managedRunner';
 import { MANAGED_RUNNER_COPY } from '@orbit/shared';
 import {
@@ -283,6 +341,7 @@ import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
 import { SessionAgentsStrip } from './SessionAgentsStrip';
 import { SessionWatchBadges, SessionWatchStrip } from './WatchRelations';
+import { WatchEditorModal } from './WatchEditor';
 import { WatchWakeNamesCtx } from './WatchWakeCard';
 import { ExchangeTreeCtx, type ExchangeTree } from './OrbitExchangeFold';
 import { idKey as exchangeIdKey, upstreamFromGraph } from '../lib/orbitExchangeFold';
@@ -295,7 +354,8 @@ import {
   watchingWord,
   type SessionWatching,
 } from '../lib/watches';
-import { isQueuedWatchWake, returnsToComposer } from '../lib/queuedTurnRestore';
+import { isQueuedWatchWake, queuedSubagentWake, returnsToComposer } from '../lib/queuedTurnRestore';
+import { queuedJobWake } from '../lib/bgJobCard';
 import {
   api,
   ApiError,
@@ -304,13 +364,17 @@ import {
   completeSession,
   cancelAutoRetry,
   cancelQueuedTurn,
+  runQueuedSessionNow,
+  startSessionAnyway,
   steerQueuedTurn,
   adoptSessionBranch,
+  dismissMergeFailure,
   commitSession,
   createMergeRepairSession,
   createInteractiveSession,
   createSessionFolder,
   deleteSession,
+  emptySessionTrash,
   deleteSessionFolder,
   cleanUpWorkspaceRepo,
   enableWorkspaceIsolation,
@@ -344,7 +408,9 @@ import {
   retryReplyTranslation,
 } from '../api';
 import { DshRepairCard } from './Transcript';
-import type { TranslationActionResponse } from '@orbit/shared';
+import { useAgentFix } from './AgentFix';
+import { sandboxFixTarget } from '../lib/agentFix';
+import type { SessionSearchHit, TranslationActionResponse } from '@orbit/shared';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import {
   agentLanguageOf,
@@ -367,13 +433,15 @@ import {
 } from './RunNeverStartedCard';
 import { claudeRegionHeld, claudeRegionHeldWords, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../lib/dshRuntime';
-import { AntigravityRepairCard, antigravityRepair, AttachmentImage, QueuedFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, QueuedUserTurn, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
+import { DriveFilePicker } from './drive/DriveFilePicker';
+import { AntigravityRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
 import { approvalAction, delegateCallOfApproval, delegateDescription, useSubagentRuns } from '../lib/subagentRuns';
 import {
   SessionDecisionStrip,
+  type StripPart,
   decisionRowKey,
   revealCriteriaCard,
   revealCard,
@@ -389,21 +457,24 @@ import {
   type CriteriaDecisionReply,
 } from './CriteriaDecisionCard';
 import { AnsweredQuestionCard, CoordinatorQuestions, closedQuestionRows, coordinatorQuestions } from './CoordinatorQuestionCard';
-import { useSessionOwnerRequestInserts } from './OwnerRequestCard';
-import { useScheduleRunOfSession, useSessionScheduleInserts } from './ScheduleCards';
+import { useSessionOwnerRequestInserts, useSessionOwnerRequestPointers } from './OwnerRequestCard';
+import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleInserts } from './ScheduleCards';
 import {
   OWNER_REQUEST_CHAT_PLACEHOLDER,
   OWNER_REQUEST_CHAT_PREFIX,
   ownerRequestChatContext,
+  COMPLETE_WITH_QUESTIONS_COPY,
+  questionsCompleteEnds,
   type OwnerRequest,
 } from '../lib/ownerRequests';
-import { useCrossingDecisionCards } from './CrossingDecisionCard';
+import { taskMoveSignal, useCrossingDecisionCards } from './CrossingDecisionCard';
 import { AnsweredQuestionsCtx } from './OwnerAnswerLine';
 import { answeredItemKey, answersHandedOver } from '../lib/ownerAnswer';
 import {
   ItemAsCard,
   exceptionCardRows,
   isOwnerExceptionCard,
+  resumeFuse,
   openItemChatBanner,
   openItemChatContext,
 } from './ProjectProgressStatus';
@@ -423,7 +494,10 @@ import { Glyph, landingCard } from './ProjectPanoramaHeader';
 import { SessionRecapCard, readHiddenRecap, recapHideKey, rememberHiddenRecap } from './SessionRecapCard';
 import { LandingJobsSheet } from './LandingJobsSheet';
 import { LandingLink } from './LandingLink';
+import { LandingFixAgainLine, SessionProjectLandingFixes } from './LandingFixCard';
+import { LANDING_FIX_COPY, heldByItsSession } from '../lib/landingFix';
 import { SessionProjectLandings } from './SessionProjectLandings';
+import { TerminalsNeedsYouRow } from './TerminalRequests';
 import { ProjectLandingsWindow } from './ProjectLandingsWindow';
 import { ProjectLandingCard } from './ProjectLandingCard';
 import { ProjectStartDialog } from './StartProjectCard';
@@ -491,17 +565,34 @@ import {
 import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
 import { UNDER_REVIEW, underReviewLine } from './OwnerConfirmationReview';
 import { ComposerMirror } from './ComposerMirror';
+import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
+import { infraMentions, OS_LABEL, runnerTitle, type MentionPick as AtPick } from '../lib/atMentions';
+import { machineOs } from '../lib/machineOs';
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
 import { ShareModal } from './ShareModal';
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
+import { HtmlFilePanel } from './HtmlFileView';
 import type { Runner } from './TasksSidePanel';
 import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
+import { RenameField } from './RenameField';
 import { Button } from './ui/Button';
+import { Checkbox } from './ui/Checkbox';
 import { ProjectSessionsSheet } from './ProjectSessionsSheet';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Image } from './ui/Image';
 import { Menu, type MenuItem } from './ui/Menu';
+import {
+  SessionListRow,
+  setTitleDragImage,
+  useRowKeyFocus,
+  type SessionRowController,
+  type SessionRowPress,
+  type SessionRowSwipe,
+  type SessionRowSwipeButton,
+  type SessionRowSwipeState,
+} from './SessionListRow';
+import { SessionListWindow, type SessionListWindowHandle } from './SessionListWindow';
 import { Popover } from './ui/Popover';
 import { RunnerUpdateIndicator } from './RunnerUpdateIndicator';
 import { RunnerUpdateLaterMenu } from './RunnerUpdateLater';
@@ -510,7 +601,17 @@ import { runnerTakesUpdateNow } from '../lib/runnerUpdateNow';
 import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
 import { Textarea } from './ui/Textarea';
-import { Tooltip } from './ui/Tooltip';
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { modeChangeInserts } from './PermissionModeLine';
+import { ModeCapsuleValue, ModeOptionLabel, ModeReason, useModeCapsule } from './ModeCapsule';
+import {
+  autoMenuNote,
+  type ModeCapsule,
+  modeCorrectionRefusals,
+  pickBecomesAccountDefault,
+  standingRefusal,
+} from '../lib/sessionPermissionMode';
+import { usePermissionModeChangeHistory } from '../lib/permissionModeChangeHistory';
 import type {
   SessionSourceLanding,
   SessionTurnIntent,
@@ -549,17 +650,20 @@ import {
   CLONE_RETRY_FAILED,
   composerPlaceholderFor,
 } from '../lib/machineSetupCopy';
-import { githubRepositoryOf, hearClone, retryClone } from '../lib/workspaceClone';
+import { cloneHeardOf, githubRepositoryOf, hearClone, retryClone, useCloneHeard, useCloneHeardVersion } from '../lib/workspaceClone';
+import { CloneWaitNotice, useCloneWait } from './CloneWaitNotice';
 import { bindingPlanUsageRow, currentPlanUsageRows, modelPlanUsage } from '../lib/planUsage';
 import { useToast } from '../lib/toast';
 import { showToast } from '../lib/toastStore';
-import { setSessionTags } from '../lib/sessionTags';
+import { rememberSessionTag, setSessionTags } from '../lib/sessionTags';
+import { useSessionTagLevel } from './SessionTagPicker';
 import {
   isSessionBusy,
   isSessionLive,
   isSessionTerminal,
   SESSION_ACTIVITY_WORD,
   sessionActivityOf,
+  sessionWaitingOnOf,
   sessionEndedBanner,
   sessionIsStarting,
   sessionLifecycleLabel,
@@ -569,6 +673,18 @@ import {
   sessionRunStateOf,
   sessionRunStatusOf,
 } from '../lib/sessionState';
+import {
+  sessionDisplayState,
+  sessionDisplayText,
+  sessionMarks,
+  sessionReleasedByMove,
+  sessionRowIcons,
+  sessionRowMarks,
+  sessionRunnerStopped,
+  RUNNER_STOPPED_LINE,
+  type SessionRowIcon,
+} from '../lib/sessionDisplay';
+import { SessionCreatedTasksIcon, SessionMarkChips, SessionRowIcons, SessionStateGlyph } from './SessionStateDisplay';
 import { deliveryFailureExplanation, offersSteerWithdraw, steerDeliveryState } from '../lib/steerDelivery';
 import { backgroundWorkIsActive, isSessionTurnActive, outlivingSessionWork } from '../lib/sessionActivity';
 import { MainCheckoutCtx, type MainCheckoutTarget } from '../lib/mainCheckout';
@@ -582,7 +698,7 @@ import { coordinatorDeliverySentence, parseCoordinatorDelivery } from '../lib/co
 import { trashNoteWhen } from '../lib/trashNote';
 import { transcriptPlaceholder } from '../lib/transcriptPaint';
 import { useDelayedFlag } from '../lib/useDelayedFlag';
-import { queuedTurnEvent } from '../lib/acceptedUserTurn';
+import { type AcceptedUserTurn, acceptedUserTurnEvent, queuedTurnEvent } from '../lib/acceptedUserTurn';
 import { turnPlacementOf } from '../lib/turnPlacement';
 import { commitFailureCopy, resolveCommitPrompt } from '../lib/commitFailure';
 import { defaultSessionTurnIntent } from '../lib/sessionTurnIntent';
@@ -593,6 +709,17 @@ import {
   resolveConflictLogicalSendToken,
   type LogicalSendToken,
 } from '../lib/composerSendState';
+import {
+  answerDeadline,
+  dropPendingSend,
+  isSendNotAnswered,
+  markNotSent,
+  newestSeq,
+  SendNotAnsweredError,
+  STOP_NOT_ANSWERED,
+  withPendingSend,
+} from '../lib/pendingSend';
+import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
   TASK_RUN_RESEND_MAX_ATTEMPTS,
@@ -627,9 +754,13 @@ import {
   runnerUpdatingTag,
   runnerUpdatingTitle,
   runnerUpdatingWaited,
+  cloneRowLabel,
   queuedLabel,
   queuedNoticeVisible,
   queuedTitle,
+  DISK_LOW_START_ANYWAY,
+  DISK_LOW_START_ANYWAY_FAILED,
+  isDiskLowHeld,
   runnerSlotUsage,
   startingDescription,
   startingLabel,
@@ -641,18 +772,28 @@ import {
 import {
   CAPACITY_HELD_LINE,
   capacityHeldHint,
-  capacityHeldMessageText,
   capacityHeldTag,
+  capacityHeldPop,
   capacityHeldTitle,
   capacityHeldWaited,
   isCapacityHeld,
+  RUN_NOW,
+  RUN_NOW_FAILED,
+  runNowNote,
+  runningOverLimitHint,
+  runningOverLimitTag,
   type CapacityGate,
+  type RunningOverLimit,
+  type SlotMeter,
+  slotWaitGate,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
 import { SessionConversation } from './SessionConversation';
 import { useWikiChatSessionCards } from './WikiDraftCard';
 import { currentPromptSuggestion, offeredPromptSuggestion } from '../lib/promptSuggestion';
-import { useOpenTaskOverPage } from '../lib/taskInPlace';
+import { useCloseTaskOverPage, useOpenTaskOverPage, useShowTaskOverPage, useTaskOverPage } from '../lib/taskInPlace';
+import { setTaskColumnProject } from '../lib/taskColumnProject';
+import { closeHtmlFile, registerHtmlFilePanel, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import {
   OPTIMIZE_SHORTCUT,
   optimizedSendOf,
@@ -660,6 +801,7 @@ import {
   type OptimizedInsert,
   type PromptOptimizerTarget,
 } from './PromptOptimizer';
+import { useProjectIntegration } from '../lib/pollOwner';
 
 // The queue's types live with the stream that keeps the queue (lib/useSessionStream); the modules
 // and tests that import them from here still can.
@@ -724,6 +866,29 @@ interface ComposerSendVars {
   /** Sent by no composer (Compact, from the Context popover): the composer has nothing to do with it,
    *  and what it holds may be somebody's next thought. */
   held?: boolean;
+  /** Drawn in the transcript as a pending bubble from the press on (lib/pendingSend): the key of
+   *  that bubble. Its words left the composer at the press, so the answer never touches the box. */
+  pendingKey?: string;
+  /** The pending bubble's own key on the wire, kept for its Retry so a send that did arrive is not
+   *  taken twice. */
+  clientTurnId?: string;
+  /** A new session's first message waiting as a bubble: the create request's own key, so its Retry
+   *  answers with the session a lost answer may already have made (migration 1730). */
+  clientRequestId?: string;
+}
+
+/** Navigation state for opening a project's page from here: its "← Back" comes back to this
+ *  page (read off the browser's own URL — useLocation() trails it by a render) instead of the list. */
+function returnHereState(): { returnTo: string } {
+  return { returnTo: window.location.pathname + window.location.search };
+}
+
+/** A send's files, as a pending bubble draws them and as Put back stages them again. */
+function pendingAttachmentsOf(vars: ComposerSendVars): { id: string; mime?: string; name?: string }[] {
+  return [
+    ...vars.images.flatMap((im) => (im.id ? [{ id: im.id, mime: im.mime || 'application/octet-stream', name: im.name }] : [])),
+    ...(vars.attachmentIds ?? []).map((id) => ({ id })),
+  ];
 }
 
 // The image types Claude takes as inline content blocks: shown as a thumbnail and capped
@@ -762,6 +927,17 @@ const PERMISSION_TO_MODE: Record<string, string> = Object.fromEntries(
   Object.entries(MODE_TO_PERMISSION).map(([label, value]) => [value, label]),
 );
 const MODE_OPTIONS = Object.keys(MODE_TO_PERMISSION);
+
+type RecordedMode = { actualPermissionMode?: string | null; actualPermissionModeAt?: string | null };
+/** The mode the server last recorded a session's engine running in, from whichever of its list row and its
+ *  detail recorded it later: the row moves first (the Open list draws the column), the detail on its own read. */
+function newerRecordedMode(row: RecordedMode | null | undefined, detail: RecordedMode | null | undefined): string | null {
+  const rowAt = Date.parse(row?.actualPermissionModeAt ?? '');
+  const detailAt = Date.parse(detail?.actualPermissionModeAt ?? '');
+  if (!row?.actualPermissionMode) return detail?.actualPermissionMode ?? null;
+  if (!detail?.actualPermissionMode) return row.actualPermissionMode;
+  return detailAt > rowAt ? detail.actualPermissionMode : row.actualPermissionMode;
+}
 
 // New-session hotkey hint. The chord itself accepts ⌘/Ctrl on every platform; only the
 // label differs — ⌘ on macOS, Ctrl elsewhere (matches ApprovalPanel's convention). The
@@ -998,6 +1174,37 @@ function ContextWindowIndicator({
   );
 }
 
+/** Copy for rows picked with Shift/⌘-click and for emptying Trash (docs/mocks/session-multi-select-trash). */
+const PICKED_COPY = {
+  sessions: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
+  menu: (action: PickedAction, n: number) =>
+    action === 'complete' ? `Complete ${n}`
+      : action === 'delete' ? `Move ${n} to Trash` : action === 'restore' ? `Move ${n} to Open` : `Delete ${n} Permanently…`,
+  clear: 'Clear selection',
+  filed: (n: number, folder: string | null) =>
+    `${n === 1 ? '1 session' : `${n} sessions`} ${folder ? `moved to “${folder}”` : 'moved out of their folders'}`,
+  selectAll: 'Select all',
+  purgeTitle: (n: number) => `Delete ${n === 1 ? '1 session' : `${n} sessions`} permanently?`,
+  purgeBody: (n: number) =>
+    `${n === 1 ? 'This session and its' : `These ${n} sessions and their`} full transcripts will be permanently deleted. This cannot be undone.`,
+  questionsTitle: (sessions: number) =>
+    `${sessions === 1 ? 'One of them has' : `${sessions} of them have`} questions waiting on you`,
+  questionsBody: 'Completing them withdraws those questions unanswered, and each session goes ahead as if nobody answered.',
+  cannotComplete: (n: number) => `${n === 1 ? '1 session' : `${n} sessions`} can't be completed right now`,
+  emptyTitle: 'Empty Trash?',
+  // The count when the whole Trash is loaded, as Gmail's "This action will affect all N conversations".
+  emptyBody: (workspace: string | null, n: number | null) => {
+    const where = `${workspace ? `${workspace}'s` : 'this'} Trash`;
+    if (n == null) return `Every session in ${where} and its full transcript will be permanently deleted. They cannot be recovered.`;
+    if (n === 1) return `The 1 session in ${where} and its full transcript will be permanently deleted. It cannot be recovered.`;
+    return `All ${n} sessions in ${where} and their full transcripts will be permanently deleted. They cannot be recovered.`;
+  },
+  // What the reaper does on its own (apiserver reaper.service.ts), said where the Trash is listed.
+  retention: `Auto-deletes after ${TRASH_RETENTION_DAYS} days`,
+} as const;
+
+type PickedAction = 'complete' | 'delete' | 'restore' | 'purge';
+
 // The slices of the session list, in menu order. Open is the overwhelmingly common
 // one, so the other two live in the header's scope menu rather than a permanent tab row.
 type SessionView = SessionListView;
@@ -1008,9 +1215,9 @@ const SESSION_VIEWS: { value: SessionView; label: string }[] = [
 ];
 
 // How close to the end of the loaded session list the scroll has to get before the next
-// page is asked for — roughly a couple of rows, so the list is already widened by the time
-// the user reaches the bottom.
-const SESSION_LOAD_MORE_PX = 240;
+// page is asked for — the last row in view this many items from the end, so the list is already
+// widened by the time the user reaches the bottom.
+const SESSION_LOAD_MORE_ROWS = 4;
 /** How long a finger rests on a phone's session row before its menu opens, as iOS's context menu. */
 const LONG_PRESS_MS = 500;
 
@@ -1031,12 +1238,30 @@ const PROJECT_COLUMN_FOLDED_KEY = 'orbit.projectColumnFolded';
 // Narrower than this, the conversation does not take the column beside it: the column folds by itself,
 // and unfolds again once the window is wide enough (owner 2026-11-11, board 4).
 const PROJECT_COLUMN_MIN_CONVERSATION = 480;
+// Session settings as a column in the project column's slot (docs/mocks/session-settings-column): its own width.
+const SETTINGS_COL_KEY = 'orbit.settingsColWidth';
+const SETTINGS_COL_MIN = 300;
+const SETTINGS_COL_DEFAULT = 340;
+// The conversation may narrow further beside its settings than beside the project column before the column has to
+// lie over it: the settings are a passing look, and floating them is what the column replaced.
+const SETTINGS_MIN_CONVERSATION = 360;
+// An HTML file a reply linked, in the same slot (docs/mocks/html-preview-panel): its own width, wider than a
+// list's, since a mock board is drawn for a desktop. The conversation may narrow to 360px beside it, as beside its
+// settings: the reply that explains the board is short, and looked at in passing. With less room it lies over the
+// conversation, as the project column does.
+const HTML_COL_KEY = 'orbit.htmlColWidth';
+const HTML_MIN_CONVERSATION = 360;
+const HTML_COL_MIN = 360;
+const HTML_COL_DEFAULT = 700;
 const SESSION_COL_MIN = 200;
 const SESSION_COL_MAX = 560;
 const SESSION_COL_DEFAULT = 320;
 
-// Whether the session list's Pinned section is folded to its heading, persisted across reloads.
-const PINNED_COLLAPSED_KEY = 'orbit.sessionPinnedCollapsed';
+// The session list's sections that fold to their heading, each with the key that persists it across reloads.
+const FOLD_KEYS: Record<string, string> = {
+  Pinned: 'orbit.sessionPinnedCollapsed',
+  'Needs you': 'orbit.sessionNeedsYouCollapsed',
+};
 
 // Two taps on the composer this close in time and place are one double-tap (the platforms' own
 // double-tap window).
@@ -1051,25 +1276,40 @@ const LOAD_OLDER_AT = 400;
 // deepest session in this deployment, so it bounds a runaway without being a working limit. A
 // session deeper than that keeps the control, and a second press carries on from where it left.
 const JUMP_TO_START_PAGES = 30;
+// The same ceiling on the pages the pill's search for the person's question may pull in.
+const MINE_SEARCH_PAGES = JUMP_TO_START_PAGES;
 // How long a pinned transcript's tail has to sit out of view, with no content update in between,
 // before the jump-to-bottom button offers it anyway (`stranded`; the clients' ConsoleView waits the
 // same). The follow a content update triggers lands just after the rows grew, and the gap read in
 // between — the normal state while a reply streams — must not flash the button.
 const STRANDED_AFTER_MS = 400;
-// What the sticky bar calls a turn the person typed — the only turn it ever names. A turn the control
-// plane opened (a card carrying `data-orbit-round`) is nobody's question: the owner ruled on
-// 2026-11-14 that machine messages never appear on the bar, so over one the bar is hidden.
-const STICKY_LABEL = 'Your question';
+// How long a card the transcript was opened at is held in place with nothing moving it (see
+// landingRef): long enough for the rest of the first page, the receipts read beside it, translations
+// and images to land above it, short enough that a reader who never touches the scroller is not held
+// against a conversation that keeps changing.
+const LANDING_QUIET_MS = 5000;
+// How long a project row's request to open at a waiting card stands with no such card drawn: one
+// answered elsewhere before the open is never drawn, and a request left standing fired on whatever
+// waiting card appeared later, moving a reader by then reading something else.
+const WAITING_REVEAL_EXPIRES_MS = 10_000;
 /** A card still waiting on the reader, in the order the transcript draws them: a tool approval or
  *  question, a request Orbit's owner door asked, a coordinator's question not yet answered, an open
  *  item. Answered and snoozed forms carry none of these. On a phone a coordinator's question is its
  *  `ReviewCard` preview, the form itself in the dialog the preview opens: the preview is the one
- *  in the transcript, under the card's `question-<itemId>` id. */
+ *  in the transcript, under the card's `question-<itemId>` id. An answered question's record is a
+ *  `review-card` under `question-record-<itemId>`, drawn inside the transcript above the open one,
+ *  so it is excluded by name: matching it sent the row to the oldest record loaded. */
 export const WAITING_CARD_SELECTOR =
-  '[data-waiting-card], .owner-request-card, .coordinator-question:not(.answered-question), .review-card[id^="question-"], [data-open-item]';
-/** How far below the scroller's top edge a revealed waiting card's top comes to rest: clear of the
- *  floating "Jump to the beginning" pill when the transcript has one (`.chat-older-top`). */
-export const waitingCardGap = (olderPill: boolean): number => (olderPill ? 48 : 12);
+  '[data-waiting-card], .owner-request-card, .coordinator-question:not(.answered-question), .review-card[id^="question-"]:not(.answered-question-inline), [data-open-item]';
+/** How far below the scroller's top edge a revealed waiting card's top comes to rest: a little air
+ *  above the card. It used to clear the "Jump to the beginning" pill floating over the transcript;
+ *  that pill is in the header now, outside the scroller. */
+export const WAITING_CARD_GAP = 16;
+/** How long a page of older messages may take before the top pill says "Loading earlier messages…":
+ *  under a second, so a fast page shows nothing and a slow one is not a silent stall at the top. */
+const LOADING_OLDER_SHOW_AFTER_MS = 1000;
+/** Once said, how long it stays at least, so a page landing just after the delay does not flash it. */
+const LOADING_OLDER_MIN_SHOWN_MS = 500;
 
 // Shell-style composer history, kept per-session in localStorage so the Up/Down arrows
 // recall only this session's recently sent prompts (never another session's). Stored
@@ -1121,6 +1361,13 @@ const fmtTime = (d?: string): string => {
     minute: '2-digit',
     hour12: false,
   });
+};
+
+/** A row's time (contracts/session-list-order.fixtures.json): how long the turn has run while its spinner shows, nothing if
+ *  the server sent no start, and otherwise when the row was listed, so the time agrees with where the row sits. */
+export const sessionRowTime = (s: any): string => {
+  if (statusGlyphMotion(s) === 'spinner') return s.currentTurnStartedAt ? sessionElapsed(s.currentTurnStartedAt) : '';
+  return fmtTime(sessionListedAt(s) ?? undefined);
 };
 
 // Shorten a tool id for the live status line: mcp__orbit__task_create -> task_create;
@@ -1191,9 +1438,12 @@ type ParkedWork = { text: string; kind: OutlivingWork; active: boolean };
 // The words for a wait that will resume this parked session: the caller's own for the watches it
 // holds (`watching`), else the server's word when it says something else will (activity WAITING — a
 // scheduled wake-up, an armed auto-retry, a watch the caller did not hand in). Null when nothing
-// will, which is the only parked session that is really waiting for your reply.
+// will, which is the only parked session that is really waiting for your reply. Null for a session the server calls
+// IDLE: a wake to come is no reason to say anything special about it (the owner, 2026-11-27).
 const resumeWords = (s: any, watching?: string | null): string | null =>
-  watching ?? (sessionActivityOf(s) === 'WAITING' ? SESSION_ACTIVITY_WORD.WAITING : null);
+  sessionDisplayState(s)?.phase === 'IDLE'
+    ? null
+    : watching ?? (sessionActivityOf(s) === 'WAITING' ? SESSION_ACTIVITY_WORD.WAITING : null);
 const parkedWorkLabel = (s: any): ParkedWork | null => {
   const kind = outlivingSessionWork(s);
   if (!kind) return null;
@@ -1201,6 +1451,12 @@ const parkedWorkLabel = (s: any): ParkedWork | null => {
     ? { text: subagentRunningLabel(s.runningSubagentCount), kind, active: true }
     : { text: bgRunningLabel(s.runningBgCount), kind, active: backgroundWorkIsActive(s) };
 };
+
+// A queued turn the server says is on hold (`waitingOn` HOLD: the dispatch pause, a paused account, an
+// unavailable provider) where the queue would otherwise say only "Queued": no gate of a runner names it.
+const holdWord = (s: any): string | null =>
+  sessionWaitingOnOf(s) === 'HOLD' && s.queuedReason === null ? ON_HOLD_LABEL : null;
+const ON_HOLD_LABEL = 'On hold';
 
 // The line shown under a session title. For a LIVE (openable) session that's working we
 // surface its current state — the tool in flight, that it's blocked on you, or a bare
@@ -1322,9 +1578,9 @@ const waitingLabel = (s: any): string => {
   if (s.waitingKind === 'START_REQUEST') return READY_TO_START;
   if (s.waitingKind === 'DONE_REQUEST') return PROJECT_DONE_COPY.readyToClose;
   if (s.waitingKind === 'RECORD_AS_DONE') return PROJECT_DONE_COPY.recordAsDoneRow;
-  // An owner request this session filed (a step, a decision, a key, a confirmation): its card's words.
-  if (s.waitingKind === 'OWNER_REQUEST') return WAITING_ON_YOU;
-  return 'Waiting for approval';
+  // What a session asked of you (`request_owner_action`), all of one kind, in that kind's word, and
+  // task moves waiting on you: "Approve task move" / "Approve N task moves".
+  return ownerRequestRowWord(s) ?? 'Waiting for approval';
 };
 
 // `watching` is this session as an observer — what its row says about the live watches that will
@@ -1363,6 +1619,12 @@ export const sessionLine = (
   // produced nothing since the wait began, so that preview would echo the message back as though it
   // were being answered (see waitingNoticeFor). Blue, because this is progress — just not the
   // agent's yet.
+  // Its runner stopped cleanly (the server's runnerAway): nothing runs, so no running line; it resumes when the
+  // runner starts again.
+  if (live && sessionRunnerStopped(s)) return { text: RUNNER_STOPPED_LINE, tone: 'queued' };
+  // A claim a full runner keeps waiting for its slot reads as the queued wait it is, in the queued row's own words.
+  const slotWait = live ? slotWaitGate(s) : null;
+  if (slotWait) return { text: CAPACITY_HELD_LINE, tone: 'queued', hint: capacityHeldHint(slotWait, machine, Date.now()) };
   if (live && waitingNoticeFor(s)) return { text: `${startingLabel(s)}…`, tone: 'running' };
   if (live && isGenerating(s, state)) {
     if (s.lastToolUse && SUBAGENT_LAUNCH_TOOLS.has(fmtTool(s.lastToolUse)) && (s.runningSubagentCount ?? 0) > 0)
@@ -1390,7 +1652,13 @@ export const sessionLine = (
       return { text: CAPACITY_HELD_LINE, tone: 'queued', hint: capacityHeldHint(s, machine, Date.now()) };
     // A runner draining for its update is the one queue word in the warning colour (board 2 ①): it
     // can last hours, and only the owner can shorten it.
-    return { text: held ?? queuedLabel(s), tone: !held && isRunnerUpdating(s) ? 'warning' : 'queued' };
+    // Held by its clone, the row says git's percentage once this tab has heard one (board clone-progress-wait-card ④).
+    const cloned = !held && s.queuedReason === 'WORKSPACE_CLONING' ? cloneHeardOf(s.workspace?.id) : null;
+    if (cloned?.state === 'CLONING' && cloned.progress !== null) return { text: cloneRowLabel(cloned.progress), tone: 'queued' };
+    // Keep Free's hold takes the warning colour too: only the owner can free the space (board
+    // workspace-disk-low-mark, S2).
+    const owners = !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor');
+    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the
@@ -1457,17 +1725,26 @@ export function projectBackLink(session: any): { path: string; title: string | n
 export function CoordinatorBadge({ projectId }: { projectId?: string | null }) {
   if (!projectId) return null;
   return (
-    <span className="coordinator-badge" title="This session coordinates a project">
-      Coordinator
-    </span>
+    <Tooltip content="This session coordinates a project" align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span className="coordinator-badge">
+        Coordinator
+      </span>
+    </Tooltip>
   );
 }
 
 /** Where and how the agent runs a guest's message, for the Share dialog's People who can reply: the session's own
  *  runner and permission mode, or the workspace's machine when the session names none. */
-const guestContextOf = (s: any, fallbackRunner: string, managedRunnerId: string | null) => ({
+const guestContextOf = (
+  s: any,
+  fallbackRunner: string,
+  managedRunnerId: string | null,
+  accountPermissionMode: string | undefined,
+) => ({
   runnerName: (s.assignedRunner ? machineName(s.assignedRunner, managedRunnerId) : '') || fallbackRunner,
-  permissionMode: typeof s.permissionMode === 'string' ? s.permissionMode : 'default',
+  // A session that stored no mode runs in the account's, else Auto, as the server resolves it.
+  permissionMode:
+    typeof s.permissionMode === 'string' ? s.permissionMode : (accountPermissionMode ?? DEFAULT_PERMISSION_MODE),
 });
 
 /** What the two-person icon beside a row's time says: people the owner invited can reply here. */
@@ -1481,7 +1758,8 @@ export const SESSION_SHARED_TIP = 'Shared · anyone with the link';
 export function SessionTitleRow({
   session: s,
   hoverTipOpen = false,
-}: { session: any; hoverTipOpen?: boolean }) {
+  icons = [],
+}: { session: any; hoverTipOpen?: boolean; icons?: readonly SessionRowIcon[] }) {
   return (
     <div className="session-title-row">
       <div className="session-title">{s.title}</div>
@@ -1493,60 +1771,26 @@ export function SessionTitleRow({
           <span className="session-merge-badge">⚠</span>
         </Tooltip>
       )}
-      {/* The list row's `shared` (docs/share-links-design.md §8). A native title rather than a
-          Tooltip: nothing to linger on a touch screen, where a tap opens the row. */}
+      <SessionRowIcons icons={icons} />
+      <SessionCreatedTasksIcon active={s.createdTasksActive} />
+      {/* The list row's `shared` (docs/share-links-design.md §8). The tip is hover only: on a touch screen
+          a tap opens the row. */}
       {s.shared === true && (
-        <span className="session-shared" title={SESSION_SHARED_TIP} aria-label={SESSION_SHARED_TIP}>
-          <GlobalOutlined />
-        </span>
+        <Tooltip content={SESSION_SHARED_TIP} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="session-shared" aria-label={SESSION_SHARED_TIP}>
+            <GlobalOutlined />
+          </span>
+        </Tooltip>
       )}
       {s.hasGuests === true && (
-        <span className="session-guests" title={SESSION_GUESTS_TIP} aria-label={SESSION_GUESTS_TIP}>
-          <TeamOutlined />
-        </span>
+        <Tooltip content={SESSION_GUESTS_TIP} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="session-guests" aria-label={SESSION_GUESTS_TIP}>
+            <TeamOutlined />
+          </span>
+        </Tooltip>
       )}
-      <span className="session-time">{fmtTime(s.lastTurnAt ?? s.createdAt)}</span>
+      <span className="session-time">{sessionRowTime(s)}</span>
       <CoordinatorBadge projectId={s.projectId} />
-    </div>
-  );
-}
-
-/** Rename… on a session row: the title in a field where the row's two lines were, drawn as a
- * folder's Rename… is. The header editor's rules: Return or leaving the field hands back the trimmed
- * title — unchanged text too, as the header does — and Esc or an emptied field hands back null. */
-function SessionRowRename({ title, onDone }: { title: string; onDone: (title: string | null) => void }) {
-  const [draft, setDraft] = useState(title);
-  const cancelled = useRef(false);
-  return (
-    <div className="session-rename">
-      <input
-        className="folder-name-input"
-        autoFocus
-        maxLength={200}
-        aria-label="Session title"
-        value={draft}
-        onFocus={(e) => {
-          // All of it selected (typing replaces it), with its head in view: Chromium keeps the field
-          // scrolled to the end it focused at, whichever way the selection runs.
-          const el = e.currentTarget;
-          el.setSelectionRange(0, el.value.length, 'backward');
-          el.scrollLeft = 0;
-        }}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return; // let the IME (e.g. pinyin) keep Enter
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            e.currentTarget.blur();
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            cancelled.current = true;
-            e.currentTarget.blur();
-          }
-        }}
-        onBlur={() => onDone(cancelled.current ? null : draft.trim() || null)}
-      />
-      <span className="session-folder-hint">{FOLDER_COPY.editHint}</span>
     </div>
   );
 }
@@ -1578,7 +1822,7 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
   const settings = asked?.startRequest?.settings ?? null;
   // The integration read the landing line beside it holds (one query key): what the suggestion's
   // Directly into names is the main branch the start card opens with.
-  const integration = useQuery(projectIntegrationQuery(projectId));
+  const integration = useProjectIntegration(projectId);
   const standing = integration.data && typeof integration.data === 'object' ? integration.data : null;
   return (
     <div className="session-project-start">
@@ -1603,14 +1847,18 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
           <span>{SESSION_PROJECT_COPY.startNotAsked}</span>
         </div>
       )}
-      <button type="button" className={`session-project-start-press${asked ? ' is-primary' : ''}`}
-        title={SESSION_PROJECT_COPY.startHint} onClick={() => setOpen(true)}>
-        {asked ? SESSION_PROJECT_COPY.startReview : START_ROW_OWN}
-      </button>
+      <Tooltip content={SESSION_PROJECT_COPY.startHint}>
+        <button type="button" className={`session-project-start-press${asked ? ' is-primary' : ''}`}
+          onClick={() => setOpen(true)}>
+          {asked ? SESSION_PROJECT_COPY.startReview : START_ROW_OWN}
+        </button>
+      </Tooltip>
       <ProjectStartDialog projectId={projectId} asked={asked !== null} open={open} onClose={() => setOpen(false)}
         onViewTasks={() => {
           setOpen(false);
-          navigate(`/projects/${encodeId(projectId)}`);
+          navigate(`/projects/${encodeId(projectId)}`, {
+            state: returnHereState(),
+          });
         }} />
     </div>
   );
@@ -1624,7 +1872,7 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
  *  (`ProjectMergeStrip`). Its own component, so the second hand redraws this card and not the
  *  console around it. */
 function SessionProjectLanding({ projectId, onOpen }: { projectId: string; onOpen: () => void }) {
-  const integration = useQuery(projectIntegrationQuery(projectId));
+  const integration = useProjectIntegration(projectId);
   const view = integration.data && typeof integration.data === 'object' ? integration.data : null;
   const live = view?.inFlight != null && !isMergeJob(view.inFlight);
   const listed = view?.inFlightJobs !== undefined;
@@ -1645,6 +1893,8 @@ function SessionProjectLanding({ projectId, onOpen }: { projectId: string; onOpe
         <ProjectLandingCard projectId={projectId} card={card} dialog={listed}
           onPress={listed ? () => setJobsOpen(true) : onOpen} />
       ) : null}
+      {/* A landing that stopped and went to its own task's session, or came back from it (revision 42, §12.7). */}
+      <SessionProjectLandingFixes projectId={projectId} now={live ? now : Date.now()} />
       {/* Portalled out of the card, and kept while open even if the card goes, so a list being read
           does not vanish under the reader when its last job lands. */}
       {listed || jobsOpen ? (
@@ -1654,93 +1904,37 @@ function SessionProjectLanding({ projectId, onOpen }: { projectId: string; onOpe
   );
 }
 
-/** A project occupies the coordinator's row, using the same two lines as a session. A click opens
- *  the project's sessions page; the menu's Open Session reaches the grouping target. */
-export function SessionProjectListRow({
-  project,
-  active,
-  onOpen,
-  menu,
-  menuOpen,
-  onMenuOpenChange,
-  swipe,
-}: {
-  project: SessionProjectRow<any>;
-  active: boolean;
-  onOpen: () => void;
-  menu: MenuItem[];
-  menuOpen: boolean;
-  onMenuOpenChange: (open: boolean) => void;
-  swipe?: {
-    offset: number;
-    dragging: boolean;
-    onStart: (e: ReactTouchEvent) => void;
-    onMove: (e: ReactTouchEvent) => void;
-    onEnd: () => void;
-    onCancel: () => void;
-    onAction: (action: 'pin' | 'move') => void;
-  };
-}) {
+/** A project's icon and two lines, as a session row has them: the Projects glyph (the spinner while a
+ *  member runs, a dot while one waits on you), the title and time, then the
+ *  progress chip and the row's line (docs/session-list-projects-design.md §4.1–§4.2). The row around it
+ *  is its coordinator's session row (`SessionListRow`). */
+export function SessionProjectRowContent({ project }: { project: SessionProjectRow<any> }) {
   const counts = project.taskCounts;
   return (
-    <div
-      className={`session-row session-project-row${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}`}
-      data-project-id={project.projectId}
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onContextMenu={(e) => { e.preventDefault(); onMenuOpenChange(true); }}
-      onTouchStart={swipe?.onStart}
-      onTouchMove={swipe?.onMove}
-      onTouchEnd={swipe?.onEnd}
-      onTouchCancel={swipe?.onCancel}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
-        e.preventDefault();
-        onOpen();
-      }}
-    >
-      {swipe && (['leading', 'trailing'] as const).map((side) => {
-        const action = side === 'leading' ? 'pin' : 'move';
-        const label = action === 'pin' && project.coordinator?.pinnedAt ? 'Unpin' : action === 'pin' ? 'Pin' : 'Move';
-        return (
-          <div key={side} className={`session-swipe-actions ${side}${swipe.dragging ? ' dragging' : ''}`}
-            style={{ width: Math.max(0, side === 'leading' ? swipe.offset : -swipe.offset) }}>
-            <button type="button" className={`session-swipe-action ${action}`} aria-label={label} tabIndex={-1}
-              onClick={(e) => { e.stopPropagation(); swipe.onAction(action); }}>
-              <span className="session-swipe-glyph">
-                {action === 'move' ? <FolderOutlined /> : project.coordinator?.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />}
-              </span>
-              <span className="session-swipe-title" aria-hidden="true">{label}</span>
-            </button>
-          </div>
-        );
-      })}
-      <div className={`session-swipe${swipe?.dragging ? ' dragging' : ''}`}
-        style={swipe?.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}>
-        <span className="session-icon session-project-icon">
-          {project.indicator === 'running' ? <RunningStatusIcon /> : (
-            <>
-              <SidebarNavIcon name="projects" />
-              {project.indicator && (
-                <span
-                  className={`session-project-status ${project.indicator}`}
-                  data-state={project.indicator}
-                  aria-label={project.indicator === 'needs-you' ? 'Waiting for you' : 'Background jobs'}
-                />
-              )}
-            </>
-          )}
-        </span>
-        <div className="session-main">
-          <div className="session-title-row">
-            <div className="session-title">{project.title}</div>
-            <span className="session-time">{fmtTime(project.lastTurnAt ?? project.createdAt ?? undefined)}</span>
-          </div>
-          <div className="session-sub">
+    <>
+      <span className="session-icon session-project-icon">
+        {project.indicator === 'running' ? <RunningStatusIcon /> : (
+          <>
+            <SidebarNavIcon name="projects" />
+            {project.indicator && (
+              <span
+                className={`session-project-status ${project.indicator}`}
+                data-state={project.indicator}
+                aria-label="Waiting for you"
+              />
+            )}
+          </>
+        )}
+      </span>
+      <div className="session-main">
+        <div className="session-title-row">
+          <div className="session-title">{project.title}</div>
+          <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined)}</span>
+        </div>
+        <div className="session-sub">
+          <Tooltip content={SESSION_PROJECT_COPY.progressHint(project.sessionCount, project.runningCount)} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
             <span
-              className={`session-project-progress${project.status === 'DONE' ? ' done' : ''}`}
-              title={SESSION_PROJECT_COPY.progressHint(project.sessionCount, project.runningCount)}
+              className={`session-project-progress${project.status === 'DONE' ? ' done' : ''}${project.pause ? ' paused' : ''}`}
             >
               {counts ? (
                 <>
@@ -1749,26 +1943,69 @@ export function SessionProjectListRow({
                 </>
               ) : project.status}
             </span>
+          </Tooltip>
+          <Tooltip content={project.line.text} truncatedOnly align="start">
             <div
               className={`session-preview${project.line.tone === 'preview' ? '' : ` tone-${project.line.tone}`}`}
-              title={project.line.text}
             >
+              {project.line.glyph === 'pause' && <PauseOutlined className="session-project-pause-glyph" aria-hidden="true" />}
               {project.line.text}
             </div>
-          </div>
+          </Tooltip>
         </div>
+      </div>
+    </>
+  );
+}
+
+/** A project with no coordinator: no session is behind it, so it is no session row. Like a folder row it
+ *  opens its page — the project's sessions — and its ⋯ has the project's own items; it is neither
+ *  swiped, pinned, moved nor dragged (§4.3–§4.4). */
+function SessionProjectOrphanRow({
+  project,
+  onOpen,
+  menu,
+  menuOpen,
+  onMenuOpenChange,
+}: {
+  project: SessionProjectRow<any>;
+  onOpen: () => void;
+  menu: MenuItem[];
+  menuOpen: boolean;
+  onMenuOpenChange: (open: boolean) => void;
+}) {
+  const keyFocus = useRowKeyFocus();
+  return (
+    <div
+      className={`session-row session-project-row${menuOpen ? ' menu-open' : ''}${keyFocus.className}`}
+      data-project-id={project.projectId}
+      role="button"
+      tabIndex={0}
+      onFocus={keyFocus.onFocus}
+      onBlur={keyFocus.onBlur}
+      onClick={onOpen}
+      onContextMenu={(e) => { e.preventDefault(); onMenuOpenChange(true); }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        onOpen();
+      }}
+    >
+      <div className="session-swipe">
+        <SessionProjectRowContent project={project} />
       </div>
       <div className="session-right">
         <div className="session-actions" onClick={(e) => e.stopPropagation()}>
           <Menu
             side="bottom"
             align="end"
+            popupClassName="session-row-menu"
             items={menu}
             open={menuOpen}
             onOpenChange={onMenuOpenChange}
             trigger={
               <button type="button" className="session-kebab" aria-label="Project actions">
-                <MoreOutlined />
+                <EllipsisOutlined />
               </button>
             }
           />
@@ -1776,6 +2013,469 @@ export function SessionProjectListRow({
       </div>
     </div>
   );
+}
+
+/** What a list row asks the list to do — open, rename, move, pause… — as the list's current functions.
+ *  The list hands every row the same ref, so a row is not redrawn because the list was (SessionEntryRow). */
+interface SessionListActions {
+  swipe: (action: SwipeAction, s: any, returnFocus?: RefObject<HTMLElement | null>) => void;
+  /** Rename… from a row's menu: its field opens once the menu has let go of focus. */
+  rename: (id: string, kebab: HTMLElement | null | undefined) => void;
+  /** The row's Rename… field closed, with the title to save or null. */
+  renamed: (id: string, title: string | null) => void;
+  /** A session row's click, Enter or Space; `page` for a row of a project's page. */
+  openSession: (session: any, page: boolean) => void;
+  /** A Shift-click (`range`) or ⌘/Ctrl-click on a row of the workspace's list: picks it (pickedSessions). */
+  pick: (id: string, range: boolean) => void;
+  /** A plain click on a row of the workspace's list: lets go of the picked rows, and starts the next run there. */
+  unpick: (id: string) => void;
+  /** The picked rows' action from a picked row's menu: to Trash, back to Open, or deleted for good. */
+  picked: (action: PickedAction) => void;
+  projectSessions: (projectId: string, openId?: string | null) => void;
+  openProject: (projectId: string) => void;
+  /** A project row's menu's Open Session: the session its line is about. */
+  openTarget: (row: SessionProjectRow<any>) => void;
+  /** A project row's click: its coordinator, or the member its line says waits on you. */
+  openProjectRow: (row: SessionProjectRow<any>, coordinatorId: string) => void;
+  completeProject: (row: SessionProjectRow<any>) => void;
+  /** A project row's first swipe slot or state item: pause, resume or complete. */
+  projectState: (row: SessionProjectRow<any>, action: ProjectStateAction) => void;
+}
+
+/** Two readings of one project row that draw the same: every field the same, or the same one level down
+ *  (its line, its target, its pause, its members). */
+function sameProjectRow(left: object, right: object): boolean {
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  const keys = Object.keys(b);
+  if (keys.length !== Object.keys(a).length) return false;
+  return keys.every((key) => {
+    const x = a[key];
+    const y = b[key];
+    if (x === y) return true;
+    if (Array.isArray(x) && Array.isArray(y)) return x.length === y.length && x.every((item, i) => item === y[i]);
+    if (x && y && typeof x === 'object' && typeof y === 'object') {
+      const inner = Object.keys(y);
+      return inner.length === Object.keys(x).length &&
+        inner.every((k) => (x as Record<string, unknown>)[k] === (y as Record<string, unknown>)[k]);
+    }
+    return false;
+  });
+}
+
+/**
+ * One session's row in the list (or a project's page). Everything it says — its line, its glyph, its swipe
+ * and its menu — is worked out here, when the row is drawn, from props that stay the same object while
+ * the row reads the same: a watch frame, a clone frame or the open conversation's fresher detail redraws
+ * the row it is about and no other (docs/session-list-scale-design.md §4).
+ */
+const SessionEntryRow = memo(function SessionEntryRow({
+  entry: s,
+  detail,
+  listView,
+  page,
+  fixing,
+  watchingWord,
+  watchingLine,
+  active,
+  renaming,
+  menuOpen,
+  pressAt,
+  swipeAt,
+  dragging,
+  dropTargets,
+  recaps,
+  machine,
+  hoverTipOpen,
+  picked,
+  rows,
+  actions,
+}: {
+  entry: SessionProjectEntry<SessionListItem> & { kind: 'session' };
+  /** The open conversation's detail when this is its row, fresher than the list's; else null. */
+  detail: any | null;
+  /** The view the list shows; a project's page reads each row's own lifecycle instead. */
+  listView: SessionView;
+  page: boolean;
+  /** A task session fixing its own failed landing, on the project's page. */
+  fixing: boolean;
+  watchingWord: string | null;
+  watchingLine: string | null;
+  active: boolean;
+  renaming: boolean;
+  menuOpen: boolean;
+  pressAt: SessionRowPress | null;
+  swipeAt: SessionRowSwipeState | null;
+  dragging: boolean;
+  dropTargets: boolean;
+  recaps: boolean;
+  machine: string | null;
+  hoverTipOpen: boolean | undefined;
+  /** How many rows are picked when this is one of them, else 0. */
+  picked: number;
+  rows: SessionRowController;
+  actions: RefObject<SessionListActions>;
+}) {
+  const actionSession = detail ?? s;
+  // A clone frame moves the percentage on the row of a session held by its clone (sessionLine): that row
+  // listens for it, and no other.
+  useCloneHeard(actionSession.queuedReason === 'WORKSPACE_CLONING' ? actionSession.workspace?.id : null);
+  const memberView: SessionView = page ? sessionLifecycleStateOf(actionSession).toLowerCase() as SessionView : listView;
+  // A member whose project has no row here is a row of its own, filed by its own folder
+  // (owner 2026-11-07).
+  const mark = s.projectMark;
+  const markName = mark ? projectAbbreviation(mark.title) : '';
+  const movable = sessionMovable(s) || !!mark;
+  const swipeActions = sessionSwipeActions(memberView, movable);
+  const canCompleteRow = sessionCapabilityOf(actionSession, 'canComplete', true);
+  const canRestoreRow = sessionCapabilityOf(actionSession, 'canRestore', true);
+  // Open and Completed rows open their transcript; only
+  // Trash rows stay closed.
+  const openable = memberView !== 'trash';
+  // The selected row may have a fresher detail payload than the list poll. Use the
+  // merged row for both status surfaces so the banner and its list warning point at
+  // the same canonical obligation during that refresh gap.
+  const watching: SessionWatching | null = watchingWord != null ? { word: watchingWord, line: watchingLine ?? '' } : null;
+  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine);
+  // A task session fixing its own failed landing says so on the project's page (web a ③).
+  const line = fixing
+    ? { ...ownLine, text: LANDING_FIX_COPY.SESSION_ROW_LINE, tone: 'preview' as const, hint: LANDING_FIX_COPY.SESSION_ROW_LINE }
+    : ownLine;
+  // As on iOS, a full swipe runs the leading edge's first action only when it can run.
+  const canFullSwipe = memberView === 'open' ? canCompleteRow : canRestoreRow;
+  const swipeButtons = {
+    complete: { label: 'Complete', icon: <CheckOutlined />, disabled: !canCompleteRow },
+    restore: { label: 'Move to Open', icon: <UndoOutlined />, disabled: !canRestoreRow },
+    pin: s.pinnedAt
+      ? { label: 'Unpin', icon: <PushpinFilled />, disabled: false }
+      : { label: 'Pin', icon: <PushpinOutlined />, disabled: false },
+    share: { label: 'Share', icon: <ExportOutlined />, disabled: false },
+    move: { label: 'Move', icon: <FolderOutlined />, disabled: false },
+    delete: { label: 'Delete', icon: <DeleteOutlined />, disabled: false },
+    purge: { label: 'Delete Permanently', icon: <DeleteOutlined />, disabled: false },
+  };
+  const swipeButton = (action: SwipeAction): SessionRowSwipeButton => ({
+    action, ...swipeButtons[action], run: () => actions.current.swipe(action, s),
+  });
+  // `close` closes the menu the item is in: the row's ⋯ menu or the one a held press opens;
+  // `kebab` reads that ⋯ when the item is picked.
+  const menuItem = (action: SwipeAction, close: () => void, kebab?: () => HTMLElement | null): MenuItem => ({
+    key: action,
+    icon: swipeButtons[action].icon,
+    disabled: swipeButtons[action].disabled,
+    danger: action === 'delete' || action === 'purge',
+    label: action === 'complete' ? (
+      <div className="session-menu-label">
+        <span>Complete</span>
+        <kbd>{COMPLETE_SESSION_HINT}</kbd>
+      </div>
+    ) : action === 'move' ? MOVE_COPY.action
+      : action === 'share' ? 'Share…'
+        : action === 'purge' ? 'Delete Permanently…'
+          : swipeButtons[action].label,
+    title: action === 'complete'
+      ? !canCompleteRow ? 'Complete unavailable right now'
+        : isSessionLive(actionSession) ? 'Ends the run and moves to Completed' : undefined
+      : action === 'restore' && !canRestoreRow ? 'Move to Open unavailable right now' : undefined,
+    // The menu stops its own clicks before they reach the row, which would open it.
+    onSelect: () => {
+      close();
+      actions.current.swipe(action, s, kebab && { current: kebab() });
+    },
+  });
+  // Rename… opens a field rather than acting, so it is no swipe action (as on iOS) and
+  // sits with the other … items. A trashed session's title isn't edited (the header's
+  // isn't either). Built only when a menu opens (SessionListRow).
+  // A picked row's menu acts on every picked row: the actions that make sense for several at once.
+  const pickedItem = (action: PickedAction, close: () => void): MenuItem => ({
+    key: `picked-${action}`,
+    icon: swipeButtons[action].icon,
+    danger: action === 'delete' || action === 'purge',
+    label: PICKED_COPY.menu(action, picked),
+    onSelect: () => {
+      close();
+      actions.current.picked(action);
+    },
+  });
+  const menuItems = (close: () => void, kebab?: () => HTMLElement | null): MenuItem[] =>
+    picked > 1
+      ? memberView === 'trash'
+        ? [pickedItem('restore', close), { key: 'divider', type: 'separator' }, pickedItem('purge', close)]
+        : [pickedItem(memberView === 'completed' ? 'restore' : 'complete', close), { key: 'divider', type: 'separator' }, pickedItem('delete', close)]
+      : memberView === 'trash'
+      ? [menuItem('restore', close), { key: 'divider', type: 'separator' }, menuItem('purge', close, kebab)]
+      : [
+          ...swipeActions.leading.map((action) => menuItem(action, close, kebab)),
+          { key: 'divider', type: 'separator' },
+          { key: 'rename', icon: <EditOutlined />, label: 'Rename…', onSelect: () => {
+            close();
+            actions.current.rename(s.id, kebab?.());
+          } },
+          menuItem('share', close),
+          ...(movable ? [menuItem('move', close)] : []),
+          { key: 'divider-delete', type: 'separator' },
+          menuItem('delete', close, kebab),
+        ];
+  return (
+    <SessionListRow
+      rows={rows}
+      id={s.id}
+      subject={actionSession}
+      title={s.title || 'Untitled session'}
+      className={[!openable && 'no-open', renaming && 'renaming'].filter(Boolean).join(' ') || undefined}
+      active={active}
+      editing={renaming}
+      draggable={!page && sessionRowDraggable(s, {
+        view: memberView, dropTargets, touch: rows.touch, renaming,
+      })}
+      swipe={{
+        leading: swipeActions.leading.map(swipeButton),
+        trailing: swipeActions.trailing.map(swipeButton),
+        fullSwipe: canFullSwipe,
+      }}
+      menu={menuItems}
+      menuOpen={menuOpen}
+      pressAt={pressAt}
+      swipeAt={swipeAt}
+      dragging={dragging}
+      picked={picked > 0}
+      onPick={page || rows.touch ? undefined : (range) => actions.current.pick(s.id, range)}
+      onOpen={() => {
+        if (!page) actions.current.unpick(s.id);
+        if (!openable) return;
+        actions.current.openSession(actionSession, page);
+      }}
+    >
+      <span className="session-icon">
+        <StatusIcon session={actionSession} watching={watching?.word} machine={machine} />
+      </span>
+      <div className="session-main">
+        {renaming ? (
+          // Rename… on a session row: the title in a field where the row's two lines were.
+          <RenameField
+            label="Session title"
+            title={s.title ?? ''}
+            onDone={(title) => actions.current.renamed(s.id, title || null)}
+          />
+        ) : (
+          <>
+            <SessionTitleRow session={s} hoverTipOpen={hoverTipOpen} icons={sessionRowIcons(actionSession)} />
+            {/* One line under the title, and all of it is what the session is doing
+                or waiting on, else its recap (sessionLine). Tags are filed and
+                filtered by, not drawn on the row (the owner, 2026-10-22). */}
+            <div className="session-sub">
+              {/* A member whose project has no row in this workspace: the project's
+                  abbreviation, which opens its sessions page (owner 2026-11-07); its
+                  progress is in the hover (owner 2026-11-29, docs/mocks/session-row-project-abbr). */}
+              {mark && (
+                <Tooltip
+                  content={mark.taskCounts
+                    ? SESSION_PROJECT_COPY.markProgressHint(mark.title, mark.taskCounts.done, mark.taskCounts.total)
+                    : SESSION_PROJECT_COPY.markHint(mark.title)}
+                  align="start"
+                >
+                  <button
+                    type="button"
+                    className={`session-project-progress${mark.status === 'DONE' ? ' done' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (rows.takeClick()) actions.current.projectSessions(mark.projectId, s.id);
+                    }}
+                  >
+                    {markName ? <span className="session-project-abbr">{markName}</span> : mark.status}
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip content={line.hint} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+                <div
+                  className={`session-preview${line.tone === 'preview' ? '' : ` tone-${line.tone}`}`}
+                >
+                  {line.text}
+                </div>
+              </Tooltip>
+              <SessionMarkChips marks={sessionRowMarks(actionSession)} />
+            </div>
+          </>
+        )}
+      </div>
+    </SessionListRow>
+  );
+});
+
+/** A project's row in the list: its coordinator's session row with the project's content and actions, or,
+ *  with no coordinator, an entry of its own (SessionProjectOrphanRow). Drawn as SessionEntryRow is. */
+const ProjectEntryRow = memo(function ProjectEntryRow({
+  entry: s,
+  active,
+  page,
+  view,
+  dropTargets,
+  menuOpen,
+  pressAt,
+  swipeAt,
+  dragging,
+  picked,
+  rows,
+  actions,
+}: {
+  entry: SessionProjectRow<any>;
+  active: boolean;
+  page: boolean;
+  view: SessionView;
+  dropTargets: boolean;
+  menuOpen: boolean;
+  pressAt: SessionRowPress | null;
+  swipeAt: SessionRowSwipeState | null;
+  dragging: boolean;
+  /** How many rows are picked when its coordinator is one of them, else 0. */
+  picked: number;
+  rows: SessionRowController;
+  actions: RefObject<SessionListActions>;
+}) {
+  const coordinator = s.coordinator;
+  const stateAction = projectStateAction(s, view);
+  const runStateAction = (): void => {
+    if (stateAction) actions.current.projectState(s, stateAction);
+  };
+  // Picked with other rows, the project's row acts on its coordinator with them (as a session row's menu does).
+  const pickedMenu = (close: () => void): MenuItem[] => {
+    const item = (action: PickedAction, icon: ReactNode): MenuItem => ({
+      key: `picked-${action}`, icon, danger: action === 'delete' || action === 'purge',
+      label: PICKED_COPY.menu(action, picked),
+      onSelect: () => { close(); actions.current.picked(action); },
+    });
+    return view === 'trash'
+      ? [item('restore', <UndoOutlined />), { key: 'divider', type: 'separator' }, item('purge', <DeleteOutlined />)]
+      : [item(view === 'completed' ? 'restore' : 'complete', view === 'completed' ? <UndoOutlined /> : <CheckOutlined />),
+          { key: 'divider', type: 'separator' }, item('delete', <DeleteOutlined />)];
+  };
+  const projectMenu = (close: () => void): MenuItem[] => picked > 1 ? pickedMenu(close) : [
+    // A finished project's row can leave Open: Complete moves its coordinator and
+    // the members still open to Completed (§4.3; board 2026-11-07, part ④).
+    ...(view === 'open' && (s.status === 'DONE' || s.status === 'CANCELLED') ? [
+      { key: 'complete', icon: <CheckOutlined />, label: SESSION_PROJECT_COPY.complete,
+        onSelect: () => {
+          close();
+          actions.current.completeProject(s);
+        } },
+      { key: 'divider-complete', type: 'separator' as const },
+    ] : []),
+    { key: 'session', label: SESSION_PROJECT_COPY.openSession, icon: <MessageOutlined />, disabled: s.target.kind !== 'session',
+      onSelect: () => { close(); actions.current.openTarget(s); } },
+    { key: 'sessions', label: SESSION_PROJECT_COPY.sessions, icon: <UnorderedListOutlined />,
+      onSelect: () => { close(); actions.current.projectSessions(s.projectId, coordinator?.id); } },
+    { key: 'project', label: SESSION_PROJECT_COPY.openProject, icon: <ProjectOutlined />,
+      onSelect: () => { close(); actions.current.openProject(s.projectId); } },
+    { key: 'divider', type: 'separator' },
+    ...(stateAction === 'pause' || stateAction === 'resume' ? [{
+      key: stateAction, label: SESSION_PROJECT_COPY[stateAction],
+      icon: stateAction === 'pause' ? <PauseCircleOutlined /> : <PlayCircleOutlined />,
+      onSelect: () => { close(); runStateAction(); },
+    }] : []),
+    // These two act on the coordinator; with none they are shown and unavailable.
+    { key: 'pin', label: coordinator?.pinnedAt ? SESSION_PROJECT_COPY.unpin : SESSION_PROJECT_COPY.pin, disabled: !coordinator,
+      icon: coordinator?.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />,
+      onSelect: () => { close(); if (coordinator) actions.current.swipe('pin', coordinator); } },
+    { key: 'move', label: SESSION_PROJECT_COPY.move, icon: <FolderOutlined />, disabled: !coordinator,
+      onSelect: () => { close(); if (coordinator) actions.current.swipe('move', coordinator); } },
+  ];
+  // The orphan row's menu, built when it opens; the last one built stays while it closes.
+  const orphanMenu = useRef<MenuItem[]>([]);
+  // A project with no coordinator has no session behind it: an entry of its own, opening the
+  // project's sessions page as a folder row opens its folder (§4.3–§4.4).
+  if (!coordinator) {
+    if (menuOpen) orphanMenu.current = projectMenu(rows.closeMenu);
+    return (
+      <SessionProjectOrphanRow
+        project={s}
+        onOpen={() => { rows.closeMenu(); actions.current.projectSessions(s.projectId); }}
+        menu={orphanMenu.current}
+        menuOpen={menuOpen}
+        onMenuOpenChange={(open) => rows.onMenuOpenChange(s.id, open)}
+      />
+    );
+  }
+  // The project's row is its coordinator's: Pin and Move act on it, and the members follow.
+  return (
+    <SessionListRow
+      rows={rows}
+      id={s.id}
+      subject={coordinator}
+      title={s.title}
+      className="session-project-row"
+      data={{ 'data-project-id': s.projectId }}
+      active={active}
+      draggable={!page && sessionRowDraggable(coordinator, {
+        view, dropTargets, touch: rows.touch, renaming: false,
+      })}
+      swipe={{
+        leading: [
+          ...(stateAction ? [{
+            action: stateAction, label: SESSION_PROJECT_COPY[stateAction], disabled: false,
+            icon: stateAction === 'pause' ? <PauseCircleOutlined />
+              : stateAction === 'resume' ? <PlayCircleOutlined /> : <CheckOutlined />,
+            run: runStateAction,
+          }] : []),
+          {
+            action: 'pin', label: coordinator.pinnedAt ? 'Unpin' : 'Pin', disabled: false,
+            icon: coordinator.pinnedAt ? <PushpinFilled /> : <PushpinOutlined />,
+            run: () => actions.current.swipe('pin', coordinator),
+          },
+        ],
+        trailing: [{ action: 'move', label: 'Move', icon: <FolderOutlined />, disabled: false,
+          run: () => actions.current.swipe('move', coordinator) }],
+        fullSwipe: PROJECT_ROW_FULL_SWIPE,
+      }}
+      menu={projectMenu}
+      menuLabel="Project actions"
+      menuOpen={menuOpen}
+      pressAt={pressAt}
+      swipeAt={swipeAt}
+      dragging={dragging}
+      picked={picked > 0}
+      onPick={page || rows.touch ? undefined : (range) => actions.current.pick(coordinator.id, range)}
+      onOpen={() => {
+        if (!page) actions.current.unpick(coordinator.id);
+        actions.current.openProjectRow(s, coordinator.id);
+      }}
+    >
+      <SessionProjectRowContent project={s} />
+    </SessionListRow>
+  );
+});
+
+/** One item of the session column (docs/session-list-scale-design.md §4): what the column draws, in its
+ *  order, as one list the window mounts a part of. */
+type ColumnItem =
+  | { kind: 'top'; key: string }
+  | { kind: 'scheduled'; key: string }
+  | { kind: 'folder-edit'; key: string; folderId: string | null }
+  | { kind: 'folder'; key: string; row: SessionFolderRow }
+  | { kind: 'head'; key: string; section: ListSection }
+  | { kind: 'landings'; key: string }
+  /** A project page's Coordinator section, its heading and its row as one item. */
+  | { kind: 'coordinator'; key: string; section: ListSection }
+  | { kind: 'entry'; key: string; entry: SessionProjectEntry<SessionListItem> };
+
+/** The column's sections as items: each heading, then its rows. On a project's page (`page`) its
+ *  Coordinator section is one item, and its Landings row is one. */
+function sectionItems(sections: readonly ListSection[], page: boolean, landings: boolean): ColumnItem[] {
+  const items: ColumnItem[] = [];
+  for (const sec of sections) {
+    if (page && sec.key === 'Landings' && landings) {
+      items.push({ kind: 'landings', key: 'landings' });
+      continue;
+    }
+    if (page && sec.key === 'Coordinator') {
+      items.push({ kind: 'coordinator', key: `coordinator:${sec.sessions[0]?.id ?? ''}`, section: sec });
+      continue;
+    }
+    items.push({ kind: 'head', key: `head:${sec.key}`, section: sec });
+    for (const entry of sec.sessions) {
+      items.push({ kind: 'entry', key: `${entry.kind === 'project' ? 'project' : 'session'}:${entry.id}`, entry });
+    }
+  }
+  return items;
 }
 
 // State word for the session header — mirrors StatusIcon's branching (and its tooltip
@@ -1789,6 +2489,10 @@ export function SessionProjectListRow({
 // `machine`, where the caller knows it, is the runner the session runs on: a session held for the
 // Claude region reads 'Anthropic unavailable on {machine}' in place of its queue word.
 export function statusLabel(session: any, watching?: string | null, machine?: string | null): string {
+  // The state word is `phase` alone wherever the server sends the facts (lib/sessionDisplay); the marks beside it
+  // are drawn by the caller. What follows is the reading for an older control plane, unchanged.
+  const shown = sessionDisplayState(session);
+  if (shown) return shown.word;
   // See sessionLine: a refused SOURCE reads as the failure it is.
   const state = sessionReadingState(session);
   // Same ordering as `sessionLine`, and outside the generating gate for the same reason: an owner
@@ -1796,7 +2500,9 @@ export function statusLabel(session: any, watching?: string | null, machine?: st
   if ((session.pendingApprovals ?? 0) > 0) return waitingLabel(session);
   // Where `Waiting for your confirmation` would be, while the report is with its reviewer (§5 N3).
   if (session.confirmationUnderReview) return UNDER_REVIEW;
-  if (state === 'SUCCEEDED') return 'Succeeded';
+  if (state === 'SUCCEEDED') return 'Finished';
+  const slotWait = slotWaitGate(session);
+  if (slotWait) return queuedLabel(slotWait);
   if (waitingNoticeFor(session)) return startingLabel(session);
   if (isGenerating(session, state)) return 'Running';
   if (state === 'AWAITING_INPUT') {
@@ -1814,7 +2520,7 @@ export function statusLabel(session: any, watching?: string | null, machine?: st
   }
   if (state === 'INTERRUPTED') return 'Interrupted';
   if (state === 'ENDED') return 'Ended';
-  return claudeRegionHeldWords(session, machine) ?? queuedLabel(session); // PENDING
+  return claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedLabel(session); // PENDING
 }
 
 // What a failed session's glyph says — StatusIcon's FAILED tooltips, word for word: the error
@@ -1836,6 +2542,10 @@ function failedTitle(session: any): string {
  * context, and a fresh function on every render would re-render every one of them.
  */
 export function orbitLinkStateWord(row: any): string {
+  // With the facts: the state word and the marks, as one line (lib/sessionDisplay). The session card draws them as
+  // its own pill and chips; a task's last run and a project's coordinator say them in its text.
+  const shown = sessionDisplayText(row ?? {});
+  if (shown) return shown;
   // A decision waiting on the owner still outranks the failure, in the order `statusLabel` keeps.
   if (sessionRunStateOf(row) === 'FAILED' && !((row?.pendingApprovals ?? 0) > 0)) return failedTitle(row);
   return statusLabel(row, watchingCountWord(row?.watching));
@@ -1847,6 +2557,9 @@ export function orbitLinkStateWord(row: any): string {
  * these for the sessions filed in it (lib/sessionFolders), so a folder and its rows can't disagree.
  */
 export function statusGlyphMotion(session: any, watching?: string | null): 'spinner' | 'pulse' | null {
+  // With the facts, the row's icon turns exactly when its state is Running (lib/sessionDisplay).
+  const shown = sessionDisplayState(session);
+  if (shown) return shown.icon === 'spinner' ? 'spinner' : null;
   // See sessionLine: nothing about a refused run is in motion.
   const state = sessionReadingState(session);
   if ((session.pendingApprovals ?? 0) > 0 || state === 'SUCCEEDED') return null;
@@ -1882,6 +2595,9 @@ function RunningStatusIcon() {
 // `watching` is the word for the live watches that will resume this session (`statusLabel`'s), and
 // absent wherever a caller holds no watches.
 export function StatusIcon({ session, watching, machine }: { session: any; watching?: string | null; machine?: string | null }) {
+  // With the facts, one of three icons from `phase` (lib/sessionDisplay); the marks are drawn after the row's line.
+  const shown = sessionDisplayState(session);
+  if (shown) return <SessionStateGlyph state={shown} />;
   // See sessionLine: the glyph agrees with the word beside it on a refused run too.
   const state = sessionReadingState(session);
   const fontSize = 16;
@@ -1902,7 +2618,7 @@ export function StatusIcon({ session, watching, machine }: { session: any; watch
     );
   if (state === 'SUCCEEDED')
     return (
-      <Tooltip content="Succeeded">
+      <Tooltip content="Finished">
         <CheckCircleFilled style={{ color: 'var(--success-solid)', fontSize }} />
       </Tooltip>
     );
@@ -1998,7 +2714,7 @@ export function StatusIcon({ session, watching, machine }: { session: any; watch
     );
   // PENDING — waiting for an active turn slot, or held for the Claude region, as the row says.
   return (
-    <Tooltip content={claudeRegionHeldWords(session, machine) ?? queuedTitle(session)}>
+    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedTitle(session)}>
       <ClockCircleOutlined style={{ color: 'var(--scrollbar-hover)', fontSize }} />
     </Tooltip>
   );
@@ -2181,12 +2897,22 @@ export function RunnerUpdatingTag({
 /**
  * The foot-row tag under a message a full runner, run or batch holds (board queued-card-runner-full ②③):
  * `Queued · runner full`, drawn as RunnerUpdatingTag draws its tag (and in its classes), the popover
- * counting how the slots are taken. Nothing to press there: a full machine has no action of its own.
+ * counting how the slots are taken and offering Run now where the server supports it.
  */
-export function CapacityHeldTag({ gate, machine }: { gate: CapacityGate; machine?: string | null }) {
+export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRunNow, pending }: {
+  gate: CapacityGate;
+  machine?: string | null;
+  runnerActive?: number;
+  runnerLimit?: number;
+  onRunNow?: () => void;
+  pending?: boolean;
+}) {
   const now = useMinuteNow();
   const [open, setOpen] = useState(false);
   const waited = capacityHeldWaited(gate, now);
+  const note = onRunNow ? runNowNote(gate, machine, runnerActive, runnerLimit) : null;
+  if (!isCapacityHeld(gate)) return null;
+  const pop = capacityHeldPop(gate, machine);
   return (
     <span className="chat-runner-updating">
       Queued
@@ -2204,17 +2930,56 @@ export function CapacityHeldTag({ gate, machine }: { gate: CapacityGate; machine
         }
       >
         <div className="runner-updating-pop">
-          <p>
-            {capacityHeldMessageText(gate, machine)}
-            {waited && (
-              <>
-                <br />
-                {waited}.
-              </>
-            )}
+          <p className="capacity-held-headline">{pop.headline}</p>
+          {pop.meter && <CapacityMeter meter={pop.meter} />}
+          {pop.legend.length > 0 && (
+            <p className="capacity-held-legend">
+              <span><i className="is-turn" />{pop.legend[0]}</span>
+              <span><i className="is-job" />{pop.legend[1]}</span>
+            </p>
+          )}
+          <p className="capacity-held-when">
+            {pop.when}
+            {waited && ` ${waited}.`}
           </p>
+          {note && (
+            <div className="queued-run-now-action">
+              <p className="queued-run-now-note">{note}</p>
+              <Button variant="primary" size="small" loading={pending}
+                disabled={gate.runNowAvailable !== true || !!gate.runNowRefusal} onClick={onRunNow}>
+                {RUN_NOW}
+              </Button>
+            </div>
+          )}
         </div>
       </Popover>
+    </span>
+  );
+}
+
+/**
+ * The popover's slot meter (board runner-full-popover ④): one segment a slot — turns, then slots background jobs
+ * hold, then any free — and a session over the limit adds a segment past it, in the warning colour. The legend
+ * under it says the counts in words, so the meter itself is hidden from screen readers.
+ */
+function CapacityMeter({ meter }: { meter: SlotMeter }) {
+  const used = meter.turns + meter.jobs;
+  const segments = Array.from({ length: Math.max(used, meter.limit) }, (_, i) =>
+    i >= meter.limit ? 'is-over' : i < meter.turns ? 'is-turn' : i < used ? 'is-job' : 'is-free');
+  return (
+    <div className="capacity-meter" aria-hidden="true">
+      {segments.map((kind, i) => <span key={i} className={kind} />)}
+    </div>
+  );
+}
+
+function RunningOverLimitFoot({ overflow }: { overflow: RunningOverLimit }) {
+  return (
+    <span className="chat-runner-updating">
+      Running
+      <Tooltip content={runningOverLimitHint(overflow)}>
+        <span className="chat-over-limit" tabIndex={0}>{runningOverLimitTag(overflow)}</span>
+      </Tooltip>
     </span>
   );
 }
@@ -2365,17 +3130,19 @@ export function QueuedTurnMeta({
       : 'Queued for next turn';
   const why = delivery != null ? deliveryFailureExplanation(deliveryCode, deliveryReason) : undefined;
   return (
-    <span className="chat-queued-meta" title={deliveryReason}>
-      {held && queuedTurnWaitsItsTurn({ placement, delivery }) ? held : (
-        <span className={`chat-queued-tag${delivery != null ? ' chat-queued-tag-failed' : ''}`}>
-          {label}
-        </span>
-      )}
-      {why && <span className="chat-queued-why">{why}</span>}
-      {delivery == null
-        ? placement === 'queued' && <a onClick={onCancel}>{wake ? 'Withdraw wake' : 'Cancel'}</a>
-        : onPutBack && <a onClick={onPutBack}>Put back in the composer</a>}
-    </span>
+    <Tooltip content={deliveryReason} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span className="chat-queued-meta">
+        {held && queuedTurnWaitsItsTurn({ placement, delivery }) ? held : (
+          <span className={`chat-queued-tag${delivery != null ? ' chat-queued-tag-failed' : ''}`}>
+            {label}
+          </span>
+        )}
+        {why && <span className="chat-queued-why">{why}</span>}
+        {delivery == null
+          ? placement === 'queued' && <a onClick={onCancel}>{wake ? 'Withdraw wake' : 'Cancel'}</a>
+          : onPutBack && <a onClick={onPutBack}>Put back in the composer</a>}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -2385,17 +3152,59 @@ export function queuedTurnWaitsItsTurn(turn: { placement: string; delivery?: str
   return turn.placement === 'queued' && turn.delivery == null;
 }
 
-/** The seq of the reader's last message in the transcript, or null where there is none. */
-export function lastUserEventSeq(events: ReadonlyArray<{ type: string; seq: number }>): number | null {
-  for (let i = events.length - 1; i >= 0; i--) if (events[i].type === 'user') return events[i].seq;
+/**
+ * The message under the held tag (`lastUserEventSeq`) when it is still only accepted — drawn from the
+ * active snapshot or this tab's send, with no runner's echo yet — and so still the reader's to cancel.
+ * Never the session's opening prompt, which the server keeps (`cancelQueuedTurn`), nor one with no id yet.
+ */
+export function cancellableHeldTurn(
+  events: ReadonlyArray<{ type: string; seq: number; turnId?: string | null }>,
+  seq: number,
+  accepted: readonly AcceptedUserTurn[],
+): (AcceptedUserTurn & { turnId: string }) | null {
+  const event = events.find((e) => e.seq === seq && e.type === 'user');
+  if (!event?.turnId) return null;
+  const turn = accepted.find((t) => t.turnId === event.turnId);
+  return turn?.turnId && !turn.opening ? (turn as AcceptedUserTurn & { turnId: string }) : null;
+}
+
+/** The held tag under a message no runner has taken yet, with Cancel beside it. */
+export function HeldFoot({ tag, onCancel }: { tag: ReactNode; onCancel: () => void }) {
+  return (
+    <span className="chat-held-foot">
+      {tag}
+      <span className="chat-meta-sep">·</span>
+      <button type="button" className="chat-held-cancel" onClick={onCancel}>
+        Cancel
+      </button>
+    </span>
+  );
+}
+
+/** The seq of the last user message, or the head of the open turn when requested. */
+export function lastUserEventSeq(
+  events: ReadonlyArray<{ type: string; seq: number; payload?: unknown }>,
+  openTurnOnly = false,
+): number | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const { type, seq, payload } = events[i];
+    if (openTurnOnly && type === 'turn_end') return null;
+    if (type !== 'user') continue;
+    if (openTurnOnly && (payload as { steer?: boolean } | null | undefined)?.steer === true) continue;
+    return seq;
+  }
   return null;
 }
 
-// Remembers the session the user last had open per workspace (workspace id → session id). Switching
-// away to another workspace and back reopens that conversation instead of the workspace's most-recent
-// one. In-memory only (a full reload deep-links via the URL) and at module scope so it survives
-// WorkspaceView remounts across runner switches.
-const lastSessionByWorkspace = new Map<string, string>();
+/** A listing not read yet: no pages, one object, so the list's memos hold still meanwhile. */
+const NO_LISTING_PAGES: readonly SessionListingPage[] = [];
+
+// Remembers the session the user last had open per workspace (workspace id → session id), with the
+// project column beside it, if any. Switching away to another workspace and back reopens that
+// conversation instead of the workspace's most-recent one, and its column with it: the workspace's own
+// address clears the column, so without this it came back closed. In-memory only (a full reload
+// deep-links via the URL) and at module scope so it survives WorkspaceView remounts across runner switches.
+const lastSessionByWorkspace = new Map<string, { sessionId: string; projectId: string | null }>();
 
 export function WorkspaceView({
   runner,
@@ -2416,6 +3225,11 @@ export function WorkspaceView({
   const navigate = useNavigate();
   // A task opens over this conversation, not on its own page (lib/taskInPlace).
   const openTaskOverPage = useOpenTaskOverPage();
+  const taskOverPage = useTaskOverPage();
+  const closeTaskOverPage = useCloseTaskOverPage();
+  const showTaskOverPage = useShowTaskOverPage();
+  // Wide enough for the task to sit beside the conversation as a column (TaskOverPagePanel docks it then).
+  const taskColumnRoomy = useMediaQuery(TASK_COLUMN_QUERY);
   const [searchParams, setSearchParams] = useSearchParams();
   // How this console names its machine: Orbit Cloud for the account's managed runner (machineName).
   const managedRunnerId = useManagedRunnerId() ?? managed?.status.runnerId ?? null;
@@ -2468,7 +3282,13 @@ export function WorkspaceView({
   // docs/mocks/project-sessions-column board 5), or null while it is closed. The sheet draws the same
   // page the column does, from the same reads, so while it is open it is the page's project.
   const [sheetProjectId, setSheetProjectId] = useState<string | null>(null);
-  const addressProjectId = routeId(searchParams.get('project'));
+  // A conversation's address names no list page, its project's included (owner 2026-11-25): there the
+  // page is lib/conversationProjectPage's, and a list's own address keeps it as `?project=`.
+  const conversationRoute = !!selectedId || !!landingsProjectId;
+  const urlProject = searchParams.get('project');
+  const urlProjectCompleted = searchParams.get('view') === 'completed';
+  const storedProjectPage = useConversationProjectPage();
+  const addressProjectId = routeId(conversationRoute ? storedProjectPage?.project : urlProject);
   useEffect(() => { setSheetProjectId(null); }, [selectedId, isMobile]);
   const openProjectId = (isMobile ? sheetProjectId : null) ?? addressProjectId;
   // Latest selectedId, readable from async callbacks (loadOlder) to bail if the user has
@@ -2483,19 +3303,6 @@ export function WorkspaceView({
   // transcript insert have rendered. Kept separate from `at`, because an item is not a transcript
   // record and must not reseed the transcript window.
   const itemAt = itemAtOf(searchParams);
-  // Inline header-title rename: double-click swaps the title for an input. `editingTitle`
-  // gates the editor, `titleDraft` holds the in-progress text, `cancelTitleEdit` lets
-  // Escape skip the blur-commit. Switching sessions closes any open editor (effect below).
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
-  const cancelTitleEdit = useRef(false);
-  // Size the rename input to its text (via an off-screen mirror) so the underline hugs the
-  // title instead of spanning the whole header; CSS caps it at the available width.
-  const titleMirrorRef = useRef<HTMLSpanElement>(null);
-  const [titleInputW, setTitleInputW] = useState(0);
-  useLayoutEffect(() => {
-    if (editingTitle) setTitleInputW((titleMirrorRef.current?.offsetWidth ?? 0) + 2);
-  }, [editingTitle, titleDraft]);
   // /workspaces/<id> names the workspace this console is scoped to: the picker is locked
   // to it and the session list is filtered to that workspace's conversations.
   // /workspaces/<id>/new is the "compose a new session" draft state (the splat is 'new').
@@ -2522,12 +3329,53 @@ export function WorkspaceView({
     showsConversation(window.location.pathname) ? undefined : { paneFromList: true };
   const arrivedFromList = (): boolean =>
     (window.history.state?.usr as { paneFromList?: boolean } | null)?.paneFromList === true;
-  // Where `?project=` draws the project's sessions page (owner 2026-11-11,
+  // Where the project page draws the project's sessions page (owner 2026-11-11,
   // docs/mocks/project-sessions-column): at phone width it still takes the list's place; wider, the
   // list stays the workspace's and the page is a column at the conversation's right edge.
   const listProjectId = isMobile ? addressProjectId : null;
   const columnProjectId = isMobile ? null : openProjectId;
-  const projectView = listProjectId ? (searchParams.get('view') === 'completed' ? 'completed' : 'open') : null;
+  const projectView = listProjectId
+    ? ((conversationRoute ? storedProjectPage?.completed : urlProjectCompleted) ? 'completed' : 'open') : null;
+  // A list's address hands its project page on to the conversation opened from it. A link that still
+  // names one on a conversation (an older link, the sidebar's) is read once, and the address drops it.
+  useLayoutEffect(() => {
+    const fromUrl = urlProject ? { project: urlProject, completed: urlProjectCompleted } : null;
+    if (!conversationRoute) {
+      setConversationProjectPage(fromUrl);
+      return;
+    }
+    if (fromUrl) setConversationProjectPage(fromUrl);
+  }, [conversationRoute, urlProject, urlProjectCompleted]);
+  // The router drops a navigation made before its own effects run, so the address is put right in an
+  // effect of its own.
+  const urlNamesProjectPage = !!urlProject || searchParams.has('view');
+  useEffect(() => {
+    if (!conversationRoute || !urlNamesProjectPage) return;
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('project');
+      next.delete('view');
+      return next;
+    }, { replace: true });
+  }, [conversationRoute, urlNamesProjectPage, setSearchParams]);
+  // The project page shown in place: the address on a list, the store beside a conversation.
+  const setProjectPage = (projectId: string | null, completed = false, replace = false): void => {
+    if (conversationRoute) {
+      setConversationProjectPage(projectId ? { project: encodeId(projectId), completed } : null);
+      return;
+    }
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (projectId) next.set('project', encodeId(projectId));
+      else next.delete('project');
+      if (projectId && completed) next.set('view', 'completed');
+      else next.delete('view');
+      return next;
+    }, { replace });
+  };
+  // The project page a conversation about to open shows, wherever the console is now.
+  const carryProjectPage = (projectId: string): void =>
+    setConversationProjectPage({ project: encodeId(projectId), completed: false });
   // Installed-PWA / standalone is the only mode where ⌘N actually reaches the page
   // (a normal tab hands it to the browser). Gate the on-button shortcut hint on it.
   const isStandalone = useMediaQuery('(display-mode: standalone)');
@@ -2562,6 +3410,9 @@ export function WorkspaceView({
   const textRef = useRef('');
   const prevDraftKey = useRef(draftKey);
   const [mode, setMode] = useState('Auto');
+  // When this client last changed the live session's mode: while the change travels to the engine, the
+  // Mode capsule says it is switching rather than showing a gap (lib/sessionPermissionMode).
+  const [modePickedAt, setModePickedAt] = useState<{ sessionId: string; at: number } | null>(null);
   const [model, setModel] = useState(DEFAULT_MODEL);
   // Runtime catalogs and configured providers arrive asynchronously. Track whether the user has
   // touched Model within the current draft/session context so a late default can fill an untouched
@@ -2592,20 +3443,22 @@ export function WorkspaceView({
   // Both are view-local UI state (not persisted) — the same as the native list.
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [groupByTag, setGroupByTag] = useState(false);
-  // The Pinned section folds to its heading, as Notes' Pinned does (and as on iOS). Unlike those two
-  // it is persisted, so a reload doesn't unfold it.
-  const [pinnedCollapsed, setPinnedCollapsed] = useState(
-    () => localStorage.getItem(PINNED_COLLAPSED_KEY) === '1',
+  // The Pinned and Needs you sections fold to their heading, as Notes' Pinned does (and as on iOS).
+  // Unlike those two the fold is persisted, so a reload doesn't unfold it.
+  const [foldedSections, setFoldedSections] = useState<ReadonlySet<string>>(
+    () => new Set(Object.keys(FOLD_KEYS).filter((title) => localStorage.getItem(FOLD_KEYS[title]) === '1')),
   );
-  const togglePinned = (): void => {
-    const next = !pinnedCollapsed;
-    setPinnedCollapsed(next);
-    localStorage.setItem(PINNED_COLLAPSED_KEY, next ? '1' : '0');
+  const toggleFold = (title: string): void => {
+    const next = new Set(foldedSections);
+    if (next.has(title)) next.delete(title);
+    else next.add(title);
+    setFoldedSections(next);
+    localStorage.setItem(FOLD_KEYS[title], next.has(title) ? '1' : '0');
   };
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null); // session row whose action menu is open
   // Each session row's ⋯ by session id: where focus goes back to when a confirmation its menu opened closes.
   const rowKebabs = useRef(new Map<string, HTMLButtonElement>());
-  // The session row whose Rename… field is open (SessionRowRename), from its ⋯ or a held press.
+  // The session row whose Rename… field is open (RenameField), from its ⋯ or a held press.
   const [renamingId, setRenamingId] = useState<string | null>(null);
   // Touch swipe actions for session rows: on mobile the row's actions sit behind a swipe,
   // laid out like the iOS list (lib/sessionSwipe) — swipe right
@@ -2617,7 +3470,8 @@ export function WorkspaceView({
   // offset (the live position) lives on the ref so touchend reads it synchronously: React defers
   // continuous touchmove state, so swipeDrag state can be stale when discrete touchend fires.
   const swipeRef = useRef<{
-    session: any;
+    /** What releasing past the full-swipe mark runs: the row's first leading action. */
+    fullSwipe: (() => void) | undefined;
     id: string;
     x: number;
     y: number;
@@ -2627,7 +3481,7 @@ export function WorkspaceView({
     geometry: SwipeGeometry;
   } | null>(null);
   const swipeClickGuard = useRef(false); // eat the click that trails a horizontal swipe
-  // A press held on a phone's session row opens that row's menu where the finger is, as iOS's
+  // A press held on a phone's row opens that row's menu where the finger is, as iOS's
   // context menu does — the row's ⋯ is not drawn on a touch phone. Any move past the swipe's
   // deadzone cancels it, so a drag never opens it.
   const [pressMenu, setPressMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -2640,8 +3494,11 @@ export function WorkspaceView({
     pressTimer.current = undefined;
   };
   const [shareOpen, setShareOpen] = useState(false); // share dialog for the open session
+  const [followOpen, setFollowOpen] = useState(false); // ⋯ → Follow…: a new watch on the open session
   const [agentToolsOpen, setAgentToolsOpen] = useState(false); // the open session's Agent tools drawer
-  const [settingsOpen, setSettingsOpen] = useState(false); // the open session's Settings… drawer
+  const [settingsOpen, setSettingsOpen] = useState(false); // the open session's settings: a column, a sheet on a phone
+  // Goes up each time ⋯ Rename… asks the settings' Name field for focus.
+  const [settingsNameFocus, setSettingsNameFocus] = useState(0);
   useEffect(() => setSettingsOpen(false), [selectedId]); // it belongs to the session it was opened on
   // A row's Share action opens the share dialog for that row rather than for the open session.
   const [shareRow, setShareRow] = useState<any>(null);
@@ -2683,6 +3540,8 @@ export function WorkspaceView({
   const scopeTrigger = useRef<HTMLSpanElement>(null);
   // Controlled because the tag items stay open after a choice; ordinary actions close it explicitly.
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  // The header ⋯'s Tags level, opened by itself when a tag chip in the subtitle is pressed.
+  const [headerTagsOpen, setHeaderTagsOpen] = useState(false);
   // The header's ⋯, where focus goes back to when a confirmation its menu opened closes.
   const headerMore = useRef<HTMLButtonElement>(null);
   // React Query publishes isPending through a batched render; this synchronous lock closes the
@@ -2729,6 +3588,11 @@ export function WorkspaceView({
   // One key per logical send, retained across an uncertain network/5xx result. A changed wire
   // payload mints another key; a verbatim retry lets the server return its committed receipt.
   const sendOperationRef = useRef<LogicalSendToken | null>(null);
+  // Each pending bubble's send, by its key: what its Retry sends again and its Put back returns.
+  const pendingSendsRef = useRef(new Map<string, ComposerSendVars>());
+  // A new session's first message while it waits for its session: drawn on the new-session page in
+  // the provider hero's place, as the conversation's first bubble, until the session opens.
+  const [draftPending, setDraftPending] = useState<AcceptedUserTurn | null>(null);
   const resolveConflictOperationRef = useRef<LogicalSendToken | null>(null);
   const resolveCommitOperationRef = useRef<LogicalSendToken | null>(null);
   // Images already sent, keyed by their turnId. The runner echoes only the turn's text,
@@ -2739,6 +3603,56 @@ export function WorkspaceView({
   // setAtBottom is: it decides whether the top of the transcript offers the way back to the first
   // message.
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
+  // Whether the scroller has left its top: with the whole session loaded, the way back is still
+  // offered to a reader scrolled up into it, and only the top itself has nothing to go back to.
+  const [offTop, setOffTop] = useState(false);
+  // The question the answer in view belongs to: the last turn the person typed above the viewport,
+  // passing over any turn Orbit opened (the owner, 2026-11-14: a machine's message is never named).
+  // The pill at the top offers it beside the way back to the beginning, once the reader has left the
+  // tail (owner, 2026-11-25: it replaced the sticky "Your question" bar). One not loaded yet is looked
+  // for a page at a time (MINE_SEARCH_PAGES) and shown only once found; those pages load without the
+  // pill's loading state (`searchingMine`).
+  const [lastMine, setLastMine] = useState<{ seq: string; text: string } | null>(null);
+  const [searchingMine, setSearchingMine] = useState(false);
+  const revealLastMine = (): void => {
+    if (!lastMine) return;
+    const card = scrollRef.current?.querySelector<HTMLElement>(`.chat-user[data-seq="${lastMine.seq}"]`);
+    revealCard(card, 'start', false);
+  };
+  // The way back up while the reader is off the tail: the person's last message first, the way
+  // back to the beginning beside it as an icon; with no message of theirs, the way back alone. The
+  // header row draws it — centred in the row on a wide window, on a line of its own on a phone.
+  const jumpUpPill = () => (lastMine && !atBottom ? (
+    // The person's last message first, the way back to the beginning beside it as an icon.
+    <span className="chat-older-pill chat-older-split">
+      <Tooltip content={lastMine.text} truncatedOnly side="bottom">
+        <button
+          type="button"
+          className="chat-older-mine"
+          onClick={revealLastMine}
+        >
+          {lastMine.text}
+        </button>
+      </Tooltip>
+      <Tooltip side="bottom" content="Jump to the beginning">
+        <button
+          type="button"
+          className="chat-jump-start chat-older-start"
+          aria-label="Jump to the beginning"
+          onClick={() => void jumpToStart()}
+        >
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6 11.5l6-6 6 6M6 18.5l6-6 6 6" />
+          </svg>
+        </button>
+      </Tooltip>
+    </span>
+  ) : (
+    <button type="button" className="chat-older-pill chat-jump-start" onClick={() => void jumpToStart()}>
+      <ArrowUpOutlined /> Jump to the beginning
+    </button>
+  ));
+  const mineSearchRef = useRef<{ session: string | null; pages: number }>({ session: null, pages: 0 });
   // Set while "Jump to the beginning" is walking the pages back, so each page it asks for is
   // stamped as one that wants the top (see prependAnchorRef).
   const jumpingToStartRef = useRef(false);
@@ -2760,22 +3674,20 @@ export function WorkspaceView({
   const rowView = projectView ?? view;
   const sessionRowView = useCallback((session: SessionListItem, onPage = !!listProjectId): SessionView => onPage
     ? sessionLifecycleStateOf(session).toLowerCase() as SessionView : rowView, [listProjectId, rowView]);
-  const onRowTouchStart = (
-    e: ReactTouchEvent, session: any, canFullSwipe: boolean, projectId?: string, movable = sessionMovable(session),
-  ): void => {
+  // A row's touch: a sideways drag swipes its actions out, a held press opens its menu where the finger
+  // is (SessionListRow). `swipe` is the row's own action set, which sizes the strip and names what a
+  // full swipe runs.
+  const onRowTouchStart = (e: ReactTouchEvent, id: string, swipe: SessionRowSwipe): void => {
     if (!isMobile) return;
     const t = e.touches[0];
     // Clear any guard left set by a prior swipe that fired no trailing click, so the next
     // genuine tap isn't swallowed.
     swipeClickGuard.current = false;
-    const id = projectId ?? session.id;
     const from = swipeOpen && swipeOpen.id === id ? swipeOpen.side : null;
     const rect = e.currentTarget.getBoundingClientRect();
-    const geometry = projectId
-      ? { leadingWidth: SWIPE_ACTION_WIDTH, trailingWidth: SWIPE_ACTION_WIDTH, fullSwipeAt: null, maxOffset: SWIPE_ACTION_WIDTH + 20 }
-      : swipeGeometry(sessionRowView(session), rect.width, canFullSwipe, movable);
+    const geometry = actionGeometry(actionWidths(swipe), rect.width, swipe.fullSwipe);
     swipeRef.current = {
-      session,
+      fullSwipe: swipe.leading[0]?.run,
       id,
       x: t.clientX,
       y: t.clientY,
@@ -2785,7 +3697,6 @@ export function WorkspaceView({
       geometry,
     };
     cancelPress();
-    if (projectId) return;
     const at = { id, x: t.clientX - rect.left, y: t.clientY - rect.top };
     pressTimer.current = window.setTimeout(() => {
       pressTimer.current = undefined;
@@ -2837,7 +3748,7 @@ export function WorkspaceView({
     const { open, fullSwipe } = settleSwipe(st.from, st.offset, st.geometry);
     setSwipeOpen(open ? { id: st.id, side: open } : null);
     setSwipeDrag(null);
-    if (fullSwipe) runSwipeAction(sessionSwipeActions(sessionRowView(st.session)).leading[0], st.session);
+    if (fullSwipe) st.fullSwipe?.();
   };
   // An OS-interrupted gesture (system swipe, incoming call) fires touchcancel, not touchend —
   // drop the drag and let the row settle back to its committed open/closed state.
@@ -2847,16 +3758,9 @@ export function WorkspaceView({
     swipeRef.current = null;
     setSwipeDrag(null);
   };
-  // The turn the answer currently in view belongs to, surfaced as a sticky bar when a long answer
-  // has pushed it off the top — so what is being answered stays findable. null hides it. Only a turn
-  // the person typed is ever named (STICKY_LABEL).
-  const [stuck, setStuck] = useState<
-    { seq: string | null; text: string; loading?: boolean } | null
-  >(null);
-  // The bar while it is drawn: its height is how far its own coming and going moves the transcript.
-  const stuckBarRef = useRef<HTMLButtonElement>(null);
-  // The exception cards scrolled wholly above the viewport, by item id and space-joined so an
-  // unchanged answer is no re-render: which way the pinned line's press goes to reach one.
+  // The exception cards scrolled wholly above the viewport, by item id, and the owner request cards,
+  // by their element id (`owner-request-<id>`), space-joined so an unchanged answer is no re-render:
+  // which way the pinned line's press goes to reach one.
   const [openItemsAbove, setOpenItemsAbove] = useState('');
   // Smart auto-scroll: only keep pinned to the bottom when the user is already there, so
   // reading history (or jumping to the sticky prompt) isn't yanked back by streaming updates.
@@ -2867,6 +3771,8 @@ export function WorkspaceView({
   // while the user has scrolled up off the live tail (and while `stranded`). (The ref alone
   // can't re-render.)
   const [atBottom, setAtBottom] = useState(true);
+  // The reader has left the live tail with more above: the way back up is offered (header or pill).
+  const jumpUpOffered = !atBottom && (hasMoreOlder || offTop);
   // Pinned, but come to rest with the tail out of view: the button's other reason to show. The pin
   // lets go on a scroll UP alone (tailPinning.ts), so a tail that left the view any other way — the
   // last card opened under a reader at the bottom, a link card landing — still reads as at the
@@ -2881,11 +3787,55 @@ export function WorkspaceView({
   // When the reader last had their own hand on the scroller (wheel, finger, scrollbar, arrow key).
   // The browser reports no scroll phase, so this is the evidence that a falling scrollTop is theirs.
   const readerInputAtRef = useRef(0);
+  // The card the transcript was opened at — a waiting card, a card a chat was about, a linked record —
+  // and where in the view it belongs. Placing it once was not enough: the rest of the first page, the
+  // receipts read beside it, translations and images all land after it and push it out of view, with
+  // nothing to bring it back (the tail pin only ever follows the bottom). So it is held: every
+  // content change, row resize and image load puts it back (keepLanding), until the reader takes the
+  // scroller, jumps to the bottom or opens another session, or nothing has moved it for
+  // LANDING_QUIET_MS. While it is held the transcript is not pinned to its tail.
+  const landingRef = useRef<{
+    card: HTMLElement;
+    /** How far the card is from where it belongs: what scrollTop has to move by. */
+    delta: (view: DOMRect, card: DOMRect, root: HTMLElement) => number;
+    timer: number;
+  } | null>(null);
+  const releaseLanding = useCallback((): void => {
+    if (landingRef.current) window.clearTimeout(landingRef.current.timer);
+    landingRef.current = null;
+  }, []);
+  const holdLanding = useCallback((card: HTMLElement, delta: (view: DOMRect, card: DOMRect, root: HTMLElement) => number): void => {
+    releaseLanding();
+    landingRef.current = { card, delta, timer: window.setTimeout(releaseLanding, LANDING_QUIET_MS) };
+  }, [releaseLanding]);
+  /** Put the held card back where it belongs; true while one is held. */
+  const keepLanding = useCallback((): boolean => {
+    const landing = landingRef.current;
+    const root = scrollRef.current;
+    if (!landing || !root) return false;
+    if (!landing.card.isConnected) {
+      releaseLanding();
+      return false;
+    }
+    const delta = landing.delta(root.getBoundingClientRect(), landing.card.getBoundingClientRect(), root);
+    if (Math.abs(delta) < 1) return true;
+    const before = root.scrollTop;
+    root.scrollTop += delta;
+    // Only a correction that moved the view restarts the quiet wait: a card the scroller cannot bring
+    // any closer (one near the end of the conversation) would otherwise be held for as long as
+    // anything below it changes.
+    if (root.scrollTop !== before) {
+      window.clearTimeout(landing.timer);
+      landing.timer = window.setTimeout(releaseLanding, LANDING_QUIET_MS);
+    }
+    return true;
+  }, [releaseLanding]);
   // Snap back to the live tail; the scroll events it fires re-pin atBottomRef via measure().
   const scrollToBottom = useCallback(() => {
+    releaseLanding();
     reviewPositionHeldRef.current = false;
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, []);
+  }, [releaseLanding]);
   // Called on send: re-pin to the live tail so a message fired while scrolled up snaps back to the
   // bottom (and stays pinned as the reply streams) instead of stranding the user in history. The
   // scroll goes to the current tail now for instant feedback; setting atBottomRef ensures the
@@ -2906,7 +3856,15 @@ export function WorkspaceView({
     const saved = Number(localStorage.getItem(PROJECT_COL_KEY));
     return saved >= SESSION_COL_MIN && saved <= SESSION_COL_MAX ? saved : SESSION_COL_DEFAULT;
   });
-  const [resizing, setResizing] = useState<'list' | 'project' | null>(null);
+  const [settingsColWidth, setSettingsColWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem(SETTINGS_COL_KEY));
+    return saved >= SETTINGS_COL_MIN && saved <= SESSION_COL_MAX ? saved : SETTINGS_COL_DEFAULT;
+  });
+  const [htmlColWidth, setHtmlColWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem(HTML_COL_KEY));
+    return saved >= HTML_COL_MIN ? saved : HTML_COL_DEFAULT;
+  });
+  const [resizing, setResizing] = useState<'list' | 'project' | 'settings' | 'html' | null>(null);
   const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
   // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
   // (no layout yet), the window counts as wide enough.
@@ -2924,6 +3882,16 @@ export function WorkspaceView({
   // List, its divider, the conversation, the column's divider and the column side by side.
   const projectColumnCrowds = splitWidth !== null &&
     splitWidth - colWidth - projectColWidth - 2 < PROJECT_COLUMN_MIN_CONVERSATION;
+  // The settings column, without room beside the conversation, lies over its right edge instead.
+  const settingsColumnCrowds = splitWidth !== null &&
+    splitWidth - colWidth - settingsColWidth - 2 < SETTINGS_MIN_CONVERSATION;
+  // The widest an HTML file's column may be dragged while the conversation keeps its 360px beside it.
+  const htmlColMax = splitWidth === null ? Infinity : splitWidth - colWidth - HTML_MIN_CONVERSATION - 2;
+  const htmlColumnCrowds = splitWidth !== null && htmlColMax < HTML_COL_MIN;
+  // The width drawn: the one dragged to, held to the room beside the conversation; lying over it, to the room there is.
+  const htmlWidthShown = htmlColumnCrowds
+    ? Math.min(htmlColWidth, Math.max(HTML_COL_MIN, (splitWidth ?? 0) - colWidth))
+    : Math.max(HTML_COL_MIN, Math.min(htmlColWidth, htmlColMax));
   // Unfolded on demand by the title bar's button while the window is too narrow: the column then lies
   // over the conversation's right edge instead of squeezing it, until it is folded or the window widens.
   const [projectColumnOnDemand, setProjectColumnOnDemand] = useState(false);
@@ -2953,14 +3921,58 @@ export function WorkspaceView({
     () => (foldersQ.data ?? []).filter((f) => f.workspaceId === scopeWorkspaceId),
     [foldersQ.data, scopeWorkspaceId],
   );
-  // Folders split the list on the client, as on iOS, so a workspace that has any loads its whole
-  // list for the view rather than one page: a folder's count, its marks and its page all need every
-  // session filed in it. That is the request every native client makes for every list; a workspace
-  // without folders keeps paging as before.
+  // A list that shows folders or projects reads the server's listing a page at a time (`listingRead` below),
+  // which groups it there: a folder's count and marks are the server's, and a folder's page is the same read
+  // with the folder named. Narrowed to or grouped by a tag, the list is flat and keeps paging GET /sessions.
   const listByTag = !!tagFilter || groupByTag;
+  // The page the list is on: an encoded folder id, `scheduled` for Scheduled runs, or null for the
+  // workspace's own list. A list's own address keeps it as `?folder=`, so a reload and Back keep the
+  // page. A conversation's address does not (owner 2026-11-25): a copied `/sessions/<id>` has to
+  // open the same way anywhere, so there the page is the console's own, and a conversation the page
+  // does not list takes the list to where it is filed (the effect after `listedSessions`).
+  const pageInUrl = !conversationRoute;
+  const urlFolder = searchParams.get('folder');
+  // A conversation opened with its row already read (a reload, which the splash read it for) starts on the page it
+  // is filed on, where the effect after `listedSessions` would take it a moment later: the list reads that page
+  // once, the read the splash warmed, instead of the workspace's own list and then the page.
+  const [conversationPage, setConversationPage] = useState<string | null>(() => {
+    if (urlFolder || pageInUrl) return urlFolder;
+    const opened = qc.getQueryData(sessionQuery(selectedId).queryKey);
+    return opened && placedByOwnFiling(opened) ? filedListPage(opened) : null;
+  });
+  if (pageInUrl && conversationPage !== urlFolder) setConversationPage(urlFolder);
+  const folderParam = pageInUrl ? urlFolder : conversationPage;
+  const setListPage = (page: string | null, replace = false): void => {
+    if (!pageInUrl) {
+      setConversationPage(page);
+      return;
+    }
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (page) next.set('folder', page);
+        else next.delete('folder');
+        return next;
+      },
+      { replace },
+    );
+  };
+  // An older link to a conversation still names the list's page: it was read above, and the address
+  // drops it.
+  useEffect(() => {
+    if (pageInUrl || !urlFolder) return;
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete('folder');
+      return next;
+    }, { replace: true });
+  }, [pageInUrl, urlFolder, setSearchParams]);
   // The workspace's Scheduled runs folder is open (`?folder=scheduled`): the list is its runs' sessions alone, which
   // every other list leaves out, with no folder or project rows of its own.
-  const onScheduledRuns = !listProjectId && searchParams.get('folder') === SCHEDULED_RUNS_FOLDER;
+  const onScheduledRuns = !listProjectId && folderParam === SCHEDULED_RUNS_FOLDER;
+  // A folder's page, by its page alone: it reads the listing with the folder named, as long as no tag narrows
+  // it; under a tag it pages the tag's list and shows the sessions filed in the folder.
+  const onFolderPage = !listProjectId && !onScheduledRuns && !!folderParam;
   const foldersShown = !onScheduledRuns && listShowsFolders(effectiveView, listByTag) && workspaceFolders.length > 0;
   const projectScope = `${runner.id}:${scopeWorkspaceId}:${effectiveView}:${tagFilter ?? ''}`;
   const [membershipScope, setMembershipScope] = useState<string | null>(null);
@@ -2970,6 +3982,13 @@ export function WorkspaceView({
   });
   const projectsShown = !onScheduledRuns && listShowsProjects(effectiveView, listByTag) &&
     ((projectsQ.data?.length ?? 0) > 0 || membershipScope === projectScope);
+  // A workspace's list that shows folders or projects, and a folder's page, read `GET /sessions/listing` a
+  // page at a time (docs/session-list-scale-design.md §3): the server groups it, so no read is the whole
+  // Open list. Trash, a tag's list and Scheduled runs keep the flat `GET /sessions` read.
+  const listingRead = !!scopeWorkspaceId && !listProjectId && !onScheduledRuns && !listByTag &&
+    effectiveView !== 'trash' && (foldersShown || projectsShown || onFolderPage);
+  const listingView: 'open' | 'completed' = effectiveView === 'completed' ? 'completed' : 'open';
+  const listingFolderId = onFolderPage ? (routeId(folderParam) ?? null) : null;
   // One factory call drives both the list query and the optimistic-update key below, so
   // they can never drift apart; it's also the exact key the BootGate splash pre-warms.
   const sessionsOpts = sessionsQuery({
@@ -2977,8 +3996,11 @@ export function WorkspaceView({
     workspaceId: scopeWorkspaceId,
     view: effectiveView,
     tagId: tagFilter,
-    limit: scopeWorkspaceId && (foldersShown || projectsShown || onScheduledRuns) ? null : sessionLimit,
+    limit: scopeWorkspaceId && onScheduledRuns ? null : sessionLimit,
     scheduled: onScheduledRuns,
+  });
+  const listingOpts = sessionListingQuery({
+    runnerId: runner.id, workspaceId: scopeWorkspaceId, view: listingView, folderId: listingFolderId,
   });
   const sessionsKey = sessionsOpts.queryKey;
   // While the control-plane stream is connected it re-reads the list on every event that touches
@@ -2988,9 +4010,25 @@ export function WorkspaceView({
   // What a write made here re-reads the lists with: in the stream's coalescing window, which the
   // server's own event for the write joins (W5).
   const refreshSessionLists = useRefreshSessionLists();
-  const sessionsQ = useQuery({
+  const runNowMut = useMutation({
+    mutationFn: runQueuedSessionNow,
+    onError: (error: Error) => message.error(RUN_NOW_FAILED, error.message),
+    onSettled: (_data, _error, id) => {
+      refreshSessionLists();
+      return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
+    },
+  });
+  const startAnywayMut = useMutation({
+    mutationFn: startSessionAnyway,
+    onError: (error: Error) => message.error(DISK_LOW_START_ANYWAY_FAILED, error.message),
+    onSettled: (_data, _error, id) => {
+      refreshSessionLists();
+      return qc.invalidateQueries({ queryKey: ['session', id], exact: true });
+    },
+  });
+  const flatSessionsQ = useQuery({
     ...sessionsOpts,
-    enabled: !listProjectId,
+    enabled: !listProjectId && !listingRead,
     refetchInterval: listProjectId ? false : (query) => listPollMs(controlLive, query),
     // Widening the window re-keys the query, so hold the rows already on screen while the
     // larger page loads instead of blanking the list. Only within one scope (every key part
@@ -3002,6 +4040,25 @@ export function WorkspaceView({
       return prev;
     },
   });
+  // The listing's pages, read as the flat list is: on the stream's hint for its workspace or the list
+  // budget's safety read (queries.ts sessionListingQuery); the next page as the column nears its end.
+  const listingQ = useInfiniteQuery({
+    ...listingOpts,
+    enabled: listingRead,
+    refetchInterval: (query) => listPollMs(controlLive, query),
+  });
+  const listingSessions = useMemo(() => (listingQ.data ? listingRows(listingQ.data) : undefined), [listingQ.data]);
+  // The rows the list holds, from whichever read it is: a listing's are its session entries and its projects'
+  // coordinators.
+  const sessionsQ = listingRead
+    ? {
+        data: listingSessions,
+        isSuccess: listingQ.isSuccess,
+        isPending: listingQ.isPending,
+        isPlaceholderData: listingQ.isPlaceholderData,
+        isFetching: listingQ.isFetching,
+      }
+    : flatSessionsQ;
   useEffect(() => {
     if (sessionsQ.data?.some((s) => s.projectMembership)) setMembershipScope(projectScope);
   }, [sessionsQ.data, projectScope]);
@@ -3035,27 +4092,25 @@ export function WorkspaceView({
   const sessions = useMemo(() => {
     // A scheduled task's run is listed only in its workspace's Scheduled runs folder (owner 2026-11-18): the server
     // reads the folder apart, and a row on the wrong side is not drawn here either.
-    const rows = (sessionsQ.data ?? []).filter((row) => (row.runSource === 'SCHEDULE') === onScheduledRuns);
+    // A schedule's change conversation (§8.2) is in no list: it is reached from its schedule.
+    const rows = (sessionsQ.data ?? []).filter((row) =>
+      row.runSource !== 'SCHEDULE_CHANGE' && (row.runSource === 'SCHEDULE') === onScheduledRuns);
     // The Completed view is ordered by the server on completed_at (newest first) and
     // intentionally ignores pinning. The optimistic cache edits
     // (drop/rename/pin) only remove or patch rows in place — never reorder — and a real
     // Complete reconciles via refetch, so the server order holds. Trust it verbatim.
     if (effectiveView === 'completed') return rows;
     return rows.sort((a, b) => {
-      // Pinned sessions float to the top; among themselves they keep time order.
-      if (!!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
-      const ta = a.lastTurnAt ?? a.createdAt;
-      const tb = b.lastTurnAt ?? b.createdAt;
-      return ta < tb ? 1 : -1;
+      // Pinned sessions float to the top of Open; among themselves they keep time order. Trash ignores the pin.
+      if (effectiveView === 'open' && !!a.pinnedAt !== !!b.pinnedAt) return a.pinnedAt ? -1 : 1;
+      // listedAt, never lastTurnAt: streamed activity must not move a row (contracts/session-list-order.fixtures.json).
+      return compareListed(a, b);
     });
   }, [sessionsQ.data, effectiveView, onScheduledRuns]);
   const selectedFromList = useMemo(
     () => sessions.find((s) => s.id === selectedId) ?? null,
     [sessions, selectedId],
   );
-  // Close the header-title editor whenever the open session changes — a stale draft must
-  // never commit onto a different session.
-  useEffect(() => setEditingTitle(false), [selectedId]);
   // Detail of the open session, keyed the same as TasksSidePanel so React Query dedupes
   // the fetch. Its only job here is to resolve the session's workspace the instant it's opened:
   // a freshly created session isn't in the list query yet (so `selected` is null), but its
@@ -3150,6 +4205,10 @@ export function WorkspaceView({
             : undefined,
       }
     : null;
+  // The same merged row for the session list, one object while neither its list row nor its detail changes:
+  // the list redraws the open conversation's row when that row changed, not on every render of this view.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- selectedSession is made of these two alone
+  const listedSelection = useMemo(() => selectedSession, [selected, detailForSelected]);
   // What this conversation is waiting on, when a watch is what will bring it back: the same read the
   // Watching strip above the composer makes (one cache entry between them), so the header's word and
   // the strip under it cannot disagree about the same wait.
@@ -3177,6 +4236,47 @@ export function WorkspaceView({
       )
     : null;
   const selectedTrashed = selectedLifecycleState === 'TRASH';
+  // Session settings as a column (docs/mocks/session-settings-column): on a wide screen, in the project column's
+  // slot, which it takes while it is open (one column at a time); on a phone a sheet instead.
+  const settingsColumnShown = settingsOpen && !isMobile && !!selected && !selectedTrashed;
+  // A task docked beside the conversation (TaskOverPagePanel) holds the same slot: the right side is one
+  // column (docs/mocks/right-panel-stack), and the task's head leads back to the project column under it.
+  const taskColumnShown = taskOverPage != null && taskColumnRoomy && !isMobile && !!selectedId && !settingsColumnShown;
+  // An HTML file a reply linked, opened from its chip (lib/htmlFilePanel), takes the same slot over whatever was
+  // there; on a phone the chip opens a dialog instead, so nothing registers.
+  const htmlFile = useOpenHtmlFile();
+  const htmlColumnShown = htmlFile != null && !isMobile && !!selectedId && !selectedTrashed;
+  const [htmlExpanded, setHtmlExpanded] = useState(false);
+  useEffect(() => (isMobile ? undefined : registerHtmlFilePanel()), [isMobile]);
+  // It belongs to the conversation it was opened from.
+  useEffect(() => { closeHtmlFile(); }, [selectedId]);
+  useEffect(() => { if (!htmlFile) setHtmlExpanded(false); }, [htmlFile]);
+  // One thing in the slot: a file opened closes the settings and a docked task, and either opened closes the file.
+  const htmlFileKey = htmlFile?.key ?? null;
+  useEffect(() => {
+    if (!htmlFileKey) return;
+    setSettingsOpen(false);
+    if (taskOverPage != null && taskColumnRoomy) closeTaskOverPage();
+    // Only a newly opened file closes them: what opens after it closes the file instead (below).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [htmlFileKey]);
+  useEffect(() => { if (settingsOpen) closeHtmlFile(); }, [settingsOpen]);
+  useEffect(() => { if (taskOverPage != null) closeHtmlFile(); }, [taskOverPage]);
+  // Whether this session's own task is open beside (or over) it: the Task badge reads pressed then.
+  const selectedTaskOpen =
+    !!selected?.taskId && taskOverPage != null && routeId(taskOverPage) === routeId(selected.taskId);
+  // A task's own run conversation opens its task beside it (docs/task-run-sidebar-design.md, D2 = B): while
+  // the window has room for the column, nothing else is open over the page or in the column's slot, and the
+  // task was not closed in this conversation before (lib/taskRunSidebar). Below that width it stays closed
+  // until asked for: the overlay would cover the conversation it was opened for.
+  const ownRunSessionId: string | null = selected?.taskId && !selectedTrashed ? selected.id : null;
+  const ownRunTaskId: string | null = ownRunSessionId ? selected!.taskId! : null;
+  // Before paint, so a run switched to never draws the project column for a frame in the task's slot.
+  useLayoutEffect(() => {
+    if (!ownRunSessionId || !ownRunTaskId || !taskColumnRoomy || settingsOpen || taskOverPage != null) return;
+    if (taskRunSidebarClosed(ownRunSessionId)) return;
+    showTaskOverPage(encodeId(ownRunTaskId));
+  }, [ownRunSessionId, ownRunTaskId, taskColumnRoomy, settingsOpen, taskOverPage, showTaskOverPage]);
   const selectedCompleted = selectedLifecycleState === 'COMPLETED';
   // Whether a public link opens this conversation right now: the detail's open link once it has
   // been read, the list row's flag until then. The Trash pauses a link, so a trashed one is not.
@@ -3234,6 +4334,19 @@ export function WorkspaceView({
             tone: d.mergeRecovery?.code === 'LOCAL_SYNC_PENDING' ? 'warning' : 'success',
             icon: 'check',
           });
+        } else if (status === 'pull_request') {
+          // GitHub refused the push to the target because of its rules, so the runner opened a pull request:
+          // the merge waits on it (design §4.6). Not a failure; the bar shows the pull request's state.
+          const pr = d.mergePullRequest;
+          message.sessionNotice({
+            sessionId: operation.id,
+            sessionTitle: operation.title,
+            event: 'merge-result',
+            headline: pr?.number != null ? `Opened pull request #${pr.number} into ${target}` : `Opened a pull request into ${target}`,
+            detail: pr ? pullRequestCard(pr, target).detail : `${target} requires a pull request. Orbit merges it once the branch's rules pass.`,
+            tone: 'neutral',
+            icon: 'info',
+          });
         } else if (status === 'conflict') {
           message.sessionNotice({
             sessionId: operation.id,
@@ -3241,17 +4354,8 @@ export function WorkspaceView({
             event: 'merge-result',
             headline: `Couldn't merge into ${target}`,
             detail: d.mergeError ?? 'Merge aborted; your branch is unchanged.',
+            // The card opens the session, whose merge bar offers Resolve in session.
             tone: 'error',
-            action: d.branch ? {
-              label: 'Resolve in session',
-              ariaLabel: `Resolve the conflict in ${operation.title}`,
-              onClick: () => resolveMut.mutate({
-                id: operation.id,
-                title: operation.title,
-                branch: d.branch!,
-                target,
-              }),
-            } : undefined,
           });
         } else {
           message.sessionNotice({
@@ -3403,9 +4507,20 @@ export function WorkspaceView({
   // Other workspaces may contain only workers. Read the project's words across workspaces,
   // keeping this view's activity and folder count scoped to its own members. From the list's first
   // frame, not a render later when `projectsShown` catches up: the landing waits on these reads.
+  // The listing's pages, as long as they are the workspace's the route names: in the frame before the scope
+  // catches up with a switch, the last workspace's must not stand in for this one's (the filter above, for a
+  // flat list).
+  const listingPages = listingRead
+    ? (!resolvedWorkspaceId || resolvedWorkspaceId === scopeWorkspaceId ? listingQ.data?.pages ?? NO_LISTING_PAGES : NO_LISTING_PAGES)
+    : null;
+  // A listing's project entries are placed by this read too, a project with no coordinator included, which no
+  // row of the list names.
+  const listingProjectIds = useMemo(() => (listingPages ?? []).flatMap((page) =>
+    page.entries.flatMap((entry) => entry.kind === 'project' ? [entry.projectId] : [])), [listingPages]);
   const projectData = useSessionProjectData({
     sessions: visibleSessions, view: effectiveView, enabled: listShowsProjects(effectiveView, listByTag) && !listProjectId,
-    controlLive, needsYou: (s) => sessionLine(s, true, sessionWatching(watchingBySession, s.id)).tone === 'approval',
+    controlLive,
+    projectIds: listingProjectIds,
   });
   // `includeLanding`: the page's Landings group lists the project's LANDING sessions, and no other
   // read ever sees one (§2.9 LS6). `priority`: the page is waiting on these two, so they do not
@@ -3430,8 +4545,8 @@ export function WorkspaceView({
   const pageMerges = useMemo(() => (Array.isArray(pageMergesQ.data) ? pageMergesQ.data : []), [pageMergesQ.data]);
   const allProjectMembers = useMemo(() => [...new Map(
     [...(projectSessionsQ.data ?? []), ...(completedProjectSessionsQ.data ?? [])].map((s) => [s.id, s]),
-  ).values()].sort((a, b) => (Date.parse(b.lastTurnAt ?? b.createdAt ?? '') || 0) -
-    (Date.parse(a.lastTurnAt ?? a.createdAt ?? '') || 0)), [projectSessionsQ.data, completedProjectSessionsQ.data]);
+  ).values()].sort((a, b) => (Date.parse(b.listedAt ?? b.createdAt ?? '') || 0) -
+    (Date.parse(a.listedAt ?? a.createdAt ?? '') || 0)), [projectSessionsQ.data, completedProjectSessionsQ.data]);
   // A project's LANDING sessions are its subject's, not conversations: they are counted nowhere on
   // this page — not in "Project · N sessions", not in the running count, not among the status dots,
   // not in the timeline — and are summed up once, in the Landings row below the coordinator.
@@ -3468,6 +4583,17 @@ export function WorkspaceView({
         ? new Set([...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])]
           .filter((s) => s.sessionKind !== 'LANDING').map((s) => s.id)).size
         : null;
+  // The coordinator of the open member's project, which places the list where the project's row is (below). None
+  // for the coordinator itself or a landing, which are no member conversation.
+  const selectedRole = selectedSession?.projectMembership?.role ?? null;
+  const headerCoordinator = titleBarProjectId && selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING'
+    ? (titleBarOwnRead ? [...(titleBarOpenQ.data ?? []), ...(titleBarCompletedQ.data ?? [])] : allProjectMembers)
+      .find((s) => s.projectMembership?.role === 'COORDINATOR') ?? null
+    : null;
+  // Whether the project reads that find it have answered, so "no coordinator" is an answer, not a wait.
+  const headerCoordinatorRead = !titleBarProjectId || (titleBarOwnRead
+    ? titleBarOpenQ.isSuccess && titleBarCompletedQ.isSuccess
+    : projectSessionsQ.isSuccess && completedProjectSessionsQ.isSuccess);
   const pageMenuCoordinator = pageCoordinator;
   const pageProject = projectsQ.data?.find((p) => p.id === openProjectId);
   const pageProjectDetailsQ = useQuery({
@@ -3511,20 +4637,48 @@ export function WorkspaceView({
   const pageStart = pageNotStarted
     ? startPageRow(pageStarted, pageOpenItemsQ.isError ? undefined : pageOpenItemsQ.data)
     : null;
+  // The task sessions fixing their own failed landing (revision 42, §12.7; web a ③): their rows say so.
+  const pageFixingSessions = useMemo(() => new Set(
+    (pageOpenItemsQ.data?.withWorkSession ?? [])
+      .filter((row) => heldByItsSession(row) && row.handling == null)
+      .map((row) => routeId(row.workSession!.sessionId)),
+  ), [pageOpenItemsQ.data]);
   // The Landings row (owner 2026-10-27, board 01 b): the mark of the most urgent landing and the
   // day's counts, over the project's landing sessions and its merges into main.
+  // No Landings row while the project's line has not started (revision 42 §12.16, ruling D2): the
+  // integration read says so with `line: null`; an unanswered read draws as it always did.
+  const pageIntegrationQ = useProjectIntegration(openProjectId ?? '');
+  const pageLineNotStarted = pageIntegrationQ.data != null && typeof pageIntegrationQ.data === 'object'
+    && pageIntegrationQ.data.line === null;
   const landingsSummary = useMemo(
-    () => (openProjectId ? landingsRowSummary(landingMembers, pageMerges, { main: mainBranchName(pageProject?.mainBranch) }) : null),
-    [openProjectId, landingMembers, pageMerges, pageProject?.mainBranch],
+    () => (openProjectId && !pageLineNotStarted
+      ? landingsRowSummary(landingMembers, pageMerges, { main: mainBranchName(pageProject?.mainBranch) }) : null),
+    [openProjectId, pageLineNotStarted, landingMembers, pageMerges, pageProject?.mainBranch],
   );
-  // The folder page the list is on: `?folder=<id>` on whichever route the console is at, so it
-  // survives a reload and Back leaves it. Only a folder of this workspace, and only where the list
-  // shows folders at all.
-  const folderParam = searchParams.get('folder');
+  // The folder page the list is on (`folderParam` above). Only a folder of this workspace, and only
+  // where the list shows folders at all.
+  // A tag filter or Group by Tag does not close the page: inside one folder they narrow and section its
+  // sessions, with no folder rows for a session to be in twice (owner 2026-11-22,
+  // docs/mocks/session-folder-page-filter). Trash still has no folders.
   const openFolder = useMemo(() => {
     const id = routeId(folderParam);
-    return !listProjectId && foldersShown && id ? (workspaceFolders.find((f) => f.id === id) ?? null) : null;
-  }, [folderParam, foldersShown, workspaceFolders, listProjectId]);
+    return !listProjectId && !onScheduledRuns && listShowsFolders(effectiveView, false) && id
+      ? (workspaceFolders.find((f) => f.id === id) ?? null) : null;
+  }, [folderParam, onScheduledRuns, effectiveView, workspaceFolders, listProjectId]);
+  // The tag filter and Group by Tag belong to the page they were set on: entering a folder's page starts
+  // with neither, and leaving it gives the workspace's list back its folders. Reset in the render that
+  // changes the page, so no frame reads the new page with the old page's tag.
+  const [tagScopePage, setTagScopePage] = useState(folderParam);
+  if (tagScopePage !== folderParam) {
+    setTagScopePage(folderParam);
+    setTagFilter(null);
+    setGroupByTag(false);
+  }
+  // ⌘K from a folder's page searches that folder first (SessionSearch's scope chip).
+  useEffect(() => {
+    setSessionSearchScope(openFolder ? { folderId: openFolder.id, name: openFolder.name } : null);
+    return () => setSessionSearchScope(null);
+  }, [openFolder]);
   // A folder page whose folder is gone — deleted here or on another client, or a link into another
   // workspace's — goes back to the list. Only once both the folders and the list's workspace are
   // known: before that a missing folder is one not loaded yet. Arriving from another workspace, the
@@ -3532,17 +4686,11 @@ export function WorkspaceView({
   useEffect(() => {
     if (listProjectId || !folderParam || openFolder || onScheduledRuns || !foldersQ.isSuccess || !scopeWorkspaceId) return;
     if (scopeWorkspaceId !== resolvedWorkspaceId) return;
-    if (!listShowsFolders(effectiveView, listByTag)) return;
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete('folder');
-        return next;
-      },
-      { replace: true },
-    );
-  }, [folderParam, openFolder, foldersQ.isSuccess, scopeWorkspaceId, resolvedWorkspaceId, effectiveView, listByTag,
-    setSearchParams, listProjectId, onScheduledRuns]);
+    if (!listShowsFolders(effectiveView, false)) return;
+    setListPage(null, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setListPage is rebuilt each render
+  }, [folderParam, openFolder, foldersQ.isSuccess, scopeWorkspaceId, resolvedWorkspaceId, effectiveView,
+    listProjectId, onScheduledRuns, pageInUrl]);
   // The folder page is kept for the workspace whose list it is, so the sidebar opens the workspace on
   // it again after a trip to another one (lib/workspaceListFolder). A project's sessions page over
   // the list leaves it as it was.
@@ -3551,24 +4699,91 @@ export function WorkspaceView({
   }, [resolvedWorkspaceId, listProjectId, folderParam]);
   // The list split into its folder rows and the sessions in no folder — the ones the Pinned and
   // time sections below are made of. A folder's page lists the sessions filed in it instead.
+  // This is the list's shape: which rows there are and where. It reads no watch, no clone frame and
+  // not the open conversation's fresher detail, so a frame of any of them leaves it as it is; what a
+  // row says about them is the row's own to work out when it is drawn (SessionEntryRow), and the
+  // folder and project rows' live readings are `liveListing`'s below.
+  const listingOptions = useMemo(() => ({
+    view: effectiveView,
+    byTag: listByTag,
+    folderId: openFolder?.id,
+    coordinators: projectData.coordinators,
+    workspaceId: resolvedWorkspaceId,
+    contentSessions: projectData.contentSessions,
+    sessionCounts: projectData.sessionCounts,
+    runnerOffline: runner.online === false,
+    needsYou: sessionNeedsYou,
+  }), [effectiveView, listByTag, openFolder?.id, projectData.coordinators, resolvedWorkspaceId, projectData.contentSessions,
+    projectData.sessionCounts, runner.online]);
   const folderListing = useMemo(
-    () => sessionProjectListing(visibleSessions, workspaceFolders, projectsQ.data ?? [], {
-      view: effectiveView,
-      byTag: listByTag,
-      folderId: openFolder?.id,
-      coordinators: projectData.coordinators,
-      workspaceId: resolvedWorkspaceId,
-      contentSessions: projectData.contentSessions,
-      runnerOffline: runner.online === false,
-      needsYou: sessionNeedsYou,
-      motion: (s) => statusGlyphMotion(s, sessionWatching(watchingBySession, s.id)?.word),
-      line: (s) => sessionLine(selectedSession?.id === s.id ? selectedSession : s,
-        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName),
+    () => openFolder && listByTag
+      // Narrowed or grouped by a tag, a folder's page is its sessions flat, as the workspace's list is
+      // under a tag: no project rows, each session by the folder it is filed in.
+      ? (() => {
+          const inside = sessionsInFolder(visibleSessions, openFolder.id);
+          return { folders: [], projects: [], sessions: inside,
+            entries: inside.map((session): SessionProjectEntry<SessionListItem> => ({ ...session, kind: 'session' })) };
+        })()
+      // Read a page at a time, the list is the server's entries and folder tallies (lib/sessionListing).
+      : listingPages
+        ? sessionListingView(listingPages, workspaceFolders, projectsQ.data ?? [], {
+            ...listingOptions,
+            view: listingView,
+            folderId: listingFolderId,
+            motion: (s) => statusGlyphMotion(s),
+            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+          })
+      : sessionProjectListing(visibleSessions, workspaceFolders, projectsQ.data ?? [], {
+      ...listingOptions,
+      motion: (s) => statusGlyphMotion(s),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
     }),
-    [openFolder, visibleSessions, workspaceFolders, projectsQ.data, projectData.coordinators, projectData.contentSessions,
-      effectiveView, listByTag, runner.online, runnerShownName, watchingBySession, selectedSession, recapsEnabled,
-      resolvedWorkspaceId],
+    [openFolder, listByTag, listingPages, listingView, listingFolderId, visibleSessions, workspaceFolders, projectsQ.data,
+      listingOptions, effectiveView, recapsEnabled, runnerShownName],
   );
+  // The folder rows and project rows as they read now. A folder row's dots and a project row's line
+  // speak for the sessions in them, watches, clone frames and the open conversation's detail included,
+  // so these are worked out again on each of those — over the sessions filed in a folder or held by a
+  // project alone, which are all these rows read. A row that reads as it did keeps its object, so a
+  // frame redraws only the rows it changed.
+  const cloneHeardVersion = useCloneHeardVersion();
+  const filedSessions = useMemo(() => {
+    const folders = new Set(workspaceFolders.map((f) => f.id));
+    return visibleSessions.filter((s) => !!s.projectMembership || (!!s.folderId && folders.has(s.folderId)));
+  }, [visibleSessions, workspaceFolders]);
+  const liveRows = useRef<{ folders: Map<string, SessionFolderRow>; projects: Map<string, SessionProjectEntry<SessionListItem>> }>(
+    { folders: new Map(), projects: new Map() });
+  const liveListing = useMemo(() => {
+    if (openFolder && listByTag) return { folders: [] as SessionFolderRow[], projects: new Map<string, SessionProjectEntry<SessionListItem>>() };
+    const liveReadings = {
+      motion: (s: SessionListItem) => statusGlyphMotion(s, sessionWatching(watchingBySession, s.id)?.word),
+      line: (s: SessionListItem) => sessionLine(listedSelection?.id === s.id ? listedSelection : s,
+        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName),
+    };
+    // Read a page at a time, a folder row reads the server's tallies, and a project row the members the list
+    // knows of (lib/sessionListing).
+    const listingLive = listingPages && { ...listingOptions, ...liveReadings, view: listingView, folderId: listingFolderId };
+    const live = listingLive
+      ? {
+          folders: listingFolderRows(listingPages, workspaceFolders, listingLive),
+          projects: listingProjectRows(listingPages, projectsQ.data ?? [], listingLive),
+        }
+      : sessionProjectListing(filedSessions, workspaceFolders, projectsQ.data ?? [], { ...listingOptions, ...liveReadings });
+    const before = liveRows.current;
+    const folders = live.folders.map((row) => {
+      const prev = before.folders.get(row.folder.id);
+      return prev && prev.folder === row.folder && prev.sessionCount === row.sessionCount && prev.needsYou === row.needsYou &&
+        prev.running === row.running ? prev : row;
+    });
+    const projects = new Map(live.projects.map((row) => {
+      const prev = before.projects.get(row.projectId);
+      const next = { ...row, kind: 'project' as const };
+      return [row.projectId, prev && sameProjectRow(prev, next) ? prev : next] as const;
+    }));
+    liveRows.current = { folders: new Map(folders.map((row) => [row.folder.id, row])), projects };
+    return { folders, projects };
+  }, [openFolder, listByTag, listingPages, listingView, listingFolderId, filedSessions, workspaceFolders, projectsQ.data,
+    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, cloneHeardVersion]);
   // A project's entry is in the list only where its coordinator runs (owner 2026-11-07), so it stands
   // for the coordinator; one with no coordinator is passed over, as a folder row is.
   const listedSessions = useMemo(
@@ -3576,8 +4791,32 @@ export function WorkspaceView({
       ? entry.coordinator ? [entry.coordinator] : [] : [entry]),
     [folderListing, listProjectId, projectMembers],
   );
-  // Where a session opened from this list lives. On a folder's page the page goes along, so the
-  // list stays on it while the conversations it lists are opened one after another.
+  // A conversation the list's page does not show — a pasted link, a search pick, a notification — takes
+  // the list to where it is filed: its folder's page, Scheduled runs for a scheduled run, or the
+  // workspace's own list. One opened from the page leaves the page as it is, and so does a member of a
+  // project whose row the page shows: that row is the one selected for it. Decided once a conversation,
+  // when its row and this workspace's list and folders are in.
+  const placedSessionId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selectedId || placedSessionId.current === selectedId || !selectedSession) return;
+    if (!scopeWorkspaceId || scopeWorkspaceId !== resolvedWorkspaceId) return;
+    if (!sessionsQ.isSuccess || sessionsQ.isPlaceholderData || !foldersQ.isSuccess) return;
+    // A member is placed where its project's row is, the coordinator's place, once the project's reads say where.
+    if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
+    placedSessionId.current = selectedId;
+    if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
+    const memberOf = selectedSession.projectMembership?.projectId;
+    if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
+    // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
+    // task's runs) takes the list to the coordinator's page, where that row is selected for it. A coordinator in
+    // another workspace has no row in this list: the member is placed where it is filed itself.
+    const filed = headerCoordinator && headerCoordinator.workspaceId === scopeWorkspaceId ? headerCoordinator : selectedSession;
+    const place = filedListPage(filed);
+    if (place !== folderParam) setConversationPage(place);
+  }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
+    sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
+    selectedRole, headerCoordinator, headerCoordinatorRead]);
+  // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder
     ? `?folder=${encodeId(openFolder.id)}`
     : onScheduledRuns ? `?folder=${SCHEDULED_RUNS_FOLDER}` : '';
@@ -3590,35 +4829,22 @@ export function WorkspaceView({
   });
   const scheduledRuns = (scheduledRunsQ.data ?? []).filter((row) =>
     row.runSource === 'SCHEDULE' && row.workspace?.id === scopeWorkspaceId);
-  // Where a session opened from the project's page lives: the page goes along, in the list on a
-  // phone and in the column beside the conversation wider.
+  // The project's page on a list's own address (a phone's list): beside a conversation the console
+  // keeps it instead (lib/conversationProjectPage).
   const projectSearch = openProjectId
-    ? `?project=${encodeId(openProjectId)}${listProjectId && effectiveView === 'completed' ? '&view=completed' : ''}${folderParam ? `&folder=${encodeURIComponent(folderParam)}` : ''}` : '';
-  const listSearch = listProjectId ? projectSearch : folderSearch;
-  // The project each project row of the list stands for, by its coordinator, and the project of each
-  // member row marked with one (a member whose coordinator runs in another workspace).
-  const listedSessionProjects = useMemo(() => new Map(folderListing.entries.flatMap((entry) =>
-    entry.kind === 'project'
-      ? entry.coordinator ? [[entry.coordinator.id, entry.projectId] as const] : []
-      : entry.projectMark ? [[entry.id, entry.projectMark.projectId] as const] : [])), [folderListing]);
+    ? `?project=${encodeId(openProjectId)}${listProjectId && effectiveView === 'completed' ? '&view=completed' : ''}` : '';
+  const listSearch = listProjectId
+    ? `${projectSearch}${folderParam ? `&folder=${encodeURIComponent(folderParam)}` : ''}` : folderSearch;
   // The project each project row of the list stands for, by its coordinator alone.
   const listedCoordinatorProjects = useMemo(() => new Map(folderListing.entries.flatMap((entry) =>
     entry.kind === 'project' && entry.coordinator ? [[entry.coordinator.id, entry.projectId] as const] : [])), [folderListing]);
-  // Wider than a phone an open column follows the selection (owner 2026-11-11, board 3; 2026-11-13): a
-  // member of its project keeps it, a project row's coordinator or another project's member switches it
-  // to that project, and a session in no project closes it. With no column open, a project row's own
-  // click or the arrow keys onto it (`stepSession`) open one.
-  const searchFor = useCallback((id: string): string => {
-    if (isMobile || !openProjectId) return listSearch;
-    if (allProjectMembers.some((s) => s.id === id)) return projectSearch;
-    const rowProjectId = listedSessionProjects.get(id);
-    return rowProjectId
-      ? `?project=${encodeId(rowProjectId)}${folderParam ? `&folder=${encodeURIComponent(folderParam)}` : ''}`
-      : listSearch;
-  }, [isMobile, listSearch, openProjectId, allProjectMembers, projectSearch, listedSessionProjects, folderParam]);
-  const sessionPath = useCallback((id: string, search?: string) => `/sessions/${encodeId(id)}${search ?? searchFor(id)}`,
-    [searchFor]);
-  const sessionItemPath = useCallback((session: { id: string; ownerItems?: Array<{ itemId?: string; since?: string }> }, search = searchFor(session.id)) => {
+  // A conversation's address is the session alone. Wider than a phone an open column follows the
+  // selection (owner 2026-11-11, board 3; 2026-11-13; the column effect below): a member of its project
+  // keeps it, a project row's coordinator or another project's member switches it to that project, and
+  // a session in no project closes it. With no column open, a project row's own click or the arrow keys
+  // onto it (`stepSession`) open one.
+  const sessionPath = useCallback((id: string, search = '') => `/sessions/${encodeId(id)}${search}`, []);
+  const sessionItemPath = useCallback((session: { id: string; ownerItems?: Array<{ itemId?: string; since?: string }> }, search = '') => {
     const item = [...(session.ownerItems ?? [])]
       .filter((candidate) => candidate.itemId)
       .sort((a, b) => {
@@ -3627,25 +4853,33 @@ export function WorkspaceView({
         return (Number.isNaN(at) ? Number.MAX_SAFE_INTEGER : at)
           - (Number.isNaN(bt) ? Number.MAX_SAFE_INTEGER : bt);
       })[0];
-    // A session waiting on the owner opens at that item's card, and the list's page goes along too.
+    // A session waiting on the owner opens at that item's card.
     return item?.itemId
       ? `${sessionItemHref(session.id, item.itemId)}${search.replace(/^\?/, '&')}`
       : sessionPath(session.id, search);
-  }, [sessionPath, searchFor]);
+  }, [sessionPath]);
 
   // Paging. The server answered with a full page, so there is probably more behind it; a short
   // answer means this scope is exhausted.
-  const hasMoreSessions = !listProjectId && !foldersShown && !projectsShown && (sessionsQ.data?.length ?? 0) >= sessionLimit;
+  // Nothing to list: no session, or, read a page at a time, no entry and no session in a folder either.
+  const listEmpty = listingRead
+    ? folderListing.entries.length === 0 && folderListing.folders.every((row) => row.sessionCount === 0)
+    : visibleSessions.length === 0;
+  // A listing says so itself: its last page's `next`.
+  const hasMoreSessions = listingRead ? listingQ.hasNextPage
+    : !listProjectId && (sessionsQ.data?.length ?? 0) >= sessionLimit;
   // The column has nothing to show yet for this scope (a switch to a workspace not in cache), or
   // is widening its window — `isPlaceholderData` is exactly that, since the guard above only
   // keeps rows within one scope. Neither is the ordinary background refresh, which must not
   // flash anything over rows that are already correct.
   const loadingProjectSessions = projectSessionsQ.isPending || completedProjectSessionsQ.isPending;
   const loadingSessions = listProjectId ? loadingProjectSessions : sessionsQ.isPending || sessionsQ.isPlaceholderData;
+  const fetchNextListingPage = listingQ.fetchNextPage;
   const loadMoreSessions = useCallback(() => {
     if (!hasMoreSessions || sessionsQ.isFetching) return;
-    setSessionLimit((n) => n + SESSION_PAGE_SIZE);
-  }, [hasMoreSessions, sessionsQ.isFetching]);
+    if (listingRead) void fetchNextListingPage();
+    else setSessionLimit((n) => n + SESSION_PAGE_SIZE);
+  }, [hasMoreSessions, sessionsQ.isFetching, listingRead, fetchNextListingPage]);
   // A new scope starts at one page again: a window grown by scrolling deep into one workspace's
   // history must not make the next workspace (or view, or tag) fetch just as deep.
   useEffect(() => {
@@ -3654,19 +4888,29 @@ export function WorkspaceView({
   // The server pages what the column shows, but a frame where the client narrows further (an
   // workspace that hasn't resolved into the query yet) can hold too few visible rows to be
   // scrollable — and without a scroll there is nothing to trigger the next page. Top it up here.
+  // A listing counts its entries (a project is one), and a folder's page under a tag the sessions filed in it,
+  // which a page of the tag's list may hold few of.
+  const shownCount = listingRead ? listingEntryCount(listingQ.data)
+    : openFolder && listByTag ? folderListing.entries.length : visibleSessions.length;
   useEffect(() => {
-    if (visibleSessions.length >= SESSION_PAGE_SIZE) return;
+    if (shownCount >= SESSION_PAGE_SIZE) return;
     loadMoreSessions();
-  }, [visibleSessions.length, loadMoreSessions]);
-  // Widen the window as the list nears its end, so scrolling reads as one continuous list.
-  const onSessionListScroll = useCallback(
-    (e: React.UIEvent<HTMLDivElement>) => {
-      const el = e.currentTarget;
-      if (el.scrollHeight - el.scrollTop - el.clientHeight > SESSION_LOAD_MORE_PX) return;
-      loadMoreSessions();
-    },
-    [loadMoreSessions],
-  );
+  }, [shownCount, loadMoreSessions]);
+  // Widen the window as the list nears its end, so scrolling reads as one continuous list. The column
+  // mounts only the rows near the viewport (SessionListWindow), so it is the last row in view that says
+  // how near the end the scroll is.
+  const listWindowRef = useRef<SessionListWindowHandle>(null);
+  const listItemCount = useRef(0);
+  const onSessionListScroll = useCallback((last: number) => {
+    if (listItemCount.current - 1 - last > SESSION_LOAD_MORE_ROWS) return;
+    loadMoreSessions();
+  }, [loadMoreSessions]);
+  // Another workspace, view, page or tag starts at the top of its list: the column is the same element,
+  // which would otherwise keep the last list's scroll.
+  const listScope = `${scopeWorkspaceId}|${effectiveView}|${folderParam}|${listProjectId}|${tagFilter}|${groupByTag}`;
+  useEffect(() => {
+    listWindowRef.current?.scrollToOffset(0);
+  }, [listScope]);
 
   // The list's sections. Recency by default (Pinned / Today / Yesterday / …), or one section per
   // tag when the user switches grouping — both from the pure groupers shared in shape with
@@ -3684,16 +4928,14 @@ export function WorkspaceView({
           title: s.tag?.name ?? 'Untagged',
           sessions: s.sessions,
         }))
-      : sessionTimeSections(folderListing.entries, {
-          pinnedFirst: view === 'open' && !tagFilter,
-        }).map((s) => ({
+      : sessionTimeSections(folderListing.entries, sessionListSectionOptions(view, !!tagFilter)).map((s) => ({
           key: s.title,
           tag: null as SessionTagRef | null,
           ...s,
-          // Folded, Pinned keeps its heading but none of its rows — on screen or in the order below.
-          sessions: s.title === 'Pinned' && pinnedCollapsed ? [] : s.sessions,
+          // Folded, a section keeps its heading but none of its rows — on screen or in the order below.
+          sessions: foldedSections.has(s.title) ? [] : s.sessions,
         })),
-    [folderListing, groupByTag, view, tagFilter, pinnedCollapsed],
+    [folderListing, groupByTag, view, tagFilter, foldedSections],
   );
   // The project's page, in the list on a phone or in the column beside the conversation: its
   // coordinator, its Landings row and the timeline of its other members.
@@ -3702,7 +4944,7 @@ export function WorkspaceView({
       if (!openProjectId) return [];
       const coordinator = pageCoordinator ? [{ key: 'Coordinator', title: SESSION_PROJECT_COPY.coordinatorSection, tag: null,
         sessions: [{ ...pageCoordinator, kind: 'session' as const }] }] : [];
-      const timeline = sessionTimeSections(projectMembers.filter((s) => s.id !== pageCoordinator?.id), { pinnedFirst: false })
+      const timeline = sessionTimeSections(projectMembers.filter((s) => s.id !== pageCoordinator?.id), { pinnedFirst: false, attention: true })
         .map((s) => ({ key: s.title, title: s.title, tag: null,
           sessions: s.sessions.map((session) => ({ ...session, kind: 'session' as const })) }));
       // The Landings row sits below the coordinator and above the timeline, for a project that has
@@ -3716,9 +4958,48 @@ export function WorkspaceView({
     [openProjectId, pageCoordinator, projectMembers, landingsSummary],
   );
   const sections = listProjectId ? projectSections : workspaceSections;
+  // Rows picked with Shift-click (a run from the anchor) or ⌘/Ctrl-click (one row), to act on together
+  // (docs/mocks/session-multi-select-trash). Only the workspace's own list, and never a project row: what is
+  // picked is what `pickableIds` still shows, in its order, so a row that leaves the list leaves the pick.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const pickAnchor = useRef<string | null>(null);
+  const pickableIds = useMemo(
+    () => listProjectId ? [] : sections.flatMap((sec) => sec.sessions.flatMap((e) => (
+      // A project's row picks its coordinator, the session behind it; one with none has nothing to pick.
+      e.kind === 'project' ? (e.coordinator ? [e.coordinator.id] : []) : [e.id]))),
+    [sections, listProjectId],
+  );
+  const pickedIds = useMemo(() => pickableIds.filter((id) => picked.has(id)), [pickableIds, picked]);
+  const pickedSet = useMemo(() => new Set(pickedIds), [pickedIds]);
+  const clearPicked = useCallback(() => {
+    setPicked((prev) => (prev.size ? new Set() : prev));
+  }, []);
+  // Another view, workspace, folder or project page is another list: nothing stays picked across.
+  useEffect(() => {
+    clearPicked();
+    pickAnchor.current = null;
+  }, [effectiveView, scopeWorkspaceId, folderParam, listProjectId, clearPicked]);
+  // What the session column draws, in its order, as one list the window mounts a part of
+  // (SessionListWindow): the top block (a terminal's Needs you row, a project page's cards, the empty
+  // note), the Scheduled runs row, the folder rows with an open name field in its place, then each
+  // section's heading and rows.
+  const hasScheduledRuns = scheduledRuns.length > 0;
+  const folderEditId = folderEdit ? folderEdit.id : undefined;
+  const listItems = useMemo<ColumnItem[]>(() => [
+    { kind: 'top', key: 'top' },
+    ...(!listProjectId && !openFolder && !onScheduledRuns && hasScheduledRuns
+      ? [{ kind: 'scheduled' as const, key: 'scheduled-runs' }] : []),
+    ...(!listProjectId && !openFolder && folderEditId === null
+      ? [{ kind: 'folder-edit' as const, key: 'new-folder', folderId: null }] : []),
+    ...(!listProjectId && !onScheduledRuns ? liveListing.folders.map((row): ColumnItem => folderEditId === row.folder.id
+      ? { kind: 'folder-edit', key: `folder:${row.folder.id}`, folderId: row.folder.id }
+      : { kind: 'folder', key: `folder:${row.folder.id}`, row }) : []),
+    ...sectionItems(sections, !!listProjectId, !!landingsSummary),
+  ], [listProjectId, openFolder, onScheduledRuns, hasScheduledRuns, folderEditId, liveListing.folders, sections, landingsSummary]);
+  listItemCount.current = listItems.length;
   // Beside a conversation of the project, or its Landings window; never over a new session's draft.
   const showProjectColumn = !!columnProjectId && (!!selectedId || !!landingsProjectId);
-  // Folded by hand, the column hides and ?project= stays, so the title bar's button brings it back.
+  // Folded by hand, the column hides and its project page stays, so the title bar's button brings it back.
   // Too narrow, it is folded by itself unless the button asked for it; that fold is not a hand fold, so
   // the column comes back once the window is wide enough.
   const projectColumnOpen = showProjectColumn && !projectColumnFolded && (!projectColumnCrowds || projectColumnOnDemand);
@@ -3730,12 +5011,9 @@ export function WorkspaceView({
   // read here only while that page is shut: open, the page reads them itself (the same cache entries),
   // and these stop.
   const titleBarPageShown = !!titleBarProjectId && (isMobile ? sheetProjectId === titleBarProjectId
-    : titleBarProjectId === columnProjectId && projectColumnOpen);
+    : titleBarProjectId === columnProjectId && projectColumnOpen && !settingsColumnShown && !taskColumnShown && !htmlColumnShown);
   const titleBarReadsLine = !!titleBarProjectId && !selectedTrashed && !titleBarPageShown;
-  const titleBarIntegrationQ = useQuery({
-    ...projectIntegrationQuery(titleBarProjectId ?? ''),
-    enabled: titleBarReadsLine,
-  });
+  const titleBarIntegrationQ = useProjectIntegration(titleBarProjectId ?? '', titleBarReadsLine);
   const titleBarPromotionQ = useQuery({
     ...projectPromotionQuery(titleBarProjectId ?? ''),
     enabled: titleBarReadsLine,
@@ -3748,20 +5026,58 @@ export function WorkspaceView({
     titleBarPromotionQ.data,
   );
   // Esc folds the column too, unless focus is in a field, a dialog or a menu, which own the key.
+  // With the settings column over it, Esc is the settings column's: it closes that, and the project column
+  // underneath comes back.
   useEffect(() => {
-    if (!projectColumnOpen) return;
+    if (!projectColumnOpen && !settingsColumnShown) return;
+    // An HTML file over the column answers Esc itself (below).
+    if (htmlColumnShown) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && (focused.isContentEditable ||
         focused.closest('input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))) return;
+      if (settingsColumnShown) {
+        setSettingsOpen(false);
+        return;
+      }
+      // The docked task's own Esc closes it, and the project column under it comes back.
+      if (taskColumnShown) return;
       setProjectColumnFolded(true);
       setProjectColumnOnDemand(false);
       localStorage.setItem(PROJECT_COLUMN_FOLDED_KEY, '1');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [projectColumnOpen]);
+  }, [projectColumnOpen, settingsColumnShown, taskColumnShown, htmlColumnShown]);
+  // Esc in an HTML file's column steps back once: out of Expand, then the file closes (the column under it,
+  // if any, comes back). Focus inside the frame is the page's own, so the key does not reach here then.
+  useEffect(() => {
+    if (!htmlColumnShown) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && (focused.isContentEditable ||
+        focused.closest('input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'))) return;
+      if (htmlExpanded) setHtmlExpanded(false);
+      else closeHtmlFile();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [htmlColumnShown, htmlExpanded]);
+  // Tell the docked task which project column it stands in for, so its head can lead back to it.
+  const foldProjectColumnRef = useRef(foldProjectColumn);
+  foldProjectColumnRef.current = foldProjectColumn;
+  const foldUnderTask = useCallback(() => foldProjectColumnRef.current(true), []);
+  const taskOverProjectTitle = taskColumnShown && projectColumnOpen && columnProjectId ? pageProjectTitle : null;
+  // The element in the project column the task draws into: the same column, at the same width, so going from
+  // the coordinator to a run changes what the column shows and nothing else (owner 2026-11-29).
+  const [taskHost, setTaskHost] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (taskOverProjectTitle == null || !taskHost) return;
+    setTaskColumnProject({ title: taskOverProjectTitle, fold: foldUnderTask, host: taskHost });
+    return () => setTaskColumnProject(null);
+  }, [taskOverProjectTitle, foldUnderTask, taskHost]);
   // Whether the address named the column's project together with, or after, the conversation now open
   // (a project row, a member's mark, a link), rather than the selection having moved on under a column
   // already open. Read by the effect below, so it is written first.
@@ -3787,21 +5103,32 @@ export function WorkspaceView({
       const membership = selectedSession?.projectMembership;
       if (membership?.projectId === columnProjectId) return;
       if (!columnEntered.current) {
-        setSearchParams((current) => {
-          const next = new URLSearchParams(current);
-          if (membership) next.set('project', encodeId(membership.projectId));
-          else next.delete('project');
-          next.delete('view');
-          return next;
-        }, { replace: true });
+        setProjectPage(membership?.projectId ?? null, false, true);
         return;
       }
     }
     const target = pageCoordinator ?? projectMembers[0];
-    if (target) navigate(sessionPath(target.id, projectSearch), { replace: true });
+    if (!target) return;
+    carryProjectPage(columnProjectId);
+    navigate(sessionPath(target.id), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setProjectPage and carryProjectPage are rebuilt each render
   }, [columnProjectId, landingsProjectId, composingRoute, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess,
-    selectedId, allProjectMembers, selectedSession, selectedMissing, pageCoordinator, projectMembers, navigate, sessionPath,
-    projectSearch, setSearchParams]);
+    selectedId, allProjectMembers, selectedSession, selectedMissing, pageCoordinator, projectMembers, navigate, sessionPath]);
+  // The open conversation promoted to its project's coordinator (project_create from this session)
+  // opens that project's column beside it, unfolded even if it was folded by hand (owner 2026-11-30).
+  // Only a change seen while the conversation stays open counts: opening an existing coordinator does not.
+  const coordinatorPrev = useRef<{ sessionId: string | null; projectId: string | null | undefined }>({ sessionId: null, projectId: undefined });
+  const selectedCoordinatedProjectId = !selectedSession ? undefined
+    : selectedSession.projectMembership?.role === 'COORDINATOR' ? selectedSession.projectMembership.projectId : null;
+  useEffect(() => {
+    const prev = coordinatorPrev.current;
+    coordinatorPrev.current = { sessionId: selectedId, projectId: selectedCoordinatedProjectId };
+    if (isMobile || !selectedId || prev.sessionId !== selectedId) return;
+    if (prev.projectId !== null || !selectedCoordinatedProjectId) return;
+    foldProjectColumn(false);
+    if (columnProjectId !== selectedCoordinatedProjectId) setProjectPage(selectedCoordinatedProjectId, false, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- foldProjectColumn and setProjectPage are rebuilt each render
+  }, [selectedId, selectedCoordinatedProjectId, isMobile]);
 
   // The rows in the order they're actually on screen. Sectioning can reorder relative to the
   // server sort — Completed arrives ordered by completion time but buckets by last activity,
@@ -3822,16 +5149,6 @@ export function WorkspaceView({
   // this turn is meant to create a project. Keeping it in the URL makes refresh/back truthful and
   // lets dismissing it return to the byte-for-byte ordinary compose without a second screen/state.
   const projectIntent = composing && searchParams.get('intent') === 'project';
-  // A scheduled task's Change… lands here with the schedule named in the composer (ScheduledPage): it is changed
-  // by talking to a session, never through a form. Read from the browser's own entry (useLocation trails it), once.
-  useEffect(() => {
-    if (!composing) return;
-    const entry = window.history.state as { usr?: { composerText?: string } } | null;
-    const seed = entry?.usr?.composerText;
-    if (!seed) return;
-    setText(seed);
-    window.history.replaceState({ ...entry, usr: { ...entry.usr, composerText: undefined } }, '');
-  }, [composing]);
   const dismissProjectIntent = useCallback(() => {
     setSearchParams(
       (current) => {
@@ -3847,8 +5164,8 @@ export function WorkspaceView({
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
   useEffect(() => {
     const workspaceId = selected?.workspace?.id;
-    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, selectedId);
-  }, [selectedId, selected?.workspace?.id]);
+    if (selectedId && workspaceId) lastSessionByWorkspace.set(workspaceId, { sessionId: selectedId, projectId: columnProjectId });
+  }, [selectedId, selected?.workspace?.id, columnProjectId]);
 
   // Default landing: opening /workspaces/<id> in Open (no session, not the /new draft)
   // opens a session so the right pane is never blank. Prefer the one the user last had open
@@ -3869,8 +5186,15 @@ export function WorkspaceView({
     // here are rows of their own or held in its row (owner 2026-11-07).
     if (projectData.placing) return;
     const remembered = scopeWorkspaceId ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
-    const target = listedSessions.find((s) => s.id === remembered) ?? listedSessions[0];
-    if (target) navigate(sessionItemPath(target), { replace: true });
+    const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? listedSessions[0];
+    if (!target) return;
+    // The column it had beside it comes back with it; a project row's coordinator opens its column, as the
+    // row's click and the arrow keys onto it do (owner 2026-11-14).
+    const columnProject = (target.id === remembered?.sessionId ? remembered.projectId : null)
+      ?? listedCoordinatorProjects.get(target.id);
+    if (columnProject) carryProjectPage(columnProject);
+    navigate(sessionItemPath(target), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- carryProjectPage is rebuilt each render
   }, [
     isMobile,
     openProjectId,
@@ -3882,10 +5206,23 @@ export function WorkspaceView({
     foldersQ.isPending,
     projectData.placing,
     listedSessions,
+    listedCoordinatorProjects,
     scopeWorkspaceId,
     navigate,
     sessionItemPath,
   ]);
+
+  // The session ↑ / ↓ step from: the one a navigation's commit drew as open, then each one a key chose after
+  // it. <BrowserRouter> commits a navigation in a transition, so a repeating key arrives before the render of
+  // the step before it — and a commit can still be drawing an entry the browser has already left, which is not
+  // read back. Nor is any render but a navigation's: it still draws the row the key left.
+  const locationKey = useLocation().key;
+  const stepFrom = useRef(selectedId);
+  useLayoutEffect(() => {
+    const entry = (window.history.state as { key?: string } | null)?.key;
+    if (entry && entry !== locationKey) return;
+    stepFrom.current = selectedId;
+  }, [selectedId, locationKey]);
 
   // Step the open session up/down the visible list, for the window-level Up/Down handler
   // below. Returns false (a no-op) at the list ends, on an empty list, or on the trash
@@ -3893,9 +5230,10 @@ export function WorkspaceView({
   // the bottom.
   const stepSession = useCallback(
     (dir: 1 | -1): boolean => {
-      if (!selectedId && view === 'trash') return false;
+      const from = stepFrom.current;
+      if (!from && view === 'trash') return false;
       if (orderedSessions.length === 0) return false;
-      const cur = orderedSessions.findIndex((s) => s.id === selectedId);
+      const cur = orderedSessions.findIndex((s) => s.id === from);
       let next: number;
       if (cur === -1) next = dir === 1 ? 0 : orderedSessions.length - 1;
       else {
@@ -3906,19 +5244,21 @@ export function WorkspaceView({
       // Wider than a phone, stepping onto a project row opens its column beside the coordinator, as
       // the row's click does, even with none open (owner 2026-11-14).
       const rowProjectId = isMobile ? undefined : listedCoordinatorProjects.get(target.id);
-      navigate(rowProjectId
-        ? sessionItemPath(target, `?project=${encodeId(rowProjectId)}${folderParam ? `&folder=${encodeURIComponent(folderParam)}` : ''}`)
-        : sessionItemPath(target));
+      if (rowProjectId) carryProjectPage(rowProjectId);
+      stepFrom.current = target.id;
+      navigate(sessionItemPath(target));
       return true;
     },
-    [orderedSessions, selectedId, view, navigate, sessionItemPath, isMobile, listedCoordinatorProjects, folderParam],
+    [orderedSessions, view, navigate, sessionItemPath, isMobile, listedCoordinatorProjects],
   );
 
   // Up/Down arrows step through the session list (left column), switching the open
   // session like tabs. Skipped while typing in an input/textarea (so the composer and
-  // Ant dropdowns keep their own arrows).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
+  // Ant dropdowns keep their own arrows). The window listener is added once and calls
+  // the handler of the last commit.
+  const onArrowKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  useLayoutEffect(() => {
+    onArrowKey.current = (e) => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       if (menuOpenId || e.defaultPrevented) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
@@ -3930,13 +5270,55 @@ export function WorkspaceView({
         return;
       if (stepSession(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
     };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => onArrowKey.current(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [menuOpenId, stepSession]);
+  }, []);
 
-  // Keep the highlighted row in view when arrowing through a long list.
+  // Keep the highlighted row in view when arrowing through a long list, and keyboard focus on it when
+  // focus was on a row: ↑ / ↓ from a focused row carry the focus with the selection. The column mounts
+  // only the rows near the viewport, so a row further off is scrolled to by its item first, and found
+  // once the window has drawn it.
+  const listItemsNow = useRef(listItems);
+  listItemsNow.current = listItems;
+  // A row's focus still on its way to the open one: a key repeating faster than the window draws takes the
+  // next step after the row the focus was on has gone, and before the one it was headed for has it.
+  const focusOwed = useRef(false);
   useEffect(() => {
-    listRef.current?.querySelector('.session-row.active')?.scrollIntoView({ block: 'nearest' });
+    const list = listRef.current;
+    if (!list) return;
+    const focused = document.activeElement;
+    const rowFocused = (focused instanceof HTMLElement && focused.classList.contains('session-row') && list.contains(focused))
+      || (focusOwed.current && focused === document.body);
+    focusOwed.current = false;
+    const reveal = (): boolean => {
+      const active = list.querySelector<HTMLElement>('.session-row.active');
+      if (!active) return false;
+      active.scrollIntoView({ block: 'nearest' });
+      if (rowFocused && document.activeElement !== active) active.focus({ preventScroll: true });
+      return true;
+    };
+    if (reveal() || !selectedId) return;
+    const holds = (entry: SessionProjectEntry<SessionListItem>): boolean => entry.id === selectedId ||
+      (entry.kind === 'project' && (entry.coordinator?.id === selectedId || entry.members.some((m) => m.id === selectedId)));
+    const index = listItemsNow.current.findIndex((item) => item.kind === 'entry' ? holds(item.entry)
+      : item.kind === 'coordinator' && item.section.sessions.some(holds));
+    if (index < 0) return;
+    focusOwed.current = rowFocused;
+    listWindowRef.current?.scrollToIndex(index);
+    let frame = 0;
+    let tries = 0;
+    const retry = (): void => {
+      if (reveal() || (tries += 1) > 10) {
+        focusOwed.current = false;
+        return;
+      }
+      frame = requestAnimationFrame(retry);
+    };
+    frame = requestAnimationFrame(retry);
+    return () => cancelAnimationFrame(frame);
   }, [selectedId]);
 
   // Workspaces belonging to this machine runner — each is a project dir + coding tool.
@@ -4222,10 +5604,6 @@ export function WorkspaceView({
         runner.runtimeDefaultModels,
       )
     : null;
-  const pickedProviderCapabilitiesResolved = providerIdentityResolved(
-    pickedProvider,
-    configuredProvidersLoaded,
-  );
 
   const currentDraftEngine = useMemo(
     () =>
@@ -4340,69 +5718,50 @@ export function WorkspaceView({
 
   // A new session defaults to Auto — the app-level default (DEFAULT_PERMISSION_MODE) — rather
   // than inheriting the picked workspace's stored mode, which still governs task-launched runs
-  // server-side. Clamp when the effective provider/model can't run Auto, as elsewhere.
-  const pickedModeSeed =
-    PERMISSION_TO_MODE[
-      pickedProviderCapabilitiesResolved
-        ? clampPermissionModeForModel(
-            'auto',
-            pickedModelDefault ?? DEFAULT_MODEL,
-            pickedEngine,
-            pickedProvider,
-            configuredProviders,
-            runner.modelCatalog,
-          )
-        : 'auto'
-    ] ?? 'Default';
+  // server-side. Auto stays the pick on a model that has no Auto: the server starts such a session
+  // in Default and keeps the intent, and the capsule says so (docs/mocks/permission-mode-actual, C1).
+  // Only a mode the engine refuses outright is replaced (clampPermissionModeForEngine).
+  const pickedModeSeed = PERMISSION_TO_MODE[clampPermissionModeForEngine('auto', pickedEngine)] ?? 'Default';
   const modeSeed = selectedId
     ? !live && selected
       ? PERMISSION_TO_MODE[
           shownProviderCapabilitiesResolved
-            ? clampPermissionModeForModel(
-                effectivePermissionMode,
-                selectedModelDefault ?? DEFAULT_MODEL,
-                shownEngine,
-                shownProvider,
-                configuredProviders,
-                runner.modelCatalog,
-              )
+            ? clampPermissionModeForEngine(effectivePermissionMode, shownEngine)
             : effectivePermissionMode
         ] ?? 'Default'
       : null
     : pickedModeSeed;
 
   // Mode follows the same context/dirty invariant as Model. This matters when a configured
-  // provider resolves after the draft first renders: Auto may need to clamp to Default for its
-  // effective model, but that late result must not replace a Mode the user already picked.
+  // provider resolves after the draft first renders: an engine that refuses the mode needs its
+  // fallback, but that late result must not replace a Mode the user already picked.
   useEffect(() => {
     const decision = decideContextSeed(modeSeedState.current, modelContextKey, !!modeSeed);
     modeSeedState.current = decision.state;
     if (decision.apply && modeSeed) setMode(modeSeed);
   }, [modelContextKey, modeSeed]);
 
-  // Model and Mode have independent dirty guards. If an untouched model is refined by a late
-  // Runtime heartbeat after the user explicitly chose Auto, correctness still wins: never keep
-  // an invalid pair merely because Mode is dirty.
+  // Model and Mode have independent dirty guards. If the engine is refined by a late resolution
+  // after the user explicitly chose a mode it refuses, correctness still wins: never keep an
+  // invalid pair merely because Mode is dirty. Auto on a model with no Auto is not invalid: the
+  // server runs it as Default and keeps the intent (docs/mocks/permission-mode-actual).
+  //
+  // Not in the commit a new context arrives in: that commit still holds the previous context's
+  // model and mode, the seeds above having only queued this one's. Judged on those, a stopped Claude
+  // session opened after a Codex one read Codex's model, lost Auto, and its Continue stored Default
+  // (seen on orbitd.io, 2026-11-23). The seeds are clamped already, and the next commit runs this
+  // check again on this context's own values.
+  const clampContextKey = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      !live &&
-      shownProviderCapabilitiesResolved &&
-      ((mode === 'Auto' && !supportsAuto(model, shownEngine, shownProvider, configuredProviders, runner.modelCatalog)) ||
-        !permissionModeSupported(MODE_TO_PERMISSION[mode], shownEngine))
-    ) {
+    if (clampContextKey.current !== modelContextKey) {
+      clampContextKey.current = modelContextKey;
+      return;
+    }
+    if (!live && shownProviderCapabilitiesResolved && !permissionModeSupported(MODE_TO_PERMISSION[mode], shownEngine)) {
       // Default, except where the engine has none: Cursor CLI starts in Accept Edits (D6).
       setMode(PERMISSION_TO_MODE[fallbackPermissionMode(shownEngine)] ?? 'Default');
     }
-  }, [
-    configuredProviders,
-    live,
-    mode,
-    model,
-    runner.modelCatalog,
-    shownEngine,
-    shownProvider,
-    shownProviderCapabilitiesResolved,
-  ]);
+  }, [live, mode, modelContextKey, shownEngine, shownProviderCapabilitiesResolved]);
 
   // A fresh interactive session starts from the account's last-picked effort. Older workspaces can
   // still carry the per-workspace default that preceded that preference, so use it only when the
@@ -4448,6 +5807,11 @@ export function WorkspaceView({
     typeof runner.activeSessions === 'number' ? runner.activeSessions : slotUsage.active;
   // The gate comes from the selected session's own row: only the server can tell whether the
   // runner, this run, or the batch is what is holding it.
+  // Held by its GitHub workspace's clone: the waiting card says what is cloning and how far (board clone-progress-wait-card ②).
+  const cloneWait = useCloneWait(
+    (selectedSession ?? selected)?.queuedReason === 'WORKSPACE_CLONING' ? selectedId : null,
+    detailForSelected?.workspace,
+  );
   const slotWaitDescription = pendingSlotDescription(
     activeSlots,
     runner.maxConcurrent,
@@ -4480,10 +5844,11 @@ export function WorkspaceView({
       ? (selectedStartingSession as QueuedGate)
       : null;
   // Held by a full runner, run or batch: each waiting message says so (board queued-card-runner-full).
+  // So is a claim the full runner keeps waiting for its slot (slotWaitGate): the same wait, the same tag.
   const capacityGate: CapacityGate | null =
     selectedIsQueued && isCapacityHeld(selectedStartingSession)
       ? (selectedStartingSession as CapacityGate)
-      : null;
+      : slotWaitGate(selectedStartingSession);
   const selectedIsStarting = selected ? sessionIsStarting(selectedStartingSession) : false;
   // Starting or compacting — see waitingNoticeFor. Its `since` is the clock the notice counts from.
   const selectedWaiting = selected ? waitingNoticeFor(selectedStartingSession) : null;
@@ -4589,6 +5954,7 @@ export function WorkspaceView({
         };
       }
     },
+    readerAtTail: () => atBottomRef.current,
   });
   const {
     events,
@@ -4609,6 +5975,7 @@ export function WorkspaceView({
     setIdle,
     queued,
     setQueued,
+    acceptedUserTurns,
     setAcceptedUserTurns,
     serverBgShells,
     loadOlder,
@@ -4618,6 +5985,61 @@ export function WorkspaceView({
     detachedNow,
     backToLatest: streamBackToLatest,
   } = stream;
+  // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
+  useReportChatOnScreen(!!selectedId && eventsSessionId === selectedId && !seeding);
+  // The top pill: what is loading above, or the way back up once the reader has left the tail. It is
+  // drawn in the header row — centred in it on a wide window, on a line of its own on a phone.
+  // A page that lands within LOADING_OLDER_SHOW_AFTER_MS says nothing: only a slow one is announced.
+  // Once said, it stays for LOADING_OLDER_MIN_SHOWN_MS, so a page landing just after is no flash.
+  const [loadingOlderShown, setLoadingOlderShown] = useState(false);
+  const loadingOlderShownAtRef = useRef(0);
+  useEffect(() => {
+    if (loadingOlder) {
+      if (loadingOlderShown) return undefined;
+      const timer = window.setTimeout(() => {
+        loadingOlderShownAtRef.current = Date.now();
+        setLoadingOlderShown(true);
+      }, LOADING_OLDER_SHOW_AFTER_MS);
+      return () => window.clearTimeout(timer);
+    }
+    if (!loadingOlderShown) return undefined;
+    const left = LOADING_OLDER_MIN_SHOWN_MS - (Date.now() - loadingOlderShownAtRef.current);
+    const timer = window.setTimeout(() => setLoadingOlderShown(false), Math.max(0, left));
+    return () => window.clearTimeout(timer);
+  }, [loadingOlder, loadingOlderShown]);
+  // Whether anything waits on the reader: the strip's line reports it. While it does, the capsule
+  // leads with it and drops the person's last message; the way to the top stays.
+  const [decisionWaiting, setDecisionWaiting] = useState(false);
+  const topPillShown = decisionWaiting || loadingOlderShown || jumpUpOffered;
+  const jumpStartIcon = (
+    <Tooltip side="bottom" content="Jump to the beginning">
+      <button
+        type="button"
+        className="chat-jump-start chat-older-start"
+        aria-label="Jump to the beginning"
+        onClick={() => void jumpToStart()}
+      >
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 11.5l6-6 6 6M6 18.5l6-6 6 6" />
+        </svg>
+      </button>
+    </Tooltip>
+  );
+  // The top capsule. The strip's line is always its first child, mounted whether or not anything
+  // waits, so it can say when something does: a pill of its own then, and otherwise a wrapper that
+  // draws nothing around the pill it holds.
+  const topPill = (line: ReactNode) => (
+    <span className={decisionWaiting ? 'chat-older-pill chat-older-split' : 'chat-older-group'}>
+      {line}
+      {decisionWaiting
+        ? (jumpUpOffered ? jumpStartIcon : null)
+        : loadingOlderShown && !searchingMine
+          ? <span className="chat-older-pill">Loading earlier messages…</span>
+          : jumpUpOffered ? jumpUpPill() : null}
+    </span>
+  );
+  const capsuleMounted = !!selectedId && !composing && !selectedTrashed;
+  const headerJumpShown = !isMobile && capsuleMounted && topPillShown;
   // The session's SubAgent runs, read once for the transcript's blocks and the composer band's Agents line.
   const subagentRuns = useSubagentRuns(selectedId ?? '', transcriptEvents);
   // Settings › Translation (@orbit/shared translation.ts): what a translated conversation can do —
@@ -4628,6 +6050,8 @@ export function WorkspaceView({
   const translationBilingual = bilingualOn(me.data);
   const translationAgentLanguage = agentLanguageOf(me.data);
   const questionTranslations = useQuestionTranslations(selectedId ?? null, approvals, translationIsOn);
+  // Declared further down (it needs the composer); the failed message's Cancel reads it when pressed.
+  const restoreUndeliveredRef = useRef<typeof restoreUndelivered>(null);
   const translationActions = useMemo<TranslationActions>(() => {
     const settle = (res: TranslationActionResponse) =>
       setQueued((current) =>
@@ -4647,12 +6071,24 @@ export function WorkspaceView({
         selectedId
           ? sendTurnAsWritten(selectedId, turnId).then(settle, failed("Couldn't send the message"))
           : Promise.resolve(),
+      // Withdraw a message held because its translation failed: gone from the conversation, and what
+      // the owner wrote (not a translation) goes back into the composer, as a withdrawn queued message does.
+      cancelTurn: (turnId) => {
+        if (!selectedId) return Promise.resolve();
+        const held = queued.find((turn) => turn.turnId === turnId);
+        return cancelQueuedTurn(selectedId, turnId).then(() => {
+          setQueued((current) => current.filter((turn) => turn.turnId !== turnId));
+          const body = held ? (held.translation?.original ?? held.content) : '';
+          restoreUndeliveredRef.current?.(held?.shell ? `!${body}` : body, held?.attachments);
+        }, failed("Couldn't cancel the message"));
+      },
+      canCancelTurn: (turnId) => queued.some((turn) => turn.turnId === turnId && !turn.opening),
       retryReply: (seq) =>
         selectedId
           ? retryReplyTranslation(selectedId, seq).catch(failed("Couldn't retry the translation"))
           : Promise.resolve(),
     };
-  }, [translationIsOn, translationBilingual, translationAgentLanguage, selectedId, setQueued, message]);
+  }, [translationIsOn, translationBilingual, translationAgentLanguage, selectedId, queued, setQueued, message]);
   // Walk the pages back until the session's first message is loaded, then sit at the top.
   //
   // Scrolling up alone can't get there: each page lands with the reader's position anchored
@@ -4685,14 +6121,14 @@ export function WorkspaceView({
   const measure = useCallback(() => {
     const el = scrollRef.current;
     if (!el) {
-      setStuck(null);
+      setLastMine(null);
       return;
     }
     const top = el.scrollTop;
     // Pin to the bottom while at (or near) it; un-pin only when the READER scrolls up. Both the
     // reasoning behind that and the clients' copy of the rule live in tailPinning.ts.
     const sample = sampleTail(el);
-    atBottomRef.current = !reviewPositionHeldRef.current && pinnedToTail(
+    atBottomRef.current = !reviewPositionHeldRef.current && !landingRef.current && pinnedToTail(
       atBottomRef.current,
       lastSampleRef.current,
       sample,
@@ -4717,21 +6153,21 @@ export function WorkspaceView({
     }
     setAtBottom(atBottomRef.current); // React bails out when unchanged, so no per-scroll re-render
     setHasMoreOlder(hasOlderNow()); // same bail-out; drives the way back to the start
+    setOffTop(top > 0);
     // Near the top with older history still on the server → pull in the next page.
     if (top < LOAD_OLDER_AT) loadOlder();
     const topY = el.getBoundingClientRect().top;
     setOpenItemsAbove(
-      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item]'))
+      Array.from(el.querySelectorAll<HTMLElement>('[data-open-item], .owner-request-card'))
         .filter((card) => card.getBoundingClientRect().bottom <= topY + 1)
-        .map((card) => card.getAttribute('data-open-item'))
+        .map((card) => card.getAttribute('data-open-item') ?? card.id)
         .join(' '),
     );
-    // A turn the control plane queued is scanned too — it is where the answer under it starts, so the
-    // question above it no longer heads what is on screen — but nobody typed it, so the bar is hidden
-    // over it rather than naming a machine's message (`data-orbit-round` marks its card). Its queued
-    // twin in the tail is skipped like any queued turn: it hasn't been asked yet. A watch's wake, a
-    // background job's news or a wakeup coming due is not one: it is a line inside the answer the
-    // agent is still giving (WatchWakeCard, BackgroundWakeCard), so the bar keeps the question.
+    // A turn the control plane queued is scanned too — it is where the answer under it starts — but
+    // nobody typed it, so the question is the person's last turn before it (`data-orbit-round` marks
+    // its card). Its queued twin in the tail is skipped like any queued turn: it hasn't been asked yet.
+    // A watch's wake, a background job's news or a wakeup coming due is not one: it is a line inside
+    // the answer the agent is still giving (WatchWakeCard, BackgroundWakeCard).
     const bubbles = Array.from(
       el.querySelectorAll<HTMLElement>('.chat-user:not(.chat-queued), [data-orbit-round]:not(.is-queued)'),
     ).filter((b) => !b.closest('.chat-subagent')); // ignore prompts nested in a sub-workspace transcript
@@ -4740,41 +6176,35 @@ export function WorkspaceView({
       if (b.getBoundingClientRect().bottom <= topY + 1) at++;
       else break;
     }
-    // The bar sits above the scroller, so drawing or dropping it moves the transcript by its height
-    // whenever the scroll position has to give way: at the tail, which stays pinned. A turn Orbit
-    // opened hides the bar as it leaves the top, and with the bar gone that turn came back into view,
-    // which raised the bar again, which pushed it out — the bar flickered at a frame's pace. So while
-    // the bar is up, such a turn only takes it down once it is above the top by the bar's own height,
-    // and the question the bar names until then is the one before it.
-    const barHeight = stuckBarRef.current?.offsetHeight ?? 0;
-    if (at >= 0 && barHeight > 0 && bubbles[at].hasAttribute('data-orbit-round')
-      && bubbles[at].getBoundingClientRect().bottom > topY + 1 - barHeight) at--;
-    const cur: HTMLElement | null = at >= 0 ? bubbles[at] : null;
-    if (cur?.hasAttribute('data-orbit-round')) {
-      setStuck(null);
-    } else if (cur) {
-      // Only the bubble's rendered markdown — the bubble also holds attachment thumbnails whose
-      // hover mask ("Preview") and file chips are in the DOM regardless of visibility, and a raw
-      // textContent would splice those labels in front of the question.
-      setStuck({
-        seq: cur.getAttribute('data-seq'),
-        text: cur.querySelector('.md')?.textContent || '',
-      });
-    } else if (hasOlderNow()) {
-      // No loaded user prompt sits above the viewport, but older pages remain: the prompt for
-      // the content now in view is in an unloaded page. Don't blank the bar — show a loading
-      // state and pull the earlier page in (no-op if one is already in flight), so measure
-      // re-runs after the prepend and resolves the real question.
-      setStuck({ seq: null, text: '', loading: true });
-      loadOlder();
-    } else {
-      setStuck(null);
+    let mine: HTMLElement | null = null;
+    for (let i = at; i >= 0 && !mine; i--) if (!bubbles[i].hasAttribute('data-orbit-round')) mine = bubbles[i];
+    // Not loaded yet: once the reader has left the tail, the next older page comes in (one at a time,
+    // capped per session), and measure runs again when it lands.
+    const search = mineSearchRef.current;
+    if (search.session !== selectedIdRef.current) {
+      search.session = selectedIdRef.current;
+      search.pages = 0;
     }
+    if (!mine && !atBottomRef.current && hasOlderNow() && search.pages < MINE_SEARCH_PAGES) {
+      search.pages++;
+      setSearchingMine(true);
+      void loadOlder().finally(() => setSearchingMine(false));
+    }
+    // Only the bubble's rendered markdown — the bubble also holds attachment thumbnails whose hover
+    // mask ("Preview") and file chips are in the DOM regardless of visibility, and a raw textContent
+    // would splice those labels in front of the question.
+    const mineSeq = mine?.getAttribute('data-seq');
+    const mineText = mine?.querySelector('.md')?.textContent || '';
+    setLastMine((prev) => {
+      if (!mineSeq) return null;
+      return prev?.seq === mineSeq && prev.text === mineText ? prev : { seq: mineSeq, text: mineText };
+    });
   }, [loadOlder, loadNewer, hasOlderNow, detachedNow]);
   // The same button in a window opened at a record: the latest message is past the gap, so the window
   // is traded for the tail (the stream's backToLatest), and the record leaves the URL — a reload now
   // opens at the latest message, which is where the reader went.
   const backToLatest = useCallback(() => {
+    releaseLanding();
     reviewPositionHeldRef.current = false;
     atBottomRef.current = true;
     setAtBottom(true);
@@ -4787,7 +6217,7 @@ export function WorkspaceView({
       },
       { replace: true },
     );
-  }, [setSearchParams, streamBackToLatest]);
+  }, [setSearchParams, streamBackToLatest, releaseLanding]);
   // The event each of those rows is drawn from (`queuedTurnEvent`): the one its echo will be. Only
   // the rows the tray does not hold (`inPendingTray`): what Orbit queued, and a message whose
   // delivery settled undelivered, which is part of the conversation's record.
@@ -4796,13 +6226,29 @@ export function WorkspaceView({
   const queuedTailEvents = useMemo(
     () =>
       visibleQueuedTurns
-        .filter((turn) => !inPendingTray(turn))
+        // A SubAgent's end turn waits on its card instead (`subagentQueuedWakes`): the tail draws nothing for it.
+        // So does a background job's news (`jobQueuedWakes`, JobCard).
+        .filter(
+          (turn) =>
+            !inPendingTray(turn) &&
+            !queuedSubagentWake(turn)?.alone &&
+            !(!turn.sessionMessage && queuedJobWake(turn.content)?.alone),
+        )
         .map((turn) => ({ turn, event: queuedTurnEvent(turn) })),
     [visibleQueuedTurns],
   );
   // The tag says it on each turn of the queued tail the update holds — what is actually waiting
   // (board queued-card-runner-updating ②⑤) — and falls back to that last message only where the
   // tail holds none.
+  // Keep Free's hold, with the press that starts the session on the full disk regardless.
+  const startAnywayAction = selectedId && !selectedTrashed && isDiskLowHeld(selectedSession ?? selected) ? (
+    <div className="queued-start-anyway">
+      <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
+        onClick={() => startAnywayMut.mutate(selectedId)}>
+        {DISK_LOW_START_ANYWAY}
+      </Button>
+    </div>
+  ) : null;
   const queuedHeldTag = runnerUpdatingGate ? (
     <RunnerUpdatingTag
       gate={runnerUpdatingGate}
@@ -4812,14 +6258,55 @@ export function WorkspaceView({
     />
   ) : capacityGate ? (
     // A full runner, run or batch, said in the same places by the same rules (board queued-card-runner-full ②④).
-    <CapacityHeldTag gate={capacityGate} machine={runnerShownName} />
+    <CapacityHeldTag
+      gate={capacityGate}
+      machine={runnerShownName}
+      runnerActive={activeSlots}
+      runnerLimit={runner.maxConcurrent}
+      onRunNow={selectedId && !selectedTrashed ? () => runNowMut.mutate(selectedId) : undefined}
+      pending={runNowMut.isPending && runNowMut.variables === selectedId}
+    />
   ) : null;
   // The reader's own waiting messages sit in the tray, which carries the tag itself; only where nothing
   // anywhere is waiting does it fall back to the last message they sent.
   const tailHeld = !!queuedHeldTag && visibleQueuedTurns.some((turn) => queuedTurnWaitsItsTurn(turn));
   const footSeq = queuedHeldTag && !tailHeld ? lastUserEventSeq(transcriptEvents) : null;
+  // That message, while no runner has taken it yet, can still be taken back: Cancel beside the tag,
+  // as a queued row has, and its words return to the composer.
+  const heldTurn = footSeq !== null ? cancellableHeldTurn(transcriptEvents, footSeq, acceptedUserTurns) : null;
+  const cancelHeldTurn = async (turn: AcceptedUserTurn & { turnId: string }): Promise<void> => {
+    if (!selectedId) return;
+    try {
+      await cancelQueuedTurn(selectedId, turn.turnId);
+    } catch {
+      message.info('This message is already being processed and cannot be withdrawn');
+      return;
+    }
+    setAcceptedUserTurns((current) => current.filter((t) => t.key !== turn.key));
+    restoreUndelivered?.(turn.translation?.original ?? turn.text, turn.attachments);
+    refreshSessionLists();
+  };
   const queuedFoot: { seq: number; tag: ReactNode } | null =
-    footSeq !== null ? { seq: footSeq, tag: queuedHeldTag } : null;
+    footSeq !== null
+      ? {
+          seq: footSeq,
+          tag: heldTurn
+            ? <HeldFoot tag={queuedHeldTag} onCancel={() => void cancelHeldTurn(heldTurn)} />
+            : queuedHeldTag,
+        }
+      : null;
+  const overflow: RunningOverLimit | null | undefined = selectedSession?.runningOverLimit;
+  const overflowSeq = overflow && !selectedTrashed && sessionRunStateOf(selectedSession) === 'RUNNING'
+    ? lastUserEventSeq(transcriptEvents, true)
+    : null;
+  // Its runner stopped cleanly while the turn ran: the turn's foot says so in place of a running turn (§15.18).
+  const selectedRunnerStopped = !!selectedSession && !selectedTrashed && sessionRunnerStopped(selectedSession);
+  const stoppedSeq = selectedRunnerStopped ? lastUserEventSeq(transcriptEvents) : null;
+  const turnFoot = stoppedSeq !== null
+    ? { seq: stoppedSeq, tag: <span className="chat-runner-updating">{RUNNER_STOPPED_LINE}</span> }
+    : overflow && overflowSeq !== null
+    ? { seq: overflowSeq, tag: <RunningOverLimitFoot overflow={overflow} />, running: true }
+    : queuedFoot;
   // What stands in for an empty transcript — exactly one of these, so the loading skeleton can't
   // stack on top of the centered "waiting for a slot" pane. See lib/transcriptPaint.
   const placeholder = transcriptPlaceholder({
@@ -4856,7 +6343,7 @@ export function WorkspaceView({
   useEffect(() => {
     setReplyTo(null);
     setLocalStatusCards([]);
-    setStuck(null);
+    setLastMine(null);
     // Staged uploads are scoped to the previous session (can't be linked to another), and
     // the sent-image previews are this session's object URLs — drop and revoke both.
     setImages((prev) => {
@@ -4869,6 +6356,7 @@ export function WorkspaceView({
     });
     atBottomRef.current = true; // a freshly opened/switched session starts pinned to the latest
     reviewPositionHeldRef.current = false;
+    releaseLanding(); // a card held in place belongs to the session it was opened at
     lastSampleRef.current = TAIL_SAMPLE_ZERO;
     setAtBottom(true); // hide the jump-to-bottom button until the new session reports otherwise
     window.clearTimeout(strandTimerRef.current); // nor is it stranded off a tail not yet drawn
@@ -4880,7 +6368,7 @@ export function WorkspaceView({
     setHasMoreOlder(false); // measure() re-reads it once this session's window is established
     pendingRecordRef.current = null;
     setWaitingReveal((pending) => (pending === selectedId ? pending : null));
-  }, [selectedId, landingSession]);
+  }, [selectedId, landingSession, releaseLanding]);
 
   // Tail-first prepend: after loadOlder grows older content above the viewport, restore the
   // scroll position so what the user was reading stays put instead of jumping down. Runs before
@@ -4926,18 +6414,18 @@ export function WorkspaceView({
     const row = elementForSeq(root, pending.seq);
     if (!row) return;
     pendingRecordRef.current = null;
-    const view = root.getBoundingClientRect();
-    const box = row.getBoundingClientRect();
-    root.scrollTop += recordScrollDelta(
-      { top: view.top, height: root.clientHeight },
+    // Held where it lands (landingRef): the rows still arriving around it must not carry it off.
+    holdLanding(row, (view, box, scroller) => recordScrollDelta(
+      { top: view.top, height: scroller.clientHeight },
       { top: box.top, height: box.height },
-    );
+    ));
+    keepLanding();
     // Restarted, not just added, so a second link to the same row marks it again.
     row.classList.remove('record-flash');
     void row.offsetWidth;
     row.classList.add('record-flash');
     window.setTimeout(() => row.classList.remove('record-flash'), RECORD_FLASH_MS);
-  }, [transcriptEvents, recordTick, selectedId]);
+  }, [transcriptEvents, recordTick, selectedId, holdLanding, keepLanding]);
 
   // Track at-bottom + which prompt to surface as the user scrolls.
   useEffect(() => {
@@ -4950,6 +6438,7 @@ export function WorkspaceView({
     // one that falls because they dragged up, and the transcript stops following the live reply
     // (tailPinning.ts). `pointerdown` is what catches a scrollbar drag, which fires none of the rest.
     const onReaderInput = (): void => {
+      releaseLanding(); // the reader has taken the scroller: the card they were opened at is theirs to leave
       reviewPositionHeldRef.current = false;
       readerInputAtRef.current = performance.now();
     };
@@ -4968,6 +6457,7 @@ export function WorkspaceView({
     // loads in async, shrinking the scroll area after the fact. Re-pin to the tail on any such
     // resize while the user is still at the bottom.
     const ro = new ResizeObserver(() => {
+      if (keepLanding()) return;
       if (atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
     });
     ro.observe(el);
@@ -4976,7 +6466,11 @@ export function WorkspaceView({
     // re-measuring. Its rows are watched for that, to measure only: whether to follow stays the
     // content-change effect's call, and following here would pull an opened card out from under the
     // reader.
-    const rows = new ResizeObserver(() => measure());
+    // A row that grew above a held card (a translation, an opened fold) moved it: put it back first.
+    const rows = new ResizeObserver(() => {
+      keepLanding();
+      measure();
+    });
     for (const row of el.children) rows.observe(row);
     const rowsAddedOrGone = new MutationObserver((records) => {
       for (const record of records) {
@@ -4989,6 +6483,7 @@ export function WorkspaceView({
     // the tail without an events change. `load` doesn't bubble but fires in the capture phase,
     // so one listener on the scroller catches every image and re-pins.
     const onLoad = (e: Event): void => {
+      if (keepLanding()) return;
       if (atBottomRef.current && e.target instanceof HTMLImageElement)
         el.scrollTo({ top: el.scrollHeight });
     };
@@ -5002,7 +6497,7 @@ export function WorkspaceView({
       rows.disconnect();
       rowsAddedOrGone.disconnect();
     };
-  }, [selectedId, measure]);
+  }, [selectedId, measure, keepLanding, releaseLanding]);
 
   /**
    * Which approvals in hand are still questions somebody can answer.
@@ -5571,23 +7066,105 @@ export function WorkspaceView({
     transcriptEvents,
     startOwnerRequestChat,
   );
+  // The same requests still waiting on their cards, for the pinned strip to point at.
+  const ownerRequestPointers = useSessionOwnerRequestPointers(selectedTrashed ? null : selectedId);
 
   // A scheduled task's run: its schedule and run (crumb, strip, report), and the cards and change lines a session put
   // up, each where it happened (docs/mocks/scheduled-tasks/web/02-board.png).
   const isScheduleRun = detailForSelected?.runSource === 'SCHEDULE';
-  const scheduleRun = useScheduleRunOfSession(isScheduleRun && !selectedTrashed ? selectedId : null);
-  const scheduleInserts = useSessionScheduleInserts(selectedTrashed ? null : selectedId, transcriptEvents, scheduleRun);
+  // One read of the conversation's schedule cards serves the cards, the change records and a run's strip and report.
+  const scheduleCards = useSessionScheduleCards(selectedTrashed ? null : selectedId);
+  const scheduleRun = useScheduleRunOfSession(isScheduleRun && !selectedTrashed ? selectedId : null, scheduleCards);
+  const scheduleInserts = useSessionScheduleInserts(
+    selectedTrashed ? null : selectedId,
+    scheduleCards,
+    transcriptEvents,
+    scheduleRun,
+    { runner: runnerShownName, engine: ENGINE_CLI_NAMES[selectedEngine] },
+  );
+  // A run that did not get under way in this session (board scheduled-run-not-started ②③④, owner's B1): its card
+  // says what happened to the run and holds the doors, in place of the composer and the notes about this session.
+  const scheduleRunCard = Boolean(scheduleRun?.card);
 
   // Cross-project requests into the project this conversation coordinates, one decision card per
   // batch, drawn where the batch was first asked (board docs/mocks/handoff-in-chat). The batches
   // still waiting are counted by the pinned strip beside the criteria proposals.
-  const crossingCards = useCrossingDecisionCards(selectedTrashed ? null : coordinatedProjectId, transcriptEvents);
+  const crossingCards = useCrossingDecisionCards(
+    selectedTrashed ? null : selectedId,
+    selectedTrashed ? null : coordinatedProjectId,
+    transcriptEvents,
+    taskMoveSignal(selectedSession as { taskMoves?: Array<{ handoffIds?: string[] }> } | null),
+  );
+
+  // The mode this session's engine is actually running in, as the server recorded it, and how it came to be:
+  // each change drawn where it happened, with who or what made it (docs/mocks/permission-mode-actual, B1).
+  // Only a live session runs in one; an ended one's capsule shows the mode its next start runs in, so no line
+  // of it is the reason for a gap.
+  const recordedPermissionMode = live ? newerRecordedMode(selected as RecordedMode | null, detailForSelected) : null;
+  // The detail's newest changes, and the older ones as far back as the transcript is loaded (permissionModeChangeHistory).
+  const permissionModeChanges = usePermissionModeChangeHistory(selectedTrashed ? null : selectedId, detailForSelected, {
+    oldestEventTs: transcriptEvents[0]?.ts,
+    reachesStart: transcriptEvents.length > 0 && !hasOlderNow(),
+  });
+  // A correction Claude refused is a system event of the conversation, not a mode change: read off the events loaded.
+  const permissionModeRefusals = useMemo(() => modeCorrectionRefusals(transcriptEvents), [transcriptEvents]);
+  // The list row learns of a new mode before the detail, whose changes the lines are read from: read it again.
+  const rowModeAt = (selected as RecordedMode | null)?.actualPermissionModeAt ?? null;
+  const detailModeAt = detailForSelected?.actualPermissionModeAt ?? null;
+  const detailLoaded = !!detailForSelected;
+  useEffect(() => {
+    if (!selectedId || !detailLoaded || !rowModeAt) return;
+    if (Date.parse(detailModeAt ?? '') >= Date.parse(rowModeAt)) return;
+    void qc.invalidateQueries({ queryKey: ['session', selectedId], exact: true });
+  }, [qc, selectedId, detailLoaded, rowModeAt, detailModeAt]);
+  const lineModelLabel =
+    (shownProviderCapabilitiesResolved
+      ? modelOptionsFor(shownEngine, shownProvider, runner.modelCatalog, configuredProviders).find(
+          (option) => option.value === effectiveSelectedModel,
+        )?.label
+      : undefined) ?? (shownEngine === AgentProvider.CLAUDE ? claudeModelName(effectiveSelectedModel) : effectiveSelectedModel);
+  const lineModelHasAuto =
+    !shownProviderCapabilitiesResolved ||
+    supportsAuto(effectiveSelectedModel, shownEngine, shownProvider, configuredProviders, runner.modelCatalog);
+  const permissionModeInserts = useMemo(
+    () =>
+      !selectedId || selectedTrashed || !permissionModeChanges
+        ? []
+        : modeChangeInserts(
+            permissionModeChanges,
+            {
+              intent: effectivePermissionMode,
+              actual: recordedPermissionMode,
+              engine: shownEngine,
+              modelHasAuto: lineModelHasAuto,
+              modelLabel: lineModelLabel,
+              runsAsRoot: runner.runsAsRoot,
+              scheduled: isScheduleRun,
+              refusals: permissionModeRefusals,
+            },
+            transcriptEvents,
+          ),
+    [
+      effectivePermissionMode,
+      permissionModeRefusals,
+      isScheduleRun,
+      lineModelHasAuto,
+      lineModelLabel,
+      permissionModeChanges,
+      recordedPermissionMode,
+      runner.runsAsRoot,
+      selectedId,
+      selectedTrashed,
+      shownEngine,
+      transcriptEvents,
+    ],
+  );
 
   // One array for the transcript, memoized: a fresh array on every render would rebuild the whole
   // conversation with it (`Transcript` memoizes on this prop).
   const transcriptInserts = useMemo(
-    () => [...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards],
-    [decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards],
+    () => [...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
+    [decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
   );
 
   // Follow `/sessions/<id>?item=<itemId>` only after the open-item insert has been rendered. The
@@ -5714,8 +7291,10 @@ export function WorkspaceView({
     setAtBottom(false);
     if ('itemId' in about) revealOpenItemCard(about.itemId, document, 'auto');
     else card.scrollIntoView?.({ block: 'center' });
+    // Centred, as it was revealed, and held there while the rest of the conversation lands.
+    holdLanding(card, (view, box, scroller) => box.top - view.top - (scroller.clientHeight - box.height) / 2);
     setChatReveal(null);
-  }, [chatReveal, currentPromotion.data, openItems.data, seeding, selectedId, transcriptEvents]);
+  }, [chatReveal, currentPromotion.data, openItems.data, seeding, selectedId, transcriptEvents, holdLanding]);
   // The waiting card a project row opened this session for: its header and title brought to the top
   // of the transcript, below the pinned bar, with the tail pin let go first as above. A card not drawn
   // yet (its read still on the way) leaves the request standing for the next render.
@@ -5729,8 +7308,27 @@ export function WorkspaceView({
     setWaitingReveal(null);
     atBottomRef.current = false;
     setAtBottom(false);
-    root.scrollTop += card.getBoundingClientRect().top - view.top - waitingCardGap(hasMoreOlder);
-  }, [waitingReveal, selectedId, seeding, eventsSessionId, transcriptEvents, transcriptInserts, approvals, hasMoreOlder]);
+    holdLanding(card, (view, box) => box.top - view.top - WAITING_CARD_GAP);
+    keepLanding();
+  }, [waitingReveal, selectedId, seeding, eventsSessionId, transcriptEvents, transcriptInserts, approvals, holdLanding, keepLanding]);
+  // A request to open at a waiting card that never found one lapses rather than standing.
+  useEffect(() => {
+    if (!waitingReveal) return;
+    const lapse = window.setTimeout(() => setWaitingReveal(null), WAITING_REVEAL_EXPIRES_MS);
+    return () => window.clearTimeout(lapse);
+  }, [waitingReveal]);
+  // Content that lands while a card is held — the rest of the first page, a receipt, a page of older
+  // events — is put back before the browser paints, so the card does not visibly jump and return.
+  // A reader at the tail is put back too: a receipt whose moment is older than every loaded row is
+  // drawn at the head of the window (decisionReceiptAnchor's `head`), and the scroller does not
+  // anchor (overflow-anchor: none), so that insert would carry the reader back up into old history
+  // with the newest message below the fold and the jump button as the only way down. On a reload
+  // the cached transcript is pinned before the decisions read lands, so nothing else re-follows it.
+  useLayoutEffect(() => {
+    if (keepLanding()) return;
+    const el = scrollRef.current;
+    if (el && atBottomRef.current) el.scrollTo({ top: el.scrollHeight });
+  }, [transcriptEvents, transcriptInserts, approvals, keepLanding]);
   // The start card's "View tasks": the tasks this conversation filed are the strip above the
   // composer, so it is opened there rather than navigating away from the card being read. The same
   // read the strip is drawn from says whether there is one; without it the card links to the
@@ -5873,7 +7471,10 @@ export function WorkspaceView({
         ...(vars.attachmentIds ?? []),
         ...imgs.map((im) => im.id).filter((x): x is string => !!x),
       ];
-      const operation = logicalSendToken(sendOperationRef.current, {
+      // A pending bubble carries its own key, so its Retry is the same send to the server.
+      const operation = vars.clientTurnId
+        ? { fingerprint: '', clientTurnId: vars.clientTurnId }
+        : logicalSendToken(sendOperationRef.current, {
         sessionId: selected?.id ?? null,
         content,
         attachmentIds: [...attachmentIds].sort(),
@@ -5884,68 +7485,18 @@ export function WorkspaceView({
         effort,
         provider: pendingResumeProvider ?? pickedProvider,
       });
-      sendOperationRef.current = operation;
-      // Continue a live session; revive an ended-but-resumable one (same row, claude
-      // --resumes its context); otherwise (no selection, or unresumable) start fresh.
-      // New-draft uploads are unscoped and can follow CREATE. Uploads made while viewing an
-      // existing session belong to that session, so a terminal CREATE fallback blocks below
-      // and keeps the chips visible instead of passing invalid attachment ids or dropping them.
-      if (selected && live) {
-        const res = await sendTurn(
-          selected.id,
-          content,
-          attachmentIds,
-          shell ? 'shell' : undefined,
-          intent,
-          operation.clientTurnId,
-          vars.optimized,
-        );
-        // The server decides this under the same Session row lock as enqueue/claim. Missing
-        // placement is a protocol error; local idle state is never used to infer delivery.
-        const placement = turnPlacementOf(res);
-        // The optimistic row carries the refs this send referenced, so withdrawing it before the
-        // server snapshot comes round (which is authoritative, and does carry them) still hands the
-        // files back to the composer. A re-send knows only the ids it was given; the snapshot fills
-        // in what each one is a moment later.
-        const attachments = [
-          ...imgs.flatMap((im) => (im.id ? [{ id: im.id, mimeType: im.mime }] : [])),
-          ...(vars.attachmentIds ?? []).map((id) => ({ id, mimeType: '' })),
-        ];
-        const queuedItem =
-          placement === 'accepted' && !res.translation
-            ? undefined
-            : {
-                turnId: res.turnId,
-                content,
-                shell,
-                // Held for its translation: on the queue, whatever its place will be once delivered.
-                placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
-                ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
-                ...(attachments.length ? { attachments } : {}),
-                ...(res.translation ? { translation: res.translation } : {}),
-              };
-        return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
-      }
-      if (selected && !live) {
-        // Capabilities can change with heartbeat/context cleanup, so never POST /resume from a
-        // cached terminal decision (positive or negative). Re-read detail immediately; if another
-        // client already made it live, honor fresh canSend, if its context is now available resume
-        // it, and only then fall back to a fresh run.
-        const fresh = await getSession(selected.id);
-        qc.setQueryData(sessionQuery(selected.id).queryKey, fresh);
-        const freshReason = sessionResumeBlockedReasonOf(fresh);
-        const freshLegacyResumable = !!fresh.startedAt && !!runner.online;
-        const disposition =
-          !!managed?.display.acceptsWork && freshReason === 'RUNNER_OFFLINE'
-            ? 'RESUME'
-            : sessionSendDispositionOf(fresh, freshLegacyResumable);
-        if (disposition === 'BLOCK')
-          throw new Error(
-            sessionSendBlockedMessage(
-              sessionLifecycleStateOf(fresh) === 'TRASH' ? 'TRASHED' : freshReason,
-            ),
-          );
-        if (disposition === 'SEND') {
+      if (!vars.clientTurnId) sendOperationRef.current = operation;
+      // A pending bubble waits SEND_ANSWER_TIMEOUT_MS for the answer, then says Not sent; the request
+      // is ended rather than left holding one of the browser's few connections to this server.
+      const deadline = vars.pendingKey ? answerDeadline() : null;
+      const signal = deadline?.signal;
+      try {
+        // Continue a live session; revive an ended-but-resumable one (same row, claude
+        // --resumes its context); otherwise (no selection, or unresumable) start fresh.
+        // New-draft uploads are unscoped and can follow CREATE. Uploads made while viewing an
+        // existing session belong to that session, so a terminal CREATE fallback blocks below
+        // and keeps the chips visible instead of passing invalid attachment ids or dropping them.
+        if (selected && live) {
           const res = await sendTurn(
             selected.id,
             content,
@@ -5954,8 +7505,19 @@ export function WorkspaceView({
             intent,
             operation.clientTurnId,
             vars.optimized,
+            signal,
           );
+          // The server decides this under the same Session row lock as enqueue/claim. Missing
+          // placement is a protocol error; local idle state is never used to infer delivery.
           const placement = turnPlacementOf(res);
+          // The optimistic row carries the refs this send referenced, so withdrawing it before the
+          // server snapshot comes round (which is authoritative, and does carry them) still hands the
+          // files back to the composer. A re-send knows only the ids it was given; the snapshot fills
+          // in what each one is a moment later.
+          const attachments = [
+            ...imgs.flatMap((im) => (im.id ? [{ id: im.id, mimeType: im.mime }] : [])),
+            ...(vars.attachmentIds ?? []).map((id) => ({ id, mimeType: '' })),
+          ];
           const queuedItem =
             placement === 'accepted' && !res.translation
               ? undefined
@@ -5963,152 +7525,207 @@ export function WorkspaceView({
                   turnId: res.turnId,
                   content,
                   shell,
+                  // Held for its translation: on the queue, whatever its place will be once delivered.
                   placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
                   ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
+                  ...(attachments.length ? { attachments } : {}),
                   ...(res.translation ? { translation: res.translation } : {}),
                 };
           return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
         }
-        if (disposition === 'RESUME') {
-          // The pills were seeded from this session's stored config, so an untouched
-          // send keeps it and an edited Mode/Model/Effort/Provider is re-applied on resume.
-          // A `!cmd` revives via a shell turn: claude --resumes (context restored) and the
-          // runner runs the command, buffering its output for the next message.
-          const provider =
-            pendingResumeProvider ??
-            fresh.provider ??
-            selected.provider ??
-            detailForSelected?.provider ??
-            'claude';
-          // By the session's own engine, which the resume keeps whatever provider it carries.
-          const wireEffort = normalizeEffortFor(
-            selectedEngine,
-            provider,
-            effort,
-            model,
-            runner.modelCatalog,
-            configuredProviders,
-          );
-          const res = await resumeSession(
-            selected.id,
-            content,
-            // Keep '' so choosing Default explicitly clears a stale stored variant.
-            {
+        if (selected && !live) {
+          // Capabilities can change with heartbeat/context cleanup, so never POST /resume from a
+          // cached terminal decision (positive or negative). Re-read detail immediately; if another
+          // client already made it live, honor fresh canSend, if its context is now available resume
+          // it, and only then fall back to a fresh run.
+          const fresh = await getSession(selected.id, signal);
+          qc.setQueryData(sessionQuery(selected.id).queryKey, fresh);
+          const freshReason = sessionResumeBlockedReasonOf(fresh);
+          const freshLegacyResumable = !!fresh.startedAt && !!runner.online;
+          const disposition =
+            !!managed?.display.acceptsWork && freshReason === 'RUNNER_OFFLINE'
+              ? 'RESUME'
+              : sessionSendDispositionOf(fresh, freshLegacyResumable);
+          if (disposition === 'BLOCK')
+            throw new Error(
+              sessionSendBlockedMessage(
+                sessionLifecycleStateOf(fresh) === 'TRASH' ? 'TRASHED' : freshReason,
+              ),
+            );
+          if (disposition === 'SEND') {
+            const res = await sendTurn(
+              selected.id,
+              content,
+              attachmentIds,
+              shell ? 'shell' : undefined,
+              intent,
+              operation.clientTurnId,
+              vars.optimized,
+              signal,
+            );
+            const placement = turnPlacementOf(res);
+            const queuedItem =
+              placement === 'accepted' && !res.translation
+                ? undefined
+                : {
+                    turnId: res.turnId,
+                    content,
+                    shell,
+                    placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
+                    ...(res.targetTurnId ? { targetTurnId: res.targetTurnId } : {}),
+                    ...(res.translation ? { translation: res.translation } : {}),
+                  };
+            return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
+          }
+          if (disposition === 'RESUME') {
+            // The pills were seeded from this session's stored config, so an untouched
+            // send keeps it and an edited Mode/Model/Effort/Provider is re-applied on resume.
+            // A `!cmd` revives via a shell turn: claude --resumes (context restored) and the
+            // runner runs the command, buffering its output for the next message.
+            const provider =
+              pendingResumeProvider ??
+              fresh.provider ??
+              selected.provider ??
+              detailForSelected?.provider ??
+              'claude';
+            // By the session's own engine, which the resume keeps whatever provider it carries.
+            const wireEffort = normalizeEffortFor(
+              selectedEngine,
+              provider,
+              effort,
               model,
-              permissionMode: MODE_TO_PERMISSION[mode],
-              effort: wireEffort,
-              fastMode,
-              ...(pendingResumeProvider ? { provider: pendingResumeProvider } : {}),
-              ...(pendingResumeAccount ? { account: pendingResumeAccount } : {}),
-            },
-            attachmentIds,
-            shell ? 'shell' : undefined,
-            operation.clientTurnId,
-            vars.stopSessionId,
-            vars.optimized,
-          );
-          // The task moved on to another run and the server delivered this there. Nothing was
-          // placed on THIS row, so there is no placement to honour and no bubble to paint here —
-          // onSuccess follows the message instead.
-          const routedToSessionId = routedToSession(res);
-          if (routedToSessionId)
-            return { id: selected.id, routedToSessionId, clientTurnId: operation.clientTurnId };
-          // A genuinely terminal revive is accepted. If another client revived the row between
-          // the capability read and this request, /resume routes through live createTurn and its
-          // row-locked placement preserves a real queued/steer state here.
-          const placement = turnPlacementOf(res);
-          const queuedItem =
-            placement === 'accepted' && !res.translation
-              ? undefined
-              : {
-                  turnId: res.turnId,
-                  content,
-                  shell,
-                  placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
-                  ...(res.translation ? { translation: res.translation } : {}),
-                };
-          return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
+              runner.modelCatalog,
+              configuredProviders,
+            );
+            const res = await resumeSession(
+              selected.id,
+              content,
+              // Keep '' so choosing Default explicitly clears a stale stored variant.
+              {
+                model,
+                permissionMode: MODE_TO_PERMISSION[mode],
+                effort: wireEffort,
+                fastMode,
+                ...(pendingResumeProvider ? { provider: pendingResumeProvider } : {}),
+                ...(pendingResumeAccount ? { account: pendingResumeAccount } : {}),
+              },
+              attachmentIds,
+              shell ? 'shell' : undefined,
+              operation.clientTurnId,
+              vars.stopSessionId,
+              vars.optimized,
+              signal,
+            );
+            // The task moved on to another run and the server delivered this there. Nothing was
+            // placed on THIS row, so there is no placement to honour and no bubble to paint here —
+            // onSuccess follows the message instead.
+            const routedToSessionId = routedToSession(res);
+            if (routedToSessionId)
+              return { id: selected.id, routedToSessionId, clientTurnId: operation.clientTurnId };
+            // A genuinely terminal revive is accepted. If another client revived the row between
+            // the capability read and this request, /resume routes through live createTurn and its
+            // row-locked placement preserves a real queued/steer state here.
+            const placement = turnPlacementOf(res);
+            const queuedItem =
+              placement === 'accepted' && !res.translation
+                ? undefined
+                : {
+                    turnId: res.turnId,
+                    content,
+                    shell,
+                    placement: res.translation ? ('queued' as const) : (placement as 'queued' | 'steer'),
+                    ...(res.translation ? { translation: res.translation } : {}),
+                  };
+            return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
+          }
+          if (attachmentIds.length > 0)
+            throw new Error(scopedAttachmentCreateBlockedMessage(attachmentIds.length));
+          // Fall through to createInteractiveSession: terminal non-resumable sessions keep the
+          // established "start a new session" behavior instead of sending an invalid resume.
         }
-        if (attachmentIds.length > 0)
-          throw new Error(scopedAttachmentCreateBlockedMessage(attachmentIds.length));
-        // Fall through to createInteractiveSession: terminal non-resumable sessions keep the
-        // established "start a new session" behavior instead of sending an invalid resume.
-      }
-      const provider = pickedProvider;
-      // By the engine the session will run on. Harness levels are opaque catalogue values, so they are
-      // checked against the model's own row.
-      const wireEffort =
-        pickedEngine === AgentProvider.DSH
-          ? normalizeEffortFor(pickedEngine, provider, effort, model, runner.modelCatalog, configuredProviders)
-          : normalizeEffortFor(pickedEngine, provider, effort);
-      const providerResolved = providerIdentityResolved(
-        provider,
-        configuredProvidersLoaded,
-      );
-      const modelWasEdited =
-        modelSeedState.current.contextKey === modelContextKey && modelSeedState.current.dirty;
-      const modeWasEdited =
-        modeSeedState.current.contextKey === modelContextKey && modeSeedState.current.dirty;
-      // Never turn an unresolved custom-provider slug into an explicit Claude model. If provider
-      // discovery is still pending/failed, omit the untouched override and let the server resolve
-      // the configured provider's own default. Once resolved, derive from the current seed rather
-      // than waiting for the post-render state effect to catch up.
-      const createModel =
-        providerResolved || selected?.model
-          ? modelWasEdited
-            ? model
-            : (selected ? selectedModelDefault : pickedModelDefault) ?? model
-          : undefined;
-      const createPermissionMode = selected
-        ? MODE_TO_PERMISSION[mode]
-        : modeWasEdited
-          ? MODE_TO_PERMISSION[mode]
-          : providerResolved
-            ? MODE_TO_PERMISSION[pickedModeSeed ?? mode]
+        const provider = pickedProvider;
+        // By the engine the session will run on. Harness levels are opaque catalogue values, so they are
+        // checked against the model's own row.
+        const wireEffort =
+          pickedEngine === AgentProvider.DSH
+            ? normalizeEffortFor(pickedEngine, provider, effort, model, runner.modelCatalog, configuredProviders)
+            : normalizeEffortFor(pickedEngine, provider, effort);
+        const providerResolved = providerIdentityResolved(
+          provider,
+          configuredProvidersLoaded,
+        );
+        const modelWasEdited =
+          modelSeedState.current.contextKey === modelContextKey && modelSeedState.current.dirty;
+        const modeWasEdited =
+          modeSeedState.current.contextKey === modelContextKey && modeSeedState.current.dirty;
+        // Never turn an unresolved custom-provider slug into an explicit Claude model. If provider
+        // discovery is still pending/failed, omit the untouched override and let the server resolve
+        // the configured provider's own default. Once resolved, derive from the current seed rather
+        // than waiting for the post-render state effect to catch up.
+        const createModel =
+          providerResolved || selected?.model
+            ? modelWasEdited
+              ? model
+              : (selected ? selectedModelDefault : pickedModelDefault) ?? model
             : undefined;
-      const created = await createInteractiveSession({
-        prompt: content,
-        assignedRunnerId: runner.id,
-        workspaceId,
-        // Only an explicit pick travels, and it is the pair — the engine the hero picked and the
-        // credential of it (docs/provider-engine-contract.md §3.2). Leaving both off keeps the
-        // server's inherit-from-workspace path, which re-checks that pair as it starts the session.
-        // A fallback travels too: the workspace's pair is the one that can't run here.
-        ...(draftHere || fallback ? { engine: pickedEngine, provider: pickedProvider } : {}),
-        model: createModel,
-        permissionMode: createPermissionMode,
-        // Send even '' (Default) explicitly: the composer already seeds the pill from the workspace's
-        // default, so the pill is authoritative — an explicit Default must stick, not fall back to
-        // the workspace's effort server-side (session.effort ?? workspace.effort). Task runs omit it, so
-        // those still inherit the workspace default.
-        effort: wireEffort,
-        // Only when it is on. Off is the server's default and the engine's, so saying it is the
-        // one way this could disagree with either of them later.
-        ...(fastMode ? { fastMode: true } : {}),
-        // Only an explicit pick, as with the provider: none is Automatic, or the workspace's account.
-        ...(draftCodexAccount && pickedProvider === 'codex' ? { codexAccount: draftCodexAccount } : {}),
-        ...(draftClaudeAccount && pickedProvider === 'claude' ? { claudeAccount: draftClaudeAccount } : {}),
-        ...(draftAntigravityAccount && pickedProvider === 'antigravity'
-          ? { antigravityAccount: draftAntigravityAccount }
-          : {}),
-        ...(draftKimiAccount && pickedProvider === 'kimi' ? { kimiAccount: draftKimiAccount } : {}),
-        ...(draftCursorAccount && pickedProvider === 'cursor' ? { cursorAccount: draftCursorAccount } : {}),
-        attachmentIds,
-        // A `!cmd` draft seeds the session's first turn as a shell command, not a message.
-        shell,
-        // Composed on a folder's page: the session starts in that folder.
-        ...(openFolder && openFolder.workspaceId === workspaceId ? { folderId: openFolder.id } : {}),
-        ...vars.optimized,
-      });
-      // Only an *edited* Mode is worth remembering on the workspace: the untouched seed is the Auto
-      // default, possibly clamped for this provider (Auto -> Default on a model that can't run
-      // it), and writing that back would erase the workspace's real stored mode.
-      return {
-        id: created.id,
-        created: true,
-        permissionMode: modeWasEdited ? MODE_TO_PERMISSION[mode] : undefined,
-        clientTurnId: operation.clientTurnId,
-      };
+        const createPermissionMode = selected
+          ? MODE_TO_PERMISSION[mode]
+          : modeWasEdited
+            ? MODE_TO_PERMISSION[mode]
+            : providerResolved
+              ? MODE_TO_PERMISSION[pickedModeSeed ?? mode]
+              : undefined;
+        const created = await createInteractiveSession({
+          prompt: content,
+          assignedRunnerId: runner.id,
+          workspaceId,
+          // Only an explicit pick travels, and it is the pair — the engine the hero picked and the
+          // credential of it (docs/provider-engine-contract.md §3.2). Leaving both off keeps the
+          // server's inherit-from-workspace path, which re-checks that pair as it starts the session.
+          // A fallback travels too: the workspace's pair is the one that can't run here.
+          ...(draftHere || fallback ? { engine: pickedEngine, provider: pickedProvider } : {}),
+          model: createModel,
+          permissionMode: createPermissionMode,
+          // Send even '' (Default) explicitly: the composer already seeds the pill from the workspace's
+          // default, so the pill is authoritative — an explicit Default must stick, not fall back to
+          // the workspace's effort server-side (session.effort ?? workspace.effort). Task runs omit it, so
+          // those still inherit the workspace default.
+          effort: wireEffort,
+          // Only when it is on. Off is the server's default and the engine's, so saying it is the
+          // one way this could disagree with either of them later.
+          ...(fastMode ? { fastMode: true } : {}),
+          // Only an explicit pick, as with the provider: none is Automatic, or the workspace's account.
+          ...(draftCodexAccount && pickedProvider === 'codex' ? { codexAccount: draftCodexAccount } : {}),
+          ...(draftClaudeAccount && pickedProvider === 'claude' ? { claudeAccount: draftClaudeAccount } : {}),
+          ...(draftAntigravityAccount && pickedProvider === 'antigravity'
+            ? { antigravityAccount: draftAntigravityAccount }
+            : {}),
+          ...(draftKimiAccount && pickedProvider === 'kimi' ? { kimiAccount: draftKimiAccount } : {}),
+          ...(draftCursorAccount && pickedProvider === 'cursor' ? { cursorAccount: draftCursorAccount } : {}),
+          attachmentIds,
+          // A `!cmd` draft seeds the session's first turn as a shell command, not a message.
+          shell,
+          // Composed on a folder's page: the session starts in that folder.
+          ...(openFolder && openFolder.workspaceId === workspaceId ? { folderId: openFolder.id } : {}),
+          ...vars.optimized,
+          ...(vars.clientRequestId ? { clientRequestId: vars.clientRequestId } : {}),
+        }, signal);
+        // Only an *edited* Mode is worth remembering on the workspace: the untouched seed is the Auto
+        // default, possibly clamped for this provider (Auto -> Default on a model that can't run
+        // it), and writing that back would erase the workspace's real stored mode.
+        return {
+          id: created.id,
+          created: true,
+          permissionMode: modeWasEdited ? MODE_TO_PERMISSION[mode] : undefined,
+          clientTurnId: operation.clientTurnId,
+        };
+      } catch (e) {
+        // The fetch rejects with the abort's reason, or a bare AbortError while reading the body.
+        if (signal?.aborted && isSendNotAnswered(e)) throw new SendNotAnsweredError();
+        throw e;
+      } finally {
+        deadline?.done();
+      }
     },
     onSuccess: (
       { id, turnId, queuedItem, created, permissionMode: sentMode, clientTurnId, routedToSessionId },
@@ -6116,6 +7733,15 @@ export function WorkspaceView({
     ) => {
       if (sendOperationRef.current?.clientTurnId === clientTurnId) {
         sendOperationRef.current = null;
+      }
+      // Taken: the pending bubble gives way to what the server made of it — the accepted bubble
+      // painted below, the queue, or the run it was routed to. Its words left the box at the press,
+      // so nothing below empties the box over what was typed since.
+      const pending = !!vars.pendingKey;
+      if (vars.pendingKey) {
+        pendingSendsRef.current.delete(vars.pendingKey);
+        setAcceptedUserTurns((current) => dropPendingSend(current, vars.pendingKey as string));
+        setDraftPending((turn) => (turn?.key === vars.pendingKey ? null : turn));
       }
       // Work for a managed runner that is not up asks it to wake: show that now, not at the next poll.
       // Up is the managed status's own READY: a runner that has just gone to sleep still reads online
@@ -6131,9 +7757,11 @@ export function WorkspaceView({
       if (routedToSessionId) {
         setRunConflict(null);
         setHandedOverTo(routedToSessionId);
-        setText((draft) => composerDraftAfterSend(draft, true));
-        setComposerRefs({});
-        setImages([]);
+        if (!pending) {
+          setText((draft) => composerDraftAfterSend(draft, true));
+          setComposerRefs({});
+          setImages([]);
+        }
         setView('open');
         refreshSessionLists();
         navigate(`/sessions/${encodeId(routedToSessionId)}`);
@@ -6158,8 +7786,9 @@ export function WorkspaceView({
       // The Mode pick is different: without a write-back it lived on that one session only, and
       // a task-launched run inherits the ACCOUNT default server-side, so an edited pick is written
       // back there — one place, not one per checkout, which is the point of the move off Workspace.
-      // Best-effort: a failed PATCH costs a remembered default, never a wrong dispatch.
-      if (created && sentMode && sentMode !== accountDefaultPermissionMode) {
+      // Best-effort: a failed PATCH costs a remembered default, never a wrong dispatch. Plan and Default stay on
+      // this session (pickBecomesAccountDefault).
+      if (created && sentMode && sentMode !== accountDefaultPermissionMode && pickBecomesAccountDefault(sentMode)) {
         qc.setQueryData<any>(meQuery().queryKey, (old: any) =>
           old ? { ...old, preferences: { ...old.preferences, defaultPermissionMode: sentMode } } : old,
         );
@@ -6171,7 +7800,7 @@ export function WorkspaceView({
           .catch(() => {});
       }
       navigate(sessionPath(id));
-      if (!vars.held) {
+      if (!vars.held && !pending) {
         setText((draft) => composerDraftAfterSend(draft, true));
         setComposerRefs({});
       }
@@ -6189,14 +7818,20 @@ export function WorkspaceView({
         // the attachment refs and the transcript fetches them back for display.
         previews.forEach((im) => im.previewUrl && URL.revokeObjectURL(im.previewUrl));
       }
-      if (!vars.held) setImages([]);
+      if (!vars.held && !pending) setImages([]);
       setView('open'); // a new/continued session lives in Open
       if (queuedItem)
         setQueued((current) =>
           current.some((turn) => turn.turnId === queuedItem.turnId)
-            ? current.map((turn) =>
-                turn.turnId === queuedItem.turnId ? { ...turn, ...queuedItem } : turn,
-              )
+            ? current.map((turn) => {
+                if (turn.turnId !== queuedItem.turnId) return turn;
+                // The active snapshot can see the translation settle before the send returns.
+                if (
+                  queuedItem.translation?.state === 'TRANSLATING' &&
+                  turn.translation && turn.translation.state !== 'TRANSLATING'
+                ) return turn;
+                return { ...turn, ...queuedItem };
+              })
             : [...current, queuedItem],
         );
       else {
@@ -6247,7 +7882,10 @@ export function WorkspaceView({
       //
       // Terminates: the retry carries NEXT_TURN, which the server never answers with this code.
       if (isCurrentWorkUnavailable(e) && vars.intent === 'CURRENT_WORK') {
-        send.mutate({ ...vars, intent: 'NEXT_TURN' });
+        // A different send on the wire (another intent), so a pending bubble's key is minted anew.
+        const next = vars.pendingKey ? { ...vars, intent: 'NEXT_TURN' as const, clientTurnId: compatibleUuid() } : { ...vars, intent: 'NEXT_TURN' as const };
+        if (vars.pendingKey) pendingSendsRef.current.set(vars.pendingKey, next);
+        send.mutate(next);
         return;
       }
       // Compact, from the Context popover: no composer holds it, so the toast is where it fails.
@@ -6255,12 +7893,31 @@ export function WorkspaceView({
         message.error("Couldn't compact", e.message);
         return;
       }
+      const conflict = readTaskRunConflict(e);
+      if (vars.pendingKey) {
+        const key = vars.pendingKey;
+        if (conflict) {
+          // The refusal has its own card, which offers the send again: the bubble steps aside and its
+          // words go back into the box, as they stood before there were pending bubbles.
+          pendingSendsRef.current.delete(key);
+          setAcceptedUserTurns((current) => dropPendingSend(current, key));
+          setDraftPending((turn) => (turn?.key === key ? null : turn));
+          restoreUndelivered?.(vars.content, pendingAttachmentsOf(vars));
+          setHandedOverTo(null);
+          // Its answer resends from the box, as any conflict's does, under the same key on the wire.
+          setRunConflict({ conflict, vars: { ...vars, pendingKey: undefined } });
+          return;
+        }
+        // Anything else is said on the bubble, which offers Retry and Put back; no toast.
+        setAcceptedUserTurns((current) => markNotSent(current, key, e.message));
+        setDraftPending((turn) => (turn?.key === key ? markNotSent([turn], key, e.message)[0] : turn));
+        return;
+      }
       setText((draft) => composerDraftAfterSend(draft, false));
       // One of the refusals about who holds this task. They arrive structured — a stable code, the
       // run in the way, whether it is letting go — and `message.error(e.message)` is exactly the
       // line that threw that away and put the server's English on screen. Anything this build has
       // no reading for still goes to the toast below, server's words and all.
-      const conflict = readTaskRunConflict(e);
       if (conflict) {
         setHandedOverTo(null);
         setRunConflict({ conflict, vars });
@@ -6347,7 +8004,19 @@ export function WorkspaceView({
     // server or build the stopped turn left running is what the person pointing at Stop can still
     // see running — and it is the ONLY caller that asks for that: every other interrupt keeps a
     // plain interrupt's semantics (nothing killed; the engine and its conversation stay).
-    mutationFn: (id: string) => interruptSession(id, undefined, { stopBackgroundWork: true }),
+    // It waits SEND_ANSWER_TIMEOUT_MS for the server, as a send does, then ends the request and says so:
+    // a Stop nobody answered must not look like a Stop that is still on its way (lib/pendingSend).
+    mutationFn: async (id: string) => {
+      const deadline = answerDeadline();
+      try {
+        return await interruptSession(id, undefined, { stopBackgroundWork: true, signal: deadline.signal });
+      } catch (e) {
+        if (deadline.signal.aborted && isSendNotAnswered(e)) throw new Error(STOP_NOT_ANSWERED);
+        throw e;
+      } finally {
+        deadline.done();
+      }
+    },
     onSuccess: () => {
       // Interrupt drops queued follow-ups server-side. Rather than silently lose what the
       // user typed, fold their queued text back into the composer so it can be edited and
@@ -6479,6 +8148,7 @@ export function WorkspaceView({
     qc.setQueriesData<any[]>({ queryKey: ['sessions'] }, (old) =>
       Array.isArray(old) ? old.filter((s) => s.id !== id) : old,
     );
+    patchListings(qc, (row) => (row.id === id ? null : row));
     void qc.cancelQueries({ queryKey: ['sessions'], fetchStatus: 'fetching' });
     qc.setQueriesData<any[]>({ queryKey: ['project-sessions'] }, (old) =>
       Array.isArray(old) ? old.filter((s) => s.id !== id) : old,
@@ -6486,7 +8156,10 @@ export function WorkspaceView({
     refreshProjectSession(id, projectId);
   };
   const completeMut = useMutation({
-    mutationFn: (session: SessionToastTarget) => completeSession(session.id),
+    mutationFn: (session: SessionToastTarget & { withdrawPendingQuestions?: boolean }) =>
+      (session.withdrawPendingQuestions
+        ? completeSession(session.id, { withdrawPendingQuestions: true })
+        : completeSession(session.id)),
     onSuccess: (_d, session) => {
       leaveIfOpen(session.id);
       dropFromLists(session.id, session.projectId);
@@ -6510,9 +8183,52 @@ export function WorkspaceView({
     onSuccess: (_d, { projectId, memberIds }) => {
       if (selectedId && memberIds.includes(selectedId)) leaveIfOpen(selectedId);
       memberIds.forEach((id) => dropFromLists(id, projectId));
+      dropProjectFromListings(qc, projectId);
       qc.invalidateQueries({ queryKey: ['sessions'] });
     },
     onError: (e: Error) => message.error("Couldn't complete the project's sessions", e.message),
+  });
+  // Pause / Resume on a project's row (design §4.3, §6): the project page's own calls. A pause offers
+  // Undo, which is Resume; a limit resume approves spending again without raising the limit.
+  const projectPauseMut = useMutation({
+    mutationFn: ({ projectId, door, pause }: { projectId: string; door: 'pause' | 'resume'; pause?: ProjectRowPause | null; running?: number }) =>
+      door === 'pause' ? moveProject(projectId, 'pause')
+        : pause?.kind === 'fuse' ? resumeFuse(projectId, pause.episodeId) : moveProject(projectId, 'resume'),
+    onSuccess: (_d, { projectId, door, pause, running }) => {
+      if (door === 'pause') {
+        showToast({
+          message: SESSION_PROJECT_COPY.pausedTitle,
+          detail: SESSION_PROJECT_COPY.pausedStill(running ?? 0),
+          tone: 'neutral',
+          key: `project-pause-${projectId}`,
+          action: {
+            label: SESSION_PROJECT_COPY.undo,
+            ariaLabel: 'Resume the project',
+            onClick: () => projectPauseMut.mutate({ projectId, door: 'resume', pause: { kind: 'owner' } }),
+          },
+        });
+      } else if (pause?.kind === 'fuse') {
+        showToast({
+          message: SESSION_PROJECT_COPY.resumedTitle,
+          detail: SESSION_PROJECT_COPY.resumedLimitNote,
+          tone: 'success',
+          key: `project-pause-${projectId}`,
+          action: {
+            label: 'Project page',
+            ariaLabel: 'Open the project page to change the daily limit',
+            onClick: () => navigate(`/projects/${encodeId(projectId)}`, { state: returnHereState() }),
+          },
+        });
+      }
+    },
+    onError: (e: Error, { door }) => {
+      const api = e as { status?: number; code?: string };
+      message.error(
+        SESSION_PROJECT_COPY.refusedTitle(door),
+        SESSION_PROJECT_COPY.refusedReason(door, api.status, api.code, e.message),
+      );
+    },
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ['projects', 'sidebar'] }); },
   });
   const requestComplete = useCallback(
     (session: any): void => {
@@ -6521,9 +8237,27 @@ export function WorkspaceView({
         message.info('This session cannot be completed right now.');
         return;
       }
-      completeMut.mutate({ id: session.id, title: session.title, projectId: source.projectMembership?.projectId });
+      const target = { id: session.id, title: session.title, projectId: source.projectMembership?.projectId };
+      // A question still waiting on the owner would bring the session straight back to Open; completing it anyway is
+      // the owner's to confirm, and then those questions end unanswered. Read from the cards' own list.
+      const waiting = questionsCompleteEnds(
+        qc.getQueryData(ownerRequestsQuery('open').queryKey)?.requests ?? [],
+        session.id,
+        Date.now(),
+      ).length;
+      if (waiting === 0) {
+        completeMut.mutate(target);
+        return;
+      }
+      void confirm({
+        title: COMPLETE_WITH_QUESTIONS_COPY.title(waiting),
+        description: COMPLETE_WITH_QUESTIONS_COPY.description(waiting),
+        confirmText: COMPLETE_WITH_QUESTIONS_COPY.confirm,
+        cancelText: COMPLETE_WITH_QUESTIONS_COPY.cancel,
+        onConfirm: () => completeMut.mutate({ ...target, withdrawPendingQuestions: true }),
+      });
     },
-    [completeMut, message, selectedSession],
+    [completeMut, confirm, message, qc, selectedSession],
   );
   // An open row menu owns the shortcut, including when its Complete action cannot run.
   // Otherwise ⌘/Ctrl+D completes the selected session, even while the composer is focused.
@@ -6544,9 +8278,21 @@ export function WorkspaceView({
         e.preventDefault();
         return;
       }
+      // A finished project's row completes as its menu's Complete does: the coordinator and the
+      // members still open, together. Its menu is keyed by the project's id, not a session's.
+      const completeFinishedProject = (project: (typeof folderListing.projects)[number] | undefined): boolean => {
+        if (!project || projectStateAction(project, effectiveView) !== 'complete') return false;
+        completeProjectMut.mutate({ projectId: project.projectId, memberIds: project.members.map((m: any) => m.id) });
+        return true;
+      };
       if (menuOpenId) {
         e.preventDefault();
         e.stopPropagation();
+        const project = folderListing.projects.find((p) => p.id === menuOpenId);
+        if (project) {
+          if (completeFinishedProject(project)) setMenuOpenId(null);
+          return;
+        }
         const row = orderedSessions.find((s) => s.id === menuOpenId);
         const source = selectedSession?.id === menuOpenId ? selectedSession : row;
         const sourceView = source ? sessionRowView(source) : rowView;
@@ -6556,6 +8302,17 @@ export function WorkspaceView({
         ) return;
         setMenuOpenId(null);
         requestComplete(row);
+        return;
+      }
+      // The coordinator stands for its project's row, which may stay in Open after the coordinator
+      // itself is completed, while members are still open.
+      const coordinated = selectedSession?.projectMembership?.role === 'COORDINATOR'
+        ? folderListing.projects.find((p) => p.coordinator?.id === selectedSession.id)
+        : undefined;
+      if (coordinated && projectStateAction(coordinated, effectiveView) === 'complete') {
+        e.preventDefault();
+        setHeaderMenuOpen(false);
+        completeFinishedProject(coordinated);
         return;
       }
       if (
@@ -6569,7 +8326,8 @@ export function WorkspaceView({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [menuOpenId, orderedSessions, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete]);
+  }, [menuOpenId, orderedSessions, rowView, sessionRowView, selected, selectedSession, selectedLifecycleState, requestComplete,
+    folderListing.projects, effectiveView, completeProjectMut]);
   useEffect(() => {
     if (menuOpenId && !orderedSessions.some((s) => s.id === menuOpenId) &&
       !folderListing.projects.some((p) => p.id === menuOpenId) &&
@@ -6625,7 +8383,8 @@ export function WorkspaceView({
       await downloadSessionHtml({
         id: session.id,
         title: session.title,
-        status: sessionRunStateOf(session),
+        // The file's header names the state: with the facts, the state word and the marks (lib/sessionDisplay).
+        status: sessionDisplayText(session) ?? sessionRunStateOf(session),
         createdAt: session.createdAt,
         startedAt: session.startedAt,
         lastTurnAt: session.lastTurnAt,
@@ -6682,7 +8441,188 @@ export function WorkspaceView({
       returnFocus,
     });
   };
-  // Double-click the header title (or Rename… in a ⋯) to rename. Optimistically patch the title into
+  // ── Picked rows and Empty Trash (docs/mocks/session-multi-select-trash) ─────────────────────────
+  // Each picked row goes through the route one row's action uses, side by side; the rows leave the list
+  // at once, and one toast reports them all. A row whose request failed comes back with the next read.
+  const pickedRows = (): any[] => pickedIds.map((id) => orderedSessions.find((s: any) => s.id === id)).filter(Boolean);
+  const leavePicked = (ids: readonly string[]): void => {
+    // The open conversation among them: on to the nearest row that stays, as leaveIfOpen does for one.
+    if (selectedId && ids.includes(selectedId)) {
+      const idx = orderedSessions.findIndex((s: any) => s.id === selectedId);
+      const stays = (s: any) => !ids.includes(s.id);
+      const next = orderedSessions.slice(idx + 1).find(stays) ?? orderedSessions.slice(0, Math.max(idx, 0)).reverse().find(stays);
+      const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
+      navigate(next ? sessionPath(next.id)
+        : a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`);
+    }
+    for (const id of ids) dropFromLists(id);
+    clearPicked();
+  };
+  const settlePicked = async (
+    rows: any[],
+    run: (id: string) => Promise<unknown>,
+  ): Promise<{ done: any[]; failed: number; error: string | null }> => {
+    const results = await Promise.allSettled(rows.map((s) => run(s.id)));
+    refreshSessionLists();
+    const failure = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    return {
+      done: rows.filter((_, i) => results[i].status === 'fulfilled'),
+      failed: results.length - results.filter((r) => r.status === 'fulfilled').length,
+      error: failure ? (failure.reason as Error)?.message ?? null : null,
+    };
+  };
+  const trashPicked = (): void => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    const go = async (): Promise<void> => {
+      leavePicked(rows.map((s) => s.id));
+      const { done, failed, error } = await settlePicked(rows, deleteSession);
+      if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Trash`, error);
+      if (!done.length) return;
+      message.sessionsNotice({
+        event: 'trash',
+        headline: `${PICKED_COPY.sessions(done.length)} moved to Trash`,
+        icon: 'trash',
+        action: {
+          label: 'Undo',
+          ariaLabel: `Undo moving ${PICKED_COPY.sessions(done.length)} to Trash`,
+          onClick: () => {
+            void Promise.allSettled(done.map((s) => restoreSession(s.id))).then(() => refreshSessionLists());
+          },
+        },
+      });
+    };
+    // As for one row (requestTrash): Trash pauses a public link, which is said before the move.
+    const shared = rows.filter((s) => (s.id === selectedId ? selectedShared : s.shared === true)).length;
+    if (!shared) {
+      void go();
+      return;
+    }
+    void confirm({
+      title: `Move ${PICKED_COPY.sessions(rows.length)} to Trash?`,
+      description: `${shared === 1 ? 'One of them has a public link' : `${shared} of them have public links`}, paused while in Trash. Restoring a session turns its link back on.`,
+      confirmText: 'Move to Trash',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: () => void go(),
+    });
+  };
+  // Complete, Gmail's Archive: the everyday way to clear several rows, with one Undo for them all. A row that
+  // can't be completed stays picked out of it; questions still waiting on the owner are said once, as for one row.
+  const completePicked = (): void => {
+    const all = pickedRows();
+    const rows = all.filter((s) => sessionCapabilityOf(s.id === selectedSession?.id ? selectedSession : s, 'canComplete', true));
+    if (all.length > rows.length) message.info(PICKED_COPY.cannotComplete(all.length - rows.length));
+    if (!rows.length) return;
+    const requests = qc.getQueryData(ownerRequestsQuery('open').queryKey)?.requests ?? [];
+    const asking = new Set(rows.filter((s) => questionsCompleteEnds(requests, s.id, Date.now()).length > 0).map((s) => s.id));
+    const go = async (): Promise<void> => {
+      leavePicked(rows.map((s) => s.id));
+      const { done, failed, error } = await settlePicked(rows, (id) =>
+        completeSession(id, asking.has(id) ? { withdrawPendingQuestions: true } : {}));
+      if (failed) message.error(`Couldn't complete ${failed} of ${rows.length}`, error);
+      if (!done.length) return;
+      message.sessionsNotice({
+        event: 'complete',
+        headline: `${PICKED_COPY.sessions(done.length)} completed`,
+        tone: 'success',
+        icon: 'check',
+        action: {
+          label: 'Undo',
+          ariaLabel: `Undo completing ${PICKED_COPY.sessions(done.length)}`,
+          onClick: () => {
+            void Promise.allSettled(done.map((s) => restoreSession(s.id))).then(() => refreshSessionLists());
+          },
+        },
+      });
+    };
+    if (!asking.size) {
+      void go();
+      return;
+    }
+    void confirm({
+      title: PICKED_COPY.questionsTitle(asking.size),
+      description: PICKED_COPY.questionsBody,
+      confirmText: COMPLETE_WITH_QUESTIONS_COPY.confirm,
+      cancelText: 'Cancel',
+      onConfirm: () => void go(),
+    });
+  };
+  const restorePicked = async (): Promise<void> => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    leavePicked(rows.map((s) => s.id));
+    const { done, failed, error } = await settlePicked(rows, restoreSession);
+    if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Open`, error);
+    if (done.length) message.sessionsNotice({ event: 'restore', headline: `${PICKED_COPY.sessions(done.length)} moved to Open`, tone: 'success', icon: 'check' });
+  };
+  const purgePicked = (): void => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    void confirm({
+      title: PICKED_COPY.purgeTitle(rows.length),
+      description: PICKED_COPY.purgeBody(rows.length),
+      confirmText: 'Delete permanently',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        leavePicked(rows.map((s) => s.id));
+        const { done, failed, error } = await settlePicked(rows, purgeSession);
+        if (failed) message.error(`Couldn't delete ${failed} of ${rows.length} permanently`, error);
+        if (done.length) message.sessionsNotice({ event: 'purge', headline: `${PICKED_COPY.sessions(done.length)} permanently deleted`, tone: 'danger', icon: 'trash' });
+      },
+    });
+  };
+  const runPicked = (action: PickedAction): void => {
+    setMenuOpenId(null);
+    if (action === 'complete') completePicked();
+    else if (action === 'delete') trashPicked();
+    else if (action === 'restore') void restorePicked();
+    else purgePicked();
+  };
+  // Empty Trash: everything this workspace's Trash lists, gone for good, in one request
+  // (DELETE /sessions/trash). The rows leave at once; the server may take a while over many.
+  const emptyTrash = (): void => {
+    const workspaceId = scopeWorkspaceId;
+    if (!workspaceId) return;
+    const workspace = workspacesForRunner.find((a) => a.id === workspaceId);
+    void confirm({
+      title: PICKED_COPY.emptyTitle,
+      description: PICKED_COPY.emptyBody(workspace?.name ?? null, hasMoreSessions ? null : listedSessions.length),
+      confirmText: 'Empty Trash',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        leavePicked(pickableIds);
+        try {
+          const { purged } = await emptySessionTrash(workspaceId);
+          message.sessionsNotice({ event: 'empty-trash', headline: 'Trash emptied', detail: `${PICKED_COPY.sessions(purged)} permanently deleted`, tone: 'danger', icon: 'trash' });
+        } catch (e) {
+          message.error("Couldn't empty Trash", (e as Error).message);
+        } finally {
+          refreshSessionLists();
+        }
+      },
+    });
+  };
+  // Esc lets go of the picked rows; Delete or Backspace runs the bar's red button on them.
+  useEffect(() => {
+    if (!pickedIds.length) return;
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        clearPicked();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        runPicked(effectiveView === 'trash' ? 'purge' : 'delete');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  // The settings' Name field (or Rename… on a row's ⋯) renames. Optimistically patch the title into
   // every cached session list (the header reads `selected.title` off that list, not the detail
   // query) — a project's sessions page included, where a row can be renamed too — so the new name
   // shows instantly; reconcile or roll back on settle.
@@ -6693,6 +8633,7 @@ export function WorkspaceView({
         Array.isArray(old) ? old.map((s) => (s.id === id ? { ...s, title } : s)) : old;
       qc.setQueriesData<any[]>({ queryKey: ['sessions'] }, patch);
       qc.setQueriesData<any[]>({ queryKey: ['project-sessions'] }, patch);
+      patchListings(qc, (row) => (row.id === id ? { ...row, title } : row));
     },
     onError: (e: Error) => message.error("Couldn't rename the session", e.message),
     onSettled: () => {
@@ -6714,6 +8655,7 @@ export function WorkspaceView({
           : old;
       qc.setQueriesData<any[]>({ queryKey: ['sessions'] }, patch);
       if (projectId) qc.setQueriesData<any[]>({ queryKey: ['project-sessions', projectId] }, patch);
+      patchListings(qc, (row) => (row.id === id ? { ...row, pinnedAt: pin ? new Date().toISOString() : null } : row));
     },
     onError: (e: Error, { pin }) =>
       message.error(pin ? "Couldn't pin the session" : "Couldn't unpin the session", e.message),
@@ -6746,6 +8688,7 @@ export function WorkspaceView({
       qc.setQueriesData<any[]>({ queryKey: ['sessions'] }, (old) =>
         Array.isArray(old) ? old.map((s) => (s.id === id ? { ...s, tags } : s)) : old,
       );
+      patchListings(qc, (row) => (row.id === id ? { ...row, tags } : row));
       qc.setQueryData<any>(['session', id], (old: any) => (old ? { ...old, tags } : old));
       return { previousLists, previousDetail };
     },
@@ -6753,6 +8696,7 @@ export function WorkspaceView({
       qc.setQueriesData<any[]>({ queryKey: ['sessions'] }, (old) =>
         Array.isArray(old) ? old.map((s) => (s.id === id ? { ...s, tags } : s)) : old,
       );
+      patchListings(qc, (row) => (row.id === id ? { ...row, tags } : row));
       qc.setQueryData<any>(['session', id], (old: any) => (old ? { ...old, tags } : old));
     },
     onError: (e: Error, { id }, context) => {
@@ -6766,6 +8710,22 @@ export function WorkspaceView({
       tagSaveInFlight.current = false;
       refreshSessionLists();
       void qc.invalidateQueries({ queryKey: ['session', id], exact: true });
+    },
+  });
+  // The header ⋯'s Tags level (docs/mocks/session-header-menu). `toggleTag` is declared further down;
+  // the level only calls it on a press, after this render.
+  const headerTagIds = ((selected?.tags ?? []) as SessionTagRef[]).map((t) => t.id);
+  const headerTagLevel = useSessionTagLevel({
+    library: sessionTags,
+    selectedIds: headerTagIds,
+    saving: setTagsMut.isPending,
+    onToggle: (id) => toggleTag(id),
+    onCreated: (tag) => {
+      void qc.invalidateQueries({ queryKey: ['session-tags'] });
+      if (!selected || tagSaveInFlight.current) return;
+      tagSaveInFlight.current = true;
+      rememberSessionTag(tag.id);
+      setTagsMut.mutate({ id: selected.id, tagIds: [...headerTagIds, tag.id] });
     },
   });
   // Initialize git… on a folder that is not a repository: flip autoInitGit so the runner `git
@@ -7044,6 +9004,32 @@ export function WorkspaceView({
         tone: 'error',
       }),
   });
+  // Close a failed merge's strip (its ✕). Cleared in the cache at once so the strip goes as it is
+  // pressed; the server clears the stored failure, and a refusal puts the strip back.
+  const dismissMergeMut = useMutation({
+    mutationFn: (session: SessionToastTarget) => dismissMergeFailure(session.id),
+    onMutate: (session) => {
+      const previousDetail = qc.getQueryData<any>(['session', session.id]);
+      qc.setQueryData<any>(['session', session.id], (old: any) =>
+        old ? { ...old, mergeStatus: null, mergeError: null } : old,
+      );
+      return { previousDetail };
+    },
+    onError: (e: Error, session, context) => {
+      if (context?.previousDetail !== undefined) qc.setQueryData(['session', session.id], context.previousDetail);
+      message.sessionNotice({
+        sessionId: session.id,
+        sessionTitle: session.title,
+        event: 'dismiss-merge-failure-error',
+        headline: "Couldn't dismiss the merge failure",
+        detail: e.message,
+        tone: 'error',
+      });
+    },
+    onSettled: (_data, _error, session) => {
+      void qc.invalidateQueries({ queryKey: ['session', session.id], exact: true });
+    },
+  });
   // Change a LIVE session's model / mode / effort / fast mode / provider, mid-turn included.
   // Optimistically patch the cached session so the pill updates instantly; server-side the runner
   // tells the running engine, or re-spawns claude --resume with the new flag when it is a provider
@@ -7059,15 +9045,25 @@ export function WorkspaceView({
       account?: string;
     }) => updateSessionConfig(selected!.id, cfg),
     onMutate: async (cfg) => {
+      if (cfg.permissionMode !== undefined) setModePickedAt({ sessionId: selected!.id, at: Date.now() });
       await qc.cancelQueries({ queryKey: sessionsKey });
       const prev = qc.getQueryData<any[]>(sessionsKey);
       qc.setQueryData<any[]>(sessionsKey, (old) =>
         (old ?? []).map((s) => (s.id === selected!.id ? { ...s, ...cfg } : s)),
       );
-      return { prev };
+      // The listing the column reads, when it is read a page at a time.
+      const listingKey = listingOpts.queryKey;
+      const prevListing = qc.getQueryData(listingKey);
+      if (prevListing) {
+        await qc.cancelQueries({ queryKey: listingKey });
+        qc.setQueryData(listingKey, patchListingRows(prevListing, (row) =>
+          (row.id === selected!.id ? { ...row, ...cfg } as typeof row : row)) as typeof prevListing);
+      }
+      return { prev, prevListing, listingKey };
     },
     onError: (e: Error, cfg, ctx) => {
       if (ctx?.prev) qc.setQueryData(sessionsKey, ctx.prev);
+      if (ctx?.prevListing) qc.setQueryData(ctx.listingKey, ctx.prevListing);
       // Named by what was picked: a provider switch carries the model, mode and effort that follow
       // it, and a model switch its mode and effort.
       message.error(
@@ -7102,18 +9098,20 @@ export function WorkspaceView({
   // left column. Listeners live on `document` so a fast drag that outruns the 1px
   // handle keeps tracking; body cursor/select are pinned for the drag's duration.
   // The project's column sits at the right edge, so its divider widens it dragged leftwards.
-  const startResize = (e: ReactMouseEvent, which: 'list' | 'project' = 'list'): void => {
+  const startResize = (e: ReactMouseEvent, which: 'list' | 'project' | 'settings' | 'html' = 'list'): void => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = which === 'list' ? colWidth : projectColWidth;
-    const setWidth = which === 'list' ? setColWidth : setProjectColWidth;
+    const startW = which === 'list' ? colWidth : which === 'project' ? projectColWidth : which === 'html' ? htmlWidthShown : settingsColWidth;
+    const setWidth = which === 'list' ? setColWidth : which === 'project' ? setProjectColWidth : which === 'html' ? setHtmlColWidth : setSettingsColWidth;
+    const min = which === 'settings' ? SETTINGS_COL_MIN : which === 'html' ? HTML_COL_MIN : SESSION_COL_MIN;
+    const max = which === 'html' ? Math.max(HTML_COL_MIN, htmlColMax) : SESSION_COL_MAX;
     const sign = which === 'list' ? 1 : -1;
     let latest = startW;
     setResizing(which);
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
     const onMove = (ev: MouseEvent): void => {
-      latest = Math.min(SESSION_COL_MAX, Math.max(SESSION_COL_MIN, startW + sign * (ev.clientX - startX)));
+      latest = Math.min(max, Math.max(min, startW + sign * (ev.clientX - startX)));
       setWidth(latest);
     };
     const onUp = (): void => {
@@ -7122,18 +9120,22 @@ export function WorkspaceView({
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       setResizing(null);
-      localStorage.setItem(which === 'list' ? SESSION_COL_KEY : PROJECT_COL_KEY, String(latest));
+      localStorage.setItem(
+        which === 'list' ? SESSION_COL_KEY : which === 'project' ? PROJECT_COL_KEY : which === 'html' ? HTML_COL_KEY : SETTINGS_COL_KEY,
+        String(latest),
+      );
     };
     document.addEventListener('mousemove', onMove);
     document.addEventListener('mouseup', onUp);
   };
 
   // Attach images to a live/resumable session (scoped to its id) or while composing a new
-  // one (uploaded unscoped, then scoped to the session the send creates). Either way the
-  // runner must be online to fetch the bytes — the `+` menu still offers both items, and
-  // picking into a state where this is false reports why instead of dropping the file.
+  // one (uploaded unscoped, then scoped to the session the send creates). The bytes wait on the
+  // control plane until the runner reads the message, so attaching asks what sending asks: a runner
+  // that takes work, which an asleep managed runner does (it wakes for the send). The `+` menu still
+  // offers both items, and picking into a state where this is false reports why instead of dropping the file.
   const canAttach =
-    runner.online &&
+    runnerTakesWork &&
     !selectedTrashed &&
     !sameSessionSendBlocked &&
     (selected ? live || resumable : composing);
@@ -7163,7 +9165,8 @@ export function WorkspaceView({
       engine: ENGINE_CLI_NAMES[shownEngine],
       provider: providerNameOn(shownEngine, shownProviderChoice(shownProvider)),
       model: shownModel,
-      permissionMode: shownMode,
+      // The capsule's own words, so `/status` and the composer cannot disagree about the mode running.
+      permissionMode: shownModeCapsule.label,
       effort: shownEffort,
       // The pill's own answer, so `/status` and the composer row cannot disagree: usable says
       // there is a lane, shown says this session is in it.
@@ -7201,12 +9204,13 @@ export function WorkspaceView({
   // name the card was given. The list then says the machine has one, and the console moves on to its new
   // session page (WorkspaceConsole), with the engine and credential picked here as its draft's.
   const createWorkspace = useMutation({
-    mutationFn: ({ folder, name }: { folder: PickedFolder; name: string }) =>
+    mutationFn: ({ folder, name }: { folder: PickedFolder; name: string; history: HistoryChoice | null }) =>
       api<{ id: string }>('/workspaces', {
         method: 'POST',
         body: { name, runnerId: runner.id, ...newWorkspaceOf(folder) },
       }),
-    onSuccess: async (made) => {
+    onSuccess: async (made, { history }) => {
+      if (history) void startHistoryImport(made.id, history.history, history.mode, message, refreshSessionLists);
       if (draftHere) setDraftPick({ ...draftHere, workspaceId: made.id });
       await qc.invalidateQueries({ queryKey: ['workspaces'] });
     },
@@ -7216,8 +9220,94 @@ export function WorkspaceView({
   // with one it is on its way to that workspace's page.
   const sendFromComposer = (vars: ComposerSendVars): void => {
     if (machineDraft) return;
+    // A message leaves the box now and waits as its own bubble (lib/pendingSend): in the transcript of
+    // a session that exists, or — a new session's first message — on the new-session page, keyed so
+    // its Retry opens no second session. A `!cmd` settles into a Bash card rather than a bubble, so
+    // it keeps the box.
+    if (!selected && !vars.shell && !vars.held) {
+      const clientRequestId = compatibleUuid();
+      const key = `pending:${clientRequestId}`;
+      const pendingVars = { ...vars, clientRequestId, pendingKey: key };
+      pendingSendsRef.current.set(key, pendingVars);
+      setDraftPending({
+        key,
+        sessionId: '',
+        source: 'local',
+        text: vars.content,
+        acceptedAt: new Date().toISOString(),
+        attachments: pendingAttachmentsOf(vars),
+        pending: { state: 'sending', afterSeq: 0 },
+      });
+      setText('');
+      setComposerRefs({});
+      setImages([]);
+      send.mutate(pendingVars);
+      return;
+    }
+    if (selected && !vars.shell && !vars.held) {
+      const clientTurnId = compatibleUuid();
+      const key = `pending:${clientTurnId}`;
+      const pendingVars = { ...vars, clientTurnId, pendingKey: key };
+      pendingSendsRef.current.set(key, pendingVars);
+      setAcceptedUserTurns((current) =>
+        withPendingSend(current, {
+          key,
+          sessionId: selected.id,
+          source: 'local',
+          text: vars.content,
+          acceptedAt: new Date().toISOString(),
+          attachments: pendingAttachmentsOf(vars),
+          pending: { state: 'sending', afterSeq: newestSeq(transcriptEvents) },
+        }),
+      );
+      setText('');
+      setComposerRefs({});
+      setImages([]);
+      send.mutate(pendingVars);
+      return;
+    }
     send.mutate(vars);
   };
+  // A `Not sent` bubble's two ways on. Retry is the same send again — the same key on the wire, so a
+  // send that did arrive is answered with its turn instead of being taken twice. One send at a time,
+  // as from the composer (decision Ⓐ): a press while another is on its way waits for it.
+  const retryPendingSend = (key: string): void => {
+    const vars = pendingSendsRef.current.get(key);
+    if (!vars || send.isPending) return;
+    setDraftPending((turn) =>
+      turn?.key === key && turn.pending ? { ...turn, pending: { state: 'sending', afterSeq: 0 } } : turn,
+    );
+    setAcceptedUserTurns((current) =>
+      current.map((turn) =>
+        turn.key === key && turn.pending
+          ? { ...turn, pending: { state: 'sending', afterSeq: turn.pending.afterSeq } }
+          : turn,
+      ),
+    );
+    send.mutate(vars);
+  };
+  const putBackPendingSend = (key: string): void => {
+    const vars = pendingSendsRef.current.get(key);
+    if (!vars) return;
+    pendingSendsRef.current.delete(key);
+    setAcceptedUserTurns((current) => dropPendingSend(current, key));
+    setDraftPending((turn) => (turn?.key === key ? null : turn));
+    restoreUndelivered?.(vars.content, pendingAttachmentsOf(vars));
+  };
+  // The first message's bubble, as the one event of the conversation it opens.
+  const draftPendingEvents = useMemo(
+    () => (draftPending ? [acceptedUserTurnEvent(draftPending, 1) as RunEvent] : []),
+    [draftPending],
+  );
+  const pendingSendActions = useRef({ retry: retryPendingSend, putBack: putBackPendingSend });
+  pendingSendActions.current = { retry: retryPendingSend, putBack: putBackPendingSend };
+  const pendingSend = useMemo(
+    () => ({
+      retry: (key: string) => pendingSendActions.current.retry(key),
+      putBack: (key: string) => pendingSendActions.current.putBack(key),
+    }),
+    [],
+  );
 
   const onSend = (intentOverride?: SessionTurnIntent): void => {
     const intent = intentOverride ?? defaultSendIntent;
@@ -7370,12 +9460,6 @@ export function WorkspaceView({
     // context on the next message. A bare `!` is a no-op; images are ignored. A terminal
     // session is capability-checked in the mutation; without resumable context it starts fresh.
     if (c.startsWith('!')) {
-      // DeepSeek Harness has no shell bridge (the runner settles such a turn as a refusal), so the
-      // command is kept in the composer rather than sent to fail.
-      if (shownEngine === AgentProvider.DSH) {
-        message.warning('DeepSeek Harness sessions don’t run ! shell commands', 'Ask the agent to run it instead.');
-        return;
-      }
       const cmd = c.slice(1).trim();
       if (cmd) sendFromComposer({ content: cmd, images: [], shell: true, intent: 'NEXT_TURN' });
       else setText('');
@@ -7441,7 +9525,9 @@ export function WorkspaceView({
       !selectedTrashed &&
       !sameSessionSendBlocked &&
       !selectedMissing &&
-      !loadingSession;
+      !loadingSession &&
+      // One first message at a time (decision Ⓐ): one that reads Not sent is retried or put back first.
+      !(!selected && draftPending);
   // The single send button morphs into a Stop while the session has something to stop AND the
   // composer is empty — interrupting it. With content typed it stays Send, so a follow-up can
   // still be queued mid-turn. Ending the whole session isn't a button here: it's destructive
@@ -7482,7 +9568,11 @@ export function WorkspaceView({
       outlivingSessionWork(selectedSession ?? selected) !== null) &&
     !text.trim() &&
     readyImages.length === 0 &&
-    !replyTo;
+    !replyTo &&
+    // A message still on its way waits for its answer before Stop is offered: a Stop that reached the
+    // server first could drop it from the queue while its bubble read as sent. The box is empty from
+    // the press on (lib/pendingSend), so without this Stop would stand in for Send mid-send.
+    !send.isPending;
 
   // Holding Send while a turn runs offers the other way to send the message — queued for the next
   // turn instead of into this one — which ⌥Enter does from a keyboard (decided 2026-10-16,
@@ -7496,8 +9586,7 @@ export function WorkspaceView({
   // events) so the drop hint doesn't flicker as the pointer crosses messages, the textarea, etc.
   const dragDepth = useRef(0);
   const [dragging, setDragging] = useState(false);
-  const dragHasFiles = (e: ReactDragEvent): boolean =>
-    Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  const dragHasFiles = (e: ReactDragEvent): boolean => dragCarriesFiles(e.dataTransfer?.types);
   const onSessionDragEnter = (e: ReactDragEvent): void => {
     if (!canAttach || !dragHasFiles(e)) return;
     e.preventDefault();
@@ -7579,11 +9668,16 @@ export function WorkspaceView({
     !!selected && !selectedTrashed && !selectedMissing && !handingOver && !coordinatorHandedOver
     && slashItems.some((it) => it.type === 'command' && it.name === 'compact');
   const [handoffConfirm, setHandoffConfirm] = useState<{ projectId: string; projectTitle: string; running: boolean } | null>(null);
+  const handoffEngines = useMemo(() => engineChoices(choiceSources), [choiceSources]);
   // The outgoing coordinator the owner handed over from here: once its successor exists, go there.
   const [followHandoff, setFollowHandoff] = useState<string | null>(null);
   const handoffAction = useMutation({
-    mutationFn: ({ projectId, action }: { projectId: string; action: CoordinatorHandoffAction; sessionId: string }) =>
-      coordinatorHandoffRequest(projectId, action),
+    mutationFn: ({ projectId, action, successor }: {
+      projectId: string;
+      action: CoordinatorHandoffAction;
+      sessionId: string;
+      successor?: CoordinatorHandoffSuccessor | null;
+    }) => coordinatorHandoffRequest(projectId, action, successor),
     onSuccess: (view, { sessionId, action }) => {
       qc.invalidateQueries({ queryKey: ['session', sessionId] });
       refreshSessionLists();
@@ -7592,10 +9686,10 @@ export function WorkspaceView({
     },
     onError: (e: Error) => message.error(COORDINATOR_HANDOFF_COPY.refused, e.message),
   });
-  const runHandoffAction = (action: CoordinatorHandoffAction): void => {
+  const runHandoffAction = (action: CoordinatorHandoffAction, successor?: CoordinatorHandoffSuccessor | null): void => {
     const projectId = handoffRow?.projectMembership?.projectId ?? handoffRow?.projectId;
     if (!projectId || !selectedId || handoffAction.isPending) return;
-    handoffAction.mutate({ projectId, action, sessionId: selectedId });
+    handoffAction.mutate({ projectId, action, sessionId: selectedId, successor });
   };
   useEffect(() => {
     if (!followHandoff || followHandoff !== selectedId) return;
@@ -8077,6 +10171,7 @@ export function WorkspaceView({
           },
     [selectedTrashed, selectedMissing],
   );
+  restoreUndeliveredRef.current = restoreUndelivered;
   // The main checkout behind this console (docs/main-checkout-git-contract.md): its card and result lines in the
   // conversation, its bar above the worktree bar, and the review drawer they open.
   const consoleWorkspace = workspacesForRunner.find((a) => a.id === consoleWorkspaceId);
@@ -8159,6 +10254,31 @@ export function WorkspaceView({
     steerOffered,
     queuedHeldTag,
   });
+  // A SubAgent's end turn still on the queue, by run id: its card says the agent has not read it yet, and its
+  // `Don't send` does what the tail's Cancel did (SubagentCardEnd).
+  const subagentQueuedWakes = useMemo(() => {
+    const out = new Map<string, () => void>();
+    if (selectedTrashed) return out;
+    for (const turn of visibleQueuedTurns) {
+      const wake = queuedSubagentWake(turn);
+      for (const runId of wake?.runIds ?? []) out.set(runId, () => void cancelQueued(turn.turnId));
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cancelQueued is rebuilt each render; it reads the latest queue itself
+  }, [visibleQueuedTurns, selectedTrashed]);
+  // A background job's wake still on the queue, by job id: its card says the agent has not read it yet, and its
+  // `Don't send` does what the tail's Cancel did (JobCard, board E1).
+  const jobQueuedWakes = useMemo(() => {
+    const out = new Map<string, () => void>();
+    if (selectedTrashed) return out;
+    for (const turn of visibleQueuedTurns) {
+      // A steer is on its way into the running turn and cannot be withdrawn (409): only a queued wake has a Don't send.
+      if (turn.sessionMessage || turn.placement === 'steer') continue;
+      for (const jobId of queuedJobWake(turn.content)?.jobIds ?? []) out.set(jobId, () => void cancelQueued(turn.turnId));
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cancelQueued is rebuilt each render; it reads the latest queue itself
+  }, [visibleQueuedTurns, selectedTrashed]);
   // Take back a message whose delivery settled undelivered. Nothing read it, so this bubble is
   // the only copy of what was typed: hand it back the way the transcript's own undelivered card
   // does (appended, never overwriting a draft), then discard the row so the pane stops carrying a
@@ -8182,6 +10302,8 @@ export function WorkspaceView({
   // failed, so a card about claude's spent window read as deepseek's. `detailForSelected` first,
   // because a pick just made is the stale thing here, not the detail.
   const outageProvider = detailForSelected?.provider ?? selected?.provider ?? 'claude';
+  // The card names it as the composer does: "Qwen (Model Studio)", "Claude Code" — never the slug.
+  const outageProviderName = providerNameOn(shownEngine, shownProviderChoice(outageProvider));
   // A Cursor CLI session's quota card speaks of the account it ran on — or the key — by its name, with
   // the plan Cursor reported and when its usage comes back, and offers another signed-in account with
   // room for a new session: the conversation can't move there yet (D5).
@@ -8219,7 +10341,7 @@ export function WorkspaceView({
   })();
   const autoRetryHelp: AutoRetryHelp = useMemo(
     () => ({
-      provider: outageProvider,
+      provider: outageProviderName,
       cursor: cursorQuotaHelp,
       runnerName: runnerShownName,
       retryAt: detailForSelected?.retryAt ?? null,
@@ -8290,7 +10412,7 @@ export function WorkspaceView({
         : undefined,
     }),
     [
-      outageProvider,
+      outageProviderName,
       // Rebuilt each render, so compared by what it says; its press only opens a draft.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       JSON.stringify(cursorQuotaHelp),
@@ -8313,20 +10435,9 @@ export function WorkspaceView({
       qc,
     ],
   );
-  const shownMode: string = live
-    ? (PERMISSION_TO_MODE[
-        shownProviderCapabilitiesResolved
-          ? clampPermissionModeForModel(
-              effectivePermissionMode,
-              effectiveModel,
-              shownEngine,
-              shownProvider,
-              configuredProviders,
-              runner.modelCatalog,
-            )
-          : effectivePermissionMode
-      ] ?? 'Default')
-    : mode;
+  // The intent, where the Mode menu's check sits: the session's stored mode while it is live, else the
+  // pick the next start sends. What the capsule itself says is the mode actually running (`shownModeCapsule`).
+  const shownMode: string = live ? (PERMISSION_TO_MODE[effectivePermissionMode] ?? 'Default') : mode;
   // Effort is the engine's vocabulary, never the provider slug's: a key on Codex's protocol offers
   // Codex's levels, a key under OpenCode OpenCode's variants.
   const shownEffort: string = normalizeEffortFor(
@@ -8424,16 +10535,7 @@ export function WorkspaceView({
   const setFolderParam = (folderId: string | null, replace = false): void => {
     navigateWithPaneSlide(
       folderId ? 'push' : 'pop',
-      () =>
-        setSearchParams(
-          (current) => {
-            const next = new URLSearchParams(current);
-            if (folderId) next.set('folder', encodeId(folderId));
-            else next.delete('folder');
-            return next;
-          },
-          { replace },
-        ),
+      () => setListPage(folderId ? encodeId(folderId) : null, replace),
       { swapsPane: false },
     );
   };
@@ -8445,15 +10547,7 @@ export function WorkspaceView({
   const enterScheduledRuns = (): void => {
     setSwipeOpen(null);
     setFolderEdit(null);
-    navigateWithPaneSlide(
-      'push',
-      () => setSearchParams((current) => {
-        const next = new URLSearchParams(current);
-        next.set('folder', SCHEDULED_RUNS_FOLDER);
-        return next;
-      }),
-      { swapsPane: false },
-    );
+    navigateWithPaneSlide('push', () => setListPage(SCHEDULED_RUNS_FOLDER), { swapsPane: false });
   };
   const leaveFolder = (replace = false): void => {
     setFolderEdit(null);
@@ -8468,50 +10562,40 @@ export function WorkspaceView({
     setMenuOpenId(null);
     if (!isMobile) {
       if (openId) {
-        navigate(`/sessions/${encodeId(openId)}?project=${encodeId(projectId)}${
-          folderParam ? `&folder=${encodeURIComponent(folderParam)}` : ''}`, { state: stampFromList() });
+        carryProjectPage(projectId);
+        navigate(`/sessions/${encodeId(openId)}`, { state: stampFromList() });
         return;
       }
-      setSearchParams((current) => {
-        const next = new URLSearchParams(current);
-        next.set('project', encodeId(projectId));
-        next.delete('view');
-        return next;
-      });
+      setProjectPage(projectId);
       return;
     }
-    navigateWithPaneSlide('push', () => setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set('project', encodeId(projectId));
-      if (effectiveView === 'completed') next.set('view', 'completed');
-      else next.delete('view');
-      return next;
-    }), { swapsPane: false });
+    navigateWithPaneSlide('push', () => setProjectPage(projectId, effectiveView === 'completed'), { swapsPane: false });
   };
   const leaveProjectSessions = (): void => {
     setView(effectiveView);
-    navigateWithPaneSlide('pop', () => setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.delete('project');
-      next.delete('view');
-      return next;
-    }), { swapsPane: false });
+    navigateWithPaneSlide('pop', () => setProjectPage(null), { swapsPane: false });
   };
   // The title bar's Project sessions button (owner 2026-11-11, boards 2-4): it folds and unfolds the
   // column of the open conversation's project, and opens that column where the address names none.
   const toggleProjectColumn = (): void => {
     if (!titleBarProjectId) return;
+    // The settings column holds the slot: the button hands it back to the project column.
+    if (settingsColumnShown) {
+      setSettingsOpen(false);
+      if (titleBarProjectId === columnProjectId && projectColumnOpen) return;
+    }
+    // So does a docked task: closed here, it stays closed in this conversation (lib/taskRunSidebar).
+    if (taskColumnShown) {
+      if (ownRunSessionId) rememberTaskRunSidebar(ownRunSessionId, true);
+      closeTaskOverPage();
+      if (titleBarProjectId === columnProjectId && projectColumnOpen) return;
+    }
     if (titleBarProjectId === columnProjectId) {
       foldProjectColumn(projectColumnOpen);
       return;
     }
     foldProjectColumn(false);
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      next.set('project', encodeId(titleBarProjectId));
-      next.delete('view');
-      return next;
-    });
+    setProjectPage(titleBarProjectId);
   };
   const startNewFolder = (): void => setFolderEdit({ id: null, draft: '', error: null, saving: false });
   // New Folder… and Rename… save on Return (or when the field is left with a name in it); an empty
@@ -8575,6 +10659,7 @@ export function WorkspaceView({
         qc.setQueriesData<any[]>({ queryKey: ['sessions'] }, (old) =>
           Array.isArray(old) ? old.map((s) => (s.folderId === folder.id ? { ...s, folderId: null } : s)) : old,
         );
+        patchListings(qc, (row) => (row.folderId === folder.id ? { ...row, folderId: null } : row));
         void qc.invalidateQueries({ queryKey: ['session-folders'] });
         refreshSessionLists();
         if (openFolder?.id === folder.id) leaveFolder(true);
@@ -8613,9 +10698,115 @@ export function WorkspaceView({
     setMoveTarget({ id: s.id, title: s.title, folderId: s.folderId ?? null, workspace: s.workspace,
       projectId: s.projectMembership?.projectId });
   };
-  // A folder row: the folder, who in it waits on you, how many sessions it holds. Activity sits on
-  // the folder itself as on the sidebar's Workspace rows: a still dot while a session runs, a
-  // breathing one while only a background job does. Its ⋯ takes the chevron's place on hover.
+  // ── Drag a row onto a folder (lib/sessionDrag): Move…'s first group, as a shortcut ──
+  // Somewhere to drop: the workspace's folder rows, or on a folder's page its head (No Folder).
+  const dropTargetsShown = !listProjectId && !onScheduledRuns && !!scopeWorkspaceId &&
+    (!!openFolder || (folderListing?.folders.length ?? 0) > 0);
+  const { fileInFolder } = useSessionFolderFiling();
+  // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
+  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[] }) | null>(null);
+  // The target under the pointer that would take the drop: a folder's id, or null for No Folder.
+  const [dropHover, setDropHover] = useState<string | null | undefined>(undefined);
+  const knownFolderIds = useMemo(() => new Set(workspaceFolders.map((f) => f.id)), [workspaceFolders]);
+  const startSessionDrag = (e: ReactDragEvent, s: any): void => {
+    const workspaceId = s.workspaceId ?? s.workspace?.id ?? scopeWorkspaceId;
+    if (!workspaceId) return;
+    // Only the session's own type: no text, so neither the composer nor drop-to-upload takes it.
+    e.dataTransfer.setData(SESSION_DRAG_TYPE, s.id);
+    e.dataTransfer.effectAllowed = 'move';
+    setSwipeOpen(null);
+    setMenuOpenId(null);
+    const dragged = (row: any): DraggedSession => ({ id: row.id, title: row.title,
+      workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId, folderId: row.folderId ?? null,
+      projectId: row.projectMembership?.projectId });
+    // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
+    const group = pickedSet.has(s.id) && pickedIds.length > 1
+      ? pickedRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
+      : [];
+    if (group.length > 1) setTitleDragImage(e.dataTransfer, PICKED_COPY.sessions(group.length));
+    setDraggedSession({ ...dragged(s), ...(group.length > 1 ? { with: group } : {}) });
+  };
+  const endSessionDrag = (): void => {
+    setDraggedSession(null);
+    setDropHover(undefined);
+  };
+  // A folder row or a folder page's head, as a place to drop the dragged row: only one where it
+  // would move (not its own folder, not another workspace's), and only that one lights up.
+  const folderDropProps = (folder: SessionFolder | null) => {
+    const folderId = folder?.id ?? null;
+    // The rows a drop here would file: each of the dragged ones not already in it.
+    const moving = (): DraggedSession[] => !draggedSession || !scopeWorkspaceId ? []
+      : (draggedSession.with ?? [draggedSession]).filter((d) =>
+        folderDropVerdict(d, { workspaceId: scopeWorkspaceId, folderId }, knownFolderIds) === 'move');
+    const takes = (e: ReactDragEvent): boolean =>
+      dragCarriesSession(e.dataTransfer?.types) && moving().length > 0;
+    return {
+      onDragEnter: (e: ReactDragEvent) => {
+        if (!takes(e)) return;
+        e.preventDefault();
+        setDropHover(folderId);
+      },
+      onDragOver: (e: ReactDragEvent) => {
+        if (!takes(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (dropHover !== folderId) setDropHover(folderId);
+      },
+      onDragLeave: (e: ReactDragEvent) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setDropHover((hover) => (hover === folderId ? undefined : hover));
+      },
+      onDrop: (e: ReactDragEvent) => {
+        const dragged = draggedSession;
+        if (!dragged || !takes(e)) return;
+        const files = moving();
+        e.preventDefault();
+        endSessionDrag();
+        if (files.length === 1) {
+          const origin = workspaceFolders.find((f) => f.id === files[0].folderId) ?? null;
+          void fileInFolder(files[0], folder, origin);
+          return;
+        }
+        clearPicked();
+        void Promise.all(files.map((d) => fileInFolder(d, folder, null, true))).then((done) => {
+          const n = done.filter(Boolean).length;
+          if (n) message.success(PICKED_COPY.filed(n, folder?.name ?? null));
+        });
+      },
+    };
+  };
+  // Held near the list's top or bottom edge, a drag scrolls it, so the folders at the top are in
+  // reach from a row far down. The pointer is read on every dragover; a frame loop scrolls.
+  const dragPointerY = useRef<number | null>(null);
+  useEffect(() => {
+    if (!draggedSession) return;
+    let frame = 0;
+    const tick = (): void => {
+      const list = listRef.current;
+      const y = dragPointerY.current;
+      if (list && y !== null) {
+        const step = dragEdgeScrollStep(y, list.getBoundingClientRect());
+        if (step) list.scrollTop += step;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      dragPointerY.current = null;
+    };
+  }, [draggedSession]);
+  const listDragProps = draggedSession ? {
+    onDragOver: (e: ReactDragEvent) => { dragPointerY.current = e.clientY; },
+    onDragLeave: (e: ReactDragEvent) => {
+      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+      dragPointerY.current = null;
+    },
+  } : {};
+  // A folder row: the folder, and who in it waits on you. No count of what it holds (the owner, 2026-11-30: a
+  // folder shows that it is doing something, not how much is in it). Activity sits on the folder itself as on the
+  // sidebar's Workspace rows: a still dot while a session runs or runs a task it created, a breathing one while
+  // only a background job does. Its ⋯ takes the chevron's place on hover.
   const folderRowView = (row: SessionFolderRow): ReactNode => {
     const enter = (): void => enterFolder(row.folder);
     // One number on the row: who waits on you takes the total's place, which moves into its label.
@@ -8623,10 +10814,12 @@ export function WorkspaceView({
     return (
       <div
         key={row.folder.id}
-        className={`session-folder-row${folderMenuOpenId === row.folder.id ? ' menu-open' : ''}`}
+        className={`session-folder-row${folderMenuOpenId === row.folder.id ? ' menu-open' : ''}${
+          dropHover === row.folder.id ? ' drop-target' : ''}`}
         role="button"
         tabIndex={0}
         onClick={enter}
+        {...folderDropProps(row.folder)}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
           e.preventDefault();
@@ -8636,19 +10829,19 @@ export function WorkspaceView({
         <span className="session-icon session-folder-icon">
           <FolderOutlined />
           {row.running ? (
-            <span className="session-folder-activity" title="Running" />
-          ) : row.jobs ? (
-            <span className="session-folder-activity jobs" title="Background job running" />
+            <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-activity" aria-label="Running" />
+            </Tooltip>
           ) : null}
         </span>
         <span className="session-folder-name">{row.folder.name}</span>
         {row.needsYou > 0 ? (
-          <span className="session-folder-needs" title={waiting} aria-label={waiting}>
-            {row.needsYou}
-          </span>
-        ) : (
-          <span className="session-folder-count">{row.sessionCount}</span>
-        )}
+          <Tooltip content={waiting} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+            <span className="session-folder-needs" aria-label={waiting}>
+              {row.needsYou}
+            </span>
+          </Tooltip>
+        ) : null}
         <span className="session-folder-end">
           <RightOutlined className="session-folder-chev" />
           <Menu
@@ -8659,12 +10852,12 @@ export function WorkspaceView({
             open={folderMenuOpenId === row.folder.id}
             onOpenChange={(open) => setFolderMenuOpenId(open ? row.folder.id : null)}
             items={folderMenuItems(row.folder)}
+            tooltip={FOLDER_COPY.more}
             trigger={
               <span
                 className="session-kebab session-folder-more"
                 role="button"
                 aria-label={FOLDER_COPY.more}
-                title={FOLDER_COPY.more}
               >
                 <MoreOutlined />
               </span>
@@ -8694,16 +10887,20 @@ export function WorkspaceView({
       >
         <span className="session-icon session-folder-icon">
           <FieldTimeOutlined />
-          {running && <span className="session-folder-activity" title="Running" />}
+          {running && (
+            <Tooltip content="Running" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <span className="session-folder-activity" aria-label="Running" />
+            </Tooltip>
+          )}
         </span>
         <span className="session-folder-name">{SCHEDULED_RUNS_COPY.title}</span>
         {needsYou > 0 ? (
-          <span className="session-folder-needs" title={waiting} aria-label={waiting}>
-            {needsYou}
-          </span>
-        ) : (
-          <span className="session-folder-count">{scheduledRuns.length}</span>
-        )}
+          <Tooltip content={waiting} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+            <span className="session-folder-needs" aria-label={waiting}>
+              {needsYou}
+            </span>
+          </Tooltip>
+        ) : null}
         <span className="session-folder-end">
           <RightOutlined className="session-folder-chev" />
         </span>
@@ -8744,9 +10941,15 @@ export function WorkspaceView({
   const switchView = (next: SessionView): void => {
     setMenuOpenId(null);
     setView(next);
-    if (!selectedId) return;
+    // A folder's page (or Scheduled runs) stays open across Open and Completed; Trash has no folders, so
+    // it is the workspace's Trash.
+    const keepPage = !!folderParam && next !== 'trash';
+    if (!selectedId) {
+      if (folderParam && !keepPage) leaveFolder();
+      return;
+    }
     const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
-    navigate(a ? `/workspaces/${encodeId(a)}` : `/settings/machines/${encodeId(runner.id)}`);
+    navigate(a ? `/workspaces/${encodeId(a)}${keepPage ? listSearch : ''}` : `/settings/machines/${encodeId(runner.id)}`);
   };
   const activeTag = tagFilter ? (sessionTags.find((t) => t.id === tagFilter) ?? null) : null;
   // ── The composer's model control ───────────────────────────────────────────────────────────
@@ -8811,15 +11014,13 @@ export function WorkspaceView({
     }
     // Each credential owns its model space on the engine, so carry the running model only when the
     // new one offers it (two Anthropic accounts do; a third-party endpoint with its own list does not)
-    // and otherwise take that one's default. Mode and effort follow the model, exactly as a model
-    // switch makes them.
+    // and otherwise take that one's default. Effort follows the model, exactly as a model switch makes
+    // it; the mode stays the intent, which the server runs as Default on a model with no Auto.
     const nextModel = modelOptionsFor(shownEngine, v, runner.modelCatalog, configuredProviders).some(
       (option) => option.value === shownModelName,
     )
       ? shownModel
       : defaultModelFor(shownEngine, v, runner.modelCatalog, configuredProviders, runner.runtimeDefaultModels);
-    const drop =
-      shownMode === 'Auto' && !supportsAuto(nextModel, shownEngine, v, configuredProviders, runner.modelCatalog);
     const currentEffort = live ? effectiveEffort : effort;
     const nextEffort = normalizeEffortFor(
       shownEngine,
@@ -8834,7 +11035,6 @@ export function WorkspaceView({
         provider: v,
         ...(account !== undefined ? { account } : {}),
         ...(nextModel !== shownModel ? { model: nextModel } : {}),
-        ...(drop ? { permissionMode: 'default' } : {}),
         ...(nextEffort !== currentEffort ? { effort: nextEffort } : {}),
       });
       return;
@@ -8849,10 +11049,6 @@ export function WorkspaceView({
     if (nextModel !== shownModel) {
       modelSeedState.current = dirtyContextSeed(modelContextKey);
       setModel(nextModel);
-    }
-    if (drop) {
-      modeSeedState.current = dirtyContextSeed(modelContextKey);
-      setMode('Default');
     }
     if (nextEffort !== currentEffort) {
       effortSeedState.current = dirtyContextSeed(effortContextKey);
@@ -8959,6 +11155,18 @@ export function WorkspaceView({
       navigate,
     ],
   );
+  // The transcript's missing-bubblewrap warning (docs/mocks/codex-sandbox-fix-with-agent): the same
+  // one-press door as the machine page's Fix with an agent, drawn under the row that caught it.
+  const sandboxFix = useAgentFix(runner.id);
+  const sandboxFixHelp: SandboxFixHelp = useMemo(
+    () => ({
+      fix: runner.agentFix,
+      start: () => sandboxFix.mutate(sandboxFixTarget()),
+      starting: sandboxFix.isPending,
+    }),
+    // `mutate` is referentially stable; `sandboxFix` itself is not, so depend on what moves.
+    [runner.agentFix, sandboxFix.mutate, sandboxFix.isPending],
+  );
   // A failed clone's Retry, from the never-started card (the conversation's first line has its own).
   const retryCloneNow = useMutation({
     mutationFn: (workspaceId: string) => retryClone(workspaceId),
@@ -9015,10 +11223,8 @@ export function WorkspaceView({
       modelSeedState.current = dirtyContextSeed(modelContextKey);
       return;
     }
-    // Switching to a model that can't do Auto while Auto is selected would send a mode claude
-    // rejects — snap back to Default.
-    const drop =
-      shownMode === 'Auto' && !supportsAuto(v, shownEngine, shownProvider, configuredProviders, runner.modelCatalog);
+    // The mode is not touched: on a model with no Auto the server runs an Auto session as Default and
+    // keeps the intent, which applies again on a model that has it (docs/mocks/permission-mode-actual).
     // An OpenCode variant is model-defined: a model switch can strip it.
     const currentEffort = live ? effectiveEffort : effort;
     const nextEffort = normalizeEffortFor(
@@ -9033,17 +11239,12 @@ export function WorkspaceView({
     if (live) {
       configMut.mutate({
         model: v,
-        ...(drop ? { permissionMode: 'default' } : {}),
         ...(resetEffort ? { effort: nextEffort } : {}),
       });
       return;
     }
     modelSeedState.current = dirtyContextSeed(modelContextKey);
     setModel(v);
-    if (drop) {
-      modeSeedState.current = dirtyContextSeed(modelContextKey);
-      setMode('Default');
-    }
     if (resetEffort) {
       effortSeedState.current = dirtyContextSeed(effortContextKey);
       setEffort(nextEffort);
@@ -9079,6 +11280,29 @@ export function WorkspaceView({
     else setFastMode(next);
   };
   const shownModelLabel = shownModelOptions.find((o) => o.value === shownModelName)?.label ?? shownModelName;
+  // The Mode capsule (docs/mocks/permission-mode-actual, A1 and C1): the mode the session's engine actually
+  // runs in, as the server recorded it, with any gap from the intent the menu's check stays on; before the
+  // session runs, the mode it will start in.
+  const shownModeFacts = {
+    intent: MODE_TO_PERMISSION[shownMode] ?? 'default',
+    engine: shownEngine,
+    modelHasAuto:
+      !shownProviderCapabilitiesResolved ||
+      supportsAuto(shownModel, shownEngine, shownProvider, configuredProviders, runner.modelCatalog),
+    modelLabel: shownModelLabel,
+    runsAsRoot: runner.runsAsRoot,
+    scheduled: isScheduleRun,
+  };
+  const shownModeCapsule = useModeCapsule({
+    ...shownModeFacts,
+    actual: recordedPermissionMode,
+    latest: permissionModeChanges?.at(-1) ?? null,
+    pickedAt: modePickedAt?.sessionId === selectedId ? modePickedAt.at : null,
+    // The detail's, which stands whether or not its event is loaded; else the newest of those loaded.
+    refusal: standingRefusal(detailForSelected?.permissionModeCorrectionRefusal, permissionModeRefusals),
+  });
+  // Auto stays selectable on a model with no Auto, and its row says what the session does instead (C1).
+  const autoModeNote = autoMenuNote(shownModeFacts, !!recordedPermissionMode);
   const shownEffortLabel = shownEffortOptions.find((o) => o.value === shownEffort)?.label ?? shownEffort;
   // Cursor CLI on Auto — its catalogue's `default`, or no model named at all, which runs as Auto.
   const cursorAuto = shownEngine === AgentProvider.CURSOR && (!shownModelName || shownModelName === 'default');
@@ -9382,13 +11606,15 @@ export function WorkspaceView({
     });
   };
   // A tag item adds its tag or takes it off; the whole selection is then written in one go.
-  const toggleTag = (key: string): void =>
+  const toggleTag = (key: string): void => {
+    if (!selectedSessionTagIds.includes(key)) rememberSessionTag(key);
     setTagsFromMenu({
       key,
       selectedKeys: selectedSessionTagIds.includes(key)
         ? selectedSessionTagIds.filter((id) => id !== key)
         : [...selectedSessionTagIds, key],
     });
+  };
   // One menu for everything that scopes the list: which slice (exclusive), then — below a
   // divider — the tag narrowing and sectioning. Tag entries only appear once the owner has
   // tags; the view entries always do, so Trash is reachable without ever having made one.
@@ -9468,7 +11694,7 @@ export function WorkspaceView({
       : []),
     // Where iOS keeps it, in the menu that scopes the list (§3.4). Only where folders show: a list
     // narrowed to or grouped by a tag, or Trash, would have nowhere to draw the new one.
-    ...(scopeWorkspaceId && listShowsFolders(shownView, listByTag)
+    ...(scopeWorkspaceId && !folderParam && listShowsFolders(shownView, listByTag)
       ? [
           { key: 'folder-divider', type: 'separator' as const },
           {
@@ -9479,6 +11705,27 @@ export function WorkspaceView({
         ]
       : []),
   ];
+  // The list's scope menu, at the head of the workspace's list and of a folder's page alike: the trigger
+  // names the view, so a page scoped to Completed or narrowed by a tag always explains itself.
+  const scopeMenu = (
+    <Menu
+      side="bottom"
+      align="end"
+      nativeButton={false}
+      popupClassName="session-scope-popup"
+      items={scopeItems}
+      tooltip="Switch view, filter and group"
+      trigger={
+        <span
+          ref={scopeTrigger}
+          className={`session-scope-menu${shownView !== 'open' || tagFilter || groupByTag ? ' on' : ''}`}
+        >
+          {SESSION_VIEWS.find((v) => v.value === shownView)?.label}
+          <DownOutlined />
+        </span>
+      }
+    />
+  );
   // Header subtitle keeps run outcome and lifecycle location visibly separate, followed by
   // last activity. Task state remains on its own task affordance above the title.
   const headTime = selected
@@ -9500,25 +11747,101 @@ export function WorkspaceView({
   const sourceLanding = sourceLandingLabelView && selectedSourceLanding
     ? { ...sourceLandingLabelView, id: selectedSourceLanding.landingSessionId }
     : null;
+  // The agent tools' connection, for the ⋯ row and — when it has failed — a pill by the title.
+  const selectedAgentToolsStatus = agentToolsMenuStatus(
+    detailForSelected?.agentTools,
+    detailForSelected?.engine ?? selectedSession?.engine,
+  );
   const headLifecycleWord = selectedLifecycleState
     ? sessionLifecycleLabel(selectedLifecycleState)
     : null;
+  // The marks beside the header's state word (lib/sessionDisplay); none from an older control plane, or while the
+  // header says "Handing over" in place of the state.
+  const headMarks = selected && !handingOver ? sessionMarks(selectedSession ?? selected) : null;
+  const headRest = selected
+    ? [
+        // A session you filed reads "Completed" on both axes; say it once rather than twice.
+        headLifecycleWord === headRunWord ? null : headLifecycleWord,
+        headTime,
+      ].filter(Boolean)
+    : [];
+  // A new session's subtitle says where it will run — workspace, then folder — not its title again.
   const headSub = composing
-    ? [headWorkspaceName, openFolder?.name, 'New session'].filter(Boolean).join(' · ')
+    ? [headWorkspaceName, openFolder?.name].filter(Boolean).join(' › ')
     : selected
-      ? [
-          headRunWord,
-          // A session you filed reads "Completed" on both axes; say it once rather than twice.
-          headLifecycleWord === headRunWord ? null : headLifecycleWord,
-          headTime,
-        ]
-          .filter(Boolean)
-          .join(' · ')
+      ? headMarks && headMarks.length > 0
+        ? (
+          <>
+            <span className="session-head-state">
+              {headRunWord}
+              <SessionMarkChips marks={headMarks} />
+            </span>
+            {headRest.length > 0 ? ` · ${headRest.join(' · ')}` : ''}
+          </>
+        )
+        : [headRunWord, ...headRest].filter(Boolean).join(' · ')
       : selectedMissing
         ? 'Session not found'
       : selectedId
         ? 'Starting…'
         : '';
+  // Where a new session runs, said and picked under the engine (docs/mocks/new-session-top ②⑤). Another
+  // workspace opens its own draft (the 'new' draft's text goes along); a folder is the `folder` param the
+  // send already files the session by. The Projects framing names the workspace alone: a project has no folder.
+  const draftPlace: NewSessionPlace | null = pickedWorkspace
+    ? {
+        workspace: { id: pickedWorkspace.id, name: pickedWorkspace.name },
+        workspaces: orderWorkspaces(workspacesQ.data ?? [])
+          .filter((w) => workspaceRunnerId(w) != null)
+          .map((w) => ({ id: w.id, name: w.name })),
+        folder: openFolder && openFolder.workspaceId === pickedWorkspace.id
+          ? { id: openFolder.id, name: openFolder.name }
+          : null,
+        // Every workspace's folders, each its workspace's submenu (docs/mocks/new-session-place 02 ②).
+        folders: projectIntent
+          ? []
+          : (foldersQ.data ?? []).map((f) => ({ id: f.id, name: f.name, workspaceId: f.workspaceId })),
+        // A folder of this workspace is the `folder` param the send already files the session by; another
+        // workspace opens its own draft (the 'new' draft's text goes along), in the folder picked there.
+        onPick: (id, folderId) => {
+          if (id === pickedWorkspace.id) {
+            setFolderParam(folderId, true);
+            return;
+          }
+          const query = new URLSearchParams();
+          if (projectIntent) query.set('intent', 'project');
+          if (folderId) query.set('folder', encodeId(folderId));
+          const search = query.toString();
+          navigate(`/workspaces/${encodeId(id)}/new${search ? `?${search}` : ''}`);
+        },
+      }
+    : null;
+  // A wide window's draft has no header (docs/mocks/new-session-top ②c): with no session there is no title,
+  // Share or ⋯ to put in one, and where the session runs is said under the engine. A machine's own draft
+  // keeps it (no hero there), as does a runner draining for its update, whose pill lives in the header.
+  const draftHeaderless = composing && !isMobile && !machineDraft && !runnerUpdateIndicator(runner, runnerShownName);
+  // The open session's settings, for the column beside the conversation or the sheet on a phone.
+  const settingsProps = selected && !selectedTrashed && !composing
+    ? {
+        open: settingsOpen,
+        onClose: () => setSettingsOpen(false),
+        sessionId: selected.id,
+        title: selected.title,
+        onRename: (title: string) => renameMut.mutate({ id: selected.id, title }),
+        focusNameRequest: settingsNameFocus,
+        sessionTags: (selected.tags ?? []) as SessionTagRef[],
+        tagLibrary: sessionTags,
+        onToggleTag: toggleTag,
+        tagsSaving: setTagsMut.isPending,
+        engineName: selectedSession?.engine ? engineTitle.name : null,
+        runnerName: runner ? runnerShownName : null,
+        accountLabel:
+          // An engine's own sign-in by the account it is on, as the composer's Provider row names it.
+          shownProviderRow?.kind === 'login'
+            ? `${engineTitle.name} · ${shownAccountLabel ?? shownProviderRow.label}`
+            : shownProviderValue,
+      }
+    : null;
   const composerPlaceholder = selectedTrashed
     ? 'Restore this session to continue'
     : handingOver
@@ -9542,10 +11865,11 @@ export function WorkspaceView({
   // The engine's guess at the next message (lib/promptSuggestion): offered in an idle, empty
   // composer as a grey line where "Reply…" would be, taken with Tab (a double-tap on a touch
   // screen). Only the placeholders above that explain why the box cannot send outrank it — and
-  // those states never offer one.
+  // those states never offer one. Read off the transcript as drawn: a message accepted but not yet
+  // echoed (a full runner) is a user row there, and hides the queued tail that `queuedTurns` counts.
   const waitingSummary = selectedSession as { pendingApprovals?: number; waitingKind?: string | null } | null;
   const offeredSuggestion = offeredPromptSuggestion(
-    eventsSessionId === selectedId ? currentPromptSuggestion(events) : null,
+    eventsSessionId === selectedId ? currentPromptSuggestion(transcriptEvents) : null,
     {
       idle,
       queuedTurns: visibleQueuedTurns.length,
@@ -9556,7 +11880,6 @@ export function WorkspaceView({
       sendable:
         !!selectedSession &&
         !selectedTrashed &&
-        !selectedCompleted &&
         !selectedMissing &&
         !loadingSession &&
         !sameSessionSendBlocked &&
@@ -9580,11 +11903,20 @@ export function WorkspaceView({
 
   // The project's sessions page: in the list's place at phone width, and wider in the column at the
   // conversation's right edge (owner 2026-11-11), where its back chevron is a ✕ that closes the column.
-  const projectPageHead = (onClose: () => void, closeLabel: string, closeIcon: ReactNode): ReactNode => openProjectId && (
+  // A back chevron leads the title; a ✕ ends the bar, top-right, as every other panel's does
+  // (owner 2026-11-27).
+  const projectPageHead = (onClose: () => void, closeLabel: string, closeIcon: ReactNode, closeAtEnd = false): ReactNode => {
+    const close = (
+      <Tooltip side="bottom" align={closeAtEnd ? 'end' : 'start'} content={closeLabel}>
+        <button type="button" className={`session-folder-back${closeAtEnd ? ' session-project-page-close' : ''}`}
+          aria-label={closeLabel} onClick={onClose}>
+          {closeIcon}
+        </button>
+      </Tooltip>
+    );
+    return openProjectId && (
     <div className="session-col-head session-folder-head session-project-page-header">
-      <button type="button" className="session-folder-back" aria-label={closeLabel} title={closeLabel} onClick={onClose}>
-        {closeIcon}
-      </button>
+      {!closeAtEnd && close}
       <span className="session-folder-titles">
         <span className="session-folder-title">{pageProjectTitle}</span>
         <span className="session-folder-workspace">
@@ -9595,13 +11927,19 @@ export function WorkspaceView({
       </span>
       {/* The page's one action, as iOS's toolbar has it: the project's own page. The
           coordinator is the first row below, so it needs no entry of its own up here. */}
-      <button type="button" className="session-kebab session-folder-head-more session-project-page-open"
-        aria-label={SESSION_PROJECT_COPY.openProject} title={SESSION_PROJECT_COPY.openProject}
-        onClick={() => navigate(`/projects/${encodeId(openProjectId)}`)}>
-        <AppstoreOutlined />
-      </button>
+      <Tooltip side="bottom" align="end" content={SESSION_PROJECT_COPY.openProject}>
+        <button type="button" className="session-kebab session-folder-head-more session-project-page-open"
+          aria-label={SESSION_PROJECT_COPY.openProject}
+          onClick={() => navigate(`/projects/${encodeId(openProjectId)}`, {
+            state: returnHereState(),
+          })}>
+          <AppstoreOutlined />
+        </button>
+      </Tooltip>
+      {closeAtEnd && close}
     </div>
-  );
+    );
+  };
   // The project's first card and its merge into main lead the list and scroll with it, as on iOS
   // (docs/mocks/project-sessions-page-web); the coordinator's conversation keeps a line about the
   // merge. A DONE project's first card is its ending, in the progress card's place
@@ -9630,12 +11968,14 @@ export function WorkspaceView({
           {/* The landing left the progress card on 2026-10-11: it is a card of its own under it
               (docs/mocks/project-landing-card), ahead of the merge card in the same list. */}
           <SessionProjectLanding projectId={projectId}
-            onOpen={() => navigate(`/projects/${encodeId(projectId)}`)} />
+            onOpen={() => navigate(`/projects/${encodeId(projectId)}`, {
+              state: returnHereState(),
+            })} />
         </>
       )}
       <ProjectMergeStrip key={`merge:${projectId}`} projectId={projectId}
         onOpenCoordinator={pageCoordinator ? () => navigateWithPaneSlide('push', () =>
-          navigate(sessionPath(pageCoordinator.id, projectSearch), { state: stampFromList() })) : null} />
+          navigate(sessionPath(pageCoordinator.id), { state: stampFromList() })) : null} />
       <ProjectStaleDoneRow view={pageOpenItemsQ.data} />
       <ProjectDoneDeclineRow items={pageOpenItemsQ.data} />
     </>
@@ -9664,383 +12004,355 @@ export function WorkspaceView({
       </div>
     )
   );
-  // One section of the list, or of the project's page (`pageProjectId`), whose rows open with the page
-  // kept in the address.
-  const renderSection = (sec: ListSection, pageProjectId: string | null): ReactNode => (
-    sec.key === 'Landings' && landingsSummary && pageProjectId ? (
-      <SessionProjectLandings key={sec.key} summary={landingsSummary}
-        onOpen={() => navigateWithPaneSlide('push', () => navigate(
-          `/projects/${encodeId(pageProjectId)}/landings${projectSearch}`, { state: stampFromList() },
-        ))} />
+  // The list's gestures as every row reads them (SessionListRow): a session's row and a project's alike.
+  // One object for the list's life, whose functions are this render's, so handing it to a row never
+  // redraws the row; what of the list's state is a row's own goes to that row as props.
+  const rowFns = useRef({
+    takeClick: (): boolean => true,
+    touchStart: onRowTouchStart,
+    touchMove: onRowTouchMove,
+    touchEnd: onRowTouchEnd,
+    touchCancel: onRowTouchCancel,
+    startDrag: startSessionDrag,
+    endDrag: endSessionDrag,
+  });
+  rowFns.current = {
+    takeClick: () => {
+      if (swipeClickGuard.current) {
+        swipeClickGuard.current = false;
+        return false; // this click merely ends a swipe
+      }
+      if (swipeOpen) {
+        setSwipeOpen(null); // a tap anywhere on an open row just closes it
+        return false;
+      }
+      setMenuOpenId(null);
+      return true;
+    },
+    touchStart: onRowTouchStart,
+    touchMove: onRowTouchMove,
+    touchEnd: onRowTouchEnd,
+    touchCancel: onRowTouchCancel,
+    startDrag: startSessionDrag,
+    endDrag: endSessionDrag,
+  };
+  const rowController = useMemo<SessionRowController>(() => ({
+    touch: isMobile,
+    onMenuOpenChange: (id, open) => {
+      setMenuOpenId((current) => open ? id : current === id ? null : current);
+      if (open) setSwipeOpen(null);
+    },
+    closeMenu: () => setMenuOpenId(null),
+    closePressMenu: () => setPressMenu(null),
+    takeClick: () => rowFns.current.takeClick(),
+    touchStart: (e, id, swipe) => rowFns.current.touchStart(e, id, swipe),
+    touchMove: (e) => rowFns.current.touchMove(e),
+    touchEnd: (e) => rowFns.current.touchEnd(e),
+    touchCancel: () => rowFns.current.touchCancel(),
+    kebabRef: (id) => (node) => {
+      if (node) rowKebabs.current.set(id, node);
+      else rowKebabs.current.delete(id);
+    },
+    kebab: (id) => rowKebabs.current.get(id) ?? null,
+    startDrag: (e, subject) => rowFns.current.startDrag(e, subject),
+    endDrag: () => rowFns.current.endDrag(),
+  }), [isMobile]);
+  // What a row asks the list to do, as this render's functions (SessionListActions).
+  const listActions = useRef<SessionListActions>(null!);
+  listActions.current = {
+    swipe: runSwipeAction,
+    rename: (id, kebab) => afterMenu(kebab, () => setRenamingId(id)),
+    renamed: (id, title) => {
+      setRenamingId(null);
+      if (title) renameMut.mutate({ id, title });
+    },
+    pick: (id, range) => {
+      const anchor = pickAnchor.current ?? selectedId;
+      const from = anchor ? pickableIds.indexOf(anchor) : -1;
+      const to = pickableIds.indexOf(id);
+      if (to < 0) return;
+      if (range && from >= 0) {
+        setPicked(new Set(pickableIds.slice(Math.min(from, to), Math.max(from, to) + 1)));
+        pickAnchor.current = anchor;
+        return;
+      }
+      setPicked((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+      pickAnchor.current = id;
+    },
+    unpick: (id) => {
+      clearPicked();
+      pickAnchor.current = id;
+    },
+    picked: runPicked,
+    openSession: (session, page) => {
+      // Picked in the phone's sheet: the sheet closes and the conversation turns into the member,
+      // in the open conversation's place, so ← still returns to the list behind it (board 5).
+      if (page && sheetProjectId) {
+        setSheetProjectId(null);
+        navigate(sessionItemPath(session), { replace: true, state: window.history.state?.usr });
+        return;
+      }
+      navigateWithPaneSlide('push', () =>
+        navigate(sessionItemPath(session), { state: stampFromList() }),
+      );
+    },
+    projectSessions: enterProjectSessions,
+    openProject: (projectId) => navigate(`/projects/${encodeId(projectId)}`, { state: returnHereState() }),
+    // The menu's Open Session: the session the row's second line is about (§4.3).
+    openTarget: (row) => {
+      if (row.target.kind === 'project') enterProjectSessions(row.target.id);
+      else navigateWithPaneSlide('push', () =>
+        navigate(sessionItemPath(row.target), { state: stampFromList() }));
+    },
+    openProjectRow: (row, coordinatorId) => {
+      // A phone opens the coordinator's conversation itself, with no push into the project's
+      // page (owner 2026-11-11, board 5): the title bar's button brings that page up as a sheet.
+      // A row whose line says a member is waiting on you opens that member instead, at its
+      // waiting card (owner 2026-11-14, docs/mocks/project-row-opens-waiting) — and the
+      // coordinator itself, waiting on you with a question, opens at that card too
+      // (owner 2026-11-16, docs/mocks/coordinator-question-jump).
+      const waiting = row.line.tone === 'approval' && row.target.kind === 'session'
+        ? row.target.id : null;
+      const opens = waiting ?? coordinatorId;
+      setWaitingReveal(waiting);
+      if (isMobile) navigateWithPaneSlide('push', () =>
+        navigate(sessionPath(opens), { state: stampFromList() }));
+      else enterProjectSessions(row.projectId, opens);
+    },
+    completeProject: (row) => completeProjectMut.mutate({ projectId: row.projectId, memberIds: row.members.map((m: any) => m.id) }),
+    projectState: (row, action) => {
+      if (action === 'complete') completeProjectMut.mutate({ projectId: row.projectId, memberIds: row.members.map((m: any) => m.id) });
+      else projectPauseMut.mutate({ projectId: row.projectId, door: action, pause: row.pause, running: row.runningCount });
+    },
+  };
+  // Each row's swipe as the list holds it, one object per row while it stays as it is.
+  const swipeStates = useMemo(() => {
+    const states = new Map<string, SessionRowSwipeState>();
+    if (swipeOpen) states.set(swipeOpen.id, { drag: null, open: swipeOpen.side });
+    if (swipeDrag) states.set(swipeDrag.id, { drag: { dx: swipeDrag.dx, armed: swipeDrag.armed }, open: states.get(swipeDrag.id)?.open ?? null });
+    return states;
+  }, [swipeOpen, swipeDrag]);
+  // The items the column keeps mounted wherever it is scrolled: its top block, and a row being dragged
+  // (its drag ends on it) or with its menu, its swipe or its Rename… field open.
+  const listKeepMounted = useMemo(() => {
+    const ids = new Set([draggedSession?.id, menuOpenId, pressMenu?.id, renamingId, swipeOpen?.id, swipeDrag?.id]
+      .filter((id): id is string => !!id));
+    const keep = [0];
+    if (ids.size) listItems.forEach((item, i) => {
+      if (item.kind !== 'entry') return;
+      const { entry } = item;
+      if (ids.has(entry.id) || (entry.kind === 'project' && !!entry.coordinator && ids.has(entry.coordinator.id))) keep.push(i);
+    });
+    return keep;
+  }, [listItems, draggedSession?.id, menuOpenId, pressMenu?.id, renamingId, swipeOpen?.id, swipeDrag?.id]);
+  // One row of the list or of a project's page (`pageProjectId`), whose rows open with the page kept in
+  // the address: everything the row reads, each as the same value while it reads the same.
+  const entryRow = (entry: SessionProjectEntry<SessionListItem>, pageProjectId: string | null): ReactNode => {
+    if (entry.kind === 'project') {
+      // The project row as it reads now (`liveListing`), placed where the list's shape put it.
+      const s = (liveListing.projects.get(entry.projectId) ?? entry) as SessionProjectRow<any> & { kind: 'project' };
+      return (
+        <ProjectEntryRow
+          key={s.id}
+          entry={s}
+          active={s.members.some((member) => member.id === selectedId) ||
+            selectedSession?.projectMembership?.projectId === s.projectId}
+          page={!!pageProjectId}
+          view={effectiveView}
+          dropTargets={dropTargetsShown}
+          menuOpen={menuOpenId === s.id}
+          pressAt={pressMenu?.id === s.id ? pressMenu : null}
+          swipeAt={swipeStates.get(s.id) ?? null}
+          dragging={!!s.coordinator && draggedSession?.id === s.coordinator.id}
+          picked={!pageProjectId && !!s.coordinator && pickedSet.has(s.coordinator.id) ? pickedIds.length : 0}
+          rows={rowController}
+          actions={listActions}
+        />
+      );
+    }
+    const watching = sessionWatching(watchingBySession, entry.id);
+    return (
+      <SessionEntryRow
+        key={entry.id}
+        entry={entry}
+        detail={listedSelection?.id === entry.id ? listedSelection : null}
+        listView={rowView}
+        page={!!pageProjectId}
+        fixing={!!pageProjectId && pageFixingSessions.has(entry.id)}
+        watchingWord={watching?.word ?? null}
+        watchingLine={watching?.line ?? null}
+        active={entry.id === selectedId}
+        renaming={renamingId === entry.id}
+        menuOpen={menuOpenId === entry.id}
+        pressAt={pressMenu?.id === entry.id ? pressMenu : null}
+        swipeAt={swipeStates.get(entry.id) ?? null}
+        dragging={draggedSession?.id === entry.id}
+        dropTargets={dropTargetsShown}
+        recaps={recapsEnabled}
+        machine={runnerShownName}
+        hoverTipOpen={hoverTipOpen}
+        picked={!pageProjectId && pickedSet.has(entry.id) ? pickedIds.length : 0}
+        rows={rowController}
+        actions={listActions}
+      />
+    );
+  };
+  // A section's heading: the Pinned and Needs you headings fold their rows on the workspace's list.
+  const sectionHead = (sec: ListSection, pageProjectId: string | null): ReactNode =>
+    !pageProjectId && sec.key in FOLD_KEYS ? (
+      <button
+        type="button"
+        className="session-section-head session-section-fold"
+        aria-expanded={!foldedSections.has(sec.key)}
+        onClick={() => toggleFold(sec.key)}
+      >
+        {sec.title}
+        <RightOutlined
+          className={`session-section-chev${foldedSections.has(sec.key) ? '' : ' open'}`}
+          aria-hidden
+        />
+      </button>
     ) : (
-    <section key={sec.key} className={pageProjectId && sec.key === 'Coordinator' ? 'session-project-coordinator' : undefined}>
-      {sec.key === 'Pinned' ? (
-        <button
-          type="button"
-          className="session-section-head session-section-fold"
-          aria-expanded={!pinnedCollapsed}
-          onClick={togglePinned}
-        >
-          {sec.title}
-          <RightOutlined
-            className={`session-section-chev${pinnedCollapsed ? '' : ' open'}`}
-            aria-hidden
-          />
-        </button>
-      ) : (
-        <div className="session-section-head">
-          {sec.tag && (
-            <span className="session-section-dot" style={{ background: sec.tag.color }} />
-          )}
-          {sec.title}
-        </div>
-      )}
-      {sec.sessions.map((s) => {
-        if (s.kind === 'project') {
-          const coordinator = s.coordinator;
-          const openTarget = () => {
-            if (swipeClickGuard.current) { swipeClickGuard.current = false; return; }
-            if (swipeOpen) { setSwipeOpen(null); return; }
-            setMenuOpenId(null);
-            if (s.target.kind === 'project') enterProjectSessions(s.target.id);
-            else navigateWithPaneSlide('push', () =>
-              navigate(sessionItemPath(s.target), { state: stampFromList() }));
-          };
-          const drag = swipeDrag?.id === s.id ? swipeDrag : null;
-          const offset = drag?.dx ?? restingOffset(swipeOpen?.id === s.id ? swipeOpen.side : null,
-            { leadingWidth: SWIPE_ACTION_WIDTH, trailingWidth: SWIPE_ACTION_WIDTH });
-          return (
-            <SessionProjectListRow
-              key={s.id}
-              project={s}
-              active={s.members.some((member) => member.id === selectedId) ||
-                selectedSession?.projectMembership?.projectId === s.projectId}
-              onOpen={() => {
-                if (swipeClickGuard.current) { swipeClickGuard.current = false; return; }
-                if (swipeOpen) { setSwipeOpen(null); return; }
-                setMenuOpenId(null);
-                // A phone opens the coordinator's conversation itself, with no push into the project's
-                // page (owner 2026-11-11, board 5): the title bar's button brings that page up as a sheet.
-                // A row whose line says a member is waiting on you opens that member instead, at its
-                // waiting card (owner 2026-11-14, docs/mocks/project-row-opens-waiting) — and the
-                // coordinator itself, waiting on you with a question, opens at that card too
-                // (owner 2026-11-16, docs/mocks/coordinator-question-jump).
-                const waiting = s.line.tone === 'approval' && s.target.kind === 'session'
-                  ? s.target.id : null;
-                const opens = waiting ?? coordinator?.id;
-                setWaitingReveal(waiting);
-                if (isMobile && opens) navigateWithPaneSlide('push', () =>
-                  navigate(sessionPath(opens), { state: stampFromList() }));
-                else enterProjectSessions(s.projectId, opens);
-              }}
-              menuOpen={menuOpenId === s.id}
-              onMenuOpenChange={(open) => { setMenuOpenId(open ? s.id : null); if (open) setSwipeOpen(null); }}
-              swipe={isMobile && coordinator ? {
-                offset, dragging: !!drag,
-                onStart: (e) => onRowTouchStart(e, coordinator, false, s.id),
-                onMove: onRowTouchMove, onEnd: onRowTouchEnd, onCancel: onRowTouchCancel,
-                onAction: (action) => runSwipeAction(action, coordinator),
-              } : undefined}
-              // The menu stops its own clicks before they reach the row, which would open it.
-              menu={[
-                // A finished project's row can leave Open: Complete moves its coordinator and
-                // the members still open to Completed (§4.3; board 2026-11-07, part ④).
-                ...(effectiveView === 'open' && (s.status === 'DONE' || s.status === 'CANCELLED') ? [
-                  { key: 'complete', icon: <CheckOutlined />, label: SESSION_PROJECT_COPY.complete,
-                    onSelect: () => {
-                      setMenuOpenId(null);
-                      completeProjectMut.mutate({ projectId: s.projectId, memberIds: s.members.map((m: any) => m.id) });
-                    } },
-                  { key: 'divider-complete', type: 'separator' as const },
-                ] : []),
-                { key: 'session', label: SESSION_PROJECT_COPY.openSession, disabled: s.target.kind !== 'session',
-                  onSelect: () => { setMenuOpenId(null); openTarget(); } },
-                { key: 'sessions', label: SESSION_PROJECT_COPY.sessions,
-                  onSelect: () => { setMenuOpenId(null); enterProjectSessions(s.projectId, coordinator?.id); } },
-                { key: 'project', label: SESSION_PROJECT_COPY.openProject,
-                  onSelect: () => { setMenuOpenId(null); navigate(`/projects/${encodeId(s.projectId)}`); } },
-                { key: 'divider', type: 'separator' },
-                { key: 'pin', label: coordinator?.pinnedAt ? SESSION_PROJECT_COPY.unpin : SESSION_PROJECT_COPY.pin, disabled: !coordinator,
-                  onSelect: () => { setMenuOpenId(null); if (coordinator) runSwipeAction('pin', coordinator); } },
-                { key: 'move', label: SESSION_PROJECT_COPY.move, disabled: !coordinator,
-                  onSelect: () => { setMenuOpenId(null); if (coordinator) runSwipeAction('move', coordinator); } },
-              ]}
-            />
-          );
-        }
-        const actionSession = selectedSession?.id === s.id ? selectedSession : s;
-        const memberView = sessionRowView(actionSession, !!pageProjectId);
-        // A member whose project has no row here is a row of its own, filed by its own folder
-        // (owner 2026-11-07).
-        const mark = s.projectMark;
-        const movable = sessionMovable(s) || !!mark;
-        const swipeActions = sessionSwipeActions(memberView, movable);
-        const swipeSizes = swipeWidths(memberView, movable);
-        const canCompleteRow = sessionCapabilityOf(actionSession, 'canComplete', true);
-        const canRestoreRow = sessionCapabilityOf(actionSession, 'canRestore', true);
-        // Open and Completed rows open their transcript; only
-        // Trash rows stay closed.
-        const openable = memberView !== 'trash';
-        // The selected row may have a fresher detail payload than the list poll. Use the
-        // merged row for both status surfaces so the banner and its list warning point at
-        // the same canonical obligation during that refresh gap.
-        const watching = sessionWatching(watchingBySession, s.id);
-        const line = sessionLine(actionSession, openable, watching, recapsEnabled, runnerShownName);
-        const drag = swipeDrag?.id === s.id ? swipeDrag : null;
-        const swipeTx = drag
-          ? drag.dx
-          : restingOffset(swipeOpen?.id === s.id ? swipeOpen.side : null, swipeSizes);
-        // As on iOS, a full swipe runs the leading edge's first action only when it can run.
-        const canFullSwipe = memberView === 'open' ? canCompleteRow : canRestoreRow;
-        const swipeButtons = {
-          complete: { label: 'Complete', icon: <CheckOutlined />, disabled: !canCompleteRow },
-          restore: { label: 'Move to Open', icon: <UndoOutlined />, disabled: !canRestoreRow },
-          pin: s.pinnedAt
-            ? { label: 'Unpin', icon: <PushpinFilled />, disabled: false }
-            : { label: 'Pin', icon: <PushpinOutlined />, disabled: false },
-          share: { label: 'Share', icon: <ExportOutlined />, disabled: false },
-          move: { label: 'Move', icon: <FolderOutlined />, disabled: false },
-          delete: { label: 'Delete', icon: <DeleteOutlined />, disabled: false },
-          purge: { label: 'Delete Permanently', icon: <DeleteOutlined />, disabled: false },
-        };
-        // `close` closes the menu the item is in: the row's ⋯ menu or the one a held press opens;
-        // `kebab` reads that ⋯ when the item is picked.
-        const menuItem = (action: SwipeAction, close: () => void, kebab?: () => HTMLElement | null): MenuItem => ({
-          key: action,
-          icon: swipeButtons[action].icon,
-          disabled: swipeButtons[action].disabled,
-          danger: action === 'delete' || action === 'purge',
-          label: action === 'complete' ? (
-            <div className="session-menu-label">
-              <span>Complete</span>
-              <kbd>{COMPLETE_SESSION_HINT}</kbd>
-            </div>
-          ) : action === 'move' ? MOVE_COPY.action
-            : action === 'share' ? 'Share…'
-              : action === 'purge' ? 'Delete Permanently…'
-                : swipeButtons[action].label,
-          title: action === 'complete'
-            ? !canCompleteRow ? 'Complete unavailable right now'
-              : isSessionLive(actionSession) ? 'Ends the run and moves to Completed' : undefined
-            : action === 'restore' && !canRestoreRow ? 'Move to Open unavailable right now' : undefined,
-          // The menu stops its own clicks before they reach the row, which would open it.
-          onSelect: () => {
-            close();
-            runSwipeAction(action, s, kebab && { current: kebab() });
-          },
-        });
-        // Rename… opens a field rather than acting, so it is no swipe action (as on iOS) and
-        // sits with the other … items. A trashed session's title isn't edited (the header's
-        // isn't either).
-        const menuItems = (close: () => void, kebab?: () => HTMLElement | null): MenuItem[] =>
-          memberView === 'trash'
-            ? [menuItem('restore', close), { key: 'divider', type: 'separator' }, menuItem('purge', close, kebab)]
-            : [
-                ...swipeActions.leading.map((action) => menuItem(action, close, kebab)),
-                { key: 'divider', type: 'separator' },
-                { key: 'rename', icon: <EditOutlined />, label: 'Rename…', onSelect: () => {
-                  close();
-                  afterMenu(kebab?.(), () => setRenamingId(s.id));
-                } },
-                menuItem('share', close),
-                ...(movable ? [menuItem('move', close)] : []),
-                { key: 'divider-delete', type: 'separator' },
-                menuItem('delete', close, kebab),
-              ];
-        const renaming = renamingId === s.id;
+      <div className="session-section-head">
+        {sec.tag && (
+          <span className="session-section-dot" style={{ background: sec.tag.color }} />
+        )}
+        {sec.title}
+      </div>
+    );
+  // One item of the column (ColumnItem), or of a project's page (`pageProjectId`); `top` is the column's
+  // top block.
+  const columnItem = (item: ColumnItem, pageProjectId: string | null, top: () => ReactNode): ReactNode => {
+    switch (item.kind) {
+      case 'top':
+        return <div className="session-list-top">{top()}</div>;
+      case 'scheduled':
+        return scheduledRunsRowView();
+      case 'folder-edit':
+        return folderEditRow(item.folderId);
+      case 'folder':
+        return folderRowView(item.row);
+      case 'head':
+        return sectionHead(item.section, pageProjectId);
+      case 'landings':
+        return landingsSummary && pageProjectId ? (
+          <SessionProjectLandings summary={landingsSummary}
+            onOpen={() => navigateWithPaneSlide('push', () => navigate(
+              `/projects/${encodeId(pageProjectId)}/landings`, { state: stampFromList() },
+            ))} />
+        ) : null;
+      case 'coordinator':
         return (
-          <div
-            className={`session-row${openable ? '' : ' no-open'}${s.id === selectedId ? ' active' : ''}${menuOpenId === s.id ? ' menu-open' : ''}${renaming ? ' renaming' : ''}`}
-            key={s.id}
-            // While it is renamed, a press anywhere else on the row keeps the field's focus
-            // (leaving the field saves), and a click there doesn't open the row.
-            onMouseDown={(e) => {
-              if (renaming && !(e.target instanceof HTMLInputElement)) e.preventDefault();
-            }}
-            onClick={() => {
-              if (renaming) return;
-              if (swipeClickGuard.current) {
-                swipeClickGuard.current = false;
-                return; // this click merely ends a swipe
-              }
-              if (swipeOpen) {
-                setSwipeOpen(null); // a tap anywhere on an open row just closes it
-                return;
-              }
-              setMenuOpenId(null);
-              if (!openable) return;
-              // Picked in the phone's sheet: the sheet closes and the conversation turns into the member,
-              // in the open conversation's place, so ← still returns to the list behind it (board 5).
-              if (pageProjectId && sheetProjectId) {
-                setSheetProjectId(null);
-                navigate(sessionItemPath(actionSession, listSearch), { replace: true, state: window.history.state?.usr });
-                return;
-              }
-              navigateWithPaneSlide('push', () =>
-                navigate(sessionItemPath(actionSession, pageProjectId ? projectSearch : undefined), { state: stampFromList() }),
-              );
-            }}
-            onTouchStart={(e) => { if (!renaming) onRowTouchStart(e, actionSession, canFullSwipe, undefined, movable); }}
-            onTouchMove={onRowTouchMove}
-            onTouchEnd={onRowTouchEnd}
-            onTouchCancel={onRowTouchCancel}
-          >
-            {isMobile && pressMenu?.id === s.id && (
-              <Menu
-                open
-                side="bottom"
-                align="start"
-                // Where the finger is held: an empty mark the menu is placed against, not a control.
-                nativeButton={false}
-                popupClassName="session-row-menu session-press-menu"
-                onOpenChange={(open) => { if (!open) setPressMenu(null); }}
-                items={menuItems(() => setPressMenu(null))}
-                trigger={<span className="session-press-anchor" style={{ left: pressMenu.x, top: pressMenu.y }} />}
-              />
-            )}
-            {isMobile &&
-              (['leading', 'trailing'] as const).map((side) => (
-                <div
-                  key={side}
-                  className={`session-swipe-actions ${side}${drag ? ' dragging' : ''}${side === 'leading' && drag?.armed ? ' armed' : ''}`}
-                  style={{ width: Math.max(0, side === 'leading' ? swipeTx : -swipeTx) }}
-                >
-                  {swipeActionsOnScreen(side, swipeActions[side]).map((action) => (
-                    <button
-                      key={action}
-                      type="button"
-                      className={`session-swipe-action ${action}`}
-                      aria-label={swipeButtons[action].label}
-                      aria-disabled={swipeButtons[action].disabled}
-                      tabIndex={-1}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        runSwipeAction(action, s);
-                      }}
-                    >
-                      <span className="session-swipe-glyph">{swipeButtons[action].icon}</span>
-                      <span className="session-swipe-title" aria-hidden="true">
-                        {swipeButtons[action].label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))}
-            <div
-              className={`session-swipe${drag ? ' dragging' : ''}`}
-              style={swipeTx ? { transform: `translateX(${swipeTx}px)` } : undefined}
-            >
-              <span className="session-icon">
-                <StatusIcon session={actionSession} watching={watching?.word} machine={runnerShownName} />
-              </span>
-              <div className="session-main">
-                {renaming ? (
-                  <SessionRowRename
-                    title={s.title ?? ''}
-                    onDone={(title) => {
-                      setRenamingId(null);
-                      if (title) renameMut.mutate({ id: s.id, title });
-                    }}
-                  />
-                ) : (
-                  <>
-                    <SessionTitleRow session={s} hoverTipOpen={hoverTipOpen} />
-                    {/* One line under the title, and all of it is what the session is doing
-                        or waiting on, else its recap (sessionLine). Tags are filed and
-                        filtered by, not drawn on the row (the owner, 2026-10-22). */}
-                    <div className="session-sub">
-                      {/* A member whose project has no row in this workspace: the project's
-                          progress, which opens its sessions page (owner 2026-11-07). */}
-                      {mark && (
-                        <button
-                          type="button"
-                          className={`session-project-progress${mark.status === 'DONE' ? ' done' : ''}`}
-                          title={SESSION_PROJECT_COPY.markHint(mark.title)}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (swipeClickGuard.current) {
-                              swipeClickGuard.current = false;
-                              return;
-                            }
-                            if (swipeOpen) {
-                              setSwipeOpen(null);
-                              return;
-                            }
-                            enterProjectSessions(mark.projectId, s.id);
-                          }}
-                        >
-                          {mark.taskCounts ? (
-                            <>
-                              <SessionProjectProgressBar counts={mark.taskCounts} runningCount={mark.runningCount} />
-                              {SESSION_PROJECT_COPY.progress(mark.taskCounts.done, mark.taskCounts.total)}
-                            </>
-                          ) : mark.status}
-                        </button>
-                      )}
-                      <div
-                        className={`session-preview${line.tone === 'preview' ? '' : ` tone-${line.tone}`}`}
-                        title={line.hint}
-                      >
-                        {line.text}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-            <div className="session-right">
-              <div className="session-actions" onClick={(e) => e.stopPropagation()}>
-                <Menu
-                  side="bottom"
-                  align="end"
-                  popupClassName="session-row-menu"
-                  open={menuOpenId === s.id}
-                  onOpenChange={(open) => {
-                    setMenuOpenId((current) => open ? s.id : current === s.id ? null : current);
-                    if (open) setSwipeOpen(null);
-                  }}
-                  items={menuItems(() => setMenuOpenId(null), () => rowKebabs.current.get(s.id) ?? null)}
-                  trigger={
-                    <button
-                      ref={(node) => {
-                        if (node) rowKebabs.current.set(s.id, node);
-                        else rowKebabs.current.delete(s.id);
-                      }}
-                      type="button"
-                      className="session-kebab"
-                      aria-label="More actions"
-                    >
-                      <EllipsisOutlined />
-                    </button>
-                  }
-                />
-              </div>
-            </div>
-          </div>
+          <section className="session-project-coordinator">
+            {sectionHead(item.section, pageProjectId)}
+            {item.section.sessions.map((entry) => entryRow(entry, pageProjectId))}
+          </section>
         );
-      })}
-    </section>
-    )
-  );
+      case 'entry':
+        return entryRow(item.entry, pageProjectId);
+    }
+  };
+  // A project's page beside the conversation (its column, or a phone's sheet): the same items, all of
+  // them drawn — a project's page is its own sessions, a few rows.
+  const projectPageItems = (pageProjectId: string): ReactNode => [
+    { kind: 'top' as const, key: 'top' },
+    ...sectionItems(projectSections, true, !!landingsSummary),
+  ].map((item) => (
+    <div key={item.key} className="session-list-item">
+      {columnItem(item, pageProjectId, () => <>{projectPageTop(pageProjectId)}{projectPageEmpty}</>)}
+    </div>
+  ));
+
+  // The pinned strip, in the half asked for: its line goes to the cards that wait on the reader,
+  // drawn as the top capsule's first segment; its fold is a bar under the header (DecisionStrip).
+  const decisionStrip = (part: StripPart) => selectedId ? (
+    <SessionDecisionStrip
+      part={part}
+      onWaiting={part === 'line' ? setDecisionWaiting : undefined}
+      sessionId={selectedId}
+      projectId={selectedSession?.projectId ?? null}
+      cards={decisionCards}
+      confirmation={
+        openSettlementIn?.sessionId === selectedId ? openSettlementIn.question : false
+      }
+      // Named in the card's own words, with how long the run has waited — never a number
+      // first. Only when the card below is drawn in this session, so a press always arrives;
+      // and not while its report is still with its reviewer, which is somebody else's to look
+      // at first — the card is there, but nothing points the owner at it (contract §5 N1).
+      ownerConfirmation={
+        ownerWaiting && ownerConfirmation.data && ownerWaiting.review?.state !== 'UNDER_REVIEW'
+          ? {
+              title: ownerConfirmation.data.title,
+              ageSeconds: Math.max(
+                0,
+                Math.floor((Date.now() - Date.parse(ownerWaiting.requestedAt)) / 1000),
+              ),
+            }
+          : null
+      }
+      // The exception cards the owner presses, with how long each has been theirs and which
+      // side of the reader it sits on now: unlike a question, one can be above.
+      needsYou={ownerExceptionRows.map((row) => ({
+        row,
+        need: selectedSession?.ownerItems?.find((item: any) => item.itemId === row.itemId)?.need
+          ?? null,
+        ageSeconds: (() => {
+          const at = Date.parse(row.escalatedAt ?? row.waitingSince);
+          return Number.isFinite(at)
+            ? Math.max(0, Math.floor((Date.now() - at) / 1000))
+            : null;
+        })(),
+        above: openItemsAbove.split(' ').includes(row.itemId),
+      }))}
+      // The strip states the fact and this takes the reader to the one place it can be
+      // answered: the card the server delivered into this conversation. A second set of
+      // buttons up here would be two faces racing for one answer.
+      onOpenCriteria={(row) => revealCriteriaCard(row.intentId)}
+      crossings={crossingCards.pointers}
+      // The coordinator's open questions, from the read `CoordinatorQuestions` draws their
+      // cards from at this conversation's foot, so the line and the cards cannot disagree.
+      questions={coordinatedProjectId ? coordinatorQuestions(openItems.data).map((row) => ({
+        itemId: row.itemId,
+        question: row.question?.question ?? row.title,
+        ageSeconds: (() => {
+          const at = Date.parse(row.waitingSince);
+          return Number.isFinite(at) ? Math.max(0, Math.floor((Date.now() - at) / 1000)) : null;
+        })(),
+      })) : []}
+      ownerRequests={ownerRequestPointers.map((request) => ({
+        ...request,
+        above: openItemsAbove.split(' ').includes(`owner-request-${request.id}`),
+      }))}
+    />
+  ) : null;
 
   return (
-    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute || landingsProjectId ? ' show-conversation' : ''}`}>
+    <div ref={setSplitEl} className={`workspace-split${selectedId || composingRoute || landingsProjectId ? ' show-conversation' : ''}${htmlColumnShown && htmlExpanded ? ' html-expanded' : ''}`}>
       {/* A machine with no workspace has no sessions to list: its setup page is the card alone. */}
       {!bareMachine && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
         {listProjectId ? projectPageHead(leaveProjectSessions, FOLDER_COPY.back(headWorkspaceName), <LeftOutlined />) : openFolder ? (
           // A folder's page: back to the workspace's list, the folder (and the workspace it is in),
           // and the folder's own two entries. It lists the view it was opened from.
-          <div className="session-col-head session-folder-head">
-            <button
-              type="button"
-              className="session-folder-back"
-              aria-label={FOLDER_COPY.back(headWorkspaceName)}
-              title={FOLDER_COPY.back(headWorkspaceName)}
-              onClick={() => leaveFolder()}
-            >
-              <LeftOutlined />
-            </button>
+          // A row dragged onto the head — the back control or the title — leaves the folder (No Folder).
+          <div
+            className={`session-col-head session-folder-head${dropHover === null ? ' drop-target' : ''}`}
+            {...folderDropProps(null)}
+          >
+            <Tooltip side="bottom" align="start" content={FOLDER_COPY.back(headWorkspaceName)}>
+              <button
+                type="button"
+                className="session-folder-back"
+                aria-label={FOLDER_COPY.back(headWorkspaceName)}
+                onClick={() => leaveFolder()}
+              >
+                <LeftOutlined />
+              </button>
+            </Tooltip>
             <span className="session-folder-titles">
               {folderEdit?.id === openFolder.id ? (
                 <input
@@ -10060,6 +12372,7 @@ export function WorkspaceView({
               )}
               <span className="session-folder-workspace">{headWorkspaceName}</span>
             </span>
+            {scopeMenu}
             <Menu
               side="bottom"
               align="end"
@@ -10076,31 +12389,34 @@ export function WorkspaceView({
           // The Scheduled runs folder's page: back to the workspace's list, and the folder's name. It lists the view
           // it was opened from, as a folder's page does.
           <div className="session-col-head session-folder-head">
-            <button
-              type="button"
-              className="session-folder-back"
-              aria-label={FOLDER_COPY.back(headWorkspaceName)}
-              title={FOLDER_COPY.back(headWorkspaceName)}
-              onClick={() => leaveFolder()}
-            >
-              <LeftOutlined />
-            </button>
+            <Tooltip side="bottom" align="start" content={FOLDER_COPY.back(headWorkspaceName)}>
+              <button
+                type="button"
+                className="session-folder-back"
+                aria-label={FOLDER_COPY.back(headWorkspaceName)}
+                onClick={() => leaveFolder()}
+              >
+                <LeftOutlined />
+              </button>
+            </Tooltip>
             <span className="session-folder-titles">
               <span className="session-folder-title">{SCHEDULED_RUNS_COPY.title}</span>
               <span className="session-folder-workspace">{headWorkspaceName}</span>
             </span>
+            {scopeMenu}
           </div>
         ) : (
           <div className="session-col-head">
             {managedHeadRow ? (
               // The managed runner's dot is its shared state: grey asleep, never the dot of an offline runner.
-              <span
-                className={`workspace-status-dot managed-mark--${managedHeadRow.tone}`}
-                role="img"
-                aria-label={managedHeadRow.label}
-                title={managedHeadRow.detail ? `${managedHeadRow.label} · ${managedHeadRow.detail}` : managedHeadRow.label}
-                data-managed-kind={managedHeadRow.kind}
-              />
+              <Tooltip content={managedHeadRow.detail ? `${managedHeadRow.label} · ${managedHeadRow.detail}` : managedHeadRow.label} side="bottom" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+                <span
+                  className={`workspace-status-dot managed-mark--${managedHeadRow.tone}`}
+                  role="img"
+                  aria-label={managedHeadRow.label}
+                  data-managed-kind={managedHeadRow.kind}
+                />
+              </Tooltip>
             ) : (
               <span className={`workspace-status-dot ${runner.online ? 'online' : ''}`} />
             )}
@@ -10109,23 +12425,7 @@ export function WorkspaceView({
                 chip row — both read as clutter in a narrow column, and Open is nearly always
                 the answer. The trigger names the current view so a list scoped to
                 Completed/Trash always explains itself. (The native clients still tab.) */}
-            <Menu
-              side="bottom"
-              align="end"
-              nativeButton={false}
-              popupClassName="session-scope-popup"
-              items={scopeItems}
-              trigger={
-                <span
-                  ref={scopeTrigger}
-                  className={`session-scope-menu${shownView !== 'open' || tagFilter || groupByTag ? ' on' : ''}`}
-                  title="Switch view, filter and group"
-                >
-                  {SESSION_VIEWS.find((v) => v.value === shownView)?.label}
-                  <DownOutlined />
-                </span>
-              }
-            />
+            {scopeMenu}
           </div>
         )}
         {openFolder && folderEdit?.id === openFolder.id && folderEdit.error && (
@@ -10140,7 +12440,43 @@ export function WorkspaceView({
             the header. ⌘K stays the primary way in; this is the only one on a touch device, where
             there's no keyboard to press it with and a `title` tooltip never shows — so the label
             and the target size have to carry it. */}
-        {!listProjectId && <div
+        {/* Rows picked with Shift/⌘-click: the field gives way to what can be done to them all. */}
+        {!listProjectId && pickedIds.length > 0 && (
+          <div className="session-picked-bar" role="toolbar" aria-label="Selected sessions">
+            {/* Gmail's select-all: "—" while some loaded rows are picked, a tick once all are; a press
+                picks all, or lets go of all. */}
+            <Checkbox
+              className="session-picked-all"
+              checked={pickedIds.length === pickableIds.length}
+              indeterminate={pickedIds.length < pickableIds.length}
+              aria-label={pickedIds.length === pickableIds.length ? PICKED_COPY.clear : PICKED_COPY.selectAll}
+              onCheckedChange={() => {
+                if (pickedIds.length === pickableIds.length) clearPicked();
+                else setPicked(new Set(pickableIds));
+              }}
+            />
+            <span className="session-picked-count">
+              {pickedIds.length}<span className="session-picked-word"> selected</span>
+            </span>
+            {effectiveView === 'trash' ? (
+              <>
+                <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
+                <Button size="small" variant="primary" danger onClick={() => runPicked('purge')}>Delete…</Button>
+              </>
+            ) : (
+              <>
+                {effectiveView === 'completed'
+                  ? <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
+                  : <Button size="small" onClick={() => runPicked('complete')}>Complete</Button>}
+                <Button size="small" variant="primary" danger onClick={() => runPicked('delete')}>Move to Trash</Button>
+              </>
+            )}
+            <Tooltip content={PICKED_COPY.clear} side="bottom" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <Button size="small" variant="text" icon={<CloseOutlined />} aria-label={PICKED_COPY.clear} onClick={clearPicked} />
+            </Tooltip>
+          </div>
+        )}
+        {!listProjectId && pickedIds.length === 0 && <div
           className="session-search"
           role="button"
           tabIndex={0}
@@ -10152,44 +12488,90 @@ export function WorkspaceView({
           }}
         >
           <SearchOutlined />
-          <span>Search sessions</span>
+          {/* On a folder's page the palette opens scoped to it, and the field says so. */}
+          <span className="session-search-label">{openFolder ? FOLDER_COPY.searchIn(openFolder.name) : 'Search sessions'}</span>
           {!isMobile && <kbd className="session-search-kbd">{SEARCH_HINT}</kbd>}
         </div>}
+        {/* Trash says what it holds and offers to empty it, behind a confirmation. */}
+        {!listProjectId && effectiveView === 'trash' && !listEmpty && !loadingSessions && (
+          <div className="session-trash-line">
+            <span>{PICKED_COPY.retention}</span>
+            <button type="button" className="session-trash-empty" onClick={emptyTrash}>Empty Trash…</button>
+          </div>
+        )}
+        {/* A folder's page names its tag filter under the field too, with one click to clear it: the
+            page's narrow head has no room to spell the tag out in the trigger. */}
+        {(openFolder || onScheduledRuns) && activeTag && (
+          <div className="session-tag-chips">
+            <Tooltip content={FOLDER_COPY.clearTag(activeTag.name)} side="bottom" align="start">
+              <button
+                type="button"
+                className="session-tag-chip"
+                aria-label={FOLDER_COPY.clearTag(activeTag.name)}
+                onClick={() => setTagFilter(null)}
+              >
+                <span className="session-section-dot" style={{ background: activeTag.color }} />
+                <span className="session-tag-chip-name">{activeTag.name}</span>
+                <CloseOutlined />
+              </button>
+            </Tooltip>
+          </div>
+        )}
         <div
-          className="workspace-sessions session-col-list autohide-scrollbar"
+          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}`}
           ref={listRef}
-          onScroll={onSessionListScroll}
+          {...listDragProps}
         >
-          {listProjectId && projectPageTop(listProjectId)}
-          {listProjectId
-            ? projectPageEmpty
-            : openFolder
-            ? listedSessions.length === 0 &&
-              !loadingSessions && <div className="chat-note">No sessions in this folder.</div>
-            : onScheduledRuns
-            ? listedSessions.length === 0 &&
-              !loadingSessions && <div className="chat-note">{SCHEDULED_RUNS_COPY.empty}</div>
-            : visibleSessions.length === 0 &&
-              !loadingSessions && (
-                <div className="chat-note">
-                  {tagFilter
-                    ? 'No sessions with this tag.'
-                    : view === 'open'
-                      ? 'No sessions yet.'
-                      : view === 'completed'
-                        ? 'No completed sessions.'
-                        : 'Trash is empty.'}
-                </div>
-              )}
-          {/* The workspace's folders on top (§3.3), New Folder…'s field above them while it is
-              open. A folder row reports for the sessions filed in it, which the time sections
+          {/* Everything the column draws, windowed: the rows near the viewport are mounted, the rest are
+              measured space (SessionListWindow). The top block holds a terminal asking to be approved — one
+              Needs you row over the list, to its machine's page (board 02 ③) — a project page's cards, and
+              the empty list's note. The workspace's folders come next (§3.3), New Folder…'s field above them
+              while it is open: a folder row reports for the sessions filed in it, which the time sections
               below leave out. */}
-          {!listProjectId && !openFolder && !onScheduledRuns && scheduledRuns.length > 0 && scheduledRunsRowView()}
-          {!listProjectId && !openFolder && folderEdit?.id === null && folderEditRow(null)}
-          {!listProjectId && !onScheduledRuns && folderListing?.folders.map((row) =>
-            folderEdit?.id === row.folder.id ? folderEditRow(row.folder.id) : folderRowView(row),
-          )}
-          {sections.map((sec) => renderSection(sec, listProjectId))}
+          <SessionListWindow
+            handle={listWindowRef}
+            scrollRef={listRef}
+            items={listItems}
+            // A phone shows the list or a conversation, not both.
+            hidden={isMobile && (!!selectedId || !!composingRoute || !!landingsProjectId)}
+            keepMounted={listKeepMounted}
+            onScrolled={onSessionListScroll}
+            renderItem={(item) => columnItem(item, listProjectId, () => (
+              <>
+                {!listProjectId && <TerminalsNeedsYouRow />}
+                {listProjectId && projectPageTop(listProjectId)}
+                {listProjectId
+                  ? projectPageEmpty
+                  : openFolder || onScheduledRuns
+                  ? listedSessions.length === 0 &&
+                    !loadingSessions && (
+                      <div className="chat-note">
+                        {openFolder
+                          ? folderPageEmpty(effectiveView, activeTag?.name ?? null)
+                          : activeTag ? folderPageEmpty(effectiveView, activeTag.name, SCHEDULED_RUNS_COPY.title)
+                            : SCHEDULED_RUNS_COPY.empty}
+                        {activeTag && (
+                          <button type="button" className="chat-note-action" onClick={() => setTagFilter(null)}>
+                            {FOLDER_COPY.clearFilter}
+                          </button>
+                        )}
+                      </div>
+                    )
+                  : listEmpty &&
+                    !loadingSessions && (
+                      <div className="chat-note">
+                        {tagFilter
+                          ? 'No sessions with this tag.'
+                          : view === 'open'
+                            ? 'No sessions yet.'
+                            : view === 'completed'
+                              ? 'No completed sessions.'
+                              : 'Trash is empty.'}
+                      </div>
+                    )}
+              </>
+            ))}
+          />
           {/* Foot of the loaded window while a page is in flight, so a scroll that outruns the
               fetch (or a switch to a workspace not yet cached) shows progress rather than an
               abrupt end of list. */}
@@ -10249,7 +12631,7 @@ export function WorkspaceView({
         <>
         {/* A machine with no workspace: the card says whose it is, so no session title above it. A phone keeps the
             header for its way back. */}
-        {(!bareMachine || isMobile) && <div className="workspace-header">
+        {(!bareMachine || isMobile) && !draftHeaderless && <div className={`workspace-header${headerJumpShown ? ' has-jump' : ''}`}>
           {isMobile && (
             <button
               type="button"
@@ -10271,110 +12653,121 @@ export function WorkspaceView({
             </button>
           )}
           <div className="workspace-header-main">
-            {selected?.taskId && !composing && (
-              <button
-                type="button"
-                className="workspace-header-task"
-                title={`Back to task · ${selected.taskTitle ?? ''}`}
-                onClick={() => openTaskOverPage(encodeId(selected.taskId))}
-              >
-                <ArrowLeftOutlined />
-                <span className="workspace-header-task-name">{selected.taskTitle ?? 'Back to task'}</span>
-              </button>
-            )}
-            {projectBack && !composing && (
-              <button
-                type="button"
-                className="workspace-header-task"
-                title={projectBack.title ? `Back to project · ${projectBack.title}` : 'Back to project'}
-                onClick={() => navigate(projectBack.path)}
-              >
-                <ArrowLeftOutlined />
-                <span className="workspace-header-task-name">{projectBack.title ?? 'Back to project'}</span>
-              </button>
-            )}
-            <div className="workspace-title-line">
-              {editingTitle && selected && !composing ? (
-                <>
-                  <span ref={titleMirrorRef} className="workspace-name-mirror" aria-hidden="true">
-                    {titleDraft || ' '}
-                  </span>
-                  <input
-                    className="workspace-name-input"
-                    style={{ width: titleInputW }}
-                    autoFocus
-                    value={titleDraft}
-                    onChange={(e) => setTitleDraft(e.target.value)}
-                    onFocus={(e) => {
-                      // Select all (double-click-to-rename = type replaces), but anchor the
-                      // caret at the START so a long title shows its head, not its tail. The
-                      // anchor alone doesn't scroll: Chromium keeps the field at the end it
-                      // focused at.
-                      const el = e.currentTarget;
-                      el.setSelectionRange(0, el.value.length, 'backward');
-                      el.scrollLeft = 0;
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing) return; // let the IME (e.g. pinyin) keep Enter
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        e.currentTarget.blur();
-                      } else if (e.key === 'Escape') {
-                        e.preventDefault();
-                        cancelTitleEdit.current = true;
-                        e.currentTarget.blur();
-                      }
-                    }}
-                    onBlur={() => {
-                      setEditingTitle(false);
-                      if (cancelTitleEdit.current) {
-                        cancelTitleEdit.current = false;
-                        return;
-                      }
-                      const t = titleDraft.trim();
-                      // Entering rename mode and committing is an explicit ownership choice even
-                      // when the text is unchanged: the server uses that same-text write to opt a
-                      // project-managed title out of future synchronization (the ABA case).
-                      if (t) renameMut.mutate({ id: selected.id, title: t });
-                    }}
-                  />
-                </>
-              ) : (
-                <div
-                  className="workspace-name"
-                  {...(selected && !selectedTrashed && !composing
-                    ? {
-                        onDoubleClick: () => {
-                          setTitleDraft(selected.title);
-                          setEditingTitle(true);
-                        },
-                        title: 'Double-click to rename',
-                      }
-                    : {})}
+            <div className={`workspace-title-line${isMobile && capsuleMounted && topPillShown ? ' shows-jump' : ''}`}>
+              {/* Off the tail, a phone's capsule takes this row — the iOS console's nav-bar principal —
+                  and the title and its badges step aside (`.shows-jump`), so the header is one row in
+                  both states. It stays mounted whether or not it shows: the strip's line inside it is
+                  what tells the capsule when something waits. */}
+              {isMobile && capsuleMounted && (
+                <div className="workspace-title-jump" hidden={!topPillShown}>{topPill(decisionStrip('line'))}</div>
+              )}
+              {selected && !selectedTrashed && !composing ? (
+                // A click opens the session's settings, and again closes them (docs/mocks/session-settings-column ③);
+                // it is renamed there, in the Name field.
+                // It looks the same hovered as at rest: no ground, no ›, no tooltip (docs/mocks/session-title-hover).
+                <button
+                  type="button"
+                  className="workspace-name workspace-name-button"
+                  aria-label="Session settings"
+                  aria-expanded={settingsOpen}
+                  onClick={() => {
+                    // One column at a time beside the conversation (docs/mocks/session-task-column).
+                    if (!settingsOpen && taskOverPage) closeTaskOverPage();
+                    setSettingsOpen((open) => !open);
+                  }}
                 >
+                  <span className="workspace-name-text">{selected.title}</span>
+                </button>
+              ) : (
+                <div className="workspace-name">
                   {composing
                     ? 'New session'
                     : (selected?.title ?? (selectedMissing ? 'Session not found' : selectedId ? 'Starting…' : headWorkspaceName))}
                 </div>
               )}
-              {!composing && (
-                <CoordinatorBadge projectId={selectedSession?.projectId} />
+              {/* docs/mocks/session-header-project-link (C): a coordinator session is named after its project, so the
+                  way to the project page is the Coordinator badge itself, not a second line repeating the title. */}
+              {!composing && projectBack && (
+                <Tooltip content={projectBack.title ? `Open project · ${projectBack.title}` : 'Open project'} side="bottom" align="start">
+                  <button
+                    type="button"
+                    className="coordinator-badge coordinator-badge-link"
+                    aria-label={projectBack.title ? `Coordinator · Open project ${projectBack.title}` : 'Coordinator · Open project'}
+                    onClick={() => navigate(projectBack.path)}
+                  >
+                    Coordinator
+                    <RightOutlined aria-hidden />
+                  </button>
+                </Tooltip>
               )}
-              {!composing && selected && selectedShared && (
-                <button
-                  type="button"
-                  className="session-shared-pill"
-                  title="Anyone with the link can view this session — open its sharing settings"
-                  onClick={() => setShareOpen(true)}
-                >
-                  <GlobalOutlined /> Shared · Live
-                </button>
+              {/* As the Coordinator badge does for a project: a task's session is named after its task, so the way to
+                  the task is a Task badge beside the title, not a second line repeating it. */}
+              {!composing && selected?.taskId && (
+                <Tooltip content={selected.taskTitle ? `Open task · ${selected.taskTitle}` : 'Open task'} side="bottom">
+                  <button
+                    type="button"
+                    className="coordinator-badge coordinator-badge-link"
+                    aria-label={selected.taskTitle ? `Task · Open task ${selected.taskTitle}` : 'Task · Open task'}
+                    // A second press closes the task beside the conversation (docs/mocks/session-task-column);
+                    // opening it takes the column session settings had.
+                    aria-pressed={selectedTaskOpen}
+                    onClick={() => {
+                      // Closed or opened here, the choice is this conversation's (lib/taskRunSidebar).
+                      if (selectedTaskOpen) {
+                        rememberTaskRunSidebar(selected.id, true);
+                        closeTaskOverPage();
+                        return;
+                      }
+                      rememberTaskRunSidebar(selected.id, false);
+                      setSettingsOpen(false);
+                      openTaskOverPage(encodeId(selected.taskId));
+                    }}
+                  >
+                    Task
+                    <RightOutlined aria-hidden />
+                  </button>
+                </Tooltip>
+              )}
+              {/* docs/mocks/session-header-compact: a wide window says Shared on the Share button beside ⋯. */}
+              {isMobile && !composing && selected && selectedShared && (
+                <Tooltip content="Anyone with the link can view this session — open its sharing settings" side="bottom">
+                  <button
+                    type="button"
+                    className="session-shared-pill"
+                    onClick={() => setShareOpen(true)}
+                  >
+                    <GlobalOutlined /> Shared · Live
+                  </button>
+                </Tooltip>
               )}
               {!composing && selectedId && !selectedTrashed && !selectedMissing && (
-                <SessionWatchBadges sessionId={selectedId} />
+                // Follow is a ⋯ item on every width now: the phone header has no line to carry the pill.
+                <SessionWatchBadges sessionId={selectedId} follow={false} />
+              )}
+              {/* The status line is gone from a wide header, so a handoff in flight says so beside the title. */}
+              {!isMobile && !composing && handingOver && (
+                <span className="coordinator-badge">{COORDINATOR_HANDOFF_COPY.badgeHandingOver}</span>
+              )}
+              {/* Only a failed connection is said here; Connected, Starting and Not reported stay on the ⋯ row. */}
+              {!composing && selected && !selectedTrashed && selectedAgentToolsStatus.tone === 'bad' && (
+                <Tooltip content="The agent here cannot reach Orbit's tools — open Agent tools" side="bottom">
+                  <button
+                    type="button"
+                    className="session-agent-tools-pill"
+                    onClick={() => setAgentToolsOpen(true)}
+                  >
+                    <span className="session-agent-tools-pill-dot" aria-hidden />
+                    Agent tools {selectedAgentToolsStatus.word.toLowerCase()}
+                  </button>
+                </Tooltip>
               )}
             </div>
-            <div className="workspace-sub">{headSub}</div>
+            {/* A session's header is the title's row alone (owner, 2026-11-26): the run word, the lifecycle,
+                the time and the tags that sat under it on a phone are in ⋯ and the session's settings now.
+                A header with no session row keeps its line — a machine draft says where it will run. */}
+            {!selected && !(composing && !machineDraft) && <div className="workspace-sub">
+              {headSub}
+            </div>}
             {/* A run of a task forked from a session says where its checkout came from, in the
                 server's own words (docs/task-fork-from-session-design.md §2.3). */}
             {!composing && detailForSelected?.forkSource && (
@@ -10386,22 +12779,30 @@ export function WorkspaceView({
           {selected && !composing && (
             <>
               {titleBarProjectId && !selectedTrashed && (
-                <Button variant="text" className="workspace-header-project"
-                  icon={titleBarActive
-                    ? <LoadingOutlined spin style={{ color: 'var(--brand)' }} />
-                    : <SidebarNavIcon name="projects" />}
-                  title={PROJECT_COLUMN_COPY.label} aria-label={PROJECT_COLUMN_COPY.label}
-                  aria-pressed={titleBarPageShown}
-                  onClick={isMobile ? () => setSheetProjectId(titleBarProjectId) : toggleProjectColumn}>
-                  {titleBarSessionCount ?? undefined}
-                </Button>
+                <Tooltip content={PROJECT_COLUMN_COPY.label} side="bottom" align="end">
+                  <Button variant="text" className="workspace-header-project"
+                    icon={titleBarActive
+                      ? <LoadingOutlined spin style={{ color: 'var(--brand)' }} />
+                      : <SidebarNavIcon name="projects" />}
+                    aria-label={PROJECT_COLUMN_COPY.label}
+                    aria-pressed={titleBarPageShown}
+                    onClick={isMobile ? () => setSheetProjectId(titleBarProjectId) : toggleProjectColumn}>
+                    {titleBarSessionCount ?? undefined}
+                  </Button>
+                </Tooltip>
               )}
+              {/* docs/mocks/session-header-share-more: ⋯ then Share, one tight pair at the header's right edge. Their own
+                  group, so the focus guards the open menu puts after its trigger take no gap and move nothing. */}
+              <div className="workspace-header-actions">
               <Menu
                 side="bottom"
                 align="end"
                 popupClassName="workspace-header-menu"
                 open={headerMenuOpen}
-                onOpenChange={setHeaderMenuOpen}
+                onOpenChange={(open) => {
+                  setHeaderMenuOpen(open);
+                  if (!open) setHeaderTagsOpen(false);
+                }}
                 items={
                   selectedTrashed
                     ? [
@@ -10428,91 +12829,44 @@ export function WorkspaceView({
                         },
                       ]
                     : [
-                        // Keyboard-only would leave the feature undiscoverable, and unreachable
-                        // for anyone on a trackpad-and-touch device.
-                        {
-                          key: 'find',
-                          icon: <SearchOutlined />,
-                          label: `Find in session · ${FIND_HINT}`,
-                          onSelect: () => {
-                            setHeaderMenuOpen(false);
-                            afterMenu(headerMore.current, openSessionFind);
-                          },
-                        },
-                        // What the agent here can reach in Orbit and what it was told (AgentToolsDrawer), with the
-                        // connection's word on the row so it is seen without opening it.
-                        {
-                          key: 'agent-tools',
-                          icon: <ApiOutlined />,
-                          label: (() => {
-                            const status = agentToolsMenuStatus(
-                              detailForSelected?.agentTools,
-                              detailForSelected?.engine ?? selectedSession?.engine,
-                            );
-                            return (
-                              <span className="scope-menu-row">
-                                Agent tools
-                                <span className={`scope-menu-value agent-tools-menu-status is-${status.tone}`}>{status.word}</span>
-                              </span>
-                            );
-                          })(),
-                          onSelect: () => {
-                            setHeaderMenuOpen(false);
-                            setAgentToolsOpen(true);
-                          },
-                        },
-                        ...(sessionTags.length > 0
-                          ? [
-                              {
-                                key: 'tags',
-                                type: 'group' as const,
-                                label: 'Tags',
-                                children: sessionTags.map((t) => ({
-                                  key: t.id,
-                                  disabled: setTagsMut.isPending,
-                                  // A tag is added or taken off, and the menu stays open for the next one.
-                                  selected: selectedSessionTagIds.includes(t.id),
-                                  closeOnSelect: false,
-                                  onSelect: () => toggleTag(t.id),
-                                  label: (
-                                    <span className="scope-menu-row">
-                                      <span className="scope-tag-label">
-                                        <span
-                                          className="session-section-dot"
-                                          style={{ background: t.color }}
-                                        />
-                                        {t.name}
-                                      </span>
-                                      {checkSlot(selectedSessionTagIds.includes(t.id))}
-                                    </span>
-                                  ),
-                                })),
-                              },
-                            ]
-                          : []),
-                        { key: 'divider-2', type: 'separator' as const },
-                        // A Completed session is retained, not gone — offer the same move
-                        // its row has in Completed, so it can return to Open in place.
+                        // docs/mocks/session-header-menu: organize, share, inspect, delete — a menu as tall
+                        // however many tags the owner has. The lifecycle move leads, in one place either way.
                         ...(selectedCompleted
-                          ? [
-                              {
-                                key: 'restore',
-                                icon: <UndoOutlined />,
-                                label: 'Move to Open',
-                                disabled: !selectedCanRestore,
+                          ? [{
+                              key: 'restore',
+                              icon: <UndoOutlined />,
+                              label: 'Move to Open',
+                              disabled: !selectedCanRestore,
+                              onSelect: () => {
+                                setHeaderMenuOpen(false);
+                                requestRestore(selected);
+                              },
+                            }]
+                          : selectedLifecycleState === 'OPEN'
+                            ? [{
+                                key: 'complete',
+                                icon: <CheckOutlined />,
+                                label: 'Complete',
+                                disabled: !selectedCanComplete,
                                 onSelect: () => {
                                   setHeaderMenuOpen(false);
-                                  requestRestore(selected);
+                                  requestComplete(selected);
                                 },
-                              },
+                              }]
+                            : []),
+                        // The same editor a double-click on the title opens, which nothing on screen announces;
+                        // then filing it, beside the other move it can make (§2). Only where the lifecycle lets it move.
+                        ...(selectedCompleted || selectedLifecycleState === 'OPEN'
+                          ? [
                               {
                                 key: 'rename',
                                 icon: <EditOutlined />,
                                 label: 'Rename…',
+                                // Opens the settings with their Name field selected, where a session is renamed.
                                 onSelect: () => {
                                   setHeaderMenuOpen(false);
-                                  setTitleDraft(selected.title);
-                                  afterMenu(headerMore.current, () => setEditingTitle(true));
+                                  setSettingsOpen(true);
+                                  afterMenu(headerMore.current, () => setSettingsNameFocus((n) => n + 1));
                                 },
                               },
                               {
@@ -10521,60 +12875,40 @@ export function WorkspaceView({
                                 label: MOVE_COPY.action,
                                 onSelect: () => openMove(selectedSession ?? selected),
                               },
-                              {
-                                key: 'settings',
-                                icon: <SettingOutlined />,
-                                label: 'Settings…',
-                                onSelect: () => {
-                                  setHeaderMenuOpen(false);
-                                  setSettingsOpen(true);
-                                },
-                              },
-                              { key: 'divider-3', type: 'separator' as const },
                             ]
-                          : selectedLifecycleState === 'OPEN'
-                            ? [
-                                {
-                                  key: 'complete',
-                                  icon: <CheckOutlined />,
-                                  label: 'Complete',
-                                  disabled: !selectedCanComplete,
-                                  onSelect: () => {
-                                    setHeaderMenuOpen(false);
-                                    requestComplete(selected);
-                                  },
-                                },
-                                // The same editor a double-click on the title opens, which nothing
-                                // on screen announces.
-                                {
-                                  key: 'rename',
-                                  icon: <EditOutlined />,
-                                  label: 'Rename…',
-                                  onSelect: () => {
-                                    setHeaderMenuOpen(false);
-                                    setTitleDraft(selected.title);
-                                    afterMenu(headerMore.current, () => setEditingTitle(true));
-                                  },
-                                },
-                                // Filing it, beside the other move it can make (§2).
-                                {
-                                  key: 'move',
-                                  icon: <FolderOutlined />,
-                                  label: MOVE_COPY.action,
-                                  onSelect: () => openMove(selectedSession ?? selected),
-                                },
-                                {
-                                  key: 'settings',
-                                  icon: <SettingOutlined />,
-                                  label: 'Settings…',
-                                  onSelect: () => {
-                                    setHeaderMenuOpen(false);
-                                    setSettingsOpen(true);
-                                  },
-                                },
-                                { key: 'divider-4', type: 'separator' as const },
-                              ]
-                            : []),
+                          : []),
+                        // A level of its own with a search, so the library's size never sets the menu's height.
+                        {
+                          key: 'tags',
+                          icon: <TagOutlined />,
+                          textValue: 'Tags',
+                          label: (
+                            <span className="scope-menu-row">
+                              Tags
+                              {selectedSessionTagIds.length > 0 && (
+                                <span className="scope-menu-value">{selectedSessionTagIds.length}</span>
+                              )}
+                            </span>
+                          ),
+                          open: headerTagsOpen,
+                          onOpenChange: setHeaderTagsOpen,
+                          popupClassName: 'session-tags-level',
+                          children: headerTagLevel.children,
+                          levelHeader: headerTagLevel.levelHeader,
+                          levelFooter: headerTagLevel.levelFooter,
+                        },
+                        // Every width: the phone header has no second line, so the pill that used
+                        // to say Follow there is this item now.
+                        {
+                          key: 'follow',
+                          icon: <EyeOutlined />,
+                          label: 'Follow…',
+                          onSelect: () => {
+                            setHeaderMenuOpen(false);
+                            setFollowOpen(true);
+                          },
+                        },
+                        { key: 'divider-share', type: 'separator' as const },
                         // Two words for two links (docs/share-links-design.md §8): Copy link is
                         // the signed-in address, for yourself; Share… is the public one. Keeping a
                         // copy needs neither: Download HTML reads the transcript as its owner.
@@ -10587,7 +12921,8 @@ export function WorkspaceView({
                             copySessionLink(selected);
                           },
                         },
-                        {
+                        // A wide window has Share on its own button beside ⋯ (docs/mocks/session-header-compact).
+                        ...(isMobile ? [{
                           key: 'share',
                           icon: <GlobalOutlined className={selectedShared ? 'session-share-icon-live' : undefined} />,
                           label: selectedShared ? (
@@ -10601,7 +12936,7 @@ export function WorkspaceView({
                             setHeaderMenuOpen(false);
                             setShareOpen(true);
                           },
-                        },
+                        }] : []),
                         {
                           key: 'download-html',
                           icon: <DownloadOutlined />,
@@ -10612,7 +12947,52 @@ export function WorkspaceView({
                             void downloadHtml(selectedSession ?? selected);
                           },
                         },
-                        { key: 'divider-5', type: 'separator' },
+                        { key: 'divider-inspect', type: 'separator' as const },
+                        // Keyboard-only would leave the feature undiscoverable, and unreachable
+                        // for anyone on a trackpad-and-touch device.
+                        {
+                          key: 'find',
+                          icon: <SearchOutlined />,
+                          textValue: 'Find in session',
+                          label: (
+                            <span className="scope-menu-row">
+                              Find in session
+                              <span className="scope-menu-value">{FIND_HINT}</span>
+                            </span>
+                          ),
+                          onSelect: () => {
+                            setHeaderMenuOpen(false);
+                            afterMenu(headerMore.current, openSessionFind);
+                          },
+                        },
+                        // What the agent here can reach in Orbit and what it was told (AgentToolsDrawer), with the
+                        // connection's word on the row so it is seen without opening it.
+                        {
+                          key: 'agent-tools',
+                          icon: <ApiOutlined />,
+                          label: (
+                            <span className="scope-menu-row">
+                              Agent tools
+                              <span className={`scope-menu-value agent-tools-menu-status is-${selectedAgentToolsStatus.tone}`}>{selectedAgentToolsStatus.word}</span>
+                            </span>
+                          ),
+                          onSelect: () => {
+                            setHeaderMenuOpen(false);
+                            setAgentToolsOpen(true);
+                          },
+                        },
+                        ...(selectedCompleted || selectedLifecycleState === 'OPEN'
+                          ? [{
+                              key: 'settings',
+                              icon: <SettingOutlined />,
+                              label: 'Session settings…',
+                              onSelect: () => {
+                                setHeaderMenuOpen(false);
+                                setSettingsOpen(true);
+                              },
+                            }]
+                          : []),
+                        { key: 'divider-delete', type: 'separator' },
                         {
                           key: 'delete',
                           icon: <DeleteOutlined />,
@@ -10625,12 +13005,40 @@ export function WorkspaceView({
                         },
                       ]
                 }
-                trigger={<Button ref={headerMore} variant="text" icon={<MoreOutlined />} title="More actions" />}
+                tooltip="More actions"
+                trigger={<Button ref={headerMore} variant="text" className="workspace-header-more" icon={<HeaderMoreIcon />} aria-label="More actions" />}
               />
+              {!isMobile && !selectedTrashed && (
+                // The app's tooltip, as on ⋯, not the browser's own (`title`).
+                <Tooltip side="bottom" align="end" content={selectedShared ? 'Shared · Live — anyone with the link can view' : 'Share…'}>
+                  <Button
+                    variant="text"
+                    className={`workspace-header-share${selectedShared ? ' is-live' : ''}`}
+                    icon={<HeaderShareIcon />}
+                    aria-label={selectedShared ? 'Shared · Live' : 'Share…'}
+                    onClick={() => setShareOpen(true)}
+                  />
+                </Tooltip>
+              )}
+              </div>
             </>
+          )}
+          {/* Off the live tail, a wide window draws the transcript's top pill here, centred in the
+              header row instead of floating over the messages; a phone draws it in the title's row
+              (`.workspace-title-jump`). */}
+          {!isMobile && capsuleMounted && (
+            <div className="workspace-header-jump" hidden={!topPillShown}>
+              {topPill(decisionStrip('line'))}
+            </div>
           )}
         </div>}
 
+        {followOpen && selectedId && (
+          <WatchEditorModal
+            mode={{ kind: 'create', targets: [{ kind: 'SESSION', id: selectedId }] }}
+            onClose={() => setFollowOpen(false)}
+          />
+        )}
         {selected && !composing && (
           <AgentToolsDrawer
             mode="session"
@@ -10638,7 +13046,9 @@ export function WorkspaceView({
             onClose={() => setAgentToolsOpen(false)}
             report={detailForSelected?.agentTools}
             engine={detailForSelected?.engine ?? selectedSession?.engine}
-            permissionMode={effectivePermissionMode}
+            // The mode the capsule says, and its gap from the intent (docs/mocks/permission-mode-actual).
+            permissionMode={shownModeCapsule.mode}
+            modeGap={shownModeCapsule.reason}
           />
         )}
         {selected && !selectedTrashed && !composing && (
@@ -10647,35 +13057,18 @@ export function WorkspaceView({
             onClose={() => setShareOpen(false)}
             kind="SESSION"
             rootId={selected.id}
-            guests={guestContextOf(selected, runnerShownName, managedRunnerId)}
+            guests={guestContextOf(selected, runnerShownName, managedRunnerId, accountDefaultPermissionMode)}
           />
         )}
-        {selected && !selectedTrashed && !composing && (
-          <SessionSettingsDrawer
-            open={settingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            sessionId={selected.id}
-            sessionTags={(selected.tags ?? []) as SessionTagRef[]}
-            tagLibrary={sessionTags}
-            onToggleTag={toggleTag}
-            tagsSaving={setTagsMut.isPending}
-            engineName={selectedSession?.engine ? engineTitle.name : null}
-            runnerName={runner ? runnerShownName : null}
-            accountLabel={
-              // An engine's own sign-in by the account it is on, as the composer's Provider row names it.
-              shownProviderRow?.kind === 'login'
-                ? `${engineTitle.name} · ${shownAccountLabel ?? shownProviderRow.label}`
-                : shownProviderValue
-            }
-          />
-        )}
+        {/* On a phone the settings are a sheet over the whole screen; wider, a column (below). */}
+        {isMobile && settingsProps && <SessionSettingsDrawer {...settingsProps} />}
         {shareRow && (
           <ShareModal
             open
             onClose={() => setShareRow(null)}
             kind="SESSION"
             rootId={shareRow.id}
-            guests={guestContextOf(shareRow, runnerShownName, managedRunnerId)}
+            guests={guestContextOf(shareRow, runnerShownName, managedRunnerId, accountDefaultPermissionMode)}
           />
         )}
         <SessionMoveModal
@@ -10692,80 +13085,10 @@ export function WorkspaceView({
             around: what this session is being asked to decide is STATE — recomputed from the ledger
             on every read — and state that sat in the transcript's vertical flow read as a message
             nobody sent. One line until it is asked to be more. */}
-        {selectedId && !selectedTrashed && (
-          <SessionDecisionStrip
-            sessionId={selectedId}
-            projectId={selectedSession?.projectId ?? null}
-            cards={decisionCards}
-            confirmation={
-              openSettlementIn?.sessionId === selectedId ? openSettlementIn.question : false
-            }
-            // Named in the card's own words, with how long the run has waited — never a number
-            // first. Only when the card below is drawn in this session, so a press always arrives;
-            // and not while its report is still with its reviewer, which is somebody else's to look
-            // at first — the card is there, but nothing points the owner at it (contract §5 N1).
-            ownerConfirmation={
-              ownerWaiting && ownerConfirmation.data && ownerWaiting.review?.state !== 'UNDER_REVIEW'
-                ? {
-                    title: ownerConfirmation.data.title,
-                    ageSeconds: Math.max(
-                      0,
-                      Math.floor((Date.now() - Date.parse(ownerWaiting.requestedAt)) / 1000),
-                    ),
-                  }
-                : null
-            }
-            // The exception cards the owner presses, with how long each has been theirs and which
-            // side of the reader it sits on now: unlike a question, one can be above.
-            needsYou={ownerExceptionRows.map((row) => ({
-              row,
-              need: selectedSession?.ownerItems?.find((item: any) => item.itemId === row.itemId)?.need
-                ?? null,
-              ageSeconds: (() => {
-                const at = Date.parse(row.escalatedAt ?? row.waitingSince);
-                return Number.isFinite(at)
-                  ? Math.max(0, Math.floor((Date.now() - at) / 1000))
-                  : null;
-              })(),
-              above: openItemsAbove.split(' ').includes(row.itemId),
-            }))}
-            // The strip states the fact and this takes the reader to the one place it can be
-            // answered: the card the server delivered into this conversation. A second set of
-            // buttons up here would be two faces racing for one answer.
-            onOpenCriteria={(row) => revealCriteriaCard(row.intentId)}
-            crossings={crossingCards.pointers}
-            // The coordinator's open questions, from the read `CoordinatorQuestions` draws their
-            // cards from at this conversation's foot, so the line and the cards cannot disagree.
-            questions={coordinatedProjectId ? coordinatorQuestions(openItems.data).map((row) => ({
-              itemId: row.itemId,
-              question: row.question?.question ?? row.title,
-              ageSeconds: (() => {
-                const at = Date.parse(row.waitingSince);
-                return Number.isFinite(at) ? Math.max(0, Math.floor((Date.now() - at) / 1000)) : null;
-              })(),
-            })) : []}
-          />
-        )}
+        {/* What waits on the reader goes in the top capsule now (the line); the one fold it has
+            left, the submissions this session is the one to fix, stays a bar of its own here. */}
+        {selectedId && !selectedTrashed && !isMobile && decisionStrip('fold')}
 
-        {stuck && (
-          <button
-            ref={stuckBarRef}
-            className={stuck.loading ? 'chat-sticky-question chat-sticky-loading' : 'chat-sticky-question'}
-            title={stuck.text}
-            onClick={() => {
-              const seq = stuck?.seq;
-              if (!seq) return;
-              const card = scrollRef.current?.querySelector<HTMLElement>(`.chat-user[data-seq="${seq}"]`);
-              revealCard(card, 'start', false);
-            }}
-          >
-            {/* The arrow points up at the question the bar names. */}
-            <span className="chat-sticky-label">↑ {STICKY_LABEL}</span>
-            <span className="chat-sticky-text">
-              {stuck.loading ? 'Loading earlier messages…' : stuck.text}
-            </span>
-          </button>
-        )}
 
         <div className="workspace-scroll-wrap">
           {selectedMissing ? (
@@ -10778,25 +13101,8 @@ export function WorkspaceView({
               <QuestionTranslationsCtx.Provider value={questionTranslations}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
               <ExchangeTreeCtx.Provider value={exchangeTree}>
-              {/* A tail-first transcript always has more above it: while a page is in flight this
-                  says so, and otherwise it is the way to the first message, which scrolling alone
-                  never reaches (see jumpToStart). Pinned to the top of the viewport rather than
-                  left at the top of the content — content-top is only on screen for the instant
-                  before the page it triggers lands and re-anchors the view a page below it. Offered
-                  only once the reader has left the live tail, the mirror of the jump-to-bottom
-                  button: at the tail nobody is looking for the beginning, and the pill floats over
-                  the transcript, so there it is only something covering a message. */}
-              {(loadingOlder || (hasMoreOlder && !atBottom)) && (
-                <div className="chat-older-top">
-                  {loadingOlder ? (
-                    <span className="chat-older-pill">Loading earlier messages…</span>
-                  ) : (
-                    <button type="button" className="chat-older-pill chat-jump-start" onClick={() => void jumpToStart()}>
-                      <ArrowUpOutlined /> Jump to the beginning
-                    </button>
-                  )}
-                </div>
-              )}
+              {/* The way back up and the way to the person's last message live in the header's
+                  capsule (`.workspace-header-jump`), not floating over the transcript. */}
               {/* This conversation made its workspace: its first line says what was made and where
                   (board rule 8). First means first, so not above a window that starts later. */}
               {detailForSelected?.createdWorkspace && detailForSelected.workspace?.name && !hasMoreOlder && (
@@ -10812,10 +13118,10 @@ export function WorkspaceView({
                   take, and suppresses them: the same empty transcript cannot be both a start that
                   is on its way and a start that was refused. Under a transcript that already has
                   content it stands where their one-line forms do, below the last turn. */}
-              {selected && !selectedTrashed && neverStarted && transcriptEvents.length === 0 && (
+              {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
-              {placeholder === 'queued' && showQueuedNotice && !neverStarted && (
+              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
@@ -10830,14 +13136,19 @@ export function WorkspaceView({
                       actions={isRunnerStopping(runnerUpdatingGate) ? undefined : <div className="runner-update-actions"><RunnerUpdateLaterMenu runnerId={runner.id} />{runnerTakesUpdateNow(runner) && <RunnerUpdateNowButton runner={runner} machine={runnerShownName} />}</div>}
                     />
                   ) : (
-                    <>
-                      <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
-                      <div className="chat-queued-desc">{slotWaitDescription}</div>
-                    </>
+                    cloneWait ? (
+                      <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
+                    ) : (
+                      <>
+                        <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
+                        <div className="chat-queued-desc">{slotWaitDescription}</div>
+                        {startAnywayAction}
+                      </>
+                    )
                   )}
                 </div>
               )}
-              {placeholder === 'starting' && showStartingNotice && !neverStarted && (
+              {placeholder === 'starting' && showStartingNotice && !neverStarted && !scheduleRunCard && (
                 <div className="chat-queued-state">
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
@@ -10865,27 +13176,33 @@ export function WorkspaceView({
               )}
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
-              <QueuedFootCtx.Provider value={queuedFoot}>
+              <TurnStatusFootCtx.Provider value={turnFoot}>
               <SessionConversation
                 sessionId={selectedId}
                 stream={stream}
                 // Held for the region or by its runner's update, or not claimed by any runner yet:
-                // nothing is working on its message, which waits under the Queued state.
-                live={live && !selectedRegionHeld && !runnerUpdatingGate && !selectedIsQueued}
+                // nothing is working on its message, which waits under the Queued state. Nor on a runner that
+                // stopped cleanly: its turn's foot says so instead of "Working…".
+                live={live && !selectedRegionHeld && !runnerUpdatingGate && !selectedIsQueued && !selectedRunnerStopped}
                 turnImages={turnImages}
                 inserts={transcriptInserts}
                 authErrorHelp={authErrorHelp}
                 autoRetryHelp={autoRetryHelp}
+                sandboxFixHelp={sandboxFixHelp}
                 restoreUndelivered={restoreUndelivered}
                 steerWithdrawal={steerWithdrawal}
+                pendingSend={pendingSend}
                 linkStateWord={orbitLinkStateWord}
                 linkRefreshKey={sessionDetailQ.dataUpdatedAt}
                 answeredQuestions={answeredQuestions}
                 wikiChat={wikiChatCards}
                 subagentWaiting={subagentWaiting}
                 subagentRuns={subagentRuns}
+                subagentQueuedWakes={subagentQueuedWakes}
+                jobQueuedWakes={jobQueuedWakes}
+                jobWhere={shownWorkspaceName ?? null}
               />
-              </QueuedFootCtx.Provider>
+              </TurnStatusFootCtx.Provider>
               </MainCheckoutCtx.Provider>
               {/* The conversation's last row while it is at rest: its recap whole, the line its list
                   row reads in one (SessionRecapCard). Above the cards that ask the owner something,
@@ -11025,34 +13342,56 @@ export function WorkspaceView({
                   the work, the platform lands it, and the label opens the landing session where
                   every attempt is read. Absent from a session that produced no landing work, and
                   from a server that predates the field. */}
-              {selected && !selectedTrashed && sourceLanding ? (
-                <div className="session-source-landing">
-                  <LandingLink className={`session-source-landing-chip is-${sourceLanding.tone}`}
-                    sessionId={sourceLanding.id}>
-                    {/* The ring the board draws on the pill (06 e): work in hand, the same mark the
-                        landing rows carry — and the words beside it say the same thing without it. */}
-                    {sourceLanding.tone === 'run'
-                      ? <Glyph shape="spinner" color="currentColor" size={11} />
-                      : null}
-                    {`${sourceLanding.text} ›`}
-                  </LandingLink>
-                </div>
-              ) : null}
+              {selected && !selectedTrashed && sourceLanding ? (() => {
+                const chip = (
+                  <div className="session-source-landing">
+                    <LandingLink className={`session-source-landing-chip is-${sourceLanding.tone}`}
+                      sessionId={sourceLanding.id}>
+                      {/* The ring the board draws on the pill (06 e): work in hand, the same mark the
+                          landing rows carry — and the words beside it say the same thing without it. */}
+                      {sourceLanding.tone === 'run'
+                        ? <Glyph shape="spinner" color="currentColor" size={11} />
+                        : null}
+                      {`${sourceLanding.text} ›`}
+                    </LandingLink>
+                  </div>
+                );
+                // A fix this session made to its own failed landing, landing again (revision 42, web a ③): the
+                // landing's own record says which commit; only while that attempt is in hand.
+                return sourceLanding.tone === 'run'
+                  ? <LandingFixAgainLine landingSessionId={sourceLanding.id} sessionId={selected.id} fallback={chip} />
+                  : chip;
+              })() : null}
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
-              {selected && !selectedTrashed && neverStarted && transcriptEvents.length > 0 && (
+              {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length > 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
               {selected &&
                 !selectedTrashed &&
+                !scheduleRunCard &&
                 showQueuedNotice &&
                 !neverStarted &&
                 // The foot row of the waiting message says it instead (board 2 ⑤).
                 !queuedFoot &&
                 !tailHeld &&
                 transcriptEvents.length > 0 && (
-                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-note chat-slot-wait">
+                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : cloneWait ? (
+                  <div className="chat-note chat-slot-wait chat-clone-wait">
+                    <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
+                  </div>
+                ) : startAnywayAction ? (
+                  // Keep Free's hold is a warning with a way out: the reason on the left, the press on the right.
+                  <div className="chat-note chat-slot-wait chat-disk-low">
+                    <ExclamationCircleFilled className="chat-disk-low-icon" aria-hidden="true" />
+                    <div className="chat-disk-low-text">
+                      <span>{queuedTitle(selectedSession ?? selected)}</span>
+                      <span>{slotWaitDescription}</span>
+                    </div>
+                    {startAnywayAction}
+                  </div>
+                ) : <div className="chat-note chat-slot-wait">
                   <span>{queuedTitle(selectedSession ?? selected)}</span>
                   <span>{slotWaitDescription}</span>
                 </div>
@@ -11062,6 +13401,7 @@ export function WorkspaceView({
                   shared with the pane above rather than left to that coincidence. */}
               {selected &&
                 !selectedTrashed &&
+                !scheduleRunCard &&
                 showStartingNotice &&
                 !neverStarted &&
                 transcriptEvents.length > 0 && (
@@ -11089,10 +13429,12 @@ export function WorkspaceView({
               )}
               {selected && !selectedTrashed && coordinatorHandoff?.state === 'FAILED' && (
                 <CoordinatorHandoffFailure
+                  key={`${selectedId}:${coordinatorHandoff.startedAt}`}
                   handoff={coordinatorHandoff}
+                  engines={handoffEngines}
                   busy={handoffAction.isPending}
-                  onRetry={() => runHandoffAction('retry')}
-                  onSkip={() => runHandoffAction('skip')}
+                  onRetry={(successor) => runHandoffAction('retry', successor)}
+                  onSkip={(successor) => runHandoffAction('skip', successor)}
                   onKeep={() => runHandoffAction('cancel')}
                 />
               )}
@@ -11171,7 +13513,9 @@ export function WorkspaceView({
                       {selectedCanRestore ? (
                         <a onClick={() => requestRestore(selected)}>Restore to Open</a>
                       ) : (
-                        <span title="Restore unavailable right now">Restore unavailable</span>
+                        <Tooltip content="Restore unavailable right now" delay={TEXT_TOOLTIP_DELAY_MS}>
+                          <span>Restore unavailable</span>
+                        </Tooltip>
                       )}
                       {' · '}
                       <a onClick={() => confirmPurge({ id: selected.id, title: selected.title })}>
@@ -11185,7 +13529,10 @@ export function WorkspaceView({
               )}
               {selected &&
                 !selectedTrashed &&
-                isSessionTerminal(selectedSession ?? selected) && (
+                !scheduleRunCard &&
+                isSessionTerminal(selectedSession ?? selected) &&
+                // A move let it go; nothing tells its reader it ended (sessionReleasedByMove).
+                !sessionReleasedByMove(selectedSession ?? selected) && (
                 <div className="chat-note">
                   {sessionEndedBanner(
                     selectedSession ?? selected,
@@ -11209,7 +13556,7 @@ export function WorkspaceView({
                 <MachineSetupCard
                   runner={runner}
                   managed={managed}
-                  onCreate={(folder, name) => createWorkspace.mutate({ folder, name })}
+                  onCreate={(folder, name, history) => createWorkspace.mutate({ folder, name, history })}
                   creating={createWorkspace.isPending}
                   createError={createWorkspace.error?.message ?? null}
                   welcome={machineWelcome}
@@ -11226,10 +13573,17 @@ export function WorkspaceView({
             // centering flex row, so once /status prints a card it would sit beside the hero instead
             // of under it. With cards the pane falls back to plain transcript flow.
             <div
-              className={`workspace-sessions${localStatusCards.length ? '' : ' workspace-draft'}`}
+              // A first message waiting for its session reads where the conversation it opens will: from the top.
+              className={`workspace-sessions${localStatusCards.length || draftPending ? '' : ' workspace-draft'}`}
               ref={scrollRef}
             >
-              {!machineDraft && (
+              {draftPending ? (
+                // The first message, waiting for its session: the conversation it opens, drawn from its
+                // first bubble on, in the hero's place.
+                <PendingSendCtx.Provider value={pendingSend}>
+                  <Transcript events={draftPendingEvents} />
+                </PendingSendCtx.Provider>
+              ) : !machineDraft && (
                 <NewSessionProviderHero
                   current={currentDraftEngine}
                   engines={draftEngines}
@@ -11243,6 +13597,7 @@ export function WorkspaceView({
                   disabled={!pickedWorkspace}
                   note={providerSwitchNote}
                   projectIntent={projectIntent}
+                  place={draftPlace}
                 />
               )}
               {localStatusCards.map((card) => (
@@ -11278,7 +13633,7 @@ export function WorkspaceView({
         </div>
 
       {/* A machine with no workspace has nothing to send to: its setup card makes the workspace. */}
-      {!bareMachine && <div className="workspace-composer">
+      {!bareMachine && !(scheduleRunCard && !selectedTrashed) && <div className="workspace-composer">
         {/* The reader's messages nothing has read yet: the conversation's next lines, so the band's
             first member, right under the conversation and above the parking strip below
             (docs/mocks/pending-tray-above-parking, decided 2026-10-28). */}
@@ -11306,6 +13661,7 @@ export function WorkspaceView({
             otherwise. Derived from this session's events; hidden when there are none. */}
         {selectedId && !selectedTrashed && (
           <BackgroundShellsTray
+            sessionId={selectedId}
             events={events}
             live={live}
             serverShells={serverBgShells}
@@ -11315,11 +13671,7 @@ export function WorkspaceView({
         {/* The tasks this session's agent created, beside the branch below: the conversation's two
             kinds of output next to each other. Hidden until it has created one. */}
         {selectedId && !selectedTrashed && (
-          <SessionCreatedTasksStrip sessionId={selectedId} openRequest={createdTasksOpenRequest} />
-        )}
-        {/* The Orbit Cloud runner's browser, while it runs: opens the live view (docs/runner-browser-design.md §5). */}
-        {selectedId && !selectedTrashed && (
-          <SessionBrowserChip managedRunnerId={managedHeadRow ? runner.id : null} sessionId={selectedId} />
+          <SessionCreatedTasksStrip sessionId={selectedId} tasks={createdTasks.data} openRequest={createdTasksOpenRequest} />
         )}
         {/* Every Agent this session started, beside the branch below as iOS draws it: one line that opens
             their list. Hidden until it has started one. */}
@@ -11400,6 +13752,15 @@ export function WorkspaceView({
             selectedId && detailForSelected?.branch
               ? () =>
                   commitMut.mutate({
+                    id: selectedId,
+                    title: selectedSession?.title ?? 'Untitled session',
+                  })
+              : undefined
+          }
+          onDismissMergeFailure={
+            selectedId
+              ? () =>
+                  dismissMergeMut.mutate({
                     id: selectedId,
                     title: selectedSession?.title ?? 'Untitled session',
                   })
@@ -11489,6 +13850,7 @@ export function WorkspaceView({
         <SessionComposer
           text={text}
           setText={setText}
+          projectFolder={selectedSession?.projectMembership ? { id: selectedSession.projectMembership.projectId, title: selectedSession.projectMembership.projectTitle } : null}
           composerRefs={composerRefs}
           setComposerRefs={setComposerRefs}
           histIdx={histIdx}
@@ -11517,6 +13879,8 @@ export function WorkspaceView({
           lockedWorkspaceId={lockedWorkspaceId}
           live={live}
           shownMode={shownMode}
+          modeCapsule={shownModeCapsule}
+          autoModeNote={autoModeNote}
           configMut={configMut}
           onDraftMode={(v) => {
             modeSeedState.current = dirtyContextSeed(modelContextKey);
@@ -11557,12 +13921,12 @@ export function WorkspaceView({
                 }
               : undefined
           }
-          // Earned reset credits belong to the runner's own Codex sign-in, so only a session on
-          // the built-in Codex runtime is offered them — on Default, whose quota this then is;
-          // the create route judges the workspace.
+          // Earned reset credits belong to the runner's own Codex sign-ins, so only a session on
+          // the built-in Codex runtime is offered them: each account's, the one whose quota this is
+          // first. The create route judges the workspace.
           planUsageReset={
-            shownProvider === 'codex' && shownCodexAccount === 'default'
-              ? { runner, workspaceId: shownWorkspaceId }
+            shownProvider === 'codex'
+              ? { runner, workspaceId: shownWorkspaceId, accountSlot: shownCodexAccount }
               : undefined
           }
           contextTokens={contextTokens}
@@ -11570,9 +13934,11 @@ export function WorkspaceView({
           shownProvider={shownProvider}
           configuredProviders={configuredProviders}
           showStop={showStop}
-          onStop={() => selected && control.mutate(selected.id)}
+          onStop={() => selected && !control.isPending && control.mutate(selected.id)}
+          stopping={control.isPending}
           canSend={canSend && !handingOver}
-          sending={send.isPending}
+          // A send waiting as a bubble says Sending… there; the button need not say it too.
+          sending={send.isPending && !send.variables?.pendingKey}
           onSend={onSend}
           queueOffered={queueOffered}
           defaultSendIntent={defaultSendIntent}
@@ -11585,11 +13951,12 @@ export function WorkspaceView({
             projectId={handoffConfirm.projectId}
             projectTitle={handoffConfirm.projectTitle}
             running={handoffConfirm.running}
+            engines={handoffEngines}
             onClose={() => setHandoffConfirm(null)}
-            onHandOver={async () => {
+            onHandOver={async (successor) => {
               if (!selectedId) return;
               const sessionId = selectedId;
-              const view = await coordinatorHandoffRequest(handoffConfirm.projectId, 'handoff');
+              const view = await coordinatorHandoffRequest(handoffConfirm.projectId, 'handoff', successor);
               setFollowHandoff(sessionId);
               qc.invalidateQueries({ queryKey: ['session', sessionId] });
               refreshSessionLists();
@@ -11601,7 +13968,49 @@ export function WorkspaceView({
         </>
         )}
       </div>
-      {projectColumnOpen && columnProjectId && (
+      {htmlColumnShown && htmlFile && (
+        <>
+          {!htmlColumnCrowds && !htmlExpanded && (
+            <div
+              className={`session-resizer${resizing === 'html' ? ' resizing' : ''}`}
+              onMouseDown={(e) => startResize(e, 'html')}
+              role="separator"
+              aria-orientation="vertical"
+            />
+          )}
+          {/* An HTML file a reply linked (docs/mocks/html-preview-panel): the project column's card, in its slot.
+              Over the project page it reads "‹ project", which closes the file and the page comes back; ✕ closes both. */}
+          <aside
+            className={`session-col session-project-column session-html-column${htmlColumnCrowds && !htmlExpanded ? ' session-project-column-over' : ''}${htmlExpanded ? ' is-expanded' : ''}`}
+            style={htmlExpanded ? undefined : { width: htmlWidthShown }}
+            aria-label={htmlFile.name}>
+            <HtmlFilePanel
+              file={htmlFile}
+              back={projectColumnOpen && columnProjectId ? { label: pageProjectTitle, onBack: closeHtmlFile } : null}
+              onClose={() => {
+                closeHtmlFile();
+                if (projectColumnOpen && columnProjectId) foldProjectColumn(true);
+              }}
+              expanded={htmlExpanded}
+              onExpandedChange={setHtmlExpanded}
+            />
+          </aside>
+        </>
+      )}
+      {settingsColumnShown && settingsProps && !htmlColumnShown && (
+        <>
+          {!settingsColumnCrowds && (
+            <div
+              className={`session-resizer${resizing === 'settings' ? ' resizing' : ''}`}
+              onMouseDown={(e) => startResize(e, 'settings')}
+              role="separator"
+              aria-orientation="vertical"
+            />
+          )}
+          <SessionSettingsDrawer {...settingsProps} variant="column" width={settingsColWidth} overlay={settingsColumnCrowds} />
+        </>
+      )}
+      {projectColumnOpen && columnProjectId && !settingsColumnShown && !htmlColumnShown && (
         <>
           {!projectColumnOnDemand && (
             <div
@@ -11616,18 +14025,22 @@ export function WorkspaceView({
               selected one, and ✕ folds the column (the button in the title bar brings it back). */}
           <aside className={`session-col session-project-column${projectColumnOnDemand ? ' session-project-column-over' : ''}`}
             style={{ width: projectColWidth }}
-            aria-label={PROJECT_COLUMN_COPY.label}>
-            {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />)}
-            <div className="workspace-sessions session-col-list autohide-scrollbar">
-              {projectPageTop(columnProjectId)}
-              {projectPageEmpty}
-              {projectSections.map((sec) => renderSection(sec, columnProjectId))}
-              {loadingProjectSessions && (
-                <div className="session-list-more">
-                  <Spinner size="small" />
+            aria-label={taskColumnShown ? undefined : PROJECT_COLUMN_COPY.label}>
+            {/* A task docked beside the conversation draws here, in the project column's place (TaskOverPagePanel
+                portals into it): the column stays, its width and its divider with it, and its head leads back. */}
+            {taskColumnShown ? <div className="session-project-task-host" ref={setTaskHost} /> : (
+              <>
+                {projectPageHead(() => foldProjectColumn(true), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
+                <div className="workspace-sessions session-col-list autohide-scrollbar">
+                  {projectPageItems(columnProjectId)}
+                  {loadingProjectSessions && (
+                    <div className="session-list-more">
+                      <Spinner size="small" />
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </>
+            )}
           </aside>
         </>
       )}
@@ -11636,11 +14049,9 @@ export function WorkspaceView({
           onClose={() => setSheetProjectId(null)} title={pageProjectTitle}>
           {sheetProjectId && (
             <div className="session-col project-sessions-sheet-page">
-              {projectPageHead(() => setSheetProjectId(null), PROJECT_COLUMN_COPY.close, <CloseOutlined />)}
+              {projectPageHead(() => setSheetProjectId(null), PROJECT_COLUMN_COPY.close, <CloseOutlined />, true)}
               <div className="workspace-sessions session-col-list autohide-scrollbar">
-                {projectPageTop(sheetProjectId)}
-                {projectPageEmpty}
-                {projectSections.map((sec) => renderSection(sec, sheetProjectId))}
+                {projectPageItems(sheetProjectId)}
                 {loadingProjectSessions && (
                   <div className="session-list-more">
                     <Spinner size="small" />
@@ -11677,6 +14088,8 @@ export function WorkspaceView({
 export interface SessionComposerProps {
   text: string;
   setText: Dispatch<SetStateAction<string>>;
+  /** The session's project, whose folder under Files the picker opens on (D22). */
+  projectFolder?: { id: string; title: string } | null;
   composerRefs: ReferenceMap;
   setComposerRefs: Dispatch<SetStateAction<ReferenceMap>>;
   histIdx: number;
@@ -11716,7 +14129,13 @@ export interface SessionComposerProps {
   setWorkspaceId: (id: string | undefined) => void;
   lockedWorkspaceId?: string | null;
   live: boolean;
+  /** The intent, which the Mode menu's check sits on. */
   shownMode: string;
+  /** What the Mode capsule says: the mode running (or the one it will start in) and any gap from the intent.
+   *  Without one the capsule says the intent, as a composer that reads no session's mode does. */
+  modeCapsule?: ModeCapsule;
+  /** The Auto row's note where the model has no Auto (C1). */
+  autoModeNote?: string | null;
   /** A live session's config door (`PATCH /sessions/:id/config`); a draft keeps its mode by `onDraftMode`. */
   configMut: { mutate: (config: { permissionMode: string }) => void };
   onDraftMode: (mode: string) => void;
@@ -11747,6 +14166,8 @@ export interface SessionComposerProps {
   configuredProviders: ConfiguredProvider[];
   showStop: boolean;
   onStop: () => void;
+  /** Stop was pressed and the server has not answered yet. */
+  stopping?: boolean;
   canSend: boolean;
   sending: boolean;
   onSend: (intentOverride?: SessionTurnIntent) => void;
@@ -11757,11 +14178,24 @@ export interface SessionComposerProps {
   /** The prompt optimizer's ✦ Optimize (docs/prompt-optimizer-design.md): where the draft's context
    *  comes from. Absent, the composer offers no optimizer. */
   promptOptimizer?: PromptOptimizerTarget;
+  /** Drive's chat panel (board drive-chat 03 ②, owner Q2 A): `+` and Send only. The mode, the model, the account and
+   *  the gauges are not drawn (the account's defaults apply), and the translation tag only while the translator fails. */
+  bare?: boolean;
+}
+
+/** The title a link preview answers with, or null when the object cannot be shown. */
+function previewTitle(preview: LinkPreview | undefined): string | null {
+  if (!preview || preview.state !== 'ok') return null;
+  if (preview.kind === 'session') return preview.session.title;
+  if (preview.kind === 'project') return preview.project.title;
+  if (preview.kind === 'task') return preview.task.title;
+  return null;
 }
 
 export function SessionComposer({
   text,
   setText,
+  projectFolder,
   composerRefs,
   setComposerRefs,
   histIdx,
@@ -11793,6 +14227,8 @@ export function SessionComposer({
   lockedWorkspaceId,
   live,
   shownMode,
+  modeCapsule: shownCapsule,
+  autoModeNote = null,
   configMut,
   onDraftMode,
   permissionSemanticsFor,
@@ -11821,6 +14257,7 @@ export function SessionComposer({
   configuredProviders,
   showStop,
   onStop,
+  stopping = false,
   canSend,
   sending,
   onSend,
@@ -11828,13 +14265,39 @@ export function SessionComposer({
   defaultSendIntent,
   contextActions,
   promptOptimizer,
+  bare = false,
 }: SessionComposerProps) {
+  const capsule: ModeCapsule = shownCapsule ?? {
+    mode: MODE_TO_PERMISSION[shownMode] ?? shownMode,
+    gap: 'none',
+    label: shownMode,
+    to: null,
+    reason: null,
+    switchingUntil: null,
+  };
   // Settings › Translation (6A): the account's switch and language, for the composer's tag.
   const navigate = useNavigate();
   const me = useQuery(meQuery());
   const translationIsOn = translationOn(me.data);
   // A failing translator being skipped (policy board frame 6): warned here, before the send.
   const translationUnavailable = useTranslationUnavailable(me.data);
+  // Settings › Translation (6A), drawn the way the Apple clients draw it: the "<Language> → <agent
+  // language>" capsule sits at the composer's top-right on the empty box's first line, and gives that
+  // line up to a suggestion — the tag is about the words being typed, and a guess needs the width
+  // (Apple: ComposerView.showsTranslationTag, ComposerTranslationTag). Its width is kept off the line
+  // so neither the guess nor a placeholder runs under it.
+  const translationTagText = translationIsOn
+    ? (translationUnavailable
+        ? unavailableTranslationTag(translationLanguageOf(me.data), agentLanguageOf(me.data))
+        : translationTag(translationLanguageOf(me.data), agentLanguageOf(me.data)))
+    : null;
+  const showsTranslationTag = translationTagText !== null && text === ''
+    && (!offeredSuggestion || translationUnavailable) && (!bare || translationUnavailable);
+  const translationTagRef = useRef<HTMLButtonElement>(null);
+  const [translationTagWidth, setTranslationTagWidth] = useState(0);
+  useLayoutEffect(() => {
+    setTranslationTagWidth(showsTranslationTag ? (translationTagRef.current?.offsetWidth ?? 0) + 8 : 0);
+  }, [showsTranslationTag, translationTagText]);
   // The textarea's scroll offset, mirrored so the chip layer stays in step once the draft passes
   // its auto-grow cap.
   const [composerScroll, setComposerScroll] = useState(0);
@@ -11874,6 +14337,10 @@ export function SessionComposer({
   const lastComposerTap = useRef<{ at: number; x: number; y: number; held?: number } | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // The `+` menu's Drive picker (board docs/mocks/drive, 02-web frame 8).
+  const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  // No Drive item on a server without Drive (ORBIT_DRIVE_ENABLED), nor until that is read.
+  const driveEnabled = useDriveEnabled().enabled;
   // Manual composer height (px). null = autoSize auto-grow (up to maxRows); once the user
   // drags the top handle, that height wins over autoSize until they double-click to reset.
   const [composerHeight, setComposerHeight] = useState<number | null>(null);
@@ -11942,27 +14409,49 @@ export function SessionComposer({
     setSlashDismissed(null);
     setTimeout(() => taRef.current?.focus(), 0);
   };
-  // ── `@` workspace-mention autocomplete ─────────────────────────────────────────
-  // Type `@` to reference another workspace on this runner; picking one inserts
-  // `@<name> ` as plain text. The in-session orchestrator reads the mention from
-  // the turn (sent verbatim) and can hand work off to that workspace via its session
-  // tools — so this is purely a composer convenience with no separate send path.
-  // Mirrors the `/` menu above and the task-comment mention menu (TaskDetailPanel).
+  // ── `@` sessions ──────────────────────────────────────────────────────────────────────
+  // `@` names one of your sessions — what people point at in a message far more than anything else
+  // (413 messages on production, 2026-11-28; docs/composer-references-design.md rev. 3). A blank `@`
+  // lists your most recent sessions across every workspace and runner, newest activity first (the
+  // ⌘K switcher's recents); typing searches titles, branches and ids. Picking one inserts
+  // `@<title>` and records its id; send materialises `[title](orbit-session:<id>)`, which the server
+  // expands into that session's facts at delivery. This conversation is left out: nobody points a
+  // session at itself.
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-  const mentionToken = /(?:^|\s)@([^\s@]*)$/.exec(text)?.[1] ?? null;
-  const mentionMatches = useMemo(() => {
+  const mentionToken = referenceToken(text, '@', composerRefs);
+  const mentionSearchQ = useQuery({
+    ...sessionSearchQuery(mentionToken?.trim() ?? ''),
+    enabled: mentionToken !== null && !composerDisabled,
+  });
+  // Typing also finds your workspaces and machines by name (board docs/mocks/at-workspace-machine): a
+  // few each, above the sessions, from the lists the console already reads. A blank `@` stays recents.
+  const mentionTyped = !!mentionToken?.trim() && !composerDisabled;
+  const mentionWorkspacesQ = useQuery({ ...workspacesQuery(), enabled: mentionTyped });
+  const mentionRunnersQ = useQuery({ ...runnersQuery(), enabled: mentionTyped });
+  const mentionCountsQ = useQuery({ ...workspaceSessionCountsQuery(), enabled: mentionTyped });
+  const mentionInfra = useMemo(
+    () =>
+      mentionTyped
+        ? infraMentions(mentionToken ?? '', mentionWorkspacesQ.data ?? [], mentionRunnersQ.data ?? [])
+        : { workspaces: [], machines: [] },
+    [mentionTyped, mentionToken, mentionWorkspacesQ.data, mentionRunnersQ.data],
+  );
+  type MentionPick = AtPick<SessionSearchHit>;
+  const mentionMatches = useMemo((): MentionPick[] => {
     if (mentionToken === null) return [];
-    const q = mentionToken.toLowerCase();
-    return workspacesForRunner
-      .filter((a) => a.name.toLowerCase().includes(q))
-      .sort((a, b) => {
-        const pa = a.name.toLowerCase().startsWith(q) ? 0 : 1;
-        const pb = b.name.toLowerCase().startsWith(q) ? 0 : 1;
-        return pa - pb || a.name.localeCompare(b.name);
-      })
-      .slice(0, 8);
-  }, [workspacesForRunner, mentionToken]);
+    const infra: MentionPick[] = [
+      ...mentionInfra.workspaces.map((w) => ({ kind: 'workspace' as const, id: w.id, title: w.name, workspace: w })),
+      ...mentionInfra.machines.map((r) => ({ kind: 'machine' as const, id: r.id, title: runnerTitle(r), runner: r })),
+    ];
+    // Your own conversations and project coordinators: a task run is the agents' work, reached
+    // by pasting its link (owner, 2026-11-28; board 07). Landings never come back from search.
+    const sessions = (mentionSearchQ.data?.hits ?? [])
+      .filter((hit) => hit.id !== selectedId && hit.title && !hit.taskId)
+      .slice(0, 8 - infra.length)
+      .map((hit) => ({ kind: 'session' as const, id: hit.id, title: hit.title, hit }));
+    return [...infra, ...sessions];
+  }, [mentionToken, mentionInfra, mentionSearchQ.data, selectedId]);
   useEffect(() => {
     setMentionIndex(0);
   }, [mentionToken]);
@@ -11970,31 +14459,30 @@ export function SessionComposer({
     mentionToken !== null &&
     mentionToken !== mentionDismissed &&
     !composerDisabled &&
-    mentionMatches.length > 0;
+    (mentionMatches.length > 0 || mentionSearchQ.isLoading || showsEmpty(mentionToken));
   const mentionIdx = mentionMatches.length ? Math.min(mentionIndex, mentionMatches.length - 1) : 0;
-  const pickMention = (name: string): void => {
-    // Replace only the trailing `@token` ($1 preserves the start-or-whitespace before it),
-    // so picking a workspace mid-message doesn't clobber text typed earlier.
-    setText(text.replace(/(^|\s)@([^\s@]*)$/, `$1@${name} `));
+  const pickMention = (pick: MentionPick): void => {
+    const next = applyReferencePick(text, pick.title, { kind: pick.kind, id: pick.id }, composerRefs);
+    setText(next.text);
+    setComposerRefs(next.refs);
     setMentionDismissed(null);
     setTimeout(() => taRef.current?.focus(), 0);
   };
-  // ── `#` task / task-list references ────────────────────────────────────────────────────
-  // Type `#` to reference a list or task; picking one inserts `#<title>` as readable text and
-  // records which id that title meant. The full `[title](orbit-list:<id>)` link is materialised
-  // on send (see materializeReferences) and expanded by the server at delivery — the box never
-  // holds a uuid, because the chip layer that hides one cannot keep the caret aligned with it.
+  // ── `#` projects (and tasks) ──────────────────────────────────────────────────────────────
+  // `#` names the piece of work a message is about: a project. Projects recur (317 references to 77
+  // of them, against 413 to 308 sessions), which is where a menu beats pasting. A blank `#` lists
+  // this conversation's own project first, then open projects by latest activity; typing also
+  // searches tasks, which people reach far less often (agents create 99.7% of them). Picking inserts
+  // `#<title>` and records which id it meant; send materialises the link the server expands at
+  // delivery — the box never holds a uuid, because the chip layer that hides one cannot keep the
+  // caret aligned with it.
   const [refIndex, setRefIndex] = useState(0);
   const [refDismissed, setRefDismissed] = useState<string | null>(null);
-  const refToken = referenceToken(text);
-  const refListsQ = useQuery({
-    queryKey: ['task-lists'],
-    meta: { entities: ['task'] },
-    queryFn: () => api<Array<{ id: string; title: string }>>('/task-lists'),
-    // Only once the user reaches for the menu: most drafts never contain a reference, and the
-    // list index is not otherwise needed on this screen.
-    enabled: refToken !== null,
-    staleTime: 30_000,
+  const refToken = referenceToken(text, '#', composerRefs);
+  const refProjectsQ = useQuery({
+    ...openProjectsQuery(),
+    // Only once the user reaches for the menu: most drafts never contain a reference.
+    enabled: refToken !== null && !composerDisabled,
   });
   const refTasksQ = useQuery({
     queryKey: ['tasks', 'ref-picker', refToken],
@@ -12003,23 +14491,43 @@ export function SessionComposer({
       api<{ items: Array<{ id: string; title: string }> }>(
         `/tasks/page?limit=8&counts=none&q=${encodeURIComponent(refToken ?? '')}`,
       ).then((p) => p.items),
-    // A blank `#` lists lists only: every task in the deployment is not a useful first screen,
-    // and the search is what makes the task half navigable at 56k rows.
-    enabled: !!refToken,
+    // A blank `#` lists projects only; the search is what makes tasks reachable at 115k rows.
+    enabled: !!refToken?.trim() && !composerDisabled,
     staleTime: 10_000,
   });
   const refMatches = useMemo(() => {
     if (refToken === null) return [];
-    const q = refToken.toLowerCase();
-    const lists = (refListsQ.data ?? [])
-      .filter((l) => l.title.toLowerCase().includes(q))
-      .slice(0, 5)
-      .map((l) => ({ kind: 'list' as const, id: l.id, title: l.title }));
-    const tasks = (refTasksQ.data ?? [])
-      .slice(0, 5)
-      .map((t) => ({ kind: 'task' as const, id: t.id, title: t.title }));
-    return [...lists, ...tasks];
-  }, [refToken, refListsQ.data, refTasksQ.data]);
+    const q = refToken.trim().toLowerCase();
+    const own = projectFolder ?? null;
+    const projects = [...(refProjectsQ.data ?? [])]
+      .sort((a, b) =>
+        (a.id === own?.id ? -1 : 0) - (b.id === own?.id ? -1 : 0) ||
+        (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt),
+      )
+      .filter((p) => p.title.toLowerCase().includes(q))
+      .slice(0, 6)
+      .map((p) => ({
+        kind: 'project' as const,
+        id: p.id,
+        title: p.title,
+        own: p.id === own?.id,
+        running: (p.buckets?.running ?? 0) > 0,
+        counts: p.taskCounts ?? null,
+        at: p.lastActivityAt ?? p.createdAt,
+      }));
+    const tasks = q
+      ? (refTasksQ.data ?? []).slice(0, 4).map((t) => ({
+          kind: 'task' as const,
+          id: t.id,
+          title: t.title,
+          own: false,
+          running: false,
+          counts: null,
+          at: null,
+        }))
+      : [];
+    return [...projects, ...tasks];
+  }, [refToken, refProjectsQ.data, refTasksQ.data, projectFolder]);
   useEffect(() => {
     setRefIndex(0);
   }, [refToken]);
@@ -12027,14 +14535,124 @@ export function SessionComposer({
     refToken !== null &&
     refToken !== refDismissed &&
     !composerDisabled &&
-    refMatches.length > 0;
+    // A blank `#` with no open project shows nothing: there is nothing to pick and nothing typed.
+    (refMatches.length > 0 || refProjectsQ.isLoading || (!!refToken.trim() && showsEmpty(refToken)));
   const refIdx = refMatches.length ? Math.min(refIndex, refMatches.length - 1) : 0;
-  const pickRef = (m: { kind: 'list' | 'task'; id: string; title: string }): void => {
+  // The popup sits under the sigil being typed: the mirror marks its offset, and the menu reads where
+  // that mark landed. Clamped inside the composer so a sigil near the right edge keeps the menu whole.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const menuToken = showMention ? mentionToken : showRef ? refToken : null;
+  const menuAnchorAt = menuToken === null ? null : text.length - menuToken.length - 1;
+  const [menuLeft, setMenuLeft] = useState(8);
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    const mark = box?.querySelector('.composer-mirror-anchor');
+    if (!box || !mark) return;
+    const boxRect = box.getBoundingClientRect();
+    const width = Math.min(480, boxRect.width - 16);
+    const x = mark.getBoundingClientRect().left - boxRect.left - 16;
+    setMenuLeft(Math.max(8, Math.min(x, boxRect.width - width - 8)));
+  }, [menuAnchorAt, text]);
+  const now = Date.now();
+  const mentionGrouped = mentionMatches.some((m) => m.kind !== 'session');
+  const mentionRows: RefMenuRow[] = mentionMatches.map((m) => {
+    if (m.kind === 'workspace') {
+      const runner = (mentionRunnersQ.data ?? []).find((r) => r.id === m.workspace.runnerId);
+      const running = (mentionCountsQ.data ?? []).find((c) => c.workspaceId === m.id)?.running ?? 0;
+      const where = runner ? `on ${runnerTitle(runner)}${runner.online ? '' : ' (offline)'}` : 'No machine';
+      return {
+        key: `workspace:${m.id}`,
+        shape: 'workspace',
+        group: 'Workspaces',
+        tone: !runner ? 'idle' : runner.online ? 'ok' : 'fail',
+        title: m.title,
+        sub: [where, m.workspace.workDir].filter(Boolean).join(' · '),
+        state: running > 0 ? `${running} running` : null,
+        stateTone: 'run',
+        time: null,
+      };
+    }
+    if (m.kind === 'machine') {
+      const r = m.runner;
+      const names = (mentionWorkspacesQ.data ?? []).filter((w) => w.runnerId === r.id).map((w) => w.name as string);
+      const runs = names.length === 0 ? 'No workspaces' : names.length === 1 ? `Runs ${names[0]}` : `Runs ${names[0]} and ${names.length - 1} more`;
+      const os = OS_LABEL[machineOs(r) ?? ''];
+      return {
+        key: `machine:${m.id}`,
+        shape: 'machine',
+        group: 'Machines',
+        tone: r.online ? 'ok' : 'fail',
+        title: m.title,
+        sub: [runs, os].filter(Boolean).join(' · '),
+        state: r.online ? 'Online' : 'Offline',
+        time: r.online
+          ? typeof r.maxConcurrent === 'number'
+            ? `${r.activeSessions ?? 0} of ${r.maxConcurrent} slots`
+            : null
+          : rowTime(r.lastHeartbeatAt, now),
+      };
+    }
+    const hit = m.hit;
+    const [tone, state]: [RefMenuTone, string | null] =
+      hit.waitingOn === 'PERSON'
+        ? ['wait', 'Waiting on you']
+        : hit.lastTurnOutcome === 'FAILED'
+          ? ['fail', 'Failed']
+          : hit.phase === 'RUNNING'
+            ? ['run', 'Running']
+            : ['idle', null];
+    return {
+      key: hit.id,
+      shape: 'round',
+      group: mentionGrouped ? 'Sessions' : undefined,
+      tone,
+      title: hit.title,
+      // A match on the branch says so, or nothing on the row explains why it is here.
+      sub: hit.matchField === 'branch' && hit.snippet ? `branch ${hit.snippet}` : (hit.agent?.name ?? ''),
+      state,
+      time: rowTime(hit.lastTurnAt ?? hit.listedAt ?? hit.createdAt, now),
+    };
+  });
+  const refRows: RefMenuRow[] = refMatches.map((m) => ({
+    key: `${m.kind}:${m.id}`,
+    shape: 'square',
+    tone: m.running ? 'run' : 'idle',
+    title: m.title,
+    sub:
+      m.kind === 'task'
+        ? 'Task'
+        : [m.own ? "This conversation's project" : 'Project', m.counts ? `${m.counts.done} of ${m.counts.total} tasks done` : null]
+            .filter(Boolean)
+            .join(' · '),
+    state: m.running ? 'Running' : null,
+    time: m.at ? rowTime(m.at, now) : null,
+  }));
+  const pickRef = (m: { kind: 'project' | 'task'; id: string; title: string }): void => {
     const next = applyReferencePick(text, m.title, { kind: m.kind, id: m.id }, composerRefs);
     setText(next.text);
     setComposerRefs(next.refs);
     setRefDismissed(null);
     setTimeout(() => taRef.current?.focus(), 0);
+  };
+  // A pasted page URL of this deployment naming a session, project or task becomes the same chip a
+  // pick makes — half of all session references are pasted URLs. The URL goes in as pasted, and is
+  // swapped for the chip once its title is read; if it cannot be read, the URL stays, and the server
+  // still recognises it at delivery.
+  const chipPastedUrl = (pasted: string): void => {
+    const url = pasted.trim();
+    if (/\s/.test(url)) return;
+    const target = targetForPageURL(url, window.location.host);
+    if (!target || (target.kind !== 'session' && target.kind !== 'project' && target.kind !== 'task')) return;
+    const kind = target.kind;
+    void api<LinkPreviewsResponse>('/link-previews', { method: 'POST', body: { refs: [target] } })
+      .then((res) => {
+        const title = previewTitle(res.previews[0])?.trim();
+        if (!title) return;
+        const id = publicId(target);
+        setText((t) => (t.includes(url) ? t.replace(url, () => `${sigilOf(kind)}${title}`) : t));
+        setComposerRefs((r) => ({ ...r, [title]: { kind, id } }));
+      })
+      .catch(() => undefined);
   };
 
   // Open the autocomplete from the `+` menu scoped to one asset kind: drop a `/` (prefixed
@@ -12064,6 +14682,23 @@ export function SessionComposer({
   });
   // The `+` menu "Shell" entry: prefix the draft with `!` so onSend routes it as a raw
   // shell command (run on the runner, bypassing claude). The user types the command after.
+  // Files the drive picker returned go into the draft as chips (`#name`, like a `#` reference) that are sent as their
+  // `/home/orbit/Drive/…` paths, so the box shows names and the agent gets paths (board 02-web frame 8).
+  const insertDriveFiles = (files: { id: string; name: string; path: string }[]): void => {
+    let refs = composerRefs;
+    let chips = '';
+    for (const file of files) {
+      const taken = refs[file.name];
+      const parent = file.path.split('/').slice(-2, -1)[0] ?? '';
+      const token = taken && taken.path !== file.path ? `${parent}/${file.name}` : file.name;
+      refs = { ...refs, [token]: { kind: 'drive', id: file.id, path: file.path } };
+      chips += `#${token} `;
+    }
+    setComposerRefs(refs);
+    setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${chips}`);
+    setDrivePickerOpen(false);
+    setTimeout(() => taRef.current?.focus(), 0);
+  };
   const insertShell = (): void => {
     setText((t) => (t.startsWith('!') ? t : `!${t}`));
     setTimeout(() => taRef.current?.focus(), 0);
@@ -12111,18 +14746,20 @@ export function SessionComposer({
   };
 
   return (
-    <div className={shellMode ? 'composer-box composer-box-shell' : 'composer-box'}>
+    <div ref={boxRef} className={shellMode ? 'composer-box composer-box-shell' : 'composer-box'}>
       {optimizer.card}
       {/* Drag to set an explicit height (overrides auto-grow); double-click to reset.
           Only shown once the box has hit its auto-grow cap or the user set a manual
           height — an empty/short composer has nothing worth resizing. */}
       {(composerHeight != null || composerCapped) && (
-        <div
-          className="composer-resize-handle"
-          onMouseDown={startComposerResize}
-          onDoubleClick={() => setComposerHeight(null)}
-          title="Drag to resize · double-click to reset"
-        />
+        <Tooltip content="Drag to resize · double-click to reset" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <div
+            className="composer-resize-handle"
+            onMouseDown={startComposerResize}
+            onDoubleClick={() => setComposerHeight(null)}
+            aria-label="Drag to resize · double-click to reset"
+          />
+        </Tooltip>
       )}
       {showSlash && (
         <div className="composer-slash-menu" role="listbox">
@@ -12150,45 +14787,32 @@ export function SessionComposer({
         </div>
       )}
       {showRef && (
-        <div className="composer-slash-menu" role="listbox">
-          {refMatches.map((m, i) => (
-            <div
-              key={`${m.kind}:${m.id}`}
-              role="option"
-              aria-selected={i === refIdx}
-              className={`composer-slash-item${i === refIdx ? ' is-active' : ''}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                pickRef(m);
-              }}
-              onMouseEnter={() => setRefIndex(i)}
-            >
-              <span className="composer-slash-name">#{m.title}</span>
-              <span className="composer-slash-type">{m.kind === 'list' ? 'list' : 'task'}</span>
-            </div>
-          ))}
-        </div>
+        <ComposerRefMenu
+          heading={refToken?.trim() ? 'Projects and tasks' : 'Projects'}
+          query={refToken ?? ''}
+          rows={refRows}
+          activeIndex={refIdx}
+          loading={refProjectsQ.isLoading}
+          left={menuLeft}
+          hint="Paste a project or task link to reference it"
+          onPick={(i) => pickRef(refMatches[i])}
+          onHover={setRefIndex}
+        />
       )}
       {showMention && (
-        <div className="composer-slash-menu" role="listbox">
-          {mentionMatches.map((a, i) => (
-            <div
-              key={a.id}
-              role="option"
-              aria-selected={i === mentionIdx}
-              className={`composer-slash-item${i === mentionIdx ? ' is-active' : ''}`}
-              // mousedown (not click) + preventDefault keeps focus in the textarea.
-              onMouseDown={(e) => {
-                e.preventDefault();
-                pickMention(a.name);
-              }}
-              onMouseEnter={() => setMentionIndex(i)}
-            >
-              <span className="composer-slash-name">@{a.name}</span>
-              <span className="composer-slash-type">workspace</span>
-            </div>
-          ))}
-        </div>
+        <ComposerRefMenu
+          heading={
+            mentionGrouped ? `Matching “${mentionToken?.trim()}”` : mentionToken?.trim() ? 'Sessions' : 'Recent sessions'
+          }
+          query={mentionToken ?? ''}
+          rows={mentionRows}
+          activeIndex={mentionIdx}
+          loading={mentionSearchQ.isLoading}
+          left={menuLeft}
+          hint={mentionToken?.trim() ? 'Paste a session link to reference it' : 'Type a workspace or machine name too'}
+          onPick={(i) => pickMention(mentionMatches[i])}
+          onHover={setMentionIndex}
+        />
       )}
       {/* Hidden picker the `Image` menu item triggers; we upload via addImage
           ourselves and reset value so re-picking the same file fires onChange again. */}
@@ -12258,9 +14882,11 @@ export function SessionComposer({
                 ) : (
                   <PaperClipOutlined className="composer-file-icon" />
                 )}
-                <span className="composer-file-name" title={im.name}>
-                  {im.name}
-                </span>
+                <Tooltip content={im.name} truncatedOnly>
+                  <span className="composer-file-name">
+                    {im.name}
+                  </span>
+                </Tooltip>
                 {im.size !== undefined && (
                   <span className="composer-file-size">{fmtBytes(im.size)}</span>
                 )}
@@ -12277,10 +14903,13 @@ export function SessionComposer({
           )}
         </div>
       )}
-      <div className="composer-field">
+      <div
+        className="composer-field"
+        style={{ '--composer-tag-reserve': `${translationTagWidth}px` } as CSSProperties}
+      >
       {/* Behind the input, drawing its chips. Same characters, same metrics — see the
           `.composer-field` block in index.css for why that is not negotiable. */}
-      <ComposerMirror text={text} refs={composerRefs} scrollTop={composerScroll} />
+      <ComposerMirror text={text} refs={composerRefs} scrollTop={composerScroll} anchorAt={menuAnchorAt} />
       <Textarea
         ref={taRef}
         onScroll={(e) => setComposerScroll(e.currentTarget.scrollTop)}
@@ -12309,20 +14938,41 @@ export function SessionComposer({
         // OS file manager (best-effort: only where the browser exposes it as a clipboard
         // file). Only swallow the paste when it carries files, so pasting text is untouched.
         onPaste={(e) => {
-          if (!canAttach) return;
+          // A pasted session, project or task link becomes its chip once its title is read.
+          const pastedText = typeof e.clipboardData?.getData === 'function' ? e.clipboardData.getData('text/plain') : '';
+          if (pastedText) chipPastedUrl(pastedText);
           const files = Array.from(e.clipboardData?.items ?? [])
             .filter((it) => it.kind === 'file')
             .map((it) => it.getAsFile())
             .filter((f): f is File => !!f);
           if (files.length) {
             e.preventDefault();
+            // addImage refuses with a toast where attaching is not possible, rather than the paste vanishing.
             files.forEach((f) => void addImage(f));
           }
         }}
         // One keydown handler: drive the menu while open, else Up/Down recall
         // history (when it doesn't fight cursor movement), Enter=send / Shift+Enter=newline.
         onKeyDown={(e) => {
-          if (showRef && !e.nativeEvent.isComposing) {
+          // One keystroke takes a whole chip: Backspace at (or just after) its end, Delete at its start.
+          // Through the browser's own delete command, so ⌘Z puts the chip back as it was.
+          if ((e.key === 'Backspace' || e.key === 'Delete') && !e.nativeEvent.isComposing && !e.altKey && !e.metaKey && !e.ctrlKey) {
+            const area = e.currentTarget;
+            const range =
+              area.selectionStart === area.selectionEnd
+                ? chipDeletionRange(text, composerRefs, area.selectionStart, e.key)
+                : null;
+            if (range) {
+              e.preventDefault();
+              area.setSelectionRange(range.start, range.end);
+              if (!document.execCommand?.('delete')) {
+                setText(text.slice(0, range.start) + text.slice(range.end));
+                setTimeout(() => area.setSelectionRange(range.start, range.start), 0);
+              }
+              return;
+            }
+          }
+          if (showRef && !e.nativeEvent.isComposing && (refMatches.length > 0 || e.key === 'Escape')) {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
               setRefIndex((i) => (i + 1) % refMatches.length);
@@ -12344,7 +14994,7 @@ export function SessionComposer({
               return;
             }
           }
-          if (showMention && !e.nativeEvent.isComposing) {
+          if (showMention && !e.nativeEvent.isComposing && (mentionMatches.length > 0 || e.key === 'Escape')) {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
               setMentionIndex((i) => (i + 1) % mentionMatches.length);
@@ -12357,7 +15007,7 @@ export function SessionComposer({
             }
             if (e.key === 'Enter' || e.key === 'Tab') {
               e.preventDefault();
-              pickMention(mentionMatches[mentionIdx].name);
+              pickMention(mentionMatches[mentionIdx]);
               return;
             }
             if (e.key === 'Escape') {
@@ -12477,9 +15127,11 @@ export function SessionComposer({
       {offeredSuggestion && (
         <div className="composer-suggestion">
           {/* Drawn for the eye; a screen reader hears the box's description below instead. */}
-          <span className="composer-suggestion-text" title={offeredSuggestion} aria-hidden="true">
-            {offeredSuggestion}
-          </span>
+          <Tooltip content={offeredSuggestion} truncatedOnly align="start">
+            <span className="composer-suggestion-text" aria-hidden="true">
+              {offeredSuggestion}
+            </span>
+          </Tooltip>
           {/* The grey line itself says how to take it, and there is no button to see: Tab with a
               keyboard, a double-tap on the box on a touch screen. Which shows is CSS's call. Drawn in
               docs/mocks/prompt-suggestions-web-tab and docs/mocks/prompt-suggestion-double-tap. */}
@@ -12491,18 +15143,19 @@ export function SessionComposer({
           </span>
           {/* For a screen reader on a touch screen, whose own double-tap is "activate": hidden
               from the eye there, and gone with a keyboard, which has Tab. */}
-          <button
-            type="button"
-            className="composer-suggestion-use"
-            // Fill without blurring the box first: the click's focus change would land the
-            // caret somewhere before the text arrives.
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={acceptSuggestion}
-            aria-label={`Use suggestion: ${offeredSuggestion}`}
-            title="Use this suggestion"
-          >
-            Use
-          </button>
+          <Tooltip content="Use this suggestion" align="end">
+            <button
+              type="button"
+              className="composer-suggestion-use"
+              // Fill without blurring the box first: the click's focus change would land the
+              // caret somewhere before the text arrives.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={acceptSuggestion}
+              aria-label={`Use suggestion: ${offeredSuggestion}`}
+            >
+              Use
+            </button>
+          </Tooltip>
           <span id={suggestionHintId} className="sr-only">
             Suggested reply: {offeredSuggestion}.
             <span className="composer-suggestion-tab-hint"> Press Tab to use it.</span>
@@ -12515,22 +15168,41 @@ export function SessionComposer({
           <span className="composer-suggestion-tab-hint">Press Tab to optimize this draft.</span>
         </span>
       )}
+      {/* Settings › Translation is on (6A): what is typed here is translated into the agent language
+          when it is sent, never while it is typed. Drawn on the empty box's first line, at its right
+          edge, as the Apple clients draw it; pressing it opens the setting. */}
+      {showsTranslationTag && (
+        <button
+          ref={translationTagRef}
+          type="button"
+          className={`composer-translation-tag${translationUnavailable ? ' is-unavailable' : ''}`}
+          title={
+            translationUnavailable
+              ? `${translationTagText}. The translator is failing, so a message sent now is held until you Retry or Send as written. Open Settings › Translation`
+              : 'Messages are translated before the agent gets them. Open Settings › Translation'
+          }
+          onClick={() => navigate('/settings/general', { state: { settingsAnchor: 'translationEnabled' } })}
+        >
+          {translationTagText}
+        </button>
+      )}
       </div>
       <div className="composer-toolbar">
         {/* In shell mode this stops being a menu: the `❯` below is a button on its own that leaves
             shell mode, instead of opening the attachment menu. Nothing in that menu applies to a
             raw command anyway — and a mode you can enter needs a visible way out. */}
         {shellMode ? (
-          <Button
-            className="composer-attach-btn composer-shell-btn"
-            variant="text"
-            onClick={exitShell}
-            disabled={composerDisabled}
-            aria-label="Leave shell mode"
-            title="Leave shell mode"
-          >
-            ❯
-          </Button>
+          <Tooltip content="Leave shell mode">
+            <Button
+              className="composer-attach-btn composer-shell-btn"
+              variant="text"
+              onClick={exitShell}
+              disabled={composerDisabled}
+              aria-label="Leave shell mode"
+            >
+              ❯
+            </Button>
+          </Tooltip>
         ) : (
         <Menu
           side="top"
@@ -12548,6 +15220,7 @@ export function SessionComposer({
           // WorkspaceView.composerMenu.test.tsx, drawn in
           // docs/mocks/composer-attach-menu-phone.html.
           items={[
+              // This device's File and Image, then the account's Drive.
               {
                 key: 'file',
                 icon: <PaperClipOutlined />,
@@ -12557,12 +15230,21 @@ export function SessionComposer({
               {
                 key: 'image',
                 icon: <PictureOutlined />,
-                // One word per action, the way the native composer's `+` menu writes them
-                // (ComposerView.swift `addMenu`). Offered unconditionally too: a state the
-                // upload can't work in says so on pick, rather than greying the item out.
+                // Offered unconditionally: a state the upload can't work in says so on pick,
+                // rather than greying the item out.
                 label: 'Image',
                 onSelect: () => imageInputRef.current?.click(),
               },
+              ...(driveEnabled
+                ? [
+                    {
+                      key: 'drive',
+                      icon: <FolderOpenOutlined />,
+                      label: 'Drive',
+                      onSelect: () => setTimeout(() => setDrivePickerOpen(true), 0),
+                    },
+                  ]
+                : []),
               { key: 'divider', type: 'separator' },
               {
                 key: 'shell',
@@ -12607,6 +15289,23 @@ export function SessionComposer({
           }
         />
         )}
+        {!shellMode && driveEnabled && (
+          <Popover
+            side="top"
+            align="start"
+            arrow={false}
+            title={null}
+            open={drivePickerOpen}
+            onOpenChange={setDrivePickerOpen}
+            disabled={composerDisabled}
+            popupClassName="drive-picker-popover"
+            // No chip of its own: the picker opens from the `+` menu's Drive, and this
+            // zero-width, unfocusable button only anchors it beside the `+`.
+            trigger={<button type="button" className="composer-drive-anchor" tabIndex={-1} aria-hidden="true" />}
+          >
+            <DriveFilePicker projectFolder={projectFolder} onClose={() => setDrivePickerOpen(false)} onPick={insertDriveFiles} />
+          </Popover>
+        )}
         {/* The workspace is only a Select when it can actually be picked (new, unlocked
             session); once read-only it shows as a static pill left of Model below. */}
         {!workspaceReadOnly && (
@@ -12624,12 +15323,21 @@ export function SessionComposer({
             />
           </span>
         )}
+        {/* Mode: the mode the engine actually runs in, as the server recorded it, and the gap from the
+            intent the menu's check stays on (docs/mocks/permission-mode-actual, A1 and C1). The reason
+            for a gap is said on hover and at the head of the menu. */}
+        {!bare && (
+        <Tooltip content={capsule.reason ? `${capsule.reason.lead} ${capsule.reason.rest}` : null} popupClassName="composer-mode-tip">
         <span className="composer-pill">
           <Select
             size="small"
             variant="borderless"
             showArrow={false}
             value={shownMode}
+            renderValue={() => <ModeCapsuleValue capsule={capsule} />}
+            renderOption={(option) => <ModeOptionLabel label={option.label} />}
+            header={capsule.reason ? <ModeReason reason={capsule.reason} /> : undefined}
+            popupClassName="composer-mode-popup"
             onValueChange={(v) => {
               if (v === null) return;
               if (live) {
@@ -12659,7 +15367,8 @@ export function SessionComposer({
               const runnable =
                 permissionModeAvailableOnRunner(MODE_TO_PERMISSION[m], runner.runsAsRoot) &&
                 permissionModeSupported(MODE_TO_PERMISSION[m], shownEngine);
-              const shortNote = semantics?.shortNote;
+              // Auto on a model with no Auto names the model and what the session does instead (C1).
+              const shortNote = m === 'Auto' && autoModeNote ? autoModeNote : semantics?.shortNote;
               return {
                 value: m,
                 label: shortNote ? `${m} — ${shortNote}` : m,
@@ -12670,11 +15379,14 @@ export function SessionComposer({
             matchTriggerWidth={false}
           />
         </span>
+        </Tooltip>
+        )}
         <span className="composer-pill-spacer" />
         {/* Provider, model, effort and — on a model with a fast lane — speed are one control, the
             way a reference composer writes "model · effort" as one button: the model in the
             label's colour, the effort after it in the secondary one. The menu behind it
             (`modelMenuItems`) keeps each field's own rules. */}
+          {!bare && (
           <span className="composer-pill composer-model-pill">
             <Menu
               side="top"
@@ -12722,14 +15434,15 @@ export function SessionComposer({
               }
             />
           </span>
-        {shownPool && shownPoolAccount && (
+          )}
+        {!bare && shownPool && shownPoolAccount && (
           <Tooltip content={poolAccountHelp(shownPool, shownPoolAccount)}>
             <span className="composer-pill composer-account" data-pool-account={shownPoolAccount.member.id}>
               <span className="composer-account-name">{shownPoolAccount.member.label}</span>
             </span>
           </Tooltip>
         )}
-        {shownPlanUsage && (
+        {!bare && shownPlanUsage && (
           <PlanUsageIndicator
             usage={shownPlanUsage}
             // The pill's number is the quota the model the control names spends, not another model's.
@@ -12740,7 +15453,7 @@ export function SessionComposer({
         )}
         {/* Context stays visible even before the first turn reports tokens — a New Session reads
             "—". Rightmost pill, to the right of plan usage. */}
-        {!(shownEngine === AgentProvider.OPENCODE && shownModel === '') && (
+        {!bare && !(shownEngine === AgentProvider.OPENCODE && shownModel === '') && (
           <ContextWindowIndicator
             tokens={contextTokens}
             reportedWindow={reportedContextWindow}
@@ -12752,42 +15465,25 @@ export function SessionComposer({
             actions={contextActions}
           />
         )}
-        {/* Settings › Translation is on (6A): what is typed here is translated into the agent language when it
-            is sent, never while it is typed. The tag opens the setting. */}
-        {translationIsOn && (
-          <button
-            type="button"
-            className={`composer-translation-tag${translationUnavailable ? ' is-unavailable' : ''}`}
-            title={
-              translationUnavailable
-                ? `${unavailableTranslationTag(translationLanguageOf(me.data), agentLanguageOf(me.data))}. The translator is failing, so a message sent now is held until you Retry or Send as written. Open Settings › Translation`
-                : 'Messages are translated before the agent gets them. Open Settings › Translation'
-            }
-            onClick={() => navigate('/settings/general', { state: { settingsAnchor: 'translationEnabled' } })}
-          >
-            {translationUnavailable
-              ? unavailableTranslationTag(translationLanguageOf(me.data), agentLanguageOf(me.data))
-              : translationTag(translationLanguageOf(me.data), agentLanguageOf(me.data))}
-          </button>
-        )}
         {/* A 32px icon like `+` and Send, there whenever the optimizer is on and only disabled with
             nothing to optimize: a button that came and went with the draft moved every control to
             its left. Busy, the spinner takes the same slot. */}
         {optimizer.buttonShown && (
-          <button
-            type="button"
-            className="composer-optimize"
-            onClick={optimizer.press}
-            disabled={!optimizer.buttonEnabled}
-            aria-label={optimizer.busy ? 'Optimizing… press to cancel' : 'Optimize this draft'}
-            title={optimizer.busy ? 'Optimizing… press to cancel' : `Optimize this draft · Tab · ${OPTIMIZE_SHORTCUT}`}
-          >
-            {optimizer.busy ? (
-              <span className="composer-optimize-spin" aria-hidden="true" />
-            ) : (
-              <span aria-hidden="true">✦</span>
-            )}
-          </button>
+          <Tooltip content={optimizer.busy ? 'Optimizing… press to cancel' : `Optimize this draft · Tab · ${OPTIMIZE_SHORTCUT}`}>
+            <button
+              type="button"
+              className="composer-optimize"
+              onClick={optimizer.press}
+              disabled={!optimizer.buttonEnabled}
+              aria-label={optimizer.busy ? 'Optimizing… press to cancel' : 'Optimize this draft'}
+            >
+              {optimizer.busy ? (
+                <span className="composer-optimize-spin" aria-hidden="true" />
+              ) : (
+                <span aria-hidden="true">✦</span>
+              )}
+            </button>
+          </Tooltip>
         )}
         {showStop ? (
           <Button
@@ -12795,49 +15491,48 @@ export function SessionComposer({
             variant="primary"
             icon={<StopSquareIcon />}
             onClick={onStop}
+            disabled={stopping}
+            loading={stopping}
             aria-label="Stop"
           />
         ) : (
           <span className="composer-send-hold">
-            <Button
-              className="composer-send"
-              variant="primary"
-              icon={<ArrowUpOutlined />}
-              disabled={!canSend}
-              loading={sending}
-              onClick={() => {
-                // The press that opened the offer is not a send as well.
-                if (sendHold.current?.fired) {
+            <Tooltip content={queueOffered ? `Send into the current turn · ${IS_MAC ? '⌥' : 'Alt+'}Enter, or hold, to queue it for the next turn` : undefined}>
+              <Button
+                className="composer-send"
+                variant="primary"
+                icon={<ArrowUpOutlined />}
+                disabled={!canSend}
+                loading={sending}
+                onClick={() => {
+                  // The press that opened the offer is not a send as well.
+                  if (sendHold.current?.fired) {
+                    sendHold.current = null;
+                    return;
+                  }
+                  onSend();
+                }}
+                onPointerDown={() => {
                   sendHold.current = null;
-                  return;
-                }
-                onSend();
-              }}
-              onPointerDown={() => {
-                sendHold.current = null;
-                if (!queueOffered || !canSend) return;
-                const hold = {
-                  fired: false,
-                  timer: setTimeout(() => {
-                    hold.fired = true;
-                    setQueueOffer(true);
-                  }, QUEUE_OFFER_HOLD_MS),
-                };
-                sendHold.current = hold;
-              }}
-              onPointerUp={releaseSendHold}
-              onPointerLeave={releaseSendHold}
-              onPointerCancel={releaseSendHold}
-              onContextMenu={(e) => {
-                if (queueOffered) e.preventDefault();
-              }}
-              aria-label={defaultSendIntent === 'CURRENT_WORK' ? 'Add to current work' : 'Send'}
-              title={
-                queueOffered
-                  ? `Send into the current turn · ${IS_MAC ? '⌥' : 'Alt+'}Enter, or hold, to queue it for the next turn`
-                  : undefined
-              }
-            />
+                  if (!queueOffered || !canSend) return;
+                  const hold = {
+                    fired: false,
+                    timer: setTimeout(() => {
+                      hold.fired = true;
+                      setQueueOffer(true);
+                    }, QUEUE_OFFER_HOLD_MS),
+                  };
+                  sendHold.current = hold;
+                }}
+                onPointerUp={releaseSendHold}
+                onPointerLeave={releaseSendHold}
+                onPointerCancel={releaseSendHold}
+                onContextMenu={(e) => {
+                  if (queueOffered) e.preventDefault();
+                }}
+                aria-label={defaultSendIntent === 'CURRENT_WORK' ? 'Add to current work' : 'Send'}
+              />
+            </Tooltip>
             {queueOffer && (
               <div ref={queueOfferRef} className="composer-queue-offer" role="menu" aria-label="Send">
                 <button

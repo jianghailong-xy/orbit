@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Run ci.yml's jobs on this machine, for the loop where waiting on a GitHub run (queueing, and a
+# push cancelling the run before it) costs more than the checks themselves.
+#
+#   scripts/local-ci.sh                     # every Linux job below, with a 24-spec pg sample
+#   scripts/local-ci.sh --fast              # the quick signal: skips go-runner, the web/apiserver
+#                                           #   node tests, pg and images
+#   scripts/local-ci.sh --pg-all            # all 800+ pg specs instead of the sample
+#   scripts/local-ci.sh --images            # also build and boot the apiserver and web images
+#   scripts/local-ci.sh gateway swift       # just the named jobs
+#   scripts/local-ci.sh --list
+#
+# Jobs and what they run, mirroring .github/workflows/ci.yml:
+#   audit         node scripts/npm-audit-gate.mjs            (Dependency audit)
+#   client-audits bash scripts/ci/nav-push-gate.sh + the font-token grep   (Client CI, Linux half)
+#   javascript    the JavaScript job: install, buf lint, docs and release checks, prisma, build,
+#                 then the shared, apiserver and web tests
+#   gateway       go test -race ./... in src/link-gateway     (Go link gateway)
+#   agent-eval    scripts/agent-eval.sh deterministic          (Agent contract eval)
+#   go-runner     go test -timeout 30m ./... in src/runner-go  (Go runner)
+#   swift         swift test in src/macos/OrbitKit, in swift:6.1  (Swift core)
+#   pg            24 pg specs (or all, --pg-all) against a throwaway PostgreSQL
+#   images        docker build of both images, then scripts/image-boot-check.sh
+#
+# macOS and iOS builds need Xcode and do not run here; client.yml's macOS job is the only gate
+# for them. Everything else a Linux CI runner does is in this list.
+#
+# Each job's full log goes to a directory under ${LOCAL_CI_LOGS:-~/.cache/orbit-local-ci/logs};
+# a failing job prints the tail of its log. Exit status is non-zero if any job failed.
+#
+# Do not edit, merge or switch this checkout while a job runs: swift and the npm build read the
+# tree as it is, and a file changing under them fails as "modified during the build".
+#
+# go-runner runs under a clean environment (env -i with PATH, HOME and the Go cache), as CI's
+# runner has: this session's *_TOKEN / ANTHROPIC_* / CLAUDE_* variables otherwise make the
+# region-check tests read a login that the clean runner never has. Tests that drive an engine
+# installed on this machine (agy, for the Antigravity contract) can still fail here and not on CI.
+set -uo pipefail
+
+root=$(git rev-parse --show-toplevel) || { echo "not in a git checkout" >&2; exit 2; }
+cd "$root"
+
+all_jobs=(audit client-audits gateway agent-eval swift javascript go-runner pg)
+fast_skip="javascript-tests go-runner pg images"
+logs=${LOCAL_CI_LOGS:-$HOME/.cache/orbit-local-ci/logs}
+swift_scratch=${LOCAL_CI_SWIFT_SCRATCH:-$HOME/.cache/orbit-local-ci/swift}
+
+fast=0; pg_all=0; with_images=0; jobs=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --fast) fast=1 ;;
+    --pg-all) pg_all=1 ;;
+    --images) with_images=1 ;;
+    --list) printf '%s\n' "${all_jobs[@]}" images; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "unknown option: $1" >&2; exit 2 ;;
+    *) jobs+=("$1") ;;
+  esac
+  shift
+done
+if [ ${#jobs[@]} -eq 0 ]; then
+  jobs=("${all_jobs[@]}")
+  if [ "$fast" = 1 ]; then
+    quick=()
+    for j in "${jobs[@]}"; do case "$j" in go-runner|pg) ;; *) quick+=("$j") ;; esac; done
+    jobs=("${quick[@]}")
+  fi
+  [ "$with_images" = 1 ] && jobs+=(images)
+fi
+
+mkdir -p "$logs"
+declare -A status duration
+failed=0
+
+run() { # run <job> <command...>
+  local job=$1; shift
+  local log=$logs/$job.log start end
+  echo "==> $job: $*"
+  start=$(date +%s)
+  if "$@" >"$log" 2>&1; then status[$job]=ok; else status[$job]=FAILED; failed=1; fi
+  end=$(date +%s); duration[$job]=$((end - start))
+  case ${status[$job]} in
+    ok) echo "    ok ($((end - start))s)" ;;
+    *)  echo "    FAILED ($((end - start))s) — log: $log"; tail -40 "$log" | sed 's/^/    | /' ;;
+  esac
+}
+
+need() { # need <job> <command> — a missing tool is a refusal, not a pass
+  if ! command -v "$2" >/dev/null 2>&1; then
+    echo "    cannot run $1: $2 is not installed" >&2
+    status[$1]=blocked; duration[$1]=0; failed=1
+    return 1
+  fi
+}
+
+javascript_steps=(prisma:generate build test:docs docs:check test:release-identity test:supply-chain
+                  test:upgrade-source-sha test:upgrade-runner-link test:upgrade-two-stage
+                  test:compose-topology test:pg-backup-offhost test:macos-runner-signing)
+js() {
+  bash scripts/worktree-overlay.sh || return 1
+  if command -v npx >/dev/null 2>&1; then npx --yes buf lint contracts/runner-link || return 1; fi
+  node --test test/already-coordinating-eval.test.mjs || return 1
+  local step
+  for step in "${javascript_steps[@]}"; do npm run "$step" || return 1; done
+  npm test -w @orbit/shared || return 1
+  if [ "$fast" = 0 ]; then
+    npm test -w @orbit/apiserver || return 1
+    npm test -w @orbit/web || return 1
+  fi
+}
+pg_specs() {
+  local list
+  if [ "$pg_all" = 1 ]; then
+    list=$(git ls-files 'src/apiserver/**/*.pg.spec.ts' | sort)
+  else
+    list=$(git ls-files 'src/apiserver/**/*.pg.spec.ts' | sort | awk 'NR % 35 == 1' | head -24)
+  fi
+  # shellcheck disable=SC2086 # the specs are paths with no spaces
+  bash scripts/run-pg-spec.sh $list
+}
+images() {
+  docker build -f src/apiserver/Dockerfile -t orbit-apiserver:local . || return 1
+  docker build -f src/web/Dockerfile --build-arg ORBIT_SOURCE_SHA="$(git rev-parse HEAD)" \
+    -t orbit-web:local . || return 1
+  ORBIT_APISERVER_IMAGE=orbit-apiserver:local ORBIT_WEB_IMAGE=orbit-web:local \
+    bash scripts/image-boot-check.sh
+}
+
+for job in "${jobs[@]}"; do
+  case "$job" in
+    audit)         need audit node && run audit node scripts/npm-audit-gate.mjs ;;
+    client-audits) run client-audits bash -c '
+        hits=$(grep -rn "system(size" src/macos/OrbitApp/Sources src/ios/Sources --include="*.swift" \
+               | grep -v "Views/Typography.swift" || true)
+        [ -z "$hits" ] || { echo "$hits"; echo "bare system(size:) outside Views/Typography.swift"; exit 1; }
+        bash scripts/ci/nav-push-gate.sh' ;;
+    javascript)    need javascript node && run javascript js ;;
+    gateway)       need gateway go && run gateway bash -c 'cd src/link-gateway && go test -race ./...' ;;
+    agent-eval)    need agent-eval go && run agent-eval scripts/agent-eval.sh deterministic ;;
+    go-runner)     need go-runner go && run go-runner env -i PATH="$PATH" HOME="$HOME" \
+                     GOPATH="$(go env GOPATH)" GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)" \
+                     bash -c 'cd src/runner-go && go test -timeout 30m ./...' ;;
+    swift)         need swift docker && { mkdir -p "$swift_scratch";
+                     run swift docker run --rm --memory=8g -v "$root":/w:ro -v "$swift_scratch":/sb \
+                       -w /w/src/macos/OrbitKit swift:6.1 swift test --scratch-path /sb; } ;;
+    pg)            need pg docker && run pg pg_specs ;;
+    images)        need images docker && run images images ;;
+    *) echo "unknown job: $job (see --list)" >&2; exit 2 ;;
+  esac
+done
+
+echo; echo "== summary"
+for job in "${jobs[@]}"; do
+  printf '  %-14s %-8s %ss\n' "$job" "${status[$job]:-skipped}" "${duration[$job]:-0}"
+done
+[ "$fast" = 1 ] && echo "  (--fast skipped: $fast_skip)"
+exit "$failed"

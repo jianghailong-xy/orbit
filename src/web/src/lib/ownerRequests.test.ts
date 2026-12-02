@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { expiryText, ownerRequestChatContext, resolutionTurnLabel, snoozeChoices, waitingCount } from './ownerRequests';
-import type { SidebarProject } from './projectAttention';
+import { CONDITION_WAITING_KIND } from '@orbit/shared';
+import {
+  expiryText,
+  ownerRequestChatContext,
+  questionsCompleteEnds,
+  resolutionTurnLabel,
+  snoozeChoices,
+  type OwnerRequest,
+} from './ownerRequests';
 
 const NOW = Date.parse('2026-11-09T12:00:00.000Z');
 const HOUR = 3_600_000;
@@ -33,25 +40,6 @@ describe('resolutionTurnLabel', () => {
   });
 });
 
-describe('waitingCount', () => {
-  const asking = (count: number) => ({
-    attention: { ownerItems: [
-      { kind: 'COORDINATOR_QUESTION', count, oldestWaitingSince: '' },
-      { kind: 'ESCALATED', count: 9, oldestWaitingSince: '' },
-    ] },
-  }) as unknown as SidebarProject;
-
-  it('adds both tables, not a project’s other items, and leaves out what is put off', () => {
-    const requests = [{ id: 'a' }, { id: 'b' }];
-    expect(waitingCount(requests, [asking(2)], {}, NOW)).toBe(4);
-    expect(waitingCount(requests, [asking(2)], { a: NOW + HOUR }, NOW)).toBe(3);
-  });
-
-  it('counts a reminder that has fallen due', () => {
-    expect(waitingCount([{ id: 'a' }], [], { a: NOW - 1 }, NOW)).toBe(1);
-  });
-});
-
 describe('deadlines', () => {
   it('says how long is left, and nothing when there is no deadline', () => {
     expect(expiryText({ expiresAt: new Date(NOW + 3 * 24 * HOUR).toISOString() }, NOW)).toBe('expires in 3d');
@@ -74,5 +62,26 @@ describe('ownerRequestChatContext', () => {
       'The owner pressed Chat about this on your request “Register the package name” (owner request 34uabc). '
         + 'It is still open: not marked done and not declined. Their message:',
     );
+  });
+});
+
+describe('questionsCompleteEnds', () => {
+  const SESSION = '34uOqHiF7f3VmoARfQg6y';
+  const asked = (id: string, over: Partial<OwnerRequest> = {}) => ({
+    id, kind: 'CONFIRM', state: 'PENDING', askedBySessionId: SESSION, expiresAt: null, ...over,
+  }) as OwnerRequest;
+
+  it("counts this session's waiting questions, and only those a Complete ends", () => {
+    const requests = [
+      asked('waiting'),
+      asked('decision', { kind: 'DECISION' }),
+      asked('answered', { state: 'DONE' }),
+      asked('past-deadline', { expiresAt: new Date(NOW - 1).toISOString() }),
+      asked('another-session', { askedBySessionId: '34uOtherSessionAaaaaa' }),
+      asked('schedule-card', { kind: 'SCHEDULE_FAILED' }),
+      asked('condition-card', { kind: CONDITION_WAITING_KIND as OwnerRequest['kind'] }),
+    ];
+    expect(questionsCompleteEnds(requests, SESSION, NOW).map((r) => r.id)).toEqual(['waiting', 'decision']);
+    expect(questionsCompleteEnds([], SESSION, NOW)).toEqual([]);
   });
 });

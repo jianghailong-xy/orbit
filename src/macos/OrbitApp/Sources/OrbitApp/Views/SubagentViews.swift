@@ -1,15 +1,16 @@
 import SwiftUI
 import OrbitKit
 
-// SubAgents (docs/subagent-design.md §7, board docs/mocks/subagent/05.png): an Agent's SubAgents group,
-// the provider list it opens, and the Infrastructure page's Model tiers table. Words and rules are
-// OrbitKit's `SubagentSettings`.
+// SubAgents (docs/subagent-design.md §7, board docs/mocks/subagent/05.png, its Workflows row from board
+// docs/mocks/subagent-workflow part 5): an Agent's SubAgents group, the provider list it opens, and the Quality cell
+// the Model routing page draws (`ModelRoutingViews.swift`). Words and rules are OrbitKit's `SubagentSettings`.
 
 /// An Agent's SubAgents group. The workspace fields are the form's working copy, written by Done with the
 /// rest; the blocked providers are the account's, written as each switch moves (the sheet).
 struct SubagentSettingsSection: View {
     let agents: AgentsModel
     @Binding var enabled: Bool
+    @Binding var workflowsEnabled: Bool
     @Binding var maxRunning: Int
     @Environment(AppModel.self) private var app
     @State private var editingProviders = false
@@ -21,6 +22,16 @@ struct SubagentSettingsSection: View {
             Toggle(isOn: $enabled) {
                 SubagentRowLabel(title: SubagentSettings.enabledTitle, detail: SubagentSettings.enabledDetail)
             }
+
+            // It follows SubAgents: off and not to be turned on while SubAgents is off (SubagentSettings.workflowsOn).
+            Toggle(isOn: Binding(
+                get: { SubagentSettings.workflowsOn(subagentsEnabled: enabled, workflowsEnabled: workflowsEnabled) },
+                set: { workflowsEnabled = $0 }
+            )) {
+                SubagentRowLabel(title: SubagentSettings.workflowsTitle, detail: SubagentSettings.workflowsDetail)
+            }
+            .disabled(!enabled)
+            .accessibilityIdentifier("subagents.workflows")
 
             HStack(spacing: 12) {
                 SubagentRowLabel(title: SubagentSettings.providers, detail: SubagentSettings.providersDetail)
@@ -131,125 +142,38 @@ struct SubagentProvidersSheet: View {
     }
 }
 
-// MARK: - Model tiers
+// MARK: - Quality
 
-/// The Infrastructure page's Model tiers: each provider's models with the tier SubAgents route them by and
-/// their output price. A model of the owner's own key with no catalogue tier takes one here.
-struct InfrastructureModelTiersSection: View {
-    let agents: AgentsModel
-    @Environment(AppModel.self) private var app
+/// A model's Quality cell (docs/subagent-design.md §7.1), on one line as web draws it (SubagentSettings.qualitySummary):
+/// the figures there are, "Not enough data" or "No runs yet". Both lines in full and who rated are its tooltip on the
+/// Mac and a popover a tap opens on the phone.
+struct ModelQualityCell: View {
+    let quality: ModelQuality
+    @State private var showsDetail = false
 
     var body: some View {
-        let providers = SubagentSettings.tableProviders(agents.subagentTiers?.providers ?? [])
-        Section {
-            if agents.subagentTiers == nil {
-                if agents.subagentTiersFailed {
-                    Text(SubagentSettings.providersLoadFailed).foregroundStyle(.secondary)
-                } else {
-                    ProgressView()
-                }
-            } else {
-                columnHeads
-                ForEach(providers) { provider in
-                    ForEach(provider.models) { model in
-                        row(provider, model)
-                    }
-                }
-            }
-        } header: {
-            RunnerSectionHeader(SubagentSettings.modelTiers)
-                // On the header, not the Section, which would hand it to every row.
-                .task { await agents.loadSubagentTiers() }
-        } footer: {
-            Text(SubagentSettings.tiersFooter)
-        }
-    }
-
-    private var columnHeads: some View {
-        HStack(spacing: 10) {
-            #if os(iOS)
-            Text(SubagentSettings.columnProvider + " / " + SubagentSettings.columnModel)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            #else
-            Text(SubagentSettings.columnProvider).frame(width: 110, alignment: .leading)
-            Text(SubagentSettings.columnModel).frame(maxWidth: .infinity, alignment: .leading)
-            #endif
-            Text(SubagentSettings.columnTier).frame(width: 110, alignment: .leading)
-            Text(SubagentSettings.columnPrice).frame(width: 96, alignment: .trailing)
-        }
-        .font(.orbitLabel)
-        .foregroundStyle(.secondary)
-    }
-
-    @ViewBuilder private func row(_ provider: ProviderTierRow, _ model: ProviderModelTier) -> some View {
-        #if os(iOS)
-        // A phone has no room for four columns: the model runs the row's full width under the rest.
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 10) {
-                Text(provider.label).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                tierCell(provider, model).frame(width: 110, alignment: .leading)
-                priceCell(provider, model)
-            }
-            Text(model.model)
-                .font(.orbitListSubtitle.monospaced())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        #else
-        HStack(spacing: 10) {
-            Text(provider.label).lineLimit(1).frame(width: 110, alignment: .leading)
-            Text(model.model)
-                .font(.body.monospaced())
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            tierCell(provider, model).frame(width: 110, alignment: .leading)
-            priceCell(provider, model)
-        }
-        #endif
-    }
-
-    private func priceCell(_ provider: ProviderTierRow, _ model: ProviderModelTier) -> some View {
-        Text(SubagentSettings.priceText(model, billing: provider.billing))
+        let summary = SubagentSettings.qualitySummary(quality)
+        let text = Text(summary.text)
             .monospacedDigit()
-            .foregroundStyle(model.outputPricePerMTok == nil ? .secondary : .primary)
-            .frame(width: 96, alignment: .trailing)
-    }
-
-    @ViewBuilder private func tierCell(_ provider: ProviderTierRow, _ model: ProviderModelTier) -> some View {
-        let text = Text(SubagentSettings.tierText(model.levels))
-            .foregroundStyle(SubagentSettings.tierIsUnset(model.levels) ? Color.orange : Color.primary)
-        if model.editable, let providerID = provider.providerId {
-            Menu {
-                ForEach(SubagentSettings.tiers, id: \.self) { tier in
-                    Button(tier) { write(providerID, model.model, tier) }
+            .foregroundStyle(summary.muted ? .secondary : .primary)
+            .lineLimit(1)
+        if let detail = summary.detail {
+            #if os(iOS)
+            text
+                .contentShape(Rectangle())
+                .onTapGesture { showsDetail.toggle() }
+                .accessibilityHint(detail)
+                .popover(isPresented: $showsDetail) {
+                    Text(detail)
+                        .font(.orbitListSubtitle)
+                        .padding(10)
+                        .presentationCompactAdaptation(.popover)
                 }
-                if SubagentSettings.menuOffersClear(model.levels) {
-                    Button(SubagentSettings.clear, role: .destructive) { write(providerID, model.model, nil) }
-                }
-            } label: {
-                HStack(spacing: 3) {
-                    text
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .menuStyle(.button)
-            .buttonStyle(.borderless)
-            .fixedSize()
-            .accessibilityIdentifier("tier.\(model.model)")
+            #else
+            text.help(detail)
+            #endif
         } else {
             text
-        }
-    }
-
-    private func write(_ providerID: String, _ model: String, _ tier: String?) {
-        Task {
-            if let failure = await agents.setModelTier(providerID: providerID, model: model, tier: tier) {
-                app.showToast(failure, tone: .error)
-            }
         }
     }
 }

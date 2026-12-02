@@ -1,3 +1,5 @@
+import { underEveryDrivePrefix } from '../drive/drive-routes';
+
 /**
  * The owner channel's doors (docs/personal-access-token-design.md §5): every route behind JwtAuthGuard
  * that refuses a personal access token as the account owner's own decision,
@@ -15,13 +17,28 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // The owner's Create wiki on a WIKI_CREATE card (docs/wiki-explicit-creation-design.md §3.6): making a wiki is the
   // owner's own act, as POST /wiki/spaces is; it also refuses an acting session, WIKI_OWNER_CHANNEL_ONLY.
   'POST /owner-requests/:id/create-wiki',
+  // The owner's Save changes on a SETTINGS_CHANGE card (docs/settings-from-conversation-design.md §5.2): it writes the
+  // account's preferences; it also refuses an acting session, SETTINGS_OWNER_CHANNEL_ONLY.
+  'POST /owner-requests/:id/apply-settings',
+  // The owner's Reopen on a PROJECT_REOPEN card (docs/project-reopen-request-design.md §4.2): the project page's Reopen
+  // press made from a card; it also refuses an acting session, REOPEN_OWNER_CHANNEL_ONLY.
+  'POST /owner-requests/:id/reopen-project',
   'GET /account-secrets',
+  'POST /account-secrets',
+  'GET /account-secrets/grants',
+  'POST /account-secrets/grants/:id/revoke',
   'PUT /account-secrets/:id',
   'DELETE /account-secrets/:id',
   'POST /tasks/:taskId/owner-confirmation',
   'POST /tasks/:taskId/evidence/decision',
   'POST /tasks/:taskId/evidence/:revision/restart',
   'POST /sessions/:id/approvals/:approvalId/decision',
+  // Run now (docs/mocks/queued-run-now decision E): starting a queued message over the runner's limit is a person's
+  // act, so agents cannot skip the queue for themselves. It also refuses an acting session, RUN_NOW_OWNER_CHANNEL_ONLY.
+  'POST /sessions/:id/run-now',
+  // Start anyway (sessions/start-anyway.ts): starting a session below its runner's Keep Free floor is the owner's call,
+  // so an agent cannot fill a disk the owner set a floor on. It also refuses an acting session.
+  'POST /sessions/:id/start-anyway',
   // Session guests (docs/session-guests-design.md §3): who may drive the agent on the owner's machine, with the
   // owner's accounts, is the owner's to decide and to see.
   'GET /sessions/:id/guests',
@@ -34,6 +51,7 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /projects/:projectId/promotions/:promotionId/decline',
   'POST /projects/:projectId/promotions/:promotionId/cancel',
   'POST /projects/:id/handoffs/:handoffId/decision',
+  'POST /sessions/:id/task-moves/decision',
   // The same rule where the design names no door: the owner's own decisions the code already keeps
   // from agents. These refuse a request that carries an agent session — starting a project seals its
   // criteria, the standard-set confirmation by another door.
@@ -73,6 +91,8 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // §10.8's "look again", the owner's door annotated and registered as the abandon door is: it refuses
   // an acting session, and a coordinator asks through `integration_observe`.
   'POST /projects/:id/integration/observe',
+  // §12.15 P-R1: the owner putting a coordinator's recorded landing-check change back. Refuses an acting session.
+  'POST /projects/:id/setting-changes/:changeId/revert',
   // The wiki's owner channel: each refuses an agent session WIKI_OWNER_CHANNEL_ONLY.
   'POST /wiki/entries/:id/reject',
   'POST /wiki/entries/:id/confirm',
@@ -102,6 +122,17 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /wiki/doc-versions/:id/restore',
   // Making a wiki chat (contract `chat.door`): the owner's interactive credential's, as the binding writes are.
   'POST /wiki/spaces/:id/chats',
+  // Making a Drive chat (drive/drive-chat.ts), under /drive and its /documents alias: the owner's interactive
+  // credential's, as making a wiki chat is; it also refuses an acting session, DRIVE_CHAT_OWNER_CHANNEL_ONLY.
+  ...underEveryDrivePrefix('POST /drive/chats'),
+  // Handing a failed sync to an agent (drive/drive-sync-fix.ts): it sends a turn or starts a chat, so it is the owner's
+  // act as making a chat is.
+  ...underEveryDrivePrefix('POST /drive/syncs/:id/fix'),
+  // A Drive chat's Undo, Apply and an answer to its overwrite question (drive/drive-chat-changes.ts): presses of the
+  // owner's, as a wiki chat card's are; they also refuse an acting session, DRIVE_CHAT_OWNER_CHANNEL_ONLY.
+  ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/undo'),
+  ...underEveryDrivePrefix('POST /drive/chats/:sessionId/groups/:groupId/apply'),
+  ...underEveryDrivePrefix('POST /drive/chats/:sessionId/questions/:questionId'),
   // The six presses of a chat's card (contract `chat.presses`): the owner's alone, as decide is.
   'POST /wiki/chat-drafts/:id/apply',
   'POST /wiki/chat-drafts/:id/edit',

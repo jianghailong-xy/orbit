@@ -430,10 +430,31 @@ describe('the runner’s Codex accounts, on Codex’s own sign-in', () => {
     expect(accountsOf(codex([{ id: 'default', auth: 'yes' }]))).toBeUndefined();
     expect(loginOf(engineProviders(CODEX, sources({ engineHealth: codex([{ id: 'default', name: 'Personal', auth: 'yes' }]) })))?.label).toBe('Personal');
     expect(loginOf(engineProviders(CODEX, sources()))?.label).toBe('Default');
-    const signedOut = codex([{ id: 'default', auth: 'no' }, { id: '3fa91c2e', auth: 'yes' }]);
+    const signedOut = codex([{ id: 'default', auth: 'no' }, { id: '3fa91c2e', auth: 'no' }]);
     signedOut[1].auth = 'no' as never;
     expect(loginOf(engineProviders(CODEX, sources({ engineHealth: signedOut, planUsage: usage })))?.unavailable).toBe('Not signed in');
     expect(accountsOf(signedOut)).toBeUndefined();
+  });
+
+  it('keeps the sign-in runnable while another of its accounts is signed in — Default signed out is not the engine', () => {
+    const engines = (defaultAuth: 'yes' | 'no', other: 'yes' | 'no') => [
+      {
+        engine: 'codex' as const,
+        installed: true,
+        auth: 'no' as const,
+        accounts: [
+          { id: 'default', home: home('default'), codexHome: home('default'), auth: defaultAuth },
+          { id: '3fa91c2e', name: 'Work', home: home('3fa91c2e'), codexHome: home('3fa91c2e'), auth: other },
+        ],
+      },
+    ];
+    const runnable = loginOf(engineProviders(CODEX, sources({ engineHealth: engines('no', 'yes'), planUsage: usage })));
+    expect(runnable?.unavailable).toBeUndefined();
+    // The signed-out Default gets no row; the account that can run is the sign-in's own choice.
+    expect(runnable?.accounts).toEqual([{ id: '3fa91c2e', label: 'Work', quota: 'Weekly 0%' }]);
+    const noneCanRun = loginOf(engineProviders(CODEX, sources({ engineHealth: engines('no', 'no'), planUsage: usage })));
+    expect(noneCanRun?.unavailable).toBe('Not signed in');
+    expect(noneCanRun?.accounts).toBeUndefined();
   });
 
   it("lists a Claude login's accounts on Claude Code's sign-in, each by the window that stops it", () => {
@@ -510,7 +531,7 @@ describe('the runner’s Antigravity (Google) accounts, on Antigravity’s own s
   const login = (engineHealth: ChoiceSources['engineHealth'], antigravity: ChoiceSources['antigravity'], planUsage: ChoiceSources['planUsage'] = null) =>
     loginOf(engineProviders(ANTIGRAVITY, sources({ engineHealth, antigravity, planUsage })));
 
-  it('lists each account by the bucket with the least left, in what is left, read from the engine’s health', () => {
+  it('lists each account by the bucket closest to its limit, in the share used, read from the engine’s health', () => {
     const row = login(
       engines([{ id: 'default', auth: 'yes' }, { id: '5c2e91a0', name: 'Work', auth: 'yes' }, { id: 'c0ffee42', auth: 'no' }]),
       google,
@@ -518,8 +539,8 @@ describe('the runner’s Antigravity (Google) accounts, on Antigravity’s own s
       { claude: { provider: 'claude', fiveHour: { utilization: 3 } } } as never,
     );
     expect(row?.accounts).toEqual([
-      { id: 'default', label: 'Default', quota: '3p-weekly 98% left' },
-      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 4% left', nearLimit: true },
+      { id: 'default', label: 'Default', quota: '3p-weekly 2%' },
+      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 96%', nearLimit: true },
     ]);
     // The Provider menu may still say how the engine signs in.
     expect(row?.labelDetail).toBe('Google account');
@@ -539,7 +560,7 @@ describe('the runner’s Antigravity (Google) accounts, on Antigravity’s own s
     );
     expect(row?.accounts).toEqual([
       { id: 'default', label: 'Default', quota: 'env key' },
-      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 4% left', nearLimit: true },
+      { id: '5c2e91a0', label: 'Work', quota: 'gemini-5h 96%', nearLimit: true },
     ]);
   });
 });

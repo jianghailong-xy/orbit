@@ -117,6 +117,9 @@ final class ConsoleModel {
     /// runs no stream, and `send()` calls `createSession` for this agent instead of POSTing a turn
     /// (see `createDraftSession`). A live console leaves this nil.
     private let draftAgent: Agent?
+    /// A Drive draft has no workspace before its first message. Its provider and engine come from the server.
+    private let driveDraftSeed: DriveChatCloud.Seed?
+    var isDriveDraft: Bool { driveDraftSeed != nil }
     /// Draft only: the folder whose page opened this draft (a folder page's ✎), whose sessions the
     /// session it creates is filed in — the create request carries it as `folderId`
     /// (docs/session-folders-move-design.md §3.3). Nil for a draft opened from a list.
@@ -194,6 +197,11 @@ final class ConsoleModel {
     private(set) var sessionForkSource: String?
     private(set) var antigravityInstalling = false
     private(set) var runnerInstall: RunnerInstallState?
+    /// Fix with an agent's state on this session's machine, for the transcript's missing-bubblewrap
+    /// warning (`RunnerAgentFixLogic.sandboxState`). Nil from an older server, which draws no action.
+    private(set) var runnerAgentFix: RunnerAgentFix?
+    /// A sandbox Fix with an agent press is on its way; its button holds until the runner is read again.
+    private(set) var sandboxFixStarting = false
 
     var canInstallAntigravity: Bool {
         runnerID != nil && runnerOnline == true && runnerAntigravity?.supported == true
@@ -268,7 +276,7 @@ final class ConsoleModel {
         let askedAt = asked.requestedAt ?? ISO8601DateFormatter().string(from: Date())
         let started = Date()
         while !Task.isCancelled, Date().timeIntervalSince(started) < ClaudeRegion.checkWait {
-            try? await Task.sleep(for: .seconds(ClaudeRegion.checkPollInterval))
+            await VisibilityGate.app.pause(ClaudeRegion.checkPollInterval)   // not while hidden (§4 R3)
             await refreshRunner()
             if ClaudeRegion.checkAnswered(checkedAt: runnerRegion?.checkedAt, askedAt: askedAt) { return }
         }
@@ -397,6 +405,24 @@ final class ConsoleModel {
         if let runner = runners.first(where: { $0.id == runnerID }) { adoptRunnerSnapshot(runner) }
         else { clearRunnerSnapshot() }
     }
+
+    /// Fix with an agent under the transcript's missing-bubblewrap warning
+    /// (docs/mocks/codex-sandbox-fix-with-agent): one press starts a session on this machine to install
+    /// it, then the runner is read again so the row turns into the fixing line. A refusal (a 409's own
+    /// sentence) is the status line, as on the machine page.
+    func fixSandbox() async {
+        guard let runnerID, !sandboxFixStarting else { return }
+        sandboxFixStarting = true
+        defer { sandboxFixStarting = false }
+        let target = RunnerAgentFixTarget(kind: .sandboxMissing, engine: RunnerAgentFixLogic.SANDBOX_FIX_ENGINE)
+        do {
+            _ = try await api.fixRunnerAttention(runnerID, kind: .sandboxMissing,
+                                                 body: RunnerAgentFixLogic.request(target, latestVersion: nil))
+        } catch {
+            statusMessage = "\(RunnerPageCopy.AGENT_FIX_FAILED) — \(APIClient.failureReason(error))"
+        }
+        await refreshRunner()
+    }
     /// A provider switch made while this session was ENDED. There is nothing to PATCH then, so it
     /// rides along with the resume that revives it — the route Model/Mode/Effort already take.
     /// Nil unless the user picked one here: the session's own provider must never be re-asserted
@@ -446,7 +472,7 @@ final class ConsoleModel {
     var composerRunConflict: TaskRunHandoff.Conflict? {
         autoRetryTakenOver == nil ? runConflict : nil
     }
-    var isDraft: Bool { draftAgent != nil }
+    var isDraft: Bool { draftAgent != nil || isDriveDraft }
     /// Draft only: fired with the freshly created session so the caller can open its live console.
     var onSessionCreated: ((Session) -> Void)?
     /// Set while a wiki chat's panel draws this console's composer (board 43): what its messages carry beside the
@@ -501,6 +527,7 @@ final class ConsoleModel {
     // and heartbeat freshness. These snapshots let the composer choose /turns vs /resume — or
     // block both — without relying on status alone. nil capabilities preserve old-server behavior.
     private var serverStatus: RunStatus?
+    private var serverReleased: Bool?
     private var serverCapabilities: SessionCapabilities?
 
     // composer
@@ -511,11 +538,82 @@ final class ConsoleModel {
     private var modelSelectionRevision = ModelSelectionRevision()
     /// The floor until `loadContext` adopts the session's real posture — the same value the server
     /// would resolve for a session that stores none, so the pill can't flash a mode nobody chose.
-    var permissionMode = AgentDefaults.defaultPermissionMode
+    private(set) var permissionMode = AgentDefaults.defaultPermissionMode
+    private(set) var permissionModeUpdating = false
+    private var actualPermissionMode: String?
+    private var actualPermissionModeAt: String?
+    private var permissionModeChanges: [SessionPermissionModeChange] = []
+    /// The corrections Claude refused, oldest first: system events of the conversation, not mode changes, so
+    /// they are read off the events this console loads (`noteModeRefusals`).
+    private var permissionModeRefusals: [PermissionModeRefusal] = []
+    /// The detail's word on the refusal that still stands, whether or not its event is loaded (a long session pages it out).
+    private var detailModeRefusal: SessionPermissionModeCorrectionRefusal?
+    /// The changes held as far back as the transcript is loaded: the detail's newest and the older pages read as it pages
+    /// back (`ModeChangeHistory`). `permissionModeChanges` is its list.
+    @ObservationIgnored private var modeHistory = ModeChangeHistory()
+    @ObservationIgnored private var loadingOlderModes = false
+    private var permissionIntentUpdatedAt: String?
+
+    var modeDisplay: SessionModeDisplay {
+        SessionModeDisplay(intent: permissionMode, actual: actualPermissionMode,
+                           beforeStart: isDraft || sessionStatus == .pending,
+                           latestChange: permissionModeChanges.last,
+                           runsAsRoot: runnerRunsAsRoot == true,
+                           autoStartsInDefault: autoStartHint != nil,
+                           refusal: PermissionModeRefusal.standing(loaded: permissionModeRefusals,
+                                                                   detail: detailModeRefusal,
+                                                                   latest: permissionModeChanges.last,
+                                                                   actual: actualPermissionMode))
+    }
+
+    /// Keep every refused correction among `events` (pages and the live stream alike), once each.
+    private func noteModeRefusals(_ events: [RunEvent]) {
+        let found = events.compactMap(PermissionModeRefusal.init(event:))
+        guard !found.isEmpty else { return }
+        let known = Set(permissionModeRefusals.map(\.seq))
+        let fresh = found.filter { !known.contains($0.seq) }
+        guard !fresh.isEmpty else { return }
+        permissionModeRefusals = (permissionModeRefusals + fresh).sorted { $0.seq < $1.seq }
+    }
+
+    var autoStartHint: String? {
+        SessionModeDisplay.autoStartHint(model: modelID, engine: engine, provider: provider,
+                                         configured: configuredProviders, catalog: modelCatalog)
+    }
+
+    var permissionModeCards: [DeliveredDecisionCard] {
+        // The report a refusal answers is placed at the refusal's moment, just before it (`answeredChange`).
+        var placedAt: [Int: String] = [:]
+        for refusal in permissionModeRefusals {
+            if let i = refusal.answeredChange(in: permissionModeChanges) { placedAt[i] = refusal.at }
+        }
+        let last = permissionModeChanges.count - 1
+        return permissionModeChanges.enumerated().filter { i, change in
+            change.drawn(isLatest: i == last, intent: permissionMode, actual: actualPermissionMode)
+        }.map { i, change in
+            DeliveredDecisionCard(kind: .permissionModeChange(change), placement: .at(placedAt[i] ?? change.at))
+        } + permissionModeRefusals.map {
+            DeliveredDecisionCard(kind: .permissionModeRefusal($0), placement: .at($0.at))
+        }
+    }
+
+    /// The refusal that is the gap the mode control shows now, if one is.
+    private var standingRefusal: PermissionModeRefusal? {
+        guard permissionMode.rawValue != actualPermissionMode else { return nil }
+        return PermissionModeRefusal.standing(loaded: permissionModeRefusals, detail: detailModeRefusal,
+                                              latest: permissionModeChanges.last, actual: actualPermissionMode)
+    }
+
+    func modeChangeShowsGap(_ change: SessionPermissionModeChange) -> Bool {
+        standingRefusal == nil && change == permissionModeChanges.last && change.toMode == actualPermissionMode
+            && modeDisplay.reason != nil
+    }
+
+    func modeRefusalShowsGap(_ refusal: PermissionModeRefusal) -> Bool { refusal == standingRefusal }
     /// True once the user picks a Mode themselves. Only an edited pick is remembered as the account
     /// default (web parity — `modeWasEdited`): the untouched seed is the app floor, and writing that
     /// back would erase what Settings actually asked for.
-    var permissionModeWasEdited = false
+    private var permissionModeWasEdited = false
     /// The account's synced `defaultPermissionMode` and its write-back, injected by `ConsoleRegistry`
     /// so a console needn't know about `AppModel`. A closure, not a value: the `user` payload primes
     /// asynchronously, so a console built before it lands must still read the current one.
@@ -541,6 +639,52 @@ final class ConsoleModel {
     /// Keeps the composer's contents put and the send button spinning until the ids land.
     private(set) var waitingForUploads = false
     private(set) var sending = false
+    /// A new session's first message while it waits for its session: drawn on the new-session page as the
+    /// same `Sending…` bubble, and `Not sent` once refused or unanswered for 20 s (web `draftPending`;
+    /// docs/mocks/composer-sending-bubble, boards 03 and 04). Nil for a `!cmd` first message and a wiki chat's.
+    private(set) var draftPending: DraftPending?
+    struct DraftPending {
+        /// Minted at the press, and sent again by Retry: the server answers a repeat with the first's session.
+        let clientRequestId: String
+        let request: CreateSessionRequest
+        /// What was in the box, for Put back, and the words the bubble shows.
+        let draft: String
+        let text: String
+        let attachments: [TurnAttachment]
+        let staged: [PendingAttachment]
+        var reason: String?
+    }
+    /// The waiting message as the transcript's own bubble, so it reads and dims as any `Sending…` one.
+    var draftPendingBubble: UserBubble? {
+        guard let p = draftPending else { return nil }
+        var bubble = UserBubble(id: "draft-pending", text: p.text, attachments: p.attachments,
+                                clientTurnId: p.clientRequestId, pending: true)
+        bubble.notSentReason = p.reason
+        return bubble
+    }
+    /// One message this console sent that the server has not taken, as Retry sends it again and Put
+    /// back returns it: what a restart keeps (`saved`, in `unsentStore`), and what only this launch
+    /// knows — the request's other fields and the composer chips it took — which one reloaded after a
+    /// restart goes without (docs/mocks/composer-sending-bubble, board 04-native-parity).
+    private struct UnsentRecord {
+        var saved: UnsentSend
+        var queueForNextTurn = false
+        var wikiContext: WikiChatContext? = nil
+        var driveContext: DriveChatContext? = nil
+        var skipTranslation = false
+        var optimizedTranslation: String? = nil
+        var fromComposer = false
+        /// The send took the composer's chips (`staged`), which Put back and a refusal's card return.
+        var takesChips = false
+        var staged: [PendingAttachment] = []
+        var onAccepted: (@MainActor () -> Void)? = nil
+    }
+    /// The messages sent from here that are `Sending…` or `Not sent`, oldest first.
+    private var unsent: [UnsentRecord] = []
+    private let unsentStore: UnsentSendStoring
+    /// How long a send waits for its answer before its request is ended and its bubble reads
+    /// `Not sent` (web `SEND_ANSWER_TIMEOUT_MS`).
+    var sendAnswerTimeout: TimeInterval = UserBubble.answerTimeout
     /// A "Start it again" on a refused run is in flight: one press, one new run.
     private(set) var startingRun = false
     /// True from the moment the user sends a message until the agent's first output for that turn
@@ -570,6 +714,11 @@ final class ConsoleModel {
     /// When that detail was read: a clone frame heard before it is older news than its cloneState.
     private(set) var madeWorkspaceReadAt: Date?
     var madeWorkspaceID: String? { madeWorkspace?.id }
+    /// The workspace the session runs in, as its detail read it, when that is a GitHub clone: what the waiting card
+    /// of a session held by the clone names (`QueuedClone.card`). Any session of the workspace, not only the one that
+    /// made it.
+    private(set) var cloneWorkspace: SessionAgentRef?
+    private(set) var cloneWorkspaceReadAt: Date?
     /// The line this conversation opens with, when it made its workspace (board rule 8).
     var createdWorkspaceLine: CreatedWorkspaceLine? {
         guard let madeWorkspace, let name = madeWorkspace.name, let runnerName else { return nil }
@@ -581,6 +730,7 @@ final class ConsoleModel {
 
     /// Read the detail again for the workspace this conversation made: its clone moved, or was retried.
     func refreshMadeWorkspace() async {
+        if owedWhileHidden("made-workspace", { await $0.refreshMadeWorkspace() }) { return }
         await refreshServerStatus()
     }
 
@@ -1122,6 +1272,10 @@ final class ConsoleModel {
     /// transcript's SubAgent block draws its tier, model, duration and Why from. Re-read when one
     /// starts or ends (`SubagentRuns.signature`); empty for a session that never delegated.
     private(set) var subagentRuns: [String: SubagentRunView] = [:]
+    /// The session's Orbit workflows by `mcp__orbit__workflow` call (GET /sessions/:id/workflows), re-read
+    /// with the runs whenever a workflow, or one of its calls, moves (`WorkflowRuns.signature`); its calls'
+    /// runs are in `subagentRuns`, under `<workflow call>#<callIndex>`.
+    private(set) var workflowRuns: [String: WorkflowRunView] = [:]
     private var subagentRunsSignature = ""
     /// Settings › Translation (3A) after the answer: the owner-language text of the session's question
     /// cards, by the call's tool_use id, so an answered question's record shows what its card showed.
@@ -1185,20 +1339,38 @@ final class ConsoleModel {
     }
     /// Sink for a session outcome — the app's toast host, injected by `ConsoleRegistry`.
     @ObservationIgnored var onToast: (ToastRequest) -> Void = { _ in }
+    /// The runners this console just read (`refreshRunner`): the app's runner snapshot too, so the
+    /// tick's own read of the same list counts from it. Injected by `ConsoleRegistry`.
+    @ObservationIgnored var onRunnersRead: ([Runner]) -> Void = { _ in }
+
+    /// While the app cannot be seen this conversation reads nothing (docs/list-freshness-design.md
+    /// §4 R3), whatever asks — its stream's events and reconnects, the app's list, its own minute
+    /// loops. A read asked for meanwhile is owed under `name`, one read however often it is asked,
+    /// and made once when the app is shown again (`VisibilityGate.read`). True when it was owed.
+    private func owedWhileHidden(_ name: String, _ read: @escaping (ConsoleModel) async -> Void) -> Bool {
+        guard !VisibilityGate.app.isVisible else { return false }
+        VisibilityGate.app.read("console.\(sessionID).\(name)") { [weak self] in
+            guard let self else { return }
+            Task { await read(self) }
+        }
+        return true
+    }
     /// Local `/status` results belong in the conversation, not the error/info banner above the
     /// composer. Keep a short in-memory tail, matching the web client; these are intentionally not
     /// persisted because no corresponding runner event exists.
     private(set) var localStatusCards: [LocalStatusCard] = []
 
-    /// Newest persisted events pulled for the initial paint (web parity — `TAIL_PAGE`). See `run()`.
+    /// Newest persisted events pulled for the initial paint, and the one page a reopen reads to
+    /// close its gap (web parity — `TAIL_PAGE`). See `run()` and `catchUpOnReopen()`.
     private static let tailPage = 200
     /// Page size for scroll-up history fetches (web parity — `OLDER_PAGE`). See `loadOlder()`.
     private static let olderPage = 200
-    /// How many `olderPage`-sized pages a reconnect will spend closing its gap over REST before it
-    /// re-seeds from the tail instead (5 × 200). Deliberately the server's own budget: it answers a
-    /// gap wider than `SSE_GAP_CAP` (1000) with `resync` rather than replaying it, so a client that
-    /// paged past 1000 and kept going would be spending transfers on events the server would have
-    /// already told it to drop. See `catchUpToTail`.
+    /// How many `olderPage`-sized pages a DROPPED stream's catch-up will spend closing its gap over
+    /// REST before it re-seeds from the tail instead (5 × 200). Deliberately the server's own budget:
+    /// it answers a gap wider than `SSE_GAP_CAP` (1000) with `resync` rather than replaying it, so a
+    /// client that paged past 1000 and kept going would be spending transfers on events the server
+    /// would have already told it to drop. A reopen never pages through its gap — it reads one page
+    /// and re-seeds from the tail when wider (`catchUpOnReopen`). See `catchUpToTail`.
     private static let catchUpPages = 5
     /// Per-request timeout for the small page reads that gate a first paint or a reconnect's
     /// catch-up (see `APIClient.makeRequest`). 20s is several times a healthy gzipped page on a
@@ -1226,13 +1398,16 @@ final class ConsoleModel {
     let attachments: AttachmentImageStore
 
     init(sessionID: String, agentID: String? = nil, baseURL: URL, tokenStore: TokenStore,
-         attachments: AttachmentImageStore, restoring reducer: TranscriptReducer? = nil) {
+         attachments: AttachmentImageStore, restoring reducer: TranscriptReducer? = nil,
+         session: URLSession = .orbitREST, unsentSends: UnsentSendStoring? = nil) {
         self.sessionID = sessionID
+        self.unsentStore = unsentSends ?? UnsentSendDefaultsStore(baseURL: baseURL)
         self.agentID = agentID
         self.draftAgent = nil
+        self.driveDraftSeed = nil
         self.draftFolderID = nil
         self.attachments = attachments
-        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
         self.api = api
         self.worktree = WorktreeModel(sessionID: sessionID, api: api)
         self.mainCheckout = MainCheckoutModel(sessionID: sessionID, api: api)
@@ -1246,6 +1421,7 @@ final class ConsoleModel {
             self.reducer = reducer
             self.state = reducer.state   // render the persisted transcript instantly, before SSE connects
         }
+        reloadUnsent()
         wireWorktree()
     }
 
@@ -1254,7 +1430,8 @@ final class ConsoleModel {
     /// to `onSessionCreated`, after which the caller opens its live console. The model pill is
     /// seeded from the account's remembered choice or the owning runner's Runtime heartbeat;
     /// permission and effort remain agent/account settings.
-    init(draftFor agent: Agent, defaultModel: String,
+    init(draftFor agent: Agent?, defaultModel: String,
+         driveSeed: DriveChatCloud.Seed? = nil, driveRunnerID: String? = nil,
          configuredProviders: [ConfiguredProvider] = [],
          configuredProvidersLoaded: Bool = false,
          providerPools: [ProviderPool] = [],
@@ -1262,13 +1439,16 @@ final class ConsoleModel {
          modelCatalog: RunnerModelCatalog? = nil, accountDefaultEffort: String? = nil,
          folderID: String? = nil,
          baseURL: URL, tokenStore: TokenStore,
-         attachments: AttachmentImageStore) {
+         attachments: AttachmentImageStore, session: URLSession = .orbitREST) {
         self.sessionID = ""
-        self.agentID = agent.id
+        self.unsentStore = UnsentSendMemoryStore()
+        self.agentID = agent?.id
         self.draftAgent = agent
+        self.driveDraftSeed = driveSeed
+        self.runnerID = driveRunnerID
         self.draftFolderID = folderID
         self.attachments = attachments
-        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+        let api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
         self.api = api
         // Inert for a draft (its guards see the empty sessionID); real work starts once the created
         // session's live console replaces this one.
@@ -1279,11 +1459,11 @@ final class ConsoleModel {
         // (see EventStream's `#if os(macOS) || os(iOS)` guard). A draft console never starts its
         // stream, so the value there is inert.
         self.stream = URLSessionEventStream(baseURL: baseURL, token: { tokenStore.token(for: baseURL) })
-        self.agentName = agent.name
+        self.agentName = agent?.name
         // What this workspace last ran on: the engine as well as the credential — a DeepSeek key it ran
         // on DeepSeek Harness opens on Harness, not on the key's own Claude Code.
-        self.provider = agent.defaultProvider
-        self.recordedEngine = agent.lastEngine
+        self.provider = driveSeed?.provider ?? agent?.defaultProvider ?? "claude"
+        self.recordedEngine = driveSeed != nil ? "claude" : agent?.lastEngine
         // The parent's pools too, so a workspace that runs on one opens on its tile and badge rather
         // than waiting for this draft's own read.
         self.providerPools = providerPools
@@ -1297,21 +1477,11 @@ final class ConsoleModel {
         // list ("Claude Opus 5") until the catalogue lands and settles on "Opus 5".
         self.modelCatalog = modelCatalog
         self.modelID = defaultModel
-        // A new session starts at the app floor (Auto), clamped when this model can't run it —
-        // web parity (WorkspaceView's `pickedModeSeed`). Deliberately NOT read off the agent:
-        // migration 0094 dropped the workspace's mode column and moved the seed to the account,
-        // so the field the wire still carries is always nil — which seeded every draft "Don't Ask".
-        let seed = AgentDefaults.defaultPermissionMode
-        self.permissionMode = providerCapabilitiesResolved
-            ? AgentDefaults.clampPermissionMode(
-                seed, for: defaultModel, engine: engine, provider: provider,
-                configured: configuredProviders, catalog: modelCatalog)
-            : seed
         // The account's last-picked effort is the interactive default. `agent.effort` is the legacy
         // workspace default retained for accounts that have never written that preference. `??` in
         // the resolver deliberately preserves an explicit account "" (Default).
         self.effort = AgentDefaults.newSessionEffort(
-            accountDefault: accountDefaultEffort, legacyWorkspaceDefault: agent.effort,
+            accountDefault: driveSeed?.effort ?? accountDefaultEffort, legacyWorkspaceDefault: agent?.effort,
             for: engine, provider: provider, model: defaultModel, catalog: modelCatalog,
             configured: configuredProviders)
         wireWorktree()
@@ -1345,7 +1515,8 @@ final class ConsoleModel {
         sharedPools = draft.sharedPools
         modelID = session.model ?? AgentDefaults.defaultModel(
             engine: engine, provider: provider, catalog: modelCatalog, configured: configuredProviders)
-        permissionMode = PermissionMode(rawValue: session.permissionMode ?? "") ?? draft.permissionMode
+        permissionMode = draft.permissionMode
+        adoptPermissionMode(session)
         effort = Effort(rawValue: session.effort ?? draft.effort.rawValue) ?? draft.effort
         fastMode = session.fastMode ?? draft.fastMode
         if ComposerLogic.isLive(status: session.effectiveRunStatus), session.model != nil {
@@ -1463,6 +1634,10 @@ final class ConsoleModel {
         // Fetch the durable queue so a follow-up sent from web is visible when this console opens.
         let queuedTurnsSeed = Task { [weak self] in await self?.refreshQueuedTurns() }
         defer { queuedTurnsSeed.cancel() }
+        // The move batches this conversation draws — as the session that asked, or as the target
+        // project's coordinator — and no stream event replays that read.
+        let taskMovesSeed = Task { [weak self] in await self?.refreshTaskMoves() }
+        defer { taskMovesSeed.cancel() }
 
         // Kick a reconnect the moment the network path is restored. This both cuts a pending backoff
         // wait short AND tears down a read left stalled on a silently-dropped socket — the server
@@ -1533,6 +1708,9 @@ final class ConsoleModel {
                 // reported while this socket was suspended puts a card here, and the read is the
                 // only way this window hears about it.
                 Task { [weak self] in await self?.refreshOwnerConfirmation(force: true) }
+                // And the move batches: one answered in a browser while this phone was asleep must
+                // become the line it is, not stay a card nobody can answer.
+                Task { [weak self] in await self?.refreshTaskMoves(force: true) }
                 // And the runner's row. The model menu's names, the plan-usage gauge and the `/`
                 // catalogue all come from the one read `loadContext` made when the console opened:
                 // without this, a failed read would stay failed until the console was opened again,
@@ -1543,15 +1721,23 @@ final class ConsoleModel {
                 Task { [weak self] in await self?.loadContextIfUnread() }
             }
             isReconnect = true
-            // Close a large gap over compressed REST pages BEFORE the stream opens — see
-            // `catchUpToTail` for why a big gap must not ride the SSE replay. Runs on the first
-            // connect of a restored window and after any failed attempt; the healthy reconnects
-            // (`ended`, a kick, a just-re-seeded `resync`) have nothing to close.
-            if catchUpPending || catchUpAfterFailure {
+            // Close a large gap BEFORE the stream opens. A restored window reads its gap in one
+            // page (`catchUpOnReopen`, web parity 4e53172f02); only a failed attempt pages through
+            // what it missed (`catchUpToTail`). See each for why a big gap must not ride the SSE
+            // replay. Runs on the first connect of a restored window and after any failed attempt;
+            // the healthy reconnects (`ended`, a kick, a just-re-seeded `resync`) have nothing to
+            // close.
+            if catchUpPending {
+                await catchUpOnReopen()
+            } else if catchUpAfterFailure {
                 await catchUpToTail()
             }
             catchUpPending = false
             catchUpAfterFailure = false
+            // The catch-up ran out of budget under a reader who had scrolled up: their window was
+            // kept with its bottom open (`replaceWindow`), so the stream stays closed until they page
+            // down to the latest or jump to it.
+            if detached { continue }
             // No page seeded the window (every tail attempt failed): the connect below is cursor-less
             // and its capped replay can start mid-conversation, so its first event sets the older edge.
             if reducer.state.maxSeq == 0 { reducer.expectReplayToSetOlderEdge() }
@@ -1581,7 +1767,15 @@ final class ConsoleModel {
                                 reconnectPolicy.noteHealthy()
                                 continue
                             }
+                            if ev.type == .system {
+                                switch ev.payload["subtype"]?.stringValue {
+                                case "agent_tools", "permission_mode_corrected":
+                                    Task { [weak self] in await self?.refreshPermissionMode() }
+                                default: break
+                                }
+                            }
                             foldQueuedBackIntoComposer(before: ev)   // salvage queued text before an interrupt drops it
+                            noteModeRefusals([ev])
                             reducer.apply(ev)
                             scheduleStatePublish()
                             reconnectPolicy.noteHealthy()   // a healthy connection resets the backoff ramp
@@ -1614,12 +1808,13 @@ final class ConsoleModel {
             // refresh the status from REST before reconnecting.
             if outcome == .ended || outcome == .cancelled { publishStateNow() }
             if outcome == .ended { await refreshServerStatus() }
-            // Ordered by the server: this window is not a viable place to resume from. Throw it
-            // away and re-seed exactly as a cold open does, so the next connect resumes from the
-            // fresh page's max seq. A seed that fails leaves the reducer empty, which makes the
+            // Ordered by the server: this window is not a viable place to resume from. At the tail,
+            // throw it away and re-seed exactly as a cold open does, so the next connect resumes from
+            // the fresh page's max seq. A seed that fails leaves the reducer empty, which makes the
             // reconnect cursor-less — and a cursor-less replay is server-capped, so the fallback
-            // is still a bounded catch-up rather than the full history.
-            if outcome == .resync { await reseedFromTailPage() }
+            // is still a bounded catch-up rather than the full history. Under a reader who scrolled
+            // up the window is kept and the stream stays closed (`replaceWindow`).
+            if outcome == .resync { await replaceWindow() }
             catchUpAfterFailure = (outcome == .failed)   // the next iteration may need to close a gap
             switch reconnectPolicy.next(after: outcome) {
             case .stop:
@@ -1631,7 +1826,7 @@ final class ConsoleModel {
     }
 
     /// Fold the newest page of persisted events into an empty window — the tail-first seed, used
-    /// both on a cold open and when a `resync` clears the window (see `reseedFromTailPage`).
+    /// both on a cold open and when a `resync` clears the window (see `replaceWindow`).
     ///
     /// Retries a few times before giving up. A transient failure here (common on mobile) used to
     /// fall straight through to the SSE loop with `sinceSeq: 0`, replaying the WHOLE transcript
@@ -1648,12 +1843,43 @@ final class ConsoleModel {
             if Task.isCancelled { return }
             if let page = try? await api.eventPage(sessionID: sessionID, tail: Self.tailPage,
                                                    timeout: Self.pageTimeout) {
+                noteModeRefusals(page.events)
                 reducer.applyTailPage(page)   // also records the scroll-up window cursor (hasMoreOlder)
                 publishStateNow()
+                loadOlderPermissionModesIfNeeded()
             } else if attempt < 2 {
                 try? await Task.sleep(nanoseconds: UInt64(300 * (attempt + 1)) * 1_000_000)
             }
         }
+    }
+
+    /// Bring a restored window up to the session's newest event in ONE page read before the stream
+    /// opens (web parity — 4e53172f02, `catchUp`). A gap that fits one page lands in a single
+    /// publish and the stream opens past its new max seq. A gap wider than one page is NOT walked a
+    /// page and a publish at a time — the reader watched that as the conversation fast-forwarding
+    /// (owner report 2026-11-23) — so at the tail the kept window is dropped and re-seeded from a
+    /// tail page, exactly as a cold open seeds, and the reader goes straight to the latest message.
+    /// The dropped middle is history the reader pages back to by scrolling up.
+    ///
+    /// A reader who has scrolled up keeps today's paged catch-up (`catchUpToTail`): it folds the gap
+    /// below what they are reading instead of swapping the window under them. A failed read leaves
+    /// the window untouched and returns, so the stream resumes from the kept max seq and replays the
+    /// gap — today's fallback.
+    func catchUpOnReopen() async {
+        guard !sessionID.isEmpty, reducer.state.maxSeq > 0 else { return }
+        if readingHistory {
+            await catchUpToTail()
+            return
+        }
+        guard let page = try? await api.eventPageAfter(sessionID: sessionID, after: reducer.state.maxSeq,
+                                                       limit: Self.tailPage, timeout: Self.pageTimeout) else { return }
+        if page.after != nil, !readingHistory {
+            await replaceWindow()
+            return
+        }
+        noteModeRefusals(page.events)
+        reducer.appendNewer(page)
+        publishStateNow()
     }
 
     /// Close a large gap between the loaded window and the session's newest event BEFORE the live
@@ -1670,8 +1896,9 @@ final class ConsoleModel {
     ///
     /// The budget mirrors the server's own policy: it answers a gap wider than `SSE_GAP_CAP` (1000)
     /// with `resync` rather than replaying it (`catchUpPages` × `olderPage` = the same 1000), so
-    /// past that budget the window is re-seeded from a tail page instead. The reader is at the tail
-    /// either way, and the middle of a gap nobody saw carries nothing the tail page doesn't.
+    /// past that budget the window is replaced as a `resync` would replace it (`replaceWindow`): from
+    /// a tail page for a reader at the tail, for whom the middle of a gap nobody saw carries nothing
+    /// the tail page doesn't, and kept with its bottom open under a reader who scrolled up.
     ///
     /// A failed page is not retried here: the stream attempt right after this IS the retry, with
     /// everything that landed already folded in (that is the whole point — the next attempt resumes
@@ -1692,26 +1919,37 @@ final class ConsoleModel {
             // the transcript. The stream task bails for the same reason; this is the coarser of the
             // two, and the check-then-fold below cannot interleave with anything.
             if Task.isCancelled || detached { return }
+            noteModeRefusals(page.events)
             reducer.appendNewer(page)   // folds exactly as the live stream would (it is `after=` data)
             publishStateNow()
             guard let next = page.after else { return }   // this page reached the newest event
             cursor = next
         }
-        // Still short of the tail after the whole budget: re-seed, as the server's `resync` would
-        // have. The window is replaced wholesale, so the dropped middle leaves no hole.
-        await reseedFromTailPage()
+        // Still short of the tail after the whole budget: replace the window, as the server's
+        // `resync` would have. Re-seeded, it is replaced wholesale, so the dropped middle leaves no
+        // hole; kept, its bottom is the gap.
+        await replaceWindow()
     }
 
-    /// Act on the server's `resync`: drop the loaded window and rebuild it from a tail page.
+    /// Act on the server's `resync` (or a catch-up out of budget), the reducer's `replaceWindow`.
     ///
-    /// The cleared state is deliberately NOT published on its own — a seed usually lands in a few
+    /// A reader following the tail has the loaded window dropped and rebuilt from a tail page. The
+    /// cleared state is deliberately NOT published on its own — a seed usually lands in a few
     /// hundred milliseconds, and painting an empty transcript in between would flash the screen
     /// blank on what the user experiences as a plain reconnect. The stale rows stay up until the
     /// fresh page replaces them (or, if every attempt fails, until the capped cursor-less replay
     /// on the next connect does).
-    private func reseedFromTailPage() async {
+    ///
+    /// A reader who has scrolled up (`readingHistory`) keeps the window: a fresh page under them
+    /// moved what they were reading. It becomes a window opened at a record, its bottom a gap at its
+    /// last seq (`newerCursor`) and the stream held off (`run()`), so scrolling down pages forward
+    /// (`loadNewer`) and the jump-to-latest control takes a tail page (`jumpToLatest`).
+    private func replaceWindow() async {
         guard !sessionID.isEmpty else { return }
-        reducer.resetForResync()
+        if let gap = reducer.replaceWindow(readerAtTail: !readingHistory) {
+            newerCursor = gap
+            return
+        }
         await seedTailPage()
     }
 
@@ -1758,6 +1996,7 @@ final class ConsoleModel {
     private func publishStateNow() {
         publishScheduled = false
         trimWindow()
+        reconcileUnsent()
         stateRevision &+= 1
         state = reducer.state
         keepQuestionTranslations()
@@ -1786,18 +2025,30 @@ final class ConsoleModel {
     /// `useSubagentRuns`). The signature makes this a no-op on the many publishes that move nothing
     /// about a SubAgent; a failed read is not retried until the transcript moves again.
     private func refreshSubagentRunsIfNeeded() {
-        let signature = SubagentRuns.signature(items: state.items, background: state.background)
+        let delegates = SubagentRuns.signature(items: state.items, background: state.background)
+        let workflows = WorkflowRuns.signature(items: state.items, nested: state.subagentItems,
+                                               background: state.background)
+        let signature = delegates + "|" + workflows
         guard signature != subagentRunsSignature else { return }
         subagentRunsSignature = signature
-        guard !signature.isEmpty else {
+        guard !delegates.isEmpty || !workflows.isEmpty else {
             subagentRuns = [:]
+            workflowRuns = [:]
             return
         }
         subagentRunsFetch?.cancel()
         subagentRunsFetch = Task { [weak self] in
-            guard let self, let rows = try? await self.api.sessionSubagents(sessionID: self.sessionID) else { return }
+            guard let self else { return }
+            let sessionID = self.sessionID
+            async let runs = self.api.sessionSubagents(sessionID: sessionID)
+            async let flows: [WorkflowRunView]? = workflows.isEmpty ? [] : try? await self.api.sessionWorkflows(sessionID: sessionID)
+            guard let rows = try? await runs else { return }
+            let workflowRows = await flows
             guard !Task.isCancelled else { return }
             self.subagentRuns = Dictionary(rows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+            if let workflowRows {
+                self.workflowRuns = Dictionary(workflowRows.map { ($0.toolUseId, $0) }, uniquingKeysWith: { _, last in last })
+            }
         }
     }
 
@@ -1858,7 +2109,8 @@ final class ConsoleModel {
     private var prependAnchorID: String?
 
     /// True while the reader has scrolled up off the live tail — fed by `TranscriptView`'s
-    /// `atBottom`. It gates the window cap, and only that.
+    /// `atBottom`. It gates the window cap, and whether a window the stream cannot resume is swapped
+    /// for a tail page or kept under the reader (`replaceWindow`).
     private var readingHistory = false
 
     /// Tell the console whether the reader is up in the history rather than pinned at the live tail.
@@ -1919,11 +2171,14 @@ final class ConsoleModel {
         guard let page = try? await api.eventPage(sessionID: sessionID,
                                                   before: before, limit: Self.olderPage) else { return }
         let anchor = reducer.state.items.first?.id
+        noteModeRefusals(page.events)
         reducer.prependOlder(page)
         // Re-pin only when rows actually grew above the old first row (id unchanged ⇒ nothing
         // prepended — e.g. the cursor hit the start — and yanking the scroll would be wrong).
         if let anchor, reducer.state.items.first?.id != anchor { prependAnchorID = anchor }
         publishStateNow()
+        // The mode changes as old as the rows just paged in.
+        loadOlderPermissionModesIfNeeded()
     }
 
     // MARK: - a link to one record (`SessionRecordLink`; web parity: WorkspaceView's `?at=`)
@@ -1985,8 +2240,10 @@ final class ConsoleModel {
         // still in flight cannot fold live events onto the end of a window they do not follow.
         newerCursor = page.after
         reconnectNow()
+        noteModeRefusals(page.events)
         reducer.applyRecordPage(page)
         publishStateNow()
+        loadOlderPermissionModesIfNeeded()
         markRecord(anchor, page: page.events)
         return true
     }
@@ -2039,13 +2296,55 @@ final class ConsoleModel {
                                       tick: scrollTick)
     }
 
-    /// The `delegate` call a SubAgent run was started from, by the run its result names — what a
-    /// SubAgent's finished line links back to — or nil where the loaded transcript holds none.
-    func delegateCard(forRun runId: String) -> String? {
-        for case .toolCall(let card) in reducer.state.items where card.name == SubagentBlock.toolName {
-            if SubagentFinishedText.delegateRunId(card.result) == runId { return card.id }
+    /// Scroll the transcript to a bg_run job's card, from the Background list (R1): the call whose receipt
+    /// names the job. Whether there is one to scroll to; a job whose call the loaded window no longer holds
+    /// keeps its row's own accordion.
+    @discardableResult
+    func revealJob(_ jobID: String) -> Bool {
+        guard let cardID = BgJobCard.card(forJob: jobID, in: reducer.state.items) else { return false }
+        revealAgent(cardID)
+        return true
+    }
+
+    /// The owner's stop of one running bg_run job (R3): its end arrives as the job's terminal report.
+    func stopJob(_ jobID: String) async throws {
+        try await api.stopBackgroundJob(sessionID: sessionID, jobID: jobID)
+    }
+
+    /// What a bg_run job's card reads, by job id (`JobCardView`): the Background list's rows, the wake
+    /// turns loaded and those still queued, and the two routes it asks.
+    func jobCardHost(place: String?) -> JobCardHost {
+        var procs: [String: BackgroundProc] = [:]
+        for proc in state.background where proc.kind == "job" { procs[proc.id] = proc }
+        var dontSend: [String: @MainActor () -> Void] = [:]
+        for bubble in state.queued where !bubble.steer {
+            // A steer is on its way into the running turn and cannot be withdrawn: only a queued wake has a Don't send.
+            for jobID in BgJobCard.queuedWake(bubble)?.jobIds ?? [] {
+                dontSend[jobID] = { [weak self] in Task { await self?.cancelQueued(bubble) } }
+            }
         }
-        return nil
+        let api = self.api
+        let sessionID = self.sessionID
+        return JobCardHost(procs: procs, wakes: BgJobCard.wakes(state.items), dontSend: dontSend,
+                           live: isLive, place: place,
+                           tail: { try await api.backgroundJobTail(sessionID: sessionID, jobID: $0) },
+                           stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
+    }
+
+    /// Each SubAgent end turn loaded, by run id: its card draws the end and keeps the block the agent read
+    /// (`SubagentCardEnd.wakes`), so the turn itself draws nothing.
+    var subagentWakes: [String: SubagentCardEnd.WakeSeen] { SubagentCardEnd.wakes(state.items) }
+
+    /// Each SubAgent end turn still on the queue, by run id: its card says the agent has not read it yet,
+    /// and its `Don't send` takes the turn off the queue, as the queue's own Cancel did.
+    var subagentQueuedWakes: SubagentQueuedWakes {
+        var out: [String: @MainActor () -> Void] = [:]
+        for bubble in state.queued {
+            for runId in SubagentCardEnd.queuedWake(bubble)?.runIds ?? [] {
+                out[runId] = { [weak self] in Task { await self?.cancelQueued(bubble) } }
+            }
+        }
+        return SubagentQueuedWakes(dontSend: out)
     }
 
     /// The transcript scrolled to the record's row: mark it for a moment, and consume the request so a
@@ -2072,6 +2371,7 @@ final class ConsoleModel {
         guard let page = try? await api.eventPageAfter(sessionID: sessionID, after: after,
                                                        limit: Self.olderPage),
               !jumpingToLatest, newerCursor == after else { return }
+        noteModeRefusals(page.events)
         reducer.appendNewer(page)
         newerCursor = page.after
         publishStateNow()
@@ -2221,7 +2521,8 @@ final class ConsoleModel {
     /// available while a run is ending.
     var sendBlockedMessage: String? {
         guard !isDraft, replyContext == nil else { return nil }
-        return ComposerLogic.blockedMessage(status: sessionStatus, capabilities: sendCapabilities)
+        return ComposerLogic.blockedMessage(status: sessionStatus, released: serverReleased,
+                                            capabilities: sendCapabilities)
     }
 
     /// Heartbeat-derived denials can change without the transcript changing. The composer exposes
@@ -2240,6 +2541,8 @@ final class ConsoleModel {
 
     var canSend: Bool {
         guard !sending, !waitingForUploads else { return false }
+        // One first message at a time: one that reads Not sent is retried or put back first.
+        guard draftPending == nil else { return false }
         guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || canSendAttachmentsAlone else { return false }
         if replyContext != nil { return true }   // a question reply always sends (deny+message)
@@ -2273,6 +2576,8 @@ final class ConsoleModel {
         guard !regionHeld else { return false }
         guard sending || awaitingReply || state.status == .running else { return false }
         guard state.pendingApprovals.isEmpty else { return false }
+        // Nothing works under a message the server has not taken yet.
+        guard !state.tailIsSending else { return false }
         guard let last = state.items.last else { return true }   // empty transcript → a reply is owed
         switch last {
         case .assistant(let b): return b.isFinalized
@@ -2303,6 +2608,7 @@ final class ConsoleModel {
         runnerAntigravity = runner.antigravity
         runnerVersion = runner.version
         runnerInstall = runner.install
+        runnerAgentFix = runner.agentFix
         runnerCapabilities = runner.capabilities
         runnerRunsAsRoot = runner.runsAsRoot
     }
@@ -2319,6 +2625,7 @@ final class ConsoleModel {
         runnerAntigravity = nil
         runnerVersion = nil
         runnerInstall = nil
+        runnerAgentFix = nil
         runnerCapabilities = nil
         runnerRunsAsRoot = nil
     }
@@ -2347,10 +2654,12 @@ final class ConsoleModel {
     /// admission closed, as `loadContext`'s does.
     private func refreshRunner() async {
         guard let runnerID else { return }
+        if owedWhileHidden("runner", { await $0.refreshRunner() }) { return }
         guard let rows = try? await api.runners() else {
             clearCodexResetAdmission()
             return
         }
+        onRunnersRead(rows)
         fleetKnowsCursor = rows.contains(where: CursorRuntime.runnerKnows)
         let runner = rows.first(where: { $0.id == runnerID })
         if let runner { adoptRunnerSnapshot(runner) } else { clearRunnerSnapshot() }
@@ -2472,11 +2781,6 @@ final class ConsoleModel {
                 runnerSnapshotLoaded: runnerSnapshotLoaded,
                 configuredProvidersLoaded: configuredProvidersLoaded)
         }
-        if providerCapabilitiesResolved {
-            permissionMode = AgentDefaults.clampPermissionMode(
-                permissionMode, for: modelID, engine: engine, provider: provider,
-                configured: configuredProviders, catalog: modelCatalog)
-        }
         // OpenCode variants are model-defined, so this is the first point where a stored
         // value can be validated against the runner catalog.
         effort = AgentDefaults.normalizedEffort(
@@ -2495,7 +2799,9 @@ final class ConsoleModel {
     /// asks no owner confirmation. Asked on a reconnect and on the minute, which is all that moves here
     /// when the stream never dropped.
     private func loadContextIfUnread() async {
-        if !contextLoaded { await loadContext() }
+        guard !contextLoaded else { return }
+        if owedWhileHidden("context", { await $0.loadContextIfUnread() }) { return }
+        await loadContext()
     }
 
     /// List seeds and the later detail read resolve the same settings. A model-less session keeps
@@ -2518,8 +2824,7 @@ final class ConsoleModel {
                 engine: engine, provider: provider, catalog: modelCatalog, configured: configuredProviders,
                 runtimeDefaults: runtimeDefaultModels)
         }
-        permissionMode = AgentDefaults.resolvePermissionMode(
-            session: session.permissionMode, accountDefault: accountDefaultPermissionMode())
+        adoptPermissionMode(session)
         effort = AgentDefaults.normalizeEffort(
             Effort(rawValue: session.effort ?? session.agent?.effort ?? "") ?? .default,
             for: engine)
@@ -2531,17 +2836,75 @@ final class ConsoleModel {
         }
     }
 
+    private func adoptPermissionMode(_ session: Session) {
+        if !permissionModeUpdating, !permissionModeWasEdited,
+           (session.updatedAt ?? "") >= (permissionIntentUpdatedAt ?? "") {
+            permissionMode = AgentDefaults.resolvePermissionMode(
+                session: session.permissionMode, accountDefault: accountDefaultPermissionMode())
+            permissionIntentUpdatedAt = session.updatedAt
+            if let baseline = syncedConfig {
+                syncedConfig = (baseline.model, permissionMode.rawValue, baseline.effort, baseline.fastMode)
+            }
+        }
+        // A list refresh may arrive before the detail refresh, or finish after a newer one.
+        guard (session.actualPermissionModeAt ?? "") >= (actualPermissionModeAt ?? "") else { return }
+        let changed = session.actualPermissionModeAt != actualPermissionModeAt
+        actualPermissionMode = session.actualPermissionMode
+        actualPermissionModeAt = session.actualPermissionModeAt
+        if let changes = session.permissionModeChanges {
+            // The detail's (the list carries no changes, and no refusal either).
+            detailModeRefusal = session.permissionModeCorrectionRefusal
+            modeHistory = modeHistory.adopt(changes, hasMore: session.permissionModeChangesHasMore == true)
+            permissionModeChanges = modeHistory.changes
+            loadOlderPermissionModesIfNeeded()
+        } else if changed {
+            Task { [weak self] in await self?.refreshPermissionMode() }
+        }
+    }
+
+    /// Read the mode changes older than those held while the loaded transcript reaches back past the oldest of them, or
+    /// to the session's start (web parity: `usePermissionModeChangeHistory`). One page at a time; each one landed asks
+    /// again. A failed read is silent: the next page of the transcript asks again.
+    func loadOlderPermissionModesIfNeeded() {
+        guard !loadingOlderModes, !sessionID.isEmpty, modeHistory.needsOlder(in: reducer.state),
+              let before = modeHistory.changes.first?.seq else { return }
+        loadingOlderModes = true
+        let session = sessionID
+        Task { [weak self] in
+            let page = try? await self?.api.permissionModeChanges(sessionID: session, before: before)
+            guard let self else { return }
+            self.loadingOlderModes = false
+            guard let page else { return }
+            self.modeHistory = self.modeHistory.withOlder(before: before, page)
+            self.permissionModeChanges = self.modeHistory.changes
+            self.loadOlderPermissionModesIfNeeded()
+        }
+    }
+
+    func refreshPermissionMode() async {
+        if owedWhileHidden("permission-mode", { await $0.refreshPermissionMode() }) { return }
+        if let session = try? await api.session(sessionID) {
+            adoptPermissionMode(session)
+        }
+    }
+
     /// Adopt a fresh list/detail snapshot too. The app's control-plane-driven list refresh carries
     /// heartbeat-derived capability changes, so an open console needn't keep an older denial.
     func adoptServerSnapshot(_ session: Session?) {
         guard let session, session.id == sessionID else { return }
+        adoptPermissionMode(session)
         conversationCreatedAt = session.createdAt
         // A list row carries no flag, so only the detail moves this; it never goes back to false.
+        if let agent = session.agent, agent.cloneState != nil {
+            cloneWorkspace = agent
+            cloneWorkspaceReadAt = Date()
+        }
         if session.createdWorkspace == true {
             madeWorkspace = session.agent
             madeWorkspaceReadAt = Date()
         }
         serverStatus = session.effectiveRunStatus
+        serverReleased = session.released
         sessionError = session.error
         if CursorRuntime.conversationStarted(session) { conversationStarted = true }
         sessionSourceState = session.sourceState
@@ -2555,8 +2918,25 @@ final class ConsoleModel {
         // What this row says it is waiting on the owner for moves before any card here does: a
         // coordinator asking to start its project lands on its row as a count (`waitingKind`
         // START_REQUEST), and the card that asks it is drawn from the read this kicks.
-        let waiting = "\(session.pendingApprovals ?? 0)|\(session.waitingKind?.rawValue ?? "")"
-        sessionWaitingKind = session.waitingKind
+        //
+        // Only a list row carries these two: the detail read (`GET /sessions/:id`) has neither, and
+        // its silence is not "nothing is waiting". Taken as one, every detail refresh cleared the
+        // owner's Record as done… and took its card down, and the list row, unchanged, never put
+        // it back (the owner's iOS report, 2026-11-25). A record without the count keeps what the
+        // last row said.
+        let carriesWaiting = session.pendingApprovals != nil
+        if carriesWaiting { sessionWaitingKind = session.waitingKind }
+        let waiting = carriesWaiting
+            ? "\(session.pendingApprovals ?? 0)|\(session.waitingKind?.rawValue ?? "")"
+            : waitingSignal ?? "0|"
+        // The moves this conversation draws move with this row even when the needs-you word does
+        // not: an answered batch drops the count to the same "0|" a row that never waited has,
+        // and the row's own updated time is what says it changed at all.
+        let movesSignal = "\(waiting)|\(session.updatedAt ?? "")|\(session.lastTurnAt ?? "")"
+        if movesSignal != taskMovesSignal {
+            taskMovesSignal = movesSignal
+            Task { [weak self] in await self?.refreshTaskMoves(force: true) }
+        }
         if waiting != waitingSignal {
             waitingSignal = waiting
             if projectID != nil {
@@ -2632,18 +3012,22 @@ final class ConsoleModel {
 
     /// Record an explicit picker action separately from the selected string. Async context loads
     /// must never overwrite it, even when the user returns to the same value they started with.
-    @discardableResult
-    func selectModel(_ model: String) -> Bool {
+    func selectModel(_ model: String) {
         modelID = model
         modelSelectionRevision.markUserEdit()
-        let clamped = providerCapabilitiesResolved
-            ? AgentDefaults.clampPermissionMode(
-                permissionMode, for: model, engine: engine, provider: provider,
-                configured: configuredProviders, catalog: modelCatalog)
-            : permissionMode
-        let changedPermissionMode = clamped != permissionMode
-        permissionMode = clamped
-        return changedPermissionMode
+    }
+
+    func selectPermissionMode(_ mode: PermissionMode) async {
+        guard !permissionModeUpdating else { return }
+        guard isLive else {
+            permissionMode = mode
+            permissionModeWasEdited = true
+            return
+        }
+        permissionModeUpdating = true
+        await applyConfig(permissionMode: mode.rawValue)
+        permissionModeUpdating = false
+        await refreshPermissionMode()
     }
 
     /// What the pickers judge this draft's or session's engine and credentials by: the account's keys
@@ -2697,9 +3081,8 @@ final class ConsoleModel {
 
     /// Move an existing session to another provider on the same runtime. The model comes along only
     /// when the new provider offers it (two Anthropic accounts share the runtime's model space; an
-    /// endpoint with a list of its own does not), and mode/effort are re-clamped to what that pair
-    /// accepts — the same follow-on a model change makes. Live pushes it now; ended holds it for
-    /// the resume.
+    /// endpoint with a list of its own does not). Effort follows the new model. A live session
+    /// pushes the switch now; an ended one holds it for the resume.
     ///
     /// `account`, when the pick was one of the engine's accounts listed under it rather than the
     /// engine's own row: the switch lands the session there (`ConfigUpdateRequest.account`) —
@@ -2731,7 +3114,7 @@ final class ConsoleModel {
         recordedEngine = engine
         // Each credential owns its model space on the engine, so carry the running model only when the
         // new one offers it (two Anthropic accounts do; a third-party endpoint with its own list does
-        // not) and otherwise take that one's default. Mode and effort follow the model.
+        // not) and otherwise take that one's default. Effort follows the model.
         let offersCurrent = AgentDefaults
             .models(engine: engine, provider: slug, catalog: modelCatalog, configured: configuredProviders)
             .contains { $0.id == modelID }
@@ -2739,11 +3122,6 @@ final class ConsoleModel {
             ? modelID
             : AgentDefaults.defaultModel(engine: engine, provider: slug, catalog: modelCatalog,
                                          configured: configuredProviders, runtimeDefaults: runtimeDefaultModels)
-        let nextMode = providerCapabilitiesResolved
-            ? AgentDefaults.clampPermissionMode(permissionMode, for: nextModel, engine: engine, provider: slug,
-                                                configured: configuredProviders,
-                                                catalog: modelCatalog)
-            : permissionMode
         let nextEffort = AgentDefaults.normalizedEffort(effort, for: engine, provider: slug, model: nextModel,
                                                         catalog: modelCatalog,
                                                         configured: configuredProviders)
@@ -2767,7 +3145,6 @@ final class ConsoleModel {
             modelID = nextModel
             modelSelectionRevision.markUserEdit()
         }
-        permissionMode = nextMode
         effort = nextEffort
         guard isLive else {
             pendingResumeProvider = slug
@@ -2779,15 +3156,14 @@ final class ConsoleModel {
         pendingResumeProvider = nil
         pendingResumeAccount = nil
         pendingResumeFrom = nil
-        await applyConfig(model: nextModel, permissionMode: nextMode.rawValue,
+        await applyConfig(model: nextModel,
                           effort: nextEffort.rawValue, provider: slug, account: account)
     }
 
     /// Pick the engine and a credential of it for this draft: an engine on the new-session hero, landing
     /// where it says, or a credential of the draft's engine in the composer's Provider menu. The model
     /// space is the pair's, so the model can't survive the switch — it is re-seeded from the workspace's
-    /// lastModel when the incoming pair is the one it last ran on, else the pair's default, and the mode/effort pills are re-clamped to what it
-    /// accepts. The seed is marked pristine again on purpose: a model chosen for the outgoing pair is not
+    /// lastModel when the incoming pair is the one it last ran on, else the pair's default. Effort is re-resolved for that model. The seed is marked pristine again on purpose: a model chosen for the outgoing pair is not
     /// a choice about this one, and keeping it would pin an id the new one may not even offer.
     func pickDraft(engine: String, provider slug: String) {
         guard isDraft, engine != self.engine || slug != provider else { return }
@@ -2795,7 +3171,7 @@ final class ConsoleModel {
         landDraft(engine: engine, provider: slug)
     }
 
-    /// Put the draft on `engine` and `slug`, re-seeding the model and re-clamping the pills to the pair
+    /// Put the draft on `engine` and `slug`, re-seeding the model and effort
     /// (`pickDraft`, and the fallback `settleDraftDefault` lands on).
     private func landDraft(engine: String, provider slug: String) {
         recordedEngine = engine
@@ -2804,10 +3180,8 @@ final class ConsoleModel {
             engine: engine, provider: slug, catalog: modelCatalog, configured: configuredProviders,
             runtimeDefaults: runtimeDefaultModels))
         modelSelectionRevision = ModelSelectionRevision()
-        if providerCapabilitiesResolved {
-            permissionMode = AgentDefaults.clampPermissionMode(
-                permissionMode, for: modelID, engine: engine, provider: slug, configured: configuredProviders,
-                catalog: modelCatalog)
+        if !AgentDefaults.isSupported(permissionMode, engine: engine) {
+            permissionMode = AgentDefaults.fallbackPermissionMode(engine)
         }
         effort = AgentDefaults.normalizedEffort(effort, for: engine, provider: slug, model: modelID,
                                                 catalog: modelCatalog,
@@ -2936,11 +3310,6 @@ final class ConsoleModel {
                                              configured: configuredProviders, runtimeDefaults: runtimeDefaultModels)
             modelID = draftModelSeed(fallback)
         }
-        if providerCapabilitiesResolved {
-            permissionMode = AgentDefaults.clampPermissionMode(
-                permissionMode, for: modelID, engine: engine, provider: provider,
-                configured: configuredProviders, catalog: modelCatalog)
-        }
         // The provider list is also where a key's model declares the efforts it accepts on Claude Code.
         effort = AgentDefaults.normalizedEffort(
             effort, for: engine, provider: provider, model: modelID, catalog: modelCatalog,
@@ -2950,7 +3319,8 @@ final class ConsoleModel {
     /// The model a draft starts on: its workspace's `lastModel` while it is on that workspace's
     /// `lastEngine`/`lastProvider`, else `fallback`.
     private func draftModelSeed(_ fallback: String, runtimeDefaults: [String: String]? = nil) -> String {
-        AgentDefaults.newSessionModel(
+        if let model = driveDraftSeed?.model { return model }
+        return AgentDefaults.newSessionModel(
             engine: engine, provider: provider, workspace: draftAgent, fallback: fallback,
             catalog: modelCatalog, configured: configuredProviders,
             runtimeDefaults: runtimeDefaults ?? runtimeDefaultModels)
@@ -3060,11 +3430,8 @@ final class ConsoleModel {
     /// `+` menu → Shell: prefix the draft with `!` so send() routes the rest as a raw shell command
     /// run on the runner, bypassing claude. The user types the command after. Mirrors web's insertShell.
     func insertShell() {
-        if executesDsh { statusMessage = Self.dshShellRefusal; return }
         if !composerText.hasPrefix("!") { composerText = "!" + composerText }
     }
-
-    static let dshShellRefusal = "DeepSeek Harness sessions don't run ! shell commands — ask the agent to run it instead."
 
     /// `authoritative` is the session's live control-plane run status
     /// (`app.session(id:)?.effectiveRunStatus`), read
@@ -3081,7 +3448,8 @@ final class ConsoleModel {
     func send(authoritative: RunStatus? = nil, overrideText: String? = nil,
               overrideAttachments: [TurnAttachment]? = nil, takesStagedAttachments: Bool = false,
               queueForNextTurn: Bool = false,
-              wikiContext: WikiChatContext? = nil, accepted onAccepted: (@MainActor () -> Void)? = nil) async {
+              wikiContext: WikiChatContext? = nil, driveContext: DriveChatContext? = nil,
+              accepted onAccepted: (@MainActor () -> Void)? = nil) async {
         guard !sending, !waitingForUploads else { return }
         // `false` for a retry: its message was handed in, so the composer keeps what it holds.
         let fromComposer = overrideText == nil
@@ -3091,6 +3459,7 @@ final class ConsoleModel {
         // A wiki chat's composer: the page and the selection its attachment row shows go beside the words, and leave
         // the row once the server took them. A sentence handed in (a card's own) carries neither.
         let wikiContext = wikiContext ?? (fromComposer ? wikiChat?.context() : nil)
+        let driveContext = driveContext ?? (fromComposer ? wikiChat?.driveContext() : nil)
         let onAccepted = onAccepted ?? (fromComposer ? wikiChat?.accepted : nil)
         // A chip is staged the moment an image is picked, while its bytes are still going up (see
         // `attach`). Sending in that window would leave the image behind for good: only chips that
@@ -3108,12 +3477,6 @@ final class ConsoleModel {
         // A leading `!` runs the remainder as a raw shell command on the runner, bypassing claude
         // (mirrors the web composer). A bare `!` with nothing after it is a no-op.
         let (text, shell) = ComposerLogic.parseShell(overrideText ?? composerText)
-        // DeepSeek Harness has no shell bridge (the runner settles such a turn as a refusal), so the
-        // command stays in the composer rather than going out to fail (web parity).
-        if shell, executesDsh {
-            statusMessage = Self.dshShellRefusal
-            return
-        }
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
@@ -3198,7 +3561,7 @@ final class ConsoleModel {
         // Resume eligibility depends on context presence and a fresh runner heartbeat. Re-read it
         // immediately before any terminal resume attempt (and when retrying a cached offline denial),
         // then let the server capability — not the old status heuristic — authorize the endpoint.
-        let terminalAttempt = ComposerLogic.shouldResume(status: sessionStatus)
+        let terminalAttempt = ComposerLogic.shouldResume(status: sessionStatus, released: serverReleased)
         if terminalAttempt || serverCapabilities?.resumeBlockedReason == .runnerOffline {
             let refreshed = await refreshServerStatus()
             // Once a server has supplied capabilities, do not authorize a heartbeat-sensitive
@@ -3209,15 +3572,16 @@ final class ConsoleModel {
             }
         }
         if let message = ComposerLogic.blockedMessage(status: sessionStatus,
+                                                      released: serverReleased,
                                                       capabilities: sendCapabilities) {
             statusMessage = message
             return
         }
         let clientTurnId = UUID().uuidString
-        // What this send consumes. A send that fails for good hands it straight back (see the
-        // catch) rather than making the user retype a message they can no longer see; for a retry
-        // that hands the retried text to the composer, which never held it. The raw draft, so a
-        // shell send comes back with its leading `!`.
+        // What this send consumes, which its `Not sent` bubble's Put back — or a refusal's card —
+        // hands back rather than making the user retype a message they can no longer see; for a
+        // retry that hands the retried text to the composer, which never held it. The raw draft, so
+        // a shell send comes back with its leading `!`.
         let draft = overrideText ?? composerText
         // D2: unedited optimized text needs no translator — sent as written, or with the optimizer's
         // own agent-language prompt as its translation. Only the composer's own words can be.
@@ -3238,7 +3602,6 @@ final class ConsoleModel {
         let carried: [TurnAttachment] = overrideAttachments ?? pendingAttachments.compactMap { att in
             att.remoteID.map { TurnAttachment(id: $0, mime: att.mimeType, name: att.filename) }
         }
-        let attachmentIds = carried.map(\.id)
         // Carry mime/name onto the optimistic bubble so it can render image thumbnails / file chips
         // immediately (the durable `user` event later supplies the authoritative refs).
         let turnAttachments = carried
@@ -3255,6 +3618,15 @@ final class ConsoleModel {
         // tagged below once POST returns — the runner echoes turnId, not clientTurnId).
         reducer.addOptimisticUser(clientTurnId: clientTurnId, text: text, attachments: turnAttachments,
                                   queued: willQueue, shell: shell)
+        // Kept until the server takes it: Retry sends it again from this, Put back returns it, and a
+        // restart draws it again as `Not sent` (board 04-native-parity, decision 2).
+        unsent.append(UnsentRecord(
+            saved: UnsentSend(clientTurnId: clientTurnId, sessionID: sessionID, text: text, draft: draft,
+                              shell: shell, attachments: turnAttachments, afterSeq: reducer.state.maxSeq),
+            queueForNextTurn: queueForNextTurn, wikiContext: wikiContext, driveContext: driveContext,
+            skipTranslation: skipTranslation, optimizedTranslation: optimizedTranslation,
+            fromComposer: fromComposer, takesChips: takesChips, staged: staged, onAccepted: onAccepted))
+        keepUnsent()
         // Show the tail "working" indicator right away (before the scroll below), and keep it up
         // until the agent's first token — or a send failure — resolves it. `publishStateNow` clears
         // it for a queued send, where the running turn already animates the tail.
@@ -3264,32 +3636,59 @@ final class ConsoleModel {
         if fromComposer { composerText = "" }
         if takesChips { pendingAttachments = [] }
 
+        // Decide the endpoint once, before any retry: a replay has to be the same request, and the
+        // status it reads can move underneath a retry that's waiting out a gateway blip.
+        let resuming = ComposerLogic.shouldResume(status: sessionStatus, released: serverReleased,
+                                                 capabilities: sendCapabilities)
+        await deliver(clientTurnId, resuming: resuming)
+    }
+
+    /// POST one unsent message — the first attempt of a send, or a `Not sent` bubble's Retry — under
+    /// its own `clientTurnId`, and settle its bubble by the answer. One at a time: `sending` keeps
+    /// Send (and every Retry) off until this answer is in.
+    private func deliver(_ clientTurnId: String, resuming: Bool) async {
+        guard let record = unsent.first(where: { $0.saved.clientTurnId == clientTurnId }) else { return }
+        let text = record.saved.text, shell = record.saved.shell
         sending = true
         defer { sending = false }
         // Last send's answer, whichever it was: this one gets to say its own.
         runConflict = nil
         runConflictFromRetry = false
         handedOverSessionID = nil
-        // Decide the endpoint once, before any retry: a replay has to be the same request, and the
-        // status it reads can move underneath a retry that's waiting out a gateway blip.
-        let resuming = ComposerLogic.shouldResume(status: sessionStatus, capabilities: sendCapabilities)
         do {
+            // A "stop and send this instead" goes through the interrupt, first time and Retry alike.
+            // One whose session has ended since has nothing to stop, and resumes as any send does.
+            let stopsTurn = record.saved.stopsTurn == true && !resuming
             let accepted = try await postTurn(resuming: resuming, clientTurnId: clientTurnId,
-                                              text: text, shell: shell, attachmentIds: attachmentIds,
-                                              queueForNextTurn: queueForNextTurn, wikiContext: wikiContext,
-                                              skipTranslation: skipTranslation,
-                                              optimizedTranslation: optimizedTranslation)
-            if fromComposer { promptOptimizer.sent() }
+                                              text: text, shell: shell,
+                                              attachmentIds: record.saved.attachments.map(\.id),
+                                              queueForNextTurn: record.queueForNextTurn,
+                                              wikiContext: record.wikiContext,
+                                              driveContext: record.driveContext,
+                                              skipTranslation: record.skipTranslation,
+                                              optimizedTranslation: record.optimizedTranslation,
+                                              stopsTurn: stopsTurn)
+            // The interrupt door names no turn only for a repeat of a request it had already
+            // taken, whose message a later Stop has dropped since: the words go back.
+            if stopsTurn, accepted.turnId == nil {
+                awaitingReply = false
+                handBack(clientTurnId)
+                return
+            }
+            // The server has it: nothing is left to retry, put back or reload.
+            forgetUnsent(clientTurnId)
+            if record.fromComposer { promptOptimizer.sent() }
             // An earlier send's "Couldn't send" is not true any more.
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
             // A wiki chat's attachments went with it: its panel lets them go (`WikiChatModel.sent`).
-            onAccepted?()
+            record.onAccepted?()
             managedWorkSent()
             if resuming {
                 // The session is revived (back to PENDING/RUNNING); drop the stale terminal
                 // snapshot so the stream drives status again and a quick follow-up doesn't
                 // re-resume a session that hasn't re-claimed yet.
                 serverStatus = nil
+                serverReleased = nil
                 serverCapabilities = nil
             }
             // The pick has done what it said it would; the sentence describing it is spent.
@@ -3303,6 +3702,10 @@ final class ConsoleModel {
                 publishStateNow()
                 handedOverSessionID = routed
                 return
+            }
+            if resuming {
+                permissionModeWasEdited = false
+                Task { [weak self] in await self?.refreshPermissionMode() }
             }
             // Tag the optimistic bubble with the server's turnId so the durable `user` event
             // reconciles it instead of appending a duplicate (the runner echoes turnId, not
@@ -3319,32 +3722,156 @@ final class ConsoleModel {
                 publishStateNow()
             }
         } catch {
-            // Nothing was queued — a POST whose response was merely lost would have been recognized
-            // by the replay's idempotent clientTurnId — so take the bubble back down rather than
-            // leave a message sitting in the transcript looking delivered…
-            reducer.removeOptimisticUser(clientTurnId: clientTurnId)
             awaitingReply = false   // no turn is coming — drop the tail "working" indicator
-            publishStateNow()
-            // …and hand the message back: the composer was cleared of what this send consumed, so
-            // this is the only copy left of it (a retry's text, which the composer never held,
-            // lands here too). Anything typed while the retries ran stays, below the returned text.
-            composerText = composerText.isEmpty ? draft : draft + "\n" + composerText
-            // The chips come back the same way — but only for a send that took them: a retry never
-            // did, and putting them back would double them.
-            if takesChips { pendingAttachments = staged + pendingAttachments }
+            // No follow-up was filed that a later Stop would have to leave alone.
+            if interruptFollowUpClientTurnId == clientTurnId { interruptFollowUpClientTurnId = nil }
             // The one place this end stops flattening a refusal into a sentence. A code it knows
-            // becomes a card with a way out; anything else — an older server, a code invented
-            // later, a connection that simply failed — still reads the server's own words.
+            // becomes a card with a way out, which offers the send again from the composer: the
+            // bubble steps aside and its words (and chips) go back into the box, as they did before
+            // there were Not sent bubbles. Anything else is said on the bubble below.
             if let held = error as? TaskRunStillHeld {
+                handBack(clientTurnId)
                 runConflict = held.conflict
                 runConflictFromRetry = sendingAutoRetry
             } else if let conflict = TaskRunHandoff.readConflict(error) {
+                handBack(clientTurnId)
                 runConflict = conflict
                 runConflictFromRetry = sendingAutoRetry
             } else {
-                statusMessage = ComposerLogic.sendFailureMessage(error)
+                // Refused, or no answer in time (the request was ended): the bubble stays, `Not sent`,
+                // with why and its Retry and Put back — no "Couldn't send" line (web parity:
+                // `markNotSent`). An echo that already took it means it did arrive, and it is let go.
+                let reason = error is SendNotAnswered ? UserBubble.notAnsweredReason : APIClient.failureReason(error)
+                if statusMessage == Self.retryingNotice { statusMessage = nil }
+                // A wait for a run letting go that the deadline cut short says nothing true any more.
+                runConflict = nil
+                if reducer.markNotSent(clientTurnId: clientTurnId, reason: reason),
+                   let i = unsent.firstIndex(where: { $0.saved.clientTurnId == clientTurnId }) {
+                    unsent[i].saved.reason = reason
+                    keepUnsent()
+                } else {
+                    forgetUnsent(clientTurnId)
+                }
+                publishStateNow()
             }
         }
+    }
+
+    /// A refusal that has its own card: the bubble comes down, and the message goes back into the
+    /// composer — under anything typed while it was on its way — chips included, for the card's answer
+    /// to send again from there.
+    private func handBack(_ clientTurnId: String) {
+        guard let record = unsent.first(where: { $0.saved.clientTurnId == clientTurnId }) else { return }
+        forgetUnsent(clientTurnId)
+        reducer.removeOptimisticUser(clientTurnId: clientTurnId)
+        publishStateNow()
+        let draft = record.saved.draft
+        composerText = composerText.isEmpty ? draft : draft + "\n" + composerText
+        if record.takesChips { pendingAttachments = record.staged + pendingAttachments }
+    }
+
+    /// A `Not sent` bubble's Retry: the same message, under the same `clientTurnId`, so a send that
+    /// did arrive is answered with the turn it already took instead of being taken twice (web parity:
+    /// `retryPendingSend`). One send at a time: a press while another is on its way does nothing.
+    func retryUnsent(_ bubble: UserBubble) async {
+        guard bubble.isNotSent, let clientTurnId = bubble.clientTurnId, !sending, !waitingForUploads,
+              let i = unsent.firstIndex(where: { $0.saved.clientTurnId == clientTurnId }) else { return }
+        unsent[i].saved.reason = nil
+        keepUnsent()
+        reducer.markSending(clientTurnId: clientTurnId)
+        awaitingReply = true
+        publishStateNow()
+        // The endpoint is the session's as it stands now, read as the first attempt read it.
+        if ComposerLogic.shouldResume(status: sessionStatus, released: serverReleased) {
+            _ = await refreshServerStatus()
+        }
+        let resuming = ComposerLogic.shouldResume(status: sessionStatus, released: serverReleased,
+                                                 capabilities: sendCapabilities)
+        await deliver(clientTurnId, resuming: resuming)
+    }
+
+    /// A `Not sent` bubble's Put back: the bubble goes, and its words and files go back into the
+    /// composer, under any draft as a withdrawal's do. Nothing is sent (web parity: `putBackPendingSend`).
+    func putBackUnsent(_ bubble: UserBubble) {
+        guard bubble.isNotSent, let clientTurnId = bubble.clientTurnId,
+              let record = unsent.first(where: { $0.saved.clientTurnId == clientTurnId }) else { return }
+        forgetUnsent(clientTurnId)
+        reducer.removeOptimisticUser(clientTurnId: clientTurnId)
+        publishStateNow()
+        let draft = record.saved.draft
+        composerText = composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? draft : composerText + "\n\n" + draft
+        // The chips it took, as they were; for a message that never held any (a retried one, or one
+        // reloaded after a restart), chips made from its upload ids — the bytes are on the server.
+        let chips = record.takesChips ? record.staged : record.saved.attachments.map {
+            PendingAttachment(id: UUID().uuidString, remoteID: $0.id, filename: $0.name ?? "Attachment",
+                              mimeType: $0.mime ?? "application/octet-stream", byteCount: 0, previewImageData: nil)
+        }
+        let staged = Set(pendingAttachments.compactMap(\.remoteID))
+        pendingAttachments += chips.filter { $0.remoteID.map { !staged.contains($0) } ?? true }
+    }
+
+    /// A restart: each message this session had not got through is drawn again as `Not sent`, with
+    /// Retry and Put back, and never sent by itself (decision 2). One whose echo the transcript
+    /// already holds did arrive, and is let go.
+    private func reloadUnsent() {
+        let sends = unsentStore.sends(in: sessionID)
+        guard !sends.isEmpty else { return }
+        var kept: [UnsentSend] = []
+        for var send in sends {
+            if reducer.drawnUntaken(clientTurnId: send.clientTurnId) == false || reducer.state.holdsEcho(of: send) {
+                continue
+            }
+            let reason = send.reason ?? UnsentSend.closedBeforeAnswerReason
+            send.reason = reason
+            // Drawn at the end of a window that holds the tail. An empty one (a cold open with no
+            // snapshot) is seeded later, and the history it brings would land after the message:
+            // `reconcileUnsent` draws it once that page is in.
+            if !reducer.markNotSent(clientTurnId: send.clientTurnId, reason: reason), reducer.state.maxSeq > 0 {
+                reducer.addUnsentUser(clientTurnId: send.clientTurnId, text: send.text,
+                                      attachments: send.attachments, shell: send.shell, notSentReason: reason)
+            }
+            unsent.append(UnsentRecord(saved: send))
+            kept.append(send)
+        }
+        unsentStore.replace(in: sessionID, with: kept)
+        state = reducer.state
+    }
+
+    /// Each unsent message against what the transcript now draws: one the server took — its answer
+    /// tagged it, its echo replaced it, a listing adopted it — is let go; one a re-seeded window
+    /// dropped is drawn again, unless that window holds its echo.
+    private func reconcileUnsent() {
+        for record in unsent {
+            let send = record.saved
+            switch reducer.drawnUntaken(clientTurnId: send.clientTurnId) {
+            case true?:
+                continue
+            case false?:
+                forgetUnsent(send.clientTurnId)
+            case nil:
+                // A window with no tail yet (cold open, or re-seeding after a resync) is drawn into
+                // once the tail page is in, so the message ends it rather than heading it.
+                guard reducer.state.maxSeq > 0 else { continue }
+                if reducer.state.holdsEcho(of: send) {
+                    forgetUnsent(send.clientTurnId)
+                } else {
+                    reducer.addUnsentUser(clientTurnId: send.clientTurnId, text: send.text,
+                                          attachments: send.attachments, shell: send.shell,
+                                          notSentReason: send.reason)
+                }
+            }
+        }
+    }
+
+    private func forgetUnsent(_ clientTurnId: String) {
+        guard unsent.contains(where: { $0.saved.clientTurnId == clientTurnId }) else { return }
+        unsent.removeAll { $0.saved.clientTurnId == clientTurnId }
+        keepUnsent()
+    }
+
+    private func keepUnsent() {
+        unsentStore.replace(in: sessionID, with: unsent.map(\.saved))
     }
 
     /// Answer the one question that authorises stopping a run that is doing work, and send the
@@ -3536,6 +4063,13 @@ final class ConsoleModel {
     /// freshest word on what the session runs; the console's own provider is the fallback for a
     /// detail that has not loaded.
     var outageProvider: String { worktree.detail?.provider ?? provider }
+    /// The same provider as the auto-retry card names it — "Qwen (Model Studio)", "Claude Code", never the slug (web
+    /// `outageProviderName`).
+    var outageProviderName: String {
+        SessionProviderChoices.providerName(
+            on: engine, SessionProviderChoices.current(engine: engine, provider: outageProvider,
+                                                       in: engineProviders, sources: choiceSources))
+    }
 
     /// Re-read the armed retry. Called when an auto-retry card appears: the server arms the retry as
     /// the failing turn settles, and a session that just went terminal is exactly the one the
@@ -3563,6 +4097,10 @@ final class ConsoleModel {
     /// A holder that did not let go within the resends. Carried as an error so the one catch below
     /// decides what is shown, rather than the wait writing to the screen from inside the post.
     private struct TaskRunStillHeld: Error { let conflict: TaskRunHandoff.Conflict }
+    /// No answer came within `sendAnswerTimeout`, and the request was ended (web `SendNotAnsweredError`).
+    private struct SendNotAnswered: Error {}
+    /// The line a same-key replay shows while it waits out a dropped connection.
+    private static let retryingNotice = "Connection problem — retrying…"
 
     /// POST the turn, replaying it through a transient failure — the gateway answering 503 while the
     /// apiserver restarts, a mobile connection dropped mid-request. Safe to replay because the
@@ -3571,8 +4109,10 @@ final class ConsoleModel {
     private func postTurn(resuming: Bool, clientTurnId: String, text: String, shell: Bool,
                           attachmentIds: [String], queueForNextTurn: Bool = false,
                           wikiContext: WikiChatContext? = nil,
+                          driveContext: DriveChatContext? = nil,
                           skipTranslation: Bool = false,
-                          optimizedTranslation: String? = nil) async throws -> TurnAccepted {
+                          optimizedTranslation: String? = nil,
+                          stopsTurn: Bool = false) async throws -> TurnAccepted {
         // Built once, for the same reason the endpoint is chosen once: every attempt must send the
         // identical request, and the pills it reads stay editable while a retry waits.
         let resumeRequest = ResumeRequest(clientTurnId: clientTurnId, content: text,
@@ -3594,22 +4134,63 @@ final class ConsoleModel {
                                           stopSessionId: confirmedStopSessionID,
                                           // A wiki chat's page and selection, which revive it too.
                                           wikiContext: wikiContext,
+                                          driveContext: driveContext,
                                           skipTranslation: skipTranslation ? true : nil,
                                           optimizedTranslation: optimizedTranslation)
         let turnRequest = ComposerLogic.makeTurn(clientTurnId: clientTurnId, text: text,
                                                  shell: shell, attachmentIds: attachmentIds,
                                                  queueForNextTurn: queueForNextTurn, wikiContext: wikiContext,
+                                                 driveContext: driveContext,
                                                  skipTranslation: skipTranslation,
                                                  optimizedTranslation: optimizedTranslation)
+        // "Stop and send this instead": one request stops the turn and files the message, and the
+        // server files both once per `clientTurnId`, so it replays like the others.
+        let interruptRequest = stopsTurn
+            ? SessionInterruptRequest(clientTurnId: clientTurnId, content: text,
+                                      attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds)
+            : nil
+        // Claimed on every attempt, a Retry's too, for the same reason as the first (`interruptAndSend`).
+        if stopsTurn { interruptFollowUpClientTurnId = clientTurnId }
         // A run that is letting go frees the task within a couple of seconds, so this waits it out
         // rather than handing the reader a refusal about a situation that is already resolving.
         // The identical request goes back out — same `clientTurnId` — so the server either queues
         // the message once or answers from the receipt of an attempt that got through.
+        // All of it — the same-key replays of a dropped connection and a wait for a run letting go —
+        // inside the one answer deadline: past it the request is ended, and the bubble reads
+        // `Not sent` with Retry (board 04-native-parity, decisions 3 and 4; web `answerDeadline`).
+        return try await answered(within: sendAnswerTimeout) {
+            try await self.postTurnReplaying(resuming: resuming, resumeRequest: resumeRequest, turnRequest: turnRequest,
+                                             interruptRequest: interruptRequest)
+        }
+    }
+
+    /// Run `work`, ending it when no answer has come within `seconds`: the work is cancelled (which
+    /// ends its HTTP request) and `SendNotAnswered` is thrown in its place.
+    private func answered<T: Sendable>(within seconds: TimeInterval,
+                                       _ work: @escaping @Sendable @MainActor () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await work() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+                throw SendNotAnswered()
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw SendNotAnswered() }
+            return first
+        }
+    }
+
+    private func postTurnReplaying(resuming: Bool, resumeRequest: ResumeRequest,
+                                   turnRequest: SessionTurnRequest,
+                                   interruptRequest: SessionInterruptRequest?) async throws -> TurnAccepted {
         var waits = 0
         while true {
             do {
                 return try await retryingTransientFailures { () async throws -> TurnAccepted in
                     if resuming { return try await self.api.resume(sessionID: self.sessionID, resumeRequest) }
+                    if let interruptRequest {
+                        return try await self.api.interruptAndSend(sessionID: self.sessionID, interruptRequest)
+                    }
                     return try await self.api.sendTurn(sessionID: self.sessionID, turnRequest)
                 }
             } catch {
@@ -3644,11 +4225,12 @@ final class ConsoleModel {
                 if attempt > 0 { statusMessage = nil }   // the retry notice, now moot
                 return result
             } catch {
-                guard attempt < ComposerLogic.sendRetryDelaysMs.count,
+                // An ended request (its answer deadline passed) is not a dropped connection to replay.
+                guard !Task.isCancelled, attempt < ComposerLogic.sendRetryDelaysMs.count,
                       ComposerLogic.isRetriableSendFailure(error) else { throw error }
                 // Explain the wait — this is otherwise a silent spinner for several seconds.
-                // Cleared above on success; replaced by the real reason if the retries run out.
-                statusMessage = "Connection problem — retrying…"
+                // Cleared above on success; taken down by the send's own answer if the retries run out.
+                statusMessage = Self.retryingNotice
                 try? await Task.sleep(nanoseconds: ComposerLogic.sendRetryDelaysMs[attempt] * 1_000_000)
                 attempt += 1
             }
@@ -3690,8 +4272,7 @@ final class ConsoleModel {
     /// attachments (uploaded session-less) ride along via `attachmentIds`. On success the caller
     /// opens the live console; the pills already carry the agent's seeded config.
     private func createDraftSession() async {
-        guard let agent = draftAgent else { return }
-        // A new wiki chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
+        // A new Wiki or Drive chat: its first message makes the chat through the wiki's door (contract `chat.create`), with
         // the files staged here and what the toolbar shows. Words go first: files ride with them, never alone.
         if let create = wikiChat?.create {
             guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -3699,7 +4280,8 @@ final class ConsoleModel {
             defer { sending = false }
             let made = await create(WikiChatLogic.FirstMessage(
                 words: composerText, attachmentIds: pendingAttachments.compactMap(\.remoteID),
-                model: providerCapabilitiesResolved ? modelID : nil, permissionMode: permissionMode.rawValue,
+                model: providerCapabilitiesResolved || driveDraftSeed?.model != nil ? modelID : nil,
+                permissionMode: permissionMode.rawValue,
                 effort: effort.rawValue, fastMode: fastMode))
             guard made else { return }
             composerText = ""
@@ -3707,16 +4289,36 @@ final class ConsoleModel {
             if permissionModeWasEdited { rememberDefaultPermissionMode(permissionMode.rawValue) }
             return
         }
+        guard let agent = draftAgent else { return }
         let (text, shell) = ComposerLogic.parseShell(composerText)
-        if shell, executesDsh {
-            statusMessage = Self.dshShellRefusal
-            return
-        }
         guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
             if shell { composerText = "" }
             return
         }
         let attachmentIds = pendingAttachments.compactMap(\.remoteID)
+        // A message is drawn as the bubble it will be and waits there for its session (a `!cmd` does not).
+        if !shell {
+            guard draftPending == nil, !sending else { return }
+            let skip = promptOptimizer.skipTranslation(sending: composerText)
+            let optimizedTranslation = promptOptimizer.optimizedTranslation(sending: composerText)
+            cancelOptimizePrompt()
+            promptOptimizer.dismiss()
+            let requestID = UUID().uuidString.lowercased()
+            draftPending = DraftPending(
+                clientRequestId: requestID,
+                request: draftRequest(agent, prompt: text, shell: false, attachmentIds: attachmentIds,
+                                      skipTranslation: skip, optimizedTranslation: optimizedTranslation,
+                                      clientRequestId: requestID),
+                draft: composerText, text: text,
+                attachments: pendingAttachments.compactMap { att in
+                    att.remoteID.map { TurnAttachment(id: $0, mime: att.mimeType, name: att.filename) }
+                },
+                staged: pendingAttachments)
+            composerText = ""
+            pendingAttachments = []
+            await deliverDraftPending()
+            return
+        }
         sending = true
         defer { sending = false }
         do {
@@ -3738,7 +4340,8 @@ final class ConsoleModel {
 
     private func draftRequest(_ agent: Agent, prompt: String, shell: Bool, attachmentIds: [String],
                               skipTranslation: Bool = false,
-                              optimizedTranslation: String? = nil) -> CreateSessionRequest {
+                              optimizedTranslation: String? = nil,
+                              clientRequestId: String? = nil) -> CreateSessionRequest {
         CreateSessionRequest(
             // Send the raw effort — "" (Default) included:
             // the pill is seeded from the agent's default, so an explicit Default must stick
@@ -3775,7 +4378,9 @@ final class ConsoleModel {
             // D2: the opening message is the unedited optimized text. Only ever `true` or absent.
             skipTranslation: skipTranslation ? true : nil,
             // D2: …or its reading copy, with the optimizer's agent-language prompt to release it with.
-            optimizedTranslation: optimizedTranslation)
+            optimizedTranslation: optimizedTranslation,
+            // The first message's key; a `!cmd` first turn sends none.
+            clientRequestId: clientRequestId)
     }
 
     private func draftSessionCreated(_ session: Session) {
@@ -3797,6 +4402,46 @@ final class ConsoleModel {
         onSessionCreated?(session)
     }
 
+    /// POST the waiting first message — the press, or Retry — under its own `clientRequestId`, inside the
+    /// 20 s answer deadline, and settle the bubble by the answer: the session opens with it, or it reads
+    /// `Not sent`. The request is the one built at the press, so a repeat is the same request.
+    private func deliverDraftPending() async {
+        guard let pending = draftPending, !sending else { return }
+        sending = true
+        defer { sending = false }
+        draftPending?.reason = nil
+        statusMessage = nil
+        let request = pending.request
+        do {
+            let session = try await answered(within: sendAnswerTimeout) {
+                try await self.retryingTransientFailures { try await self.api.createSession(request) }
+            }
+            promptOptimizer.sent()
+            draftPending = nil
+            draftSessionCreated(session)
+        } catch {
+            if statusMessage == Self.retryingNotice { statusMessage = nil }
+            draftPending?.reason = error is SendNotAnswered ? UserBubble.notAnsweredReason : APIClient.failureReason(error)
+        }
+    }
+
+    /// A first message's `Not sent` Retry: the same request, the same `clientRequestId`.
+    func retryDraftPending() async {
+        guard draftPending?.reason != nil else { return }
+        await deliverDraftPending()
+    }
+
+    /// A first message's `Not sent` Put back: the bubble goes, and its words and files go back in the
+    /// composer, under anything typed since. Nothing is sent.
+    func putBackDraftPending() {
+        guard let pending = draftPending, pending.reason != nil, !sending else { return }
+        draftPending = nil
+        composerText = composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? pending.draft : composerText + "\n\n" + pending.draft
+        let staged = Set(pendingAttachments.compactMap(\.remoteID))
+        pendingAttachments += pending.staged.filter { $0.remoteID.map { !staged.contains($0) } ?? true }
+    }
+
     /// Draft footer/slash seed (no stream): load the `/` command + skill set for the agent and,
     /// best-effort, the agent's runner plan usage — mirrors the live `run()`.
     func prepareDraft() async {
@@ -3805,7 +4450,7 @@ final class ConsoleModel {
         var runtimeDefaults: [String: String]?
         var runnerSnapshotLoaded = false
         var agentRunner: Runner?
-        if let rid = draftAgent?.runnerId {
+        if let rid = draftAgent?.runnerId ?? runnerID {
             if let rows = await fetchRunners() {
                 fleetKnowsCursor = rows.contains(where: CursorRuntime.runnerKnows)
                 if let r = rows.first(where: { $0.id == rid }) {
@@ -3830,18 +4475,13 @@ final class ConsoleModel {
         }
         // AgentsModel resolves the seed from its cached runner snapshot so the composer is correct
         // immediately. Re-resolve only while no explicit picker action has ever occurred.
-        if draftAgent != nil, modelSelectionRevision.isPristine {
+        if isDraft, modelSelectionRevision.isPristine {
             let fallback = AgentDefaults.refreshedDefaultModel(
                 currentModel: modelID, engine: engine, provider: provider, catalog: modelCatalog,
                 configured: configuredProviders, runtimeDefaults: runtimeDefaults,
                 runnerSnapshotLoaded: runnerSnapshotLoaded,
                 configuredProvidersLoaded: configuredProvidersLoaded)
             modelID = draftModelSeed(fallback, runtimeDefaults: runtimeDefaults)
-        }
-        if providerCapabilitiesResolved {
-            permissionMode = AgentDefaults.clampPermissionMode(
-                permissionMode, for: modelID, engine: engine, provider: provider,
-                configured: configuredProviders, catalog: modelCatalog)
         }
         applySlashItems(from: agentRunner)
         // OpenCode variants are model-defined, so this is the first point where a stored
@@ -3938,7 +4578,7 @@ final class ConsoleModel {
                 }
             }
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                await VisibilityGate.app.pause(2.5)   // not while the app cannot be seen (§4 R3)
                 guard let self, !Task.isCancelled else { return }
                 do {
                     let operation = try await self.api.codexRateLimitResetOperation(
@@ -3991,8 +4631,9 @@ final class ConsoleModel {
 
     /// One of the handoff's presses. What it changed reaches this conversation as `session.updated`
     /// (every transition publishes it), so the answer is read only for a refusal.
-    func coordinatorHandoff(projectID: String, _ action: CoordinatorHandoffAction) async {
-        do { _ = try await api.coordinatorHandoff(projectID, action) }
+    func coordinatorHandoff(projectID: String, _ action: CoordinatorHandoffAction,
+                            successor: CoordinatorHandoffSuccessor? = nil) async {
+        do { _ = try await api.coordinatorHandoff(projectID, action, successor: successor) }
         catch { statusMessage = CoordinatorHandoffCopy.refusal(APIClient.failureReason(error)) }
     }
 
@@ -4025,13 +4666,19 @@ final class ConsoleModel {
         let clientTurnId = UUID().uuidString
         let draft = composerText
         let staged = pendingAttachments
-        let ready = pendingAttachments.compactMap { att in att.remoteID.map { (att, $0) } }
-        let attachmentIds = ready.map(\.1)
-        let turnAttachments = ready.map { TurnAttachment(id: $0.1, mime: $0.0.mimeType, name: $0.0.filename) }
+        let turnAttachments = pendingAttachments.compactMap { att in
+            att.remoteID.map { TurnAttachment(id: $0, mime: att.mimeType, name: att.filename) }
+        }
         // Always queued: the follow-up waits for the interrupted turn's result, whether or not the
         // engine honours the stop.
         reducer.addOptimisticUser(clientTurnId: clientTurnId, text: text,
                                   attachments: turnAttachments, queued: true)
+        // Kept until the server takes it, as `send` keeps one (`Not sent`, Retry, Put back).
+        unsent.append(UnsentRecord(
+            saved: UnsentSend(clientTurnId: clientTurnId, sessionID: sessionID, text: text, draft: draft,
+                              attachments: turnAttachments, afterSeq: reducer.state.maxSeq, stopsTurn: true),
+            takesChips: true, staged: staged))
+        keepUnsent()
         // Claimed BEFORE the request goes out, because the `interrupt` event can beat its response
         // back here: the salvage below must already know this one message was not dropped.
         interruptFollowUpClientTurnId = clientTurnId
@@ -4040,30 +4687,9 @@ final class ConsoleModel {
         localSendTick &+= 1
         composerText = ""
         pendingAttachments = []
-        sending = true
-        defer { sending = false }
-        do {
-            let accepted = try await api.interruptAndSend(
-                sessionID: sessionID,
-                SessionInterruptRequest(clientTurnId: clientTurnId, content: text,
-                                        attachmentIds: attachmentIds.isEmpty ? nil : attachmentIds))
-            statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
-            if let tid = accepted.turnId {
-                reducer.setOptimisticTurnId(clientTurnId: clientTurnId, turnId: tid,
-                                            translation: accepted.turnTranslation)
-            }
-            publishStateNow()
-        } catch {
-            // Nothing was queued and nothing was stopped: take the bubble back down and hand the
-            // draft back, exactly as a failed send does.
-            reducer.removeOptimisticUser(clientTurnId: clientTurnId)
-            interruptFollowUpClientTurnId = nil
-            awaitingReply = false
-            publishStateNow()
-            composerText = composerText.isEmpty ? draft : draft + "\n" + composerText
-            pendingAttachments = staged + pendingAttachments
-            statusMessage = ComposerLogic.sendFailureMessage(error)
-        }
+        // One request, so a refusal or no answer means nothing was queued: its bubble reads
+        // `Not sent`, as any send's does.
+        await deliver(clientTurnId, resuming: false)
     }
 
     /// Withdraw a message still waiting behind the in-flight turn (the queued bubble's Cancel button,
@@ -4093,6 +4719,42 @@ final class ConsoleModel {
             publishStateNow()
         } catch {
             statusMessage = "Send as written failed — \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// Cancel on a held message that failed to translate (web parity: `cancelTurn`): the queued
+    /// Cancel's DELETE, and only on the server's yes the message leaves the conversation and what
+    /// the owner typed goes back under any draft, its files with it. The server deletes a withdrawn
+    /// turn's attachments, so their bytes are read first and staged as new uploads.
+    func cancelUntranslated(_ bubble: UserBubble) async {
+        guard SessionTranslation.offersCancel(bubble), let turnId = bubble.turnId,
+              !cancellingHeld.contains(turnId) else { return }
+        cancellingHeld.insert(turnId)
+        defer { cancellingHeld.remove(turnId) }
+        var files: [(ref: TurnAttachment, data: Data)] = []
+        for ref in bubble.attachments {
+            guard let data = await attachments.data(for: ref.id) else {
+                onToast(ToastRequest(message: "Couldn't cancel the message",
+                                     detail: "Its attachments couldn't be read.", tone: .error))
+                return
+            }
+            files.append((ref, data))
+        }
+        do {
+            try await api.withdrawTurn(sessionID: sessionID, turnId: turnId)
+        } catch {
+            onToast(ToastRequest(message: "Couldn't cancel the message",
+                                 detail: APIClient.failureReason(error), tone: .error))
+            return
+        }
+        reducer.removeWithdrawnSteer(turnId: turnId)
+        publishStateNow()
+        let words = ComposerLogic.withdrawnText(of: bubble).map { bubble.shell ? "!" + $0 : $0 }
+        composerText = HeldCancel.composer(composerText, restoring: words)
+        for (ref, data) in files {
+            let mime = ref.mime ?? "application/octet-stream"
+            let ext = UTType(mimeType: mime)?.preferredFilenameExtension
+            attach(filename: ref.name ?? "attachment" + (ext.map { "." + $0 } ?? ""), mimeType: mime, data: data)
         }
     }
 
@@ -4130,6 +4792,30 @@ final class ConsoleModel {
             }
         } catch {
             showTransientStatus("This message is already being processed and can't be withdrawn")
+        }
+    }
+
+    /// Messages under the held tag whose Cancel is out, by turn id: a second press waits for the first.
+    private var cancellingHeld: Set<String> = []
+
+    /// The held tag's Cancel (`Queued · runner full · Cancel`, web parity: `cancelHeldTurn`): withdraw
+    /// a message the server accepted but no runner has taken, through the queued Cancel's DELETE —
+    /// the session goes back to awaiting input. Unlike that Cancel nothing leaves the screen until
+    /// the server answers; then the bubble goes and its words come back under any draft. Refused,
+    /// a runner has it, and it stays. Attachments aren't rehydrated, as with Cancel.
+    func cancelHeld(_ bubble: UserBubble) async {
+        guard let turnId = bubble.turnId, !cancellingHeld.contains(turnId) else { return }
+        cancellingHeld.insert(turnId)
+        defer { cancellingHeld.remove(turnId) }
+        let api = self.api
+        let sessionID = self.sessionID
+        switch await HeldCancel.press(bubble, withdraw: { try await api.withdrawTurn(sessionID: sessionID, turnId: $0) }) {
+        case .withdrawn(let words):
+            reducer.removeAcceptedTurn(turnId: turnId)
+            publishStateNow()
+            composerText = HeldCancel.composer(composerText, restoring: words)
+        case .refused:
+            showTransientStatus(HeldCancel.refused)
         }
     }
 
@@ -4257,8 +4943,11 @@ final class ConsoleModel {
         // as the queued bubble that is really there, once as a draft they never retyped.
         let followUp = interruptFollowUpClientTurnId
         interruptFollowUpClientTurnId = nil
+        // Nor is one still `Sending…` or `Not sent`: it keeps its own bubble (`reconcileUnsent`
+        // draws it again), with Retry and Put back.
+        let kept = Set(unsent.map(\.saved.clientTurnId))
         let restored = reducer.state.queued
-            .filter { $0.clientTurnId == nil || $0.clientTurnId != followUp }
+            .filter { $0.clientTurnId == nil || ($0.clientTurnId != followUp && !kept.contains($0.clientTurnId!)) }
             // A turn nobody typed — a wake, a delivery — was never the user's to get back.
             .compactMap(ComposerLogic.restorableText(of:))
             .joined(separator: "\n\n")
@@ -4772,7 +5461,8 @@ final class ConsoleModel {
             case .scheduleCard(let requestID):
                 // Create or Allow on the card itself, by pressing.
                 return waiting(scheduleCard(requestID)?.isPending == true, question: false)
-            case .scheduleRecord, .scheduleRunStrip, .scheduleRunReport:
+            case .scheduleRecord, .scheduleChangeOpening, .scheduleRunStrip, .scheduleRunReport, .permissionModeChange,
+                 .permissionModeRefusal:
                 return nil
             }
         }
@@ -4887,6 +5577,7 @@ final class ConsoleModel {
     /// iOS-specific gap — a suspended socket misses everything), when a card scrolls into view, and
     /// after any press. What it may never do is remove a card.
     func refreshRulerQuestions(force: Bool = false) async {
+        if owedWhileHidden("ruler", { await $0.refreshRulerQuestions(force: true) }) { return }
         // The evidence cards first, and in every conversation (`refreshEvidenceDecisions`): every
         // door that asks for the ruler's reads — reconnect, a card appearing, a press — asks for them.
         await refreshEvidenceDecisions(force: force)
@@ -5325,6 +6016,13 @@ final class ConsoleModel {
         for request in requests {
             deliver(.ownerRequest(requestID: request.id), placement: .at(request.createdAt))
         }
+        // The press that named one of these waited for exactly this read; re-issue it now that
+        // its row is drawn, so the transcript that is listening scrolls.
+        if let request = ownerRequestRequest,
+           decisionCards.contains(where: { $0.id == request.rowID }) {
+            scrollTick += 1
+            ownerRequestRequest = ScrollRequest(rowID: request.rowID, tick: scrollTick)
+        }
         followPendingWaitingCard()
     }
 
@@ -5335,11 +6033,20 @@ final class ConsoleModel {
 
     /// The scheduled tasks' cards this conversation asked and the changes it made, as last read.
     private(set) var scheduleCards: SessionScheduleCardsResponse?
+    /// A change conversation's opening (§8.2): Orbit's first message, as the schedule was when the conversation
+    /// was opened; nil for every other session.
+    private(set) var scheduleChangeOpening: ScheduleChangeOpening?
     /// The scheduled task's run this session is, from its own read; nil for every other session.
     private(set) var scheduleRunID: String?
     /// That run and its schedule, once found; the detail for whether its finding was new and told.
     private(set) var scheduleRun: (schedule: ScheduleView, run: ScheduleRunView)?
     private(set) var scheduleRunDetail: ScheduleDetailResponse?
+    /// The card this session shows in place of its run's report and the composer, when the run did not get under way
+    /// here (board scheduled-run-not-started ②③④); nil for every other session.
+    var scheduleRunCard: ScheduleRunStatus.Kind? {
+        guard let run = scheduleCards?.run else { return nil }
+        return ScheduleRunStatus.kind(run: run, status: scheduleCards?.runStatus)
+    }
     private var loadingScheduleCards = false
     private var lastScheduleRead = Date.distantPast
 
@@ -5358,7 +6065,9 @@ final class ConsoleModel {
     /// Runs when the session's context loads, with the evidence reads (reconnect, a row's waiting count moving),
     /// and after every press on one of them.
     func refreshScheduleCards(force: Bool = false) async {
-        guard !isDraft, !loadingScheduleCards else { return }
+        guard !isDraft else { return }
+        if owedWhileHidden("schedule-cards", { await $0.refreshScheduleCards(force: true) }) { return }
+        guard !loadingScheduleCards else { return }
         if !force, Date().timeIntervalSince(lastScheduleRead) < Self.rulerReadThrottle { return }
         lastScheduleRead = Date()
         loadingScheduleCards = true
@@ -5366,6 +6075,16 @@ final class ConsoleModel {
         let read = try? await api.sessionScheduleCards(sessionID: sessionID)
         if let read {
             if scheduleCards != read { scheduleCards = read }
+            // A change conversation opens with Orbit's message, before the person's first words (§8.2): the
+            // strip naming the schedule and the opening, at the head of the transcript. Placed at the
+            // conversation's creation, which precedes every row; without it there is no moment to place it
+            // by yet, and the next read (a reconnect, the minute) delivers it.
+            if let change = read.change {
+                if scheduleChangeOpening != change { scheduleChangeOpening = change }
+                if let createdAt = conversationCreatedAt {
+                    deliver(.scheduleChangeOpening, placement: .at(createdAt))
+                }
+            }
             var said: [(at: String, kind: DeliveredDecisionCard.Kind)] = []
             for card in read.cards {
                 said.append((at: card.createdAt, kind: DeliveredDecisionCard.Kind.scheduleCard(requestID: card.id)))
@@ -5441,11 +6160,39 @@ final class ConsoleModel {
     private var crossingBatchesPressedAt: [String: Date] = [:]
     /// The door's refusal of the last answer sent for a row, by row id.
     private(set) var crossingRefusals: [String: ProjectCrossings.Refusal] = [:]
+    /// The batch door's refusal of the last answer sent for a whole move batch, by batch id. One
+    /// answer, so one refusal — it names every move whose crossing key no longer matched.
+    private(set) var crossingBatchRefusals: [String: ProjectCrossings.Refusal] = [:]
+    /// Move batches read from `GET /sessions/:id/task-moves`: the ones this conversation asked
+    /// for, and (for a coordinator) the ones into its project when the handoffs read has not
+    /// loaded yet. Keyed by the card id, which is the same row the handoffs read groups by.
+    private(set) var sessionMoveBatches: [String: CrossingBatch] = [:]
+    private var loadingTaskMoves = false
+    private var lastTaskMovesRead = Date.distantPast
+    /// The row facts the move read follows; a change is a reason to ask again.
+    private var taskMovesSignal = ""
 
-    /// The batches asking this project, oldest first.
+    /// The batches this conversation draws, oldest first: the crossings into the project it
+    /// coordinates, and the move batches it asked for. A batch both reads serve is one card — the
+    /// project read's, whose copy says "this project".
     var crossingBatches: [CrossingBatch] {
-        guard let crossings, let projectID else { return [] }
-        return CrossingBatches.batches(crossings, projectID: projectID)
+        var out: [CrossingBatch] = []
+        if let crossings, let projectID {
+            out = CrossingBatches.batches(crossings, projectID: projectID)
+        }
+        let seen = Set(out.map(\.id))
+        // A session batch already represented by a project batch — same card id, or the same
+        // waiting rows in a card the project read grouped from an earlier first row — is not drawn
+        // twice. (The two reads are the same request seen from its two ends.)
+        let drawnPending = Set(out.flatMap { $0.pending.map(\.id) })
+        out += sessionMoveBatches.values.filter { batch in
+            guard !seen.contains(batch.id) else { return false }
+            return batch.pending.isEmpty || !batch.pending.map(\.id).allSatisfy(drawnPending.contains)
+        }
+        return out.enumerated()
+            .sorted { CrossingBatches.isEarlier($0.element.moment, $1.element.moment)
+                || ($0.element.moment == $1.element.moment && $0.offset < $1.offset) }
+            .map(\.element)
     }
 
     func crossingBatch(_ batchID: String) -> CrossingBatch? {
@@ -5472,26 +6219,80 @@ final class ConsoleModel {
         }
     }
 
-    /// Answer every row of the batch still pending, one decision POST each with its own crossing
-    /// key, through the project page's door. A refused POST keeps the door's refusal on its row;
-    /// the ones taken are not rolled back. Then the handoffs are read again.
-    func decideCrossingBatch(_ batchID: String, _ decision: ProjectCrossingDecision) async {
-        guard let projectID, let batch = crossingBatch(batchID), batch.isLive else { return }
-        let pressedAt = Date()
-        var taken = 0
-        for (row, _) in CrossingBatches.requests(batch, decision) {
-            do {
-                try await api.decideProjectCrossing(projectID: projectID, crossing: row, decision)
-                crossingRefusals[row.id] = nil
-                taken += 1
-            } catch {
-                crossingRefusals[row.id] = ProjectCrossings.refusal(error)
-            }
+    /// Adopt a `GET /sessions/:id/task-moves` read: the batches this conversation draws as the
+    /// asking session (and, before the handoffs read lands, as the target's coordinator). Each is
+    /// delivered where its first move was asked, under the same card id the project read uses, so
+    /// the two reads cannot draw two cards for one batch.
+    private func adoptTaskMoveBatches(_ reads: [TaskMoveBatch]) {
+        var next: [String: CrossingBatch] = [:]
+        for read in reads {
+            let inTarget = read.drawnAs.contains("TARGET_COORDINATOR")
+            guard let batch = CrossingBatches.batch(from: read, inTarget: inTarget) else { continue }
+            next[batch.id] = batch
         }
-        if taken > 0 { crossingBatchesPressedAt[batchID] = pressedAt }
-        if let rows = try? await api.projectCrossings(projectID: projectID) {
+        // An answered card this conversation already drew stays even when the read's window slides
+        // past it: a record that disappeared would be a decision the conversation forgot.
+        for (id, old) in sessionMoveBatches where !old.isLive && next[id] == nil {
+            next[id] = old
+        }
+        sessionMoveBatches = next
+        for batch in next.values {
+            if batch.isLive { crossingBatchesSeenLive.insert(batch.id) }
+            deliver(.crossingBatch(batchID: batch.id), placement: .at(batch.moment))
+        }
+    }
+
+    /// Read the moves this conversation draws. Safe for every conversation — a session that neither
+    /// asked for a move nor coordinates a project answers `[]` — and throttled like the project
+    /// reads, because a recycled card re-fires its own `.task` every time it comes back on screen.
+    func refreshTaskMoves(force: Bool = false) async {
+        guard !isDraft, !loadingTaskMoves else { return }
+        if !force, Date().timeIntervalSince(lastTaskMovesRead) < Self.rulerReadThrottle { return }
+        loadingTaskMoves = true
+        defer { loadingTaskMoves = false }
+        if let reads = try? await api.sessionTaskMoves(sessionID: sessionID) {
+            adoptTaskMoveBatches(reads)
+        }
+        lastTaskMovesRead = Date()
+    }
+
+    /// Answer every row of the batch still pending.
+    ///
+    /// A MOVE_TASK batch goes through the session's own batch door in ONE POST — every waiting move
+    /// with the crossing key the card was drawn from; the server writes nothing if any of them names
+    /// another crossing, and its 409 is kept on the card. Any other kind keeps the per-row decision
+    /// the project page uses, a refused POST keeping its refusal on its row. Then both reads run
+    /// again — the project's handoffs, and the moves this session is served.
+    func decideCrossingBatch(_ batchID: String, _ decision: ProjectCrossingDecision) async {
+        guard let batch = crossingBatch(batchID), batch.isLive else { return }
+        let pressedAt = Date()
+        if batch.kind == ProjectCrossings.moveKind {
+            do {
+                _ = try await api.decideTaskMoveBatch(sessionID: sessionID, moves: batch.pending,
+                                                      decision)
+                crossingBatchRefusals[batchID] = nil
+                crossingBatchesPressedAt[batchID] = pressedAt
+            } catch {
+                crossingBatchRefusals[batchID] = ProjectCrossings.refusal(error)
+            }
+        } else {
+            guard let projectID else { return }
+            var taken = 0
+            for (row, _) in CrossingBatches.requests(batch, decision) {
+                do {
+                    try await api.decideProjectCrossing(projectID: projectID, crossing: row, decision)
+                    crossingRefusals[row.id] = nil
+                    taken += 1
+                } catch {
+                    crossingRefusals[row.id] = ProjectCrossings.refusal(error)
+                }
+            }
+            if taken > 0 { crossingBatchesPressedAt[batchID] = pressedAt }
+        }
+        if let projectID, let rows = try? await api.projectCrossings(projectID: projectID) {
             adoptCrossings(rows)
         }
+        await refreshTaskMoves(force: true)
     }
 
     private func deliver(_ kind: DeliveredDecisionCard.Kind,
@@ -5725,7 +6526,9 @@ final class ConsoleModel {
     /// is a card saying it could not check — and a card that vanished mid-read is indistinguishable,
     /// to the person reading it, from a render that broke.
     func refreshOwnerConfirmation(force: Bool = false) async {
-        guard !isDraft, let taskID, !loadingOwnerConfirmation else { return }
+        guard !isDraft, taskID != nil else { return }
+        if owedWhileHidden("owner-confirmation", { await $0.refreshOwnerConfirmation(force: true) }) { return }
+        guard let taskID, !loadingOwnerConfirmation else { return }
         if !force, Date().timeIntervalSince(lastOwnerRead) < Self.rulerReadThrottle { return }
         loadingOwnerConfirmation = true
         defer { loadingOwnerConfirmation = false }
@@ -5866,6 +6669,7 @@ final class ConsoleModel {
     /// event, and there may not be one.
     func refreshEvidenceDecisions(force: Bool = false) async {
         guard !isDraft else { return }
+        if owedWhileHidden("evidence", { await $0.refreshEvidenceDecisions(force: true) }) { return }
         // The schedule cards ride every door this read does: a card is asked or a change made while the reader
         // is elsewhere, and only reading again finds it.
         Task { [weak self] in await self?.refreshScheduleCards() }
@@ -6132,6 +6936,25 @@ final class ConsoleModel {
     /// that would leave the reader looking at wherever they happened to be.
     private var pendingOwnerItem: SessionOwnerItem?
 
+    /// The owner request a link, a push's action or a reminder is on its way to, by its row. Its own
+    /// request, like `recordRequest`, so a console the press creates still follows it: the row is
+    /// drawn from the account's request read (`adoptOwnerRequests`), which lands after the press.
+    private(set) var ownerRequestRequest: ScrollRequest?
+
+    /// Point this conversation at one owner request's row. The door holds only the request's id;
+    /// the row is `owner-request-<key>`, the same address the transcript draws.
+    func focus(ownerRequestID: String) {
+        scrollTick += 1
+        ownerRequestRequest = ScrollRequest(
+            rowID: DeliveredDecisionCard(kind: .ownerRequest(requestID: PublicID.toPublic(ownerRequestID))).id,
+            tick: scrollTick)
+    }
+
+    /// The transcript followed (or dropped) the pending owner-request press.
+    func ownerRequestRequestFollowed() {
+        ownerRequestRequest = nil
+    }
+
     /// Point this conversation at one of the four owner items (§7.6 V13). Called by the banner's
     /// press, which knows which item it named.
     func focus(ownerItem: SessionOwnerItem) {
@@ -6155,12 +6978,12 @@ final class ConsoleModel {
         Task { await refreshRulerQuestions(force: true) }
     }
 
-    /// Until when this conversation, opened from a project row whose line says it is waiting on you,
-    /// still lands on its waiting card (`focusWaitingCard`). The reader's own scroll or send ends it
-    /// sooner (`readerTookOver`); the ceiling only keeps a card read much later from moving a reader
-    /// who has been reading a while. Long enough for a slow first read: 15 s was not, on a cold
-    /// simulator.
-    private var pendingWaitingCardUntil: Date?
+    /// When this conversation was opened from a project row whose line says it is waiting on you, to
+    /// land on its waiting card (`focusWaitingCard`). The request lapses after
+    /// `TranscriptLanding.waitingRequestLifetime` with no such card drawn (web parity: 10 s), so a card
+    /// that appears later cannot move a reader who has moved on. The reader's own scroll or send ends
+    /// it sooner (`readerTookOver`).
+    private var pendingWaitingCardAt: Date?
     /// The waiting card's row, for the transcript to open at its top. Its own request, apart from
     /// `scrollRequest` (the bar's, which centres the card and opens its review) and `recordRequest`
     /// (a link's, which marks the row): this one only places the reader at the card's header.
@@ -6171,20 +6994,23 @@ final class ConsoleModel {
     /// than the screen would otherwise show its buttons with its title above the fold. Spent by the
     /// first publish or read that has the card; the reads run as the console opens.
     func focusWaitingCard() {
-        pendingWaitingCardUntil = Date().addingTimeInterval(60)
+        pendingWaitingCardAt = Date()
         followPendingWaitingCard()
         Task { await refreshRulerQuestions(force: true) }
     }
 
     private func followPendingWaitingCard() {
-        guard let until = pendingWaitingCardUntil else { return }
-        guard Date() < until else { pendingWaitingCardUntil = nil; return }
+        guard let asked = pendingWaitingCardAt else { return }
+        guard TranscriptLanding.waitingRequestStands(askedAt: asked, now: Date()) else {
+            pendingWaitingCardAt = nil
+            return
+        }
         let rows = TranscriptRows.build(state: state, statusCards: localStatusCards, canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: decisionCards,
                                         conversationCreatedAt: conversationCreatedAt)
         guard let rowID = SessionProjectSheet.waitingCardRowID(rows: rows, openCards: openBelowRows)
         else { return }
-        pendingWaitingCardUntil = nil
+        pendingWaitingCardAt = nil
         scrollTick += 1
         cardRequest = ScrollRequest(rowID: rowID, tick: scrollTick)
     }
@@ -6198,7 +7024,7 @@ final class ConsoleModel {
     /// The reader moved the list or sent something before the card was reached: the conversation is
     /// theirs now, and a card read after this does not move them.
     func readerTookOver() {
-        pendingWaitingCardUntil = nil
+        pendingWaitingCardAt = nil
         cardRequest = nil
     }
 
@@ -6526,6 +7352,21 @@ final class ConsoleModel {
         requestScroll(to: card.id)
     }
 
+    /// Scroll to an exception item's own card in this conversation, where the read still draws one —
+    /// the delivery card's `Go to the item card ↑` (board card-ui-polish ②). False when the
+    /// conversation holds no card for the item, which is what the delivery card then says.
+    @discardableResult
+    func revealOpenItemCard(_ itemID: String) -> Bool {
+        guard let card = decisionCards.first(where: {
+            switch $0.kind {
+            case .escalatedItem(let id), .fusePause(let id): return id == itemID
+            default: return false
+            }
+        }) else { return false }
+        requestScroll(to: card.id)
+        return true
+    }
+
     /// Lift the pause (§6.3 F-T4, mock 6 ①) — the owner's alone, and the one press that starts a
     /// stopped conversation again. The episode the card was drawn from rides along, so a press
     /// made after the pause was lifted is refused by the door rather than resuming the next one.
@@ -6663,6 +7504,7 @@ final class ConsoleModel {
     /// we likewise never received. The `knownBefore` snapshot is captured before the await so a live
     /// nudge that folds in during the fetch isn't mistaken for a stale card and dropped.
     private func refreshApprovals() async {
+        if owedWhileHidden("approvals", { await $0.refreshApprovals() }) { return }
         let knownBefore = Set(reducer.state.pendingApprovals.map(\.id))
         guard let infos = try? await api.approvals(sessionID: sessionID) else { return }
         reducer.reconcileApprovals(infos.map {
@@ -6682,6 +7524,7 @@ final class ConsoleModel {
     /// untagged local POST still in flight survives a snapshot that raced just ahead of its commit.
     private var queuedTurnsFetchGeneration = 0
     private func refreshQueuedTurns() async {
+        if owedWhileHidden("queued-turns", { await $0.refreshQueuedTurns() }) { return }
         queuedTurnsFetchGeneration &+= 1
         let generation = queuedTurnsFetchGeneration
         let knownBefore = reducer.state.listedTurnIDs
@@ -6707,6 +7550,7 @@ final class ConsoleModel {
     /// always longer than that, while an end-of-turn reconnect is seconds. `force` bypasses the throttle
     /// for a cold-open seed (nothing cached yet). Failures don't stamp the clock, so they re-fetch freely.
     private func refreshBackground(force: Bool = false) async {
+        if owedWhileHidden("background", { await $0.refreshBackground(force: force) }) { return }
         let now = Date()
         if !force, let last = lastBackgroundFetch, now.timeIntervalSince(last) < 30 { return }
         guard let dtos = try? await api.backgroundShells(sessionID: sessionID) else { return }
@@ -6745,6 +7589,8 @@ func composerThumbnail(from data: Data, maxDimension: CGFloat = 96) -> Data? {
 /// the create its first message goes through instead of a session's.
 struct WikiChatComposing {
     let context: @MainActor () -> WikiChatContext?
+    /// A Drive chat's folder and files (board drive-chat 02), beside the words; nil on the Wiki.
+    var driveContext: @MainActor () -> DriveChatContext? = { nil }
     let accepted: @MainActor () -> Void
     /// True once the chat is made; false when it was refused, which the panel says.
     var create: (@MainActor (WikiChatLogic.FirstMessage) async -> Bool)?

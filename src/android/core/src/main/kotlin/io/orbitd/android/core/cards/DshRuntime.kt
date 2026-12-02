@@ -15,8 +15,6 @@ object DshRuntime {
     const val ENGINE = "dsh"
     /** The heartbeat capability the server requires before it creates, resumes or hands out a Harness session. */
     const val RUNNER_CAPABILITY = "provider:dsh"
-    /** What a `!` command gets on Harness, which has no shell bridge: the command stays in the composer rather than going out to fail. */
-    const val SHELL_REFUSAL = "DeepSeek Harness sessions don't run ! shell commands — ask the agent to run it instead."
     /** A Harness session's model while the runner has reported none: the runtime picks, and no other runtime's words describe that. */
     const val PICKED_BY = "Picked by DeepSeek Harness"
 
@@ -24,7 +22,7 @@ object DshRuntime {
     enum class RunnerState(val hint: String?) {
         READY(null),
         UPDATE_RUNNER("This runner predates DeepSeek Harness. It updates itself when no session is running on it."),
-        UNSUPPORTED_PLATFORM("DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only."),
+        UNSUPPORTED_PLATFORM("DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only."),
         NOT_INSTALLED("Install DeepSeek Harness on this runner from the Machines & models page."),
         UNSUPPORTED_VERSION("This runner has a DeepSeek Harness version Orbit does not support. Reinstall it from the Machines & models page.");
 
@@ -52,7 +50,7 @@ object DshRuntime {
         UPDATE_RUNNER("Waiting for a newer runner", "This runner predates DeepSeek Harness. It updates itself when no session is running on it."),
         NOT_INSTALLED("DeepSeek Harness isn't installed on this runner", "Install it from the Machines & models page, then send your message again."),
         UNSUPPORTED_PLATFORM("DeepSeek Harness can't run on this runner",
-            "DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only. Move this work to a runner that can.");
+            "DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.");
 
         /** The card's title, naming the machine — “wikova” — where what it lacks is the machine's (iOS `DshRepairCardView.title`). */
         fun title(runnerName: String?): String {

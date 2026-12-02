@@ -24,7 +24,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 
-import { type PrismaClient, type Runner, RunStatus, SessionDispatchOrigin } from '@prisma/client';
+import { type PrismaClient, type Runner, SessionDispatchOrigin } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import type { CoordinatorPendingWait } from '@orbit/shared';
 import { Client } from 'pg';
 
@@ -45,6 +46,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { readSessionCoordinatorHandoffs } from './coordinator-handoff';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from './coordinator-pg-test-safety';
 import { ProjectsService } from './projects.service';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 process.env.PROVIDER_SECRET_KEY ??= 'coordinator-handoff-pending-work-spec';
@@ -138,7 +140,7 @@ async function coordinatorSession(db: PrismaClient, ownerId: string, workspaceId
   return (await db.session.create({
     data: {
       ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, title, prompt: 'coordinate',
-      provider: 'claude', engine: 'claude', model: 'claude-opus-5-5', status: RunStatus.AWAITING_INPUT, numTurns: 1,
+      provider: 'claude', engine: 'claude', model: 'claude-opus-5-5', turnState: null, numTurns: 1,
       dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false, titleManagedByProject: true,
     },
   })).id;
@@ -467,12 +469,10 @@ test('pending-waits lists each kind with its label, oldest first, and movedWaits
   // A run that owes no wake (a foreground call still waiting for it) is not listed.
   await f.db.subagentRun.update({ where: { id: await subagentRun(f, f.first) }, data: { wakeOwed: false } });
   const jobId = `bgj_${randomUUID().slice(0, 12)}`;
-  await f.db.toolCall.create({
-    data: {
+  await seedToolCalls(f.db, {
       sessionId: f.first, name: 'Bash', toolUseId: jobId, startedAt: new Date(),
       input: { command: 'bash scripts/upgrade.sh --deploy 55a189aa3', description: 'Deploy 55a189aa3 to production', run_in_background: true },
-    },
-  });
+    });
   await f.db.session.update({ where: { id: f.first }, data: { runningBgJobs: [jobId], runningBgShells: [jobId] } });
   const wakeupId = await oneShotWakeup(f, f.first);
   const { loopId, tickId } = await loopWithTick(f, f.first);

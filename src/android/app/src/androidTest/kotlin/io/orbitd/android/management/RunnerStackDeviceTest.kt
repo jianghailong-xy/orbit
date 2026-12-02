@@ -88,11 +88,11 @@ class RunnerStackDeviceTest {
         capture("stack-runners")
         // Google sign-in relayed, two Google accounts: one window on the row, the account a new session starts on named above it.
         click(hasText("a13c-agy") and hasClickAction()); await("Max Concurrent")
-        await("2 accounts signed in"); await("Next: Default"); await("3p-weekly"); await("98% remaining")
-        compose.onAllNodesWithText("98% remaining", substring = true).onFirst().performScrollTo()
+        await("2 accounts signed in"); await("Next: Default"); await("3p-weekly"); await("2%")
+        compose.onAllNodesWithText("2%").onFirst().performScrollTo()
         capture("stack-agy-runner")
         click(hasText("Antigravity CLI") and hasClickAction()); await("Accounts")
-        await("Work"); await("~/.orbit/antigravity-accounts/5c2e91a0"); await("gemini-5h"); await("4% remaining")
+        await("Work"); await("~/.orbit/antigravity-accounts/5c2e91a0"); await("gemini-5h"); await("96%")
         capture("stack-agy-engine")
         compose.onAllNodesWithText("Google terms", substring = true).onLast().performScrollTo()
         await("Add Account")
@@ -105,7 +105,7 @@ class RunnerStackDeviceTest {
         back(); back()
         // macOS: Google sign-in not supported there; Antigravity on the runner's own key.
         click(hasText("a13c-mac") and hasClickAction()); await("Max Concurrent")
-        await("Google sign-in is not supported on macOS runners yet. Use a Gemini API key."); await("env key")
+        await("Google sign-in is not supported on this runner's operating system. Use a Gemini API key."); await("env key")
         capture("stack-mac-runner")
         back()
         // Too old to relay Google sign-in.

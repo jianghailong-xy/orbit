@@ -18,6 +18,13 @@ import type { Runner } from './TasksSidePanel';
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), api: vi.fn() }));
 const fixtures = JSON.parse(readFileSync('../../docs/evidence/antigravity-google-login/clients/fixtures.json', 'utf8')) as Record<string, Runner>;
+// The fixtures were captured in 2026-10, so their buckets' resets have passed and would read as fresh
+// windows (0% used): move each a day ahead, to test the readings themselves.
+for (const runner of Object.values(fixtures)) {
+  for (const bucket of runner.engines?.flatMap((engine) => engine.planUsage?.buckets ?? []) ?? []) {
+    if (bucket.resetTime) bucket.resetTime = new Date(Date.now() + 24 * 3600_000).toISOString();
+  }
+}
 
 function wrap(child: React.ReactNode, runner: Runner) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -62,20 +69,20 @@ describe('Antigravity Google login across client surfaces', () => {
     expect(rendered.querySelector('a')?.getAttribute('href')).toBe('https://antigravity.google/terms');
   });
 
-  it('shows the one Google account as signed in, each remaining quota and reset, and re-login', () => {
+  it('shows the one Google account as signed in, each bucket\'s share used and reset, and re-login', () => {
     const rendered = row('google');
     // One Google account reads as one account of any other engine does: signed in, nothing beside
     // its version to say which kind.
     expect(rendered.textContent).not.toContain('Google account');
-    expect(rendered.textContent).toContain('Weekly72% remaining');
-    expect(rendered.textContent).toContain('5-hour18% remaining');
+    expect(rendered.textContent).toContain('Weekly28%');
+    expect(rendered.textContent).toContain('5-hour82%');
     expect(rendered.querySelectorAll('.re-reset')).toHaveLength(2);
     expect(rendered.querySelector('[aria-label="More actions"]')).not.toBeNull();
     // The runner's own page draws the same row.
     expect(machineRow(fixtures.google).textContent).toBe(rendered.textContent);
   });
 
-  it.each([['macos', 'not supported on macOS runners yet'], ['old', 'Update this runner']])('gates %s runners without offering Google sign-in', (state, hint) => {
+  it.each([['macos', 'operating system. Use a Gemini API key.'], ['old', 'Update this runner']])('gates %s runners without offering Google sign-in', (state, hint) => {
     const rendered = row(state);
     expect(rendered.textContent).toContain(hint);
     expect(rendered.textContent).not.toContain('Sign in with Google');
@@ -97,7 +104,7 @@ describe('Antigravity Google login across client surfaces', () => {
     expect(rendered.querySelector('button')).toBeNull();
   });
 
-  it.each([['macos', 'not supported on macOS runners yet'], ['old', 'Update this runner']])('preserves the env-key identity and %s Google-login guidance on the runner page', (state, hint) => {
+  it.each([['macos', 'operating system. Use a Gemini API key.'], ['old', 'Update this runner']])('preserves the env-key identity and %s Google-login guidance on the runner page', (state, hint) => {
     const runner = structuredClone(fixtures['env-key']);
     runner.antigravity!.googleLogin = fixtures[state].antigravity!.googleLogin;
     for (const view of [machinePage(runner), <EngineRows />]) {
@@ -150,14 +157,14 @@ describe('Antigravity Google login across client surfaces', () => {
     expect(probeReportsSignedIn([fixtures.google], fixtures.google.id, 'antigravity')).toBe(true);
   });
 
-  it('shows zero remaining as spent, preserves buckets and suppresses signed-out quota', () => {
+  it('shows nothing left as spent, preserves buckets and suppresses signed-out quota', () => {
     const r = structuredClone(fixtures.google);
     r.engines![0].planUsage!.buckets![0].remainingFraction = 0;
     const html = renderToStaticMarkup(wrap(<EngineRows />, r));
-    expect(html).toContain('0% remaining');
+    expect(html).toContain('Weekly</b><span>100%');
     expect(html).toContain('Spent');
     r.engines![0].auth = 'no';
-    expect(renderToStaticMarkup(wrap(<EngineRows />, r))).not.toContain('% remaining');
+    expect(renderToStaticMarkup(wrap(<EngineRows />, r))).not.toContain('100%');
   });
 
   it('offers the Google account in the selector and blocks a lapsed login while Gemini keys still work', () => {
@@ -201,10 +208,11 @@ describe('Antigravity Google login across client surfaces', () => {
       if (state === 'google') await clickRunnerMenuItem(engineRow, 'Re-sign in');
       // By its words: a runner that keeps Google accounts puts Add account first.
       else await act(async () => [...engineRow.querySelectorAll<HTMLButtonElement>('.re-act button')].find((b) => b.textContent === 'Sign in')!.click());
-      await act(async () => container.querySelector<HTMLButtonElement>('.rsi-btn')!.click());
+      // The row's press starts it, and opens no tab: the card offers the page once its link is there.
       await vi.waitFor(() => expect(vi.mocked(api)).toHaveBeenCalledWith(`/runners/${fixtures.google.id}/login`, { method: 'POST', body: { engine: 'antigravity' } }));
       await vi.waitFor(() => expect(container.querySelector('.rsi-input')).not.toBeNull());
-      expect(popup.location.replace).toHaveBeenCalledWith('https://example.test/authorize');
+      expect(window.open).not.toHaveBeenCalled();
+      expect(container.querySelector<HTMLAnchorElement>('a.rsi-open')?.getAttribute('href')).toBe('https://example.test/authorize');
       const input = container.querySelector<HTMLInputElement>('.rsi-input')!;
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'google-authorization-code');

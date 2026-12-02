@@ -73,9 +73,9 @@ export const WIKI_SOURCE_REFS: Readonly<Record<WikiSourceKind, string>> = {
   turn: "the turn's id; a turn of the calling session takes no ref, and is { kind: 'turn', session: 'self' }",
   event: "the run event's id",
   tool_call:
-    "the tool call's id, or the tool_use_id its engine gave the call (toolu_…, call_…), which is the id a session "
-    + "reads in its own transcript and the one task_evidence_submit takes: the calling session's own call, or else "
-    + "the call of the one session of this owner's that made it",
+    "the tool_use_id its engine gave the call (toolu_…, call_…), which is the id a session reads in its own "
+    + "transcript and the one task_evidence_submit takes: the calling session's own call, or else the call of the one "
+    + "session of this owner's that made it",
   task: "the task's id",
   task_comment: "the task comment's id",
   approval: "the approval's id",
@@ -92,7 +92,7 @@ export const WIKI_SOURCE_REFS: Readonly<Record<WikiSourceKind, string>> = {
  * The kinds whose ref can only be a row's id (contract `sourceInput.rowIdKinds`). Such a ref that is neither
  * spelling of an id is refused WIKI_SCHEMA at its path before anything is looked up: it would be compared with a
  * uuid column, and the database answers a value that is not a uuid with an error, not with "no such row". A
- * `tool_call` is not one — it takes a tool_use_id too, which only the lookup can tell from a ref that names
+ * `tool_call` is not one — it takes a tool_use_id, which only the lookup can tell from a ref that names
  * nothing — and neither is a `commit`, which is a sha.
  */
 export const WIKI_SOURCE_ROW_ID_KINDS: readonly WikiSourceKind[] = [
@@ -451,9 +451,9 @@ export type WikiEvidenceRecord =
 /** The tools that write a file: what they hold is what the agent wrote, not what happened. */
 const WIKI_FILE_WRITE_TOOLS: ReadonlySet<string> = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'apply_patch', 'ApplyPatch']);
 /** `wiki_search` and `wiki_get` as each engine files them: `mcp__orbit__wiki_get`, Codex's `orbit__wiki_get`, a bare `wiki_get`. */
-const WIKI_READ_TOOL = /(?:^|_)wiki_(?:search|get)$/u;
+const WIKI_READ_TOOL = /(?:^|_)wiki_(?:search|get|read)$/u;
 /** The same reads through the CLI, wherever a shell command runs them: `orbit wiki get`, `'/usr/local/bin/orbit' wiki search`. */
-const WIKI_READ_COMMAND = /(?:^|[\s;&|(`'"/])orbit['"]?\s+wiki\s+(?:search|get)(?![\w-])/u;
+const WIKI_READ_COMMAND = /(?:^|[\s;&|(`'"/])orbit['"]?\s+wiki\s+(?:search|get|read)(?![\w-])/u;
 
 /**
  * Is this call a read of the wiki itself? What the wiki said is no evidence of what it says: it stays
@@ -1447,6 +1447,7 @@ export interface WikiErrorCluster {
   signature: string;
   sessions: number;
   occurrences: number;
+  /** `toolCallId` is the call's tool_use_id: the ref a `tool_call` source cites it by. */
   examples: Array<{ toolCallId: string; sessionId: string; firstLine: string }>;
 }
 

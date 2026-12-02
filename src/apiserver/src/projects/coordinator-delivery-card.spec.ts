@@ -15,6 +15,7 @@ import {
   dependentReadyFact,
   projectAcceptanceLandedFact,
   projectBlockerRaisedFact,
+  projectMergedIntoUpstreamFact,
   projectSettledUnmergedFact,
   projectTasksSettledFact,
   taskDispatchRefusedFact,
@@ -91,6 +92,10 @@ test('each fact the coordinator is told is the card its line is drawn from', () 
       { taskId: randomUUID(), title: 'two', sha: 'a'.repeat(40) },
       { taskId: randomUUID(), title: 'three', sha: 'b'.repeat(40) },
     ])!, card({ kind: 'SETTLED_UNMERGED', count: 2 })],
+    ['a merge into main', projectMergedIntoUpstreamFact({
+      projectId: PROJECT, promotionId: randomUUID(), upstreamRef: 'refs/heads/main', mergedSha: 'c'.repeat(40),
+      taskCount: 14, automatic: true,
+    }), card({ kind: 'MERGED_INTO_MAIN', count: 14 })],
   ];
   for (const [what, fact, expected] of cases) {
     const words = buildCoordinatorDeliveryMessage(fact, 'Runner link v1');

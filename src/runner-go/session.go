@@ -502,7 +502,20 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 	claudeDir := claudeSessionConfigDirToRecord(job, execDir)
 	antigravityDir := antigravitySessionGoogleDirToRecord(job)
 	kimiHome := kimiSessionHomeToRecord(job, execDir)
+	cursorDir := cursorSessionAccountDirToRecord(job)
 	existing := readSessionMeta(filepath.Join(scratch, "meta.json"))
+	// A cold reclaim row's env is not the session's (configOnClaim): the accounts its record names stay until the
+	// claim's write, so a removal meanwhile still finds the session on the account it runs on. A conversation carried
+	// to another account before then (an account swap's carryHeldClaudeConversation) is recorded where it went.
+	if job.configOnClaim && existing != nil {
+		antigravityDir, cursorDir = existing.AntigravityGoogleDir, existing.CursorAccountDir
+		if !claudeStarted {
+			claudeDir = existing.ClaudeConfigDir
+		}
+		if !kimiStarted {
+			kimiHome = existing.KimiCodeHome
+		}
+	}
 	// A Kimi conversation stays in the account it ran on until the engine that starts on another
 	// carries it there, so a write before then — a cold claim already naming the account it moves to —
 	// keeps the account it is in: the one `orbit resume` has to open, and a removal has to leave alone.
@@ -546,7 +559,7 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		ClaudeConfigDir:      claudeDir,
 		AntigravityGoogleDir: antigravityDir,
 		KimiCodeHome:         kimiHome,
-		CursorAccountDir:     cursorSessionAccountDirToRecord(job),
+		CursorAccountDir:     cursorDir,
 		CursorIdentity:       cursorIdentity,
 		WorkDir:              execDir,
 		PreviousWorkDir:      previousWorkDir,
@@ -784,6 +797,15 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if pool.installDetach(live, localDetach) {
 		localDetach()
 	}
+	// A session the control plane released for a replacement run (detachExpectedForRelease) keeps its work: deferred
+	// here, first, so it runs last, once the engine and everything this supervisor started have stopped, and before the
+	// caller's pool.finish lowers the worktree fence. A takeover's detach commits nothing.
+	defer func() {
+		if !pool.releasedOnDetach(live) {
+			return
+		}
+		saveReleasedWorkLogged(sessionID, job.WT)
+	}()
 	eventCtx, cancelEventCtx := contextWithStopGrace(
 		ownershipCtx,
 		shutdownCtx,
@@ -861,7 +883,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// this belongs to the flush and not to the engine's reader. The roots are this session's own
 	// directories; the memo keeps a retried batch, or a mock linked twice, from being uploaded
 	// again under a second id.
-	replyFiles := newReplyAttachmentIDs()
+	replyFiles := replyFilesOf(sessionID)
+	defer replyFileMemos.Delete(sessionID)
 	replyFileRoots := []string{execDir, uploadsDir(sessionID)}
 	// takeBuffered takes what is buffered, its reply files uploaded.
 	takeBuffered := func(flushCtx context.Context) []RunEvent {
@@ -869,13 +892,10 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		if len(taken) == 0 {
 			return nil
 		}
-		// Bounded, because this runs under the flush permit: a server that takes the whole 35s
-		// the upload itself allows would hold back every later event with it — the rest of the
-		// reply, and the turn's own completion. Spent, the budget costs the file its rewrite,
-		// which is the chip that was there before this existed.
-		uploadCtx, cancelUploads := context.WithTimeout(flushCtx, replyAttachmentBudget)
-		attachLocalReplyFiles(uploadCtx, t, sessionID, taken, replyFileRoots, replyFiles)
-		cancelUploads()
+		// This runs under the flush permit, so a slow upload holds back the events after it. Each
+		// file is still given its own time (replyAttachmentUploadTimeout): a reply whose pictures
+		// arrive late beats one whose pictures never arrive.
+		attachLocalReplyFiles(flushCtx, t, sessionID, taken, replyFileRoots, replyFiles)
 		return taken
 	}
 	// flushWithoutLink posts what is buffered on a transport with no link, which no daemon has: the session
@@ -975,12 +995,18 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// run_event held the message. Keep the last one so finalize can carry it.
 	var lastErrMu sync.Mutex
 	lastErrorMessage := ""
+	// What the run's last FAILED turn failed with, as its adapter classified it, and its admission (§5.1):
+	// finalize carries both on a FAILED end. Under lastErrMu.
+	var lastTurnFailure *RunFailure
+	var lastTurnAdmission *bool
 	// Baseline for the main-checkout card below, taken before this session runs anything so
 	// pre-existing changes are never blamed on it. Nil unless the session is isolated.
 	mainCheckout := watchMainCheckout(job.WT)
 	// The session's background work (newBgTailer below), declared ahead of emitThrough, which
 	// announces its runner-hosted jobs again behind every `resumed` handshake.
 	var bg *bgTailer
+	// What this run's events say is executing, for the heartbeat to state whole (session_executing.go).
+	executing := newExecutingFold()
 	// Declared ahead of emitThrough, which spawns it behind a successful turn_end, and assigned
 	// once emitFor exists: the server's next-message guess for an engine without one
 	// (orbit_prompt_suggestion.go), filed against the turn it follows like the engine's own.
@@ -992,7 +1018,10 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		payload = runnerSecrets().scrubPayload(payload)
 		// The one place a turn the engine runs on its own shows up at all. Told before the
 		// event is buffered, so nothing reading the stream is ahead of the pool.
-		pool.engineTurnEvent(live, eventType, payload)
+		if pool.engineTurnEvent(live, eventType, payload) && t.returnHeldSlot != nil {
+			go t.returnHeldSlot(sessionID) // the engine's own turn ended under a claim held for the update
+		}
+		executing.observe(eventType, payload)
 		// A tool may have written to the volume (a commit, an edit): a managed runner syncs it
 		// behind the tool, in the background, without holding the stream up (volume_durability.go).
 		if eventType == evToolResult {
@@ -1225,11 +1254,18 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		}
 		cancelFlush()
 	}
+	// From here on this run states, on every heartbeat, what is executing in the session: its jobs adopted above included.
+	clearExecutingProbe := pool.setExecutingProbe(live, executingProbeFor(executing, bg))
+	defer clearExecutingProbe()
 	// Claude records background-shell completions in its transcript even while the session is
 	// idle, but only streams them to stdout on the next turn; tail the transcript so a shell
 	// that finishes between turns still clears from the "Background processes" tray. (Claude
 	// only — Codex has no such transcript; the glob would simply never match.)
-	if runtimeProvider(job) == providerClaude {
+	// Watched again for each claim a cold supervisor adopts (below), whose env may name another account.
+	watchClaudeTranscript := func(job *ClaimedSession) {
+		if runtimeProvider(job) != providerClaude {
+			return
+		}
 		// The account's own config directory when dispatch named one: the transcript is written
 		// wherever that session's CLI keeps its state, not necessarily in the runner's own.
 		configDir, err := claudeSessionAccountDir(job.Agent.Env, execDir)
@@ -1239,6 +1275,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		}
 		bg.startTranscriptWatcher(job.SessionUUID, configDir)
 	}
+	watchClaudeTranscript(job)
 	// The door the agent's background jobs come in through, served for the life of
 	// this session run rather than of any one engine: a job outlives the engine
 	// that asked for it, and the agent finds it again by the same id after a
@@ -1302,6 +1339,15 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		// Every owner-request secret's value out of its text and patches, before it is kept on disk or sent
 		// (secret_wire.go).
 		req = scrubTurnComplete(req, sessionID)
+		// A classification and an admission belong to a FAILED turn only (engine_failure.go); the last one is the
+		// run's, for finalize.
+		if req.Status != stFailed {
+			req.Failure, req.Admission = nil, nil
+		} else {
+			lastErrMu.Lock()
+			lastTurnFailure, lastTurnAdmission = req.Failure, req.Admission
+			lastErrMu.Unlock()
+		}
 		// Kept before anything else: the flush below sends no completion when it fails, and a runner that
 		// stops, or is killed, before the control plane answers leaves it to its next process.
 		completions.keep(req)
@@ -1384,6 +1430,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				// What the turn wrote — the engine's transcript, its Git work — is on the volume
 				// before the control plane hears the turn is over.
 				syncManagedVolume("a turn", execDir)
+				// After the flush above, which attached the reply's files and knows the links it left, and before
+				// the completion, which keeps the session running when it finds the turn this queues.
+				requestReplyFileSelfFix(replyFiles, job, req, shutdownCtx.Err() != nil, func(turnID, message string) (replyFileWakeReceipt, error) {
+					return t.replyFileWake(sessionID, turnID, message)
+				})
 				return t.turnComplete(turnCompleteCtx, sessionID, req)
 			},
 		)
@@ -1415,6 +1466,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	lastClaimJob := job
 	respawns := 0
 	terminalAckSettled := false
+	// failedTurnHeld: a failed turn this run reported under the session-release protocol holds the session for this
+	// run's release, or may (session_release.go failedTurnHold). The run ends then by the release alone, with the
+	// failure's permanent commit; nothing else this supervisor does takes another turn.
+	failedTurnHeld := false
+	hold := holdNone
 	leaseResetGeneration := ""
 	retirePendingGeneration := func() error {
 		if leaseResetGeneration == "" {
@@ -1470,7 +1526,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			break
 		}
 		permitGeneration := pool.permitGeneration(live)
-		next, err := t.turnComplete(turnAckCtx, sessionID, kept)
+		next, declared, err := t.turnCompleteReporting(turnAckCtx, sessionID, kept)
 		completions.settle(kept.TurnID, unansweredAtStop(err))
 		if err != nil {
 			switch {
@@ -1492,11 +1548,16 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			leaseResetGeneration = ""
 			break
 		}
+		if heldByFailedTurn(declared, next) {
+			failedTurnHeld, hold = true, holdConfirmed
+			status = stFailed
+			break
+		}
 		if !retainsTurnPermit(next) {
 			pool.park(live, permitGeneration)
 		}
 	}
-	for !terminalAckSettled {
+	for !terminalAckSettled && !failedTurnHeld {
 		if sessionCtx.Err() != nil || shutdownCtx.Err() != nil {
 			break
 		}
@@ -1514,13 +1575,17 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		}
 		// A cold supervisor receives a fresh claim payload before it starts. Adopt
 		// its current model/env/runtime ids while retaining the runner-local WT that
-		// sessionPool.activate copied over.
+		// sessionPool.activate copied over. The job service and the transcript watcher
+		// started from the reclaim row, whose env a server may withhold (configOnClaim):
+		// they follow the claim too.
 		if claimedJob != nil && claimedJob != lastClaimJob {
 			job = claimedJob
 			lastClaimJob = claimedJob
 			firstSpawn = firstSpawnFor(job)
 			writeSessionMeta(scratch, job, execDir)
 			engineProvider.Store(runtimeProvider(job))
+			adoptSessionClaim(job)
+			watchClaudeTranscript(job)
 		}
 		// From the first activation attempt onward the server may have committed this
 		// generation even if its response never reaches us. Keep a release backstop before
@@ -1664,7 +1729,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				}
 			} else {
 				syncManagedVolume("a failed turn", execDir)
-				terminalAckStatus, terminalAckErr = t.turnComplete(turnAckCtx, sessionID, ack.request)
+				var declared bool
+				terminalAckStatus, declared, terminalAckErr = t.turnCompleteReporting(turnAckCtx, sessionID, ack.request)
 				completions.settle(ack.request.TurnID, unansweredAtStop(terminalAckErr))
 				if isLeaseOwnershipError(terminalAckErr) {
 					markOwnershipLost(terminalAckErr)
@@ -1678,10 +1744,23 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				// finalized as it always was, with the cancel's reason standing.
 				regionReport := ack.request.Subtype == claudeRegionRefusedSubtype || ack.request.Subtype == claudeRegionStoppedSubtype
 				regionHold := regionReport && (terminalAckStatus == stPending || terminalAckStatus == stAwaitingInput)
-				if terminalAckErr == nil && !terminalTurnCompleteStatus(terminalAckStatus) && !regionHold {
+				// Under the session-release protocol the failure is the turn's, and the session is held for the
+				// release this run sends once its engine and checkout are done with (session_release.go). Its
+				// inbox generation is released below, as after any engine that stopped.
+				if h := holdAfterReport(declared, terminalAckStatus, terminalAckErr); h != holdNone {
+					if h == holdUnknown {
+						logln("failed turn of", sessionID, "reported as its outcome, with no answer ("+terminalAckErr.Error()+"); the session may be held, so it ends by its release")
+					} else {
+						logln("failed turn of", sessionID, "reported as its outcome; the session is held for its release")
+					}
+					failedTurnHeld, hold = true, h
+					terminalAckErr = nil
+					status = stFailed
+					pendingTerminalAck.clear(ack.request.TurnID)
+				} else if terminalAckErr == nil && !terminalTurnCompleteStatus(terminalAckStatus) && !regionHold {
 					terminalAckErr = fmt.Errorf("failed-turn turn-complete returned non-terminal status %q", terminalAckStatus)
 				}
-				if terminalAckErr == nil {
+				if terminalAckErr == nil && !failedTurnHeld {
 					terminalAckSettled = true
 					status = terminalAckStatus
 					pendingTerminalAck.clear(ack.request.TurnID)
@@ -1730,7 +1809,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			}
 			break
 		}
-		if terminalAckSettled {
+		if terminalAckSettled || failedTurnHeld {
 			break
 		}
 		firstSpawn = false
@@ -1811,16 +1890,20 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		case <-time.After(time.Duration(respawns) * crashRespawnBackoff):
 		}
 	}
-	if ctx.Err() != nil && !terminalAckSettled {
+	// A held failed turn is not turned into a stop by the teardown cancel its own report asked for: its release reports
+	// the failure, and its commit is the permanent one (finalizeWorktreeReport).
+	if ctx.Err() != nil && !terminalAckSettled && !failedTurnHeld {
 		status = stCancelled
 	}
 	// Events the link gave up end the session as failed, with why (markEventsGivenUp), unless it was cancelled, settled
 	// or lost to another process first.
-	if givenUp := eventsGivenUp.Load(); givenUp != nil && ctx.Err() == nil && !terminalAckSettled && !ownershipLost.Load() {
+	if givenUp := eventsGivenUp.Load(); givenUp != nil && ctx.Err() == nil && !terminalAckSettled && !failedTurnHeld && !ownershipLost.Load() {
 		status = stFailed
 		finalizeSubtype = ""
 		lastErrMu.Lock()
 		lastErrorMessage = (*givenUp).Error()
+		// The run ends on the runner's reason, not the engine's: no turn's classification describes it.
+		lastTurnFailure, lastTurnAdmission = nil, nil
 		lastErrMu.Unlock()
 	}
 	// Stop and join runner-owned background work before the final event drain and
@@ -1917,6 +2000,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if status == stFailed {
 		lastErrMu.Lock()
 		finalizeRequest.Error = lastErrorMessage
+		finalizeRequest.Failure, finalizeRequest.Admission = lastTurnFailure, lastTurnAdmission
 		lastErrMu.Unlock()
 		finalizeRequest.Subtype = finalizeSubtype
 	}
@@ -1932,10 +2016,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	}
 	// The finalize commit and the engine's last writes are on the volume before the end is reported.
 	syncManagedVolume("the session's end", execDir)
-	err := retryIdempotentWhile(finalizeCtx, func(attemptCtx context.Context) error {
-		_, attemptErr := t.finalizeRun(attemptCtx, job.SessionID, finalizeRequest)
-		return attemptErr
-	}, isRetryableTransportError)
+	// The release under the session-release protocol, the finalize under the old one (session_release.go endRun).
+	protocol, err := endRun(finalizeCtx, t, job.SessionID, finalizeRequest, hold)
 	if isLeaseOwnershipError(err) {
 		markOwnershipLost(err)
 		logln(fmt.Sprintf("⏏ interactive run %s — detached before stale finalization", job.SessionID))
@@ -1944,7 +2026,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if err != nil {
 		logln("run finalization failed for", job.SessionID+":", err)
 	} else {
-		logln(fmt.Sprintf("■ interactive run %s → %s", job.SessionID, status))
+		if protocol == "release" {
+			logln(fmt.Sprintf("■ interactive run %s → %s (released)", job.SessionID, status))
+		} else {
+			logln(fmt.Sprintf("■ interactive run %s → %s", job.SessionID, status))
+		}
 		// After the end is on the record and still inside the finalization fence, so no claim of this
 		// session can be setting its checkout up meanwhile. A finalize that failed keeps everything: the
 		// branch is then the only record of what the chat was on.
@@ -1966,6 +2052,11 @@ var builtinTaskTools = []string{
 	"TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "TaskOutput", "TaskStop",
 	"TodoWrite", "TodoRead",
 }
+
+// builtinSubAgentTools are Claude's own sub-agent tool, under the two names it has had. They are disabled in a session
+// that is served Orbit's delegate (claude_spawn.go), which is the door for the same request that records the work and
+// brings its result back (design D1). Denying a name the installed claude does not have is a no-op.
+var builtinSubAgentTools = []string{"Agent", "Task"}
 
 // withBuiltinTaskToolsDisallowed appends builtinTaskTools to the agent's configured
 // disallow list, de-duplicated and order-stable.
@@ -2034,6 +2125,16 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 		reason, _ := r.Detail["reason"].(string)
 		emit(evError, map[string]interface{}{"message": r.Code + ": " + reason})
 		return stFailed, true, false
+	}
+	// A Drive chat's engine starts only in the drive as it is mounted now (drive_chat_cwd.go, S7a): no link, a dangling
+	// one, a mount point whose daemon is gone or a connection that died fail the turn, and nothing is made in its place.
+	// Asked at every engine start, never kept: the next message finds the drive back.
+	if isDriveChat(job) {
+		if refusal := driveChatCwdRefusal(execDir); refusal != "" {
+			emit(evError, map[string]interface{}{"message": refusal})
+			return stFailed, true, false
+		}
+		ensureDriveChatUploadsDir(job.SessionID)
 	}
 	provider := runtimeProvider(job)
 	// An engine this runner knows but has no session driver for gets no engine either: nothing is
@@ -2254,6 +2355,9 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	var contextReset atomic.Bool
 	contextReset.Store(!firstSpawn)
 	args := claudeCommandArgs(job, scratchDir, firstSpawn)
+	// This process's one chance to put an engine that settles below the Auto it is spawned with back in
+	// Auto, judged on its first init frame (claude_mode_correction.go).
+	modeFix := newClaudeModeCorrection(args)
 	// What this process's running totals start from, read from the transcript --resume is about to
 	// read, before it reads it: every completion it sends carries it (claude_running_totals.go).
 	runningTotals := claudeRunningTotals(job, execDir, firstSpawn)
@@ -2297,6 +2401,7 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	// The generation's inbox: what fetches its turns, and the turnIds being processed (dedup
 	// lease re-delivery).
 	inbox := newInboxPoller(t, job.SessionID, leaseGeneration)
+	inbox.holdTurns(waitTurnPermit, job, completeTurn) // a turn waiting for its permit does not stop the inbox being read
 	defer inbox.close()
 	// Exact Orbit executable turn owned by this Claude generation. It is separate from the
 	// transcript attribution cursor: the poller and stdout reader use it as one linearization
@@ -2382,42 +2487,69 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 		})
 		defer unregister()
 	}
+	// A Drive chat's drive going away or mounted again under a running turn stops that turn the same way
+	// (drive_chat_cwd.go, S7b): watchDriveUnderTurn looks while a turn runs and sends the S7a sentence here. The
+	// stopped turn is answered FAILED with it (stopDriveTurn), as any failed turn ends the run, and the next message
+	// resumes the conversation in a fresh engine, or is refused while the drive is still gone. Only a Drive chat has
+	// a watcher.
+	driveStops := make(chan string, 1)
 	var regionStopMu sync.Mutex
 	regionStoppedTurn, regionStoppedWith := "", ""
+	stoppedForDrive := false
 	regionStopCtx, endRegionStops := context.WithCancel(procCtx)
 	defer endRegionStops()
 	regionStopDone := make(chan struct{})
+	driveWatchDone := make(chan struct{})
+	if isDriveChat(job) {
+		go func() {
+			defer close(driveWatchDone)
+			watchDriveUnderTurn(regionStopCtx, cmd.Process.Pid, execDir,
+				func() bool { return len(pending) > 0 || engineOwnTurn.Load() },
+				func(sentence string) {
+					select {
+					case driveStops <- sentence:
+					default: // one is on its way already
+					}
+				})
+		}()
+	} else {
+		close(driveWatchDone)
+	}
 	go func() {
 		defer close(regionStopDone)
 		for {
+			var sentence string
+			drive := false
 			select {
 			case <-regionStopCtx.Done():
 				return
-			case sentence := <-regionStops:
-				activeOrbitMu.Lock()
-				turnID := ""
-				select {
-				case turnID = <-pending:
-				default:
-				}
-				if turnID != "" && activeOrbitTurnID == turnID {
-					activeOrbitTurnID = "" // a steer has no turn to join now
-				}
-				activeOrbitMu.Unlock()
-				if turnID == "" && !engineOwnTurn.Load() {
-					continue
-				}
-				regionStopMu.Lock()
-				regionStoppedTurn, regionStoppedWith = turnID, sentence
-				regionStopMu.Unlock()
-				if turnID != "" {
-					logln("stopping turn", turnID, "of", job.SessionID+":", sentence)
-				} else {
-					logln("stopping the turn", job.SessionID, "is running on its own:", sentence)
-				}
-				procCancel()
-				return
+			case sentence = <-regionStops:
+			case sentence = <-driveStops:
+				drive = true
 			}
+			activeOrbitMu.Lock()
+			turnID := ""
+			select {
+			case turnID = <-pending:
+			default:
+			}
+			if turnID != "" && activeOrbitTurnID == turnID {
+				activeOrbitTurnID = "" // a steer has no turn to join now
+			}
+			activeOrbitMu.Unlock()
+			if turnID == "" && !engineOwnTurn.Load() {
+				continue
+			}
+			regionStopMu.Lock()
+			regionStoppedTurn, regionStoppedWith, stoppedForDrive = turnID, sentence, drive
+			regionStopMu.Unlock()
+			if turnID != "" {
+				logln("stopping turn", turnID, "of", job.SessionID+":", sentence)
+			} else {
+				logln("stopping the turn", job.SessionID, "is running on its own:", sentence)
+			}
+			procCancel()
+			return
 		}
 	}()
 
@@ -2571,16 +2703,22 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				}
 				// Prepend any buffered `!`-shell output as context - claude sees the
 				// command+output with this message (CLI `!` semantics), no turn spent on it.
+				// The CLI runs a slash command only when the text starts with it: nothing goes in front of one,
+				// and what would have (shell output, the reset note, a reply-file correction) waits for the next message.
+				slashCommand := isClaudeSlashCommand(resp.Content)
 				feedText := resp.Content
-				if len(pendingShellCtx) > 0 {
+				if len(pendingShellCtx) > 0 && !slashCommand {
 					feedText = strings.Join(pendingShellCtx, "\n") + "\n\n" + resp.Content
 					// NOT cleared here: a message the runtime refuses below is never fed, and
 					// the shell output it was carrying still belongs to whatever is fed next.
 				}
 				// A conversation compacted or resumed since the last message: this one says so first. Like the
 				// shell output, the flag is cleared only once the message is accepted below.
-				carriesReset := !steer && contextReset.Load()
+				carriesReset := !steer && !slashCommand && contextReset.Load()
 				feedText = withContextResetNote(feedText, carriesReset, job.insideRecordedWork())
+				if !steer && !slashCommand {
+					feedText = withReplyFileCorrection(feedText, replyFilesOf(job.SessionID).takeCorrection())
+				}
 				// Tell claude where the written-to-disk uploads landed (absolute paths outside
 				// the worktree), so it reads them with its tools instead of expecting inline
 				// content it never received.
@@ -2645,7 +2783,9 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// so everything that answers for it can be put in place before it can be
 				// answered.
 				deliveries.accept(delivery, slot.receipt)
-				pendingShellCtx = nil // this message carries it now
+				if !slashCommand {
+					pendingShellCtx = nil // this message carries it now
+				}
 				if carriesReset {
 					contextReset.Store(false)
 				}
@@ -2862,7 +3002,10 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// `interrupt` queued behind it waits out the deadline — only ever reached by a CLI
 				// that has stopped servicing control at all, which would have left the interrupt
 				// unanswered too.
-				frames, err := setConfigFrames(resp.Content, job.Agent)
+				// The mode is judged against the one the engine said it runs in, too: a process spawned in Auto
+				// that settled lower still reads `auto` in job.Agent, and the Auto the control plane hands has to
+				// reach it as a frame (setConfigFramesFor, claude_mode_correction.go).
+				frames, err := setConfigFramesFor(resp.Content, job.Agent, modeFix.engineMode())
 				if err != nil {
 					// The control plane builds this payload with JSON.stringify, so an unreadable
 					// one is version skew rather than anything a person did. Nothing to apply, and
@@ -2871,6 +3014,14 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 					logln("unreadable setconfig payload for", job.SessionID+":", err)
 					settleSetConfigTurn(resp.TurnID, "unreadable payload: "+err.Error(), job, completeTurn)
 					continue
+				}
+				for _, f := range frames {
+					if f.subtype == ctrlSetPermissionMode {
+						// The mode the session's config now names (the owner's pick, or a change Orbit made)
+						// is about to reach the engine, and no correction may overtake it
+						// (claude_mode_correction.go).
+						modeFix.supersede()
+					}
 				}
 				var refused error
 				for _, f := range frames {
@@ -2900,6 +3051,11 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				}
 				job.notePermissionMode(job.Agent.PermissionMode)
 				if refused == nil {
+					for _, f := range frames {
+						if f.subtype == ctrlSetPermissionMode {
+							modeFix.took(job.Agent.PermissionMode)
+						}
+					}
 					// In place: no procCancel, no reloadRequested, and so no `resumed` marker
 					// either. Nothing was resumed, and a transcript that says otherwise teaches
 					// people to read a restart into every setting they change.
@@ -3024,6 +3180,8 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 	// content filtering) shows up here while the trailing `result` still says success,
 	// so we use it to fail the turn below. Reset once the turn's `result` is handled.
 	var lastAssistantText string
+	// What the turn put out before its result, for the admission of a failed one (claudeTurnOutput).
+	var turnOutput claudeTurnOutput
 	// Running context-window occupancy: the latest top-level assistant message's total
 	// tokens (input + cache + output). Carried into each turn_end event so the clients'
 	// context gauge updates live and, via event replay, on session reopen. Persists
@@ -3089,11 +3247,13 @@ scanLoop:
 		if msg["type"] == "system" && msg["subtype"] == "init" {
 			version, _ := msg["claude_code_version"].(string)
 			rt.noteAnnouncedVersion(version)
-			// The same frame names the MCP servers it started and the tools and skills it has: the
-			// session's Agent Tools report, in the engine's own words. A subagent's init is not the session's.
-			if msg["parent_tool_use_id"] == nil {
-				agentTools.send(claudeAgentToolsReport(job, msg), emit)
-			}
+		}
+		// The init frame also names the MCP servers it started, the tools and skills it has and its mode: the
+		// session's Agent Tools report, in the engine's own words, restated with the mode each status frame
+		// names. Then the first turn's mode is judged against the Auto the process may have been spawned with
+		// (claude_mode_correction.go). A subagent's frames are not the session's.
+		if p := claudeEngineModeFrame(job, rt, msg, &agentTools, modeFix, emit); p != nil {
+			go modeFix.report(procCtx, rt, p, emit, job.SessionID)
 		}
 		if msg["type"] == "system" && msg["subtype"] == "compact_boundary" {
 			compactedThisTurn = true
@@ -3117,6 +3277,7 @@ scanLoop:
 			if len(pending) == 0 {
 				engineOwnTurn.Store(true)
 			}
+			turnOutput.observe(msg)
 			if txt := assistantText(msg); txt != "" {
 				lastAssistantText = txt
 			}
@@ -3223,6 +3384,14 @@ scanLoop:
 					isConnectionFailure(r.Result) || isConnectionFailure(lastAssistantText)) {
 				turnStatus = stFailed
 			}
+			// What a failed turn failed with, and whether the engine put anything out first (§5.2, §5.3).
+			var turnFailure engineFailure
+			var turnAdmitted *bool
+			if turnStatus == stFailed {
+				turnFailure = claudeTurnFailureOf(r.Result, lastAssistantText)
+				turnAdmitted = turnOutput.admission(r, firstNonEmpty(turnFailure.Said, strings.TrimSpace(r.Result), strings.TrimSpace(lastAssistantText)))
+			}
+			turnOutput = claudeTurnOutput{}
 			lastAssistantText = ""
 			// A failed turn's own card is what comes next, so nothing is suggested after it.
 			lastAnsweredTurnID = ""
@@ -3259,7 +3428,7 @@ scanLoop:
 					BranchSha:        effectiveBranchSha(job.WT), BranchCommits: branchCommits(job.WT),
 					BranchMerged:   branchMergedInto(job.WT),
 					WorktreeBranch: currentBranch(job.WT),
-				}); err != nil {
+				}.withFailure(turnFailure, turnAdmitted)); err != nil {
 					logln("turn-complete failed for", job.SessionID+":", err)
 				}
 				inbox.clearInflight(turnID)
@@ -3285,8 +3454,9 @@ scanLoop:
 	// A region stop still on its way lands before the account below, or not at all.
 	endRegionStops()
 	<-regionStopDone
+	<-driveWatchDone
 	regionStopMu.Lock()
-	stoppedTurn, stoppedWith := regionStoppedTurn, regionStoppedWith
+	stoppedTurn, stoppedWith, forDrive := regionStoppedTurn, regionStoppedWith, stoppedForDrive
 	regionStopMu.Unlock()
 	// Account for the messages this process still owed before anything re-delivers them. The turn a region stop
 	// took is answered by the stop, once, after its message is accounted for like any other.
@@ -3303,7 +3473,9 @@ scanLoop:
 	if stoppedWith != "" {
 		// The sentence goes into the transcript as the refusals' does: a stopped turn has no card of its own.
 		emit(evError, map[string]interface{}{"message": stoppedWith})
-		if stoppedTurn != "" {
+		if stoppedTurn != "" && forDrive {
+			stopDriveTurn(stoppedTurn, job, completeTurn)
+		} else if stoppedTurn != "" {
 			stopRegionTurn(stoppedTurn, stoppedWith, job, completeTurn)
 		}
 	}
@@ -3313,6 +3485,12 @@ scanLoop:
 	procCancel()
 	<-pollDone
 
+	// A drive stop ends the run by its failed turn's report, as the S7a refusal at an engine start does. One that took
+	// no turn of Orbit's, only one the engine ran on its own, leaves the session as an engine that died does: cold, its
+	// next message resuming in a fresh engine.
+	if stoppedWith != "" && forDrive {
+		return stFailed, stoppedTurn != "", false
+	}
 	if stoppedWith != "" {
 		return sessionProcessRegionStopped, true, false
 	}

@@ -10,8 +10,15 @@ import {
 } from 'react';
 import {
   BookOutlined,
+  BorderOutlined,
   CheckSquareOutlined,
+  ClockCircleOutlined,
+  CloseSquareOutlined,
   FolderOutlined,
+  LoadingOutlined,
+  MinusSquareOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
   MessageOutlined,
   ProjectOutlined,
   UnorderedListOutlined,
@@ -19,7 +26,7 @@ import {
 } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import type { Components } from 'react-markdown';
-import { keepPreviousData, useQueries, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import {
   LINK_PREVIEW_MAX_REFS,
   type LinkPreview,
@@ -30,14 +37,23 @@ import {
   type LinkPreviewTask,
   type LinkPreviewWiki,
 } from '@orbit/shared';
+import { api } from '../api';
 import { linkPreviewsQuery } from '../lib/queries';
+import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
+import { RETRY_ENTRY_LABEL, RUN_ENTRY_LABEL } from '../lib/taskRunHandoff';
+import { refreshTaskScheduleViews } from '../lib/taskSchedule';
+import { useToast } from '../lib/toast';
+import { reportTaskRunConflict } from './TaskRunHandoffNotice';
+import { Button } from './ui/Button';
 import { sessionCardHref } from '../lib/transcriptDeepLink';
 import {
   canonicalId,
   linkKey,
   pathLabel,
+  publicId,
   targetHref,
   ORBIT_LINK_CARD_TAG,
+  ORBIT_LINK_GROUP_TAG,
   ORBIT_LINK_KINDS,
   writtenId,
   type OrbitLinkKind,
@@ -46,8 +62,11 @@ import {
 import { wikiAnchorLabel, wikiAnchorMark, wikiKindWord, WIKI_NO_LONGER_PUSHED } from '../lib/wiki';
 import { sessionRunStateOf, type SessionRunState, type SessionStateSource } from '../lib/sessionState';
 import { WikiAnchorMark, WikiTrustBadge } from './WikiMarks';
-import { TaskStatusPill } from './TaskStatusPill';
+import { taskStatusLabel } from './TaskStatusPill';
+import { sessionDisplayState, sessionMarks } from '../lib/sessionDisplay';
+import { SessionMarkChips } from './SessionStateDisplay';
 import { relTime } from './Transcript';
+import { Tooltip } from './ui/Tooltip';
 
 /**
  * What an Orbit link card says, from the preview the server sent for it.
@@ -236,6 +255,94 @@ function lastActivity(at: Array<string | null | undefined>): string | null {
   return null;
 }
 
+/** `4 tasks` — the count in a task list's header. */
+export function orbitLinkTaskCount(count: number): string {
+  return count === 1 ? '1 task' : `${orbitLinkNumber(count)} tasks`;
+}
+
+/** A task's state as a row draws it: the task list's own word, a tone, and the glyph that carries it. */
+function taskState(task: LinkPreviewTask): { word: string; tone: 'live' | 'done' | 'failed' | 'idle'; glyph: ReactNode } {
+  const word = taskStatusLabel(task.status, task.running, task.queued);
+  if (task.running) return { word, tone: 'live', glyph: <LoadingOutlined /> };
+  if (task.queued) return { word, tone: 'idle', glyph: <ClockCircleOutlined /> };
+  if (task.status === 'DONE') return { word, tone: 'done', glyph: <CheckSquareOutlined /> };
+  if (task.status === 'FAILED') return { word, tone: 'failed', glyph: <CloseSquareOutlined /> };
+  if (task.status === 'CANCELLED') return { word, tone: 'idle', glyph: <MinusSquareOutlined /> };
+  if (task.status === 'IN_PROGRESS') return { word, tone: 'live', glyph: <BorderOutlined /> };
+  return { word, tone: 'idle', glyph: <BorderOutlined /> };
+}
+
+/** `orbit · 2 runs · last Finished, 93 turns`: who has the task and how its runs went. */
+function taskFacts(task: LinkPreviewTask, stateWord: (row: SessionStateSource) => string): string {
+  const parts = [task.assignee?.name ?? ORBIT_LINK_UNASSIGNED, orbitLinkRuns(task.runs)];
+  // The newest run's own word, from the same vocabulary the conversation header uses.
+  if (task.lastRun) parts.push(orbitLinkLastRun(stateWord(task.lastRun), task.lastRun.numTurns));
+  return parts.join(ORBIT_LINK_SEPARATOR);
+}
+
+/** When anything last happened to a task, relative. */
+function taskTime(task: LinkPreviewTask): string | null {
+  const at = lastActivity([task.lastRun?.endedAt, task.updatedAt]);
+  return at ? relTime(at) : null;
+}
+
+/** Whether a press of Run would start the task now: the server's own `runnable` (the task list's
+ *  predicate) and nothing already carrying it — the Tasks list's row rule (`canStartTask`). An older
+ *  server sends no `runnable`, and gets no button. */
+function taskStartable(task: LinkPreviewTask): boolean {
+  return task.runnable === true && !task.running && !task.queued && task.status !== 'DONE';
+}
+
+/**
+ * The Tasks list's row action, on a card: Run, or Retry for a task that failed — the same request the
+ * list and the task panel send, named by the press that made it. Once the run is accepted the task's
+ * views and every card are read again, so the row turns Running rather than offering a second run.
+ */
+function TaskRunButton({ link, task }: { link: OrbitLinkRef; task: LinkPreviewTask }) {
+  const qc = useQueryClient();
+  const message = useToast();
+  const id = publicId(link.target);
+  const run = useMutation({
+    ...runRequestResend,
+    mutationFn: ({ triggerId }: { triggerId: string }) =>
+      api(`/tasks/${id}/execute`, { method: 'POST', body: { triggerId } }),
+    onSuccess: async () => {
+      message.success('Run started');
+      await Promise.all([
+        refreshTaskScheduleViews(qc, id, task.project?.id ?? null),
+        qc.invalidateQueries({ queryKey: LINK_PREVIEWS_KEY }),
+      ]);
+    },
+    onError: (e: Error) => reportTaskRunConflict(message, e),
+  });
+  const retry = task.status === 'FAILED';
+  return (
+    <Button
+      size="small"
+      variant="text"
+      className="olc-run"
+      icon={retry ? <ReloadOutlined /> : <PlayCircleOutlined />}
+      loading={run.isPending}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        run.mutate({ triggerId: newRunRequestToken() });
+      }}
+    >
+      {retry ? RETRY_ENTRY_LABEL : RUN_ENTRY_LABEL}
+    </Button>
+  );
+}
+
+/** The title as a one-line link, its full text on hover when the line cuts it off. */
+function RowTitle({ title, href }: { title: string; href: string | null }) {
+  return (
+    <Tooltip content={title} truncatedOnly>
+      <span className="olc-title">{href !== null ? <Link to={href}>{title}</Link> : <span>{title}</span>}</span>
+    </Tooltip>
+  );
+}
+
 /**
  * One card. Pure: everything it draws comes from its props, so the four contents and the two states
  * with nothing to show are each one render in `OrbitLinkCard.test.tsx`.
@@ -297,30 +404,51 @@ export function OrbitLinkCard({
     title = ORBIT_LINK_NOT_AVAILABLE;
     lines.push({ text: ORBIT_LINK_UNAVAILABLE_REASON });
   } else if (state === 'ready' && kind === 'task') {
+    // Two lines (docs/mocks/task-link-card/board.png, A): the state's glyph stands where the type's
+    // name was, the title is one line, and the project leads the facts under it.
     const task = answer as LinkPreviewTask;
-    headRight = <TaskStatusPill status={task.status} running={task.running} queued={task.queued} />;
-    title = cardTitle(task.title, link);
-    if (task.project && task.project.title !== '') {
-      lines.push({ text: task.project.title, glyph: <ProjectOutlined /> });
-    }
-    const parts = [task.assignee?.name ?? ORBIT_LINK_UNASSIGNED, orbitLinkRuns(task.runs)];
-    if (task.lastRun) {
-      // The newest run's own word, from the same vocabulary the conversation header uses.
-      parts.push(orbitLinkLastRun(stateWord(task.lastRun), task.lastRun.numTurns));
-    }
-    const at = lastActivity([task.lastRun?.endedAt, task.updatedAt]);
-    if (at) parts.push(relTime(at));
-    lines.push({ text: parts.join(ORBIT_LINK_SEPARATOR) });
+    const shown = taskState(task);
+    const time = taskTime(task);
+    const facts = [task.project?.title || null, taskFacts(task, stateWord), time].filter(Boolean);
+    return (
+      <div className="orbit-link-card is-ready is-compact" data-kind={kind} data-state={state}>
+        <div className="olc-row">
+          <span className={`olc-glyph is-${shown.tone}`} aria-hidden="true">{shown.glyph}</span>
+          <RowTitle title={cardTitle(task.title, link)} href={href} />
+          {taskStartable(task) && <TaskRunButton link={link} task={task} />}
+          <span className={`olc-word is-${shown.tone}`}>{shown.word}</span>
+        </div>
+        <div className="olc-meta">{facts.join(ORBIT_LINK_SEPARATOR)}</div>
+      </div>
+    );
   } else if (state === 'ready' && kind === 'session') {
     const session = answer as LinkPreviewSession;
-    const word = stateWord(session);
-    // A failure's word is its whole error, so the pill truncates where the row runs out (index.css)
-    // and keeps the rest for the hover.
-    headRight = (
-      <span className={`olc-state is-${stateTone(sessionRunStateOf(session))}`} title={word}>
-        {word}
-      </span>
-    );
+    // With the facts: the state from `phase` alone in the pill, blue while it runs, and the marks after it
+    // (lib/sessionDisplay). From an older control plane, the conversation header's word as before.
+    const shown = sessionDisplayState(session);
+    if (shown) {
+      headRight = (
+        <span className="olc-state-group">
+          <Tooltip content={shown.word} truncatedOnly>
+            <span className={`olc-state is-${shown.phase === 'RUNNING' ? 'live' : 'idle'}`}>
+              {shown.word}
+            </span>
+          </Tooltip>
+          <SessionMarkChips marks={sessionMarks(session)} />
+        </span>
+      );
+    } else {
+      const word = stateWord(session);
+      // A failure's word is its whole error, so the pill truncates where the row runs out (index.css)
+      // and keeps the rest for the hover.
+      headRight = (
+        <Tooltip content={word} truncatedOnly>
+          <span className={`olc-state is-${stateTone(sessionRunStateOf(session))}`}>
+            {word}
+          </span>
+        </Tooltip>
+      );
+    }
     title = cardTitle(session.title, link);
     const parts = [session.workspace?.name ?? ORBIT_LINK_UNASSIGNED];
     if (session.model) parts.push(session.model);
@@ -615,6 +743,110 @@ export function OrbitLinkCardNode(props: {
 }
 
 /**
+ * Two or more task cards in a row, as one list (docs/mocks/task-link-card/board.png, B): a header with
+ * the project when every row shares it and the count, then one row per task — its state's glyph, the
+ * title, the facts under it, the state's word and the time on the right. Pure, like the card.
+ */
+export function OrbitLinkGroup({
+  links,
+  previewFor,
+  stateWord,
+}: {
+  links: OrbitLinkRef[];
+  previewFor: (link: OrbitLinkRef) => LinkPreview | undefined;
+  stateWord: (row: SessionStateSource) => string;
+}) {
+  const tasks = links.map((link) => {
+    const preview = previewFor(link);
+    const task = preview?.state === 'ok' && preview.kind === 'task' ? preview.task : undefined;
+    return { link, task, loading: preview === undefined };
+  });
+  // The project is said once when it is the same on every row; otherwise each row says its own.
+  const projects = new Set(tasks.map(({ task }) => task?.project?.title ?? ''));
+  const shared = projects.size === 1 && tasks.every(({ task }) => task) ? [...projects][0] : '';
+  return (
+    <div className="olc-group" data-kind="task">
+      <div className="olc-group-head">
+        {shared !== '' && (
+          <>
+            <span className="olc-line-glyph" aria-hidden="true">
+              <ProjectOutlined />
+            </span>
+            <span className="olc-group-project">{shared}</span>
+          </>
+        )}
+        <span className="olc-group-count">{orbitLinkTaskCount(links.length)}</span>
+      </div>
+      {tasks.map(({ link, task, loading }) => {
+        const href = targetHref(link.target, undefined);
+        if (!task) {
+          return (
+            <div key={linkKey(link.target)} className={`olc-group-row is-${loading ? 'loading' : 'unavailable'}`}>
+              <span className="olc-glyph is-idle" aria-hidden="true">
+                <CheckSquareOutlined />
+              </span>
+              <div className="olc-group-body">
+                {loading ? (
+                  <div className="olc-skeleton" aria-hidden="true">
+                    <span />
+                  </div>
+                ) : (
+                  <>
+                    <RowTitle title={ORBIT_LINK_NOT_AVAILABLE} href={href} />
+                    <div className="olc-meta">{ORBIT_LINK_UNAVAILABLE_REASON}</div>
+                  </>
+                )}
+              </div>
+            </div>
+          );
+        }
+        const shown = taskState(task);
+        const time = taskTime(task);
+        const project = shared === '' ? task.project?.title || null : null;
+        return (
+          <div key={linkKey(link.target)} className="olc-group-row is-ready">
+            <span className={`olc-glyph is-${shown.tone}`} aria-hidden="true">
+              {shown.glyph}
+            </span>
+            <div className="olc-group-body">
+              <RowTitle title={cardTitle(task.title, link)} href={href} />
+              <div className="olc-meta">{[project, taskFacts(task, stateWord)].filter(Boolean).join(ORBIT_LINK_SEPARATOR)}</div>
+            </div>
+            {taskStartable(task) && <TaskRunButton link={link} task={task} />}
+            <div className="olc-group-side">
+              <span className={`olc-word is-${shown.tone}`}>{shown.word}</span>
+              {time && <span className="olc-meta">{time}</span>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The list as react-markdown draws it: the tag `orbitLinkGroupRemarkPlugin` gave it, its rows the
+ *  card nodes' own props, read back the way a card reads its own. */
+export function OrbitLinkGroupNode({ cards: raw }: { cards?: unknown }) {
+  const cards = useContext(OrbitLinkCardsCtx);
+  const links = useMemo(() => {
+    let rows: unknown;
+    try {
+      rows = typeof raw === 'string' ? JSON.parse(raw) : [];
+    } catch {
+      rows = [];
+    }
+    return (Array.isArray(rows) ? rows : [])
+      .map((row) => linkFromProps((row ?? {}) as Record<string, unknown>))
+      .filter((link): link is OrbitLinkRef => link !== null);
+  }, [raw]);
+  useEffect(() => {
+    for (const link of links) cards?.register(link);
+  }, [cards, links]);
+  if (!cards || links.length === 0) return null;
+  return <OrbitLinkGroup links={links} previewFor={cards.previewFor} stateWord={cards.stateWord} />;
+}
+
+/**
  * The mapping react-markdown needs to draw a card: the tag `orbitLinkRemarkPlugin` gives a card
  * node, and the component above. Spread into `MD`'s overrides rather than written as a key in their
  * literal — `orbit-link-card` is not a JSX intrinsic element, so it has no key of its own in
@@ -622,4 +854,5 @@ export function OrbitLinkCardNode(props: {
  */
 export const orbitLinkCardComponents = {
   [ORBIT_LINK_CARD_TAG]: OrbitLinkCardNode,
+  [ORBIT_LINK_GROUP_TAG]: OrbitLinkGroupNode,
 } as unknown as Components;

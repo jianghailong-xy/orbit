@@ -5,15 +5,16 @@ import { test } from 'node:test';
 import {
   CreatorType,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   TaskStatus,
 } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { uuidToBase62 } from '@orbit/shared';
 
+import { isReleasedStatus } from '../common/session-release';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PushService } from '../push/push.service';
@@ -28,6 +29,8 @@ import { ORPHAN_SETTLE_MS, type PendingItem, readPendingAddressees } from './pen
 import { derivedUuid } from './project-dispatch-identity';
 import { openItemTurnId } from './project-open-item';
 import { ProjectOrphanSweepService } from './project-orphan-sweep.service';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * EVERY PENDING ITEM HAS AN ADDRESSEE; THE SWEEP REPORTS THE ONES THAT DO NOT, ONCE
@@ -72,7 +75,7 @@ interface Stack {
   sessions: SessionsService;
   evidence: TaskCompletionEvidenceService;
   sweep: ProjectOrphanSweepService;
-  pushed: Array<{ ownerId: string; projectId: string; title: string; body: string }>;
+  pushed: Array<{ ownerId: string; projectId: string; title: string; body: string; taskId: string; sessionId: string | null }>;
 }
 
 async function connect(): Promise<Stack> {
@@ -137,6 +140,7 @@ async function conversation(
   options: { status?: RunStatus; ended?: boolean; taskId?: string; at?: Date } = {},
 ): Promise<string> {
   const id = randomUUID();
+  const status = options.status ?? RunStatus.AWAITING_INPUT;
   await db.session.create({
     data: {
       id,
@@ -149,7 +153,8 @@ async function conversation(
       title,
       prompt: title,
       provider: 'claude',
-      status: options.status ?? RunStatus.AWAITING_INPUT,
+      turnState: turnStateOfWord(status),
+      ...(isReleasedStatus(status) ? { finishedAt: new Date()} : {}),
       dispatchOrigin: SessionDispatchOrigin.USER,
       ...(options.at ? { createdAt: options.at, lastTurnAt: options.at } : { lastTurnAt: new Date() }),
       ...(options.ended ? { completedAt: new Date() } : {}),
@@ -229,9 +234,7 @@ async function task(
 /** A revision of the envelope a current runner sends, citing a tool call of `run`. */
 async function submit(stack: Stack, w: World, taskId: string, run: string): Promise<string> {
   const cited = `toolu_orphan_${randomUUID().slice(0, 8)}`;
-  await stack.db.toolCall.create({
-    data: { sessionId: run, name: 'Bash', toolUseId: cited, input: { command: 'npm test' }, isError: false },
-  });
+  await seedToolCalls(stack.db, { sessionId: run, name: 'Bash', toolUseId: cited, input: { command: 'npm test' }, isError: false });
   const receipt = await stack.evidence.submit(
     w.ownerId,
     taskId,
@@ -347,7 +350,7 @@ test('evidence with an addressee that was told: the owner\'s card in a project t
     const u = await task(stack, auto, 'ended-run task');
     const ended = await conversation(stack.db, auto, 'ended run', { taskId: u });
     await submit(stack, auto, u, ended);
-    await stack.db.session.update({ where: { id: ended }, data: { status: RunStatus.SUCCEEDED, completedAt: new Date() } });
+    await stack.db.session.update({ where: { id: ended }, data: { turnState: null, finishedAt: new Date(), completedAt: new Date() } });
     await stack.db.task.update({ where: { id: u }, data: { acceptanceCriteria: 'reworded after the run ended' } });
     const untold = await itemOf(stack, auto, u);
     assert.deepEqual(untold.addressee, { kind: 'COORDINATOR', sessionId: auto.coord });
@@ -474,12 +477,12 @@ test('a running task run: its own addressee while it works, has a job running or
     assert.deepEqual(await stack.sweep.sweepProject(w.ownerId, w.project, later()), []);
     assert.equal((await messagesOn(stack.db, w.coord)).length, 1);
 
-    // The run takes a turn and goes quiet again: a new state, reported once more.
+    // The run takes a turn and goes quiet again: the same session, so it is not reported again.
     const back = hoursAgo(2.5);
     await stack.db.session.update({ where: { id: quietRun }, data: { lastTurnAt: back } });
-    assert.notEqual((await itemOf(stack, w, quiet)).orphanKey, orphan.orphanKey);
-    assert.equal((await stack.sweep.sweepProject(w.ownerId, w.project, later())).length, 1);
-    assert.equal((await messagesOn(stack.db, w.coord)).length, 2);
+    assert.equal((await itemOf(stack, w, quiet)).orphanKey, orphan.orphanKey);
+    assert.deepEqual(await stack.sweep.sweepProject(w.ownerId, w.project, later()), []);
+    assert.equal((await messagesOn(stack.db, w.coord)).length, 1);
   } finally {
     await stack.db.$disconnect();
   }
@@ -567,6 +570,7 @@ test('no coordinator to tell — none at all, or a Manual one — the owner is t
       assert.equal(pushed.ownerId, w.ownerId);
       assert.equal(pushed.projectId, w.project);
       assert.ok(pushed.body.includes(`${mode} quiet task`));
+      assert.deepEqual([pushed.taskId, pushed.sessionId], [quiet, run], `${mode}: the push does not name the quiet run`);
       const ledger = await notices(stack, w);
       assert.deepEqual(ledger.map((row) => row.recipient), ['OWNER']);
       assert.deepEqual(await messagesOn(stack.db, w.coord), [], `${mode}: a coordinator conversation was written to`);

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ConflictException } from '@nestjs/common';
-import { RunStatus } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
+import { isReleasedStatus } from '../common/session-release';
 import { encryptSecret } from '../providers/provider-crypto';
 import {
   DSH_NOT_INSTALLED_ERROR,
@@ -10,6 +11,7 @@ import {
   DSH_VERSION_INCOMPATIBLE_ERROR,
 } from '../runner-api/runner-provider-support';
 import { SessionsService } from './sessions.service';
+import { writtenWord } from '../test-support/session-word';
 
 process.env.PROVIDER_SECRET_KEY = 'dsh-install-preflight-test-key';
 
@@ -28,8 +30,8 @@ const NOT_READY: Array<[string, unknown, string]> = [
   ['a report without dsh', [{ engine: 'claude', installed: true, auth: 'yes' }], DSH_NOT_INSTALLED_ERROR],
   ['dsh not installed', [{ engine: 'dsh', installed: false, auth: 'unknown',
     installationError: "DSH_NOT_INSTALLED: DeepSeek Harness 0.2.0-rc.2 is not installed in Orbit's version directory" }], DSH_NOT_INSTALLED_ERROR],
-  ['a macOS runner', [{ engine: 'dsh', installed: false, auth: 'unknown',
-    installationError: 'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 is supported only on Linux x64; this runner is darwin/arm64' }], DSH_PLATFORM_UNSUPPORTED_ERROR],
+  ['a Windows runner', [{ engine: 'dsh', installed: false, auth: 'unknown',
+    installationError: 'DSH_PLATFORM_UNSUPPORTED: DeepSeek Harness 0.2.0-rc.2 is supported only on Linux (x64, arm64) and macOS; this runner is windows/amd64' }], DSH_PLATFORM_UNSUPPORTED_ERROR],
   ['an installed CLI without Node 26', [{ engine: 'dsh', installed: true, auth: 'unknown',
     installationError: 'DSH_NODE_UNSUPPORTED: the service Node version is incompatible', dsh: { versionCompatible: false, ...health } }], DSH_PLATFORM_UNSUPPORTED_ERROR],
   ['another version in the directory', [{ engine: 'dsh', installed: true, version: '0.2.0-rc.1', auth: 'unknown',
@@ -60,6 +62,8 @@ function fixture(options: {
     id, ownerId, provider: options.provider ?? 'dsh', providerBuiltin: options.providerBuiltin ?? true,
     model: null, permissionMode: 'default', usesRuntimeDefaultModel: true, runtimeSessionId, numTurns: 3,
     startedAt: new Date(), status: options.status ?? RunStatus.CANCELLED,
+    // A terminal row carries its release column (session_release_fact_chk).
+    ...(isReleasedStatus(options.status ?? RunStatus.CANCELLED) ? { finishedAt: new Date() } : {}),
     assignedRunnerId: runner.id, assignedRunner: runner, owner: { preferences: {} },
     workspace: null, cancelRequestedAt: null, completedAt: null, archivedAt: null,
     deletedAt: null, mergeStatus: null, commitStatus: null,
@@ -143,7 +147,7 @@ test('dsh install gate: a persisted Harness session is not revived until the ins
     assert.equal(revived.revived, true);
     assert.equal(f.turns.length, 1);
     assert.equal(f.turns[0].content, continuation.content);
-    assert.ok(f.updates.some((data) => data.status === RunStatus.PENDING), 'the revived session was not queued for its runner');
+    assert.ok(f.updates.some((data) => writtenWord(data) === RunStatus.PENDING), 'the revived session was not queued for its runner');
     assert.ok(!f.updates.some((data) => 'runtimeSessionId' in data), 'the revive replaced the Harness conversation');
   }
 });
@@ -156,7 +160,7 @@ test('dsh install gate: creation goes through once the engine report shows the p
     // The built-in `dsh` is written as DeepSeek Harness on the default DeepSeek key (§3.3).
     assert.equal(f.creates[0].provider, 'harness-key');
     assert.equal(f.creates[0].engine, 'dsh');
-    assert.equal(f.creates[0].status, RunStatus.PENDING);
+    assert.equal(writtenWord(f.creates[0]), RunStatus.PENDING);
   }
 });
 

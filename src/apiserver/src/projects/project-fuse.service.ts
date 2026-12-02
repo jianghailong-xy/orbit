@@ -6,11 +6,14 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { RunEventType } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 
+import { newestToolCallEventId } from '../common/run-event-tool-calls';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { CompletionInputRouter } from './completion-input-router.service';
 import type { CoordinatorSpendLimits } from './convergence-contract';
@@ -29,7 +32,8 @@ import {
 
 /** The committed row whose arrival made the fuse read itself (§6.1 F5). */
 export interface FuseCrossingFact {
-  table: 'run_event' | 'tool_call' | 'task';
+  /** A tool call's fact is its tool_use event, a `run_event` row. */
+  table: 'run_event' | 'task';
   id: string;
 }
 
@@ -108,6 +112,8 @@ export class ProjectFuseService {
     /** F-T1's other half: a pause is one of the four things only the owner can lift, so their
      *  phone is told (§7.6 V12). `@Optional()` for the reason `ProjectOpenItemService` gives. */
     @Optional() private readonly push?: PushService,
+    /** A pause and its resume change the project's sidebar row (`fuse`), so its readers re-read. */
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -134,8 +140,10 @@ export class ProjectFuseService {
     // The card this call opens, if it is the call that opens one: read back after the commit,
     // because a retried transaction opens one on its last attempt and none on the ones before it.
     let openedItemId: string | null = null;
+    let openedOwnerId: string | null = null;
     const episodeId = await withTransactionRetry(this.prisma, async (tx) => {
       openedItemId = null;
+      openedOwnerId = null;
       // The project row serialises this against a second crossing fact of the same project, and is
       // taken before the episode and card rows it decides.
       await tx.$executeRaw(Prisma.sql`
@@ -189,15 +197,18 @@ export class ProjectFuseService {
         select: { id: true },
       });
       openedItemId = item.id;
+      openedOwnerId = project.ownerId;
       return episode.id;
     }, loggedRetry(this.logger, 'projectFuse.evaluate'));
     // F-T1: the owner is told once, about the pause this call made (§7.6 V12).
     if (openedItemId) void this.push?.notifyOwnerItem(openedItemId);
+    if (openedOwnerId) this.realtime?.publishForUser(openedOwnerId, RunEventType.PROJECT_CHANGED, projectId);
     return episodeId;
   }
 
   /**
-   * §6.1 F5 (1) and (2): an event batch this conversation committed carried spend of its own.
+   * §6.1 F5 (1) and (2): an event batch this conversation committed carried spend of its own: a turn
+   * nobody delivered (`'run_event'`) or a tool call (`'tool_call'`).
    *
    * The crossing fact is re-read here rather than threaded through the ingest path, because the
    * rows it names are written by `createMany`, which returns no ids. The newest qualifying row IS
@@ -205,7 +216,7 @@ export class ProjectFuseService {
    */
   async afterCoordinatorSpend(
     sessionId: string,
-    table: 'run_event' | 'tool_call',
+    spent: 'run_event' | 'tool_call',
   ): Promise<void> {
     await this.guarded('afterCoordinatorSpend', async () => {
       const project = await this.prisma.project.findUnique({
@@ -213,17 +224,14 @@ export class ProjectFuseService {
         select: { id: true, coordinatorEnabled: true },
       });
       if (!project?.coordinatorEnabled) return;
-      const [row] = table === 'run_event'
-        ? await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      const id = spent === 'run_event'
+        ? (await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
             SELECT "id" FROM "run_event"
              WHERE "session_id" = ${sessionId}::uuid AND "type" = 'turn_end' AND "turn_id" IS NULL
-             ORDER BY "ingested_at" DESC LIMIT 1`)
-        : await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-            SELECT "id" FROM "tool_call"
-             WHERE "session_id" = ${sessionId}::uuid
-             ORDER BY "started_at" DESC LIMIT 1`);
-      if (!row) return;
-      await this.evaluate(project.id, { table, id: row.id });
+             ORDER BY "ingested_at" DESC LIMIT 1`))[0]?.id
+        : await newestToolCallEventId(this.prisma, sessionId);
+      if (!id) return;
+      await this.evaluate(project.id, { table: 'run_event', id });
     });
   }
 
@@ -379,6 +387,8 @@ export class ProjectFuseService {
       });
       return { episode, resumedAt: now, held };
     }, loggedRetry(this.logger, 'projectFuse.resume'));
+    // The row's `fuse` just went back to not paused, wherever the owner pressed it.
+    this.realtime?.publishForUser(resumed.episode.ownerId, RunEventType.PROJECT_CHANGED, projectId);
 
     const replayed: ReplayedAction[] = [];
     for (const action of resumed.held) {

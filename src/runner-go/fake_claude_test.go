@@ -117,10 +117,21 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	clearCallingSession()
+	// The suite's many create fixtures predate D3 and say nothing of autoRunWhenReady; the processes above, which the
+	// eval's engines run as `orbit`, keep the refusal, and task_create_autorun_test.go turns it on where it is the subject.
+	autoRunDeclarationRequired = false
+	// A spawn under test would record its temp folder as trusted in the real ~/.claude.json or in the account
+	// CLAUDE_CONFIG_DIR names (claude_workspace_trust.go); claude_workspace_trust_test.go tests it on files of its own.
+	recordClaudeWorkspaceTrust = func([]string, string) error { return nil }
 	// The PATH the runner service runs with (resolveRunnerEnv): the engine installers' own
 	// directories, which a bare shell need not have. The probes of a real engine run in parallel,
 	// and a parallel test may not set PATH itself.
 	_ = os.Setenv("PATH", runnerEnginePath(userHome(), os.Getenv("PATH")))
+	// The temp area by the path the runner sees from inside it: macOS's /tmp and /var/folders are links
+	// into /private, which a launched engine's cwd reports and dsh's launch canonicalizes to.
+	if tmp, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
+		_ = os.Setenv("TMPDIR", tmp)
+	}
 	os.Exit(m.Run())
 }
 
@@ -133,8 +144,8 @@ func TestMain(m *testing.M) {
 // a `!` shell inherits too, and which passes over the login the CLI tests save.
 var callingSessionEnv = []string{
 	"ORBIT_SESSION_ID", "ORBIT_AGENT_ID", "ORBIT_TASK_ID", envSpawnDepth, envMCPOrchestration,
-	envOrchestrationToken, envMCPPermissionPrompt, envWatches, envWiki, envScheduleRun, envScheduledCheckOnly, envBgSocket, envBgToken, envBgJobID,
-	envRunnerChild,
+	envOrchestrationToken, envMCPPermissionPrompt, envWatches, envWiki, envWorkflows, envScheduleRun, envScheduledCheckOnly, envBgSocket,
+	envBgToken, envBgJobID, envRunnerChild,
 }
 
 // suiteSessionClearedEnv marks a process tree the calling session was already cleared from. A test
@@ -192,6 +203,9 @@ type fakeStep struct {
 	// Omitted leaves the key out entirely, which is a real shape too: it is what a runner
 	// sees from a process that has emitted an init handshake with nothing in it to gate on.
 	Version string `json:"version,omitempty"`
+	// PermissionMode is the mode a system_init or system_status frame names (`permissionMode`): the mode
+	// the CLI settled on, which need not be the one it was spawned with. Omitted leaves the key out.
+	PermissionMode string `json:"permissionMode,omitempty"`
 	// RequestID of a control_request to emit, or of the control_response to await. Empty
 	// on an emitted control_response means "answer the last control_request awaited".
 	RequestID string                 `json:"requestId,omitempty"`
@@ -443,13 +457,20 @@ func fakeFrame(s fakeStep, sessionID, lastReqID, model string) (string, error) {
 		if s.Version != "" {
 			init["claude_code_version"] = s.Version
 		}
+		if s.PermissionMode != "" {
+			init["permissionMode"] = s.PermissionMode
+		}
 		return marshalFrame(init), nil
 	case "system_status":
 		subtype := s.Subtype
 		if subtype == "" {
 			subtype = "status"
 		}
-		return marshalFrame(map[string]interface{}{"type": "system", "subtype": subtype, "session_id": sessionID, "model": model}), nil
+		status := map[string]interface{}{"type": "system", "subtype": subtype, "session_id": sessionID, "model": model}
+		if s.PermissionMode != "" {
+			status["permissionMode"] = s.PermissionMode
+		}
+		return marshalFrame(status), nil
 	case "assistant":
 		return assistantFrame(sessionID, map[string]interface{}{"type": "text", "text": s.Text}), nil
 	case "text_delta":

@@ -20,16 +20,21 @@ import UIKit
 
 /// The Workspace identity glyph shared by the iPhone drawer, the iPad sidebar and the Mac sidebar. Online/unknown is the
 /// calm native folder and stays decorative; an explicitly-offline Runner adds a small muted
-/// `wifi.slash` corner badge and exposes that state to VoiceOver.
+/// `wifi.slash` corner badge and exposes that state to VoiceOver. A workspace on Orbit Cloud wears its cloud in the
+/// folder's place: hosted, apart from your own machines' tools and keys (board docs/mocks/workspace-machine-icon, B).
+/// While Keep Free holds one of its sessions for low disk, an amber corner badge says only you can free the space
+/// (board docs/mocks/workspace-disk-low-mark, B); offline and the managed runner's state win the corner.
 struct WorkspaceFolderIcon: View {
     let selected: Bool
     let offline: Bool
+    var diskHeld: Bool = false
+    var cloud: Bool = false
     /// The account's managed runner, when this workspace runs on it (D4): Asleep is a moon, never the
     /// heartbeat's "Runner offline" slash.
     var managed: ManagedRunnerRow? = nil
 
     var body: some View {
-        Image(systemName: "folder")
+        Image(systemName: cloud ? "cloud" : "folder")
             .frame(width: 24)
             .foregroundStyle(selected ? Color.accentColor : .primary)
             .overlay(alignment: .bottomTrailing) {
@@ -55,11 +60,18 @@ struct WorkspaceFolderIcon: View {
                         .padding(1)
                         .background(.background, in: Circle())
                         .offset(x: 4, y: 4)
+                } else if diskHeld {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.orbitMeta.weight(.bold))
+                        .foregroundStyle(.orange)
+                        .padding(1)
+                        .background(.background, in: Circle())
+                        .offset(x: 4, y: 4)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(managed?.label ?? "Runner offline")
-            .accessibilityHidden(managed == nil && !offline)
+            .accessibilityLabel(managed?.label ?? (offline ? "Runner offline" : QueuedDiskLow.title))
+            .accessibilityHidden(managed == nil && !offline && !diskHeld)
     }
 }
 
@@ -76,9 +88,8 @@ struct WorkspaceNavigationRow: View {
     let selected: Bool
     let offline: Bool
     let running: Bool
-    /// Background work in flight in this Workspace (`AppModel.jobWorkspaceIDs`). Drawn below
-    /// `running` and never as the spinner: nobody is generating, something is happening anyway.
-    var jobs: Bool = false
+    /// Keep Free holds one of its sessions for low disk: the folder's amber badge.
+    var diskHeld: Bool = false
     let waiting: Int
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
@@ -96,9 +107,11 @@ struct WorkspaceNavigationRow: View {
         // The heartbeat's offline reading is not said of a managed runner: its shared state is.
         let offlineNow = offline && managedRow == nil
         let status = WorkspaceNavigationStatusLogic.resolve(
-            waiting: waiting, running: running, jobs: jobs, runnerOffline: offlineNow)
+            waiting: waiting, running: running, runnerOffline: offlineNow)
         HStack(spacing: 12) {
-            WorkspaceFolderIcon(selected: selected, offline: offlineNow, managed: managedRow)
+            WorkspaceFolderIcon(selected: selected, offline: offlineNow, diskHeld: diskHeld,
+                                cloud: RunnerPageFormat.isManaged(agent.runnerId, managedRunnerID: app.managedRunner?.status?.runnerId),
+                                managed: managedRow)
             HStack(spacing: 0) {
                 workspaceName
                 disabledBadge
@@ -117,12 +130,6 @@ struct WorkspaceNavigationRow: View {
                 // amber count above is the only thing in this column asking for you.
                 SpinnerGlyph(color: .secondary)
                     .accessibilityLabel("Session running")
-            } else if status == .jobs {
-                // The session row's own mark for the same fact, in the same slot: a background job
-                // in flight, with nobody generating. Breathing rather than turning, so it can never
-                // be read as the spinner above it.
-                BreathingGlyph(systemImage: "terminal")
-                    .accessibilityLabel("Background job running")
             } else if let managedRow, managedRow.kind != .available {
                 Text(managedRow.label)
                     .font(.orbitMeta)
@@ -180,7 +187,7 @@ struct NeedsYouCountCapsule: View {
 }
 
 /// How this list's rows navigate — a fact about the container the list is in, not about the rows
-/// (they are the same rows in both shells; see `AgentPanes.sessionRow`).
+/// (they are the same rows in both shells; see `SessionListRow`).
 enum SessionRowNavigation {
     /// Three-column (macOS / iPad regular): `.tag(id)`, and the `List`'s selection — a projection of
     /// the section's stack — fills the detail pane that is always on screen.
@@ -228,7 +235,11 @@ struct AgentContentColumn: View {
             if let address = app.projectSessionsColumn, rowNavigation == .selection {
                 SessionProjectPage(address: address, rowNavigation: rowNavigation)
             } else {
-                if let address = app.folderColumn {
+                // `rowNavigation == .selection` for the same reason as the project page above: a
+                // phone's folder frame is at the bottom of its stack too, so without it this root
+                // swapped its list for a hidden copy of the pushed folder page, and the list came
+                // back from Back rebuilt, scrolled to the top.
+                if let address = app.folderColumn, rowNavigation == .selection {
                     SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
                 } else {
                     workspaceList
@@ -382,6 +393,16 @@ struct AgentPanes: View {
     let rowNavigation: SessionRowNavigation
     @State private var view: SessionView = .open
     @State private var showSettings = false
+    #if os(macOS)
+    /// Rows picked with Shift/⌘-click, when more than one is (docs/mocks/session-multi-select-trash). One
+    /// picked row is simply the open one (`selectedSessionID`); see `listSelection`.
+    @State private var picked: Set<String> = []
+    @State private var confirmPurgePicked = false
+    @State private var confirmEmptyTrash = false
+    /// Picked rows a Complete would withdraw waiting questions from, while the list asks first.
+    @State private var completeWithdrawing: Set<String> = []
+    @State private var confirmCompletePicked = false
+    #endif
     /// The row whose "Tags…" action was tapped — drives the tag picker sheet. Owned by the list (not
     /// the row's context menu) so the sheet presents reliably.
     @State private var taggingSession: Session?
@@ -402,11 +423,13 @@ struct AgentPanes: View {
     @State private var rowSwipe = RowSwipeState()
     #endif
     /// The row whose Share was tapped — drives the share panel, owned by the list for the same
-    /// reason as `taggingSession`. Share is iOS's row action (`sessionRowActions`), so on the Mac it is
+    /// reason as `taggingSession`. Share is iOS's row action (`SessionRow`), so on the Mac it is
     /// never set and has no panel.
     @State private var sharingSession: Session?
     /// The row whose Move was tapped — drives the Move panel, list-owned like the two above.
     @State private var movingSession: Session?
+    /// A row being dragged onto one of the folder rows (the Mac's shortcut for Move, see `SessionFolderDrop`).
+    @State private var drag = SessionDragState()
     /// The folder whose Rename… was tapped — on a folder row's long-press menu (the folder page's
     /// ⋯ raises the same question through the same modifier). List-owned like the sheets above.
     @State private var renamingFolder: SessionFolder?
@@ -421,8 +444,12 @@ struct AgentPanes: View {
     /// state: this pane is rebuilt per workspace (`.id(a.id)`), so @State would unfold it on every
     /// switch, and on every launch.
     @AppStorage("sessionList.pinnedCollapsed") private var pinnedCollapsed = false
+    /// Whether the Needs you section is folded to its header, stored for the same reason.
+    @AppStorage("sessionList.needsYouCollapsed") private var needsYouCollapsed = false
     /// The last grouping drawn and its inputs (see `body`).
     @State private var listingMemo = SessionListingMemo<SessionListGrouping>()
+    /// The clock the session list's terminal line is filtered against.
+    @State private var terminalNow = Date()
     // Set true when the composer hands ↑/↓ back on Escape, so the session list can be arrow-navigated
     // without a click; the binding also tracks click-to-focus.
     @FocusState private var listFocused: Bool
@@ -456,6 +483,17 @@ struct AgentPanes: View {
             ScheduledRunsFolder.summary(agents.scheduledRuns(in: $0) ?? [], view: view, byTag: false)
         }
         List(selection: listSelection) {
+            #if os(macOS)
+            // The Mac has no capsule, so the waiting terminals are a Needs you section at the top
+            // of the list, in the capsule's own words and mark (board ③, choice 6 A).
+            if let terminal = app.terminalNeedsYou(now: terminalNow) {
+                TitledListSection {
+                    TerminalNeedsYouRow(line: terminal) { app.openTerminalNeedsYou(terminal) }
+                } title: {
+                    Text(MachinesAndModels.needsYou).textCase(nil)
+                }
+            }
+            #endif
             // Recency sections (Pinned / Today / Yesterday / 2–7 days ago / …), as web's list draws
             // them, on every platform. Bucketing is the pure, tested `SessionTimeGrouping`.
             // Optional "By Tag" grouping (one Section per tag + Untagged) or the default recency
@@ -492,6 +530,12 @@ struct AgentPanes: View {
         #endif
         .focused($listFocused)
         .onChange(of: app.sessionListFocusRequest) { _, _ in listFocused = true }
+        // A session opened by id puts this list on its folder's page only where this list would
+        // draw the folder's row; the model asks (`AppModel.folderForOpening`).
+        .onChange(of: listShowsFolders, initial: true) { _, shows in app.sessionListShowsFolders = shows }
+        #if os(macOS)
+        .modifier(TerminalRequestsCurrent(now: $terminalNow))
+        #endif
         .overlay {
             if isSearching {
                 #if os(iOS)
@@ -587,11 +631,55 @@ struct AgentPanes: View {
         // The scope over the list it filters, centred and content-width; the pane's own surface
         // shows behind it, so it adds no band of chrome.
         .safeAreaInset(edge: .top, spacing: 0) {
-            scopePicker
-                .fixedSize()
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+            VStack(spacing: 0) {
+                scopePicker
+                    .fixedSize()
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                pickedBar
+                trashLine
+            }
+        }
+        // Picked rows act through a picked row's own menu too (`SessionRow`).
+        .environment(\.sessionPick, pickedSessionIDs.isEmpty ? nil : SessionPick(ids: pickedSessionIDs, act: runPicked))
+        // Delete (⌫) runs the bar's red button on the picked rows; Esc lets go of them.
+        .onDeleteCommand { if !pickedSessionIDs.isEmpty { runPicked(view == .trash ? .purge : .trash) } }
+        .onExitCommand { picked = [] }
+        .onChange(of: view) { _, _ in picked = [] }
+        .orbitConfirmation("Delete \(AppModel.sessionCount(pickedSessionIDs.count)) permanently?", isPresented: $confirmPurgePicked) {
+            Button("Delete Permanently", role: .destructive) {
+                let ids = pickedSessionIDs
+                picked = []
+                app.purgeSessions(ids)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("These sessions and their full transcripts will be permanently deleted. This can't be undone.")
+        }
+        .orbitConfirmation(completeWithdrawing.count == 1 ? "One of them has questions waiting on you"
+                           : "\(completeWithdrawing.count) of them have questions waiting on you",
+                           isPresented: $confirmCompletePicked) {
+            Button("Complete and withdraw") {
+                let ids = pickedSessionIDs.filter { app.session(id: $0)?.capabilities?.canComplete != false }
+                picked = []
+                app.completeSessions(ids, withdrawing: completeWithdrawing)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Completing them withdraws those questions unanswered, and each session goes ahead as if nobody answered.")
+        }
+        .orbitConfirmation("Empty Trash?", isPresented: $confirmEmptyTrash) {
+            Button("Empty Trash", role: .destructive) {
+                app.emptyTrash(workspaceID: agent.id, listed: agents.agentSessions.map(\.id))
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            // The whole Trash is listed here, so the count is the one Empty Trash takes (Gmail names it too).
+            let n = agents.agentSessions.count
+            Text(n == 1
+                 ? "The 1 session in \(agent.name)'s Trash and its full transcript will be permanently deleted. It can't be recovered."
+                 : "All \(n) sessions in \(agent.name)'s Trash and their full transcripts will be permanently deleted. They can't be recovered.")
         }
         #endif
         .toolbar {
@@ -789,17 +877,17 @@ struct AgentPanes: View {
                     listRow(session, projects: projectRows, marks: projectMarks)
                 }
             }
-        } else if section.title == "Pinned" {
-            // Pinned folds to its header, as Notes' Pinned does: the rows leave the
-            // list, the header stays to bring them back. The rows are dropped here
-            // rather than through `Section(isExpanded:)`, whose disclosure only draws in
-            // the sidebar list style.
+        } else if let folded = sectionFold(section.title) {
+            // Pinned and Needs you fold to their header, as Notes' Pinned does: the rows
+            // leave the list, the header stays to bring them back. The rows are dropped
+            // here rather than through `Section(isExpanded:)`, whose disclosure only draws
+            // in the sidebar list style.
             TitledListSection {
-                if !pinnedCollapsed {
+                if !folded.wrappedValue {
                     ForEach(section.sessions) { listRow($0, projects: projectRows, marks: projectMarks) }
                 }
             } title: {
-                pinnedSectionHeader(section.title)
+                foldSectionHeader(section.title, folded: folded)
             }
         } else {
             TitledListSection {
@@ -843,9 +931,127 @@ struct AgentPanes: View {
     /// What the List's selection is bound to: the projection onto the section's stack in the
     /// three-column shape, nothing at all in the compact one (whose rows carry their own
     /// destinations). Written as its own property so its type is decided here, not at the call site.
+    #if os(macOS)
+    /// The Mac's list selects several rows with Shift/⌘-click, as a Mac list does. A selection of one
+    /// is the open session, as before; a selection of more is `picked`, and leaves the open one be.
+    private var listSelection: Binding<Set<String>>? {
+        guard rowNavigation == .selection else { return nil }
+        return Binding(
+            get: { picked.count > 1 ? picked : Set(selectedSessionID.map { [$0] } ?? []) },
+            set: { next in
+                if next.count > 1 {
+                    picked = next
+                } else {
+                    picked = []
+                    selectedSessionID = next.first
+                }
+            })
+    }
+
+    /// The picked rows a bulk action takes, in list order: plain sessions of this list (a project's row
+    /// stands for its project, and is left out, as web leaves it).
+    private var pickedSessionIDs: [String] {
+        guard picked.count > 1 else { return [] }
+        return agents.agentSessions
+            .filter { picked.contains($0.id) && $0.projectMembership?.role != .coordinator }
+            .map(\.id)
+    }
+
+    private func runPicked(_ action: SessionPickAction) {
+        let ids = pickedSessionIDs
+        guard !ids.isEmpty else { return }
+        switch action {
+        case .complete:
+            // A row that can't be completed stays out of it, said once; questions waiting are asked about once.
+            let ready = ids.filter { app.session(id: $0)?.capabilities?.canComplete != false }
+            if ready.count < ids.count {
+                app.showToast("\(AppModel.sessionCount(ids.count - ready.count)) can't be completed right now", tone: .info)
+            }
+            guard !ready.isEmpty else { return }
+            completeWithdrawing = app.sessionsWithWaitingQuestions(ready)
+            if completeWithdrawing.isEmpty {
+                picked = []
+                app.completeSessions(ready)
+            } else {
+                confirmCompletePicked = true
+            }
+        case .trash:
+            picked = []
+            app.deleteSessions(ids)
+        case .restore:
+            picked = []
+            app.restoreSessions(ids)
+        case .purge:
+            confirmPurgePicked = true
+        }
+    }
+
+    /// What the picked rows can do, over the list in the search field's place on web: Complete (Move to Open
+    /// in Completed) and Move to Trash in Open and Completed; Move to Open and Delete… in Trash; × lets go.
+    @ViewBuilder private var pickedBar: some View {
+        let count = pickedSessionIDs.count
+        if count > 1 {
+            HStack(spacing: 6) {
+                // The number alone when two actions and the × leave no room for the word, as on web.
+                ViewThatFits(in: .horizontal) {
+                    Text("\(count) selected")
+                    Text("\(count)").accessibilityLabel("\(count) selected")
+                }
+                .fontWeight(.semibold)
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                // The buttons keep their full labels; the count gives way first (`ViewThatFits` above).
+                Group {
+                    if view == .trash {
+                        Button("Move to Open") { runPicked(.restore) }
+                        Button("Delete…", role: .destructive) { runPicked(.purge) }
+                            .tint(.red)
+                    } else {
+                        if view == .completed {
+                            Button("Move to Open") { runPicked(.restore) }
+                        } else {
+                            Button("Complete") { runPicked(.complete) }
+                        }
+                        Button("Move to Trash", role: .destructive) { runPicked(.trash) }
+                            .tint(.red)
+                    }
+                }
+                .fixedSize()
+                Button { picked = [] } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .help("Clear selection")
+                    .accessibilityLabel("Clear selection")
+            }
+            .controlSize(.small)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 6)
+        }
+    }
+
+    /// Trash's own line: that it empties itself after 30 days (the server's reaper), and Empty Trash… behind
+    /// a confirmation.
+    @ViewBuilder private var trashLine: some View {
+        if view == .trash, !agents.agentSessions.isEmpty, pickedSessionIDs.isEmpty {
+            HStack {
+                Text("Auto-deletes after 30 days").foregroundStyle(.secondary)
+                Spacer()
+                Button("Empty Trash…") { confirmEmptyTrash = true }
+                    .buttonStyle(.link)
+                    .foregroundStyle(.red)
+            }
+            .font(.callout)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
+        }
+    }
+    #else
     private var listSelection: Binding<String?>? {
         rowNavigation == .selection ? $selectedSessionID : nil
     }
+    #endif
 
     #if os(iOS)
     /// One presentation decision shared by scope chrome and row density. Only an explicit compact
@@ -964,7 +1170,8 @@ struct AgentPanes: View {
     /// rendered without its title (see the list body). Over what is left after the folders take
     /// theirs — a session inside a folder is drawn behind its row, not here (§3.3).
     private static func timeSections(_ folderListing: SessionFolderListing, _ inputs: SessionListInputs) -> [SessionTimeSection] {
-        SessionTimeGrouping.sections(folderListing.sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil)
+        SessionTimeGrouping.sections(folderListing.sessions, pinnedFirst: inputs.view == .open && inputs.tagFilter == nil,
+                                     attention: inputs.view == .open)
     }
 
     /// This workspace's list, split by folder (§3.3): the folder rows the list draws at its top,
@@ -1010,39 +1217,11 @@ struct AgentPanes: View {
                                                          recaps: inputs.recaps) })
     }
 
-    private func projectRow(_ row: SessionProjectRow) -> some View {
-        let address = SessionProjectAddress(projectID: row.projectId, agentID: agent.id, view: view)
-        let onOpen = {
-            switch row.target {
-            case .session(let id):
-                if let session = (app.sessions + agents.allSessions).first(where: { $0.id == id }) {
-                    app.openProjectMember(session, push: rowNavigation == .push)
-                }
-            case .project: app.openProjectSessions(address)
-            }
-        }
-        // A phone opens the coordinator's conversation, not the project's sessions page, which is
-        // the button in that conversation's navigation bar (owner 2026-11-11, board 5). The iPad's
-        // column keeps the page. A row whose line says a member is waiting on you opens that member
-        // instead, at its card, on both (owner 2026-11-14).
-        let onTap = {
-            switch SessionProjectSheet.rowTap(row, held: app.sessions + agents.allSessions, push: rowNavigation == .push) {
-            case .waitingMember(let member): app.openWaitingMember(member, project: address, push: rowNavigation == .push)
-            case .coordinator(let coordinator): app.openProjectMember(coordinator, push: true)
-            case .sessions: app.openProjectSessions(address)
-            }
-        }
-        return SessionProjectRowView(row: row, onOpen: onTap)
-        .sessionProjectRowActions(row, view: view, onOpen: onOpen, onSessions: { app.openProjectSessions(address) }, onProject: {
-            app.openProject(row.projectId)
-        }, onMove: { if let coordinator = row.coordinator { movingSession = coordinator } })
-    }
-
     /// One folder's row: the glyph, name, count and the state it reports, as the whole row (the
     /// page it opens is pushed by the container's own navigation — a tap lands on `AppModel`'s one
     /// entry point for both shells). A long press offers the two management acts (§3.4) — on the
     /// row itself, since a `Button` does not pass its label's modifiers up to the `List` (see
-    /// `sessionRow`).
+    /// `SessionListRow`).
     private func folderRow(_ row: SessionFolderRow) -> some View {
         Button {
             app.openFolder(SessionFolderAddress(folderID: row.folder.id, agentID: agent.id, view: view))
@@ -1050,6 +1229,7 @@ struct AgentPanes: View {
             SessionFolderRowView(row: row)
         }
         .buttonStyle(.plain)
+        .sessionFolderDropTarget(folderID: row.folder.id, workspaceID: agent.id, drag: drag, app: app)
         .contextMenu {
             Button {
                 renamingFolder = row.folder
@@ -1124,44 +1304,27 @@ struct AgentPanes: View {
     /// destination value on the compact stack. There is no third state for "highlighted but not
     /// openable" to live in: the highlight IS the pushed console in both shapes, so a tap always
     /// either selects a row that isn't the page showing or pushes the one that is.
+    ///
+    /// The entry itself — a project's row or a plain session's — is `SessionListEntryRow`, the one
+    /// builder a folder's page also draws its rows through.
     @ViewBuilder private func listRow(_ s: Session, projects: [String: SessionProjectRow],
                                       marks: [String: SessionProjectMark]) -> some View {
-        if let project = projects[s.id] {
-            projectRow(project)
-        } else {
-            sessionRow(s, mark: marks[s.id])
-        }
+        SessionListEntryRow(
+            session: s, projects: projects, marks: marks, view: view, agentID: agent.id,
+            navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
+            onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
     }
 
-    /// `mark`: the project of a member whose project has no row in this workspace (owner 2026-11-07,
-    /// option A) — drawn on the row, and the long press's Sessions opens that project's sessions.
-    @ViewBuilder private func sessionRow(_ s: Session, mark: SessionProjectMark? = nil) -> some View {
-        let row = AgentSessionRow(session: s, deleted: view == .trash, projectMark: mark)
-        let onSessions: (() -> Void)? = mark.map { mark in
-            { app.openProjectSessions(SessionProjectAddress(projectID: mark.projectId, agentID: agent.id, view: view)) }
-        }
-        switch rowNavigation {
-        case .selection:
-            row.sessionRowActions(s, scope: view, onTag: { taggingSession = s }, onShare: { sharingSession = s },
-                                  onMove: { movingSession = s }, onSessions: onSessions)
-                .tag(s.id)
-        case .push:
-            // A `Button`, not a `NavigationLink(value:)`: the link's disclosure indicator has no
-            // usable hiding place on iOS 17/18 (see `AppModel.push`). `.foregroundStyle(.primary)`:
-            // a button's label otherwise inherits the accent tint, and the rows are unchanged by
-            // design (only the wrapper is new). It presses through `openSessionRow`, the model's
-            // one row entry, which also lands on the owner item the row's own line names — the
-            // three-column rows get the same act from the selection setter they write.
-            Button { app.openSessionRow(s) } label: {
-                row.foregroundStyle(.primary)
-            }
-            // The row's actions attach to the *row*, not to what the row is made of: `.swipeActions`
-            // and `.contextMenu` are read off the view the `List` hosts as its row, and a `Button`
-            // does not pass them up from its label — which is where this wrapper used to leave them,
-            // and why a swipe or a long press on a compact session row did nothing.
-            .sessionRowActions(s, scope: view, onTag: { taggingSession = s }, onShare: { sharingSession = s },
-                               onMove: { movingSession = s }, onSessions: onSessions)
-        }
+    /// Whether this list is drawing folder rows: not Trash, and not under a tag filter, Group by
+    /// Tag or search (`SessionFolderGrouping.listShowsFolders`). Also written back to the model, so
+    /// a session opened by id knows whether this list has a folder's page to show.
+    private var listShowsFolders: Bool {
+        !isSearching && SessionFolderGrouping.listShowsFolders(view: view, byTag: tagFilter != nil || groupByTag)
+    }
+
+    /// Somewhere to drop a row: this workspace's folder rows over the list (none in Trash or by tag).
+    private var folderDropTargets: Bool {
+        listShowsFolders && app.sessionFolders.contains { $0.workspaceId == agent.id }
     }
 
     /// New Folder…: make the folder in this workspace and keep it, so its row draws at
@@ -1184,7 +1347,12 @@ struct AgentPanes: View {
     /// draws, so the ForEach closure holds no branch of its own.
     @ViewBuilder private func tagGroupSection(_ section: SessionTagSection) -> some View {
         TitledListSection {
-            ForEach(section.sessions) { sessionRow($0) }
+            ForEach(section.sessions) { s in
+                SessionListEntryRow(
+                    session: s, projects: [:], marks: [:], view: view, agentID: agent.id,
+                    navigation: rowNavigation, drag: drag, dropTargets: folderDropTargets,
+                    onTag: { taggingSession = $0 }, onShare: { sharingSession = $0 }, onMove: { movingSession = $0 })
+            }
         } title: {
             tagSectionHeader(section.tag)
         }
@@ -1201,25 +1369,37 @@ struct AgentPanes: View {
         }
     }
 
-    /// The Pinned section's header: its title, and at the trailing edge a chevron that points down
-    /// while the rows show and right once they are folded away (one glyph turned, never two
-    /// swapped — as the cards' chevrons). The whole band is the button, not just the chevron.
-    private func pinnedSectionHeader(_ title: String) -> some View {
-        Button {
-            withAnimation { pinnedCollapsed.toggle() }
+    /// A folding section's header (Pinned, Needs you): its title, and at the trailing edge a chevron
+    /// that points down while the rows show and right once they are folded away (one glyph turned,
+    /// never two swapped — as the cards' chevrons). The whole band is the button, not just the chevron.
+    private func foldSectionHeader(_ title: String, folded: Binding<Bool>) -> some View {
+        let pinned = title == "Pinned"
+        let shows = pinned ? "Shows the pinned sessions" : "Shows the sessions waiting for you"
+        let hides = pinned ? "Hides the pinned sessions" : "Hides the sessions waiting for you"
+        return Button {
+            withAnimation { folded.wrappedValue.toggle() }
         } label: {
             HStack {
                 Text(title).textCase(nil)
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .rotationEffect(.degrees(pinnedCollapsed ? 0 : 90))
+                    .rotationEffect(.degrees(folded.wrappedValue ? 0 : 90))
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isHeader)
-        .accessibilityHint(pinnedCollapsed ? "Shows the pinned sessions" : "Hides the pinned sessions")
+        .accessibilityHint(folded.wrappedValue ? shows : hides)
+    }
+
+    /// The fold of a section that folds to its header (Pinned, Needs you); nil for one that doesn't.
+    private func sectionFold(_ title: String) -> Binding<Bool>? {
+        switch title {
+        case "Pinned": return $pinnedCollapsed
+        case "Needs you": return $needsYouCollapsed
+        default: return nil
+        }
     }
 }
 
@@ -1440,9 +1620,6 @@ struct NewSessionView: View {
     let workspaceTitleInBar: Bool
     @State private var draft: ConsoleModel
     @Environment(AppModel.self) private var app
-    #if os(macOS)
-    @State private var showSwitcher = false
-    #endif
     @State private var showEnginePicker = false
 
     init(agent: Agent, registry: ConsoleRegistry, defaultModel: String,
@@ -1482,7 +1659,25 @@ struct NewSessionView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if draft.localStatusCards.isEmpty {
+            if let bubble = draft.draftPendingBubble {
+                // The first message, waiting for its session: the conversation it opens, drawn from its
+                // first bubble on, top-aligned in the engine picker's place (web `draftPending`;
+                // docs/mocks/composer-sending-bubble, board 03). `Not sent` brings Retry and Put back.
+                ScrollView {
+                    UserBubbleView(bubble: bubble)
+                        .frame(maxWidth: .infinity)
+                        .padding([.horizontal, .top], 16)
+                        .accessibilityIdentifier("draft-pending-bubble")
+                }
+                .fadesIntoComposerBand()
+                // The image cache a user bubble reads for its attachments; the live console injects it, and
+                // this page is not under one.
+                .environment(draft.attachments)
+                .environment(\.notSentActions, NotSentActions(
+                    retry: { [draft] _ in Task { await draft.retryDraftPending() } },
+                    putBack: { [draft] _ in draft.putBackDraftPending() },
+                    retryEnabled: !draft.sending))
+            } else if draft.localStatusCards.isEmpty {
                 VStack(spacing: 18) {
                     // Which engine runs this session is the hero — the native port of web's
                     // `NewSessionProviderHero`: the vendor's own mark, then the engine's name as the
@@ -1504,6 +1699,7 @@ struct NewSessionView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Engine: \(currentEngine.label). Switch")
+                        placePill
                     }
                     VStack(spacing: 5) {
                         // The draft moved off what the workspace last ran on, which can't run here
@@ -1549,10 +1745,6 @@ struct NewSessionView: View {
                             Text(blocker)
                                 .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                                 .multilineTextAlignment(.center)
-                        } else {
-                            Text("Send a task to get started.")
-                                .font(.callout).foregroundStyle(.secondary)
-                            Text(heroSubtitle).font(.footnote).foregroundStyle(.tertiary).lineLimit(1)
                         }
                         // Nothing on this machine runs the draft (board ④): the send waits, and
                         // another provider's key is the way out here.
@@ -1564,13 +1756,6 @@ struct NewSessionView: View {
                                 .font(.callout).buttonStyle(.plain).foregroundStyle(Color.accentColor)
                         }
                     }
-                    #if os(macOS)
-                    // macOS renders this inline in the Agents detail pane, which has no navigation
-                    // bar to host the agent switcher, so it stays in the layout — demoted to a quiet
-                    // pill under the hero rather than competing with it.
-                    agentSwitcher
-                        .padding(.top, 2)
-                    #endif
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 24)
@@ -1679,14 +1864,6 @@ struct NewSessionView: View {
         .task(id: defaultEffort) {
             draft.adoptDraftDefaultEffort(defaultEffort, legacyWorkspaceDefault: agent.effort)
         }
-        #if os(macOS)
-        .sheet(isPresented: $showSwitcher) {
-            AgentSwitchSheet(agents: app.orderedAgents, currentID: agent.id,
-                             configuredProviders: app.agents?.configuredProviders ?? []) { id in
-                app.composeWithAgent(id)
-            }
-        }
-        #endif
         .sheet(isPresented: $showEnginePicker) {
             // The draft's own runnerID is only set for a live session, so take the agent's — it is
             // the machine this draft would run on, and the one whose engine page fixes a row.
@@ -1700,12 +1877,76 @@ struct NewSessionView: View {
         }
     }
 
-    #if os(macOS)
-    /// Switches the draft's workspace from below the hero on macOS.
-    private var agentSwitcher: some View {
-        WorkspaceTitleSwitcher(name: agent.name) { showSwitcher = true }
+    /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
+    /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the
+    /// folder only when one is picked — a folder is a sidebar group, so none is the quiet default. Its
+    /// menu lists the workspaces alone, this one first; a workspace with folders opens them one level
+    /// down under None, so a folder of any workspace is one pick.
+    private var placePill: some View {
+        let folder = app.sessionFolders.first { $0.workspaceId == agent.id && $0.id == folderID }
+        let label = folder.map { "\(agent.name) / \($0.name)" } ?? agent.name
+        let workspaces = [agent] + app.orderedAgents.filter { $0.id != agent.id }
+        return Menu {
+            ForEach(workspaces) { other in
+                let folders = app.sessionFolders.filter { $0.workspaceId == other.id }
+                let here = other.id == agent.id
+                if folders.isEmpty {
+                    Button { pick(other.id, folder: nil) } label: { placeRow(other.name, on: here) }
+                } else {
+                    Menu {
+                        Button { pick(other.id, folder: nil) } label: { placeRow("None", on: here && folder == nil) }
+                        ForEach(folders) { each in
+                            Button { pick(other.id, folder: each.id) } label: {
+                                placeRow(each.name, on: here && each.id == folder?.id)
+                            }
+                        }
+                    } label: {
+                        placeRow("\(other.name)  \(folders.count)", on: here)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "terminal").foregroundStyle(.secondary)
+                Text(agent.name).lineLimit(1).frame(maxWidth: 200)
+                if let folder {
+                    Text("/").foregroundStyle(.tertiary)
+                    Image(systemName: "folder").foregroundStyle(.secondary)
+                    Text(folder.name).lineLimit(1).frame(maxWidth: 200)
+                }
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .font(.callout).foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.35)))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("Runs in: \(label)")
     }
-    #endif
+
+    /// A row of the place menu: its name, ticked when it is the draft's.
+    @ViewBuilder private func placeRow(_ name: String, on: Bool) -> some View {
+        if on { Label(name, systemImage: "checkmark") } else { Text(name) }
+    }
+
+    /// A workspace, and a folder of it or none: the draft for that place, with what was typed here.
+    private func pick(_ workspaceID: String, folder: String?) {
+        guard workspaceID != agent.id || folder != folderID else { return }
+        carryDraftText(to: workspaceID)
+        app.composeInFolder(folder, of: workspaceID)
+    }
+
+    /// The draft the pick opens is a new one (its identity names the workspace and the folder), so
+    /// the words typed here are handed to it as a main checkout line's are (`pendingDraftText`).
+    private func carryDraftText(to agentID: String) {
+        guard !draft.composerText.isEmpty else { return }
+        app.consoleRegistry?.pendingDraftText[agentID] = draft.composerText
+    }
 
     /// What the hero judges the engines and their credentials by: the draft's own snapshot — so the
     /// list matches the model space the pills are already resolving against — with this workspace's
@@ -1742,19 +1983,6 @@ struct NewSessionView: View {
         currentEngine.provider
             ?? SessionProviderChoices.current(engine: draft.engine, provider: draft.provider, in: [], sources: sources)
     }
-
-    /// The full model name (the composer footer only carries a truncated one). No funding label:
-    /// for a configured provider it's a constant the user already set and isn't actionable here, so
-    /// the credential earns a line only when it's broken — matching web, where it surfaces solely as
-    /// the provider's `unavailable` warning (not yet modelled on the native ProviderChoice).
-    /// No account either (web parity): the composer's quota gauge names it in its detail.
-    private var heroSubtitle: String {
-        draft.providerCapabilitiesResolved
-            ? AgentDefaults.friendlyName(draft.modelID, engine: draft.engine, provider: draft.provider,
-                                         catalog: draft.modelCatalog,
-                                         configured: draft.configuredProviders)
-            : "Runtime default"
-    }
 }
 
 struct AgentSessionRow: View {
@@ -1766,7 +1994,7 @@ struct AgentSessionRow: View {
     /// Trash is directly resumable. The status glyph remains the run's actual outcome.
     var deleted: Bool = false
     /// The project this row belongs to where the list has no row for that project (owner 2026-11-07,
-    /// option A): its progress leads the second line, as it leads a project row's.
+    /// option A): its abbreviation leads the second line, on the Mac as on iOS (owner 2026-11-29).
     var projectMark: SessionProjectMark? = nil
     @Environment(AppModel.self) private var app
     /// The live watches that will resume this session: what a parked row says it's doing instead.
@@ -1778,11 +2006,25 @@ struct AgentSessionRow: View {
     // it and no "Recap · <time>" before it (the owner, 2026-10-22). Tags are filed and filtered by.
     private var line: SessionLine {
         SessionLine.make(for: session, live: !deleted, watching: watching,
-                         recaps: app.user?.preferences?.showRecaps ?? true, machine: machine)
+                         recaps: app.user?.preferences?.showRecaps ?? true, machine: machine,
+                         cloneHeard: app.cloneLedger.heard(session.agent?.id ?? session.agentId))
     }
     /// The machine the session runs on: a session held for the Claude region names it ("Anthropic
     /// unavailable on HPC", web `sessionLine`'s `machine`).
     private var machine: String? { app.agents?.machineName(for: session) }
+    /// The state from `phase` and the marks beside it (`SessionDisplay`); nil from an older server,
+    /// which keeps the glyph and the value the row always had.
+    private var displayState: SessionDisplayState? { SessionDisplay.state(session.displayFacts) }
+    private var marks: [SessionMark] { SessionDisplay.marks(session.displayFacts) ?? [] }
+    /// The chips after the line: Needs you alone, the rest being title-line icons (`rowIcons`).
+    private var rowMarks: [SessionMark] { SessionDisplay.rowMarks(session.displayFacts) ?? [] }
+    /// Failed, Retrying, On hold, Background and Will resume, drawn at the end of the title line rather than as chips.
+    private var rowIcons: [SessionRowIcon] { SessionDisplay.rowIcons(session.displayFacts) }
+    /// The row's VoiceOver value: "Idle, Interrupted", else, from an older server, `statusWord`.
+    private var statusValue: String {
+        if let displayState { return SessionDisplay.spoken(displayState, marks) }
+        return SessionHeader.statusWord(for: session, watching: watching, machine: machine)
+    }
 
     var body: some View {
         #if os(iOS)
@@ -1796,18 +2038,30 @@ struct AgentSessionRow: View {
         #else
         HStack(spacing: 0) {
             HStack(spacing: 8) {
-                StatusGlyphView(glyph: .make(for: session, watching: watching, machine: machine))
+                StatusGlyphView(glyph: displayState?.glyph ?? .make(for: session, watching: watching, machine: machine))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.title ?? "Untitled session").lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(session.title ?? "Untitled session").lineLimit(1)
+                        Spacer(minLength: 4)
+                        SessionRowIconsView(icons: rowIcons)
+                        createdTasksBadge
+                        rowTime
+                    }
                     HStack(spacing: 7) {
+                        // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
+                        // hover says the title and progress, and the context menu's Sessions opens it.
+                        if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                         SessionCoordinatorBadge(session: session)
                         Text(line.text).font(.orbitListSubtitle)
                             .foregroundStyle(lineColor(line.tone)).lineLimit(1)
                             // A full runner, run or batch: which one, and how its slots are taken.
                             .help(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "")
+                        if !rowMarks.isEmpty {
+                            Spacer(minLength: 4)
+                            SessionMarkPills(marks: rowMarks)
+                        }
                     }
                 }
-                Spacer()
                 if let n = session.pendingApprovals, n > 0 {
                     Text("\(n)").font(.orbitMeta.bold())
                         .padding(.horizontal, 5).padding(.vertical, 1)
@@ -1837,13 +2091,10 @@ struct AgentSessionRow: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer(minLength: 8)
+                SessionRowIconsView(icons: rowIcons)
                 liveIndicator
-                if let rel = relTime {
-                    Text(rel)
-                        .font(.orbitMeta)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
+                createdTasksBadge
+                rowTime
             }
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
@@ -1852,11 +2103,12 @@ struct AgentSessionRow: View {
                     .font(.orbitListSubtitle)
                     .foregroundStyle(lineColor(line.tone))
                     .lineLimit(1)
+                phoneMarks
             }
         }
         .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(SessionHeader.statusWord(for: session, watching: watching, machine: machine))
+        .accessibilityValue(statusValue)
     }
 
     /// The compact (iPhone) row for the ChatGPT-style grouped list: a flush-left title with a
@@ -1869,15 +2121,16 @@ struct AgentSessionRow: View {
             HStack(spacing: 8) {
                 Text(session.title ?? "Untitled session").lineLimit(1)
                 Spacer(minLength: 8)
+                SessionRowIconsView(icons: rowIcons)
                 liveIndicator
-                if let rel = relTime {
-                    Text(rel).font(.orbitMeta).foregroundStyle(.secondary)
-                }
+                createdTasksBadge
+                rowTime
             }
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                 SessionCoordinatorBadge(session: session)
                 Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+                phoneMarks
             }
         }
         .padding(.vertical, 2)
@@ -1886,7 +2139,16 @@ struct AgentSessionRow: View {
         // done, queued) would otherwise no longer announce their status the way the dropped leading
         // glyph did. `statusWord` is the shared, tested port of web's `statusLabel`.
         .accessibilityElement(children: .combine)
-        .accessibilityValue(SessionHeader.statusWord(for: session, watching: watching, machine: machine))
+        .accessibilityValue(statusValue)
+    }
+
+    /// The marks at the right end of a phone row's second line: at most two, then "+N".
+    @ViewBuilder private var phoneMarks: some View {
+        if !rowMarks.isEmpty {
+            let row = SessionDisplay.phoneRowMarks(rowMarks)
+            Spacer(minLength: 4)
+            SessionMarkPills(marks: row.shown, more: row.more)
+        }
     }
 
     /// The slim trailing status cue for the compact row — the shared `SessionLiveIndicator` (spinner
@@ -1895,14 +2157,24 @@ struct AgentSessionRow: View {
     private var liveIndicator: some View {
         SessionLiveIndicator(session: session, watching: watching)
     }
-
-    /// Relative last-activity time ("just now", "3m ago", "2d ago", "7/8"). A working row omits
-    /// it while its spinner is visible: the live cue already carries the useful information and a
-    /// column of continuously refreshed "just now" labels only competes with session titles.
-    private var relTime: String? {
-        SessionListTime.format(for: session)
-    }
     #endif
+
+    /// Settled rows date their last activity. Working rows show elapsed time when the server
+    /// supplies a turn start.
+    @ViewBuilder private var rowTime: some View {
+        if let time = SessionListTime.format(for: session) {
+            Text(time)
+                .font(.orbitMeta)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    @ViewBuilder private var createdTasksBadge: some View {
+        if let active = session.createdTasksActive {
+            SessionCreatedTasksBadge(active: active)
+        }
+    }
 
     private func lineColor(_ tone: SessionLine.Tone) -> Color {
         switch tone {
@@ -1964,6 +2236,23 @@ struct SessionLiveIndicator: View {
     /// holds none, which keeps the reading it always had.
     var watching: WatchSessionSummary? = nil
     @ViewBuilder var body: some View {
+        // With the session facts, the slot always draws the state icon from `phase`, in the quiet
+        // tone; the marks go to the row's second line (`SessionDisplay`).
+        if let state = SessionDisplay.state(session.displayFacts) {
+            switch state {
+            case .running: SpinnerGlyph(color: .secondary)
+            case .queued:  Image(systemName: "clock").font(.orbitGlyph).foregroundStyle(.secondary)
+            // Idle draws nothing (owner, 2026-11-27): a settled row is already said by its line and its
+            // VoiceOver value, and a hollow circle beside the time read as a control.
+            case .idle:    EmptyView()
+            }
+        } else {
+            legacyCue
+        }
+    }
+
+    /// What the slot drew before the session facts, and still draws against an older server.
+    @ViewBuilder private var legacyCue: some View {
         let glyph = SessionStatusGlyph.make(for: session, watching: watching)
         switch (glyph.shape, glyph.tone) {
         // Working is the one live state that does *not* want you — the row is making progress on
@@ -2118,9 +2407,9 @@ struct AgentFormContent: View {
     @State private var instructions = ""
     @State private var workDir = ""
     @State private var enabled = true
-    @State private var modelRouting = false
     @State private var subagentsEnabled = true
     @State private var subagentsMaxRunning = SubagentSettings.defaultMaxRunning
+    @State private var workflowsEnabled = true
     @State private var confirmingDelete = false
     #if os(macOS)
     /// Agent Tools for this workspace (docs/mocks/agent-tools board ⑤), and whether its Edit asked for the
@@ -2173,6 +2462,8 @@ struct AgentFormContent: View {
                 WorktreeIsolationSwitch(workspace: agent)
             }
 
+            WorkspaceLandingSection(agent: agent)
+
             Section("Instructions") {
                 TextEditor(text: $instructions)
                     .frame(minHeight: 90)
@@ -2200,26 +2491,8 @@ struct AgentFormContent: View {
                           prompt: Text("/path/to/project on the runner (optional)"))
             }
 
-            // Off by default, and only the owner's to turn on: it decides what task runs cost, so the
-            // agent tools cannot set it (docs/model-routing-design.md §7.2). With the account's switch
-            // off (the default) the Agent has no switch of its own; its stored value is left alone,
-            // since Done sends it only when it moved.
-            if app.user?.preferences?.smartModelSelection ?? false {
-                Section("Task runs") {
-                    Toggle(isOn: $modelRouting) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(TaskDetailCopy.smartSelectionSwitch)
-                            Text(TaskDetailCopy.smartSelectionSwitchDetail)
-                                .font(.orbitLabel)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
-
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
-                                    maxRunning: $subagentsMaxRunning)
+                                    workflowsEnabled: $workflowsEnabled, maxRunning: $subagentsMaxRunning)
 
             if let env = agent.env, !env.isEmpty {
                 Section("Environment") {
@@ -2291,9 +2564,9 @@ struct AgentFormContent: View {
         instructions = agent.appendSystemPrompt ?? ""
         workDir = agent.workDir ?? ""
         enabled = agent.enabled ?? true
-        modelRouting = agent.modelRouting ?? false
         subagentsEnabled = agent.subagentsEnabled ?? true
         subagentsMaxRunning = SubagentSettings.maxRunning(agent.subagentsMaxRunning)
+        workflowsEnabled = agent.workflowsEnabled ?? true
     }
 
     /// True when the working copy diverges from the agent as prefilled — mirrors `prefill()` field
@@ -2309,9 +2582,9 @@ struct AgentFormContent: View {
         || instructions != (agent.appendSystemPrompt ?? "")
         || workDir != (agent.workDir ?? "")
         || enabled != (agent.enabled ?? true)
-        || modelRouting != (agent.modelRouting ?? false)
         || subagentsEnabled != (agent.subagentsEnabled ?? true)
         || subagentsMaxRunning != SubagentSettings.maxRunning(agent.subagentsMaxRunning)
+        || workflowsEnabled != (agent.workflowsEnabled ?? true)
     }
 
     /// Save (only if changed and still valid) then close. An emptied name is invalid — the form was
@@ -2332,12 +2605,11 @@ struct AgentFormContent: View {
             effort: effort.rawValue,
             workDir: workDir.isEmpty ? nil : workDir,
             enabled: enabled,
-            // Only when moved: the switch is written by the user API alone, and only by a press.
-            modelRouting: modelRouting != (agent.modelRouting ?? false) ? modelRouting : nil,
-            // SubAgents: each only when moved, like the switch above.
+            // SubAgents: each only when moved.
             subagentsEnabled: subagentsEnabled != (agent.subagentsEnabled ?? true) ? subagentsEnabled : nil,
             subagentsMaxRunning: subagentsMaxRunning != SubagentSettings.maxRunning(agent.subagentsMaxRunning)
-                ? subagentsMaxRunning : nil
+                ? subagentsMaxRunning : nil,
+            workflowsEnabled: workflowsEnabled != (agent.workflowsEnabled ?? true) ? workflowsEnabled : nil
         )
         Task { await agents.save(agent.id, req) }
     }

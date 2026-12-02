@@ -146,6 +146,13 @@ const byText = (sel: string, text: string) =>
   [...document.querySelectorAll<HTMLElement>(sel)].find((el) => el.textContent?.trim() === text);
 const commitButton = () =>
   [...document.querySelectorAll<HTMLButtonElement>('.mck-drawer-actions button')].find((b) => b.textContent?.startsWith('Commit'))!;
+const moreButton = () => document.querySelector<HTMLButtonElement>('.mck-drawer-actions button[aria-label="More actions"]')!;
+async function openMore() {
+  await act(async () => moreButton().click());
+  await waitFor(() => !!document.querySelector('[role="menu"]:not([data-closed]) [role="menuitem"]'), 'the ⋯ menu');
+}
+const menuTexts = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="menu"]:not([data-closed]):not([data-nested]) [role="menuitem"]')].map((i) => i.textContent);
 const checkbox = (path: string) => document.querySelector<HTMLElement>(`[aria-label="Commit ${path}"]`)!;
 
 describe('the main checkout review drawer (board 02)', () => {
@@ -236,10 +243,12 @@ describe('the main checkout review drawer (board 02)', () => {
     serve(() => viewOf());
     postMock.mockResolvedValue({ requestId: 'x', status: 'pending' });
     await openDrawer();
-    const trigger = byText('.mck-drawer-actions button', 'Move to a worktree ▾')!;
-    await act(async () => trigger.click());
-    await waitFor(() => document.querySelectorAll('[role="menuitem"]').length === 3, 'the targets');
-    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    await openMore();
+    const move = byText('[role="menuitem"]', 'Move 3 files to a worktree')!;
+    expect(move.getAttribute('aria-haspopup')).toBe('menu');
+    await act(async () => move.click());
+    await waitFor(() => document.querySelectorAll('[role="menu"][data-nested] [role="menuitem"]').length === 3, 'the targets');
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menu"][data-nested] [role="menuitem"]')];
     expect(items.map((i) => i.textContent)).toEqual([
       'Fix retry backoff orbit/fix-retry-backoffThe session you opened this from',
       'Bump eslint to 9 orbit/bump-eslint',
@@ -254,6 +263,44 @@ describe('the main checkout review drawer (board 02)', () => {
       targetSessionId: 'sess-2',
       files: FILES.map((f) => f.path),
     });
+  });
+
+  it('puts ⋯ beside Discard, with Move for the chosen files above Save for every file', async () => {
+    serve(() => viewOf({}, { discardSupported: true }));
+    await openDrawer();
+    await act(async () => checkbox('src/api/client.ts').click());
+    const more = moreButton();
+    expect(more.parentElement!.classList.contains('mck-drawer-actions-row')).toBe(true);
+    expect(more.previousElementSibling!.textContent).toBe('Discard 2 files');
+    await openMore();
+    expect(menuTexts()).toEqual([
+      'Move 2 files to a worktree',
+      'Save all 3 files to a rescue branch and clean' + 'Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone.',
+    ]);
+    expect(document.querySelector('[role="menu"]:not([data-closed]) [role="separator"]')).not.toBeNull();
+  });
+
+  it('with nothing chosen keeps ⋯ open to Save, and Move says to choose files first', async () => {
+    serve(() => viewOf());
+    await openDrawer();
+    await act(async () => document.querySelector<HTMLElement>('.mck-choose-toggle')!.click());
+    expect(commitButton().disabled).toBe(true);
+    expect(moreButton().disabled).toBe(false);
+    await openMore();
+    const move = byText('[role="menuitem"]', 'Move to a worktreeChoose files first')!;
+    expect(move.getAttribute('aria-disabled')).toBe('true');
+    expect(move.getAttribute('aria-haspopup')).toBeNull();
+    expect(byText('[role="menuitem"]', 'Save all 3 files to a rescue branch and clean' + 'Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone.')!.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('leaves Move out when there is no other session to move to, and puts ⋯ beside Commit without Discard', async () => {
+    serve(() => viewOf());
+    await openDrawer({ targets: [], sessionBranch: undefined });
+    expect(moreButton().previousElementSibling).toBe(commitButton());
+    await openMore();
+    expect(menuTexts()).toEqual([
+      'Save all 3 files to a rescue branch and clean' + 'Keeps everything on orbit/rescue-…, then returns the main checkout to its last commit. Ignored files are left alone.',
+    ]);
   });
 
   it('warns before Commit when the branch is a project’s landing target', async () => {
@@ -335,5 +382,62 @@ describe('the main checkout review drawer (board 02)', () => {
     serve(() => viewOf({}, { actionsSupported: false }));
     await openDrawer({ actionsSupported: false });
     expect(document.querySelector('.mck-drawer-foot')).toBeNull();
+  });
+});
+
+describe('a missing git identity in the drawer', () => {
+  it('asks under the refusal, sends set_identity, then the same commit again; a checkout changed meanwhile reads as stale', async () => {
+    serve(() => viewOf());
+    const finished = (body: MainCheckoutActionPost, result: Record<string, unknown>): MainCheckoutActionAnswer => ({
+      requestId: body.requestId,
+      status: 'finished',
+      result: { requestId: body.requestId, kind: body.kind, root: '/root/orbit', finishedAt: new Date().toISOString(), ...result } as never,
+    });
+    let commits = 0;
+    postMock.mockImplementation(async (_ws, body) => {
+      if (body.kind === 'set_identity') return finished(body, { status: 'done', runnerName: 'orbit-hpc' });
+      commits += 1;
+      return commits === 1
+        ? finished(body, { status: 'refused', code: 'GIT_IDENTITY_MISSING', branch: 'main', runnerName: 'orbit-hpc' })
+        : finished(body, { status: 'refused', code: 'FINGERPRINT_STALE', branch: 'main', paths: ['src/api/client.ts'] });
+    });
+    await openDrawer();
+    await act(async () => commitButton().click());
+    await waitFor(() => !!document.querySelector('.mck-identity'), 'the identity form');
+    expect(document.querySelector('.mck-drawer-foot .mck-result')?.textContent).toBe(
+      "Nothing committed: git on orbit-hpc has no name or email for /root/orbit, so Orbit couldn't commit. " +
+        'Nothing was changed. Add a name and email to continue.',
+    );
+    const [name, email] = [...document.querySelectorAll<HTMLInputElement>('.mck-identity input')];
+    expect([name.value, email.value]).toEqual(['', '']);
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(name, 'Ada Lovelace');
+      name.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(email, 'ada@example.com');
+      email.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => document.querySelector<HTMLFormElement>('.mck-identity')!.requestSubmit());
+    await waitFor(() => postMock.mock.calls.length === 3, 'the retried commit');
+    await settle();
+
+    const [first, set, again] = postMock.mock.calls.map((c) => c[1] as MainCheckoutActionPost);
+    expect(set).toMatchObject({
+      kind: 'set_identity', root: '/root/orbit', fingerprint: 'mc1:62325fb:a', name: 'Ada Lovelace', email: 'ada@example.com',
+      initiatedFromSessionId: 'sess-1',
+    });
+    expect(set.files).toBeUndefined();
+    // The same commit, under the fingerprint the person reviewed, as a new request.
+    const { requestId: firstId, ...asked } = first;
+    const { requestId: againId, ...retried } = again;
+    expect(retried).toEqual(asked);
+    expect(againId).not.toBe(firstId);
+    expect(again.kind).toBe('commit');
+    // The runner found the checkout changed since: the drawer's usual stale line (it reads the checkout again), and
+    // nothing more to ask.
+    await waitFor(() => !document.querySelector('.mck-identity'), 'the form to go');
+    expect(document.querySelector('.mck-drawer-foot .mck-result')?.textContent).toBe(
+      'Nothing committed: the main checkout changed since you looked (src/api/client.ts).',
+    );
   });
 });

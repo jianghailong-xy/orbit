@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { PrismaClient, RunStatus, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -13,6 +14,7 @@ import {
 } from '../projects/coordinator-pg-test-safety';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { SessionsService } from './sessions.service';
+import { wordOf } from '../test-support/session-word';
 
 /**
  * A card nobody can answer any more stops being offered as the live question.
@@ -157,7 +159,7 @@ async function fixture(db: PrismaClient, label: string): Promise<Fixture> {
       prompt: `${label} 会话`,
       provider: 'claude',
       providerBuiltin: true,
-      status: RunStatus.AWAITING_INPUT,
+      turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER,
     },
   });
@@ -203,17 +205,18 @@ const QUESTION = {
 async function theRunnerTakesTheTurn(db: PrismaClient, f: Fixture): Promise<void> {
   await db.session.update({
     where: { id: f.sessionId },
-    data: { status: RunStatus.RUNNING, engineTurnActive: true },
+    data: { turnState: 'IN_FLIGHT', engineTurnActive: true },
   });
 }
 
 /**
  * The model asks the person, through the door `--permission-prompt-tool` posts to.
  *
- * The `tool_call` row beside it is what the runner's own event ingestion writes when the tool_use
- * event lands (`runner-api.controller.ts`), and it is written here for the same reason: it is the
- * row that later carries the engine's result, and "this call already has a result" is the only
- * committed fact that tells a dead card from a live one while the turn runs on.
+ * The `tool_use` event beside it is what the runner's event stream stores when the engine starts the
+ * call (`runner-api.controller.ts`), and it is written here for the same reason: its result is what
+ * later says the call is over, and "this call already has a result" is the only committed fact that
+ * tells a dead card from a live one while the turn runs on. Events only, no `tool_call` row: the
+ * card is read from `run_event` (common/run-event-tool-calls.ts).
  */
 async function theModelAsks(stack: Stack, f: Fixture): Promise<string> {
   const raised = await stack.runner.createApproval(
@@ -221,36 +224,31 @@ async function theModelAsks(stack: Stack, f: Fixture): Promise<string> {
     f.sessionId,
     { toolName: 'AskUserQuestion', input: QUESTION, toolUseId: askToolUseId(f) },
   );
-  await stack.db.toolCall.create({
-    data: {
-      sessionId: f.sessionId,
-      name: 'AskUserQuestion',
-      toolUseId: askToolUseId(f),
-      input: QUESTION as unknown as object,
-      startedAt: new Date(),
-    },
-  });
+  await storeEvent(stack.db, f.sessionId, 'tool_use', { id: askToolUseId(f), name: 'AskUserQuestion', input: QUESTION });
   return raised.id;
+}
+
+/** One event as the ingest stores it, at the session's next seq. */
+async function storeEvent(db: PrismaClient, sessionId: string, type: string, payload: object): Promise<void> {
+  await db.$executeRaw`
+    INSERT INTO "run_event" ("id", "session_id", "seq", "type", "payload")
+    SELECT gen_random_uuid(), ${sessionId}::uuid, coalesce(max("seq"), 0) + 1, ${type}, ${JSON.stringify(payload)}::jsonb
+      FROM "run_event" WHERE "session_id" = ${sessionId}::uuid`;
 }
 
 /**
  * The engine gives up on the tool call and moves on, which writes exactly one thing: the result.
  *
- * Mirrors the ingestion's own update — output, `is_error`, `finished_at`, matched on
- * (sessionId, toolUseId) — because that is the only trace this failure leaves. The approval row is
- * deliberately not touched: nothing in the product writes to it here, and a spec that tidied it up
- * would be testing a cleanup nobody performs.
+ * Its `tool_result` event, naming the call by its tool_use id, because that is the only trace this
+ * failure leaves. The approval row is deliberately not touched: nothing in the product writes to it
+ * here, and a spec that tidied it up would be testing a cleanup nobody performs.
  */
 async function theEngineAbandonsTheCall(db: PrismaClient, f: Fixture): Promise<void> {
-  const updated = await db.toolCall.updateMany({
-    where: { sessionId: f.sessionId, toolUseId: askToolUseId(f) },
-    data: {
-      output: { content: 'the user did not answer in time' },
-      isError: true,
-      finishedAt: new Date(),
-    },
+  await storeEvent(db, f.sessionId, 'tool_result', {
+    toolUseId: askToolUseId(f),
+    content: 'the user did not answer in time',
+    isError: true,
   });
-  assert.equal(updated.count, 1, 'the abandoned call was never recorded against its tool_use id');
 }
 
 /**
@@ -264,7 +262,7 @@ async function theEngineAbandonsTheCall(db: PrismaClient, f: Fixture): Promise<v
 async function theTurnIsReclaimed(db: PrismaClient, f: Fixture): Promise<void> {
   await db.session.update({
     where: { id: f.sessionId },
-    data: { status: RunStatus.AWAITING_INPUT, engineTurnActive: false },
+    data: { turnState: null, engineTurnActive: false },
   });
 }
 
@@ -278,7 +276,7 @@ async function theTurnIsReclaimed(db: PrismaClient, f: Fixture): Promise<void> {
  * (`approval.background_job_id`, migration 0291). `Session.running_bg_shells` is where the runner
  * reports which of those processes are still up.
  *
- * No `tool_call` row beside this one, deliberately: the ask was made through the runner's own MCP
+ * No `tool_use` event beside this one, deliberately: the ask was made through the runner's own MCP
  * server, not by an engine tool_use, so there is no call for the engine to have abandoned and
  * nothing on the row that could pair with one. What the card is read by is the job.
  */
@@ -360,7 +358,7 @@ test('the engine abandons the card: it stops being offered, and the row is left 
       assert.equal(row.status, 'PENDING');
       assert.equal(row.decidedAt, null);
       assert.equal(
-        (await stack.db.session.findUniqueOrThrow({ where: { id: f.sessionId } })).status,
+        wordOf((await stack.db.session.findUniqueOrThrow({ where: { id: f.sessionId } }))),
         RunStatus.RUNNING,
       );
       assert.deepEqual(
@@ -389,10 +387,8 @@ test('the turn is reclaimed: the card goes with it, and the row is left as it wa
       const row = await stack.db.approval.findUniqueOrThrow({ where: { id: approvalId } });
       assert.equal(row.status, 'PENDING');
       assert.equal(
-        (await stack.db.toolCall.findFirstOrThrow({
-          where: { sessionId: f.sessionId, toolUseId: askToolUseId(f) },
-        })).finishedAt,
-        null,
+        await stack.db.runEvent.count({ where: { sessionId: f.sessionId, type: 'tool_result' } }),
+        0,
         'the reclaimed turn answered the tool call, which is the other case',
       );
       assert.deepEqual(

@@ -6,13 +6,13 @@ import {
   CreatorType,
   Prisma,
   PrismaClient,
-  RunStatus,
   RunnerStatus,
   SessionDispatchOrigin,
   SessionRunSource,
   TaskStatus,
 } from '@prisma/client';
-import { RunEventType } from '@orbit/shared';
+import { RunStatus } from '@orbit/shared';
+import { AgentProvider, PermissionMode, RunEventType } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
@@ -34,6 +34,7 @@ import { CoordinatorWakeService, WakeAuthorizer } from './coordinator-wake.servi
 import { ProjectAcceptanceService } from './project-acceptance.service';
 import { establishProjectContractForPgTest } from './project-contract-test-helper';
 import { ProjectsService } from './projects.service';
+import { WORD_SELECT } from '../test-support/session-word';
 
 /**
  * Unit T3 against a real PostgreSQL, because every claim it makes is the DATABASE's.
@@ -136,7 +137,7 @@ async function deliveryWorld(db: PrismaClient, label: string) {
     data: {
       id: coordinatorSessionId, ownerId, creatorId: ownerId, workspaceId,
       assignedRunnerId: runnerId, title: `coordinator: ${label}`, prompt: `coordinator: ${label}`,
-      provider: 'claude', status: RunStatus.AWAITING_INPUT,
+      provider: 'claude', turnState: null,
       dispatchOrigin: SessionDispatchOrigin.USER, titleManagedByProject: true, numTurns: 1,
       startedAt: new Date(), runtimeSessionId: `runtime-${coordinatorSessionId}`,
     },
@@ -328,6 +329,39 @@ test('one wake opens exactly one judgment session, and five deliveries of the fa
     }
   });
 
+test('a coordinator judgment is stored and claimed in Auto with a Default account preference',
+  { skip, timeout: 120_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const stack = connect();
+    try {
+      const project = await fixture(stack.db, 'judgment-start-mode');
+      const workspace = await stack.db.workspace.findUniqueOrThrow({ where: { id: project.workspaceId } });
+      await stack.db.user.update({
+        where: { id: project.ownerId },
+        data: { preferences: { defaultPermissionMode: PermissionMode.DEFAULT } },
+      });
+      await stack.db.runner.update({
+        where: { id: workspace.runnerId! },
+        data: {
+          lastHeartbeatAt: new Date(), runtimeDefaultModels: { claude: 'claude-opus-5-5' },
+          modelCatalog: { claude: [{ value: 'claude-opus-5-5', label: 'Opus 5.5', permissionModes: ['auto'] }] },
+          engines: [{ engine: AgentProvider.CLAUDE, installed: true, auth: 'yes' }],
+        },
+      });
+      const outcome = await stack.judgments.wake(endedFact(project, randomUUID()), ALLOW);
+      assert.equal(outcome.outcome, 'OPENED');
+      const saved = await stack.db.session.findUniqueOrThrow({ where: { id: outcome.sessionId } });
+      assert.equal(saved.permissionMode, PermissionMode.AUTO);
+      const realtime = new Proxy({}, { get: () => () => undefined }) as RealtimeService;
+      const queue = new QueueService(stack.db as unknown as PrismaService, realtime);
+      const claim = await queue.claimSessionForRunner({ id: workspace.runnerId! });
+      assert.equal(claim?.sessionId, saved.id);
+      assert.equal(claim.agent.permissionMode, PermissionMode.AUTO);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
 /**
  * Acceptance criterion 1, second half: the same fact delivered CONCURRENTLY still opens one.
  *
@@ -479,7 +513,7 @@ test('a second wake opens a second session — an ended judgment is never resume
       // The judgment does its work and ends, which is the ordinary end of one.
       await stack.sessions.end(target.ownerId, firstId);
       const ended = await stack.db.session.findUniqueOrThrow({
-        where: { id: firstId }, select: { finishedAt: true, status: true },
+        where: { id: firstId }, select: { ...WORD_SELECT },
       });
       assert.ok(ended.finishedAt, 'the first judgment really has finished');
 
@@ -711,7 +745,7 @@ test('an exception item delivered to the coordinator records its facts beside th
         data: {
           id: landedSessionId, ownerId: w.ownerId, creatorId: w.ownerId, workspaceId: w.workspaceId,
           assignedRunnerId: w.runnerId, taskId: landed.taskId, title: 'landed', prompt: 'landed',
-          provider: 'claude', status: RunStatus.SUCCEEDED, dispatchOrigin: SessionDispatchOrigin.USER,
+          provider: 'claude', turnState: null, finishedAt: new Date(), dispatchOrigin: SessionDispatchOrigin.USER,
           branch: 'orbit/item-card',
         },
       });

@@ -309,6 +309,13 @@ describe('the reply streaming', () => {
  * pair is drawn whole under a dashed divider as before, its English over six lines collapsing to a
  * two-line preview with "Show English · N lines". Off, everything above holds unchanged.
  */
+/** An element's text without the reply's "Translated · Hide original", which rides at the end of its last line. */
+const withoutFoot = (el: Element) => {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('.chat-translate-foot').forEach((foot) => foot.remove());
+  return copy.textContent;
+};
+
 describe('Show both languages', () => {
   const both = async (node: ReactNode, bilingual = true) => {
     await act(async () => {
@@ -376,10 +383,14 @@ describe('Show both languages', () => {
     await both(<Transcript events={[user(1, done), reply(2, { lang: 'zh-Hans', text: REPLY_ZH }), ended(3)]} />);
     const pair = container.querySelector('.chat-interleaved .chat-interleaved-pair')!;
     expect(pair.textContent).toContain(REPLY_ZH);
-    expect(pair.querySelector('.chat-bilingual-original')!.textContent).toBe(REPLY_EN);
+    expect(withoutFoot(pair.querySelector('.chat-bilingual-original')!)).toBe(REPLY_EN);
     expect(pair.textContent!.indexOf(REPLY_ZH)).toBeLessThan(pair.textContent!.indexOf(REPLY_EN));
     expect(container.querySelector('.chat-bilingual-reply')).toBeNull();
-    expect(container.querySelector('.chat-translate-foot.is-reply')!.textContent).toBe('Translated·Hide original');
+    // At the end of the original's last line, shown on hover (docs/mocks/translation-bilingual-hover).
+    const foot = container.querySelector('.chat-translate-foot.is-reply')!;
+    expect(foot.textContent).toBe('Translated·Hide original');
+    expect(foot.className).toBe('chat-translate-foot is-reply is-tail');
+    expect(foot.closest('.chat-bilingual-original p')).not.toBeNull();
     expect(text()).not.toContain('Show English');
     await act(async () => container.querySelector<HTMLButtonElement>('.chat-turn-foot .chat-copy')!.click());
     expect(copied.at(-1)).toBe(REPLY_ZH);
@@ -394,9 +405,13 @@ describe('Show both languages', () => {
     expect(shown.textContent).toContain(REPLY_ZH);
     expect(shown.textContent).not.toContain(REPLY_EN);
     expect(container.querySelector('.chat-bilingual-original')).toBeNull();
-    expect(container.querySelector('.chat-translate-foot.is-reply')!.textContent).toBe('Translated·Show both');
+    // Now at the end of the translation's last line, and kept in sight without hover.
+    const foot = container.querySelector('.chat-translate-foot.is-reply')!;
+    expect(foot.textContent).toBe('Translated·Show both');
+    expect(foot.className).toBe('chat-translate-foot is-reply is-tail is-flipped');
+    expect(foot.closest('.chat-assistant p')!.textContent).toContain(REPLY_ZH);
     await act(async () => press().click());
-    expect(container.querySelector('.chat-bilingual-original')!.textContent).toBe(REPLY_EN);
+    expect(withoutFoot(container.querySelector('.chat-bilingual-original')!)).toBe(REPLY_EN);
   });
 
   // The reply on the board (03-interleaved.png, frames 2 and 3).
@@ -415,7 +430,7 @@ describe('Show both languages', () => {
     const pairs = [...container.querySelectorAll('.chat-interleaved-pair')];
     expect(pairs.map((p) => p.className.replace('chat-interleaved-pair is-', ''))).toEqual(BOARD.pairs!.map((p) => p.kind));
     pairs.forEach((p, i) => {
-      expect(p.querySelector('.chat-bilingual-original')!.textContent).toBe(
+      expect(withoutFoot(p.querySelector('.chat-bilingual-original')!)).toBe(
         BOARD.pairs![i].original!.replace(/\*\*|`/g, ''),
       );
     });
@@ -432,6 +447,40 @@ describe('Show both languages', () => {
     expect(container.querySelector('.chat-translated-reply .chat-bilingual')).toBeNull();
     expect(text()).not.toContain('Show English');
     expect(container.querySelector('.chat-translate-foot.is-reply')!.textContent).toBe('Translated·Hide original');
+    expect(container.querySelector('.chat-translate-foot.is-reply')!.closest('.chat-interleaved-pair')).toBe(pairs.at(-1));
+  });
+
+  it('task references in a row are one task list, drawn once; one alone is its card with no bullet beside it', async () => {
+    const { OrbitLinkCardsCtx } = await import('./OrbitLinkCard');
+    const cards = { host: 'orbit.test', register: () => {}, previewFor: () => undefined, stateWord: () => '' };
+    const list = ['34OEE9MQXMEm0h0Ptm1GG', '34TqaiSUMbQfgTGgyTuNK'].map((id) => `- [Fix the runner](orbit-task:${id})`).join('\n');
+    const lone = '- [Ship it](orbit-task:34TcwNgAIo6tGUiIKjqnQ)';
+    const event: RunEvent = {
+      seq: 2,
+      type: 'assistant',
+      payload: {
+        text: `I set a watch on these tasks:\n\n${list}\n\nAnd one more:\n\n${lone}`,
+        translation: { lang: 'zh-Hans', text: `我对这些任务设置了监视：\n\n${list}\n\n还有一个：\n\n${lone}` },
+      },
+      ts: TS,
+    };
+    await both(
+      <OrbitLinkCardsCtx.Provider value={cards}>
+        <Transcript events={[user(1, done), event]} />
+      </OrbitLinkCardsCtx.Provider>,
+    );
+    const groups = [...container.querySelectorAll('.chat-interleaved .olc-group')];
+    expect(groups).toHaveLength(1);
+    expect(groups[0].querySelectorAll('.olc-group-row')).toHaveLength(2);
+    expect(groups[0].closest('.chat-interleaved-pair')!.querySelector('.chat-bilingual-original')).toBeNull();
+    // The lone one: a card, its original under it, and no list item around it.
+    const alone = [...container.querySelectorAll('.chat-interleaved-pair.is-item')];
+    expect(alone).toHaveLength(1);
+    expect(alone[0].querySelector('li')).toBeNull();
+    expect(alone[0].querySelector('.chat-bilingual-original')).not.toBeNull();
+    // The sentences around them keep their originals.
+    expect(text()).toContain('I set a watch on these tasks:');
+    expect(text()).toContain('And one more:');
   });
 
   it('code blocks and tables are drawn once, from the translation, between the pairs', async () => {
@@ -452,6 +501,8 @@ describe('Show both languages', () => {
     expect(english.textContent).toContain("So this message falls back to today's layout.");
     expect(container.querySelector('.chat-assistant')!.textContent).toContain('所以这一条按今天的方式显示。');
     expect(container.querySelector('.chat-translate-foot.is-reply')!.textContent).toBe('Translated·Hide original');
+    // At the end of the English's last line.
+    expect(english.querySelector('.chat-bilingual-text p:last-child .chat-translate-foot.is-tail')).not.toBeNull();
   });
 
   it('a long reply that does not pair still collapses to "Show English · N lines", which opens it in place; code is not repeated', async () => {
@@ -459,9 +510,12 @@ describe('Show both languages', () => {
     const english = () => container.querySelector('.chat-bilingual-reply .chat-bilingual')!;
     expect(english().classList.contains('is-collapsed')).toBe(true);
     expect(english().textContent).not.toContain('loadGoogleScript(); }');
+    // Its last line is out of sight, so "Translated · Hide original" follows the press.
+    expect(english().querySelector('.chat-bilingual-more .chat-translate-foot.is-tail')!.textContent).toBe('Translated·Hide original');
     const more = button('Show English · 10 lines');
     await act(async () => more.click());
     expect(english().classList.contains('is-collapsed')).toBe(false);
+    expect(english().querySelector('.chat-bilingual-text .chat-translate-foot.is-tail')).not.toBeNull();
     expect(english().textContent).toContain('Want me to open a pull request?');
     expect(text()).not.toContain('Show English');
   });

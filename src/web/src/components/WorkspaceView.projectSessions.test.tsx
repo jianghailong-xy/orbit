@@ -2,12 +2,16 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { conversationProjectPage, setConversationProjectPage } from '../lib/conversationProjectPage';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as listingRules from '../../../apiserver/src/sessions/session-listing';
+import { answerListing } from '../test/sessionListingAnswer';
 import type { Runner } from './TasksSidePanel';
 import { ControlPlaneProvider } from '../lib/useControlPlane';
 import { SessionSearch } from './SessionSearch';
 import { projectSessionsQuery } from '../lib/queries';
+import { hoverTooltip } from '../test/tooltipHover';
 
 // Exercise navigation, menus and both list scopes through the real WorkspaceView. Named API reads
 // call api() within api.ts, so stub them separately from the query factories' api export.
@@ -23,7 +27,8 @@ vi.mock('../lib/transcriptStore', () => ({
 const apiModule = await import('../api');
 const { WorkspaceView } = await import('./WorkspaceView');
 const { encodeId } = await import('../lib/idCodec');
-const { MOBILE_QUERY } = await import('../lib/useMediaQuery');
+const { MOBILE_QUERY, TASK_COLUMN_QUERY } = await import('../lib/useMediaQuery');
+const { useTaskColumnProject } = await import('../lib/taskColumnProject');
 
 const uuid = (n: number) => `0195c0de-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const pid = (n: number) => encodeId(uuid(n));
@@ -55,6 +60,7 @@ interface FixtureSession {
   lifecycleState: string;
   createdAt: string;
   lastTurnAt: string;
+  listedAt?: string;
   folderId: string | null;
   projectMembership?: ReturnType<typeof membership>;
   [key: string]: unknown;
@@ -71,7 +77,7 @@ const row = (n: number, title: string, extra: Record<string, unknown> = {}): Fix
   lifecycleState: 'OPEN',
   provider: 'claude',
   createdAt: '2026-10-01T09:00:00Z',
-  lastTurnAt: '2026-10-03T08:00:00Z',
+  lastTurnAt: '2026-10-03T08:00:00Z', listedAt: '2026-10-03T08:00:00Z',
   folderId: null,
   ...extra,
 });
@@ -88,7 +94,7 @@ const TASK = row(813, 'Build the package', {
   status: 'RUNNING',
   runState: 'RUNNING',
   lastToolUse: 'Bash',
-  lastTurnAt: '2026-10-04T08:00:00Z',
+  lastTurnAt: '2026-10-04T08:00:00Z', listedAt: '2026-10-04T08:00:00Z',
   tags: [TAG],
 });
 const project = (extra: Record<string, unknown> = {}) => ({
@@ -140,9 +146,24 @@ let projectDetails: Record<string, unknown> | null = null;
 let projectDetailsCalls: string[] = [];
 let folders: Array<typeof FOLDER> = [];
 let listCalls: string[] = [];
-let location = '';
+/** The workspace list's placement reads (useSessionProjectData). */
+let placementCalls: string[] = [];
+/** The router's own address. */
+let address = '';
+/** Where the console is: its address, and beside a conversation the project page the console keeps
+ *  (lib/conversationProjectPage), spelled as a list's address spells it. A conversation's address names
+ *  no project page itself (owner 2026-11-25); `address` is what a copied link holds. */
+const shown = (): string => {
+  const kept = conversationProjectPage();
+  if (!kept || !/^\/(?:sessions\/[^/?]+|projects\/[^/?]+\/landings)(?:\?|$)/.test(address)) return address;
+  return `${address}${address.includes('?') ? '&' : '?'}project=${kept.project}${kept.completed ? '&view=completed' : ''}`;
+};
 let routerNavigate: NavigateFunction;
 let mobile = false;
+/** A window wide enough for a task to dock beside the conversation (TASK_COLUMN_QUERY). */
+let taskRoom = false;
+/** The project column a docked task says it stands in for (lib/taskColumnProject). */
+let underTask: { title: string; host: HTMLElement } | null = null;
 let projectReadError = false;
 let withControlPlane = false;
 /** What the project's two promotion doors serve: the candidate on offer, and the merges made. */
@@ -152,6 +173,7 @@ let merges: Array<Record<string, unknown>> = [];
 let startRequest: Record<string, unknown> | null = null;
 /** The exceptions the open-items door serves as the coordinator's — a blocked candidate's holder. */
 let withCoordinatorItems: Array<Record<string, unknown>> = [];
+let closedQuestions: Array<Record<string, unknown>> = [];
 /** The items the open-items door serves as the owner's — a coordinator's question. */
 let needsYouItems: Array<Record<string, unknown>> = [];
 let openItemsCalls = 0;
@@ -161,9 +183,10 @@ let integrationView: Record<string, unknown> | null = null;
 let ownerRequests: Array<Record<string, unknown>> = [];
 
 function LocationProbe() {
+  underTask = useTaskColumnProject();
   const l = useLocation();
   routerNavigate = useNavigate();
-  location = `${l.pathname}${l.search}`;
+  address = `${l.pathname}${l.search}`;
   return null;
 }
 const mounted = (): HTMLDivElement => {
@@ -257,14 +280,18 @@ beforeEach(() => {
   projectDetailsCalls = [];
   folders = [];
   listCalls = [];
-  location = '';
+  placementCalls = [];
+  address = '';
+  setConversationProjectPage(null);
   mobile = false;
+  taskRoom = false;
   projectReadError = false;
   withControlPlane = false;
   currentPromotion = null;
   merges = [];
   startRequest = null;
   withCoordinatorItems = [];
+  closedQuestions = [];
   needsYouItems = [];
   openItemsCalls = 0;
   integrationView = null;
@@ -311,7 +338,7 @@ beforeEach(() => {
     if (path === `/projects/${PROJECT_ID}/handoffs`) return reply([]);
     if (path === `/projects/${PROJECT_ID}/open-items`) {
       openItemsCalls += 1;
-      return reply({ needsYou: needsYouItems, withCoordinator: withCoordinatorItems, startRequest });
+      return reply({ needsYou: needsYouItems, withCoordinator: withCoordinatorItems, closedQuestions, startRequest });
     }
     if (path === `/projects/${PROJECT_ID}/integration`) return reply(integrationView ?? []);
     if (path === `/projects/${PROJECT_ID}/acceptance/confirmation`) return reply(null);
@@ -328,7 +355,29 @@ beforeEach(() => {
       const inScope = params.has('workspaceId') ? rows : [...rows, ...remoteRows];
       return reply(inScope.filter((r) => r.lifecycleState === lifecycle &&
         (!params.has('projectId') || r.projectMembership?.projectId === params.get('projectId')))
-        .sort((a, b) => Date.parse(b.lastTurnAt) - Date.parse(a.lastTurnAt)));
+        .sort((a, b) => Date.parse(b.listedAt ?? b.lastTurnAt) - Date.parse(a.listedAt ?? a.lastTurnAt)));
+    }
+    if (path.startsWith('/sessions/listing?')) {
+      listCalls.push(path);
+      return reply(answerListing(listingRules, [...rows, ...remoteRows], folders, path));
+    }
+    if (path.startsWith('/sessions/project-placement?')) {
+      // What the server answers (SessionsService.projectPlacement), from every workspace's rows.
+      placementCalls.push(path);
+      const params = new URLSearchParams(path.split('?')[1]);
+      const lifecycle = params.get('view') === 'completed' ? 'COMPLETED' : 'OPEN';
+      const all = [...rows, ...remoteRows];
+      return reply({ projects: (params.get('projectIds') ?? '').split(',').filter(Boolean).map((projectId) => {
+        const ofProject = all.filter((r) => r.projectMembership?.projectId === projectId);
+        const coordinator = ofProject.find((r) => r.projectMembership?.role === 'COORDINATOR' && r.lifecycleState !== 'TRASH') ?? null;
+        const inView = ofProject.filter((r) => r.lifecycleState === lifecycle);
+        return {
+          projectId,
+          coordinator,
+          waiting: inView.filter((r) => ((r as { pendingApprovals?: number }).pendingApprovals ?? 0) > 0),
+          sessionCount: new Set([...inView.map((r) => r.id), ...(coordinator ? [coordinator.id] : [])]).size,
+        };
+      }) });
     }
     if (path.startsWith('/sessions/')) {
       if (path.includes('/events/page')) return reply({ events: [], hasMore: false });
@@ -346,7 +395,7 @@ beforeEach(() => {
     return reply([]);
   }) as unknown as typeof apiModule.api);
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: mobile ? query === MOBILE_QUERY : query === '(hover: hover)', media: query, onchange: null,
+    matches: mobile ? query === MOBILE_QUERY : query === '(hover: hover)' || (taskRoom && query === TASK_COLUMN_QUERY), media: query, onchange: null,
     addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
   }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -441,12 +490,12 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
     await mount();
     await click(projectRow(), 'the project entry');
     await until(() => expect(page()).not.toBeNull());
-    expect(new URLSearchParams(location.split('?')[1]).get('project')).toBe(PROJECT_ID);
+    expect(new URLSearchParams(shown().split('?')[1]).get('project')).toBe(PROJECT_ID);
     await back();
     await until(() => expect(page()).toBeNull());
     await hoverProjectMenu();
     await click(menuItem('Open Session'), 'Open Session for the coordinator');
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}`));
   });
 
   it('opens the oldest waiting member named on the second line', async () => {
@@ -458,7 +507,7 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
     await act(async () => projectRow().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
     await until(() => expect(menuItem('Open Session')).toBeTruthy());
     await click(menuItem('Open Session'), 'Open Session for the waiting member');
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}`));
     expect(projectRow().classList.contains('active')).toBe(true);
   });
 
@@ -469,10 +518,10 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
     await hoverProjectMenu();
     expect(menuItem('Open Session')?.getAttribute('aria-disabled')).toBe('true');
     await click(menuItem('Open Session'), 'the disabled Open Session');
-    expect(location).toBe(`/sessions/${LOOSE.id}`);
+    expect(shown()).toBe(`/sessions/${LOOSE.id}`);
     await click(projectRow(), 'the project entry without a coordinator');
     // No coordinator to open: the column opens the project's latest member beside itself.
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     await until(() => expect(page()?.textContent).toContain('Build the package'));
     expect(titles()).toContain(LOOSE.title);
     expect(projectRows()).toHaveLength(1);
@@ -481,10 +530,10 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
   it('draws the progress tag as part of the entry, with the session-count hint', async () => {
     await mount();
     const progress = projectRow().querySelector('.session-project-progress');
-    expect(progress?.getAttribute('title')).toBe('2 sessions · 1 running');
+    expect(await hoverTooltip(progress!)).toBe('2 sessions · 1 running');
     expect(progress?.closest('button')).toBeNull();
     await click(progress, 'the project progress tag');
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
     expect(page()).not.toBeNull();
   });
 
@@ -512,7 +561,7 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
       expect(entryText).not.toContain(forbidden);
     }
     await click(menuItem('Sessions'), 'Sessions');
-    await until(() => expect(location).toContain(`?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toContain(`?project=${PROJECT_ID}`));
   });
 
   it.each(['DONE', 'CANCELLED'] as const)('leads a %s project\'s menu with Complete, which moves its sessions to Completed', async (status) => {
@@ -533,6 +582,34 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
     await until(() => expect(projectRows()).toHaveLength(1));
     await hoverProjectMenu();
     expect(menuItem('Complete')).toBeUndefined();
+  });
+
+  const pressCompleteShortcut = async (): Promise<void> => {
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', metaKey: true, bubbles: true, cancelable: true }));
+    });
+  };
+
+  it('completes a DONE project with ⌘D while its menu is open, as the menu\'s Complete does', async () => {
+    const finished = { ...membership('COORDINATOR'), projectStatus: 'DONE' };
+    rows = [LOOSE, { ...COORDINATOR, projectMembership: finished }, { ...TASK, projectMembership: { ...finished, role: 'TASK' } }];
+    projects = [project({ status: 'DONE' })];
+    await mount();
+    await hoverProjectMenu();
+    await pressCompleteShortcut();
+    await until(() => expect(apiModule.completeProjectSessions).toHaveBeenCalledWith(PROJECT_ID));
+    expect(apiModule.completeSession).not.toHaveBeenCalled();
+    await until(() => expect(projectRows()).toHaveLength(0));
+  });
+
+  it('completes a DONE project with ⌘D from its selected coordinator', async () => {
+    const finished = { ...membership('COORDINATOR'), projectStatus: 'DONE' };
+    rows = [LOOSE, { ...COORDINATOR, projectMembership: finished }, { ...TASK, projectMembership: { ...finished, role: 'TASK' } }];
+    projects = [project({ status: 'DONE' })];
+    await mount(undefined, `/sessions/${COORDINATOR.id}`);
+    await pressCompleteShortcut();
+    await until(() => expect(apiModule.completeProjectSessions).toHaveBeenCalledWith(PROJECT_ID));
+    expect(apiModule.completeSession).not.toHaveBeenCalled();
   });
 
   it('pins and moves the coordinator from the project menu', async () => {
@@ -563,7 +640,7 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
     await mount();
     await hoverProjectMenu();
     await click(menuItem('Open Project'), 'Open Project');
-    await until(() => expect(location).toBe(`/projects/${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/projects/${PROJECT_ID}`));
   });
 
   it('exposes only Pin on a right swipe and Move on a left swipe on a phone', async () => {
@@ -591,14 +668,14 @@ describe('project entry navigation and actions', { timeout: 60_000 }, () => {
     const progress = entry.querySelector('.session-project-progress')!;
     await swipe(entry, 90, progress);
     await click(progress, 'the synthesized click after swiping the progress tag');
-    expect(location).toBe(`/sessions/${LOOSE.id}`);
+    expect(shown()).toBe(`/sessions/${LOOSE.id}`);
     expect(page()).toBeNull();
     await click(progress, 'the tap that closes the open swipe');
-    expect(location).toBe(`/sessions/${LOOSE.id}`);
+    expect(shown()).toBe(`/sessions/${LOOSE.id}`);
     expect(entry.querySelector<HTMLElement>('.session-swipe')?.style.transform).toBe('');
     await click(progress, 'the progress tag after the swipe closes');
     // A phone's project row opens its coordinator directly (owner 2026-11-11, board 5).
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}`));
     expect(page()).toBeNull();
   });
 });
@@ -621,8 +698,10 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
       await act(async () => projectRow().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
       await settle();
     }
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
     await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    // The column is the console's: the conversation's address is the session alone (owner 2026-11-25).
+    expect(address).toBe(`/sessions/${COORDINATOR.id}`);
     // The list is the workspace's still: its head, New session, its rows and the project's row, selected.
     const listCol = mounted().querySelector('aside.session-col:not(.session-project-column)')!;
     expect(listCol.classList.contains('session-project-page')).toBe(false);
@@ -645,15 +724,34 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(column()!.querySelectorAll('.session-row.active')).toHaveLength(1);
   });
 
+  it('keeps the list on the coordinator’s folder, its project row selected, when the column opens a member filed elsewhere', async () => {
+    folders = [FOLDER];
+    rows = [LOOSE, { ...COORDINATOR, folderId: FOLDER.id }, TASK];
+    await mount(undefined, `/workspaces/${WORKSPACE_ID}?folder=${FOLDER.id}`);
+    await click(projectRow(), 'the project row');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    const listTitle = () => mounted().querySelector('aside.session-col:not(.session-project-column) .session-folder-title')?.textContent;
+    expect(listTitle()).toBe(FOLDER.name);
+    const member = [...column()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title);
+    await click(member, 'the member in the column');
+    await until(() => expect(shown()).toContain(`/sessions/${TASK.id}`));
+    await settle();
+    const listCol = mounted().querySelector('aside.session-col:not(.session-project-column)')!;
+    expect(listCol.querySelector('.session-folder-title')?.textContent).toBe(FOLDER.name);
+    expect(projectRow().classList.contains('active')).toBe(true);
+  });
+
   it('folds with its ✕, which keeps ?project= on the address so the title bar’s button brings it back', async () => {
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
     const close = column()!.querySelector('.session-project-page-header .session-folder-back')!;
     expect(close.getAttribute('aria-label')).toBe('Hide project sessions');
+    // The ✕ ends the bar, top-right, as every other panel's does (owner 2026-11-27).
+    expect(close.closest('.session-project-page-header')!.lastElementChild).toBe(close);
     await click(close, 'the column ✕');
     await until(() => expect(column()).toBeNull());
-    expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
+    expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
     expect(projectRows()).toHaveLength(1);
   });
@@ -664,7 +762,7 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
     const member = [...column()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title);
     await click(member, 'the member row in the column');
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     expect(column()).not.toBeNull();
     const active = column()!.querySelector('.session-row.active .session-title');
     expect(active?.textContent).toBe(TASK.title);
@@ -689,10 +787,10 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     const columnBefore = column()!.innerHTML.replace(/ active/g, '');
     await click([...column()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title),
       'the member row in the column');
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     await until(() => expect(mounted().querySelector('.workspace-view .session-title, .workspace-view h1, .workspace-view')?.textContent).toContain(TASK.title));
     await settle();
-    expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
+    expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
     // The list: same rows, the project's row still the selected one.
     expect(listSnapshot()).toBe(listBefore);
     expect(projectRows()).toHaveLength(1);
@@ -707,8 +805,8 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     const OTHER_PROJECT_ID = pid(830);
     const otherMembership = (role: string) => ({ projectId: OTHER_PROJECT_ID, projectTitle: 'Project Beta', projectStatus: 'OPEN', role });
     const otherCoordinator = row(831, 'Coordinate the migration', { projectMembership: otherMembership('COORDINATOR'),
-      projectId: OTHER_PROJECT_ID, projectTitle: 'Project Beta', lastTurnAt: '2026-10-02T08:00:00Z' });
-    const otherTask = row(832, 'Copy the index', { projectMembership: otherMembership('TASK'), lastTurnAt: '2026-10-02T07:00:00Z' });
+      projectId: OTHER_PROJECT_ID, projectTitle: 'Project Beta', lastTurnAt: '2026-10-02T08:00:00Z', listedAt: '2026-10-02T08:00:00Z' });
+    const otherTask = row(832, 'Copy the index', { projectMembership: otherMembership('TASK'), lastTurnAt: '2026-10-02T07:00:00Z', listedAt: '2026-10-02T07:00:00Z' });
     rows = [LOOSE, COORDINATOR, TASK, otherCoordinator, otherTask];
     projects = [project(), project({ id: OTHER_PROJECT_ID, title: 'Project Beta', lastActivityAt: '2026-10-02T08:00:00Z',
       coordinatorActivity: { working: false, lastTurnAt: otherCoordinator.lastTurnAt } })];
@@ -719,9 +817,9 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     // Open a member first, so the switch is from a member's conversation too.
     await click([...column()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title),
       'the member row in the column');
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     await click(rowOf('Project Beta'), 'Project Beta’s row');
-    await until(() => expect(location).toBe(`/sessions/${otherCoordinator.id}?project=${OTHER_PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${otherCoordinator.id}?project=${OTHER_PROJECT_ID}`));
     await until(() => expect(columnTitles()).toEqual([otherCoordinator.title, otherTask.title]));
     expect(column()!.querySelector('.session-project-page-header')?.textContent).toContain('Project Beta');
     expect([...column()!.querySelectorAll('.session-row.active .session-title')].map((el) => el.textContent)).toEqual([otherCoordinator.title]);
@@ -731,15 +829,46 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(titles()).toContain(LOOSE.title);
   });
 
+  it('comes back with the conversation when the workspace is left and opened again', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    // The sidebar's workspace row: the workspace's own address, which reopens the conversation it last had open.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown().split('?')[0]).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    // A conversation left with no column comes back with none.
+    await click([...listColumn().querySelectorAll('.session-row:not(.session-project-row)')]
+      .find((el) => el.querySelector('.session-title')?.textContent === LOOSE.title), 'the loose session in the list');
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
+    expect(column()).toBeNull();
+  });
+
+  it('opens the column when the workspace lands on its coordinator, even one it had open without it', async () => {
+    // The coordinator opened by its address alone: no column beside it.
+    await mount(undefined, `/sessions/${COORDINATOR.id}`);
+    await settle();
+    expect(column()).toBeNull();
+    // The sidebar's workspace row lands on it, as a click on its project row opens it.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(shown().split('?')[0]).toBe(`/sessions/${COORDINATOR.id}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+  });
+
   it('closes the column when a session in no project is clicked in the list', async () => {
     await mount();
     await click(projectRow(), 'the project row');
     await click(await (async () => { await until(() => expect(columnTitles()).toContain(TASK.title)); return [...column()!.querySelectorAll('.session-row')]
       .find((el) => el.querySelector('.session-title')?.textContent === TASK.title); })(), 'the member row in the column');
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     await click([...listColumn().querySelectorAll('.session-row:not(.session-project-row)')]
       .find((el) => el.querySelector('.session-title')?.textContent === LOOSE.title), 'the loose session in the list');
-    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
     expect(column()).toBeNull();
     expect(projectRow().classList.contains('active')).toBe(false);
   });
@@ -750,11 +879,11 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
     // The list is the project's row (newest) then the loose session.
     await press('ArrowDown');
-    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
     expect(column()).toBeNull();
     // With no column open, stepping onto the project's row opens it beside the coordinator, as a click does.
     await press('ArrowUp');
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
     await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
   });
 
@@ -765,11 +894,11 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     // A member reached some other way than the column keeps it.
     await act(async () => routerNavigate(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     await settle();
-    expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
+    expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
     expect(column()).not.toBeNull();
     // A session in no project under the same address closes it, rather than being sent to the coordinator.
     await act(async () => routerNavigate(`/sessions/${LOOSE.id}?project=${PROJECT_ID}`));
-    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
     await until(() => expect(column()).toBeNull());
   });
 
@@ -779,8 +908,8 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
   const BETA_ID = pid(840);
   const betaMembership = (role: string) => ({ projectId: BETA_ID, projectTitle: 'Project Beta', projectStatus: 'OPEN', role });
   const betaCoordinator = remote(841, 'Coordinate Beta', { projectMembership: betaMembership('COORDINATOR'),
-    projectId: BETA_ID, projectTitle: 'Project Beta', lastTurnAt: '2026-10-02T08:00:00Z' });
-  const betaMember = row(842, 'Index the archive', { projectMembership: betaMembership('TASK'), lastTurnAt: '2026-10-03T09:00:00Z' });
+    projectId: BETA_ID, projectTitle: 'Project Beta', lastTurnAt: '2026-10-02T08:00:00Z', listedAt: '2026-10-02T08:00:00Z' });
+  const betaMember = row(842, 'Index the archive', { projectMembership: betaMembership('TASK'), lastTurnAt: '2026-10-03T09:00:00Z', listedAt: '2026-10-03T09:00:00Z' });
   const withBeta = (): void => {
     rows = [LOOSE, COORDINATOR, TASK, betaMember];
     remoteRows = [betaCoordinator];
@@ -791,7 +920,7 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     .find((el) => el.querySelector('.session-title')?.textContent === title);
   const activeColumnTitles = (): string[] => [...column()!.querySelectorAll('.session-row.active .session-title')].map((el) => el.textContent ?? '');
   const expectBetaColumn = async (): Promise<void> => {
-    await until(() => expect(location).toBe(`/sessions/${betaMember.id}?project=${BETA_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${betaMember.id}?project=${BETA_ID}`));
     await until(() => expect(columnTitles()).toEqual([betaCoordinator.title, betaMember.title]));
     expect(column()!.querySelector('.session-project-page-header')?.textContent).toContain('Project Beta');
     expect(activeColumnTitles()).toEqual([betaMember.title]);
@@ -799,7 +928,7 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     await until(() => expect(vi.mocked(apiModule.getSession).mock.calls.some(([id]) => id === betaMember.id)).toBe(true));
     await until(() => expect(mounted().querySelector('.workspace-view')?.textContent).toContain(betaMember.title));
     await settle();
-    expect(location).toBe(`/sessions/${betaMember.id}?project=${BETA_ID}`);
+    expect(shown()).toBe(`/sessions/${betaMember.id}?project=${BETA_ID}`);
     expect(projectRow().classList.contains('active')).toBe(false);
   };
 
@@ -822,7 +951,7 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     await expectBetaColumn();
     // On to a session in no project, the column closes.
     await press('ArrowDown');
-    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
     expect(column()).toBeNull();
   });
 
@@ -834,14 +963,14 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     // A member of Alpha keeps Alpha's column.
     await act(async () => routerNavigate(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     await settle();
-    expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
+    expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
     expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]);
     // A member of Beta under Alpha's address switches the column to Beta.
     await act(async () => routerNavigate(`/sessions/${betaMember.id}?project=${PROJECT_ID}`));
     await expectBetaColumn();
     // A session in no project closes it.
     await click(listRow(LOOSE.title), 'the loose session in the list');
-    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
     expect(column()).toBeNull();
   });
 
@@ -851,7 +980,7 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     await openSessions();
     expect(column()).toBeNull();
     expect(mounted().querySelector('aside.session-col.session-project-page')).not.toBeNull();
-    expect(location).toBe(`/sessions/${LOOSE.id}?project=${PROJECT_ID}`);
+    expect(shown()).toBe(`/sessions/${LOOSE.id}?project=${PROJECT_ID}`);
   });
 });
 
@@ -873,18 +1002,20 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
     await until(() => expect(button().textContent).toBe('2'));
-    expect(button().getAttribute('title')).toBe('Project sessions');
+    expect(await hoverTooltip(button())).toBe('Project sessions');
     expect(button().classList.contains('orbit-button')).toBe(true);
     expect(button().querySelector('.orbit-button-icon svg, .orbit-button-icon .anticon, .orbit-button-icon img, .orbit-button-icon *')).not.toBeNull();
-    // Immediately left of the ⋮ More actions button.
-    expect(button().nextElementSibling?.getAttribute('title')).toBe('More actions');
+    // Left of the ⋯ More actions button and Share (docs/mocks/session-header-share-more).
+    expect(button().nextElementSibling?.classList.contains('workspace-header-actions')).toBe(true);
+    expect(button().nextElementSibling?.firstElementChild?.getAttribute('aria-label')).toBe('More actions');
+    expect(button().nextElementSibling?.lastElementChild?.classList.contains('workspace-header-share')).toBe(true);
     // The column header counts the same sessions.
     expect(column()!.querySelector('.session-project-page-header')?.textContent).toContain('Project · 2 sessions');
     // A member of the project carries it too.
     await act(async () => routerNavigate(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     await until(() => expect(mounted().querySelector('.workspace-header .workspace-name')?.textContent).toBe(TASK.title));
     expect(button().textContent).toBe('2');
-    expect(button().nextElementSibling?.getAttribute('title')).toBe('More actions');
+    expect(button().nextElementSibling?.firstElementChild?.getAttribute('aria-label')).toBe('More actions');
     // A session in no project has none.
     await act(async () => routerNavigate(`/sessions/${LOOSE.id}`));
     await until(() => expect(mounted().querySelector('.workspace-header .workspace-name')?.textContent).toBe(LOOSE.title));
@@ -899,7 +1030,7 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     await click(button(), 'the Project sessions button');
     await until(() => expect(column()).toBeNull());
     expect(button().getAttribute('aria-pressed')).toBe('false');
-    expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
+    expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
     await click(button(), 'the Project sessions button');
     await until(() => expect(column()).not.toBeNull());
     expect(button().getAttribute('aria-pressed')).toBe('true');
@@ -918,7 +1049,7 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     await pressEscape();
     await until(() => expect(column()).toBeNull());
     expect(button().getAttribute('aria-pressed')).toBe('false');
-    expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
+    expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
   });
 
   it('opens the column of a project conversation whose column is closed, counting its sessions', async () => {
@@ -928,7 +1059,7 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     expect(column()).toBeNull();
     expect(button().getAttribute('aria-pressed')).toBe('false');
     await click(button(), 'the Project sessions button');
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
     await until(() => expect(column()).not.toBeNull());
     expect(button().getAttribute('aria-pressed')).toBe('true');
   });
@@ -988,11 +1119,112 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     await until(() => expect(column()).not.toBeNull());
     expect(stored.get('orbit.projectColumnFolded')).toBe('0');
   });
+
+  it('opens the column when the open conversation is promoted to its project’s coordinator, through a hand fold', async () => {
+    const stored = new Map<string, string>([['orbit.projectColumnFolded', '1']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => { stored.set(key, value); },
+      removeItem: (key: string) => { stored.delete(key); },
+    });
+    rows = [LOOSE, TASK];
+    await mount(() => expect(mounted().querySelector('.workspace-header .workspace-name')?.textContent).toBe(LOOSE.title));
+    expect(column()).toBeNull();
+    expect(projectSessionsButton()).toBeNull();
+    // project_create from this conversation makes it the project's coordinator.
+    rows = [{ ...LOOSE, projectMembership: membership('COORDINATOR') }, TASK];
+    await act(async () => { await client!.invalidateQueries(); });
+    await until(() => expect(column()).not.toBeNull());
+    expect(shown()).toBe(`/sessions/${LOOSE.id}?project=${PROJECT_ID}`);
+    expect(button().getAttribute('aria-pressed')).toBe('true');
+    expect(stored.get('orbit.projectColumnFolded')).toBe('0');
+  });
 });
 
 // Owner decisions of 2026-11-11 (docs/mocks/project-sessions-column, board 5): at phone width a project row
 // opens the coordinator's conversation itself, and the title bar's button brings the project's sessions up
 // in a bottom sheet over it.
+describe('one column on the right: a docked task over the project column (docs/mocks/right-panel-stack)', { timeout: 60_000 }, () => {
+  const column = (): HTMLElement | null => mounted().querySelector<HTMLElement>('aside.session-project-column');
+  const coordinatorBack = (): HTMLButtonElement | null => mounted().querySelector<HTMLButtonElement>('.workspace-header .workspace-coordinator-back');
+  const headerTitle = (): string | null | undefined => mounted().querySelector('.workspace-header .workspace-name')?.textContent;
+  const TASK_ID = encodeId(pid(899));
+
+  it('draws no link back to the coordinator at the top of a member’s conversation (owner 2026-11-29)', async () => {
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(column()).not.toBeNull());
+    await act(async () => routerNavigate(`/sessions/${TASK.id}`));
+    await until(() => expect(headerTitle()).toBe(TASK.title));
+    await settle();
+    expect(coordinatorBack()).toBeNull();
+    expect(mounted().querySelector('.workspace-header .workspace-title-line')?.textContent).not.toContain('Project Alpha');
+  });
+
+  it('gives a task docked beside the conversation the project column’s slot, and names the column under it', async () => {
+    taskRoom = true;
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(column()).not.toBeNull());
+    expect(underTask).toBeNull();
+    const before = column();
+    const width = before!.style.width;
+    const host = (): HTMLElement | null => column()?.querySelector<HTMLElement>(':scope > .session-project-task-host') ?? null;
+    await act(async () => routerNavigate(`/sessions/${COORDINATOR.id}?task=${TASK_ID}`));
+    // The task draws in the project column itself: the same element at the same width, its rows gone.
+    await until(() => expect(host()).not.toBeNull());
+    expect(column()).toBe(before);
+    expect(column()!.style.width).toBe(width);
+    expect(column()!.querySelectorAll('.session-row')).toHaveLength(0);
+    expect(underTask?.title).toBe('Project Alpha');
+    expect(underTask?.host).toBe(host());
+    // The title bar's button is not pressed: the project's page is not what shows.
+    expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
+    // Esc is the task's (its panel goes back one level); the column under it is not folded.
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    await settle();
+    expect(localStorage.getItem('orbit.projectColumnFolded')).not.toBe('1');
+    // The title bar's button hands the slot back: the task closes and the project column returns.
+    await click(projectSessionsButton(), 'the Project sessions button');
+    await until(() => expect(host()).toBeNull());
+    expect(column()).toBe(before);
+    expect(column()!.querySelectorAll('.session-row').length).toBeGreaterThan(0);
+    expect(address).toBe(`/sessions/${COORDINATOR.id}`);
+    expect(underTask).toBeNull();
+  });
+
+  it('takes the list to the coordinator’s folder for a member opened from elsewhere, its project row selected', async () => {
+    folders = [FOLDER];
+    rows = [LOOSE, { ...COORDINATOR, folderId: FOLDER.id }, TASK];
+    // A link, a notification or a task's runs: the member is filed nowhere, its project's row is in the folder.
+    await mount(() => expect(headerTitle()).toBe(TASK.title), `/sessions/${TASK.id}`);
+    const listTitle = () => mounted().querySelector('aside.session-col:not(.session-project-column) .session-folder-title')?.textContent;
+    await until(() => expect(listTitle()).toBe(FOLDER.name));
+    expect(projectRows()).toHaveLength(1);
+    expect(projectRow().classList.contains('active')).toBe(true);
+  });
+
+  it('places a member whose coordinator is in another workspace where the member is filed', async () => {
+    folders = [FOLDER];
+    rows = [LOOSE, { ...COORDINATOR, workspaceId: OTHER_WORKSPACE_ID, workspace: { id: OTHER_WORKSPACE_ID, name: 'other workspace' }, folderId: null }, TASK];
+    await mount(() => expect(headerTitle()).toBe(TASK.title), `/sessions/${TASK.id}`);
+    await settle();
+    expect(mounted().querySelector('aside.session-col:not(.session-project-column) .session-folder-title')).toBeNull();
+  });
+
+  it('names no column under a docked task while the project column is folded', async () => {
+    taskRoom = true;
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(column()).not.toBeNull());
+    await click(projectSessionsButton(), 'the Project sessions button');
+    await until(() => expect(column()).toBeNull());
+    await act(async () => routerNavigate(`/sessions/${COORDINATOR.id}?task=${TASK_ID}`));
+    await settle();
+    expect(underTask).toBeNull();
+  });
+});
+
 describe('the phone’s project sessions sheet', { timeout: 60_000 }, () => {
   const sheet = (): HTMLElement | null => document.querySelector<HTMLElement>('.project-sessions-sheet');
   const sheetTitles = (): string[] => [...(sheet()?.querySelectorAll('.session-row .session-title') ?? [])].map((el) => el.textContent ?? '');
@@ -1030,19 +1262,19 @@ describe('the phone’s project sessions sheet', { timeout: 60_000 }, () => {
 
   it('opens the coordinator’s conversation from a project row, with no project sessions page', async () => {
     await openCoordinator();
-    expect(location).toBe(`/sessions/${COORDINATOR.id}`);
+    expect(shown()).toBe(`/sessions/${COORDINATOR.id}`);
     expect(page()).toBeNull();
     expect(mounted().querySelector('.workspace-split')?.classList.contains('show-conversation')).toBe(true);
     // The title bar carries the button, left of ⋮, unpressed, with no sheet up yet.
     await until(() => expect(button().textContent).toBe('2'));
-    expect(button().nextElementSibling?.getAttribute('title')).toBe('More actions');
+    expect(button().nextElementSibling?.firstElementChild?.getAttribute('aria-label')).toBe('More actions');
     expect(button().getAttribute('aria-pressed')).toBe('false');
     expect(sheet()).toBeNull();
   });
 
   it('opens the project’s sessions in a bottom sheet at medium height from the title bar’s button', async () => {
     await openSheet();
-    expect(location).toBe(`/sessions/${COORDINATOR.id}`);
+    expect(shown()).toBe(`/sessions/${COORDINATOR.id}`);
     expect(button().getAttribute('aria-pressed')).toBe('true');
     expect(sheet()!.dataset.placement).toBe('bottom');
     expect(sheet()!.style.height).toBe('62%');
@@ -1053,6 +1285,7 @@ describe('the phone’s project sessions sheet', { timeout: 60_000 }, () => {
     expect(head.textContent).toContain('Project Alpha');
     expect(head.textContent).toContain('Project · 2 sessions');
     expect(head.querySelector('.session-folder-back')?.getAttribute('aria-label')).toBe('Hide project sessions');
+    expect(head.lastElementChild?.classList.contains('session-folder-back')).toBe(true);
     expect(sheet()!.querySelector('.session-project-page-progress')?.textContent).toBe('2/5 done · 1 running');
     expect(sheet()!.querySelector('.session-project-coordinator .session-row.active .session-title')?.textContent).toBe(COORDINATOR.title);
     // The list behind keeps the workspace's rows: no page took its place.
@@ -1064,13 +1297,13 @@ describe('the phone’s project sessions sheet', { timeout: 60_000 }, () => {
     await openSheet();
     const member = [...sheet()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title);
     await click(member, 'the member row in the sheet');
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}`));
     await until(() => expect(sheet()).toBeNull());
     await until(() => expect(conversationName()).toBe(TASK.title));
     // The member's title bar carries the same button, unpressed.
     expect(button().getAttribute('aria-pressed')).toBe('false');
     await click(mounted().querySelector('.workspace-back-mobile'), 'the conversation’s Back');
-    await until(() => expect(location.startsWith('/sessions/')).toBe(false));
+    await until(() => expect(shown().startsWith('/sessions/')).toBe(false));
     expect(mounted().querySelector('.workspace-split')?.classList.contains('show-conversation')).toBe(false);
     expect(page()).toBeNull();
     expect(projectRows()).toHaveLength(1);
@@ -1080,13 +1313,13 @@ describe('the phone’s project sessions sheet', { timeout: 60_000 }, () => {
     await openSheet();
     await click(sheet()!.querySelector('.session-project-page-header .session-folder-back'), 'the sheet’s ✕');
     await until(() => expect(sheet()).toBeNull());
-    expect(location).toBe(`/sessions/${COORDINATOR.id}`);
+    expect(shown()).toBe(`/sessions/${COORDINATOR.id}`);
     expect(button().getAttribute('aria-pressed')).toBe('false');
     await click(button(), 'the Project sessions button');
     await until(() => expect(sheet()).not.toBeNull());
     await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
     await until(() => expect(sheet()).toBeNull());
-    expect(location).toBe(`/sessions/${COORDINATOR.id}`);
+    expect(shown()).toBe(`/sessions/${COORDINATOR.id}`);
   });
 
   it('drags up to full height, back to medium, and closes on a drag down', async () => {
@@ -1097,7 +1330,7 @@ describe('the phone’s project sessions sheet', { timeout: 60_000 }, () => {
     await until(() => expect(sheet()!.style.height).toBe('62%'));
     await drag(330, 700, 528);
     await until(() => expect(sheet()).toBeNull());
-    expect(location).toBe(`/sessions/${COORDINATOR.id}`);
+    expect(shown()).toBe(`/sessions/${COORDINATOR.id}`);
   });
 });
 
@@ -1149,7 +1382,7 @@ describe('the project column in a window too narrow for it', { timeout: 60_000 }
   it('starts folded where the conversation would go under 480px, with the button plain, and unfolds as the window widens', async () => {
     await mount();
     await click(projectRow(), 'the project row');
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
     await until(() => expect(button().textContent).toBe('2'));
     expect(column()).toBeNull();
     expect(button().getAttribute('aria-pressed')).toBe('false');
@@ -1218,9 +1451,14 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
   const conversation = (): HTMLElement | null => mounted().querySelector<HTMLElement>('.workspace-scroll-wrap > .workspace-sessions');
   const card = (): HTMLElement | null => conversation()?.querySelector<HTMLElement>('.owner-request-card') ?? null;
   // Where things sit: the conversation's scroller at y=100, the waiting card far below the fold at
-  // y=900, so a reveal that brings the card's top to the scroller's top scrolls by 900 - 100 - 12.
+  // y=900, so a reveal that brings the card near the scroller's top scrolls by 900 - 100 - 16 (the
+  // air the reveal keeps above the card; the "Jump to the beginning" pill is in the header now,
+  // outside the scroller, so nothing floats there to clear).
   const scrollTops = new WeakMap<Element, number>();
+  // How far content that landed after the open has pushed the waiting card down.
+  let grownAbove = 0;
   beforeEach(() => {
+    grownAbove = 0;
     rows = [LOOSE, COORDINATOR, waitingMember];
     ownerRequests = [request];
     const events = [
@@ -1238,7 +1476,10 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
       value(this: HTMLElement) {
         const waitingCard = this.classList.contains('owner-request-card') || this.classList.contains('coordinator-question')
           || (this.classList.contains('review-card') && this.id.startsWith('question-'));
-        const top = waitingCard ? 900 - (scrollTops.get(conversation()!) ?? 0)
+        // An answered question's record sits higher up the transcript than anything still waiting.
+        const record = this.classList.contains('answered-question-inline');
+        const top = record ? 500 - (scrollTops.get(conversation()!) ?? 0)
+          : waitingCard ? 900 + grownAbove - (scrollTops.get(conversation()!) ?? 0)
           : this.classList.contains('workspace-sessions') ? 100 : 0;
         return { top, bottom: top + 400, left: 0, right: 400, width: 400, height: 400, x: 0, y: top, toJSON: () => ({}) };
       },
@@ -1258,18 +1499,18 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
       await mount();
       expect(preview()?.textContent).toContain(TASK.title);
       await click(projectRow(), 'the project row');
-      await until(() => expect(location).toBe(memberAddress));
+      await until(() => expect(shown()).toBe(memberAddress));
       await until(() => expect(card()).not.toBeNull());
-      await until(() => expect(conversation()!.scrollTop).toBe(900 - 100 - 12));
-      // The card's header and title are in view, with the gap above them clear of anything pinned.
-      expect(card()!.getBoundingClientRect().top).toBe(100 + 12);
+      await until(() => expect(conversation()!.scrollTop).toBe(900 - 100 - 16));
+      // The card's header and title are in view, under the reveal's own gap.
+      expect(card()!.getBoundingClientRect().top).toBe(100 + 16);
       expect(card()!.querySelector('.owner-request-waiting')?.textContent).toBe('Waiting on you');
       expect(card()!.querySelector('.owner-request-title')?.textContent).toBe(request.title);
       if (phone) {
         expect(column()).toBeNull();
         expect(mounted().querySelector('.workspace-split')?.classList.contains('show-conversation')).toBe(true);
         await back();
-        await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+        await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
       } else {
         // The column is open beside it: the coordinator at its top, the member the selected row.
         await until(() => expect(column()).not.toBeNull());
@@ -1278,6 +1519,29 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
         expect([...column()!.querySelectorAll('.session-row.active .session-title')].map((el) => el.textContent)).toEqual([TASK.title]);
         expect(projectRow().classList.contains('active')).toBe(true);
       }
+    });
+
+    it('keeps the waiting card in place as the conversation lands above it, until the reader scrolls', async () => {
+      await mount();
+      await click(projectRow(), 'the project row');
+      await until(() => expect(conversation()!.scrollTop).toBe(900 - 100 - 16));
+      const stream = (): FakeEventSource => FakeEventSource.streams[FakeEventSource.streams.length - 1];
+      await until(() => expect(stream()?.url).toContain(`/sessions/${TASK.id}/`));
+      const land = async (seq: number): Promise<void> => {
+        await act(async () => {
+          stream().onmessage?.({ data: JSON.stringify({ seq, type: 'assistant', payload: { text: `More ${seq}` }, turnId: 't1', ts: '2026-10-03T08:00:02Z' }) });
+        });
+        await settle();
+      };
+      // Rows land above the card: it is put back at the top, not left where the new rows pushed it.
+      grownAbove = 300;
+      await land(3);
+      expect(conversation()!.scrollTop).toBe(900 + 300 - 100 - 16);
+      // The reader takes the scroller: what lands next moves the card, and nothing brings it back.
+      await act(async () => { conversation()!.dispatchEvent(new Event('wheel')); });
+      grownAbove = 500;
+      await land(4);
+      expect(conversation()!.scrollTop).toBe(900 + 300 - 100 - 16);
     });
 
     // Owner 2026-11-16 (docs/mocks/coordinator-question-jump): the coordinator waiting on you with a
@@ -1293,11 +1557,19 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
         waitingSince: '2026-10-03T09:00:00Z',
         question: { question: 'Can you restore Nacos?', options: [{ label: 'I’ll restore it now' }], recommendedOption: 0, blocksTaskIds: [], ifUnanswered: null },
       }];
+      // A question answered earlier in the conversation is drawn above as its record: a record is
+      // not waiting on anyone, so the open question below it is where the row lands.
+      closedQuestions = [{
+        itemId: 'item-answered', question: { question: 'Which region?', options: [{ label: 'us-east' }], recommendedOption: 0 },
+        askedAt: '2026-10-03T08:00:00Z', resolution: 'ANSWERED', resolvedBy: 'USER', resolvedAt: '2026-10-03T08:00:00.500Z',
+        answer: { option: 0, text: null }, delivery: null, withdrawReason: null,
+      }];
       await mount();
       await click(projectRow(), 'the project row');
-      await until(() => expect(location).toBe(coordinatorAddress));
+      await until(() => expect(shown()).toBe(coordinatorAddress));
       await until(() => expect(conversation()?.querySelector('#question-item-question')).not.toBeNull());
-      await until(() => expect(conversation()!.scrollTop).toBe(900 - 100 - 12));
+      await until(() => expect(conversation()?.querySelector('#question-record-item-answered')).not.toBeNull());
+      await until(() => expect(conversation()!.scrollTop).toBe(900 - 100 - 16));
     });
 
     it('opens the coordinator when nobody is waiting', async () => {
@@ -1305,7 +1577,7 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
       ownerRequests = [];
       await mount();
       await click(projectRow(), 'the project row');
-      await until(() => expect(location).toBe(coordinatorAddress));
+      await until(() => expect(shown()).toBe(coordinatorAddress));
     });
   });
 
@@ -1313,7 +1585,7 @@ describe('a project row whose member is waiting on you', { timeout: 60_000 }, ()
     await mount();
     await hoverProjectMenu();
     await click(menuItem('Open Session'), 'Open Session for the waiting member');
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}`));
     await until(() => expect(card()).not.toBeNull());
     await settle();
     expect(conversation()!.scrollTop).toBe(0);
@@ -1414,9 +1686,9 @@ describe('project sessions page', { timeout: 60_000 }, () => {
 
   it('lists Open and Completed members across workspaces, excludes Trash and counts running members', async () => {
     remoteRows = [
-      remote(825, 'Resolve remote issue', { lastTurnAt: '2026-10-04T10:00:00Z' }),
-      remote(826, 'Completed remote work', { lifecycleState: 'COMPLETED', status: 'SUCCEEDED', runState: 'SUCCEEDED', lastTurnAt: '2026-10-04T09:00:00Z' }),
-      remote(827, 'Trashed remote work', { lifecycleState: 'TRASH', lastTurnAt: '2026-10-04T11:00:00Z' }),
+      remote(825, 'Resolve remote issue', { lastTurnAt: '2026-10-04T10:00:00Z', listedAt: '2026-10-04T10:00:00Z' }),
+      remote(826, 'Completed remote work', { lifecycleState: 'COMPLETED', status: 'SUCCEEDED', runState: 'SUCCEEDED', lastTurnAt: '2026-10-04T09:00:00Z', listedAt: '2026-10-04T09:00:00Z' }),
+      remote(827, 'Trashed remote work', { lifecycleState: 'TRASH', lastTurnAt: '2026-10-04T11:00:00Z', listedAt: '2026-10-04T11:00:00Z' }),
     ];
     projects = [project({ buckets: { running: 99 } })];
     await mount();
@@ -1427,7 +1699,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     expect(page()?.textContent).toContain('2/5 done · 1 running');
     expect(page()?.querySelector('.session-new')).toBeNull();
     expect(page()?.querySelector('[aria-label="New session"]')).toBeNull();
-    expect(sessionRows().map((entry) => entry.querySelector('.session-title')?.textContent)).toEqual(['Plan the release', 'Resolve remote issue', 'Completed remote work', 'Build the package']);
+    expect(sessionRows().map((entry) => entry.querySelector('.session-title')?.textContent)).toEqual(['Plan the release', 'Build the package', 'Resolve remote issue', 'Completed remote work']);
     const coordinatorSection = page()?.querySelector('.session-project-coordinator');
     expect(coordinatorSection?.textContent).toContain('Coordinator');
     expect(coordinatorSection?.querySelector('.session-title')?.textContent).toBe('Plan the release');
@@ -1436,8 +1708,8 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     expect(projectQueryCalls().some((params) => params.get('projectId') === PROJECT_ID && params.get('view') === 'completed')).toBe(true);
     expect(projectQueryCalls().some((params) => params.get('view') === 'trash')).toBe(false);
     await click(memberRow('Resolve remote issue'), 'the remote member');
-    await until(() => expect(location).toBe(`/sessions/${pid(825)}?project=${PROJECT_ID}`));
-    expect(pageTitles()).toEqual(['Plan the release', 'Resolve remote issue', 'Completed remote work', 'Build the package']);
+    await until(() => expect(shown()).toBe(`/sessions/${pid(825)}?project=${PROJECT_ID}`));
+    expect(pageTitles()).toEqual(['Plan the release', 'Build the package', 'Resolve remote issue', 'Completed remote work']);
   });
 
   it.each(['open', 'completed'] as const)('gives mixed member rows their own lifecycle actions from the %s page', async (view) => {
@@ -1502,23 +1774,37 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     await until(() => expect(document.querySelectorAll('.ssearch-row')).toHaveLength(3));
   });
 
-  it('preserves the page in member links, browser Back and a fresh mount of the address', async () => {
+  it('preserves the page in member links and browser Back', async () => {
     await mount();
     await openSessions();
-    const pageAddress = location;
+    const pageAddress = shown();
     await click(memberRow(TASK.title), TASK.title);
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
-    const memberAddress = location;
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    expect(address).toBe(`/sessions/${TASK.id}`);
     await back();
-    await until(() => expect(location).toBe(pageAddress));
+    await until(() => expect(shown()).toBe(pageAddress));
     expect(page()).not.toBeNull();
     await back();
-    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
     expect(page()).toBeNull();
+  });
+
+  it('keeps the page through a reload in the same tab, with the session alone in the address', async () => {
+    await mount();
+    await openSessions();
+    await click(memberRow(TASK.title), TASK.title);
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
     await unmount();
-    await mount(() => expect(page()).not.toBeNull(), memberAddress);
+    await mount(() => expect(page()).not.toBeNull(), `/sessions/${TASK.id}`);
     await until(() => expect(sessionRows()).toHaveLength(2));
-    expect(location).toBe(memberAddress);
+    expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`);
+    expect(memberRow(TASK.title)?.classList.contains('active')).toBe(true);
+  });
+
+  it('opens an older conversation link that names the project with its page, and drops it from the address', async () => {
+    await mount(() => expect(page()).not.toBeNull(), `/sessions/${TASK.id}?project=${PROJECT_ID}`);
+    await until(() => expect(address).toBe(`/sessions/${TASK.id}`));
+    expect(conversationProjectPage()?.project).toBe(PROJECT_ID);
     expect(memberRow(TASK.title)?.classList.contains('active')).toBe(true);
   });
 
@@ -1530,12 +1816,12 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     await chooseView('Completed');
     await until(() => expect(projectRows()).toHaveLength(1));
     await openSessions();
-    expect(location).toBe(`/workspaces/${WORKSPACE_ID}?project=${PROJECT_ID}&view=completed`);
+    expect(shown()).toBe(`/workspaces/${WORKSPACE_ID}?project=${PROJECT_ID}&view=completed`);
     expect(pageTitles()).toEqual(expect.arrayContaining(['Plan the release', 'Build the package', 'Completed remote work']));
     expect(pageTitles()).toContain('Open remote work');
     await click(memberRow(TASK.title), TASK.title);
-    await until(() => expect(location).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}&view=completed`));
-    const address = location;
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}&view=completed`));
+    const address = shown();
     await unmount();
     await mount(() => expect(page()).not.toBeNull(), address);
     await until(() => expect(pageTitles()).toHaveLength(4));
@@ -1556,7 +1842,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     expect(header.querySelector('.session-project-page-open')?.getAttribute('aria-label')).toBe('Open Project');
     await click(page()?.querySelector('.session-folder-back'), 'the project page back');
     await until(() => expect(page()).toBeNull());
-    expect(location).not.toContain('project=');
+    expect(shown()).not.toContain('project=');
   });
 
   it('opens the project from its header, and its progress card is first in the list with no link of its own', async () => {
@@ -1564,11 +1850,14 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     await openSessions();
     const list = page()!.querySelector('.workspace-sessions')!;
     const card = list.querySelector('.session-project-page-card')!;
-    expect(list.firstElementChild, 'the card scrolls with the list, first in it').toBe(card);
+    // The column is drawn as items (SessionListWindow): the card leads its top block, the column's first item.
+    const top = list.querySelector('.session-list-item')?.firstElementChild;
+    expect(top?.classList.contains('session-list-top')).toBe(true);
+    expect(top?.firstElementChild, 'the card scrolls with the list, first in it').toBe(card);
     expect(card.querySelector('.session-project-page-progress')?.textContent).toBe('2/5 done · 1 running');
     expect(card.querySelector('a')).toBeNull();
     await click(page()?.querySelector('.session-project-page-open'), 'the header’s Open Project');
-    await until(() => expect(location).toBe(`/projects/${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/projects/${PROJECT_ID}`));
   });
 
   it('says a project nobody has started is not started, and offers the owner’s own start while nobody asked', async () => {
@@ -1679,7 +1968,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     const blocks = [...page()!.querySelectorAll('.session-project-page-card, .session-project-landing, .session-project-merge')];
     expect(blocks.map((block) => block.className.split(' ')[0]))
       .toEqual(['session-project-page-card', 'session-project-landing']);
-    const before = location;
+    const before = shown();
     await click(landing()!.querySelector('.spl-press')!, 'the landing card');
     const list = (): HTMLElement | null => document.querySelector<HTMLElement>('.landing-jobs-dialog');
     await until(() => expect(list()?.querySelector('.orbit-overlay-title')?.textContent).toBe('2 jobs in flight'));
@@ -1689,7 +1978,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     expect(list()!.textContent).toContain('Merge to main');
     // The list opens over this page rather than leaving it, and outside the card, which still holds
     // no link of its own.
-    expect(location).toBe(before);
+    expect(shown()).toBe(before);
     expect(page()!.querySelector('.session-project-page-card a')).toBeNull();
   });
 
@@ -1708,7 +1997,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     expect(landing()!.querySelector('.spl-press')!.tagName).toBe('BUTTON');
     expect(landing()!.querySelector('.spl-press')!.getAttribute('aria-haspopup')).toBeNull();
     await click(landing()!.querySelector('.spl-press')!, 'the landing card');
-    await until(() => expect(location).toBe(`/projects/${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/projects/${PROJECT_ID}`));
     expect(document.querySelector('.landing-jobs-dialog')).toBeNull();
   });
 
@@ -1730,28 +2019,101 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     Object.defineProperty(task, 'getBoundingClientRect', { configurable: true, value: () => ({ width: 400, left: 0, top: 100 }) });
     const down = new Event('touchstart', { bubbles: true, cancelable: true });
     Object.defineProperty(down, 'touches', { value: [{ clientX: 120, clientY: 130 }] });
-    const before = location;
+    const before = shown();
     await act(async () => task.dispatchEvent(down));
     await until(() => expect(menuItem('Pin')).toBeTruthy());
     const up = new Event('touchend', { bubbles: true, cancelable: true });
     Object.defineProperty(up, 'touches', { value: [] });
     await act(async () => task.dispatchEvent(up));
     expect(up.defaultPrevented, 'the release must not send the click that opens the row').toBe(true);
-    expect(location).toBe(before);
+    expect(shown()).toBe(before);
     expect(menuItem('Move')).toBeUndefined();
     await click(menuItem('Pin'), 'Pin');
     await until(() => expect(apiModule.pinSession).toHaveBeenCalledWith(TASK.id));
+  });
+
+  // A project's row is its coordinator's session row (SessionListRow): what one row kind does, the other does.
+  it('opens a phone project row’s menu on a held press, as a session row’s, and its release does not open the row', async () => {
+    mobile = true;
+    await mount();
+    const entry = projectRow();
+    Object.defineProperty(entry, 'getBoundingClientRect', { configurable: true, value: () => ({ width: 400, left: 0, top: 100 }) });
+    const down = new Event('touchstart', { bubbles: true, cancelable: true });
+    Object.defineProperty(down, 'touches', { value: [{ clientX: 120, clientY: 130 }] });
+    const before = shown();
+    await act(async () => entry.dispatchEvent(down));
+    await until(() => expect(menuItem('Sessions')).toBeTruthy());
+    expect(menuItems().map((item) => item.textContent?.trim())).toEqual(['Open Session', 'Sessions', 'Open Project', 'Pin', 'Move…']);
+    const up = new Event('touchend', { bubbles: true, cancelable: true });
+    Object.defineProperty(up, 'touches', { value: [] });
+    await act(async () => entry.dispatchEvent(up));
+    expect(up.defaultPrevented, 'the release must not send the click that opens the row').toBe(true);
+    expect(shown()).toBe(before);
+    await click(menuItem('Pin'), 'Pin');
+    await until(() => expect(apiModule.pinSession).toHaveBeenCalledWith(COORDINATOR.id));
+  });
+
+  it('fires nothing on a full rightward swipe of a phone project row', async () => {
+    mobile = true;
+    projects = [project({ startedAt: '2026-10-01T00:00:00Z' } as never)];
+    await mount();
+    await swipe(projectRow(), 300);
+    expect(apiModule.pinSession).not.toHaveBeenCalled();
+    expect(vi.mocked(apiModule.api)).not.toHaveBeenCalledWith(expect.stringMatching(/\/(pause|resume)$/), expect.anything());
+  });
+
+  it('puts Pause first on a running project row and Resume first on a paused one, in the swipe and the menu', async () => {
+    mobile = true;
+    projects = [project({ startedAt: '2026-10-01T00:00:00Z' } as never)];
+    await mount();
+    const labels = () => [...projectRow().querySelectorAll('.session-swipe-actions.leading button')].map((b) => b.getAttribute('aria-label'));
+    expect(labels()).toEqual(['Pause', 'Pin']);
+    await swipe(projectRow(), 90);
+    await click(projectRow().querySelector('.session-swipe-action.pause'), 'the swipe Pause');
+    await until(() => expect(vi.mocked(apiModule.api)).toHaveBeenCalledWith(`/projects/${PROJECT_ID}/pause`, { method: 'POST' }));
+  });
+
+  it('lists Pause first in the desktop menu group of a running project', async () => {
+    projects = [project({ startedAt: '2026-10-01T00:00:00Z' } as never)];
+    await mount();
+    await hoverProjectMenu();
+    await until(() => expect(menuItems().map((item) => item.textContent?.trim())).toEqual(['Open Session', 'Sessions', 'Open Project', 'Pause', 'Pin', 'Move…']));
+  });
+
+  it('shows Resume with the grey paused line on an owner-paused project row', async () => {
+    mobile = true;
+    projects = [project({ startedAt: '2026-10-01T00:00:00Z', pausedAt: '2026-10-04T08:00:00Z', pausedReason: 'OWNER' } as never)];
+    await mount();
+    const entry = projectRow();
+    expect([...entry.querySelectorAll('.session-swipe-actions.leading button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Resume', 'Pin']);
+    expect(entry.querySelector('.session-preview.tone-paused')?.textContent).toMatch(/^Paused · /);
+    expect(entry.querySelector('.session-project-progress.paused')).not.toBeNull();
+  });
+
+  it('gives a plain session row keyboard focus, Enter and a right-click menu, as a project row has', async () => {
+    await mount(undefined, `/sessions/${TASK.id}`);
+    for (const entry of [memberRow(LOOSE.title)!, projectRow()]) {
+      expect(entry.getAttribute('tabindex')).toBe('0');
+      expect(entry.getAttribute('role')).toBe('button');
+    }
+    const loose = memberRow(LOOSE.title)!;
+    await act(async () => loose.focus());
+    await act(async () => loose.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    await until(() => expect(shown()).toBe(`/sessions/${LOOSE.id}`));
+    await act(async () => memberRow(LOOSE.title)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    await until(() => expect(menuItem('Rename…')).toBeTruthy());
+    expect(menuItems().map((item) => item.textContent?.trim())).toContain('Move…');
   });
 
   it('returns to the originating folder with the page back button', async () => {
     mobile = true; // the page in the list's place, as a phone still has it
     folders = [FOLDER];
     rows = [LOOSE, { ...COORDINATOR, folderId: FOLDER.id }, TASK];
-    const folderAddress = `/sessions/${LOOSE.id}?folder=${FOLDER.id}`;
+    const folderAddress = `/workspaces/${WORKSPACE_ID}?folder=${FOLDER.id}`;
     await mount(undefined, folderAddress);
     await openSessions();
     await click(page()?.querySelector('.session-folder-back'), 'the project page back');
-    await until(() => expect(location).toBe(folderAddress));
+    await until(() => expect(shown()).toBe(folderAddress));
     expect(page()).toBeNull();
     expect(mounted().querySelector('.session-folder-title')?.textContent).toBe(FOLDER.name);
     expect(projectRows()).toHaveLength(1);
@@ -1763,7 +2125,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     await mount(() => expect(page()?.querySelector('.session-project-empty')?.textContent).toBe('No sessions'), `/sessions/${LOOSE.id}?project=${PROJECT_ID}`);
     expect(page()?.querySelector('.session-project-page-header')?.textContent).toContain('Project · 0 sessions');
     expect(titles()).toEqual([]);
-    expect(location).toContain(`?project=${PROJECT_ID}`);
+    expect(shown()).toContain(`?project=${PROJECT_ID}`);
   });
 
   it('renders project read failures on the same page, with the reason and a retry', async () => {
@@ -1773,7 +2135,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     await mount(() => expect(empty()?.textContent).toContain('Couldn’t load sessions'), `/sessions/${LOOSE.id}?project=${PROJECT_ID}`);
     expect(empty()!.textContent).toContain('project list unavailable');
     expect(titles()).toEqual([]);
-    expect(location).toContain(`?project=${PROJECT_ID}`);
+    expect(shown()).toContain(`?project=${PROJECT_ID}`);
     projectReadError = false;
     await click([...empty()!.querySelectorAll('button')].find((button) => button.textContent === 'Retry'), 'Retry');
     await until(() => expect(pageTitles()).toEqual([COORDINATOR.title, TASK.title]));
@@ -1790,7 +2152,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     await click(memberRow(TASK.title)?.querySelector('[aria-label="More actions"]'), 'the completed member menu');
     await until(() => expect(menuItem('Move to Open')).toBeTruthy());
     expect(menuItem('Complete')).toBeUndefined();
-    expect(location).toContain(`?project=${PROJECT_ID}`);
+    expect(shown()).toContain(`?project=${PROJECT_ID}`);
     expect(page()?.querySelector('.session-project-page-header')?.textContent).toContain('Project · 2 sessions');
   });
 
@@ -1807,7 +2169,7 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     await click(memberRow(TASK.title)?.querySelector('[aria-label="More actions"]'), 'the restored member menu');
     await until(() => expect(menuItem('Complete')).toBeTruthy());
     expect(menuItem('Move to Open')).toBeUndefined();
-    expect(location).toBe(address);
+    expect(shown()).toBe(address);
     expect(new Set(projectQueryCalls().map((params) => params.get('view')))).toEqual(new Set(['open', 'completed']));
   });
 
@@ -1821,17 +2183,21 @@ describe('project sessions page', { timeout: 60_000 }, () => {
     expect(page()?.querySelector('.session-project-page-header')?.textContent).toContain('Project · 2 sessions');
     expect(page()?.querySelector('.session-project-coordinator .session-title')?.textContent).toBe(COORDINATOR.title);
     await click(page()?.querySelector('.session-project-coordinator .session-row'), 'the coordinator row');
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}${search}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}${search}`));
     expect(pageTitles()).toEqual([COORDINATOR.title, TASK.title]);
     expect(projectQueryCalls().every((params) => params.get('projectId') === PROJECT_ID)).toBe(true);
   });
 });
 
-describe('project-specific supplemental reads', { timeout: 60_000 }, () => {
-  it('does not request extra members when the local coordinator and waiting target are available', async () => {
+describe('the workspace list’s project placement read', { timeout: 60_000 }, () => {
+  const placed = (): URLSearchParams[] => placementCalls.map((path) => new URLSearchParams(path.split('?')[1]));
+
+  it('places the list’s projects with one read, and reads no project on its own', async () => {
     rows = [LOOSE, COORDINATOR, { ...TASK, pendingApprovals: 1, waitingKind: 'OWNER_CONFIRMATION' }];
     await mount();
+    await until(() => expect(placementCalls.length).toBeGreaterThan(0));
     expect(projectQueryCalls()).toEqual([]);
+    expect(placed().every((params) => params.get('projectIds') === PROJECT_ID && params.get('view') === 'open')).toBe(true);
     expect(listCalls.some((path) => {
       const params = new URLSearchParams(path.split('?')[1]);
       return params.get('view') === 'completed' && !params.has('workspaceId') && !params.has('projectId');
@@ -1839,14 +2205,14 @@ describe('project-specific supplemental reads', { timeout: 60_000 }, () => {
   });
 
   // In the coordinator's workspace, the one place its project has a row (owner 11-07): the member waiting
-  // in another workspace is read through the project.
-  it('only supplements projects in the current list that lack a coordinator or waiting member', async () => {
+  // in another workspace comes with the placement read.
+  it('names a member waiting in another workspace from the placement read', async () => {
     rows = [LOOSE, COORDINATOR, TASK];
     remoteRows = [remote(828, 'Remote waiting question', { pendingApprovals: 1, waitingKind: 'OWNER_CONFIRMATION' })];
     await mount();
     await until(() => expect(preview()?.textContent).toContain('Remote waiting question'));
-    expect(projectQueryCalls().length).toBeGreaterThan(0);
-    expect(projectQueryCalls().every((params) => params.get('projectId') === PROJECT_ID)).toBe(true);
+    expect(projectQueryCalls()).toEqual([]);
+    expect(placed().every((params) => params.get('projectIds') === PROJECT_ID)).toBe(true);
     expect(listCalls.every((path) => {
       const params = new URLSearchParams(path.split('?')[1]);
       return params.has('workspaceId') || params.has('projectId') || params.get('limit') !== null;
@@ -1858,15 +2224,15 @@ describe('project-specific supplemental reads', { timeout: 60_000 }, () => {
     await mount();
     await chooseView('Completed');
     await until(() => expect(projectRows()).toHaveLength(1));
-    expect(projectQueryCalls().length).toBeGreaterThan(0);
-    expect(projectQueryCalls().every((params) => params.get('projectId') === PROJECT_ID)).toBe(true);
+    expect(placed().some((params) => params.get('view') === 'completed' && params.get('projectIds') === PROJECT_ID)).toBe(true);
+    expect(projectQueryCalls()).toEqual([]);
     expect(listCalls.some((path) => {
       const params = new URLSearchParams(path.split('?')[1]);
       return params.get('view') === 'completed' && !params.has('workspaceId') && !params.has('projectId') && !params.has('limit');
     })).toBe(false);
   });
 
-  it.each(['entry', 'page'])('keeps the %s query stable on unrelated events and debounces project-member updates', async (surface) => {
+  it.each(['entry', 'page'])('keeps the %s reads stable on unrelated events and reads once a window for member updates', async (surface) => {
     withControlPlane = true;
     rows = [LOOSE, COORDINATOR, TASK];
     remoteRows = [remote(829, 'Remote waiting question', { pendingApprovals: 1, waitingKind: 'OWNER_CONFIRMATION' })];
@@ -1883,7 +2249,8 @@ describe('project-specific supplemental reads', { timeout: 60_000 }, () => {
     expect(stream).toBeTruthy();
     await act(async () => stream!.onopen?.());
     await settle();
-    const countBefore = projectQueryCalls().length;
+    const projectBefore = projectQueryCalls().length;
+    const placementBefore = placementCalls.length;
     const publish = (projectId: string, sessionId: string) => stream!.onmessage?.({ data: JSON.stringify({
       type: 'session.updated', sessionId,
       data: { id: sessionId, projectMembership: { projectId, role: 'TASK' } },
@@ -1894,17 +2261,20 @@ describe('project-specific supplemental reads', { timeout: 60_000 }, () => {
       await new Promise((resolve) => setTimeout(resolve, 1_200));
     });
     await settle();
-    expect(projectQueryCalls()).toHaveLength(countBefore);
+    expect(projectQueryCalls()).toHaveLength(projectBefore);
+    expect(placementCalls).toHaveLength(placementBefore);
     await act(async () => {
       for (let i = 0; i < 5; i += 1) publish(PROJECT_ID, TASK.id);
       await new Promise((resolve) => setTimeout(resolve, 1_200));
     });
     await settle();
-    // The page's two reads, and with the list still the workspace's beside it, the entry's one.
-    expect(projectQueryCalls()).toHaveLength(countBefore + (surface === 'page' ? 3 : 1));
+    // The page's own two reads; the list's placement once, whichever surface is open beside it.
+    expect(projectQueryCalls()).toHaveLength(projectBefore + (surface === 'page' ? 2 : 0));
+    expect(placementCalls.length - placementBefore).toBeLessThanOrEqual(1);
     expect(projectQueryCalls().every((params) => params.get('projectId') === PROJECT_ID)).toBe(true);
   });
 });
+
 
 /**
  * The merge into main lives on this page (owner decision 2026-10-06): its card under the progress
@@ -1974,7 +2344,7 @@ describe('the merge into main on the project sessions page', { timeout: 60_000 }
     expect(text).toContain('Coordinator is resolving it');
     // The way to it keeps this page in the column, as the coordinator's row does.
     await click([...card()!.querySelectorAll('button')].find((button) => button.textContent === 'Open coordinator ›'), 'Open coordinator');
-    await until(() => expect(location).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
     expect(page()).not.toBeNull();
   });
 
@@ -2159,13 +2529,29 @@ describe('the project sessions page — the Landings row', () => {
     expect(mounted().textContent).not.toContain('Nothing landed today');
   });
 
+  it('draws no Landings row while the project has no line, and draws it once the line exists', async () => {
+    rows = [LOOSE, COORDINATOR, TASK, LANDING(820, 'Land · Build the package', awaiting())];
+    integrationView = { line: null, lineAbsentReason: 'NOT_DECIDED', upstreamRef: null, integratingCount: 0, queuedCount: 0, inFlight: null };
+    await mount();
+    await openSessions();
+    await until(() => expect(mounted().querySelector('.session-project-coordinator')).not.toBeNull());
+    await settle();
+    expect(section()).toBeNull();
+    await unmount();
+
+    integrationView = { line: 'PROJECT_BRANCH', lineAbsentReason: null, upstreamRef: 'main', integratingCount: 0, queuedCount: 0, inFlight: null };
+    await mount();
+    await openSessions();
+    await until(() => expect(section()).not.toBeNull());
+  });
+
   it('opens the project’s Landings window from the whole row', async () => {
     const landing = LANDING(820, 'Land · Build the package', awaiting());
     rows = [LOOSE, COORDINATOR, TASK, landing];
     await mount();
     await openSessions();
     await click(landingsRow(), 'the Landings row');
-    expect(location).toBe(`/projects/${PROJECT_ID}/landings?project=${PROJECT_ID}`);
+    expect(shown()).toBe(`/projects/${PROJECT_ID}/landings?project=${PROJECT_ID}`);
     await until(() => expect(mounted().querySelector('.landings-window')).not.toBeNull());
     expect(mounted().querySelector('.landings-window .landing-page-title')?.textContent).toBe('Landings');
     // The list stays on the project's sessions page beside it.
@@ -2229,8 +2615,7 @@ describe('the source work session’s landing label', () => {
   it('says it is landing while it moves, and opens the landing session', async () => {
     await openSource(at({}));
     expect(chip()?.textContent).toBe('Landing · checking ›');
-    // Read on a bare conversation route, so there is no list context to keep; from a project's
-    // sessions page the `?project=` rides along (LandingLink).
+    // The session alone, from any page: the console carries the list's page (LandingLink).
     expect(chip()?.getAttribute('href')).toBe(`/sessions/${LANDING}`);
     expect(chip()?.className).toContain('is-run');
     // The pill wears the ring the board draws on it (06 e); the words say the same thing.

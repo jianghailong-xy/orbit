@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
+import { countToolCalls } from '../common/run-event-tool-calls';
 import { PrismaService } from '../prisma/prisma.service';
 import { sessionUsageUnreported } from '../tasks/task-model-routing-report.service';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -33,6 +34,7 @@ import {
   hypothesisDigest,
   planAttemptClose,
 } from './attempt-budget';
+import { isReleased } from '../common/session-release';
 
 /**
  * `[K3]`: the attempt, written down.
@@ -264,12 +266,12 @@ export class SessionAttemptService {
     reason: string,
     closedAt: Date,
   ): Promise<AttemptRow | null> {
-    const [live] = await this.prisma.$queryRaw<Array<{ status: string }>>(Prisma.sql`
-      SELECT "status"::text AS "status" FROM "session"
+    const [live] = await this.prisma.$queryRaw<Array<{ finishedAt: Date | null }>>(Prisma.sql`
+      SELECT "finished_at" AS "finishedAt" FROM "session"
        WHERE "id" = ${sessionId}::uuid AND "owner_id" = ${ownerId}::uuid
     `);
     if (!live) throw new NotFoundException('session not found');
-    if (!TERMINAL_RUN_STATUS.includes(live.status)) return null;
+    if (!isReleased(live)) return null;
     const attempt = await this.bySessionId(this.prisma, ownerId, sessionId, true);
     if (!attempt) return null;
     return this.close(
@@ -395,21 +397,20 @@ export class SessionAttemptService {
       contextTokens: number | null;
       contextWindow: number | null;
       startedAt: Date | null;
-      toolCalls: bigint;
     }>>(Prisma.sql`
       SELECT s."num_turns" AS "numTurns", s."cost_usd" AS "costUsd",
              ${sessionUsageUnreported('s')} AS "usageUnknown",
              s."context_tokens" AS "contextTokens", s."context_window" AS "contextWindow",
-             s."started_at" AS "startedAt",
-             (SELECT count(*) FROM "tool_call" c WHERE c."session_id" = s."id") AS "toolCalls"
+             s."started_at" AS "startedAt"
         FROM "session" s
        WHERE s."id" = ${attempt.sessionId}::uuid AND s."owner_id" = ${attempt.ownerId}::uuid
     `);
     const startedAt = row?.startedAt ?? attempt.createdAt;
+    const toolCalls = row ? (await countToolCalls(tx, [attempt.sessionId])).get(attempt.sessionId) ?? 0 : 0;
     return {
       turns: Number(row?.numTurns ?? 0),
       wallClockMs: Math.max(0, now.getTime() - startedAt.getTime()),
-      toolCalls: Number(row?.toolCalls ?? 0n),
+      toolCalls,
       costMicros: row?.usageUnknown ? null : Math.round(Number(row?.costUsd ?? 0) * 1_000_000),
       contextTokens: row?.contextTokens ?? null,
       contextWindow: row?.contextWindow ?? null,
@@ -563,8 +564,6 @@ export class SessionAttemptService {
     return row ? toAttempt(row) : null;
   }
 }
-
-const TERMINAL_RUN_STATUS: readonly string[] = ['SUCCEEDED', 'FAILED', 'CANCELLED'];
 
 export interface AttemptRow {
   id: string;

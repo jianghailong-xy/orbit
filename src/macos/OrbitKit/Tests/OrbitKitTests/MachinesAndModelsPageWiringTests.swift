@@ -87,7 +87,9 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     func testThePageHoldsTheMocksBlocksInOrder() throws {
         let page = try XCTUnwrap(try lists().first?.code)
         let body = try slice(page, from: "List(selection:", to: ".orbitRevealSurface()")
-        try assertInOrder(body, ["if lists.settled {", "if !attention.isEmpty {", "MachinesAndModelsNeedsYouSection(",
+        try assertInOrder(body, ["if !terminals.isEmpty || lists.settled {",
+                                 "if !attention.isEmpty || !terminals.isEmpty {",
+                                 "MachinesAndModelsNeedsYouSection(",
                                  "ForEach(movable)", "RunnerSectionHeader(MachinesAndModels.machines,",
                                  "Text(MachinesAndModels.machinesDetail)", "RunnerAddSection { addingRunner = true }",
                                  "MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools,",
@@ -95,9 +97,11 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                           "the page's blocks")
         XCTAssertTrue(page.contains(".navigationTitle(title)"))
         XCTAssertTrue(page.contains("case .all:       return AppSection.runners.title"))
-        // iOS Settings shows it in two halves, Machines and Providers, as the web's Settings nav groups them.
+        // iOS Settings shows its Providers half, as the web's Settings nav has that group; the machines are
+        // Settings' own Machines group.
+        XCTAssertTrue(page.contains("enum Part { case all, providers }"))
         try assertInOrder(body, ["if part != .providers {", "ForEach(movable)", "RunnerAddSection { addingRunner = true }",
-                                 "if part != .machines {", "MachinesAndModelsPoolsSection("], "the two halves")
+                                 "MachinesAndModelsPoolsSection("], "the machines, then the pools")
         // The machines are read again while the page is up, so a row's Offline and its "N / M running"
         // never come from two different reads' worth of time.
         try assertInOrder(page, ["await runners.load()",
@@ -245,7 +249,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "SwiftUI.ShareLink(item: command)",
                       "Text(RunnerPageCopy.RUNNER_WAITING_FOR_NEW)",
                       "arrived = RunnerPageFormat.newlyOnline(runners.runners, baseline: baseline)",
-                      "try? await Task.sleep(for: .seconds(5))",
+                      "await VisibilityGate.app.pause(5)",
                       "Text(MachineSetupCopy.REGISTER_NEXT)",
                       "Button(MachineSetupCopy.START_A_SESSION) { start(arrived) }",
                       "model.startSession(onMachine: runner.id)",

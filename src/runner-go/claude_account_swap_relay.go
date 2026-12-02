@@ -266,7 +266,15 @@ func (r *claudeAccountSwapRelay) run(cmd ClaudeAccountSwapCommand) {
 	}
 	dirs := []string{filepath.Clean(def.dir), filepath.Clean(acct.dir)}
 	dirOf := func(job *ClaimedSession) string {
-		if v := strings.TrimSpace(job.Agent.Env["CLAUDE_CONFIG_DIR"]); v != "" {
+		v := strings.TrimSpace(job.Agent.Env["CLAUDE_CONFIG_DIR"])
+		if job.configOnClaim {
+			// A cold reclaim row's env is not the session's: its record names the folder its conversation is in.
+			v = ""
+			if meta := readSessionMeta(filepath.Join(runDir(job.SessionID), "meta.json")); meta != nil {
+				v = meta.ClaudeConfigDir
+			}
+		}
+		if v != "" {
 			if abs, err := absoluteFrom("", v); err == nil {
 				return abs
 			}

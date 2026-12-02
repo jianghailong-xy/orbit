@@ -27,11 +27,19 @@ import type { Prisma, Schedule, ScheduleChangeRequest, ScheduleFinding, Schedule
 import { cloudWorkspaceIds } from '../managed-runners/managed-runner-work';
 import { runReasonText } from './schedule-attention';
 import type { Envelope, EnvelopePart } from './schedule-envelope';
-import { instantOfLocal, nextDueAt, offsetAt, parseRule, runsPerWeek, type ScheduleRule } from './schedule-time';
+import { SCHEDULE_RUN_STARTED } from './schedule-start-check';
+import { instantOfLocal, nextDueAt, offsetAt, parseRule, runsPerWeek, suggestedEndAt, type ScheduleRule } from './schedule-time';
 
 type Tx = Prisma.TransactionClient;
 
 export { scheduleMayText };
+
+/**
+ * Schedules have no run limit any more (migration 1850), but macOS, iOS and Android clients shipped before that
+ * decode `runLimitMinutes` as required on a card's Costs and an envelope (§9.3), and fail the whole card without it.
+ * Every view still carries the old default for them; current clients ignore it.
+ */
+const SHIPPED_CLIENT_RUN_LIMIT_MINUTES = 30;
 
 /** "Daily 10:00", "Weekdays at 09:00", "Mondays 10:00", "Mon, Thu 10:00", "Once": the cards' short form. */
 export function scheduleRuleText(rule: ScheduleRule): string {
@@ -76,8 +84,8 @@ function envelopeLines(e: Envelope, workspace: WorkspaceRef, engine: string | nu
     may: { accessLevel: e.accessLevel, text: scheduleMayText(e.accessLevel) },
     costs: {
       runsPerWeek: e.runsPerWeek,
-      runLimitMinutes: e.runLimitMinutes,
-      text: scheduleCostsText(e.runsPerWeek, e.runLimitMinutes),
+      runLimitMinutes: SHIPPED_CLIENT_RUN_LIMIT_MINUTES,
+      text: scheduleCostsText(e.runsPerWeek),
     },
   };
 }
@@ -155,6 +163,9 @@ export function scheduleCardView(request: ScheduleChangeRequest, ctx: ScheduleCa
       timezone: string | null;
       startAt?: string | null;
       endAt?: string | null;
+      maxRuns?: number | null;
+      /** §8.5: the server proposes an end 7 days out, which Create writes unless No end was pressed. */
+      suggestedEnd?: boolean;
       baseline?: { key: string; summary?: string | null; links?: unknown[] } | null;
       findings?: string | null;
     };
@@ -192,6 +203,16 @@ export function scheduleCardView(request: ScheduleChangeRequest, ctx: ScheduleCa
         ? { key: p.baseline.key, summary: p.baseline.summary ?? null, text: p.baseline.summary ?? p.baseline.key }
         : null,
       notice: scheduleCreateNotice(p.findings),
+      // §8.5 Ends: the end the agent named, or the server's suggested one, the same local time 7 days after now (in
+      // UTC until a pressing device names the zone); Create fixes it 7 days after the press. `suggested` marks the
+      // server's; a pending card offers No end for it (allow with dropSuggestedEnd). Once allowed, the card reads what
+      // Create wrote (decide records it on the proposal): the fixed end, or none after No end. A card declined or
+      // withdrawn created nothing, so it shows no suggestion.
+      ends: p.suggestedEnd === true && request.state === 'PENDING'
+        ? { endAt: suggestedEndAt(ctx.now, p.timezone ?? 'UTC').toISOString(), maxRuns: null, suggested: true }
+        : p.endAt || p.maxRuns != null
+          ? { endAt: p.endAt ?? null, maxRuns: p.maxRuns ?? null, suggested: p.suggestedEnd === true }
+          : null,
       envelope: null,
     };
   }
@@ -271,6 +292,7 @@ export function scheduleRecordView(scheduleId: string, title: string, revision: 
     after: fields.after,
     undoOfRevision: revision.undoOfRevision,
     undoneByRevision: undoneBy,
+    askedText: revision.askedText ?? null,
     createdAt: revision.createdAt.toISOString(),
     undo: revision.revision > 1 && undoneBy === null
       ? { method: 'POST', path: `/api/schedules/${scheduleId}/undo`, body: { revision: revision.revision } }
@@ -342,6 +364,8 @@ export interface ScheduleViewNames {
   engines: Map<string, string | null>;
   /** A WHEN schedule's condition, by the schedule's id. */
   conditions?: Map<string, ScheduleConditionReading>;
+  /** The runs each schedule has started in all, by the schedule's id (§8.5); absent counts as none. */
+  runsStarted?: Map<string, number>;
 }
 
 /**
@@ -377,9 +401,18 @@ export async function scheduleViewNames(
         select: { id: true, scheduleId: true, text: true, unit: true, state: true, lastValue: true, lastSampleAt: true },
       })
     : [];
+  // §8.5: started as §4's budget counts them (scheduleRunsStarted), a retried start being the same row.
+  const started = schedules.length
+    ? await tx.scheduleRun.groupBy({
+        by: ['scheduleId'],
+        where: { scheduleId: { in: schedules.map((s) => s.id) }, ...SCHEDULE_RUN_STARTED },
+        _count: { _all: true },
+      })
+    : [];
   return {
     agents: new Map(agents.map((a) => [a.id, a.name])),
     engines,
+    runsStarted: new Map(started.map((g) => [g.scheduleId, g._count._all])),
     conditions: new Map(conditions.map((c) => [c.scheduleId!, {
       id: c.id,
       text: c.text,
@@ -394,6 +427,7 @@ export async function scheduleViewNames(
 /** A schedule as the list shows it. */
 export function scheduleView(s: Schedule, workspaces: Map<string, string>, names?: ScheduleViewNames) {
   const rule = s.rule as unknown as ScheduleRule;
+  const runsStarted = names?.runsStarted?.get(s.id) ?? 0;
   return {
     id: s.id,
     title: s.title,
@@ -409,13 +443,13 @@ export function scheduleView(s: Schedule, workspaces: Map<string, string>, names
     engine: (s.createdFromSessionId && names?.engines.get(s.createdFromSessionId)) || null,
     accessLevel: s.accessLevel,
     may: scheduleMayText(s.accessLevel),
-    runLimitMinutes: s.runLimitMinutes,
+    runLimitMinutes: SHIPPED_CLIENT_RUN_LIMIT_MINUTES,
     runsPerWeek: runsPerWeek(rule),
     envelope: {
       workspaceId: s.envelopeWorkspaceId,
       accessLevel: s.envelopeAccessLevel,
       runsPerWeek: s.envelopeRunsPerWeek,
-      runLimitMinutes: s.envelopeRunLimitMinutes,
+      runLimitMinutes: SHIPPED_CLIENT_RUN_LIMIT_MINUTES,
       commandHash: s.envelopeCommandHash,
       diagnosticCommands: s.envelopeDiagnosticCommands,
     },
@@ -426,6 +460,10 @@ export function scheduleView(s: Schedule, workspaces: Map<string, string>, names
     revision: s.revision,
     startAt: s.startAt.toISOString(),
     endAt: s.endAt?.toISOString() ?? null,
+    /** The planned end by count (§8.5), and how far along it is: clients read "3 runs left" from runsLeft. */
+    maxRuns: s.maxRuns,
+    runsStarted,
+    runsLeft: s.maxRuns === null ? null : Math.max(0, s.maxRuns - runsStarted),
     nextDueAt: s.nextDueAt?.toISOString() ?? null,
     consecutiveFailures: s.consecutiveFailures,
     createdFromSessionId: s.createdFromSessionId,

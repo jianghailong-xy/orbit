@@ -1,10 +1,10 @@
 import { hash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { PlanUsage, RunnerHeartbeatRequest, RunnerHeartbeatResponse, RunnerResources } from '@orbit/shared';
-import { OPEN_SESSION_STATUSES } from '../common/session-scheduling';
 import { sanitizeRunnerRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
+import { sessionHeldSql } from '../common/session-release';
 import { PREPARED_STATEMENT } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { sanitizePlanUsageAccounts } from '../providers/plan-usage-accounts';
@@ -15,6 +15,7 @@ import { storableBranchSha } from '../tasks/owner-confirmation-review';
 import { mergeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { runnerLinkHintsOf, runnerLinkHintsSql, type RunnerLinkHintColumns, type RunnerLinkHints } from './runner-link-hints';
 import { stripNul } from './strip-nul';
+import { RUNNER_JOB_STATES_SQL } from '../projects/in-flight-job-states';
 
 /**
  * A heartbeat the runner link's gateway forwarded, answered from runner_presence (docs/runner-link-design.md §5.7,
@@ -57,7 +58,8 @@ export type HeartbeatFactRole =
   | 'REPORT'
   /** Written on every beat by the statement that writes the beat itself (readLinkBeat, recordRunnerResources,
    *  recordRunnerBeat), so it needs no digest: the machine's resources, which change on nearly every beat, and the
-   *  sessions its background jobs hold slots for. */
+   *  sessions its background jobs hold slots for; and what is executing in each session, which replaceExecutingSets
+   *  writes on every beat that carries it. */
   | 'PRESENCE'
   /** The heartbeat route does not read it. */
   | 'UNREAD';
@@ -67,7 +69,8 @@ export type HeartbeatFactRole =
  * interface, so a member added there does not compile until it is classified here.
  *
  *   leaseOwner, draining, supervisedSessionIds   whose merges, commits, integration jobs, repository operations and
- *                                                Codex resets the beat claims, and which leases it reports lost.
+ *                                                Codex resets the beat claims, which leases it reports lost, and
+ *                                                which sessions it is asked to attach.
  *   engines                                      its change runs the signed-out notice and the finished-install
  *                                                cleanup, which read the runner row first.
  *   expiredCommitErrors                          rare, and it clears session rows the worktree snapshots write too:
@@ -81,6 +84,9 @@ export type HeartbeatFactRole =
  *   resources                                    kept on the presence row by the beat's own write (runners/runner-resources.ts).
  *   backgroundJobSessionIds                      kept on the presence row by the beat's own write, replaced on every beat
  *                                                (runners/runner-background-holders.ts).
+ *   executing, executingAt                       what runs in each supervised session, and when the runner composed it,
+ *                                                replacing the sessions' inferred sets on every beat that carries it, by its
+ *                                                own statement beside the beat's (runners/runner-executing-sets.ts).
  *   the rest but idleCapacity                    reports: the runner row's catalogues and state, its plan usage, its
  *                                                sessions' worktrees, its workspaces' directories.
  */
@@ -110,6 +116,8 @@ export const HEARTBEAT_FACTS = {
   browser: 'REPORT',
   resources: 'PRESENCE',
   backgroundJobSessionIds: 'PRESENCE',
+  executing: 'PRESENCE',
+  executingAt: 'PRESENCE',
 } as const satisfies { [K in keyof Required<RunnerHeartbeatRequest>]: HeartbeatFactRole };
 
 export type HeartbeatFactKind = keyof typeof HEARTBEAT_FACTS;
@@ -143,6 +151,7 @@ export const HEARTBEAT_DELIVERIES = {
     writers: [
       'sessions/sessions.service.ts#publishEndIntent', 'realtime/reaper.service.ts#forceFinalize',
       'realtime/reaper.service.ts#endParked', 'runner-api/runner-api.controller.ts#turnComplete',
+      'realtime/parked-session-end.ts#endIdleWorkOfDoneTask',
     ],
     pending: 'drained for an hour, or until five minutes after its session finished: every full answer carries it',
   },
@@ -153,7 +162,21 @@ export const HEARTBEAT_DELIVERIES = {
     pending: 'carried beside cancelSessionIds, for as long as it carries the session',
   },
   leaseLostSessionIds: { how: 'EVERY_BEAT', reads: 'the lease of every supervised session, by the leaseLostSessionIds rule' },
+  // A subset of leaseLostSessionIds, read with it: a released run is no longer held, so the beat counts its lease lost
+  // and reconciles in full (LEASE), which is when this is read.
+  releasedSessionIds: { how: 'EVERY_BEAT', reads: 'readReleasedLostRuns, of the leases the full answer names lost' },
+  // What makes a dormant session needed is written by the writers below, which mark; a change in what the process
+  // supervises is a DELIVERY fact (supervisedSessionIds), so the beat that names it supervised reconciles in full too.
+  attachSessionIds: {
+    how: 'MARKED',
+    writers: [
+      'sessions/sessions.service.ts#mergeToMain', 'sessions/sessions.service.ts#queueCheckoutAction',
+      'sessions/sessions.service.ts#publishEndIntent',
+    ],
+    pending: 'a session P holds for that the process does not supervise: every full answer lists it until a beat names it supervised',
+  },
   maxConcurrent: { how: 'EVERY_BEAT', reads: 'runner.max_concurrent, which the quiet answer carries' },
+  burstConcurrent: { how: 'EVERY_BEAT', reads: 'runner.burst_concurrent, which the quiet answer carries' },
   minFreeDiskMb: {
     how: 'EVERY_BEAT',
     reads: 'runner.min_free_disk_mb, which the quiet answer carries; the default floor of a managed runner whose owner set none is stated by the full reconcile alone, which every beat of a managed runner is',
@@ -184,7 +207,11 @@ export const HEARTBEAT_DELIVERIES = {
     writers: ['runners/runners.service.ts#startLogin', 'runners/runners.service.ts#submitLoginCode', 'runners/runners.service.ts#cancelLogin'],
     pending: 'a sign-in in flight',
   },
-  accountRemoveRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#removeAccount'], pending: 'a removal pending' },
+  accountRemoveRequest: {
+    how: 'MARKED',
+    writers: ['runners/runners.service.ts#removeAccount', 'runners/runners.service.ts#signOutDefault'],
+    pending: 'a removal or a Default sign-out pending',
+  },
   codexAccountRemoveRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#removeAccount'], pending: 'a removal pending' },
   claudeAccountSwapRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#setDefaultAccount'], pending: 'a Set as default swap pending' },
   installRequest: {
@@ -216,9 +243,18 @@ export const HEARTBEAT_DELIVERIES = {
     how: 'EVERY_BEAT',
     reads: "the beat's own draining flag: a word about this server, which the quiet answer to a draining beat carries as the full one does",
   },
+  capacityClaims: {
+    how: 'EVERY_BEAT',
+    reads: "nothing: a word about this server (a full runner's claim scope and its returned claims), which the quiet answer carries as the full one does",
+  },
+  sessionReleaseV1: {
+    how: 'EVERY_BEAT',
+    reads: "the apiserver's switch ORBIT_SESSION_RELEASE_V1 (run-release.ts sessionReleaseOffered): a word about this server, which the quiet answer carries as the full one does",
+  },
   postponeSelfUpdateUntil: { how: 'MARKED', writers: ['runners/runners.service.ts#postponeSelfUpdate'], pending: 'until a beat claims it' },
   selfUpdateNow: { how: 'MARKED', writers: ['runners/runners.service.ts#updateSelfNow'], pending: 'until a beat claims it' },
   clearBrowserProfile: { how: 'MARKED', writers: ['managed-runners/browser-state.ts#clear'], pending: 'until a beat claims it' },
+  openBrowser: { how: 'MARKED', writers: ['managed-runners/browser-state.ts#open'], pending: 'until a beat claims it' },
   codexRateLimitResetRequest: {
     how: 'MARKED',
     writers: ['runners/codex-rate-limit-reset.service.ts#create'],
@@ -248,6 +284,11 @@ export const HEARTBEAT_DELIVERIES = {
     how: 'MARKED',
     writers: ['runner-api/runner-subagents.controller.ts#stopRemoteSubagentRun'],
     pending: "a remote SubAgent run of the runner RUNNING, whose parent's end is read on every beat (remoteSubagentHeartbeat)",
+  },
+  stopBackgroundJobs: {
+    how: 'MARKED',
+    writers: ['sessions/sessions.service.ts#stopBackgroundJob'],
+    pending: "an owner's stop of a bg_run job still in its session's running set: every full answer lists it (backgroundJobStopsFor)",
   },
   managedSleep: { how: 'FULL_ONLY', reads: 'a managed runner is admitted by RunnerAuthGuard and reconciles in full on every beat' },
   cursorKeyChecks: {
@@ -396,6 +437,15 @@ export function periodicReconcileDue(runnerId: string, reconciledAtMs: number, n
 
 // ── The beat statement ───────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * As many sessions as a heartbeat (supervisedSessionIds) or a Welcome (runner-link-welcome.ts) may name; a body naming
+ * more is refused (400). A runner names every session it supervises on every beat, idle ones included: on 2026-11-29 a
+ * runner holding 65,535 open sessions was refused every beat at the old bound of 10,000, and with no HintState coming
+ * back it stopped claiming. Every read of the list takes it as one parameter (`ANY(uuid[])`), so what bounds it is the
+ * body: 100,000 ids are about 3.9 MB of JSON, well inside the link's 8 MiB frame and the apiserver's 10 MB body limit.
+ */
+export const MAX_SUPERVISED_SESSIONS = 100_000;
+
 /** What readLinkBeat is asked: the caller as its link token names it, and what the beat says. */
 export interface LinkBeatInput {
   runnerId: string;
@@ -425,6 +475,7 @@ export interface LinkBeatRow extends RunnerLinkHintColumns {
   managed: boolean;
   landingNamed: boolean;
   maxConcurrent: number;
+  burstConcurrent: number;
   minFreeDiskMb: number | null;
   /** Whether the presence row was written: false for a caller refused above, and for a managed runner. */
   beaten: boolean;
@@ -439,8 +490,6 @@ export interface LinkBeatRow extends RunnerLinkHintColumns {
   planUsage: unknown;
 }
 
-const OPEN_STATUSES_SQL = Prisma.raw(OPEN_SESSION_STATUSES.map((status) => `'${status}'`).join(', '));
-
 /**
  * The beat, in one statement. Admits the caller exactly as RunnerAuthGuard does for a link call — the runner exists,
  * its credential is still the one the token was minted with (the fingerprint migration 0443's trigger computes), its
@@ -448,8 +497,9 @@ const OPEN_STATUSES_SQL = Prisma.raw(OPEN_SESSION_STATUSES.map((status) => `'${s
  * managed runner's beat writes nothing here: RunnerAuthGuard admits it, with its instance, and it reconciles in full.
  *
  * Then it upserts the presence row — the process, the gateway node, the beat, LINK — leaving the change count and the
- * reconcile record as they are; a beat that comes more than RUNNER_SILENT_AFTER_MS after the one before it also keeps
- * that one as the last the runner was heard with before it lost contact (`lost_at`, migration 0450), for the reaper to
+ * reconcile record as they are; a beat that comes more than RUNNER_SILENT_AFTER_MS after the runner was last heard — its
+ * beat before, or a Welcome since (`last_heard_at`, migration 1750), the later — also keeps that instant as the
+ * last the runner was heard with before it lost contact (`lost_at`, migration 0450), for the reaper to
  * read a mass disconnection off once the runner is back. Then it reads what the answer needs: the record, how many of
  * the supervised sessions this process still holds the lease of (the leaseLostSessionIds rule: assigned to the runner,
  * open, a conversation, leased to this process), what waits for the runner (readRunnerLinkHints' three columns), the
@@ -468,7 +518,8 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
   const landingNamed = Prisma.sql`EXISTS (SELECT 1 FROM "session" s WHERE s."id" = ANY(${input.namedSessionIds}::uuid[]) AND s."owner_id" = r."owner_id" AND s."kind" = 'LANDING')`;
   const rows = await prisma.$queryRaw<LinkBeatRow[]>`${Prisma.raw(PREPARED_STATEMENT)}
     WITH caller AS (
-      SELECT r."id", r."max_concurrent" AS "maxConcurrent", r."min_free_disk_mb" AS "minFreeDiskMb",
+      SELECT r."id", r."max_concurrent" AS "maxConcurrent", r."burst_concurrent" AS "burstConcurrent",
+             r."min_free_disk_mb" AS "minFreeDiskMb",
              ${credentialHeld} AS "credentialHeld", u."disabled_at" IS NOT NULL AS "ownerDisabled",
              EXISTS (SELECT 1 FROM "managed_runner" m WHERE m."runner_id" = r."id") AS "managed", ${landingNamed} AS "landingNamed"
         FROM "runner" r JOIN "user" u ON u."id" = r."owner_id"
@@ -491,9 +542,11 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
              "link_state" = EXCLUDED."link_state",
              "resources" = ${resourcesAfterBeatSql(Prisma.sql`"runner_presence"."resources"`, input.resources ?? null)},
              "background_job_session_ids" = EXCLUDED."background_job_session_ids",
+             -- A Welcome counts as a beat here (migration 1750): a runner that reconnected within its beat gap lost nothing.
              "lost_at" = CASE
-               WHEN "runner_presence"."last_beat_at" < EXCLUDED."last_beat_at" - (${RUNNER_SILENT_AFTER_MS} * interval '1 millisecond')
-                 THEN "runner_presence"."last_beat_at"
+               WHEN GREATEST("runner_presence"."last_beat_at", "runner_presence"."last_heard_at")
+                      < EXCLUDED."last_beat_at" - (${RUNNER_SILENT_AFTER_MS} * interval '1 millisecond')
+                 THEN GREATEST("runner_presence"."last_beat_at", "runner_presence"."last_heard_at")
                ELSE "runner_presence"."lost_at"
              END
       RETURNING "changes"::text AS "changes",
@@ -502,13 +555,14 @@ export async function readLinkBeat(prisma: Pick<PrismaService, '$queryRaw'>, inp
                 (extract(epoch FROM "reconciled_at") * 1000)::float8 AS "reconciledMs",
                 (xmax = 0) AS "inserted"
     )
-    SELECT c."credentialHeld", c."ownerDisabled", c."managed", c."landingNamed", c."maxConcurrent", c."minFreeDiskMb",
+    SELECT c."credentialHeld", c."ownerDisabled", c."managed", c."landingNamed", c."maxConcurrent", c."burstConcurrent",
+           c."minFreeDiskMb",
            (b."changes" IS NOT NULL) AS "beaten", b."inserted", b."changes", b."factsHash", b."reconcileHash", b."reconciledMs",
            (extract(epoch FROM now()) * 1000)::float8 AS "nowMs",
            (SELECT count(*)::int FROM "session" s
              WHERE s."id" = ANY(${input.supervisedSessionIds}::uuid[])
                AND s."assigned_runner_id" = c."id"
-               AND s."status" IN (${OPEN_STATUSES_SQL})
+               AND ${sessionHeldSql('s')}
                AND s."kind" = 'CONVERSATION'
                AND s."inbox_lease_owner" = ${input.processId}::uuid) AS "leasesHeld",
            ${readPlanUsage} AS "planUsageRead",
@@ -566,13 +620,14 @@ export function linkBeatVerdict(
  * and no `agentDirs`, which a runner reads as "keep scanning the directories you have" — a full reconcile names them.
  */
 export function quietHeartbeatAnswer(
-  row: Pick<LinkBeatRow, 'maxConcurrent' | 'minFreeDiskMb'>,
-  extra: Pick<RunnerHeartbeatResponse, 'cursorKeyChecks'> & { linkHints?: RunnerLinkHints; draining?: boolean },
+  row: Pick<LinkBeatRow, 'maxConcurrent' | 'burstConcurrent' | 'minFreeDiskMb'>,
+  extra: Pick<RunnerHeartbeatResponse, 'cursorKeyChecks'> & { linkHints?: RunnerLinkHints; draining?: boolean; sessionRelease?: boolean },
 ): RunnerHeartbeatResponse & { linkHints?: RunnerLinkHints } {
   return {
     cancelSessionIds: [],
     leaseLostSessionIds: [],
     maxConcurrent: row.maxConcurrent,
+    burstConcurrent: row.burstConcurrent,
     minFreeDiskMb: row.minFreeDiskMb,
     mergeRequests: [],
     commitRequests: [],
@@ -580,6 +635,10 @@ export function quietHeartbeatAnswer(
     // As the full answer says it, to a draining beat: a runner draining for an update reads its absence as an
     // older server (runner-go drainClaimScope).
     ...(extra.draining ? { drainScopedClaims: true } : {}),
+    // As the full answer says it: a full runner names the claims it can start, and gives back one it cannot.
+    capacityClaims: true,
+    // As the full answer says it: a runner that reads no such word declares SESSION_RELEASE_V1 on nothing it sends.
+    ...(extra.sessionRelease ? { sessionReleaseV1: true } : {}),
     ...(extra.cursorKeyChecks && extra.cursorKeyChecks.length > 0 ? { cursorKeyChecks: extra.cursorKeyChecks } : {}),
     ...(extra.linkHints ? { linkHints: extra.linkHints } : {}),
   };
@@ -660,7 +719,7 @@ export async function writeLinkBeatReports(
     const selfUpdate = sanitizeRunnerSelfUpdate(dto.selfUpdate);
     sets.push(selfUpdate ? Prisma.sql`"self_update" = ${JSON.stringify(selfUpdate)}::jsonb` : Prisma.sql`"self_update" = NULL`);
   }
-  let planUsage: { merged: string; order: ReturnType<typeof mergeHeartbeatPlanUsage>['order'] } | null = null;
+  let planUsage: { merged: string; orders: ReturnType<typeof mergeHeartbeatPlanUsage>['orders'] } | null = null;
   if (has('planUsage') && dto.planUsage != null) {
     const merge = mergeHeartbeatPlanUsage(
       input.storedPlanUsage,
@@ -668,7 +727,7 @@ export async function writeLinkBeatReports(
       input.leaseOwner,
       input.now,
     );
-    planUsage = { merged: JSON.stringify(merge.planUsage), order: merge.order };
+    planUsage = { merged: JSON.stringify(merge.planUsage), orders: merge.orders };
     const unchanged = input.storedPlanUsage == null
       ? Prisma.sql`(r."plan_usage" IS NULL OR r."plan_usage" = 'null'::jsonb)`
       : Prisma.sql`r."plan_usage" = ${JSON.stringify(input.storedPlanUsage)}::jsonb`;
@@ -717,7 +776,7 @@ export async function writeLinkBeatReports(
     SELECT ${planUsageStored} AS "planUsageStored", (SELECT count(*) FROM facts)::int AS "recorded"
   `;
   const written = rows[0]?.planUsageStored === true;
-  if (planUsage?.order != null && written) countCodexResetSnapshotWrite('heartbeat', planUsage.order);
+  if (planUsage && written) for (const order of planUsage.orders) countCodexResetSnapshotWrite('heartbeat', order);
   return { planUsageStored: written };
 }
 
@@ -801,7 +860,7 @@ function worktreeSnapshotsSql(runnerId: string, leaseOwner: string | null, sessi
              "branchSha" text, "branchShaGiven" boolean, "branchShaRaw" text, "branchMergedGiven" boolean, "branchMerged" boolean)
      WHERE s."id" = v."sessionId"
        AND s."assigned_runner_id" = ${runnerId}::uuid
-       AND s."status" IN (${OPEN_STATUSES_SQL})
+       AND ${sessionHeldSql('s')}
        AND s."kind" = 'CONVERSATION'
        ${leaseOwner ? Prisma.sql`AND s."inbox_lease_owner" = ${leaseOwner}::uuid` : Prisma.empty}
        AND ${after}
@@ -850,7 +909,11 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[], after:
       FROM jsonb_to_recordset(${JSON.stringify([...byId.values()].sort(byKey('agentId')))}::jsonb) AS v(
              "agentId" uuid, "exists" boolean, "isGitGiven" boolean, "isGit" boolean, "freeBytes" bigint, "totalBytes" bigint,
              "learnRepoUrl" boolean, "workDir" text, "repoUrl" text)
-     WHERE w."id" = v."agentId" AND w."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL AND ${after}
+     WHERE w."id" = v."agentId" AND w."runner_id" = ${runnerId}::uuid AND w."deleted_at" IS NULL
+       -- Never the owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7d), as the heartbeat route
+       -- writes it: its directory is the mounted drive, whose top-level .git is no repository of the workspace's and
+       -- whose quota is no free disk, so whatever a runner not yet updated reports of it is not written.
+       AND w."system_purpose" IS NULL AND ${after}
     RETURNING 1`;
 }
 
@@ -890,7 +953,7 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
         SELECT 1 FROM "project_integration_job" j
           JOIN "session" s ON s."id" = j."session_id"
           JOIN "workspace" w ON w."id" = s."workspace_id"
-         WHERE w."runner_id" = ${runnerId}::uuid AND j."state" IN ('QUEUED', 'RUNNING')
+         WHERE w."runner_id" = ${runnerId}::uuid AND j."state" IN ${RUNNER_JOB_STATES_SQL}
       )
       OR EXISTS (
         SELECT 1 FROM "owner_request_secret" g
@@ -938,6 +1001,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
   return (
     answer.cancelSessionIds.length > 0
     || (answer.leaseLostSessionIds?.length ?? 0) > 0
+    || (answer.attachSessionIds?.length ?? 0) > 0
     || (answer.mergeRequests?.length ?? 0) > 0
     || (answer.commitRequests?.length ?? 0) > 0
     || (answer.artifactRequests?.length ?? 0) > 0
@@ -945,6 +1009,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || (answer.wikiRepoOps?.length ?? 0) > 0
     || (answer.remoteSubagentRuns?.length ?? 0) > 0
     || (answer.stopSubagentRunIds?.length ?? 0) > 0
+    || (answer.stopBackgroundJobs?.length ?? 0) > 0
     || (answer.mainCheckoutRequests?.length ?? 0) > 0
     || (answer.cursorKeyChecks?.length ?? 0) > 0
     || (answer.secretGrantsRemoving?.length ?? 0) > 0
@@ -965,6 +1030,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || answer.postponeSelfUpdateUntil !== undefined
     || answer.selfUpdateNow === true
     || answer.clearBrowserProfile === true
+    || answer.openBrowser !== undefined
   );
 }
 

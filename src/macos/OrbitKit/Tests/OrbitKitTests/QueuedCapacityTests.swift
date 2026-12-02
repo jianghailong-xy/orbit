@@ -56,6 +56,36 @@ final class QueuedCapacityTests: XCTestCase {
         ]
     }
 
+    /// docs/mocks/runner-full-popover ④, case for case with web `capacityHeldPop`'s spec.
+    static func pops() throws -> [QueuedCapacity.Pop] {
+        [
+            QueuedCapacity.pop(try row("runner_at_capacity", active: 12, limit: 12, held: 4), machine: "HPC"),
+            QueuedCapacity.pop(try row("runner_at_capacity", active: 2, limit: 2, held: 1), machine: "HPC"),
+            QueuedCapacity.pop(try row("runner_at_capacity", held: 0), machine: "Mr. X"),
+            QueuedCapacity.pop(try row("runner_at_capacity", active: 17, limit: 16, held: 0), machine: "HPC"),
+            QueuedCapacity.pop(try row("runner_at_capacity", active: nil, limit: nil, held: nil), machine: "HPC"),
+            QueuedCapacity.pop(try row("tree_at_capacity", active: 3, limit: 3, held: 2), machine: "HPC"),
+        ]
+    }
+
+    func testThePopoverLeadsWithTheCountAndDrawsAMeter() throws {
+        let p = try Self.pops()
+        XCTAssertEqual(p[0], QueuedCapacity.Pop(headline: "HPC is using all 12 slots",
+                                                meter: .init(turns: 8, jobs: 4, limit: 12),
+                                                legend: ["8 running a turn", "4 background jobs"],
+                                                when: "Sent as soon as one frees up."))
+        XCTAssertEqual(p[1].legend, ["1 running a turn", "1 background job"])
+        XCTAssertEqual(p[2], QueuedCapacity.Pop(headline: "Mr. X is running 16 of 16 sessions",
+                                                meter: .init(turns: 16, jobs: 0, limit: 16), legend: [],
+                                                when: "Sent as soon as one finishes."))
+        XCTAssertEqual(p[3].meter, .init(turns: 17, jobs: 0, limit: 16))
+        XCTAssertEqual(p[4], QueuedCapacity.Pop(headline: "HPC is using all its slots", meter: nil, legend: [],
+                                                when: "Sent as soon as one frees up."))
+        XCTAssertEqual(p[5], QueuedCapacity.Pop(headline: "This run is already using all its slots (3/3)",
+                                                meter: .init(turns: 3, jobs: 0, limit: 3), legend: [],
+                                                when: "Sent as soon as one of its sessions finishes."))
+    }
+
     func testThePopoverCountsTurnsAndSlotsHeldByJobsApart() throws {
         XCTAssertEqual(try Self.sentences(), [
             "HPC is using all 16 slots: 10 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.",

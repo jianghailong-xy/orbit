@@ -14,6 +14,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import io.orbitd.android.cards.LocalSettingsAnchor
+import io.orbitd.android.cards.SettingChangedLine
+import io.orbitd.android.cards.settingRow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -31,11 +34,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
-import io.orbitd.android.core.cards.TerminalsApi
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.composer.ManagementGithub
+import io.orbitd.android.composer.FollowManagedRunner
+import io.orbitd.android.composer.ManagedRunner
+import io.orbitd.android.composer.rememberManagedRunner
+import androidx.compose.runtime.saveable.rememberSaveable
 import io.orbitd.android.navigation.*
 import io.orbitd.android.translation.TranslationCopy
 import kotlinx.coroutines.CancellationException
@@ -43,25 +49,38 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 /** Settings' own pages; "workspace" is the workspace list's gear, "profile" the header's edit card and "account" the Profile row's page;
- * "machines" and "providers" are the two halves of the Machines & models page, whose pool and key pages ("machines-and-models" with a
- * record) are one push further. */
+ * "providers" is the Providers half of the Machines & models page, whose pool and key pages ("machines-and-models" with a
+ * record) are one push further, as is Providers' Model routing ("model-routing"); the machines are listed on the Settings home itself. */
 @Composable
 fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit, terminalsChanged: Long = 0L) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit) {
+    // An `orbit-settings:` link names the row it opened Settings for (route.recordId): its page scrolls to it and flashes it.
+    CompositionLocalProvider(LocalSettingsAnchor provides route.recordId) { SettingsPages(api, route, revision, open, back, logout, changed,
+        workspaceDeleted, deviceAlerts, notifications, about) }
+}
+
+@Composable
+private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
+    logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit) {
     when (route.id) {
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
         "password" -> ChangePassword(api)
         "machines-and-models" -> MachinesAndModelsSettings(api, revision, route.recordId, open, back)
+        // No Settings row opens it now (the list holds the machines); a task's Open account and an orbit://settings/machines link still do.
         "machines" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.MACHINES)
         "providers" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS)
+        "model-routing" -> ModelRoutingPage(api, revision)
         "sessions" -> SessionSettingsPage(api, revision)
-        "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed)
+        "workspace" -> WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open)
         "sharing" -> SharingSettings(api, revision, open)
         "github" -> GithubSettingsPage(remember(api) { ManagementGithub(api) }, revision)
         "access-tokens" -> AccessTokensSettings(api, revision)
-        "terminals" -> TerminalsSettings(api, revision, terminalsChanged)
+        // The account-wide Terminals page is gone (docs/mocks/terminals-on-machine-page): each machine's page lists its own, so an old
+        // route to it opens Machines & models.
+        "terminals" -> MachinesAndModelsSettings(api, revision, null, open, back)
         "share" -> route.recordId?.split(':', limit = 2)?.takeIf { it.size == 2 }?.let { (kind, id) -> ShareResourceSettings(api, revision, kind, id) }
         "admin" -> AdminSettings(api, revision, route.recordId, open, back)
         "notifications" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -75,7 +94,7 @@ fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: 
             about()
             TextButton(onClick = { open(OrbitRoute(Destination.BUILD)) }) { Text("Build information") }
         }
-        else -> SettingsHome(api, revision, open, logout, deviceAlerts, terminalsChanged)
+        else -> SettingsHome(api, revision, open, logout, deviceAlerts)
     }
 }
 
@@ -89,9 +108,9 @@ fun settingsTitle(page: String?, record: String? = null): String = when (page) {
         record != null -> poolTitle(record.substringAfter(':'))
         else -> null
     } ?: MachinesAndModels.TITLE
-    "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS
+    "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS; "model-routing" -> ModelRouting.TITLE
     "sessions" -> GENERAL; "workspace" -> "Workspace settings"; "sharing" -> "Shared links"; "access-tokens" -> AccessTokens.TITLE
-    "terminals" -> Terminals.TITLE; "github" -> GithubCopy.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
+    "terminals" -> MachinesAndModels.TITLE; "github" -> GithubCopy.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
 }
 
 /** SettingsHome.runnersValue: "3 of 4 online" — how many of the account's machines can take work right now. */
@@ -123,16 +142,16 @@ internal const val SESSION_ORCHESTRATION_HINT = "Sessions in every workspace can
 internal const val SUGGESTED_REPLIES = "Suggested replies"
 internal const val SUGGESTED_REPLIES_HINT = "When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account."
 
-/** SettingsCopy's smart model selection switch: its name doesn't say what it does, so the web's hint is its footer on the Sessions
- * page. */
-internal const val SMART_MODEL_SELECTION = "Smart model selection"
-internal const val SMART_MODEL_SELECTION_HINT = "Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Every SubAgent, and the task runs of Agents you turn this on for, run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's."
+/** The smart model selection switch, on Providers › Model routing as the web's ModelRoutingPage has it: its name doesn't say what it
+ * does, so the web's hint is under it. */
+internal const val SMART_MODEL_SELECTION = "Route by tier"
+internal const val SMART_MODEL_SELECTION_HINT = "Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's."
 
 /** UserPreferences.smartModelSelection: off only for an explicit boolean false; absent, or anything else, reads as on. */
 internal fun smartModelSelection(preferences: JsonObject?): Boolean =
     (preferences?.get("modelRouting") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull != false
 
-/** SettingsCopy's Optimize For row, directly below Smart model selection (board docs/mocks/routing-mode-account/01-account-wide-optimize-for.png):
+/** The Optimize For row, directly below Route by tier on Model routing (board docs/mocks/routing-mode-account/01-account-wide-optimize-for.png):
  * the account-wide preference `preferences.optimizeFor`, one segmented control for every Agent at once. */
 internal const val OPTIMIZE_FOR = "Optimize For"
 internal const val OPTIMIZE_FOR_DETAIL = "What to favour when a model is picked at a tier."
@@ -157,7 +176,7 @@ internal const val SETTINGS_SIGN_OUT_TITLE = "Sign out?"
 /** One preference key written alone, as Settings and its Sessions page write theirs. What the server then has, read back after the
  * write, is what the whole app follows: the theme, smart model selection and session recaps each have a page-wide answer. */
 @Composable
-private fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord): (String, JsonPrimitive) -> Unit {
+internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord): (String, JsonPrimitive) -> Unit {
     val appearance = LocalAppearanceChanged.current
     val smartSelectionChanged = LocalSmartSelectionChanged.current
     val recapsChanged = LocalSessionRecapsChanged.current
@@ -179,46 +198,58 @@ private fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord):
     }
 }
 
-/** The account, then SettingsHome's groups — Personal, then Machines, then Providers, the web Settings nav's — then About (Android
- * only: its updates) and Sign out: iOS's Settings list (docs/mocks/ios-settings-web-groups, 1A 2A 3A). */
+/** The account, then SettingsHome's groups — Personal, Machines (each machine listed, one tap from here, then Add machine), Integrations
+ * (GitHub), then Providers — then About (Android only: its updates) and Sign out: iOS's Settings list. */
 @Composable
 private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit, logout: () -> Unit,
-    deviceAlerts: () -> Boolean?, terminalsChanged: Long) {
+    deviceAlerts: () -> Boolean?) {
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
     val user = record.value as? JsonObject
     val preferences = user?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
     val photo = rememberAccountPhoto(api, user)
-    // The Machines and Providers rows' values are what their pages' Needs you holds: the machines, and the pools — a Codex one of the
-    // account's own with its people and keys, which say whether it can run. Machines' is shown once the machines are read, as on iOS.
-    var runners by remember(api) { mutableStateOf<List<JsonObject>?>(null) }
-    // Read with the machines: a machine with no coding CLI signed in needs you unless a workspace there runs on a key.
-    var workspaces by remember(api) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    // The Machines header's value and the Providers row's are what their pages' Needs you holds: the machines, and the pools — a Codex one
+    // of the account's own with its people and keys, which say whether it can run. Machines' is shown once the machines are read, as on iOS.
     val machinesAndModels = remember(api) { MachinesAndModelsModel(api) }
+    val machines = machinesAndModels.machines
+    val runners = machines.runners.takeIf { machines.loaded }
+    // Read with the machines: a machine with no coding CLI signed in needs you unless a workspace there runs on a key.
+    val workspaces = machines.workspaces
+    val scope = rememberCoroutineScope()
+    val now = rememberNow()
+    val resumed = rememberResumed()
+    var adding by rememberSaveable { mutableStateOf(false) }
+    val notice = remember { Notice() }
+    // The Orbit Cloud setup card above the machines, under the Machines & models page's own condition.
+    val managed = rememberManagedRunner(api, ask = true)
+    FollowManagedRunner(managed, follow = resumed && managed.shown != null)
+    var confirmingSetup by remember { mutableStateOf(false) }
+    val managedStatus = managed.shown?.status
+    val managedRunnerId = managedStatus?.runnerId?.let { id -> machines.runners.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("id") }
+    val managedRow = ManagedRunner.row(managedRunnerId, managedStatus)
+    fun setUp() = scope.launch {
+        managed.ensure()
+        managed.refusal?.let { notice.show(it); return@launch }
+        machines.load()
+        managed.shown?.status?.runnerId?.let { open(OrbitRoute(Destination.RUNNER, it)) }
+    }
+    val terminalRequests = rememberLiveTerminalRequests(remember(api) { TerminalRequestStore.of(api) })
     var sharedLinks by remember(api) { mutableStateOf<String?>(null) }
     var accessTokens by remember(api) { mutableStateOf<String?>(null) }
-    var terminals by remember(api) { mutableStateOf<String?>(null) }
     var alerts by remember { mutableStateOf(deviceAlerts()) }
     var signingOut by remember { mutableStateOf(false) }
-    var resumed by remember { mutableIntStateOf(0) }
+    var resumedCount by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumed++ }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) resumedCount++ }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(api, revision, resumed) {
+    LaunchedEffect(api, revision, resumedCount) {
         alerts = deviceAlerts()
         // Each row's value is its own read; only an answer the server gave is shown.
-        launch {
-            try {
-                val machines = providerObjects(api.get("runners"))
-                workspaces = try { providerObjects(api.get("workspaces")) } catch (e: CancellationException) { throw e } catch (_: Exception) { workspaces }
-                runners = machines
-            }
-            catch (e: CancellationException) { throw e } catch (_: Exception) { }
-        }
+        launch { machines.load() }
         launch { machinesAndModels.loadPools() }
         launch { machinesAndModels.loadShared() }
         launch {
@@ -230,12 +261,8 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
     }
-    // A terminal approved or revoked anywhere moves this row's count, and nothing else on the page.
-    LaunchedEffect(api, revision, resumed, terminalsChanged) {
-        try { terminals = Terminals.settingsValue(TerminalsApi(api.session, api.handle).list().size) }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { }
-    }
     fun page(id: String) = open(OrbitRoute(Destination.SETTINGS, id))
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         val name = user?.text("name")?.ifBlank { null } ?: user?.text("email").orEmpty()
         Column(Modifier.fillMaxWidth().clickable(enabled = user != null, role = Role.Button) { page("profile") }
@@ -267,28 +294,50 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             SettingsLink(GENERAL, R.drawable.ic_settings) { page("sessions") }
             SettingsLink("Notifications", R.drawable.ic_bell, when (alerts) { true -> "On"; false -> "Off"; null -> "Unavailable" }) { page("notifications") }
             SettingsPicker("Appearance", R.drawable.ic_appearance, preferences.text("theme").ifBlank { "system" },
-                listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready) { preference("theme", JsonPrimitive(it)) }
+                listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
+                Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
+            SettingChangedLine("theme", user, preference)
             SettingsLink(SETTINGS_PROFILE, R.drawable.ic_person) { page("account") }
             SettingsLink("Shared links", R.drawable.ic_link, sharedLinks) { page("sharing") }
             SettingsLink(AccessTokens.TITLE, R.drawable.ic_key, accessTokens) { page("access-tokens") }
-            SettingsLink(Terminals.TITLE, R.drawable.ic_terminal, terminals) { page("terminals") }
         }
-        // Integrations → GitHub, between Personal and Machines as the web's settings nav groups it (docs/github-workspace-design.md §8).
+        // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
+        // machine. What needs a person is said in amber on the header.
+        val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId }).count { it.isMachine } +
+            terminalRequests.size
+        SettingsGroup(MachinesAndModels.MACHINES, trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it) },
+            trailingColor = if (needsYou > 0) Ink.amber else null) {
+            managed.shown?.takeIf { it.display.ensure && it.display.kind == "setup" }?.let { shown ->
+                Box(Modifier.padding(horizontal = 16.dp)) {
+                    ManagedRunnerEntryRow(shown.display, busy = managed.busy) {
+                        // An account with a machine or a workspace is asked first (D3); a new one sets it up at once.
+                        if (machines.runners.isNotEmpty() || machines.workspaces.isNotEmpty()) confirmingSetup = true else setUp()
+                    }
+                }
+                if (machines.loaded && machines.runners.isNotEmpty()) HorizontalDivider()
+            }
+            if (machines.loaded && machines.runners.isNotEmpty()) Box(Modifier.padding(horizontal = 16.dp)) {
+                // Open-only rows (owner, 2026-11-30): removing and reordering stay on the machine's page and Machines & models.
+                // Names in the label colour, as iOS draws them: the group's surface would otherwise grey them.
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    MachineRows(machines, now, { id -> open(OrbitRoute(Destination.RUNNER, id)) }, managedStatus, remove = null)
+                }
+            }
+            if (machines.loaded) HorizontalDivider()
+            ListItem(headlineContent = { Text(MachinesAndModels.ADD_MACHINE, color = MaterialTheme.colorScheme.primary) }, colors = settingsRowColors(),
+                leadingContent = { Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
+                modifier = Modifier.clickable(role = Role.Button) { adding = true })
+        }
+        // Integrations → GitHub, between Machines and Providers as the web's settings nav groups it (docs/github-workspace-design.md §8).
         SettingsGroup(GithubCopy.INTEGRATIONS, footer = GithubCopy.GITHUB_ROW_HINT) {
             SettingsLink(GithubCopy.TITLE, R.drawable.ic_github) { page("github") }
         }
-        // No header over either: each group's one row says its name (SettingsHome.header). What needs a person is said in amber.
-        val now = System.currentTimeMillis()
-        SettingsGroup(null) {
-            val needsYou = runners?.let { machinesAndModels.attention(it, workspaces, now).count { item -> item.isMachine } } ?: 0
-            SettingsLink(MachinesAndModels.MACHINES, R.drawable.ic_runner, runners?.let { MachinesAndModels.settingsValue(needsYou, it) },
-                valueColor = if (needsYou > 0) Ink.amber else null) { page("machines") }
-        }
+        // No header over Providers: its one row says its name (SettingsHome.header).
         SettingsGroup(null) {
             // Only once both pool lists have answered, and only what needs you: the pools have no count of their own to show.
-            val needsYou = if (machinesAndModels.poolsSettled)
+            val poolsNeedYou = if (machinesAndModels.poolsSettled)
                 settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }) else null
-            SettingsLink(SETTINGS_PROVIDERS, R.drawable.ic_cloud, needsYou, valueColor = Ink.amber) { page("providers") }
+            SettingsLink(SETTINGS_PROVIDERS, R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
         }
         Spacer(Modifier.height(20.dp))
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
@@ -299,6 +348,14 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             ListItem(headlineContent = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, colors = settingsRowColors(),
                 modifier = Modifier.clickable(role = Role.Button) { signingOut = true })
         }
+    }
+    notice.Host(Modifier.align(Alignment.BottomCenter))
+    }
+    if (confirmingSetup) ManagedRunnerSetupConfirm(onDismiss = { confirmingSetup = false }) { confirmingSetup = false; setUp() }
+    if (adding) AddRunnerDialog(api, onDismiss = { adding = false }) { id ->
+        adding = false
+        val ws = machines.workspacesOf(id).firstOrNull()?.text("id")
+        open(OrbitRoute(Destination.DRAFT, workspaceId = ws, id = if (ws == null) id else null))
     }
     if (signingOut) AlertDialog(onDismissRequest = { signingOut = false }, title = { Text(SETTINGS_SIGN_OUT_TITLE) },
         confirmButton = { TextButton(onClick = { signingOut = false; logout() }) { Text("Sign out", color = MaterialTheme.colorScheme.error) } },
@@ -320,9 +377,8 @@ private fun ProfileSettingsPage(api: ManagementApi, revision: Long, open: (Orbit
 }
 
 /** iOS's General page (SessionSettings): the account's session settings, in iOS's order, each in a group of its own with the
- * web's hint as its footer (docs/mocks/ios-settings-order, 2A), and the account-wide Optimize For below Smart model selection
- * (docs/mocks/routing-mode-account/01-account-wide-optimize-for.png). Each is written alone the moment it moves; absent on the
- * server means on. */
+ * web's hint as its footer (docs/mocks/ios-settings-order, 2A). Route by tier and Optimize For are on Providers › Model routing, as
+ * the web has them. Each is written alone the moment it moves; absent on the server means on. */
 @Composable
 private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
@@ -330,50 +386,34 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
     val preference = rememberPreferenceWrite(api, record)
     val preferences = (record.value as? JsonObject)?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
     fun on(key: String) = (preferences[key] as? JsonPrimitive)?.booleanOrNull != false
+    val user = record.value as? JsonObject
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
         SettingsGroup(null, footer = DEFAULT_PERMISSION_HINT) {
             SettingsPicker("Default permission", null, preferences.text("defaultPermissionMode").ifBlank { "auto" }, personalPermissions,
-                record.ready) { preference("defaultPermissionMode", JsonPrimitive(it)) }
+                record.ready, Modifier.settingRow("defaultPermissionMode")) { preference("defaultPermissionMode", JsonPrimitive(it)) }
+            SettingChangedLine("defaultPermissionMode", user, preference)
         }
         // Settings › Translation (docs/mocks/session-translation, frame 9): one account-wide switch, absent = off, and the language
         // the owner writes and reads in, and the one agents work in, both picked from the one list.
         TranslationGroup(record.value as? JsonObject, record.ready) { key, value -> preference(key, value) }
         SettingsGroup(null, footer = SESSION_ORCHESTRATION_HINT) {
-            SettingsSwitch("Session orchestration", on("enableOrchestration"), record.ready) { preference("enableOrchestration", JsonPrimitive(it)) }
-        }
-        // On unless the account turned it off; written alone (iOS 9fb3ae6ee).
-        SettingsGroup(null, footer = SMART_MODEL_SELECTION_HINT) {
-            SettingsSwitch(SMART_MODEL_SELECTION, smartModelSelection(preferences), record.ready) { preference("modelRouting", JsonPrimitive(it)) }
-        }
-        // Account-wide, one answer for every Agent (docs/mocks/routing-mode-account/01-account-wide-optimize-for.png): absent reads
-        // as Balance, and a segment writes the preference alone the moment it moves, as the switch above does. Only smart model
-        // selection reads it, so it shows only while that is on (owner, 2026-11-20); the saved value is kept while it is off.
-        if (smartModelSelection(preferences)) SettingsGroup(null) {
-            ListItem(headlineContent = { Text(OPTIMIZE_FOR) }, colors = settingsRowColors(),
-                supportingContent = { Text(OPTIMIZE_FOR_DETAIL) })
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                OPTIMIZE_FOR_VALUES.forEachIndexed { index, value ->
-                    SegmentedButton(selected = optimizeFor(preferences) == value, onClick = { preference("optimizeFor", JsonPrimitive(value)) },
-                        enabled = record.ready, shape = SegmentedButtonDefaults.itemShape(index, OPTIMIZE_FOR_VALUES.size), icon = {},
-                        // M3's 12dp a side clips "Intelligence" on a 393dp phone.
-                        contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text(value.replaceFirstChar { it.uppercase() }, maxLines = 1)
-                    }
-                }
-            }
+            SettingsSwitch("Session orchestration", on("enableOrchestration"), record.ready, Modifier.settingRow("enableOrchestration")) { preference("enableOrchestration", JsonPrimitive(it)) }
+            SettingChangedLine("enableOrchestration", user, preference)
         }
         // The engine's guess at the next message after a Claude turn (docs/prompt-suggestions-design.md).
         SettingsGroup(null, footer = SUGGESTED_REPLIES_HINT) {
-            SettingsSwitch(SUGGESTED_REPLIES, on("promptSuggestions"), record.ready) { preference("promptSuggestions", JsonPrimitive(it)) }
+            SettingsSwitch(SUGGESTED_REPLIES, on("promptSuggestions"), record.ready, Modifier.settingRow("promptSuggestions")) { preference("promptSuggestions", JsonPrimitive(it)) }
+            SettingChangedLine("promptSuggestions", user, preference)
         }
         // Prompt optimizer (docs/mocks/prompt-optimizer, frame 1): under Suggested replies, off by default; a server without a DeepSeek
         // key draws it disabled with frame 1b's notice (iOS SessionSettings' promptOptimizerSection).
-        PromptOptimizerGroup(record.value as? JsonObject, record.ready) { preference("promptOptimizer", JsonPrimitive(it)) }
+        PromptOptimizerGroup(record.value as? JsonObject, record.ready, undo = preference) { preference("promptOptimizer", JsonPrimitive(it)) }
         // The server's rolling recap on a session's list row (0418). One switch for the whole account, so turning it off holds on
         // the phone and on the web at once — the moment the server has taken the change, the lists behind Settings redraw without it.
         SettingsGroup(null, footer = SESSION_RECAPS_HINT) {
-            SettingsSwitch(SESSION_RECAPS, sessionRecapsEnabled(preferences), record.ready) { preference("recaps", JsonPrimitive(it)) }
+            SettingsSwitch(SESSION_RECAPS, sessionRecapsEnabled(preferences), record.ready, Modifier.settingRow("recaps")) { preference("recaps", JsonPrimitive(it)) }
+            SettingChangedLine("recaps", user, preference)
         }
     }
 }
@@ -383,15 +423,18 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
 private fun SettingsIcon(icon: Int) = Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.onSurface)
 
 @Composable
-private fun settingsRowColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
+internal fun settingsRowColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
 
 /** A group of rows under its header — none where its one row says the name (SettingsHome.header) — and, where it has one, the line
  * under it (SettingsHome.footer). */
 @Composable
-private fun SettingsGroup(title: String?, footer: String? = null, rows: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String?, footer: String? = null, trailing: String? = null, trailingColor: Color? = null, rows: @Composable ColumnScope.() -> Unit) {
     if (title != null) {
-        Text(title, Modifier.padding(start = 16.dp, top = 20.dp, bottom = 6.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+            Text(title, Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            trailing?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = trailingColor ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+        }
     } else {
         Spacer(Modifier.height(20.dp))
     }
@@ -418,9 +461,10 @@ private fun SettingsValue(title: String, icon: Int, value: String) {
 /** A menu on the row itself, as iOS's pickers are; a write goes out only for a different value. No glyph on the Sessions page, as
  * iOS draws none there. */
 @Composable
-private fun SettingsPicker(title: String, icon: Int?, current: String, options: List<Pair<String, String>>, enabled: Boolean, select: (String) -> Unit) {
+internal fun SettingsPicker(title: String, icon: Int?, current: String, options: List<Pair<String, String>>, enabled: Boolean,
+    modifier: Modifier = Modifier, select: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier) {
         ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), leadingContent = icon?.let { { SettingsIcon(it) } },
             trailingContent = { Text(options.firstOrNull { it.first == current }?.second ?: current, color = MaterialTheme.colorScheme.onSurfaceVariant) },
             modifier = Modifier.clickable(enabled = enabled, role = Role.DropdownList) { expanded = true })
@@ -433,12 +477,13 @@ private fun SettingsPicker(title: String, icon: Int?, current: String, options: 
     }
 }
 
-/** The Sessions page's switch: the row is the switch, its hint the group's footer. */
+/** The Sessions page's switch: the row is the switch, its hint the group's footer — or, given [detail], the line under its title. */
 @Composable
-private fun SettingsSwitch(title: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(),
+internal fun SettingsSwitch(title: String, checked: Boolean, enabled: Boolean, modifier: Modifier = Modifier, detail: String? = null,
+    change: (Boolean) -> Unit) {
+    ListItem(headlineContent = { Text(title) }, colors = settingsRowColors(), supportingContent = detail?.let { { Text(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
-        modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = change))
+        modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = change))
 }
 
 /**
@@ -462,23 +507,27 @@ internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String,
         ListItem(headlineContent = { Text(TranslationCopy.TRANSLATE_CONVERSATIONS) }, colors = settingsRowColors(),
             supportingContent = { Text(TranslationCopy.translateConversationsHint(agentLanguage)) },
             trailingContent = { Switch(checked = on, onCheckedChange = null, enabled = enabled) },
-            modifier = Modifier.toggleable(value = on, enabled = enabled, role = Role.Switch) { write("translationEnabled", JsonPrimitive(it)) })
+            modifier = Modifier.settingRow("translationEnabled").toggleable(value = on, enabled = enabled, role = Role.Switch) { write("translationEnabled", JsonPrimitive(it)) })
+        SettingChangedLine("translationEnabled", user, write)
         if (unavailable) Text(TranslationCopy.UNAVAILABLE, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
             .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(10.dp).testTag("translation-unavailable"),
             color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
         ListItem(headlineContent = { Text(TranslationCopy.YOUR_LANGUAGE) }, colors = settingsRowColors(),
             supportingContent = { Text(Translation.name(language)) },
-            modifier = Modifier.clickable(enabled = enabled, role = Role.DropdownList) { picking = "translationLanguage" }.alpha(if (unavailable) 0.5f else 1f))
+            modifier = Modifier.settingRow("translationLanguage").clickable(enabled = enabled, role = Role.DropdownList) { picking = "translationLanguage" }.alpha(if (unavailable) 0.5f else 1f))
+        SettingChangedLine("translationLanguage", user, write)
         ListItem(headlineContent = { Text(TranslationCopy.AGENTS_WORK_IN) }, colors = settingsRowColors(),
             supportingContent = { Text(Translation.name(agentLanguage)) },
-            modifier = Modifier.clickable(enabled = enabled, role = Role.DropdownList) { picking = "translationAgentLanguage" }.alpha(if (unavailable) 0.5f else 1f))
+            modifier = Modifier.settingRow("translationAgentLanguage").clickable(enabled = enabled, role = Role.DropdownList) { picking = "translationAgentLanguage" }.alpha(if (unavailable) 0.5f else 1f))
+        SettingChangedLine("translationAgentLanguage", user, write)
         // "Show both languages" (02-bilingual.png, mark A): only while translation is on.
         if (on) {
             val both = Translation.bilingual(preferences)
             ListItem(headlineContent = { Text(TranslationCopy.SHOW_BOTH_LANGUAGES) }, colors = settingsRowColors(),
                 trailingContent = { Switch(checked = both, onCheckedChange = null, enabled = enabled) },
-                modifier = Modifier.testTag("translation-bilingual")
+                modifier = Modifier.testTag("translation-bilingual").settingRow("translationBilingual")
                     .toggleable(value = both, enabled = enabled, role = Role.Switch) { write("translationBilingual", JsonPrimitive(it)) })
+            SettingChangedLine("translationBilingual", user, write)
         }
     }
     val key = picking ?: return
@@ -506,14 +555,15 @@ internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String,
  * false) draws it off and disabled with the notice under it, whatever the preference says. No NEW badge.
  */
 @Composable
-internal fun PromptOptimizerGroup(user: JsonObject?, ready: Boolean, write: (Boolean) -> Unit) {
+internal fun PromptOptimizerGroup(user: JsonObject?, ready: Boolean, undo: (String, JsonPrimitive) -> Unit = { _, _ -> }, write: (Boolean) -> Unit) {
     val unavailable = PromptOptimizer.unavailable(user)
     val enabled = ready && !unavailable
     val on = !unavailable && PromptOptimizer.enabled(user?.get("preferences") as? JsonObject)
     SettingsGroup(null, footer = PromptOptimizerCopy.HINT) {
         ListItem(headlineContent = { Text(PromptOptimizerCopy.TITLE) }, colors = settingsRowColors(),
             trailingContent = { Switch(checked = on, onCheckedChange = null, enabled = enabled) },
-            modifier = Modifier.testTag("settings-prompt-optimizer").toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = write))
+            modifier = Modifier.testTag("settings-prompt-optimizer").settingRow("promptOptimizer").toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = write))
+        SettingChangedLine("promptOptimizer", user, undo)
         if (unavailable) Text(PromptOptimizerCopy.UNAVAILABLE, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
             .testTag("prompt-optimizer-unavailable"), color = Ink.amber, style = MaterialTheme.typography.bodySmall)
     }

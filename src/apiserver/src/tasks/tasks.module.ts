@@ -23,6 +23,9 @@ import { SessionCreatedTasksController } from './session-created-tasks.controlle
 import { SessionCreatedTasksService } from './session-created-tasks.service';
 import { TaskModelRoutingReportController } from './task-model-routing-report.controller';
 import { TaskModelRoutingReportService } from './task-model-routing-report.service';
+import { TaskRerunCheckController } from './task-rerun-check.controller';
+import { TaskRerunCheckService } from './task-rerun-check.service';
+import { SubagentRoutingReportService } from './subagent-routing-report.service';
 
 @Module({
   imports: [
@@ -49,6 +52,7 @@ import { TaskModelRoutingReportService } from './task-model-routing-report.servi
     TaskProgressController,
     SessionCreatedTasksController,
     TaskModelRoutingReportController,
+    TaskRerunCheckController,
   ],
   providers: [
     TasksService,
@@ -60,6 +64,8 @@ import { TaskModelRoutingReportService } from './task-model-routing-report.servi
     TaskProgressService,
     SessionCreatedTasksService,
     TaskModelRoutingReportService,
+    SubagentRoutingReportService,
+    TaskRerunCheckService,
     // Rides TasksService's reconcile timer; provided here, once, for the reason the `exports` note gives.
     ProjectOrphanSweepService,
   ],

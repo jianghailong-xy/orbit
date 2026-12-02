@@ -316,6 +316,10 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
     // Picked, so no note: it starts where the pick says.
     expect(await gaugeAccount()).toEqual({ name: 'Default', note: null });
 
+    // Finish dismissing the usage popover before opening the model menu again.
+    await click(usage());
+    await vi.waitFor(() => expect(document.querySelector('.cu-pop')).toBeNull(), { timeout: 20_000, interval: 20 });
+
     await click(await draftRow('Automatic'));
     expect(usage()?.getAttribute('aria-label')).toBe('Plan usage 0%');
 
@@ -711,7 +715,7 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
       ],
     }) as unknown as Runner;
 
-  it('starts a new Antigravity session on the Google account picked under Antigravity, its gauge saying what is left', async () => {
+  it('starts a new Antigravity session on the Google account picked under Antigravity, its gauge saying the share used', async () => {
     runner = withGoogleAccounts();
     await mount(`/workspaces/${WORKSPACE}/new`, '.np-card:not([disabled])');
     await click(mounted().querySelector('.np-card'));
@@ -720,16 +724,16 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
       [...document.querySelectorAll('.np-list .np-row')].find((row) => row.querySelector('.np-row-name')?.textContent === 'Antigravity CLI'),
     );
     // Work's 5-hour bucket is nearly spent, so Automatic would start on Default.
-    expect(usage()?.getAttribute('aria-label')).toBe('Plan usage 90% left');
+    expect(usage()?.getAttribute('aria-label')).toBe('Plan usage 10%');
     expect(await gaugeAccount()).toEqual({ name: 'Default', note: 'Automatic — the account whose quota resets soonest' });
     expect((await providerMenuRows())!.map(rowText)).toEqual([
       'AutomaticSwitches to soonest reset ✓',
-      'Defaultgemini-5h 90% left',
-      'Workgemini-5h 4% left',
+      'Defaultgemini-5h 10%',
+      'Workgemini-5h 96%',
     ]);
 
     await click(await draftRow('Work'));
-    expect(usage()?.getAttribute('aria-label')).toBe('Plan usage 4% left');
+    expect(usage()?.getAttribute('aria-label')).toBe('Plan usage 96%');
     expect(await gaugeAccount()).toEqual({ name: 'Work', note: null });
     await sendMessage('fix the flaky test');
     expect(creates[0]).toMatchObject({ engine: 'antigravity', provider: 'antigravity', antigravityAccount: WORK });
@@ -751,12 +755,12 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
     detail = onAntigravity('default', false);
     vi.mocked(switchSessionAccount).mockResolvedValue({ ok: true } as never);
     await mount(`/sessions/${SESSION}`, '.composer-box textarea');
-    await settlesOn('Plan usage 90% left');
+    await settlesOn('Plan usage 10%');
     const rows = (await providerMenuRows())!;
     expect(rows.map(rowText)).toEqual([
       'AutomaticSwitches to soonest reset ✓',
-      'Defaultgemini-5h 90% left',
-      'Workgemini-5h 4% left',
+      'Defaultgemini-5h 10%',
+      'Workgemini-5h 96%',
     ]);
     await click(rows.find((row) => row.textContent?.startsWith('Work')));
     expect(vi.mocked(switchSessionAccount)).toHaveBeenCalledWith(SESSION, WORK);
@@ -766,7 +770,7 @@ describe('the runner account a session runs on', { timeout: 60_000 }, () => {
     runner = withGoogleAccounts();
     detail = onAntigravity(WORK, true);
     await mount(`/sessions/${SESSION}`, '.composer-box textarea');
-    await settlesOn('Plan usage 4% left');
+    await settlesOn('Plan usage 96%');
     expect(await gaugeAccount()).toEqual({ name: 'Work', note: null });
     expect(await providerMenuRows()).toBeNull();
   });

@@ -2,7 +2,6 @@ package io.orbitd.android.composer
 
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.ClaudeRegion
-import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.promptoptimizer.PromptOptimizationRequest
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
@@ -12,6 +11,7 @@ import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.directoryError
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.reader.COULDNT_CANCEL_MESSAGE
 import io.orbitd.android.reader.SteerDelivery
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
@@ -37,6 +37,11 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     private val uploads = mutableMapOf<String, Job>()
     private val mutable = MutableStateFlow(ComposerState())
     val state: StateFlow<ComposerState> = mutable.asStateFlow()
+    /** The page's chat this composer sends for, while the page shows it (ChatDoor). */
+    @Volatile var door: ChatDoor? = null
+    /** The newest seq of the conversation this composer sends into, as its page last read it: a message sent now is recognised by
+     * its echo after it ([PendingSend.afterSeq]). Null until the page has read one. */
+    @Volatile var seenSeq: Long? = null
 
     init { restore() }
     fun restore() {
@@ -46,8 +51,9 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         try {
             val bytes = auth.readData(handle, DataKind.DRAFT, key)
             val draft = bytes?.let { Wire.decode(it, ComposerDraft.serializer()) } ?: ComposerDraft()
-            mutable.value = ComposerState(draft = draft, loaded = true,
-                notice = if (draft.pending != null) "Delivery is unconfirmed. Retry the saved message." else null)
+            // A message the last run left in the outbox comes back as its Not sent bubble, with Retry and Put back: never sent again by
+            // itself (owner decision 2, 2026-11-27).
+            mutable.value = ComposerState(draft = draft, loaded = true)
             // An upload the last run left unfinished goes again from its saved copy: the chip spins, then lands or goes with why.
             draft.attachments.filter { it.remoteId == null }.forEach { retryUpload(it.id) }
         } catch (cancel: CancellationException) { throw cancel }
@@ -67,9 +73,10 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     private fun launch(block: suspend () -> Unit) = scope.launch {
         try { block() } catch (cancel: CancellationException) { throw cancel } catch (e: Exception) { error(e) }
     }
-    fun edit(text: String, start: Int, end: Int) {
+    /** [refs]: the chips' ids after a pick, a paste or a whole-chip delete ([ComposerRefs]); null keeps them. */
+    fun edit(text: String, start: Int, end: Int, refs: Map<String, PickedReference>? = null) {
         if (!state.value.loaded) return
-        mutable.update { it.copy(draft = it.draft.copy(text = text, selectionStart = start, selectionEnd = end)) }
+        mutable.update { it.copy(draft = it.draft.copy(text = text, selectionStart = start, selectionEnd = end, refs = refs ?: it.draft.refs)) }
         launch { persist() }
     }
     fun clearError() { mutable.update { it.copy(error = null) } }
@@ -134,13 +141,6 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
     fun forgetOptimizationUndo() = optimizer { it.forgetUndo() }
     /** Why the box won't do what was asked of it, said as an error: there until dismissed. */
     fun refuse(message: String) { mutable.update { it.copy(error = message) } }
-    /** Whether [effective] — a session's detail, or a draft's workspace, under the picks held for it — runs on DeepSeek Harness: its
-     * engine ([ProviderChoices.engine]), which for a key or a pool on a server that records none only the account's keys can say. */
-    private suspend fun executesDsh(effective: JsonObject): Boolean {
-        val keys = if (!ProviderChoices.engineFromKeys(effective)) emptyList()
-            else runCatching { api.read(listOf("providers")).jsonArray.filterIsInstance<JsonObject>() }.getOrDefault(emptyList())
-        return ProviderChoices.engine(effective, keys) == DshRuntime.ENGINE
-    }
     suspend fun attachmentBytes(id: String): ByteArray = auth.readData(handle, DataKind.DRAFT, "$key:attachment:$id")
         ?.takeIf { it.isNotEmpty() } ?: error("Select the file again; its saved copy is unavailable.")
 
@@ -236,29 +236,34 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 val detail = api.detail() // Revalidate resume/capabilities at the actual send, not from cache.
                 if (draft.text.trim().takeWhile { !it.isWhitespace() } == "/status") {
                     // The engine first, as the rows of iOS's status card name it (A07-19 (c), iOS cef3c3f83 `statusRows`).
-                    val engine = ProviderEngines.cliName(ProviderChoices.engine(JsonObject(detail + draft.resumeConfig),
-                        state.value.catalog?.providers.orEmpty()))
+                    val engineId = ProviderChoices.engine(JsonObject(detail + draft.resumeConfig), state.value.catalog?.providers.orEmpty())
+                    val engine = ProviderEngines.cliName(engineId)
                     mutable.update { it.copy(draft = it.draft.copy(text = "", selectionStart = 0, selectionEnd = 0),
                         notice = "Engine: $engine · Provider: ${detail.text("provider").orEmpty()} · Model: ${detail.text("model").orEmpty()} · " +
-                            "Session: ${detail.text("status") ?: "New session"} · Permission: ${detail.text("permissionMode") ?: "default"}") }
+                            "Session: ${detail.text("status") ?: "New session"} · Permission: ${detail.text("permissionMode") ?: CursorRuntime.unsetMode(engineId)}") }
                     persist(); return@launch
                 }
+                val door = door
                 val endpoint = if (target != null) {
-                    check(detail.flag("enabled") != false) { "Workspace is disabled." }; "create"
+                    check(detail.flag("enabled") != false) { "Workspace is disabled." }
+                    if (target.chat != null && door != null) CHAT_CREATE + door.createPath.joinToString("/") else "create"
                 } else sendEndpoint(detail)
                 val raw = draft.text.trim()
                 val shell = raw.startsWith("!")
-                // DeepSeek Harness has no shell bridge (the runner settles such a turn as a refusal): the command stays here (A07-5).
-                if (shell && executesDsh(JsonObject(detail + draft.resumeConfig))) { refuse(DshRuntime.SHELL_REFUSAL); return@launch }
-                val content = if (shell) raw.drop(1).trim() else raw
+                // `@title` and `#title` chips go out as the links the server expands at delivery (ComposerRefs).
+                val content = if (shell) raw.drop(1).trim() else ComposerRefs.materialize(raw, draft.refs)
                 if (content.isEmpty() && (shell || draft.attachments.isEmpty())) return@launch
                 val id = UUID.randomUUID().toString()
                 // D2: the unedited gloss goes with the optimizer's agent-language prompt as its translation — on a turn, a revive and
                 // a new session's opening message alike. Send never waits for the optimizer: a press still out, or a sheet still open, goes.
                 val optimizedTranslation = state.value.optimizer.optimizedTranslation(draft.text)
                 cancelOptimize(); dismissOptimization()
-                val body = PromptOptimizer.withOptimizedTranslation(if (target != null) {
-                    buildCreateBody(detail, content, shell, draft.attachments, seedModel)
+                val body = PromptOptimizer.withOptimizedTranslation(if (endpoint.startsWith(CHAT_CREATE)) {
+                    val config = state.value.draft.resumeConfig
+                    door!!.createBody(content, id, if (config["model"] == null && seedModel != null) JsonObject(config + ("model" to JsonPrimitive(seedModel))) else config,
+                        draft.attachments.mapNotNull { it.remoteId })
+                } else if (target != null) {
+                    buildCreateBody(detail, content, shell, draft.attachments, seedModel, id)
                 } else buildJsonObject {
                     if (endpoint == "resume") {
                         draft.resumeConfig.filterKeys { it != "account" }.forEach { (k, v) -> put(k, v) }
@@ -267,18 +272,20 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                     put("clientTurnId", id); put("content", content); put("kind", if (shell) "shell" else "message")
                     if (queueForNextTurn && endpoint == "turns") put("intent", "NEXT_TURN")
                     putJsonArray("attachmentIds") { draft.attachments.forEach { add(it.remoteId!!) } }
+                    door?.turnExtra?.invoke()?.forEach { (k, v) -> put(k, v) }
                 }, optimizedTranslation)
-                val pending = PendingSend(id, endpoint, body, draft.text, draft.attachments)
-                mutable.update { it.copy(draft = it.draft.copy(text = "", selectionStart = 0, selectionEnd = 0, attachments = emptyList(), pending = pending)) }
+                val pending = PendingSend(id, endpoint, body, draft.text, draft.attachments, afterSeq = seenSeq)
+                // The words leave the box for their bubble; whatever was typed or attached since the press stays.
+                mutable.update { it.copy(draft = it.draft.afterSend(draft).copy(pending = pending), sending = bubbled(endpoint), notSentReason = null) }
                 try { persist() } catch (e: Exception) {
-                    // Nothing has left the device. In particular, create has no replay contract.
+                    // Nothing has left the device.
                     restoreUnsent(pending)
                     throw e
                 }
                 transmit(pending, firstAttempt = true)
                 // The optimized text is spent.
                 optimizer { it.sent() }
-            } finally { mutable.update { it.copy(busy = false, waiting = false) } }
+            } finally { mutable.update { it.copy(busy = false, waiting = false, sending = false) } }
         }
     }
     /** A message the box never held — the auto-retry card's Continue (A07-12) — sent as anything typed is: written to the outbox
@@ -294,11 +301,11 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 if (endpoint == "resume") { config.filterKeys { it != "account" }.forEach { (k, v) -> put(k, v) }; config["account"]?.let { put("account", it) } }
                 put("clientTurnId", id); put("content", text); put("kind", "message"); putJsonArray("attachmentIds") {}
             }
-            val pending = PendingSend(id, endpoint, body, text)
-            mutable.update { it.copy(draft = it.draft.copy(pending = pending)) }
+            val pending = PendingSend(id, endpoint, body, text, afterSeq = seenSeq)
+            mutable.update { it.copy(draft = it.draft.copy(pending = pending), sending = true, notSentReason = null) }
             try { persist() } catch (e: Exception) { mutable.update { it.copy(draft = it.draft.copy(pending = null)) }; throw e }
             transmit(pending, firstAttempt = true)
-        } finally { mutable.update { it.copy(busy = false) } }
+        } finally { mutable.update { it.copy(busy = false, sending = false) } }
     }
     /** The context dialog's Compact (board 03): the engine's `/compact`, sent as [sendMessage] sends, a refusal shown as the box's. */
     fun compact() { launch { sendMessage(CoordinatorHandoffCopy.COMPACT_COMMAND) } }
@@ -313,22 +320,85 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
             return
         }
         val pending = state.value.draft.pending ?: return
-        // The existing create-session door has no public idempotency contract. Never replay an
-        // ambiguous create and accidentally start a second agent. Existing turns remain replayable.
-        if (pending.endpoint == "create") return
-        mutable.update { it.copy(busy = true, error = null) }
-        launch { try { persist(); transmit(pending) } finally { mutable.update { it.copy(busy = false) } } }
+        // A chat door's create has no idempotency contract: never replay it into a second chat. POST /sessions does (clientRequestId).
+        if (!bubbled(pending.endpoint)) return
+        // The bubble reads Sending… again from the press, under the same key.
+        mutable.update { it.copy(busy = true, error = null, sending = true, notSentReason = null) }
+        launch { try { persist(); transmit(pending) } finally { mutable.update { it.copy(busy = false, sending = false) } } }
+    }
+    /** The Not sent bubble's Put back in the composer (web `putBack`): its words back in the box under anything typed since, its files
+     * with them, and the outbox empty. Nothing is sent; a send from the box is a new message under a new key. */
+    fun putBackUnsent() {
+        val pending = state.value.draft.pending ?: return
+        if (!state.value.loaded || state.value.sending || !bubbled(pending.endpoint)) return
+        mutable.update { now ->
+            if (now.draft.pending != pending) return@update now
+            val under = if (pending.text.isBlank()) now.draft else now.draft.under(pending.text)
+            now.copy(draft = under.copy(pending = null, attachments = now.draft.attachments + pending.attachments.filter { a ->
+                now.draft.attachments.none { it.id == a.id } }), notSentReason = null)
+        }
+        launch { persist() }
+    }
+    /** The conversation as its page reads it now ([events], and the queue's [listed] turns): a Not sent message whose echo has landed
+     * did reach the server — its answer was lost or ended at 20 s — so the echo replaces its bubble and the outbox lets it go; and the
+     * message the server took last stops being drawn here once the conversation draws it. */
+    fun settle(events: List<io.orbitd.android.core.realtime.RunEvent>, listed: List<JsonObject>) {
+        val now = state.value
+        now.sent?.takeIf { it.shownBy(listed, events) }?.let { sent -> mutable.update { if (it.sent == sent) it.copy(sent = null) else it } }
+        val pending = now.draft.pending ?: return
+        if (!now.loaded || now.sending || isCreate(pending.endpoint) || !echoed(pending.words, pending.afterSeq, events)) return
+        mutable.update { if (it.draft.pending != pending) it else it.copy(draft = it.draft.copy(pending = null, resumeConfig = JsonObject(emptyMap())),
+            notSentReason = null, switchNote = null) }
+        launch {
+            persist()
+            pending.attachments.forEach { auth.writeData(handle, DataKind.DRAFT, "$key:attachment:${it.id}", ByteArray(0)) }
+        }
     }
     private fun restoreUnsent(pending: PendingSend) {
         mutable.update { it.copy(draft = it.draft.copy(pending = null, text = pending.text + it.draft.text,
             selectionStart = pending.text.length, selectionEnd = pending.text.length,
             attachments = pending.attachments + it.draft.attachments)) }
     }
+    /** The box once [sent]'s words have left it for their bubble: emptied of them and of its files, keeping what came after the press. */
+    private fun ComposerDraft.afterSend(sent: ComposerDraft): ComposerDraft {
+        val rest = if (text == sent.text) "" else if (text.startsWith(sent.text)) text.removePrefix(sent.text).trimStart() else text
+        return copy(text = rest, selectionStart = rest.length, selectionEnd = rest.length,
+            attachments = attachments.filter { a -> sent.attachments.none { it.id == a.id } })
+    }
+    /**
+     * One POST of [pending]. A message into a session is drawn by its bubble (docs/mocks/composer-sending-bubble): `Sending…` while the
+     * request is out, and `Not sent` — with why — when the server refuses it or has not answered in 20 s, at which point the request is
+     * ended (owner decision 3, as web's `answerDeadline`). Either way it stays in the outbox for Retry, under the same clientTurnId, and
+     * is never put back by itself. A refusal with a card of its own (a task held by another run) keeps today's handling: a refused first
+     * POST — which proves the message was not taken — puts the words back in the box, and the refusal goes on to its card. A chat door's create
+     * keeps today's handling throughout; POST /sessions is drawn and retried as a message is, its clientRequestId making a repeat safe.
+     */
     private suspend fun transmit(pending: PendingSend, firstAttempt: Boolean = false) {
-        val accepted = try { api.mutation(pending.endpoint, pending.body) } catch (e: ApiError) {
+        val bubble = bubbled(pending.endpoint)
+        if (bubble) mutable.update { it.copy(sending = true, notSentReason = null) }
+        val accepted = try {
+            // OkHttp's own 10 s read timeout would end a slow answer first, as "Can't reach Orbit": the transport waits past the
+            // deadline, so the 20 s rule is the one that ends it.
+            if (bubble) withTimeout(PendingSendCopy.ANSWER_TIMEOUT_MS) {
+                api.mutation(pending.endpoint, pending.body, answerSeconds = PendingSendCopy.ANSWER_TIMEOUT_MS / 1000 + 10)
+            }
+            else api.mutation(pending.endpoint, pending.body)
+        } catch (late: TimeoutCancellationException) {
+            mutable.update { it.copy(sending = false, notSentReason = PendingSendCopy.NOT_ANSWERED) }
+            return
+        } catch (cancel: CancellationException) {
+            if (bubble) mutable.update { it.copy(sending = false) }
+            throw cancel
+        } catch (e: Exception) {
+            val ownCard = e is ApiError && io.orbitd.android.tasks.TaskRunHandoff.readConflict(e) != null
+            if (bubble && !ownCard) {
+                mutable.update { it.copy(sending = false, notSentReason = failure(e)) }
+                return
+            }
+            if (bubble) mutable.update { it.copy(sending = false) }
             // A refusal of the first POST proves this operation was not accepted. A later refusal
             // (e.g. access revoked after a lost ACK) cannot disprove an earlier accepted request.
-            if (firstAttempt && e.status in setOf(400, 403, 404, 409, 413, 422)) {
+            if (e is ApiError && firstAttempt && e.status in setOf(400, 403, 404, 409, 413, 422)) {
                 restoreUnsent(pending)
                 persist()
             }
@@ -342,13 +412,18 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         }
         // Persist acknowledgement before removing the retry. If disk fails, replay is still safe.
         val previous = state.value.draft
-        val created = if (pending.endpoint == "create") accepted.text("id") ?: error("Creation response has no session id.") else null
+        val created = if (isCreate(pending.endpoint))
+            accepted.text("id") ?: accepted.text("sessionId") ?: error("Creation response has no session id.") else null
+        // Taken: the bubble is the ordinary one until the queue or the echo draws the message — not a steer, which the tray draws on
+        // its way into the turn, nor a message routed to another session, nor a `!` command, which has no echo.
+        val sent = accepted.text("turnId")?.takeIf { bubble && accepted.text("routedToSessionId") == null && accepted.text("kind") != "steer" &&
+            pending.body.text("kind") != "shell" }?.let { SentMessage(it, pending.words, pending.attachments, pending.afterSeq) }
         mutable.update { it.copy(draft = it.draft.copy(pending = null, resumeConfig = JsonObject(emptyMap()), createdSessionId = created),
-            acknowledgementPending = created != null) }
+            acknowledgementPending = created != null, sending = false, notSentReason = null, sent = sent ?: it.sent) }
         try { persist() } catch (e: Exception) {
             // Once create returned an id, retry only its local ACK. Never turn known success back
             // into an ambiguous create or POST it again. Navigation waits for the durable ACK.
-            if (created == null) mutable.update { it.copy(draft = it.draft.copy(pending = pending, resumeConfig = previous.resumeConfig)) }
+            if (created == null) mutable.update { it.copy(draft = it.draft.copy(pending = pending, resumeConfig = previous.resumeConfig), sent = null) }
             throw e
         }
         // The provider pick has done what its line said it would.
@@ -397,17 +472,24 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
      * have its engine drop it. Taken back, its [words] return to the box under any draft: an explicit press, so a draft keeps its place
      * above them. Its pictures and files are not staged again: the box holds only what this device staged. Too late is an answer, not a
      * failure — the agent on [engine] read it first, and it is part of the turn.
+     *
+     * [files] are staged again too, read before the DELETE since the server drops them with the turn; [refused] is the one line a
+     * failure is said with, in place of the tray's ([cancelHeld]).
      */
-    fun withdraw(turnId: String, words: String?, steer: Boolean, engine: String) {
+    fun withdraw(turnId: String, words: String?, steer: Boolean, engine: String, files: List<StagedAttachment> = emptyList(),
+        refused: String? = null) {
         val id = ObjectId.canonical(turnId) ?: turnId
         if (id in state.value.withdrawing || id in state.value.withdrawn) return
         mutable.update { it.copy(withdrawing = it.withdrawing + id) }
         launch {
             try {
-                try { api.mutation("turns/$turnId", method = HttpMethod.DELETE) }
+                val kept = try {
+                    files.map { it to api.attachment(it.id) }.also { api.mutation("turns/$turnId", method = HttpMethod.DELETE) }
+                }
                 catch (cancel: CancellationException) { throw cancel }
                 catch (e: Exception) {
                     when {
+                        refused != null -> OrbitToasts.show(refused, detail = failure(e), tone = ToastTone.ERROR)
                         e is ApiError && e.code == "STEER_ALREADY_READ" ->
                             OrbitToasts.show(PendingTray.TOO_LATE, detail = PendingTray.alreadyRead(engine), tone = ToastTone.INFO)
                         !steer -> OrbitToasts.show(PendingTray.ALREADY_PROCESSING, tone = ToastTone.INFO)
@@ -418,9 +500,18 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
                 val restores = !words.isNullOrBlank() && state.value.loaded
                 mutable.update { it.copy(withdrawn = it.withdrawn + id, draft = if (restores) it.draft.under(words!!) else it.draft) }
                 if (restores) persist()
+                kept.forEach { (file, bytes) ->
+                    val staged = file.copy(id = UUID.randomUUID().toString(), size = bytes.size)
+                    importAttachment(staged, { staged to bytes }, {})
+                }
                 refresh()
             } finally { mutable.update { it.copy(withdrawing = it.withdrawing - id) } }
         }
+    }
+
+    /** Cancel under a message whose translation failed: [withdraw], once the box is there to take it back. */
+    fun cancelHeld(turnId: String, words: String, files: List<StagedAttachment>) {
+        if (state.value.loaded) withdraw(turnId, words, steer = false, engine = "", files = files, refused = COULDNT_CANCEL_MESSAGE)
     }
 
     /** The tray's Steer (POST …/turns/:turnId/steer; web and iOS `steerQueued`): a message queued for the next turn sent into the one
@@ -528,11 +619,14 @@ class ComposerModel(val auth: AuthSession, val handle: SessionHandle, val sessio
         shell: Boolean,
         attachments: List<StagedAttachment>,
         seedModel: String?,
+        clientRequestId: String,
     ): JsonObject {
         val config = state.value.draft.resumeConfig
         return buildJsonObject {
             config.filterKeys { it != "account" }.forEach { (k, v) -> put(k, v) }
             if (config["model"] == null) seedModel?.let { put("model", it) }
+            // The press's PendingSend id: POST /sessions answers a repeat of it with the session the first made, so Retry is safe.
+            put("clientRequestId", clientRequestId)
             put("workspaceId", target!!.workspaceId)
             target.folderId?.let { put("folderId", it) }
             put("prompt", content)

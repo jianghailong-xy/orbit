@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { encodeId } from '../lib/idCodec';
-import { NewSessionProviderHero } from './NewSessionProviderHero';
+import { NewSessionProviderHero, type NewSessionPlace } from './NewSessionProviderHero';
 import { currentEngineChoice, draftFallback, engineChoices, type ChoiceSources } from '../lib/sessionProviderChoices';
 import { defaultEngineOf, type ConfiguredProvider } from '../lib/workspaceDefaults';
 import { AgentProvider, type RunnerAntigravityState, type RunnerEngineHealth } from '@orbit/shared';
@@ -39,6 +39,7 @@ function markup(
     projectIntent?: boolean;
     antigravity?: RunnerAntigravityState;
     region?: ChoiceSources['region'];
+    place?: NewSessionPlace | null;
   } = {},
 ) {
   const sources: ChoiceSources = {
@@ -63,6 +64,7 @@ function markup(
         note={opts.note}
         currentModelLabel={opts.currentModelLabel}
         projectIntent={opts.projectIntent}
+        place={opts.place}
       />
     </MemoryRouter>,
   );
@@ -74,7 +76,6 @@ describe('NewSessionProviderHero', () => {
     expect(html).toContain('aria-label="Engine: Antigravity CLI"');
     expect(html).not.toContain('env key');
     expect(html).not.toContain('Google account');
-    expect(html).toContain('Gemini 3.8 Flash');
     expect(html).not.toContain('Managed by the provider');
   });
 
@@ -90,8 +91,12 @@ describe('NewSessionProviderHero', () => {
   it('uses the iOS empty-state hierarchy for an ordinary new session', () => {
     const html = markup('claude');
 
-    expect(html).toContain('<div class="np-empty-copy">Send a task to get started.</div>');
-    expect(html).toContain('<div class="np-current-model">Claude Opus 5</div>');
+    // Under the engine and where it runs, nothing more: no instruction line (owner 2026-11-27).
+    expect(html).not.toContain('Send a task to get started.');
+    expect(html).not.toContain('np-empty-copy');
+    // The model is said once, in the composer (docs/mocks/new-session-top ③).
+    expect(html).not.toContain('np-current-model');
+    expect(html).not.toContain('Claude Opus 5');
     expect(html).not.toContain('Start a new session');
     expect(html).not.toContain('Orbit remembers who runs it.');
     expect(html).not.toContain('Start a new project');
@@ -120,11 +125,41 @@ describe('NewSessionProviderHero', () => {
     expect(html).toContain('np-chev');
   });
 
-  it('shows the draft model rather than the provider default in the empty state', () => {
-    const html = markup('claude', { currentModelLabel: 'Claude Sonnet 5' });
+  it('names the draft model rather than the provider default in the project summary', () => {
+    const html = markup('claude', { currentModelLabel: 'Claude Sonnet 5', projectIntent: true });
 
-    expect(html).toContain('<div class="np-current-model">Claude Sonnet 5</div>');
+    expect(html).toContain('Claude Sonnet 5');
     expect(html).not.toContain('Claude Opus 5');
+  });
+
+  describe('where the session runs (docs/mocks/new-session-place)', () => {
+    const place = (over: Partial<NewSessionPlace> = {}): NewSessionPlace => ({
+      workspace: { id: 'w1', name: 'orbit-ws01' },
+      workspaces: [{ id: 'w1', name: 'orbit-ws01' }, { id: 'w2', name: 'orbit-ws02' }],
+      folder: { id: 'f1', name: 'Orbit Session' },
+      folders: [{ id: 'f1', name: 'Orbit Session', workspaceId: 'w1' }, { id: 'f2', name: 'Releases', workspaceId: 'w1' }],
+      onPick: () => {},
+      ...over,
+    });
+
+    it('says the workspace and the folder in one pill under the engine', () => {
+      const html = markup('claude', { place: place() });
+      expect(html.indexOf('np-name')).toBeLessThan(html.indexOf('np-place'));
+      expect(html.match(/np-place-pill/g)).toHaveLength(1);
+      expect(html).toContain('aria-label="Runs in: orbit-ws01 / Orbit Session"');
+      expect(html).toContain('np-place-slash');
+    });
+
+    it('names the workspace alone when the draft is in no folder', () => {
+      const html = markup('claude', { place: place({ folder: null }) });
+      expect(html).toContain('aria-label="Runs in: orbit-ws01"');
+      expect(html).not.toContain('No folder');
+      expect(html).not.toContain('np-place-slash');
+    });
+
+    it('draws no place pill before the workspace is known', () => {
+      expect(markup('claude')).not.toContain('np-place');
+    });
   });
 
   it('drops the chevron when there is nothing to pick', () => {
@@ -249,7 +284,7 @@ describe('NewSessionProviderHero on a fallback', () => {
     const html = fallbackMarkup('claude', [configured[0], anthropic], [claudeIn]);
     expect(html).toContain('aria-label="Engine: Claude Code"');
     expect(html).toContain('Using <b>DeepSeek</b>');
-    expect(html).toContain('Anthropic unavailable on jdcloud');
+    expect(html).toContain('Anthropic unavailable on <span class="np-machine">jdcloud</span>');
     expect(html).toMatch(new RegExp(`<a href="/settings/machines/${encodeId(RUNNER_ID)}\\?engine=claude"[^>]*>Details</a>`));
     expect(html).not.toContain('Region not supported on this runner');
     expect(html).not.toContain('can run a session yet');
@@ -274,20 +309,20 @@ describe('NewSessionProviderHero on a fallback', () => {
       </MemoryRouter>,
     );
     // OrbitKit's fallbackLine says the same words (DraftFallbackTests).
-    expect(html).toContain('Claude Code: Not signed in on jdcloud');
+    expect(html).toContain('Claude Code: Not signed in on <span class="np-machine">jdcloud</span>');
     expect(html).toContain('Fix it');
   });
 
   it('names the engine that could not run when it moved to another one (board ③)', () => {
     const html = fallbackMarkup('anthropic', [anthropic], [claudeIn, codexIn]);
     expect(html).toContain('aria-label="Engine: Codex"');
-    expect(html).toContain('Claude Code can’t run on jdcloud: Region not supported');
+    expect(html).toContain('Claude Code can’t run on <span class="np-machine">jdcloud</span>: Region not supported');
   });
 
   it('keeps the reason and offers another provider when nothing here runs (board ④)', () => {
     const html = fallbackMarkup('claude', [anthropic], [claudeIn]);
     expect(html).toContain('Region not supported on this runner');
-    expect(html).toContain('Nothing on jdcloud can run a session yet.');
+    expect(html).toContain('Nothing on <span class="np-machine">jdcloud</span> can run a session yet.');
     expect(html).toContain('<a href="/settings/providers"');
     expect(html).toContain('Use another provider');
   });

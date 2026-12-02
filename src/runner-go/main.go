@@ -66,7 +66,7 @@ Usage:
   orbit register [options]          Register this machine + install the service (approve in the browser)
   orbit run                         Start the runner loop in the foreground
   orbit unregister [--yes]          Remove this runner: delete it server-side, stop the service, drop local config
-  orbit status                      Show this directory's runner and its control-plane status
+  orbit status                      Show this machine's runner and its control-plane status
   orbit doctor                      Check the coding-engine CLIs, sign-in, and service PATH
   orbit engine-update               Update the coding-engine CLIs now (the periodic check, on demand)
   orbit resume [session-id]         Reopen a session in the Orbit terminal client (--engine-cli: its engine's CLI)
@@ -80,6 +80,8 @@ Usage:
   orbit watch <command>             Wait on Orbit tasks and sessions without polling
   orbit wiki <command>              Read the Orbit wiki and propose to it
   orbit file <command>              Keep files in Orbit instead of in the repository
+  orbit drive <command>             Work with the owner's Drive
+  orbit subagent <command>          Rate a SubAgent run this session started
   orbit secret exec NAME -- CMD     Run CMD with a secret the owner delivered to this runner
   orbit notify --message TEXT       Alert this account's devices with a line you write
   orbit token <command>             Mint/list/revoke credentials for headless processes
@@ -170,10 +172,29 @@ that ran sudo, as that account.
 Options:
   --yes, --force           Skip the confirmation prompt
 `,
-	"status": `orbit status — show this directory's runner and its control-plane status
+	"status": `orbit status — show this machine's runner and its control-plane status
 
 Usage:
-  orbit status
+  orbit status [--json | --short | --agents] [--check]
+
+Reads, without changing anything, what the control plane last heard from this
+machine's runner and whether the runner's background service is running here.
+The report leads with a health verdict — OK, WARN (something needs you but the
+machine can still work) or ERR (it cannot take work now) — lists only what needs
+a person, and ends with the next step.
+
+Options:
+  --agents     List every workspace and what its unattended work starts on
+  --json       Print the report as JSON (schemaVersion 1)
+  --short      Print one line
+  --check      Exit 0 only when the runner is online; 3 when it is known not to
+               be, 4 when that cannot be determined
+
+Exit status:
+  0  the report was produced (online, offline, never checked in, or no runner)
+  1  the report could not answer (unreadable config, credential refused,
+     control plane unreachable or failing)
+  2  invalid usage
 `,
 	"doctor": `orbit doctor — check the coding-engine CLIs this runner needs
 
@@ -228,23 +249,28 @@ binary the background service resolves on its PATH — the same check the runner
 after startup and every 30 min. Unlike the loop's own pass it can't see live sessions, so prefer
 running it when the machine is idle. Disable the periodic check with ORBIT_NO_ENGINE_UPDATE.
 `,
-	"task":      taskHelp,
-	"task-list": taskListHelp,
-	"project":   projectHelp,
-	"session":   sessionHelp,
-	"agent":     agentHelp,
-	"runner":    runnerHelp,
-	"provider":  providerHelp,
-	"notify":    notifyHelp,
-	"watch":     watchHelp,
-	"wiki":      wikiHelp,
-	"file":      fileHelp,
-	"token":     tokenHelp,
-	"login":     loginHelp,
-	"logout":    logoutHelp,
-	"whoami":    whoamiHelp,
-	"api":       apiHelp,
-	"host":      hostHelp,
+	"task":          taskHelp,
+	"task-list":     taskListHelp,
+	"project":       projectHelp,
+	"session":       sessionHelp,
+	"agent":         agentHelp,
+	"runner":        runnerHelp,
+	"provider":      providerHelp,
+	"notify":        notifyHelp,
+	"owner-request": ownerRequestHelp,
+	"watch":         watchHelp,
+	"wiki":          wikiHelp,
+	"file":          fileHelp,
+	"drive":         driveHelp,
+	"documents":     driveHelp, // the command's name while Drive was called Documents
+	"subagent":      subagentHelp,
+	"settings":      settingsHelp,
+	"token":         tokenHelp,
+	"login":         loginHelp,
+	"logout":        logoutHelp,
+	"whoami":        whoamiHelp,
+	"api":           apiHelp,
+	"host":          hostHelp,
 	"capabilities": `orbit capabilities — show agent-safe Orbit CLI capabilities
 
 Usage:
@@ -325,12 +351,18 @@ var leafHelpFamilies = map[string]bool{
 	"watch":     true,
 	"wiki":      true,
 	"file":      true,
+	"drive":     true,
+	"documents": true,
+	"subagent":  true,
+	"settings":  true,
 	"session":   true,
 	"provider":  true,
 	// `agent` has had per-action help since it shipped and has never been able to print it —
 	// same omission, found while checking that provider's was reachable.
 	"agent":  true,
 	"runner": true,
+	// Only routed while the browser switch is on (browser_tools.go); off, `orbit browser --help` is an unknown command.
+	"browser": true,
 }
 
 func ownsLeafHelp(cmd string) bool { return leafHelpFamilies[cmd] }
@@ -347,6 +379,14 @@ func helpFor(cmd string) string {
 }
 
 func main() {
+	restoreOrbitOOMScore()
+	if len(os.Args) > 1 && os.Args[1] == memoryToolShellComm {
+		os.Exit(runMemoryToolShell(os.Args[2:]))
+	}
+	// A managed runner's emergency memory reserve (memory_oom_reserve_linux.go), a child of the daemon.
+	if len(os.Args) > 1 && os.Args[1] == memoryReserveCommand {
+		os.Exit(runMemoryReserve())
+	}
 	// A session process's keeper (session_scope.go), ahead of everything below: the environment it was
 	// started with is the session process's, and goes to it untouched.
 	if len(os.Args) > 1 && os.Args[1] == sessionScopeCommand {
@@ -356,6 +396,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == browserMCPCommand {
 		cmdBrowserMCP()
 		return
+	}
+	// BROWSER's and xdg-open's command for an engine on the Orbit Cloud runner (browser_opener.go).
+	if len(os.Args) > 1 && os.Args[1] == browserOpenerCommand {
+		os.Exit(runBrowserOpener(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	// The credential helper every network git command is given (network_git.go). git runs it, and it
 	// answers git and does nothing else.
@@ -376,6 +420,15 @@ func main() {
 	}
 
 	if err := runOrbitCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+		// A command that chose its exit status (`orbit status`) carries it here, its report
+		// already on stdout.
+		var exit *cliExitError
+		if errors.As(err, &exit) {
+			if exit.err != nil {
+				fmt.Fprintln(os.Stderr, exit.err)
+			}
+			os.Exit(exit.code)
+		}
 		// A command failure runCLICommand reported is already on stderr or stdout (recovery_render.go).
 		var reported *reportedCLIError
 		if !errors.As(err, &reported) {
@@ -436,7 +489,7 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 	case "unregister":
 		unregisterCommand(args)
 	case "status":
-		cmdStatus()
+		return cmdStatus(args[1:], out, errW)
 	case "doctor":
 		cmdDoctor()
 	case "resume":
@@ -457,12 +510,21 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		return runCLICommand("orbit provider", args, false, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdProviderCLI(args[1:], in, out) })
 	case "notify":
 		return runCLICommand("orbit notify", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdNotifyCLI(args[1:], out) })
+	case "owner-request":
+		return runCLICommand("orbit owner-request", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdOwnerRequestCLI(args[1:], out) })
 	case "watch":
 		return runCLICommand("orbit watch", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdWatchCLI(args[1:], in, out) })
 	case "wiki":
 		return runCLICommand("orbit wiki", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdWikiCLI(args[1:], in, out) })
 	case "file":
 		return runCLICommand("orbit file", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdFileCLI(args[1:], out) })
+	case "drive", "documents":
+		// `orbit documents` is the command's name while Drive was called Drive, still served and not listed.
+		return runCLICommand("orbit "+args[0], args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdDriveCLI(args[1:], out) })
+	case "subagent":
+		return runCLICommand("orbit subagent", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdSubagentCLI(args[1:], out) })
+	case "settings":
+		return runCLICommand("orbit settings", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdSettingsCLI(args[1:], out) })
 	case "token":
 		return runCLICommand("orbit token", args, false, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdTokenCLI(args[1:], out) })
 	case "login":
@@ -509,6 +571,12 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 		cmdHook(args[1:])
 	case "version", "--version", "-v":
 		fmt.Fprintln(out, version)
+	case "browser":
+		// Off means absent (browser_tools.go): with the browser switch off this is an unknown command like any other.
+		if !browserToolsEnabledFromEnv() {
+			return fmt.Errorf("unknown command: %s\n\n%s", cmd, usage)
+		}
+		return runCLICommand("orbit browser", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdBrowserCLI(args[1:], out) })
 	default:
 		return fmt.Errorf("unknown command: %s\n\n%s", cmd, usage)
 	}
@@ -536,12 +604,19 @@ func cmdRegister(flags map[string]string, bools map[string]bool) {
 		fmt.Fprintf(os.Stderr, "orbit register: cannot keep the runner's config in %s: %v\nNothing was registered. If an earlier sudo left it to root: sudo chown -R %s %s\n", machineHome(), err, who, machineHome())
 		os.Exit(1)
 	}
-	// One runner per machine. Re-registering re-issues its credential, so confirm
-	// before clobbering the config.
+	// One runner per OS user (the config is in this user's ~/.orbit). Re-registering
+	// re-issues its credential, so confirm before clobbering the config.
 	if existing := loadConfig(); existing != nil && !bools["force"] {
+		osUser := "Linux user"
+		switch runtime.GOOS {
+		case "darwin":
+			osUser = "macOS user"
+		case "windows":
+			osUser = "Windows user"
+		}
 		ok := confirm(fmt.Sprintf(
-			"This machine is already registered as %q (%s).\nRegister again (re-issues its credential)? [Y/n] ",
-			existing.Name, existing.ServerURL), true)
+			"This %s is already registered as %q (%s).\nRegister again (re-issues its credential)? [Y/n] ",
+			osUser, existing.Name, existing.ServerURL), true)
 		if !ok {
 			fmt.Println("aborted — pass --force to re-register without confirming")
 			os.Exit(0)
@@ -774,8 +849,12 @@ func startService(cfg *RunnerConfig, proxyVars []envVar) registerOutcome {
 	gaps := 0
 	state := func() (serviceState, bool) { return launchdState(svc.label, &gaps) }
 	if svc.unit != "" {
-		restarts := systemdRestarts(svc.unit)
-		state = func() (serviceState, bool) { return systemdState(svc.unit, restarts) }
+		restarts := systemdRestarts(svc.unit, svc.userUnit)
+		state = func() (serviceState, bool) { return systemdState(svc.unit, svc.userUnit, restarts) }
+	}
+	if svc.task != "" {
+		// What schtasks says of a task is in the machine's language; the beat and the log say enough.
+		state = func() (serviceState, bool) { return serviceState{}, false }
 	}
 	server := strings.TrimRight(cfg.ServerURL, "/")
 	fmt.Printf("    Waiting for the runner to reach %s (up to %s)…\n", server, onlineWait)
@@ -921,6 +1000,8 @@ func cmdRun() {
 	// Before anything reads HOME, ORBIT_HOME or PATH — loadConfig below is already one
 	// such reader — settle what this process's environment actually is.
 	resolveRunnerEnv()
+	// Every git this runner and its sessions start reads paths longer than MAX_PATH (git_long_paths_windows.go).
+	enableGitLongPaths()
 	// Runner startup is a trusted path (unlike an agent-invoked read-only CLI
 	// command), so migrate the legacy 0755/0644 credential storage before use.
 	if err := hardenConfigStorage(); err != nil && !os.IsNotExist(err) {
@@ -938,6 +1019,8 @@ func cmdRun() {
 		fmt.Fprintln(os.Stderr, "managed runner instance:", err)
 		os.Exit(1)
 	}
+	// A runner that receives the drive shows it to its agents as ~/Drive (drive_link.go).
+	ensureDriveLink(func(format string, args ...interface{}) { fmt.Fprintf(os.Stderr, format+"\n", args...) })
 	// A managed runner's volume has to survive its node's power loss (volume_durability.go): before
 	// anything runs Git there, it looks at what the last stop left.
 	recoverManagedRepositories()
@@ -987,47 +1070,13 @@ func superviseSelfUpdates(server string, update func(string), loop func() (bool,
 	}
 }
 
-func cmdStatus() {
-	cfg := loadConfig()
-	if cfg == nil {
-		fmt.Printf("no runner registered on this machine\nRun `orbit register` to add one.\n")
-		return
-	}
-	fmt.Printf("orbit %s (%s)\n", version, sourceSHA)
-	fmt.Printf("\nrunner:  %s (%s)\nserver:  %s\nlabels:  %s\nconfig:  %s\n",
-		cfg.Name, cfg.RunnerID, cfg.ServerURL, labelsOrDash(cfg.Labels), configPath())
-
-	me, err := newCallerTransport(cfg.ServerURL, cfg.RunnerToken, runnerCallerCLI).me()
-	if err != nil {
-		msg := firstLine(err.Error())
-		if strings.Contains(msg, "401") {
-			fmt.Println("status:  credential invalid — re-register with `orbit register --force`")
-		} else {
-			fmt.Printf("status:  control plane unreachable (%s)\n", msg)
-		}
-		return
-	}
-	ago := "never"
-	if me.LastHeartbeatAt != nil {
-		if ts, err := time.Parse(time.RFC3339, *me.LastHeartbeatAt); err == nil {
-			ago = fmt.Sprintf("%ds ago", int(time.Since(ts).Seconds()))
-		}
-	}
-	st := "offline"
-	if me.Online {
-		st = "online"
-	}
-	fmt.Printf("status:  %s (last heartbeat %s)\n", st, ago)
-	printStatusAgents(os.Stdout, me.Agents)
-}
-
 // printStatusAgents lists the runner's workspaces and, under each, what its unattended work starts on
 // as the server's dispatch resolves it — the same answer the task page's "Runs with" shows.
 func printStatusAgents(w io.Writer, agents []RunnerAgent) {
 	if len(agents) == 0 {
 		return
 	}
-	fmt.Fprintln(w, "agents:")
+	fmt.Fprintln(w, "workspaces:")
 	for _, a := range agents {
 		dir := a.WorkDir
 		if dir == "" {
@@ -1415,13 +1464,6 @@ func parseLabels(s string) []string {
 		}
 	}
 	return out
-}
-
-func labelsOrDash(labels []string) string {
-	if len(labels) == 0 {
-		return "—"
-	}
-	return strings.Join(labels, ", ")
 }
 
 func hostnameOr() string {

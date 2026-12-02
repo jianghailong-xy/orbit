@@ -11,7 +11,7 @@
 
 ## 固定版本安装
 
-首版准入为 Linux x64 上的 Node 26。P0 的真实实验使用官方 Node v26.10.0 构建（自带 npm 11.19.1）；其他平台、架构、Node 主版本及真实模型仍未验证。runner 拒绝其他平台，返回 `DSH_PLATFORM_UNSUPPORTED`。
+准入为 Linux（x64、arm64）和 macOS（arm64、x64）上的 Node 26。P0 的真实实验使用官方 Node v26.10.0 构建（自带 npm 11.19.1）。2026-12-02 在 macOS 27.2 arm64（Mac mini）上实测：官方 darwin-arm64 构建大小和 sha256 与固定值一致，`npm ci` 内嵌锁文件无失败，`dsh --version` 为 0.2.0-rc.2，五个真 dsh 测试（多轮 ACP、重启/取消/租约恢复、Seatbelt 下的缓存根与上传目录写入、默认模式拒写）全部通过。同日在 GitHub Actions 的真机上实测另两个平台（一次性探针分支，未合入）：Linux arm64（`ubuntu-24.04-arm`，aarch64）与 Intel Mac（`macos-15-intel`，macOS 15.7 x86_64，非 Rosetta），各自的官方 Node 构建与固定值一致，`npm ci` 无失败，`dsh --version` 为 0.2.0-rc.2，同样五个真 dsh 测试全部通过；Linux arm64 上全套真 dsh 测试的结果与 Linux x64 相同（会话日志上传和两项 Orbit MCP 测试在两者上都失败，修改前即如此）。Windows、其他 Node 主版本及真实模型仍未验证；runner 拒绝这些平台，返回 `DSH_PLATFORM_UNSUPPORTED`。
 
 Node 从哪来（`src/runner-go/dsh_node.go`）：
 
@@ -104,7 +104,7 @@ runner 在 `X-Orbit-Supported-Providers` 和心跳里声明 `dsh`，只表示它
 
 DSH_HOME 内的 `orbit-turns.json` 是 runner 的回合台账：保存 runtimeSessionId，以及每个 Orbit turn 在写出 prompt 前的 `prompted` 记录、未终态工具 id 和首次结算。Orbit 尚未收到 runtime id 时，从台账恢复同一会话。已 `prompted` 却未结算的回合再次投递时（runner 崩溃、租约转移），不重发 prompt，补齐其工具的失败终态并结算为 INTERRUPTED；已结算但完成回执丢失的回合按原结算再报一次。同一进程内的重复投递直接丢弃。
 
-单会话只有一个进行中 prompt；运行中的新消息留在 Orbit 队列（服务端在 IN_FLIGHT 期间不投递下一条），租约过期造成的提前投递在 runner 本地排队，按序开始。不声明原生 mid-turn steer；shell 回合以 `unknown_kind` 失败结算，不结束会话。
+单会话只有一个进行中 prompt；运行中的新消息留在 Orbit 队列（服务端在 IN_FLIGHT 期间不投递下一条），租约过期造成的提前投递在 runner 本地排队，按序开始。不声明原生 mid-turn steer。shell 回合（人手输入的 `!` 命令与 EXECUTABLE 验收命令）由 runner 在工作区执行，不经过 dsh 和模型，与其它引擎相同；其输出作为下一条消息的上下文。
 
 结算优先级由 `dshSettlementOutcome` 固定，从高到低：本地停止（interrupt、end、关机、会话取消、租约丢失）一律为 cancelled，晚到的 end_turn 也不改变；其次 prompt 响应（end_turn、max_tokens 输出上限、refusal、cancelled）；再次 JSON-RPC 错误；最后是无响应的进程退出或传输断开。每个回合只结算一次。审批请求在本阶段一律回复 cancelled，停止或断开后不会有迟到许可；已结算回合的迟到 `tool_call_update` 与消息块被丢弃，不进入下一回合。
 

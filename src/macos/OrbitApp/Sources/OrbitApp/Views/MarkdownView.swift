@@ -26,7 +26,7 @@ struct MarkdownView: View, Equatable {
     /// so this renderer gives the words back the rest of their own inset, and the gap between a card
     /// and the words beside it is the bubble's usual block gap.
     var inBubble: Bool = false
-    /// macOS: words drawn at the end of the last line, e.g. a translated reply's flip. Ignored on iOS.
+    /// Words drawn at the end of the last line, e.g. a translated reply's flip.
     var tail: MarkdownTail? = nil
 
     /// `@Environment` can't take part in the synthesized `Equatable` (SwiftUI's `Environment` isn't
@@ -69,11 +69,17 @@ struct MarkdownView: View, Equatable {
         // they're selection "islands" between the prose runs; the block gaps within a run are baked
         // into the text (see ProseSegment).
         let groups = proseGroups(blocks, base: base)
+        // The tail ends the last run of prose when the text ends in one; otherwise its own line.
+        let tailInline: Bool = {
+            guard tail != nil, case .prose? = groups.last else { return false }
+            return true
+        }()
         let content = VStack(alignment: .leading, spacing: spacing) {
             ForEach(groups.indices, id: \.self) { i in
                 switch groups[i] {
                 case .prose(let segments):
-                    SelectableText(segments: segments, ink: ink)
+                    SelectableText(segments: segments, ink: ink,
+                                   tail: tailInline && i == groups.count - 1 ? tail : nil)
                         .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
                         .modifier(BubbleProseInset(active: inset))
                 case .block(let block):
@@ -81,10 +87,19 @@ struct MarkdownView: View, Equatable {
                         .modifier(BubbleProseInset(active: inset))
                 case .card(let ref):
                     OrbitLinkCardView(ref: ref, inBubble: inBubble)
+                case .taskList(let refs):
+                    OrbitLinkTaskListView(refs: refs, inBubble: inBubble)
+                case .settings(let place):
+                    SettingsLinkCardView(place: place)
                 case .file(let ref):
                     MarkdownFileLinkView(ref: ref)
                         .modifier(BubbleProseInset(active: inset))
+                case .document(let id, let label):
+                    DriveLinkCard(entryID: id, label: label)
                 }
+            }
+            if let tail, !tailInline {
+                tail.text.frame(maxWidth: .infinity, alignment: .leading).tailTint(tail)
             }
         }
         #else
@@ -102,9 +117,15 @@ struct MarkdownView: View, Equatable {
                         .modifier(BubbleProseInset(active: inset))
                 case .card(let ref):
                     OrbitLinkCardView(ref: ref, inBubble: inBubble)
+                case .taskList(let refs):
+                    OrbitLinkTaskListView(refs: refs, inBubble: inBubble)
+                case .settings(let place):
+                    SettingsLinkCardView(place: place)
                 case .file(let ref):
                     MarkdownFileLinkView(ref: ref)
                         .modifier(BubbleProseInset(active: inset))
+                case .document(let id, let label):
+                    DriveLinkCard(entryID: id, label: label)
                 }
             }
             if let tail, !tailInline {
@@ -129,7 +150,12 @@ struct MarkdownView: View, Equatable {
 enum MarkdownRenderBlock: Equatable {
     case markdown(MarkdownBlock)
     case card(OrbitLinkRef)
+    /// Two or more task cards in a row, drawn as one task list (`OrbitLinkPlacement.taskRuns`).
+    case taskList([OrbitLinkRef])
     case file(MarkdownFileRef)
+    case settings(SettingPlace)
+    /// A drive file a reply links (`orbit-document:<id>`), drawn as that file (docs/mocks/drive, 01-ios ⑮).
+    case document(entryID: String, label: String)
 }
 
 /// A message's blocks, with every Orbit link that stands for itself replaced by the card drawn in
@@ -144,10 +170,21 @@ enum MarkdownRenderBlock: Equatable {
     } else {
         placed = blocks.map { .markdown($0) }
     }
-    return placed.flatMap { rendered -> [MarkdownRenderBlock] in
+    let split = placed.flatMap { rendered -> [MarkdownRenderBlock] in
         switch rendered {
         case .card(let ref): return [.card(ref)]
-        case .markdown(let block): return splitFileLinks(in: block)
+        case .settings(let place): return [.settings(place)]
+        case .markdown(let block): return splitDocumentLinks(in: block)
+        }
+    }
+    // Two or more task cards in a row are one list (docs/mocks/task-link-card/board.png, B).
+    return OrbitLinkPlacement.taskRuns(split) { block -> OrbitLinkRef? in
+        if case .card(let ref) = block, ref.kind == .task { return ref }
+        return nil
+    }.map { run -> MarkdownRenderBlock in
+        switch run {
+        case .item(let block): return block
+        case .tasks(let refs): return .taskList(refs)
         }
     }
 }
@@ -157,20 +194,46 @@ extension Array where Element == MarkdownRenderBlock {
     var hasOrbitCard: Bool {
         contains { block in
             if case .card = block { return true }
+            if case .taskList = block { return true }
             if case .file = block { return true }
+            if case .settings = block { return true }
+            if case .document = block { return true }
             return false
         }
     }
 
     var orbitCards: [OrbitLinkRef] {
-        compactMap { block in
-            if case .card(let ref) = block { return ref }
-            return nil
+        flatMap { block -> [OrbitLinkRef] in
+            if case .card(let ref) = block { return [ref] }
+            if case .taskList(let refs) = block { return refs }
+            return []
         }
     }
 
     /// What a re-render keys on: which links the message shows, not the words around them.
     var orbitCardKeys: [String] { orbitCards.map(\.target.key) }
+}
+
+/// Split a paragraph around its links to drive files, each drawn as the file it names; the words between go on to
+/// the file-link split below.
+private func splitDocumentLinks(in block: MarkdownBlock) -> [MarkdownRenderBlock] {
+    guard case .paragraph(let text) = block else { return splitFileLinks(in: block) }
+    let matches = DriveLogic.linkMatches(in: text)
+    guard !matches.isEmpty else { return splitFileLinks(in: block) }
+    var result: [MarkdownRenderBlock] = []
+    var cursor = text.startIndex
+    func prose(_ piece: String) {
+        let trimmed = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.allSatisfy({ $0.isWhitespace || "，。；：、,.;:!?!?".contains($0) }) else { return }
+        result += splitFileLinks(in: .paragraph(text: trimmed))
+    }
+    for match in matches {
+        prose(String(text[cursor..<match.range.lowerBound]))
+        result.append(.document(entryID: match.entryID, label: match.label))
+        cursor = match.range.upperBound
+    }
+    prose(String(text[cursor...]))
+    return result
 }
 
 /// Split a paragraph around Markdown links that name files. Keeping the surrounding prose as
@@ -223,7 +286,10 @@ private enum ProseGroup {
     case prose([ProseSegment])
     case block(MarkdownBlock)
     case card(OrbitLinkRef)
+    case taskList([OrbitLinkRef])
     case file(MarkdownFileRef)
+    case settings(SettingPlace)
+    case document(entryID: String, label: String)
 }
 
 /// Fold a block list into render groups: maximal runs of flowable prose (headings, paragraphs,
@@ -245,9 +311,24 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
             groups.append(.card(ref))
             continue
         }
+        if case .taskList(let refs) = rendered {
+            flush()
+            groups.append(.taskList(refs))
+            continue
+        }
         if case .file(let ref) = rendered {
             flush()
             groups.append(.file(ref))
+            continue
+        }
+        if case .settings(let place) = rendered {
+            flush()
+            groups.append(.settings(place))
+            continue
+        }
+        if case .document(let id, let label) = rendered {
+            flush()
+            groups.append(.document(entryID: id, label: label))
             continue
         }
         guard case .markdown(let block) = rendered else { continue }
@@ -442,14 +523,31 @@ private struct MarkdownTableView: View {
     }
 
     private func cell(_ text: String, column: Int, header: Bool) -> some View {
-        inlineMarkdown(text)
-            .font(.orbitTableCell)
-            .fontWeight(header ? .semibold : .regular)
-            .frame(maxWidth: .infinity, alignment: frameAlignment(column))
-            .padding(.vertical, 4)
-            .padding(.horizontal, 8)
-            .background(header ? Color.primary.opacity(0.06) : Color.clear)
-            .overlay(Rectangle().stroke(border, lineWidth: 0.5))
+        // A cell may hold an image (a reply listing its screenshots in a table); the inline parser
+        // drops those, so the cell is split into its text and image pieces.
+        let blocks = tableCellBlocks(text)
+        return VStack(alignment: frameAlignment(column).horizontal, spacing: 4) {
+            ForEach(blocks.indices, id: \.self) { i in
+                switch blocks[i] {
+                case .image(let source, let alt):
+                    MarkdownImageView(source: source, alt: alt, cap: MarkdownImageView.cellCap)
+                case .paragraph(let text):
+                    inlineMarkdown(text)
+                default:
+                    EmptyView()
+                }
+            }
+        }
+        .font(.orbitTableCell)
+        .fontWeight(header ? .semibold : .regular)
+        .frame(maxWidth: .infinity, alignment: frameAlignment(column))
+        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        // Fill the row's height, so a short cell beside a tall one (an image) keeps its border at the
+        // row's bottom instead of drawing it under its own text, like an underline.
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(header ? Color.primary.opacity(0.06) : Color.clear)
+        .overlay(Rectangle().stroke(border, lineWidth: 0.5))
     }
 
     private func frameAlignment(_ column: Int) -> Alignment {
@@ -572,14 +670,18 @@ private struct MarkdownImageView: View {
     // rendered edge-to-edge, but a `fullScreenCover` transition could hand its `GeometryReader` a
     // stale / inset-free width that stuck, and the image overflowed again — a fixed cap is immune.)
     #if os(iOS)
-    private static let cap = CGSize(width: 300, height: 460)
+    static let proseCap = CGSize(width: 300, height: 460)
+    /// A table cell's image leaves room for the columns beside it on a phone; a tap still opens it full screen.
+    static let cellCap = CGSize(width: 160, height: 160)
     #else
-    private static let cap = CGSize(width: 480, height: 360)
+    static let proseCap = CGSize(width: 480, height: 360)
+    static let cellCap = CGSize(width: 240, height: 240)
     #endif
+    var cap: CGSize = proseCap
 
     /// Scale the source down to touch the cap (never up — web's `max-*` only shrinks), keeping aspect,
     /// so the rounded border hugs the image with no letterbox margin (see `ChatAttachmentImage`).
-    private static func fitted(_ src: CGSize) -> CGSize {
+    private func fitted(_ src: CGSize) -> CGSize {
         guard src.width > 0, src.height > 0 else { return cap }
         let k = min(cap.width / src.width, cap.height / src.height, 1)
         return CGSize(width: src.width * k, height: src.height * k)
@@ -593,7 +695,7 @@ private struct MarkdownImageView: View {
                 switch phase {
                 case .success(let image):
                     image.resizable().scaledToFit()
-                        .frame(maxWidth: Self.cap.width, maxHeight: Self.cap.height, alignment: .leading)
+                        .frame(maxWidth: cap.width, maxHeight: cap.height, alignment: .leading)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
                 case .failure:
@@ -614,7 +716,7 @@ private struct MarkdownImageView: View {
     @ViewBuilder private func attachmentImage(_ id: String) -> some View {
         Group {
             if let img = store.image(for: id) {
-                let size = Self.fitted(img.size)
+                let size = fitted(img.size)
                 withPreview(
                     Image(platformImage: img)
                         .resizable().scaledToFit()
@@ -673,7 +775,7 @@ private struct MarkdownImageView: View {
     private var unavailable: some View {
         if let path = fetchablePath {
             if let image = inlineImage {
-                let size = Self.fitted(image.size)
+                let size = fitted(image.size)
                 withPreview(Image(platformImage: image)
                     .resizable().scaledToFit()
                     .frame(width: size.width, height: size.height)
@@ -1062,11 +1164,15 @@ func inlineMarkdownAttributed(_ s: String) -> AttributedString {
     return LinkDetection.linkifying(parsed)
 }
 
-/// Words a `MarkdownView` draws at the end of its last line (macOS): a translated reply's
-/// "Translated · Show original" (docs/mocks/translation-reply-hover). Always in the line, so showing
-/// it never re-wraps the text; clear until `shown`, when `action` becomes a link to `url`, which the
-/// view holding it answers through `openURL`.
-struct MarkdownTail: Equatable {
+/// Words a `MarkdownView` draws at the end of its last line: a translated reply's
+/// "Translated · Show original" (docs/mocks/translation-reply-hover) or "Translated · Hide original"
+/// (docs/mocks/translation-bilingual-hover). Always in the line, so showing it never re-wraps the
+/// text; clear until `shown`, when `action` becomes a link to `url`, which the view holding it
+/// answers through `openURL` (on iOS, `SelectableText` draws it and hands its link there too).
+struct MarkdownTail: Hashable {
+    /// The scheme of the in-app links a tail opens (`orbit-translation:flip`, `:hide-original`).
+    static let scheme = "orbit-translation"
+
     var lead: String
     var action: String
     var url: URL
@@ -1084,6 +1190,19 @@ struct MarkdownTail: Equatable {
             action.swiftUI.foregroundColor = .clear
         }
         return Text(lead + action).font(.orbitMeta)
+    }
+}
+
+extension View {
+    /// iOS draws a `Text`'s links in the tint whatever colour their runs carry, so a shown tail's action
+    /// would turn blue: the text holding it takes the tail's grey instead (docs/mocks/translation-bilingual-hover).
+    /// Any other link in that same text is grey too while the tail shows. macOS keeps the runs' own colour.
+    func tailTint(_ tail: MarkdownTail?) -> some View {
+        #if os(iOS)
+        tint(tail?.shown == true ? Color.secondary : nil)
+        #else
+        self
+        #endif
     }
 }
 

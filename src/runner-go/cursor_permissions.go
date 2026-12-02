@@ -175,6 +175,9 @@ type cursorPermissionBridge struct {
 	wg      sync.WaitGroup
 	// bypassNoted: the notice that Bypass is asking anyway went out in this process.
 	bypassNoted bool
+	// subagent is a SubAgent's child claim, set before ACP starts; nil for a session. A read-only one's requests are
+	// answered by its parent's mode (readonlySubagentAnswer).
+	subagent *ClaimedSession
 	// Prepared before ACP starts; the shell launcher and Auto policy share this result.
 	sandbox        *cursorSandbox
 	sandboxInForce bool
@@ -196,7 +199,10 @@ type cursorPermissionBridge struct {
 	emit        emitTurnFn
 	// workspace is the session's checkout, the one place a routine command in Auto may touch.
 	workspace string
-	grants    *cursorGrantBroker
+	// uploads is the session's uploads directory, outside the checkout: Claude Code and Codex take it as a
+	// working directory of their own (--add-dir), so Auto and Accept Edits write there unasked here too.
+	uploads string
+	grants  *cursorGrantBroker
 }
 
 func newCursorPermissionBridge(policy cursorPermissionPolicy, ask func(map[string]interface{}) (cursorPermissionAsk, bool),
@@ -379,12 +385,36 @@ func (b *cursorPermissionBridge) permission(id interface{}, params map[string]in
 		return
 	}
 	policy := b.policy()
+	parentAllows, parentDecided := readonlySubagentAnswer(b.subagent, ask.Name)
 	switch {
+	// The Files drive is read-only in Plan, whatever a standing rule allows (plan_drive.go).
+	case policy.Mode == "plan" && planDriveWrite(ask.Name, mapValue(ask.Input)):
+		if b.now(id, ask.ToolUseID, cursorSelected(cursorRejectOnce)) {
+			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, planDriveRefusal)
+		}
+	case readonlySubagentRefusesEdit(b.subagent, ask.Name):
+		if b.now(id, ask.ToolUseID, cursorSelected(cursorRejectOnce)) {
+			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, "a read-only SubAgent does not edit files")
+		}
 	case b.preApproved(ask):
 		b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce))
-	case policy.Answer == cursorAnswerRefuse:
+	// A read-only SubAgent runs in plan mode, which refuses every request: what it asks is answered by its parent's mode.
+	case parentDecided && parentAllows:
+		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
+			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "the parent session's mode allows it")
+		}
+	case parentDecided:
+		if b.now(id, ask.ToolUseID, cursorSelected(cursorRejectOnce)) {
+			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, "the parent session's mode refuses without asking")
+		}
+	// Under a parent that asks, a read-only SubAgent's request is put on the card, as the parent's own would be.
+	case policy.Answer == cursorAnswerRefuse && !(b.subagent != nil && b.subagent.readonlySubagent && b.subagent.readonlyParentMode != nil):
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorRejectOnce)) {
 			b.note(ask.TurnID, "permission_denied", ask.ToolUseID, ask.Name, cursorModeName(policy.Mode)+" refuses without asking")
+		}
+	case (policy.Mode == "auto" || policy.Mode == "acceptEdits") && b.uploadsEdit(ask):
+		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
+			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, cursorModeName(policy.Mode)+" allows an edit in the session's uploads directory")
 		}
 	case policy.Answer == cursorAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, b.sandboxInForce):
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
@@ -417,6 +447,15 @@ func (b *cursorPermissionBridge) permission(id interface{}, params map[string]in
 			}
 		})
 	}
+}
+
+// uploadsEdit is whether ask writes one file inside the session's uploads directory, once links are resolved.
+func (b *cursorPermissionBridge) uploadsEdit(ask cursorPermissionAsk) bool {
+	if ask.Name != "Write" && ask.Name != "Edit" {
+		return false
+	}
+	path := firstString(mapValue(ask.Input), "file_path")
+	return pathWithin(path, b.uploads) || pathWithinAny(path, driveGrantRoots())
 }
 
 // noteBypass says once per process why a session in Bypass is being asked at all.
@@ -584,33 +623,40 @@ func cursorPreApproved(agent AgentExecConfig, ask cursorPermissionAsk) bool {
 	return false
 }
 
-var cursorSandboxHighImpact = regexp.MustCompile(`(?i)(?:\.ssh|\.aws|\bgit(?:\s+[^;|&\n]+)*\s+(?:push|fetch|pull|clone)\b|\b(?:npm|pnpm|yarn|pip[0-9.]*)(?:\s+[^;|&\n]+)*\s+(?:install|ci|add)\b)`)
+// cursorSandboxHighImpact is matched only with the sandbox in force. Besides git's network verbs and secret
+// directories it names the common package installs (a bare `yarn` installs too) and the programs that act
+// outside the sandbox on its behalf: osascript drives other apps, kubectl talks to a cluster.
+var cursorSandboxHighImpact = regexp.MustCompile(`(?i)(?:\.ssh|\.aws|\bgit(?:\s+[^;|&\n]+)*\s+(?:push|fetch|pull|clone)\b|` +
+	`\b(?:npm|pnpm|bun)(?:\s+[^;|&\n]+)*\s+(?:i|install|ci|add)\b|\byarn(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\byarn\s*(?:$|[;|&)\n])|` +
+	`\b(?:pip[0-9.]*|pipx|uv)(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\bbrew(?:\s+[^;|&\n]+)*\s+(?:install|reinstall|upgrade)\b|` +
+	`\bgem(?:\s+[^;|&\n]+)*\s+install\b|\bcargo(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\bgo(?:\s+[^;|&\n]+)*\s+(?:install|get)\b|` +
+	`\b(?:osascript|kubectl)\b)`)
 
-var cursorInlineInterpreter = regexp.MustCompile(`(?:^|[\s;|&(])(?:python[0-9.]*|node|ruby|perl|bash|sh|zsh|dash|ksh)\s+(?:-[ce]|--eval)(?:\s|$)`)
+// cursorGitWorktreeList is the read-only listing of a repository's worktrees. Codex's Auto list
+// refuses every `git worktree` subcommand; with the sandbox in force the listing is routine.
+var cursorGitWorktreeList = regexp.MustCompile(`\bgit\s+worktree\s+list\b`)
 
 // cursorAutoAllows keeps the original unsandboxed policy unless the launcher's sandbox is in force.
-// Sandboxed code still goes to a person when any high-impact marker appears, including in script bodies.
+// With the sandbox in force the OS refuses a write outside the writable roots, so a command may name a
+// path outside the workspace to read it; any command, inline script or not, still goes to a person when
+// a high-impact marker appears anywhere in it — in a script body, or inside a $(…) substitution, whose
+// inner command meets the same markers as the rest of the line.
 func cursorAutoAllows(command, workspace string, sandboxInForce bool) bool {
 	command = strings.TrimSpace(command)
 	if command == "" || !filepath.IsAbs(workspace) {
 		return false
 	}
-	if sandboxInForce && cursorSandboxHighImpact.MatchString(command) {
-		return false
-	}
-	inline := cursorInlineInterpreter.MatchString(command)
-	for _, line := range strings.Split(command, "\n") {
-		if match := dshHeredoc.FindStringIndex(line); match != nil && dshHeredocInterpreter.MatchString(line[:match[0]]) {
-			inline = true
+	if sandboxInForce {
+		if cursorSandboxHighImpact.MatchString(command) {
+			return false
 		}
-	}
-	if sandboxInForce && inline {
 		// Normalize script string arguments as well as shell words, so e.g. ['git', 'push']
 		// and os.system("git push") meet the same markers as a shell invocation.
 		text := strings.Join(strings.Fields(strings.NewReplacer("'", " ", "\"", " ", "(", ";", ")", " ",
 			"[", ";", "]", " ", ",", " ").Replace(command)), " ")
-		if codexAutoCommandNeedsApprovalWithInline(command, dshWritableRoots(workspace)[1:], true) ||
-			codexAutoCommandNeedsApprovalWithInline(text, dshWritableRoots(workspace)[1:], true) ||
+		tempRoots := dshWritableRoots(workspace)[1:]
+		if codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(command, "git-worktree-list"), tempRoots, true) ||
+			codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(text, "git-worktree-list"), tempRoots, true) ||
 			cursorSandboxHighImpact.MatchString(text) || dshContainerCommand.MatchString(text) {
 			return false
 		}

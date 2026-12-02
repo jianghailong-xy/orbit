@@ -169,6 +169,7 @@ import { wikiStoredText } from './wiki-stored-text';
 import { wikiVerifyRetrySuffix } from './wiki-verify';
 import { wikiVerifyPrincipal } from './wiki-verify-job';
 import { appendWikiContext } from '../wiki/wiki-push';
+import { recordToolCall } from '../wiki/wiki-tool-call-fixture';
 
 const URL_ = process.env.COORDINATOR_PG_URL;
 const skip = !URL_;
@@ -399,13 +400,11 @@ async function fixture(
   await h.prisma.session.create({
     data: {
       id: sessionId, title: '修 fixture 的端口', prompt: 'p', ownerId: h.ownerId, creatorId: h.ownerId,
-      dispatchOrigin: 'USER', status: 'SUCCEEDED', lastTurnAt: new Date(), workspaceId,
+      dispatchOrigin: 'USER', turnState: null, finishedAt: new Date(), lastTurnAt: new Date(), workspaceId,
     },
   });
-  const callId = randomUUID();
-  await h.sql.query(`INSERT INTO "tool_call"("id","session_id","name","output") VALUES ($1,$2,'Bash',$3)`, [
-    callId, sessionId, JSON.stringify('$ go test ./... → ERR: connect ECONNREFUSED 127.0.0.1:9000'),
-  ]);
+  // The failing test's call, as ingest records it; a dossier line and a source name it by its tool_use id.
+  const callId = (await recordToolCall(h.sql, { sessionId, name: 'Bash', output: '$ go test ./... → ERR: connect ECONNREFUSED 127.0.0.1:9000' })).toolUseId!;
   // The snapshot the run reads: the index the runner would have uploaded, and the sha the op names.
   const extra = Object.entries(over.snapshot?.files ?? {});
   const index = JSON.stringify({
@@ -1710,8 +1709,8 @@ test('the documents step reads the confirmed plan through its read, and a sectio
   // A project of the owner's whose coordinator heard the owner's words about the fixture's port.
   const coordinator = randomUUID();
   await h.sql.query(
-    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","status","dispatch_origin","updated_at")
-     VALUES ($1,'the coordinator','p',$2,$2,$3,'RUNNING'::run_status,'USER',now())`,
+    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","turn_state","dispatch_origin","updated_at")
+     VALUES ($1,'the coordinator','p',$2,$2,$3,'IN_FLIGHT','USER',now())`,
     [coordinator, h.ownerId, fx.workspaceId],
   );
   const projectId = randomUUID();
@@ -3271,7 +3270,7 @@ async function workedSession(h: Harness, fx: Fixture, over: { heldOut?: boolean;
   const id = sessionOn(over.heldOut === true);
   await h.prisma.session.create({
     data: {
-      id, title: `修 fixture 的端口 ${id.slice(0, 8)}`, prompt: 'p', ownerId: h.ownerId, creatorId: h.ownerId, dispatchOrigin: 'USER', status: 'SUCCEEDED',
+      id, title: `修 fixture 的端口 ${id.slice(0, 8)}`, prompt: 'p', ownerId: h.ownerId, creatorId: h.ownerId, dispatchOrigin: 'USER', turnState: null, finishedAt: new Date(), 
       lastTurnAt: new Date(Date.now() - 3_600_000), workspaceId: fx.workspaceId, ...(over.engine ? { engine: over.engine } : {}),
     },
   });
@@ -3728,7 +3727,7 @@ test('an old entry of a note a backfill names gets what its op cites after a dup
   assert.deepEqual([entry.status, entry.trust, entry.currentRevision], ['active', 'auto', 1], 'its content and its trust are as they were');
   assert.equal(await h.prisma.wikiEntryRevision.count({ where: { entryId: named } }), 1, 'and no revision was written');
   const sources = await h.prisma.wikiSource.findMany({ where: { revision: { entryId: named, revision: 1 }, state: 'live' }, select: { kind: true } });
-  assert.deepEqual(sources.map((source) => source.kind).sort(), ['note', 'tool_call'], 'the note, and what the op cited');
+  assert.deepEqual(sources.map((source) => source.kind).sort(), ['event', 'note'], 'the note, and what the op cited: its call, stored as its result');
   assert.deepEqual((await h.prisma.wikiSource.findMany({ where: { revision: { entryId: other } }, select: { kind: true } })).map((source) => source.kind), ['note'], 'the other is untouched');
   assert.equal(await h.prisma.wikiEntry.count({ where: { ownerId: h.ownerId, spaceId: fx.spaceId, status: 'active' } }), 2, 'no live copy');
 
@@ -4367,8 +4366,8 @@ const APP_GO = 'package app\n\n// main starts the service on the port its fixtur
 async function handBackPlan(h: Harness, fx: Fixture): Promise<void> {
   const coordinator = randomUUID();
   await h.sql.query(
-    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","status","dispatch_origin","updated_at")
-     VALUES ($1,'the coordinator','p',$2,$2,$3,'RUNNING'::run_status,'USER',now())`,
+    `INSERT INTO "session"("id","title","prompt","owner_id","creator_id","workspace_id","turn_state","dispatch_origin","updated_at")
+     VALUES ($1,'the coordinator','p',$2,$2,$3,'IN_FLIGHT','USER',now())`,
     [coordinator, h.ownerId, fx.workspaceId],
   );
   const projectId = randomUUID();
@@ -4762,7 +4761,7 @@ async function jobInState(h: Harness, jobId: string, state: 'queued' | 'running'
 
 /** The fixture's session, which has ended (SUCCEEDED), as the principal of an agent's proposal in its space. */
 function sessionOf(h: Harness, fx: Fixture): WikiPrincipal {
-  return { origin: 'agent', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId, toolCallId: null };
+  return { origin: 'agent', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId };
 }
 
 /** Concepts of these titles proposed into the fixture's space by `principal`, each citing the fixture's tool call: their op ids. */
@@ -4939,7 +4938,7 @@ test('an adopted verdict for an ended run\'s op is recorded for the space\'s mai
   const runOf = (jobId: string): WikiPrincipal => wikiVerifyPrincipal(h.ownerId, null, jobId);
 
   // A session — what the runner door's maintenance run reports as — finds no job's op at all.
-  await refused({ origin: 'maintenance', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId, toolCallId: null }, 'a session');
+  await refused({ origin: 'maintenance', ownerId: h.ownerId, userId: null, sessionId: fx.sessionId }, 'a session');
   // The run that proposed it: its ops are its own to verify, never its to adopt.
   await refused(runOf(proposer), 'the run that proposed it');
   // Another space's maintenance run, and a job of the space that is not its maintenance run.
@@ -4993,7 +4992,7 @@ async function crossingSessions(h: Harness, fx: Fixture, count: number): Promise
     await h.prisma.session.create({
       data: {
         id, title: `spec page session ${String(i).padStart(2, '0')}`, prompt: 'p', ownerId: h.ownerId, creatorId: h.ownerId,
-        dispatchOrigin: 'USER', status: 'SUCCEEDED', lastTurnAt: restedAt(i), workspaceId: fx.workspaceId,
+        dispatchOrigin: 'USER', turnState: null, finishedAt: new Date(), lastTurnAt: restedAt(i), workspaceId: fx.workspaceId,
       },
     });
     ids.push(id);

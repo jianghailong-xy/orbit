@@ -194,7 +194,7 @@ extension View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            glassEffect(.regular, in: shape)
+            modifier(ComposerGlassSurface(cornerRadius: cornerRadius))
         } else {
             background(shape.fill(Color.editorSurface)
                 .shadow(color: .black.opacity(focused ? 0.12 : 0.06), radius: focused ? 7 : 4, y: 1.5))
@@ -205,6 +205,64 @@ extension View {
         #endif
     }
 }
+
+#if os(iOS)
+/// Whether the composer card's glass is the band's to draw (`ConsoleView.bandGlass`): in the console's
+/// band on iOS 26, where that one glass shrinks into the folded pill and grows back out of it, as
+/// Safari's address bar does. Off anywhere else, and under Reduce Motion.
+private struct ComposerGlassByBandKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var composerGlassByBand: Bool {
+        get { self[ComposerGlassByBandKey.self] }
+        set { self[ComposerGlassByBandKey.self] = newValue }
+    }
+}
+
+/// Where the composer card stands and how round it is.
+struct ComposerGlassFrame {
+    let bounds: Anchor<CGRect>
+    let cornerRadius: CGFloat
+}
+
+/// The two frames the band's one glass moves between (`ConsoleView.bandGlass`): the composer card's,
+/// and the folded pill's while it stands.
+struct BandGlassFrames {
+    var card: ComposerGlassFrame?
+    var pill: Anchor<CGRect>?
+}
+
+struct BandGlassFramesKey: PreferenceKey {
+    static let defaultValue = BandGlassFrames()
+    static func reduce(value: inout BandGlassFrames, nextValue: () -> BandGlassFrames) {
+        let next = nextValue()
+        value.card = value.card ?? next.card
+        value.pill = value.pill ?? next.pill
+    }
+}
+
+/// The composer card's glass. In a band that draws it (`composerGlassByBand`) the card draws none of
+/// its own: it says where it stands, and the band draws the glass behind it, out of the fade the
+/// folded band goes under (`ComposerBandFold`), so the glass is seen whole as it shrinks into the
+/// pill. The card itself stays in the tree, its field keeping its text and focus state.
+@available(iOS 26.0, *)
+private struct ComposerGlassSurface: ViewModifier {
+    @Environment(\.composerGlassByBand) private var byBand
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        if byBand {
+            content.anchorPreference(key: BandGlassFramesKey.self, value: .bounds) {
+                BandGlassFrames(card: ComposerGlassFrame(bounds: $0, cornerRadius: cornerRadius))
+            }
+        } else {
+            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+    }
+}
+#endif
 
 struct ComposerView: View {
     @Environment(\.openURL) private var openURL
@@ -243,12 +301,14 @@ struct ComposerView: View {
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
+    /// The + menu's Drive: Add from Drive (docs/mocks/drive, 01-ios ⑭).
+    @State private var showDrivePicker = false
     #endif
 
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
     // menu is `.menuOrder(.fixed)`, so they read top to bottom in this order on both platforms —
     // the web menu's order — rather than being reversed when iOS opens the menu upward.
-    private var modelMenuItems: [ModelOption] {
+    var modelMenuItems: [ModelOption] {
         if !console.providerCapabilitiesResolved {
             return [ModelOption(
                 id: console.modelID,
@@ -376,7 +436,9 @@ struct ComposerView: View {
             waitingOnReader: !console.state.pendingApprovals.isEmpty
                 || (session?.pendingApprovals ?? 0) > 0 || session?.waitingKind != nil,
             sendable: console.sendBlockedMessage == nil && console.runnerOnline != false
-                && session?.effectiveLifecycleState == .open)
+                && session?.effectiveLifecycleState == .open,
+            // A message sent and still waiting for its turn (a full runner) has said something already.
+            heldTurns: !console.state.accepted.isEmpty || !console.state.queued.isEmpty)
     }
 
     /// Frame 2's ✦ Optimize: the account has it on and the box holds a draft it can improve (the
@@ -821,22 +883,24 @@ struct ComposerView: View {
         guard !console.isDraft, let session = app.session(id: console.sessionID) else { return ContextActions() }
         let running = session.isGenerating || console.state.status == .running
         let projectID = session.projectId
+        let offersNewCoordinator = CoordinatorContextActions.offersNewCoordinator(session)
         return ContextActions(
             offersCompact: CoordinatorContextActions.offersCompact(slashItems: console.composerSlashItems,
                                                                    engine: console.engine),
             compactEnabled: CoordinatorContextActions.compactEnabled(running: running,
                                                                      handoff: session.coordinatorHandoff),
-            offersNewCoordinator: CoordinatorContextActions.offersNewCoordinator(session),
+            offersNewCoordinator: offersNewCoordinator,
             running: running,
             projectTitle: session.projectTitle ?? "the project",
+            successorEngines: offersNewCoordinator ? SessionProviderChoices.engines(sources: console.choiceSources) : [],
             compact: { Task { await console.compactConversation() } },
             pendingWaits: {
                 guard let projectID else { return [] }
                 return await console.coordinatorPendingWaits(projectID: projectID)
             },
-            handOver: {
+            handOver: { successor in
                 guard let projectID else { return }
-                Task { await console.coordinatorHandoff(projectID: projectID, .start) }
+                Task { await console.coordinatorHandoff(projectID: projectID, .start, successor: successor) }
             })
     }
 
@@ -950,35 +1014,55 @@ struct ComposerView: View {
     /// model control for room (`layoutPriority(2)` over the chrome's 1), so a long model name is
     /// what truncates — never the mode, which says how much the agent may do on its own.
     private var modeMenu: some View {
-        Menu {
-            ForEach(permissionModeMenuItems, id: \.self) { mode in
-                Button {
-                    console.permissionMode = mode
-                    // An explicit pick — the draft's create path remembers it as the
-                    // account default, which the untouched seed must not overwrite.
-                    console.permissionModeWasEdited = true
-                    Task { await console.applyConfig(permissionMode: mode.rawValue) }
-                } label: {
-                    if console.engine == CursorRuntime.engine {
-                        cursorModeLabel(mode)
-                    } else {
-                        menuItemLabel(modeSupported(mode) ? AgentDefaults.label(mode)
-                                          : "\(AgentDefaults.label(mode)) — not on DeepSeek Harness",
-                                      selected: mode == console.permissionMode)
-                    }
+        let display = console.modeDisplay
+        return Menu {
+            if let reason = display.reason {
+                Section(reason) {
+                    permissionModeItems
                 }
-                .disabled(!modeRunnable(mode))
+            } else {
+                permissionModeItems
             }
         } label: {
-            menuLabel(AgentDefaults.label(console.permissionMode))
+            HStack(spacing: 4) {
+                if display.isCorrecting {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                }
+                menuLabel(display.label, highlighted: display.reason != nil)
+            }
         }
+        .accessibilityLabel("Mode: \(display.label)")
+        .accessibilityHint(display.reason ?? "")
+        .help(display.reason ?? "Permission mode")
         .footerMenuChrome()
         .layoutPriority(2)
     }
 
-    /// A mode on Cursor CLI, with what it does there under its name (board iOS 6 ②): the shared short
-    /// note the web's mode picker writes after the mode's name (`CursorRuntime.modeNote`) — Default's,
-    /// greyed, says why it can't run.
+    private var permissionModeItems: some View {
+        ForEach(permissionModeMenuItems, id: \.self) { mode in
+            Button {
+                Task { await console.selectPermissionMode(mode) }
+            } label: {
+                let title = AgentDefaults.label(mode)
+                let selected = mode == console.permissionMode
+                let note = mode == .auto && (console.isDraft || console.sessionStatus == .pending)
+                    ? console.autoStartHint : nil
+                if let note {
+                    menuItemLabel("\(title) — \(note)", selected: selected)
+                } else if console.engine == CursorRuntime.engine {
+                    cursorModeLabel(mode)
+                } else {
+                    menuItemLabel(modeSupported(mode) ? title : "\(title) — unavailable on DeepSeek Harness",
+                                  selected: selected)
+                }
+            }
+            .disabled(!modeRunnable(mode) || console.permissionModeUpdating)
+        }
+    }
+
+    /// The Cursor CLI picker explains what each mode does under its name.
     @ViewBuilder
     private func cursorModeLabel(_ mode: PermissionMode) -> some View {
         let note = CursorRuntime.modeNote(mode)
@@ -1021,9 +1105,8 @@ struct ComposerView: View {
         var settings: [String: String?] = pick.parameters.mapValues { Optional($0) }
         settings[id] = value
         let model = CursorRuntime.encodeModel(pick.model, settings, row: pick.row)
-        let clampedPermissionMode = console.selectModel(model)
-        let permissionMode = clampedPermissionMode ? console.permissionMode.rawValue : nil
-        Task { await console.applyConfig(model: model, permissionMode: permissionMode) }
+        console.selectModel(model)
+        Task { await console.applyConfig(model: model) }
     }
 
     /// The model a Cursor CLI session runs as the chip says it — "Auto", "Claude Opus 5.5 High · 1M · Fast" —
@@ -1108,7 +1191,7 @@ struct ComposerView: View {
             // possible, and the row is left out rather than shown inert — the common case, one Claude
             // sign-in and no keys. Grouped by where a credential comes from (board iOS 4 ④): the
             // runner's own sign-in, the account pools, the keys — only what the session's engine runs.
-            if console.providerSwitchChoices.count > 1 || console.accountRowsOffered {
+            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
                 Menu {
                     let choices = console.providerSwitchChoices
                     ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
@@ -1169,16 +1252,13 @@ struct ComposerView: View {
                         console.effort, for: console.engine, provider: console.provider, model: m.id,
                         catalog: console.modelCatalog, configured: console.configuredProviders)
                     let resetEffort = nextEffort != console.effort
-                    let clampedPermissionMode = console.selectModel(m.id)
+                    console.selectModel(m.id)
                     // The pick is this session's alone: no account-wide model memory is written
                     // (docs/workspace-default-model-design.md).
-                    let permissionMode = clampedPermissionMode
-                        ? console.permissionMode.rawValue
-                        : nil
                     if resetEffort { console.effort = nextEffort }
                     Task {
                         await console.applyConfig(
-                            model: m.id, permissionMode: permissionMode,
+                            model: m.id,
                             effort: resetEffort ? nextEffort.rawValue : nil)
                     }
                 } label: {
@@ -1397,10 +1477,17 @@ struct ComposerView: View {
                 #endif
             } label: { Label("File", systemImage: "paperclip") }
             #if os(iOS)
+            // A drive file by its path (D21): offered while the server has Drive on, as the web's `drive` item.
+            if app.drive?.shown == true {
+                Button { showDrivePicker = true } label: {
+                    Label("Drive", systemImage: "folder")
+                }
+            }
             // Paste an image from the clipboard (macOS does this via the ⌘V monitor above). Only
             // shown when the clipboard actually holds an image — `hasImages` is a non-consuming
             // check, so it doesn't trigger the paste-access banner until the user taps to paste.
-            if UIPasteboard.general.hasImages {
+            // Read from a cache: asking the pasteboard here blocks the main thread (ClipboardImages).
+            if ClipboardImages.shared.hasImages {
                 Button {
                     if let img = UIPasteboard.general.image {
                         Task { await attachClipboardImage(img) }
@@ -1437,6 +1524,16 @@ struct ComposerView: View {
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { Task { await attachFiles(urls) } }
         }
+        // The picked files go into the draft as their paths on the agent's mount; nothing is uploaded again.
+        .sheet(isPresented: $showDrivePicker) {
+            DrivePickerSheet(project: app.session(id: console.sessionID)?.projectMembership
+                                    .map { (id: $0.projectId, title: $0.projectTitle) }) { paths in
+                let text = console.composerText
+                let lead = text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " "
+                console.composerText = text + lead + paths.joined(separator: " ") + " "
+            }
+            .environment(app)
+        }
         #endif
     }
 
@@ -1445,7 +1542,7 @@ struct ComposerView: View {
     /// The text trigger for a footer menu, styled like the reference composer's "Auto" instead of
     /// macOS's default bordered popup button. No dropdown chevron — the footer is tight on iPhone, so
     /// the labels stand alone (on iOS a medium weight marks them as the set, tappable values).
-    private func menuLabel(_ text: String) -> some View {
+    private func menuLabel(_ text: String, highlighted: Bool = false) -> some View {
         Text(text)
             #if os(iOS)
             // The current value now carries the emphasis on its own — the trigger is neutral (no
@@ -1455,7 +1552,7 @@ struct ComposerView: View {
             .fontWeight(.medium)
             #endif
             .lineLimit(1)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(highlighted ? Color.orange : Color.secondary)
             .contentShape(Rectangle())
     }
 
@@ -2232,8 +2329,7 @@ private struct PlanUsageAccount {
 }
 
 /// Compact plan-usage pill for the composer footer. Limit items mirror Codex TUI,
-/// while percentages retain Orbit's percent-consumed semantics — but for an Antigravity
-/// bucket's, which says what is left, as agy does, and says so ("4% left").
+/// while percentages retain Orbit's percent-consumed semantics.
 /// The footer's plan usage: the runner's snapshot, the model whose quota the gauge reads
 /// (`bindingRow(model:)`), whose account it is, and the console that can spend a Codex reset credit.
 private struct FooterPlanUsage {
@@ -2246,9 +2342,8 @@ private struct FooterPlanUsage {
     var row: PlanUsageRow? { usage.bindingRow(model: model) }
 }
 
-/// A plan usage row's reading. An Antigravity bucket counts what is left, as agy does: said so, or
-/// 100% would read spent (web parity). Cursor's included allowance prefers "$12.34 left" when Cursor
-/// sent cents.
+/// A plan usage row's reading. A row that counts what is left says so, or 100% would read spent (web
+/// parity). Cursor's included allowance prefers "$12.34 left" when Cursor sent cents.
 private func planReading(_ row: PlanUsageRow) -> String {
     row.headline ?? "\(row.percent)%\(row.remaining ? " left" : "")"
 }
@@ -2865,9 +2960,10 @@ struct ContextActions {
     var offersNewCoordinator = false
     var running = false
     var projectTitle = ""
+    var successorEngines: [EngineChoice] = []
     var compact: () -> Void = {}
     var pendingWaits: () async -> [CoordinatorPendingWait] = { [] }
-    var handOver: () -> Void = {}
+    var handOver: (CoordinatorHandoffSuccessor?) -> Void = { _ in }
 
     var isEmpty: Bool { !offersCompact && !offersNewCoordinator }
 
@@ -3117,15 +3213,16 @@ private struct CoordinatorHandoffConfirmPresentation: ViewModifier {
         content.sheet(isPresented: shown) {
             CoordinatorHandoffConfirmView(projectTitle: actions.projectTitle, running: actions.running,
                                           waits: waits ?? [],
+                                          successorEngines: actions.successorEngines,
                                           onCancel: { waits = nil },
-                                          onHandOver: {
+                                          onHandOver: { successor in
                                               waits = nil
-                                              actions.handOver()
+                                              actions.handOver(successor)
                                           })
         }
         #else
         content.alert(CoordinatorHandoffCopy.confirmTitle, isPresented: shown) {
-            Button(CoordinatorHandoffCopy.handOver) { actions.handOver() }
+            Button(CoordinatorHandoffCopy.handOver) { actions.handOver(nil) }
                 .keyboardShortcut(.defaultAction)
             Button(CoordinatorHandoffCopy.cancel, role: .cancel) {}
         } message: {

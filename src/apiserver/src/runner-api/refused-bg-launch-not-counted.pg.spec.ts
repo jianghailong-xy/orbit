@@ -17,8 +17,8 @@
  *
  *   1. A batch carrying the refused pair beside a real launch counts the real one and not the
  *      refused one — the two differ only in what their results say.
- *   2. The 250ms flush may split a launch from its own result: the verdict comes from the tool_call
- *      row, where the pair is joined, so the launch is counted when its result lands in the batch
+ *   2. The 250ms flush may split a launch from its own result: the verdict comes from the call as
+ *      run_event pairs it, where the pair is joined, so the launch is counted when its result lands in the batch
  *      after it — and the refused one is not counted when its refusal does.
  *   3. A set already wedged that way heals at the next fold: the refused id is dropped while the
  *      Monitor receipts and the runner-hosted job beside it stay — the shape the live session had.
@@ -34,11 +34,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { type PrismaClient, RunStatus, SessionDispatchOrigin } from '@prisma/client';
+import { type PrismaClient, SessionDispatchOrigin } from '@prisma/client';
+import { RunStatus } from '@orbit/shared';
 import { type NormalizedRunEvent, RunEventType } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { sha256 } from '../common/crypto.util';
+import { listToolCalls } from '../common/run-event-tool-calls';
 import { prismaClientFor } from '../prisma/prisma-client';
 import {
   assertCoordinatorPgUrlIsIsolated,
@@ -66,7 +68,7 @@ const JOB = 'bgj_b0dc1aeed09f';
 /**
  * `orbit hook bg-guard`'s refusal, verbatim — the `bgGuardDenyReason` const in
  * src/runner-go/hook_bg_guard.go, which is what the engine gets back for a `Bash` it refuses. The
- * tool_call row holds this as the call's output, which is all the fold needs to see.
+ * call's result holds this as its output, which is all the fold needs to see.
  */
 const REFUSAL =
   "Orbit hosts background work for this session. Bash's run_in_background is" +
@@ -205,7 +207,7 @@ test('a background launch that was refused is not counted as a running process',
         title: 'a session watching a build',
         prompt: 'watch the build and tell me when it breaks',
         provider: 'claude',
-        status: RunStatus.AWAITING_INPUT,
+        turnState: null,
         dispatchOrigin: SessionDispatchOrigin.USER,
         startsTaskWork: false,
         assignedRunnerId: runner.id,
@@ -236,11 +238,8 @@ test('a background launch that was refused is not counted as a running process',
     };
     /** What the fold read to decide: the calls on record whose result is in. */
     const toolCallIds = async () => {
-      const rows = await prisma.toolCall.findMany({
-        where: { sessionId },
-        select: { toolUseId: true, output: true },
-      });
-      return rows.map((row) => row.toolUseId);
+      const calls = await listToolCalls(prisma, [sessionId]);
+      return calls.map((call) => call.toolUseId);
     };
     return { sessionId, report, shells, wedge, toolCallIds };
   }

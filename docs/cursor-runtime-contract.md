@@ -569,11 +569,22 @@ Orbit may answer `allow-once` for inline interpreter scripts (`python3 -c`, `nod
 and Python/Node/Ruby/Perl/shell heredocs). The sandbox enforces writable roots.
 Without the sandbox, Auto retains the original conservative classifier: interpreter
 heredocs and the previously refused inline forms still get an approval card.
+Cursor Auto sandboxed reads (2026-11-20): with the sandbox in force, any command — not
+only an inline script — may name a path outside the workspace, since the sandbox already
+refuses a write outside the writable roots; the workspace-path check
+(`dshCommandStaysInWorkspace`) applies only without the sandbox. Read-only `git worktree list`
+is routine there, and a `$(…)` substitution is allowed when its inner command is: the markers
+below are matched against the whole line, inner commands included. Found on session
+4FwPbT4Fa0wz8VbxYjHfVz, whose six cards were all reads (`TestCursorAutoSandboxReads`).
 In both cases, git push/fetch/pull/clone, remote curl/wget, package installs, ssh/scp,
 sudo, recursive deletes outside temporary directories, secret files, other systems
-(`dshToolGateMatch`), and containers still require a card. Sandboxed Auto scans the
-entire script body for these markers, including quoted command arguments; an
-unterminated heredoc also gets a card. This does not change DSH's classifier.
+(`dshToolGateMatch`), containers and every other `git worktree` subcommand still require
+a card. Sandboxed Auto scans the entire command and script body for these markers, including quoted command arguments; an
+unterminated heredoc also gets a card. With the sandbox in force, package installs means each common form:
+npm/pnpm/bun `i`/`install`/`add`/`ci`, yarn `install`/`add` or a bare `yarn`, pip/pipx/uv `install` (uv also `add`),
+brew `install`/`reinstall`/`upgrade`, gem `install`, cargo `install`/`add` and go `install`/`get`. `osascript`
+(it drives other apps, which run outside the sandbox) and every `kubectl` call also require a card there.
+This does not change DSH's classifier.
 Owner decision (2026-11-08): the workspace's standing "Always allow" rule counts
 as owner approval. Such an answer escapes the sandbox through the same one-use,
 exact-command grant as a person's click (§8.5); runner classifier allows stay sandboxed.
@@ -1566,7 +1577,7 @@ env:  三层，后面的覆盖前面的（见下）：白名单（PATH、LANG、
 | Orbit 模式 | 启动参数（`acp --disable-auto-update --disable-indexing` 之后） | Cursor 模式 | Orbit 对权限请求的处理 | 实测 |
 | --- | --- | --- | --- | --- |
 | `acceptEdits`（没指定模式时的默认，D6） | `--disable-project-configs` | agent | 审批卡；卡上的「总是允许」回 `allow-once`（§5.2） | `p5c/accept-edits-allow-deny`、`p5c/allow-always` |
-| `auto` | Same as above; no `--force` | agent | Routine commands receive `allow-once`; all others get a card. With the session sandbox in force, inline scripts and heredocs may run after high-impact marker checks over the full body. Without it, the original Codex Auto and workspace checks apply, including refusal of interpreter heredocs. See §5.4 for the retained card boundaries. | `p5c/auto`; `TestCursorAutoSandboxInline` |
+| `auto` | Same as above; no `--force` | agent | Routine commands receive `allow-once`; all others get a card. With the session sandbox in force, any command — inline scripts and heredocs included — may run after high-impact marker checks over the full command and body, and may read outside the workspace; `git worktree list` and `$(…)` around a routine command are routine. Without it, the original Codex Auto and workspace checks apply, including refusal of interpreter heredocs and of any path outside the workspace. See §5.4 for the retained card boundaries. | `p5c/auto`; `TestCursorAutoSandboxInline`, `TestCursorAutoSandboxReads` |
 | `plan` | 同上 | plan，每轮发 prompt 前核对 | 一律 `reject-once`，不出卡；提问和计划照常出卡；看到 `switch_mode` 工具卡就终止这一轮（§4.2） | `p5c/plan`、`p5c/plan-switch-mode` |
 | `dontAsk` | 同上 | agent | 一律 `reject-once`，不出卡；提问回 `skipped`，计划回 `rejected`；工作区内的写照样发生，模式说明如实写明 | `p5c/dont-ask` |
 | `bypassPermissions` | `--force --disable-project-configs` | agent | 不会来请求；团队否决 Run Everything 时来了就出卡问人，每个进程提示一次（§5.3） | `p5c/bypass`；团队否决只有回放 |
@@ -1629,7 +1640,7 @@ P5c（2026-10-17，经 Orbit 的 runner，16 次 prompt）又做完第 7 条和�
     Keychain 默认存储不稳定行为的触发条件仍未定位，但结论不变（任何路径显式设 `AGENT_CLI_CREDENTIAL_STORE`，§18.4）。Linux arm64、其他发行版。
     **macOS runner 已支持**（2026-10-25，§18.9）：darwin/arm64 固定版本、Default 以外的账号、按 macOS 布局读写登录、所有 CLI 进程显式设凭据存储，
     用假 CLI 和平台替身验证。还没在 Mac 上用真 CLI 跑过的：runner 自己的安装（下载、解包、quarantine）、两个账号的登录和并发会话——
-    由 `TestCursorRealAccounts`（§18.9）在 orbit-macos 上做，所有者登录两个账号，协调会话另开任务。Intel Mac（darwin/amd64）没测过，照旧报 `CURSOR_PLATFORM_UNSUPPORTED`。
+    由 `TestCursorRealAccounts`（§18.9）在 orbit-macos 上做，所有者登录两个账号，协调会话另开任务。Intel Mac（darwin/amd64）后来已准入，见下文 Intel Mac 一项。
 
 P0c 跑过的命令（固定版本，P0c 账本）：
 
@@ -1836,7 +1847,8 @@ P0b（无需凭据，8/8）与 P0b 跟进（有效 key，12/12 场景通过）�
 
 - **固定版本**（`cursor_install.go` 的 `cursorArtifacts`）：darwin/arm64 用 `https://downloads.cursor.com/lab/2026.10.14-941492e/darwin/arm64/agent-cli-package.tar.gz`，
   178,006,204 字节，SHA-256 `c6d9e2ea…cc77`（P0b 的 `install-and-version`；2026-10-25 在 HPC 重新下载核对，大小和哈希一致）。
-  Intel Mac（darwin/amd64）和 Linux arm64 没测过，照旧报 `CURSOR_PLATFORM_UNSUPPORTED`，不声明 `provider:cursor`。
+  Linux arm64 于 2026-12-02 准入：固定同一版本的 `linux/arm64` 包（sha256 `cbba40d9…62b0d0`，181758368 字节，与 linux/x64 包同源，后者仍与固定值一致）。在 GitHub Actions 的 `ubuntu-24.04-arm` 真机（aarch64，glibc 2.39）上实测：包与固定值一致，自带 node 和 rg 为 aarch64，`--version` 为 2026.10.14-941492e，未登录时 ACP `initialize` 正常应答；runner 的 Cursor 单元测试全部通过。需要 API key 的真 CLI 测试没有在 Linux arm64 上跑。
+  Intel Mac（darwin/amd64）于 2026-12-02 准入：固定同一版本的 `darwin/x64` 包（sha256 `10fbd5d2…f723`，185427841 字节，与 darwin/arm64 包同源，后者仍与固定值一致）。在 GitHub Actions 的 `macos-15-intel` 真机（macOS 15.7 x86_64，非 Rosetta）上实测：包与固定值一致，自带 node 和 rg 为 x86_64，`--version` 为 2026.10.14-941492e，未登录时 ACP `initialize` 正常应答；runner 的 Cursor 与 dsh 单元测试全部通过。需要 API key 的真 CLI 测试没有在 Intel Mac 上跑。
   用例 `TestCursorPinnedBuildPerPlatform`、`TestCursorMacRunnerDeclaresCursor`。
 - **解包**（`unpackCursorTarball`，与 Linux 同一段）：2026-10-25 列出官方 darwin tarball，`dist-package/` 下 452 个普通文件、125 个目录，没有链接和其他类型，
   权限只有 0644、0755，runner 原样接受。P0b 的 `install-and-version` 数的是 P0 自己解包出来的目录，记的是 450 个文件；差的两个没有追查。

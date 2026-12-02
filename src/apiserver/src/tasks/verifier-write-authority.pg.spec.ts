@@ -1,5 +1,5 @@
 /**
- * Who may write the verification relation (docs/orbit-files-design.md §2.7), held against the production apiserver —
+ * Who may write the verification relation (docs/drive-design.md §2.7), held against the production apiserver —
  * `build/main.js` and every guard and pipe in front of the routes — over a real PostgreSQL that `scripts/run-pg-spec.sh`
  * migrates from empty:
  *
@@ -31,13 +31,17 @@ import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
 import { toUuid, uuidToBase62 } from '@orbit/shared';
-import type { Prisma, PrismaClient, RunStatus } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
+import type { RunStatus } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { call, startApiserver, type Apiserver, type Reply } from '../auth/pat-test-apiserver';
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import '../test-support/daemon-routes-over-http';
+import { pastCreateAllowance } from '../test-support/past-create-allowance';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -71,8 +75,8 @@ test('who may write the verification relation', { skip: !URL, concurrency: 1, ti
   server = await startApiserver(url, jwtSecret, {
     PROVIDER_SECRET_KEY,
     MODEL_CATALOG_URL: 'http://127.0.0.1:9/',
-    ORBIT_FILES_BACKEND: 'local',
-    ORBIT_FILES_DIR: dir,
+    ORBIT_DRIVE_BACKEND: 'local',
+    ORBIT_DRIVE_DIR: dir,
   });
   const api = server;
 
@@ -93,11 +97,11 @@ test('who may write the verification relation', { skip: !URL, concurrency: 1, ti
   await db.workspace.create({ data: { id: otherWorkspaceId, ownerId, runnerId, name: 'two', enabled: true } });
   const bearer = await new JwtService({ secret: jwtSecret }).signAsync({ sub: ownerId, email });
 
-  const sessionOf = async (title: string, taskId?: string, status: RunStatus = 'AWAITING_INPUT') => {
+  const sessionOf = async (title: string, taskId?: string, status: `${RunStatus}` = 'AWAITING_INPUT') => {
     const id = randomUUID();
     await db.session.create({
       data: {
-        id, title, prompt: title, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, status,
+        id, title, prompt: title, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId, turnState: turnStateOfWord(status),
         startedAt: new Date(), runtimeSessionId: `runtime-${id}`, provider: 'claude', taskId, startsTaskWork: taskId !== undefined,
       },
     });
@@ -184,7 +188,7 @@ test('who may write the verification relation', { skip: !URL, concurrency: 1, ti
   };
   const toolCallOf = async (sessionId: string) => {
     const toolUseId = `toolu_${randomUUID()}`;
-    await db.toolCall.create({ data: { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false } });
+    await seedToolCalls(db, { sessionId, name: 'Bash', toolUseId, input: { command: 'npm test' }, isError: false });
     return { kind: 'TOOL_CALL', ref: toolUseId };
   };
   /** A file the subject's run keeps and its evidence cites: what the relation is a grant of. */
@@ -362,25 +366,30 @@ test('who may write the verification relation', { skip: !URL, concurrency: 1, ti
       refused(await pin(pinPeer.sessionId, { projectId: b62(pinProject.id), model: 'pinned-by-a-peer' }), WRITE_REFUSED, 'by project');
       assert.deepEqual([await stands(check), await stands(ordinary)], before);
     });
+    // The pins that are written name models with Auto: a task runs only on one (task-run-auto.ts), and each
+    // differs from the last so that every one of them changes the row.
     await t.test('a run may pin an ordinary sibling', async () => {
       const sibling = await taskOf('another ordinary sibling', pinProject);
-      assert.deepEqual(ok(await pin(pinPeer.sessionId, { taskIds: [b62(sibling)], model: 'pinned-by-a-peer' }), 'an ordinary sibling'), { changed: 1 });
+      assert.deepEqual(ok(await pin(pinPeer.sessionId, { taskIds: [b62(sibling)], model: 'claude-opus-5-5' }), 'an ordinary sibling'), { changed: 1 });
     });
     await t.test('a verifier\'s run may pin itself, not another verifier', async () => {
-      assert.deepEqual(ok(await pin(checkRun.sessionId, { taskIds: [b62(checkRun.taskId)], model: 'mine' }), 'itself'), { changed: 1 });
+      assert.deepEqual(ok(await pin(checkRun.sessionId, { taskIds: [b62(checkRun.taskId)], model: 'claude-sonnet-5-5' }), 'itself'), { changed: 1 });
       refused(await pin(checkRun.sessionId, { taskIds: [b62(checkRun.taskId), b62(check)], model: 'mine-too' }), WRITE_REFUSED, 'another verifier');
     });
     await t.test('the coordinator, a conversation of no task, and a call with no session pin a verifier', async () => {
-      assert.deepEqual(ok(await pin(pinProject.coordinator, { taskIds: [b62(check)], model: 'by-the-coordinator' }), 'the coordinator'), { changed: 1 });
+      assert.deepEqual(ok(await pin(pinProject.coordinator, { taskIds: [b62(check)], model: 'claude-opus-5-5' }), 'the coordinator'), { changed: 1 });
       const conversation = await sessionOf('a conversation');
-      assert.deepEqual(ok(await pin(conversation, { taskIds: [b62(check)], model: 'by-a-conversation' }), 'a conversation'), { changed: 1 });
-      assert.deepEqual(ok(await pin(undefined, { projectId: b62(pinProject.id), model: 'by-no-session' }), 'no session').changed > 0, true);
+      assert.deepEqual(ok(await pin(conversation, { taskIds: [b62(check)], model: 'claude-sonnet-5-5' }), 'a conversation'), { changed: 1 });
+      assert.deepEqual(ok(await pin(undefined, { projectId: b62(pinProject.id), model: 'claude-fable-5-2' }), 'no session').changed > 0, true);
     });
   });
 
   await t.test('(5) a run files a verifier only on the owner\'s answered card', async (t) => {
     const cardProject = await projectOf('a project of cards');
     const cardPeer = await workOf('a peer', cardProject);
+    // Past the session's card-free creates (session-create-allowance.ts): these cases are about the card a person
+    // answers, and by the card-route case this peer has filed 7 tasks, which the default of 8 would answer itself.
+    await pastCreateAllowance(db, ownerId, cardPeer.sessionId);
     const cardSubject = await workOf('a subject', cardProject);
     const createdTitled = (title: string) => db.task.count({ where: { ownerId, title } });
     const create = (sessionId: string | undefined, body: unknown) => call(api, 'POST', '/api/runner/tasks', token, body, {

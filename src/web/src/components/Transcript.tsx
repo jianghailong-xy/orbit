@@ -12,6 +12,7 @@ import {
   DownOutlined,
   EditOutlined,
   EyeOutlined,
+  DownloadOutlined,
   FileAddOutlined,
   FileTextOutlined,
   FolderAddOutlined,
@@ -71,7 +72,7 @@ import {
 } from '@orbit/shared';
 import { DELEGATE_TOOL, delegateResultText, delegateRunId, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
-import { fetchAttachmentObjectUrl, fetchSessionArtifactObjectUrl } from '../api';
+import { fetchSessionArtifactObjectUrl } from '../api';
 import {
   EVIDENCE_FILE_EXPIRED,
   ExpiredAttachmentError,
@@ -81,15 +82,24 @@ import {
 import { saveUserFile } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
+import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 // Re-exported for the modules that have always read them from the transcript.
 export { ExportCtx, Pre, relPath, type ExportMode };
 import { copyText } from '../lib/clipboard';
+import { PENDING_SEND_DELIVERY } from '../lib/acceptedUserTurn';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { BatchGraph } from './BatchGraph';
 import { buildBatchGraph, describeShape, type BatchTaskInput } from '../lib/batchGraph';
 import { RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
+import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
+import { HtmlFrame, saveHtml, useHtmlText } from './HtmlFileView';
+import { closeHtmlFile, openHtmlFile, useHtmlFilePanelAvailable, useOpenHtmlFile } from '../lib/htmlFilePanel';
+import { sandboxFixView } from '../lib/agentFix';
+import { AGENT_FIX_BUTTON, AGENT_FIX_OPEN_SESSION, agentFixFixed, agentFixFixing } from '../lib/runnerCopy';
+import type { RunnerAgentFix } from '@orbit/shared';
 import { SameOriginLink } from './SameOriginLink';
 import { TaskRunHandoffNotice } from './TaskRunHandoffNotice';
 import { MainCheckoutCard, MainCheckoutResultRow } from './MainCheckout';
@@ -98,8 +108,20 @@ import type { MainCheckoutChangedNotice, MainCheckoutResultNotice } from '@orbit
 import type { TaskRunConflict } from '../lib/taskRunHandoff';
 import { WatchWakeCard, WatchWakeNamesCtx, watchWakeTitle } from './WatchWakeCard';
 import { BackgroundWakeCard, backgroundWakeName, backgroundWakeTitle } from './BackgroundWakeCard';
-import { SubagentFinishedCard, subagentFinishedTitle } from './SubagentFinishedCard';
+import {
+  SubagentEndBlock,
+  type SubagentEndedRun,
+  SubagentEndStatus,
+  subagentEnded,
+  SubagentFoldedEnd,
+  SubagentQueuedWakesCtx,
+  SubagentWakeQueued,
+  type SubagentWakeSeen,
+  SubagentWakesCtx,
+} from './SubagentCardEnd';
 import { OrbitEventLine } from './OrbitEventLine';
+import { LandingFixCard } from './LandingFixCard';
+import { parseLandingFixTurn } from '../lib/landingFix';
 import { OrbitExchangeGroup, OrbitExchangeSolo } from './OrbitExchangeFold';
 import { foldsAtLength, parseRunNotice, replyGist, type OrbitExchangeSummary } from '../lib/orbitExchangeFold';
 import { WikiDraftCard, WikiDraftCardCtx } from './WikiDraftCard';
@@ -112,7 +134,13 @@ import { resolutionTurnLabel } from '../lib/ownerRequests';
 import { RUNNER_UPDATE_INTERRUPT_REASON, RUNNER_UPDATE_RESUME_NOTE } from '@orbit/shared';
 import { isRunnerUpdateResume, runnerUpdateInterruptedLine } from '../lib/runnerUpdateNow';
 import { parseBackgroundWake } from '../lib/backgroundWake';
-import { parseSubagentFinished, subagentFinishedOk } from '../lib/subagentFinished';
+import { BG_RUN_TOOL, bgRunReceipt, isRunnerJobLaunch, jobWakesOf, wakeupsOnly } from '../lib/bgJobCard';
+import { deriveBackgroundShells, mergeBackgroundShells, type BgShell } from '../lib/backgroundShells';
+import { BgJobHostCtx, JobCard, JobShellsCtx, JobWakesCtx } from './JobCard';
+import { parseSubagentFinished } from '../lib/subagentFinished';
+import { parseWorkflowFinished, workflowFinishedTitle } from '../lib/orbitWorkflow';
+import { WorkflowRunsCtx } from '../lib/workflowRuns';
+import { OrbitWorkflowBlock, WorkflowFinishedStrip } from './OrbitWorkflowBlock';
 import { parseOpenItemDelivery } from '../lib/openItemDelivery';
 import type { OpenItemDeliveryCard as OpenItemDelivery, ProjectStartedCard as Started } from '@orbit/shared';
 import { OpenItemDeliveryCard } from './OpenItemDeliveryCard';
@@ -165,11 +193,11 @@ import { SessionMessageCard } from './SessionMessageCard';
 import { parseSessionReplies } from '../lib/sessionRequest';
 import { SessionReplyCards } from './SessionReplyCard';
 
-// How a transcript fetches an attachment's bytes (as an object URL). Defaults to the
-// bearer-guarded owner route; the public shared page overrides it with the share-token route
-// so a logged-out viewer can still see inline images. See SharedSessionPage.
-export const AttachmentResolverContext =
-  createContext<(id: string) => Promise<string>>(fetchAttachmentObjectUrl);
+// How a surface fetches an attachment's bytes (as an object URL), defined in its own module so the
+// cards that draw attachments need not import the transcript. Re-exported here because the pages
+// and tests import it with the transcript's other contexts.
+import { AttachmentResolverContext } from '../lib/attachmentResolver';
+export { AttachmentResolverContext };
 
 export const ArtifactResolverContext =
   createContext<((artifactPath: string) => Promise<string>) | null>(null);
@@ -178,7 +206,14 @@ export const ArtifactResolverContext =
 // signed out: the page's resolver answers for every AppLink and SameOriginLink in the tree.
 export { PublicLinkResolverCtx, type PublicLinkResolver } from '../lib/publicLinks';
 import Markdown from './Markdown';
-import { orbitLinkRemarkPlugin } from '../lib/orbitLink';
+import {
+  canonicalId,
+  loneReference,
+  orbitLinkGroupRemarkPlugin,
+  orbitLinkRemarkPlugin,
+  targetForReference,
+  type OrbitLinkRef,
+} from '../lib/orbitLink';
 import { OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
@@ -313,6 +348,53 @@ export interface AuthErrorHelp {
 }
 export const AuthErrorCtx = createContext<AuthErrorHelp | null>(null);
 
+/**
+ * Fix with an agent for the missing-bubblewrap warning a transcript caught
+ * (docs/mocks/codex-sandbox-fix-with-agent): this machine's agent-fix state and the press.
+ * WorkspaceView supplies it; the shared page, the standalone export and a wiki chat leave it null,
+ * where the row is history with no action.
+ */
+export interface SandboxFixHelp {
+  fix: RunnerAgentFix | null | undefined;
+  /** One press; the runners are re-read, which is what turns the row into its fixing line. */
+  start: () => void;
+  /** A press is on its way, so the button holds. */
+  starting: boolean;
+}
+export const SandboxFixCtx = createContext<SandboxFixHelp | null>(null);
+
+/** The action under the sandbox warning: the agent at work, the one that finished, or the button. */
+function SandboxFixAction({ seq }: { seq: number }) {
+  const help = useContext(SandboxFixCtx);
+  if (!help) return null;
+  const view = sandboxFixView(help.fix);
+  if (!view) return null;
+  if (view.state === 'fixing' || view.state === 'handled') {
+    return (
+      <div className={`chat-sandbox-fix ${view.state}`} data-seq={seq}>
+        <div className="chat-sandbox-fix-line">
+          {view.state === 'fixing' && <span className="agent-fix-dot" aria-hidden />}
+          {view.state === 'fixing' ? agentFixFixing(view.workspaceName) : agentFixFixed(view.workspaceName)}
+          <AppLink to={`/sessions/${encodeURIComponent(view.sessionId)}`}>{AGENT_FIX_OPEN_SESSION}</AppLink>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className={`chat-sandbox-fix ${view.state}`} data-seq={seq}>
+      <Button
+        size="small"
+        disabled={view.state === 'blocked' || help.starting}
+        loading={help.starting}
+        onClick={help.start}
+      >
+        {AGENT_FIX_BUTTON}
+      </Button>
+      {view.line ? <div className="chat-sandbox-fix-line">{view.line}</div> : null}
+    </div>
+  );
+}
+
 export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
 
 /**
@@ -349,7 +431,7 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
               ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}, which predates DeepSeek Harness. The runner updates itself when no session is running on it.`
               : repair === 'notInstalled'
                 ? 'Install it from the Machines & models page, then send your message again.'
-                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only. Move this work to a runner that can.'}
+                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.'}
       </div>
       <div className="chat-authfix-actions">
         {keyProblem && help.onEditDshKey && (
@@ -405,7 +487,7 @@ export function AntigravityRepairCard({ repair, help, seq }: {
       {repair === 'needsKey' && help.provider === 'antigravity' && (
         help.googleLogin === 'available' && help.runnerId
           ? <RunnerSignIn runnerId={help.runnerId} engine="antigravity" onDone={help.onRetry} />
-          : <div className="chat-authfix-desc">{help.googleLogin === 'unsupported_platform' ? 'Google sign-in is not supported on macOS runners yet. Use a Gemini API key.' : 'Update this runner to sign in with Google.'}</div>
+          : <div className="chat-authfix-desc">{help.googleLogin === 'unsupported_platform' ? "Google sign-in is not supported on this runner's operating system. Use a Gemini API key." : 'Update this runner to sign in with Google.'}</div>
       )}
       <div className="chat-authfix-actions">
         {repair === 'needsKey' ? (
@@ -438,6 +520,19 @@ export const UndeliveredCtx = createContext<
 >(null);
 
 /**
+ * A message this tab sent that the server has not taken yet: drawn as its bubble from the press on,
+ * `Sending…` and then, when no answer came or the answer was a refusal, `Not sent` with a way to send
+ * it again or to take it back into the composer (docs/mocks/composer-sending-bubble). Keyed by the
+ * bubble's turn id, which for a pending send is its local key. WorkspaceView supplies it; a reader
+ * who cannot send has no pending sends, so the shared page and the static export leave it null.
+ */
+export interface PendingSendHandle {
+  retry: (key: string) => void;
+  putBack: (key: string) => void;
+}
+export const PendingSendCtx = createContext<PendingSendHandle | null>(null);
+
+/**
  * Take back a message sent into the running turn while nothing has read it yet: a steer whose runner
  * said its engine can drop it unread (`withdrawable` on its user event — claude, whose CLI can take
  * it out of its queue and says whether it did). The bubble offers it beside its state. `withdrawing`
@@ -451,9 +546,8 @@ export interface SteerWithdrawHandle {
   withdrawing: ReadonlySet<string>;
   withdrawn: ReadonlySet<string>;
 }
-/** A tag for one user bubble's foot row, by the bubble's seq: what holds the message the reader sent
- *  last (WorkspaceView's RunnerUpdatingTag). Null where nothing holds one. */
-export const QueuedFootCtx = createContext<{ seq: number; tag: ReactNode } | null>(null);
+/** A tag for one user bubble's foot row, by its seq: what holds the turn or how it is running. */
+export const TurnStatusFootCtx = createContext<{ seq: number; tag: ReactNode; running?: boolean } | null>(null);
 
 export const SteerWithdrawCtx = createContext<SteerWithdrawHandle | null>(null);
 
@@ -560,8 +654,10 @@ type ToolNode = {
   // Set when the server clipped `input` to a preview; opening the card refetches it by `seq`.
   truncated?: boolean;
   // `seq` is the *result* event's own seq (≠ the call's), which is what refetches its content.
-  result?: { content: any; isError?: boolean; seq: number; truncated?: boolean };
+  result?: { content: any; isError?: boolean; seq: number; truncated?: boolean; ts?: string };
   children: Node[];
+  // When the call was made; with the result's, how long a drive transfer took (DriveTransferCard).
+  ts?: string;
 };
 type TextNode = {
   kind: 'user' | 'assistant' | 'thinking';
@@ -798,6 +894,20 @@ function parseRunDiagnostic(raw: unknown, fallbackMessage: string): RunDiagnosti
  * sessions from changing meaning when the UI is upgraded. */
 function legacyRecoverableDiagnostic(line: string): RunDiagnostic | undefined {
   const lower = line.toLowerCase();
+  // Codex's sandbox setup asks for the system bubblewrap and falls back to its bundled copy
+  // (docs/mocks/codex-sandbox-fix-with-agent). A current runner sends this structured; events
+  // stored before it did are recognized here so the warning and its action survive.
+  if (lower.includes('could not find bubblewrap on path')) {
+    return {
+      message: line,
+      component: 'sandbox',
+      phase: 'startup',
+      severity: 'WARN',
+      impact: 'degraded',
+      recoverable: true,
+      code: 'bubblewrap_missing',
+    };
+  }
   const tokenInvalidated = lower.includes('token_invalidated') || lower.includes('token has been invalidated');
   if (lower.includes('codex_models_manager') && lower.includes('failed to refresh available models')) {
     if (lower.includes('401') && tokenInvalidated) {
@@ -1000,8 +1110,10 @@ const readersOwnWords = (node: TextNode): boolean =>
   && !parseWatchWake(node.text)
   && !resolutionTurnLabel(node.text)
   && !isRunnerUpdateResume(node.text)
+  && !parseLandingFixTurn(node.text)
   && !parseBackgroundWake(node.note)
   && !parseSubagentFinished(node.note)
+  && !parseWorkflowFinished(node.note)
   && !orbitOnlyTurn(node);
 
 // A turn whose typed text is empty and whose recorded note holds Orbit's blocks, with nothing the
@@ -1043,6 +1155,10 @@ function legacyWithheldMessage(count: number): string {
     : `Orbit held back the diffs of ${count} files while it checked this runner for a removed secret. No secret was found in them.`;
 }
 
+/** The runner's key for a Claude workflow agent's call: `<Workflow call id>:workflow-agent:<agent id>`
+ *  (runner-go claude_workflow_transcript.go). */
+const WORKFLOW_AGENT_KEY = ':workflow-agent:';
+
 function buildTranscript(
   events: RunEvent[],
   turnImages?: Record<string, TurnImage[]>,
@@ -1057,14 +1173,35 @@ function buildTranscript(
   // result can't be matched by id. Fall back to the most recently opened tool that
   // still has no result — results arrive right after their call in those streams.
   let lastOpenTool: ToolNode | undefined;
-  // Sub-workspace events land inside their spawning Task's children; everything else
-  // (and any event whose parent we haven't seen) goes to the top level.
-  const into = (parentId?: string): Node[] => {
-    if (parentId) {
-      const t = byId.get(parentId);
-      if (t) return t.children;
-    }
-    return roots;
+  // The event being read: where a stand-in call is drawn (standInCall).
+  let seqNow = 0;
+  // Stand-in calls not yet met by their own tool_use, which takes the stand-in's place when it comes.
+  const standIns = new Set<ToolNode>();
+  // A sub-agent's events whose call is older than the loaded window (a tail page that starts in the
+  // middle of a long workflow or Agent run) nest under a stand-in for that call, drawn where the
+  // first of them is. Without it, the agent's replies and steps read as the session's own, and the
+  // result it handed back drew as a raw JSON dump. Loading the older page rebuilds the transcript
+  // with the real call. `childId` is the call being nested, if it is one: a Claude workflow agent's
+  // key is its Workflow call's id + WORKFLOW_AGENT_KEY, which says what the missing call was.
+  const standInCall = (id: string, childId?: string): ToolNode => {
+    const node: ToolNode = {
+      kind: 'tool',
+      seq: seqNow,
+      id,
+      name: childId?.startsWith(id + WORKFLOW_AGENT_KEY) ? 'Workflow' : 'Agent',
+      input: {},
+      children: [],
+    };
+    byId.set(id, node);
+    standIns.add(node);
+    const cut = id.indexOf(WORKFLOW_AGENT_KEY);
+    (cut > 0 ? into(id.slice(0, cut), id) : roots).push(node);
+    return node;
+  };
+  // Sub-workspace events land inside their spawning Task's children; top-level events go to the top level.
+  const into = (parentId?: string, childId?: string): Node[] => {
+    if (!parentId) return roots;
+    return (byId.get(parentId) ?? standInCall(parentId, childId)).children;
   };
   // A task retry re-sends the exact brief that opened the run, but its new user event has no
   // `taskStart` payload of its own. Keep the control-plane snapshot from that run only while a
@@ -1298,7 +1435,11 @@ function buildTranscript(
   // `turn_end` closes it. What says how long that turn worked once the end arrives.
   let turnHead: TextNode['turnHead'];
   let legacyWithheld: { node: NoticeNode; count: number; turn: string | null | undefined } | undefined;
+  // The runner's launch pair for a bg_run job (lib/bgJobCard `isRunnerJobLaunch`): the job's card is its
+  // bg_run call, so neither half draws, and its result must not fall to whichever call is still open.
+  const runnerJobLaunches = new Set<string>();
   for (const ev of events) {
+    seqNow = ev.seq;
     const p = ev.payload ?? {};
     const parent: string | undefined = p.parentToolUseId;
     const legacy =
@@ -1431,6 +1572,7 @@ function buildTranscript(
             images: imgs,
             attachmentRefs: refs,
             delivery: typeof p.delivery === 'string' ? p.delivery : undefined,
+            deliveryReason: typeof p.deliveryReason === 'string' ? p.deliveryReason : undefined,
             steer: p.steer === true,
             withdrawable: p.withdrawable === true ? true : undefined,
             turnId: ev.turnId ?? undefined,
@@ -1537,28 +1679,51 @@ function buildTranscript(
         break;
       }
       case 'tool_use': {
+        if (isRunnerJobLaunch(String(p.name ?? ''), String(p.id ?? ''), p.input)) {
+          runnerJobLaunches.add(String(p.id));
+          break;
+        }
+        const id = String(p.id ?? '');
+        const standIn = byId.get(id);
         const node: ToolNode = {
           kind: 'tool',
           seq: ev.seq,
-          id: String(p.id ?? ''),
+          id,
           name: String(p.name ?? 'tool'),
           input: p.input,
           truncated: ev.truncated,
           children: [],
+          ts: ev.ts,
         };
-        if (node.id) byId.set(node.id, node);
-        openTools.push({ node, parent });
         agentWorked();
-        into(parent).push(node);
+        if (standIn && standIns.has(standIn)) {
+          // A call its own events got here before: it is the stand-in, from now on with its name and input.
+          standIns.delete(standIn);
+          Object.assign(standIn, { name: node.name, input: node.input, truncated: node.truncated, ts: node.ts });
+          openTools.push({ node: standIn, parent });
+          lastOpenTool = standIn;
+          break;
+        }
+        if (id) byId.set(id, node);
+        openTools.push({ node, parent });
+        into(parent, id).push(node);
         lastOpenTool = node;
         break;
       }
       case 'tool_result': {
-        const t =
-          (p.toolUseId ? byId.get(String(p.toolUseId)) : undefined) ??
-          (lastOpenTool && !lastOpenTool.result ? lastOpenTool : undefined);
+        if (p.toolUseId && runnerJobLaunches.has(String(p.toolUseId))) break;
+        const toolUseId = p.toolUseId ? String(p.toolUseId) : '';
+        // Only a result that names no call (a legacy stream) falls to the call still open: one that
+        // names a call older than the loaded window belongs to that call, not to whichever is open.
+        // A workflow agent's is drawn in a stand-in for its call, as the agent's other events are.
+        const t = toolUseId
+          ? byId.get(toolUseId) ??
+            (parent && toolUseId.startsWith(parent + WORKFLOW_AGENT_KEY) ? standInCall(toolUseId) : undefined)
+          : lastOpenTool && !lastOpenTool.result
+            ? lastOpenTool
+            : undefined;
         if (t) {
-          t.result = { content: p.content, isError: !!p.isError, seq: ev.seq, truncated: ev.truncated };
+          t.result = { content: p.content, isError: !!p.isError, seq: ev.seq, truncated: ev.truncated, ts: ev.ts };
           removeOpenTool(t);
           if (lastStderr && 'tool' in lastStderr && lastStderr.tool === t) lastStderr = undefined;
           if (t === lastOpenTool) lastOpenTool = undefined;
@@ -1916,6 +2081,27 @@ export const Transcript = memo(function Transcript({
   inserts?: readonly TranscriptInsert[];
 }) {
   const nodes = useMemo(() => transcriptOf(events, turnImages).nodes, [events, turnImages]);
+  // Each SubAgent end turn loaded, by run id: its card draws the end, so the turn itself draws nothing.
+  const subagentWakes = useMemo(() => subagentWakesOf(nodes), [nodes]);
+  // Each bg_run job's wake turns and its runner reports, by job id: its card draws them (JobCard).
+  const jobWakes = useMemo(
+    () =>
+      jobWakesOf(
+        nodes.flatMap((node) =>
+          node.kind === 'user'
+            ? [{ note: node.note, ts: node.ts, delivered: node.delivery !== 'failed' && node.delivery !== 'unconfirmed' }]
+            : [],
+        ),
+      ),
+    [nodes],
+  );
+  const jobHost = useContext(BgJobHostCtx);
+  const jobShells = useMemo(() => {
+    const out = new Map<string, BgShell>();
+    const shells = mergeBackgroundShells([...(jobHost?.serverShells ?? [])], deriveBackgroundShells(events, { sessionLive: !!live }));
+    for (const shell of shells) if (shell.kind === 'job') out.set(shell.shellId, shell);
+    return out;
+  }, [events, live, jobHost]);
   // Only the Agent and Workflow cards read this (TaskBadgeAndStatus, TaskProgressDetail), so a
   // progress frame re-renders those and nothing else.
   const activity = useContext(TaskActivityCtx);
@@ -1988,6 +2174,9 @@ export const Transcript = memo(function Transcript({
   }, [events]);
   const body = (
     <MainCheckoutResultsCtx.Provider value={mainCheckoutResults}>
+      <SubagentWakesCtx.Provider value={subagentWakes}>
+      <JobWakesCtx.Provider value={jobWakes}>
+      <JobShellsCtx.Provider value={jobShells}>
       <TaskLookupCtx.Provider value={taskLookup}>
         <ShownOriginalProvider>
         <ImagePreviewProvider>
@@ -2000,6 +2189,9 @@ export const Transcript = memo(function Transcript({
         </ImagePreviewProvider>
         </ShownOriginalProvider>
       </TaskLookupCtx.Provider>
+      </JobShellsCtx.Provider>
+      </JobWakesCtx.Provider>
+      </SubagentWakesCtx.Provider>
     </MainCheckoutResultsCtx.Provider>
   );
   return artifactResolve ? (
@@ -2008,6 +2200,19 @@ export const Transcript = memo(function Transcript({
     body
   );
 });
+
+/** The SubAgent end turns among `nodes`, by run id: the block the agent read and, once delivered, when. */
+function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
+  const out = new Map<string, SubagentWakeSeen>();
+  for (const node of nodes) {
+    if (node.kind !== 'user') continue;
+    const wake = parseSubagentFinished(node.note);
+    if (!wake) continue;
+    const read = node.delivery !== 'failed' && node.delivery !== 'unconfirmed';
+    for (const run of wake.runs) out.set(run.runId, { text: wake.text, readAt: read ? node.ts : undefined });
+  }
+  return out;
+}
 
 /**
  * Something drawn into the conversation that is not an event: it has a moment but no seq of its
@@ -2025,7 +2230,10 @@ export interface TranscriptInsert {
   element: ReactNode;
 }
 
-type NodeListItem = { kind: 'node'; node: Node } | { kind: 'steps'; key: string; nodes: Node[] };
+type NodeListItem =
+  | { kind: 'node'; node: Node }
+  | { kind: 'steps'; key: string; nodes: Node[] }
+  | { kind: 'drive'; key: string; transfer: DriveTransferKind; nodes: ToolNode[] };
 
 function NodeList({
   nodes,
@@ -2043,15 +2251,20 @@ function NodeList({
   const exporting = useContext(ExportCtx) !== null;
   const wakeName = useContext(WatchWakeNamesCtx);
   const renderItem = (item: NodeListItem) => {
-    const seqs = item.kind === 'steps' ? item.nodes.map((node) => node.seq) : [item.node.seq];
-    // The row a turn opens with, under its message and over everything the turn writes.
+    const seqs = item.kind === 'node' ? [item.node.seq] : item.nodes.map((node) => node.seq);
+    // The row a turn opens with, under its message and over everything the turn writes. A message
+    // the server has not taken (Sending… / Not sent) has opened no turn yet, so nothing is working.
     const head =
-      item.kind === 'node' && item.node.kind === 'user' && item.node.turnHead ? (
+      item.kind === 'node' && item.node.kind === 'user' && item.node.turnHead
+        && item.node.delivery !== PENDING_SEND_DELIVERY.sending
+        && item.node.delivery !== PENDING_SEND_DELIVERY.notSent ? (
         <TurnHead key={`head-${item.node.seq}`} startTs={item.node.ts} endTs={item.node.turnHead.endTs} live={live} />
       ) : null;
     return [
       item.kind === 'steps' ? (
         <StepsLine key={item.key} nodes={item.nodes} live={live} />
+      ) : item.kind === 'drive' ? (
+        <DriveTransferItem key={item.key} transfer={item.transfer} nodes={item.nodes} live={!!live} />
       ) : (
         <NodeView key={item.node.seq} node={item.node} live={live} />
       ),
@@ -2176,20 +2389,19 @@ function orbitTurnOf(
       target: one && (one.kind === 'TASK' || one.kind === 'SESSION') ? { kind: one.kind, id: one.id, title: name } : null,
     };
   }
-  // A SubAgent's end folds like a job's news: a session running several should not read as a run of
-  // rounds the reader opened. One that did not finish stays drawn, as a failed job does.
-  const subagent = parseSubagentFinished(node.note);
-  if (subagent) {
-    if (subagent.runs.some((run) => !subagentFinishedOk(run))) return null;
-    const jobs = parseBackgroundWake(subagent.rest);
-    if (jobs?.jobs.some((job) => job.status === 'failed' || job.status === 'killed')) return null;
-    const title = subagentFinishedTitle(subagent);
-    const name = subagent.runs.length === 1 ? subagent.runs[0].description : null;
+  // A workflow's end folds like a job's news. A SubAgent's end itself draws no separate line because
+  // its card owns the end; any background job news carried beside it still folds normally.
+  const workflow = parseWorkflowFinished(node.note);
+  if (workflow) {
+    if (workflow.runs.some((run) => run.status !== 'DONE')) return null;
+    const title = workflowFinishedTitle(workflow.runs[0]);
+    const name = workflow.runs.length === 1 ? workflow.runs[0].name : null;
     return { ts, what: name ? `${title}: ${name}` : title, category: 'job', target: null };
   }
-  const background = parseBackgroundWake(node.note);
+  // A job's news draws nothing either (its card says it, JobCard): only a wakeup coming due beside it folds.
+  const subagent = parseSubagentFinished(node.note);
+  const background = wakeupsOnly(parseBackgroundWake(subagent ? subagent.rest : node.note));
   if (background) {
-    if (background.jobs.some((job) => job.status === 'failed' || job.status === 'killed')) return null;
     const title = backgroundWakeTitle(background);
     const name = backgroundWakeName(background);
     return { ts, what: name ? `${title}: ${name}` : title, category: 'job', target: null };
@@ -2200,7 +2412,7 @@ function orbitTurnOf(
 /** A turn that asks the reader something, or went wrong, stays in view whatever opened it. */
 function turnNeedsReader(items: NodeListItem[]): boolean {
   return items.some((item) =>
-    (item.kind === 'steps' ? item.nodes : [item.node]).some(
+    (item.kind === 'node' ? [item.node] : item.nodes).some(
       (node) =>
         node.kind === 'error'
         || node.kind === 'authError'
@@ -2241,7 +2453,7 @@ function foldOrbitExchanges(
     // enough to say something stays drawn too (`foldsAtLength`).
     const answered = replies.reduce((n, text) => n + text.length, 0);
     if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn)) {
-      const seqs = turn.flatMap((item) => (item.kind === 'steps' ? item.nodes : [item.node]).map((node) => node.seq));
+      const seqs = turn.flatMap((item) => (item.kind === 'node' ? [item.node] : item.nodes).map((node) => node.seq));
       run.push({
         summary: {
           ...orbit,
@@ -2274,6 +2486,19 @@ function groupToolRuns(nodes: Node[], chat = false): NodeListItem[] {
     run = [];
   };
   for (const node of nodes) {
+    // An agent's drive_put or drive_get calls (documents_put / documents_get while Drive was called Documents) are one transfer card, which only thinking may sit inside: the thinking
+    // is drawn under the card, so the calls stay together.
+    const transfer = node.kind === 'tool' && node.children.length === 0 ? driveTransferKind(node.name) : null;
+    if (transfer) {
+      const last = out[out.length - 1];
+      if (last?.kind === 'drive' && last.transfer === transfer && run.every((n) => n.kind === 'thinking')) {
+        last.nodes.push(node as ToolNode);
+        continue;
+      }
+      flush();
+      out.push({ kind: 'drive', key: `drive-${node.seq}`, transfer, nodes: [node as ToolNode] });
+      continue;
+    }
     if (node.kind === 'thinking' || isGroupableTool(node, chat)) {
       run.push(node);
       continue;
@@ -2283,6 +2508,23 @@ function groupToolRuns(nodes: Node[], chat = false): NodeListItem[] {
   }
   flush();
   return out;
+}
+
+/** A run of drive calls as its transfer card: each call's file from its input, its result, or its live byte count. */
+function DriveTransferItem({ transfer, nodes, live }: { transfer: DriveTransferKind; nodes: ToolNode[]; live: boolean }) {
+  const outputs = useContext(LiveToolOutputsCtx);
+  const files = nodes.map((node) =>
+    driveTransferFile({
+      id: node.id || String(node.seq),
+      toolInput: node.input,
+      result: node.result && { text: resultText(node.result.content), isError: node.result.isError },
+      progress: outputs.get(node.id)?.content,
+      live,
+      ts: node.ts,
+      resultTs: node.result?.ts,
+    }),
+  );
+  return <DriveTransferCard kind={transfer} files={files} live={live} />;
 }
 
 // Calls that render as their own card — an approval, a plan, a spawned child session, a
@@ -2307,6 +2549,8 @@ function isGroupableTool(node: Node, chat = false): node is ToolNode {
     node.name !== 'mcp__orbit__task_create' &&
     node.name !== 'mcp__orbit__project_create' &&
     !isBackgroundTaskCall(node.name) &&
+    node.name !== BG_RUN_TOOL &&
+    !isDriveSyncTool(node.name) &&
     !ownerChatReplyOf(node)
   );
 }
@@ -2446,8 +2690,21 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       // payload is written for the agent.
       // The turn Orbit sends a session whose turn the owner's Update Now cut (D4): Orbit's words, written
       // for the agent, so one Orbit line rather than a bubble in the reader's name (owner rule 10-27).
+      // A failed landing handed to the session that wrote the work (revision 42, §12.5 W6): Orbit's card, from the
+      // turn's own words, never the reader's bubble.
+      const landingFix = parseLandingFixTurn(node.text);
+      if (landingFix) {
+        return (
+          <LandingFixCard
+            turn={landingFix}
+            seq={seq}
+            undelivered={node.delivery === 'failed' || node.delivery === 'unconfirmed'}
+            queued={queued}
+          />
+        );
+      }
       if (isRunnerUpdateResume(node.text)) {
-        return <div className="chat-note runner-update-resume" data-seq={seq} title={node.text}>{RUNNER_UPDATE_RESUME_NOTE}</div>;
+        return <Tooltip content={node.text} delay={TEXT_TOOLTIP_DELAY_MS}><div className="chat-note runner-update-resume" data-seq={seq}>{RUNNER_UPDATE_RESUME_NOTE}</div></Tooltip>;
       }
       const ownerRequestEnding = resolutionTurnLabel(node.text);
       if (ownerRequestEnding) {
@@ -2622,31 +2879,37 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       // the running turn's stream where its echo landed, saying how far it got as a steer's bubble
       // would — never the bubble itself.
       //
-      // A SubAgent's end is the same kind of turn, in a block of its own (SubagentFinishedCard). A note
-      // that carries a background job's news beside it draws that line too, after the SubAgent's, as
-      // the control plane wrote them; the job's line then says how the turn went, once.
+      // A workflow's end is one strip (board part 2), drawn before any background job news the note
+      // carried. A SubAgent's end draws nothing here: its joined card owns that end.
+      const workflow = parseWorkflowFinished(node.note);
+      if (workflow) {
+        const others = parseSubagentFinished(workflow.rest);
+        const jobs = wakeupsOnly(parseBackgroundWake(others ? others.rest : workflow.rest));
+        return (
+          <>
+            <WorkflowFinishedStrip wake={workflow} seq={seq} queued={jobs ? undefined : queued} />
+            {jobs && <BackgroundWakeCard wake={jobs} seq={seq} ts={node.ts} queued={queued} />}
+            {node.text.trim() !== '' && <UserBubble node={{ ...node, note: undefined }} />}
+          </>
+        );
+      }
+      // A SubAgent's end is the same kind of turn, in a block of its own, and it draws NOTHING: like Claude
+      // Code's built-in Agent, the SubAgent is one card from start to end, and that card draws how it ended
+      // (SubagentCardEnd, joined by run id). The agent still reads the block unchanged. A note that carries
+      // a background job's news beside it draws that line, as it always has.
       const subagent = parseSubagentFinished(node.note);
       if (subagent) {
         const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';
-        const steer = node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined;
-        const jobs = parseBackgroundWake(subagent.rest);
+        const jobs = wakeupsOnly(parseBackgroundWake(subagent.rest));
         return (
           <>
-            <SubagentFinishedCard
-              wake={subagent}
-              seq={seq}
-              ts={node.ts}
-              undelivered={undelivered && !jobs}
-              steer={jobs ? undefined : steer}
-              queued={jobs ? undefined : queued}
-            />
             {jobs && (
               <BackgroundWakeCard
                 wake={jobs}
                 seq={seq}
                 ts={node.ts}
                 undelivered={undelivered}
-                steer={steer}
+                steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}
                 queued={queued}
               />
             )}
@@ -2654,8 +2917,13 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           </>
         );
       }
-      const background = parseBackgroundWake(node.note);
-      if (background) {
+      // A background job's end, new output or stall draws NOTHING (board C1): like a SubAgent, the job is one card
+      // from start to end (JobCard, joined by job id), and the agent still reads the block unchanged. A wakeup that
+      // came due beside it keeps its line.
+      const jobNews = parseBackgroundWake(node.note);
+      if (jobNews) {
+        const background = wakeupsOnly(jobNews);
+        if (!background) return node.text.trim() !== '' ? <UserBubble node={{ ...node, note: undefined }} /> : null;
         const undelivered = node.delivery === 'failed' || node.delivery === 'unconfirmed';
         return (
           <>
@@ -2723,24 +2991,36 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         .filter(Boolean)
         .join(' · ');
       const className = warning ? 'chat-notice chat-diagnostic' : 'chat-error chat-diagnostic';
-      return (
-        <div
-          className={className}
-          data-diagnostic="true"
-          data-impact={node.impact}
-          data-phase={node.phase}
-          data-level={level}
-          data-seq={node.seq}
-          title={node.message}
-        >
-          <span className="chat-diagnostic-mark">{warning ? '⚠' : !log || level === 'ERROR' ? '✖' : '·'}</span>
-          {label && <span className="chat-diagnostic-label">{label}</span>}
-          <span className="chat-diagnostic-text">{linkifyLogText(log?.text ?? node.message)}</span>
-          {(node.repeats ?? 1) > 1 && (
-            <span className={warning ? 'chat-diagnostic-repeat' : 'chat-error-repeat'}>×{node.repeats}</span>
-          )}
-        </div>
+      const row = (
+        <Tooltip content={log ? node.message : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
+          <div
+            className={className}
+            data-diagnostic="true"
+            data-impact={node.impact}
+            data-phase={node.phase}
+            data-level={level}
+            data-seq={node.seq}
+          >
+            <span className="chat-diagnostic-mark">{warning ? '⚠' : !log || level === 'ERROR' ? '✖' : '·'}</span>
+            {label && <span className="chat-diagnostic-label">{label}</span>}
+            <span className="chat-diagnostic-text">{linkifyLogText(log?.text ?? node.message)}</span>
+            {(node.repeats ?? 1) > 1 && (
+              <span className={warning ? 'chat-diagnostic-repeat' : 'chat-error-repeat'}>×{node.repeats}</span>
+            )}
+          </div>
+        </Tooltip>
       );
+      // The sandbox warning offers the agent that installs what Codex wants
+      // (docs/mocks/codex-sandbox-fix-with-agent); every other diagnostic stays a plain row.
+      if (node.component === 'sandbox' && node.code === 'bubblewrap_missing') {
+        return (
+          <>
+            {row}
+            <SandboxFixAction seq={node.seq} />
+          </>
+        );
+      }
+      return row;
     }
     case 'error': {
       const dsh = authHelp?.runtime === 'dsh' ? dshRepair(node.message) : null;
@@ -2757,13 +3037,15 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       // is the runner's own account of why a turn failed and stays loud.
       const log = parseEngineLogLine(node.message);
       return (
-        <div className="chat-error" data-level={log?.level} data-seq={node.seq} title={log && node.message}>
-          <span className="chat-error-mark">
-            {!log || log.level === 'ERROR' ? '✖' : log.level === 'WARN' ? '⚠' : '·'}
-          </span>
-          <span className="chat-error-text">{log ? linkifyLogText(log.text) : node.message}</span>
-          {(node.repeats ?? 1) > 1 && <span className="chat-error-repeat">×{node.repeats}</span>}
-        </div>
+        <Tooltip content={log ? node.message : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
+          <div className="chat-error" data-level={log?.level} data-seq={node.seq}>
+            <span className="chat-error-mark">
+              {!log || log.level === 'ERROR' ? '✖' : log.level === 'WARN' ? '⚠' : '·'}
+            </span>
+            <span className="chat-error-text">{log ? linkifyLogText(log.text) : node.message}</span>
+            {(node.repeats ?? 1) > 1 && <span className="chat-error-repeat">×{node.repeats}</span>}
+          </div>
+        </Tooltip>
       );
     }
     case 'notice':
@@ -2829,9 +3111,11 @@ function ToolFailureCard({
       </div>
       <div className="chat-error-card-detail">
         {summary.path && <div className="chat-error-card-path">{summary.path}</div>}
-        <div className="chat-error-card-reason" title={summary.reason}>
-          {summary.reason}
-        </div>
+        <Tooltip content={summary.reason} truncatedOnly>
+          <div className="chat-error-card-reason">
+            {summary.reason}
+          </div>
+        </Tooltip>
         <button
           className="chat-error-card-disclosure"
           type="button"
@@ -3002,7 +3286,8 @@ export interface CursorQuotaHelp {
 }
 
 export interface AutoRetryHelp {
-  /** Session's provider slug, for naming whose quota ran out / whose API failed. */
+  /** Session's provider by its display name ("Qwen (Model Studio)", "Claude Code"), for naming whose quota ran
+   *  out / whose API failed. */
   provider: string;
   /** Set for a session on Cursor CLI (CursorQuotaHelp). */
   cursor?: CursorQuotaHelp | null;
@@ -3392,7 +3677,10 @@ function SteerState({ node, typed }: { node: TextNode; typed: string }) {
 function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const exp = useContext(ExportCtx);
   const putBack = useContext(UndeliveredCtx);
-  const foot = useContext(QueuedFootCtx);
+  const pendingSend = useContext(PendingSendCtx);
+  const foot = useContext(TurnStatusFootCtx);
+  // A queued turn's held tag, or a running turn's "Running · over limit": both end the bubble's own meta row,
+  // so the tag sits right under the message rather than on a second row below its (hover-only) copy and time.
   const held = foot && !queued && foot.seq === node.seq ? foot.tag : null;
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
@@ -3444,20 +3732,49 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // button and the time before it do. A message that did not land says so (the one thing a
   // bubble must never do is stand there looking sent; the reason rides in the tooltip); a steer
   // says how far it got.
+  const sending = node.delivery === PENDING_SEND_DELIVERY.sending;
   const status =
-    node.delivery === 'failed' || node.delivery === 'unconfirmed' ? (
-      <div className="chat-undelivered" title={node.deliveryReason}>
-        ⚠ {steerDeliveryState(node.delivery).label}
-        {node.delivery === 'failed' && putBack && typed && (
-          <button
-            type="button"
-            className="chat-undelivered-retry"
-            onClick={() => putBack(typed, node.attachmentRefs)}
-          >
-            Put back in the composer
-          </button>
-        )}
-      </div>
+    sending ? (
+      <div className="chat-steer-state">Sending…</div>
+    ) : node.delivery === PENDING_SEND_DELIVERY.notSent ? (
+      <Tooltip content={node.deliveryReason} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <div className="chat-undelivered">
+          ⚠ Not sent
+          {pendingSend && node.turnId && (
+            <>
+              <button
+                type="button"
+                className="chat-undelivered-retry"
+                onClick={() => pendingSend.retry(node.turnId as string)}
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                className="chat-undelivered-retry"
+                onClick={() => pendingSend.putBack(node.turnId as string)}
+              >
+                Put back in the composer
+              </button>
+            </>
+          )}
+        </div>
+      </Tooltip>
+    ) : node.delivery === 'failed' || node.delivery === 'unconfirmed' ? (
+      <Tooltip content={node.deliveryReason} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <div className="chat-undelivered">
+          ⚠ {steerDeliveryState(node.delivery).label}
+          {node.delivery === 'failed' && putBack && typed && (
+            <button
+              type="button"
+              className="chat-undelivered-retry"
+              onClick={() => putBack(typed, node.attachmentRefs)}
+            >
+              Put back in the composer
+            </button>
+          )}
+        </div>
+      </Tooltip>
     ) : node.steer ? (
       <SteerState node={node} typed={typed} />
     ) : null;
@@ -3466,8 +3783,11 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
       {node.externalSender && <div className="chat-user-from">{externalSenderLabel(node.externalSender)}</div>}
       {node.sentByReader && <div className="chat-user-from">You</div>}
       <div
-        className={queued ? 'chat-msg chat-user chat-queued' : 'chat-msg chat-user'}
+        className={queued ? 'chat-msg chat-user chat-queued' : sending ? 'chat-msg chat-user chat-sending' : 'chat-msg chat-user'}
         data-seq={queued ? undefined : node.seq}
+        // The turn it opened: where the task run sidebar's Output lands for an acceptance round's shell turn. On the
+        // queued card too, which is drawn as the same card its echo becomes.
+        data-turn-id={node.turnId}
       >
         <TurnAttachments node={node} />
         {node.shell ? (
@@ -3493,15 +3813,16 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
           {flipFoot && translationFoot}
           {flipFoot && typed && <span className="chat-meta-sep">·</span>}
           {typed && (
-            <button
-              type="button"
-              className="chat-copy"
-              onClick={copy}
-              title={copied ? 'Copied' : 'Copy message'}
-              aria-label={copied ? 'Copied' : 'Copy message'}
-            >
-              {copied ? <CheckOutlined /> : <CopyOutlined />}
-            </button>
+            <Tooltip content={copied ? 'Copied' : 'Copy message'}>
+              <button
+                type="button"
+                className="chat-copy"
+                onClick={copy}
+                aria-label={copied ? 'Copied' : 'Copy message'}
+              >
+                {copied ? <CheckOutlined /> : <CopyOutlined />}
+              </button>
+            </Tooltip>
           )}
           {typed && node.ts && <span className="chat-time">{relTime(node.ts)}</span>}
           {typed && node.ts && (status || held || (!flipFoot && translationFoot)) && (
@@ -3579,15 +3900,16 @@ function TurnFoot({ node }: { node: DividerNode }) {
   return (
     <div className="chat-turn-divider chat-turn-foot" data-seq={seq}>
       {reply && (
-        <button
-          type="button"
-          className="chat-copy"
-          onClick={copy}
-          title={copied ? 'Copied' : 'Copy reply'}
-          aria-label={copied ? 'Copied' : 'Copy reply'}
-        >
-          {copied ? <CheckOutlined /> : <CopyOutlined />}
-        </button>
+        <Tooltip content={copied ? 'Copied' : 'Copy reply'}>
+          <button
+            type="button"
+            className="chat-copy"
+            onClick={copy}
+            aria-label={copied ? 'Copied' : 'Copy reply'}
+          >
+            {copied ? <CheckOutlined /> : <CopyOutlined />}
+          </button>
+        </Tooltip>
       )}
       {ts && <span className="chat-time">{formatClock(new Date(ts))}</span>}
     </div>
@@ -3712,15 +4034,17 @@ function resolveFileObjectUrl(
 /** What a file whose bytes have gone leaves in a conversation: the grey a card's tile has, in the card's words. */
 function AttachmentExpiredTile({ at, name }: { at: string | null; name: string }) {
   return (
-    <span className="chat-expired" title={name}>
-      {EVIDENCE_FILE_EXPIRED}
-      {at === null ? null : (
-        <>
-          <br />
-          {evidenceExpiryDate(at)}
-        </>
-      )}
-    </span>
+    <Tooltip content={name} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <span className="chat-expired">
+        {EVIDENCE_FILE_EXPIRED}
+        {at === null ? null : (
+          <>
+            <br />
+            {evidenceExpiryDate(at)}
+          </>
+        )}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -3781,6 +4105,7 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expired, setExpired] = useState<{ at: string | null } | null>(null);
+  const [previewing, setPreviewing] = useState(false);
   const label = name || 'file';
   // Static export: the download endpoint is bearer-guarded and non-image files aren't
   // embedded, so surface the attachment's name as an inert chip rather than a dead button.
@@ -3795,11 +4120,32 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
   // Its bytes have gone, so there is nothing to press or to try again.
   if (expired) {
     return (
-      <span className="chat-file is-expired" title={label}>
-        <PaperClipOutlined />
-        <span className="chat-file-name">{label}</span>
-        <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
-      </span>
+      <Tooltip content={label} truncatedOnly>
+        <span className="chat-file is-expired">
+          <PaperClipOutlined />
+          <span className="chat-file-name">{label}</span>
+          <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
+        </span>
+      </Tooltip>
+    );
+  }
+  if (looksLikeHtmlPath(label)) {
+    return (
+      <HtmlFileChip
+        fileKey={`attachment:${id}`}
+        name={label}
+        label={label}
+        path={null}
+        open={previewing}
+        onOpenChange={setPreviewing}
+        load={() => resolveFileObjectUrl(resolve, id)}
+        onError={(error) => {
+          if (!(error instanceof ExpiredAttachmentError)) return;
+          setPreviewing(false);
+          closeHtmlFile();
+          setExpired({ at: error.expiredAt });
+        }}
+      />
     );
   }
   const download = async (): Promise<void> => {
@@ -3821,17 +4167,18 @@ export function AttachmentFile({ id, name }: { id: string; name?: string }) {
     }
   };
   return (
-    <button
-      type="button"
-      className={`chat-file${failed ? ' is-error' : ''}`}
-      onClick={download}
-      title={failed ? `Retry download ${label}` : `Download ${label}`}
-      aria-label={failed ? `Retry download ${label}` : `Download ${label}`}
-      data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
-    >
-      {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
-      <span className="chat-file-name">{label}</span>
-    </button>
+    <Tooltip content={failed ? `Retry download ${label}` : `Download ${label}`}>
+      <button
+        type="button"
+        className={`chat-file${failed ? ' is-error' : ''}`}
+        onClick={download}
+        aria-label={failed ? `Retry download ${label}` : `Download ${label}`}
+        data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
+      >
+        {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
+        <span className="chat-file-name">{label}</span>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -3928,19 +4275,27 @@ function CodeBlock({ children }: any) {
   };
   return (
     <div className="md-codeblock">
-      <button
-        type="button"
-        className="md-copy"
-        onClick={copy}
-        title={copied ? 'Copied' : 'Copy code'}
-        aria-label={copied ? 'Copied' : 'Copy code'}
-      >
-        {copied ? <CheckOutlined /> : <CopyOutlined />}
-      </button>
+      <Tooltip content={copied ? 'Copied' : 'Copy code'}>
+        <button
+          type="button"
+          className="md-copy"
+          onClick={copy}
+          aria-label={copied ? 'Copied' : 'Copy code'}
+        >
+          {copied ? <CheckOutlined /> : <CopyOutlined />}
+        </button>
+      </Tooltip>
       <pre ref={preRef}>{children}</pre>
     </div>
   );
 }
+
+import { DriveFileCard, driveIdFromHref } from './drive/DriveFileCard';
+import { DriveTransferCard } from './drive/DriveTransferCard';
+import { DriveSyncCard } from './drive/DriveSyncCard';
+import { driveSyncIdOf, isDriveSyncTool } from '../lib/driveSyncs';
+import { driveTransferFile, driveTransferKind, type DriveTransferKind } from '../lib/driveTransfer';
+import { useDriveSaidOff } from '../lib/driveSwitch';
 
 const ORBIT_ATTACHMENT_PREFIX = 'orbit-attachment:';
 
@@ -3962,6 +4317,7 @@ function attachmentIdFromSrc(src: unknown): string | null {
 function transcriptUrlTransform(url: string): string {
   const trimmed = url.trim();
   if (trimmed.startsWith(ORBIT_ATTACHMENT_PREFIX)) return trimmed;
+  if (driveIdFromHref(trimmed)) return trimmed;
   return referenceUrlTransform(url);
 }
 
@@ -4000,10 +4356,31 @@ function isCheckoutRelativeImageSrc(src: string): boolean {
     && !/^(?:[a-z][a-z0-9+.-]*:|\/|\\|~)/i.test(src);
 }
 
+// An HTML file a reply links (an agent's mock board, most of the time) is read in place rather than
+// downloaded: drawn in a sandboxed frame, as Drive previews one (HtmlFilePreview).
+function looksLikeHtmlPath(name: string): boolean {
+  return /\.html?$/i.test(name.split(/[?#]/)[0] ?? name);
+}
+
 // Source references often add `:line` (or `:line-line`) after the file name. It is useful to the
 // reader, but the artifact route and the runner need the path without that location hint.
 function artifactPathFromLink(src: string): string {
   return src.replace(/:\d+(?::\d+)?(?:-\d+(?::\d+)?)?$/, '');
+}
+
+// A link to a file named relative to the checkout, as an agent names what it wrote or read
+// (`docs/mocks/x/board.html`, `src/web/src/App.tsx:42`, `./README.md`): the runner attaches it when
+// its upload lands, and a reply whose upload was lost still holds the path. Left as a link, the
+// browser would resolve it against the page's own address and open a page that does not exist.
+// The path the artifact route reads (no `./`, no `:line`), or null when the link is not one: a URL,
+// a site or home path, an anchor, a path that climbs out with `..` (the route refuses it), or a
+// last segment with no extension, which may as well be an ordinary relative link.
+function checkoutRelativeFilePath(src: string): string | null {
+  const path = artifactPathFromLink(src).replace(/^(?:\.\/)+/, '');
+  if (/[?#]/.test(path) || /^(?:[a-z][a-z0-9+.-]*:|\/|\\|~)/i.test(path)) return null;
+  const parts = path.split('/');
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return null;
+  return /\.[a-z0-9]{1,10}$/i.test(parts[parts.length - 1]) ? path : null;
 }
 
 function isLegacyArtifactSrc(src: string): boolean {
@@ -4020,6 +4397,9 @@ function fileLabel(src: string): string {
 }
 
 function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }: any) {
+  const driveOff = useDriveSaidOff();
+  const driveId = !driveOff ? driveIdFromHref(src) : null;
+  if (driveId) return <DriveFileCard id={driveId} label={typeof alt === 'string' ? alt : undefined} />;
   const id = attachmentIdFromSrc(src);
   if (id) {
     return (
@@ -4040,10 +4420,12 @@ function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }
   }
   if (typeof src === 'string' && isLocalImageSrc(src)) {
     return (
-      <span className="md-image-unavailable" title={src}>
-        <PaperClipOutlined />
-        <code>{fileLabel(src)}</code>
-      </span>
+      <Tooltip content={src} delay={TEXT_TOOLTIP_DELAY_MS} mono>
+        <span className="md-image-unavailable">
+          <PaperClipOutlined />
+          <code>{fileLabel(src)}</code>
+        </span>
+      </Tooltip>
     );
   }
   if (typeof src === 'string' && isCheckoutRelativeImageSrc(src)) {
@@ -4106,14 +4488,17 @@ function LocalArtifactFile({
   const exp = useContext(ExportCtx);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const shown = label || fileLabel(artifactPath);
   const filename = downloadName || fileLabel(artifactPath);
   if (!resolve || exp) {
     return (
-      <span className="md-image-unavailable" title={artifactPath}>
-        <PaperClipOutlined />
-        <code>{shown}</code>
-      </span>
+      <Tooltip content={artifactPath} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="md-image-unavailable">
+          <PaperClipOutlined />
+          <code>{shown}</code>
+        </span>
+      </Tooltip>
     );
   }
   const download = async (): Promise<void> => {
@@ -4130,18 +4515,104 @@ function LocalArtifactFile({
       setBusy(false);
     }
   };
+  if (looksLikeHtmlPath(filename)) {
+    return (
+      <HtmlFileChip
+        fileKey={`artifact:${artifactPath}`}
+        name={filename}
+        label={shown}
+        path={artifactPath}
+        open={previewing}
+        onOpenChange={setPreviewing}
+        load={() => resolveFileObjectUrl(resolve, artifactPath)}
+      />
+    );
+  }
   return (
-    <button
-      type="button"
-      className={`chat-file${failed ? ' is-error' : ''}`}
-      onClick={download}
-      title={failed ? `Retry download ${filename}` : `Download ${filename}`}
-      aria-label={failed ? `Retry download ${filename}` : `Download ${filename}`}
-      data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
-    >
-      {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
-      <span className="chat-file-name">{shown}</span>
-    </button>
+    <Tooltip content={failed ? `Retry download ${filename}` : `Download ${filename}`}>
+      <button
+        type="button"
+        className={`chat-file${failed ? ' is-error' : ''}`}
+        onClick={download}
+        aria-label={failed ? `Retry download ${filename}` : `Download ${filename}`}
+        data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
+      >
+        {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
+        <span className="chat-file-name">{shown}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
+// An HTML file's chip. Beside a conversation it opens the file in the right panel (HtmlFilePanel, drawn by
+// WorkspaceView; docs/mocks/html-preview-panel), and the chip of the file open there reads as pressed. Where
+// no panel is drawn (a phone, the public shared page) it opens the page in a dialog, with Download. The
+// bytes are read when it opens, and again on Try again. `onError` hears why a read failed, for a chip that
+// says so itself (an attachment whose bytes have gone).
+function HtmlFileChip({
+  fileKey,
+  name,
+  label,
+  path,
+  open,
+  onOpenChange,
+  load,
+  onError,
+}: {
+  fileKey: string;
+  name: string;
+  label: string;
+  path: string | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  load: () => Promise<string>;
+  onError?: (error: unknown) => void;
+}) {
+  const panel = useHtmlFilePanelAvailable();
+  const shown = useOpenHtmlFile();
+  const inPanel = panel && shown?.key === fileKey;
+  const dialogOpen = open && !panel;
+  const { html, failed, retry } = useHtmlText(fileKey, load, onError, dialogOpen);
+  const press = (): void => {
+    if (!panel) return onOpenChange(true);
+    if (inPanel) return closeHtmlFile();
+    openHtmlFile({ key: fileKey, name, path, load, onError });
+  };
+  return (
+    <>
+      <Tooltip content={inPanel ? `Close ${name}` : `Preview ${name}`}>
+        <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}`} onClick={press}
+          aria-label={`Preview ${name}`} aria-pressed={panel ? inPanel : undefined}>
+          <PaperClipOutlined />
+          <span className="chat-file-name">{label}</span>
+        </button>
+      </Tooltip>
+      <Dialog
+        open={dialogOpen}
+        onClose={() => onOpenChange(false)}
+        title={name}
+        width="min(1100px, 94vw)"
+        className="chat-html-preview"
+        footer={
+          <Button icon={<DownloadOutlined />} disabled={html == null} onClick={() => html != null && saveHtml(html, name)}>
+            Download
+          </Button>
+        }
+      >
+        {html != null ? (
+          <HtmlFrame html={html} title={name} className="chat-html-preview-page" />
+        ) : failed ? (
+          <div className="chat-html-preview-state">
+            Couldn't load {name}.{' '}
+            <Button size="small" onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        ) : (
+          <div className="chat-html-preview-state">Loading preview…</div>
+        )}
+      </Dialog>
+    </>
   );
 }
 
@@ -4155,6 +4626,9 @@ function nodeText(node: ReactNode): string {
 
 function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
   const exp = useContext(ExportCtx);
+  const driveOff = useDriveSaidOff();
+  const driveId = !driveOff ? driveIdFromHref(href) : null;
+  if (driveId) return <DriveFileCard id={driveId} label={nodeText(children).trim() || undefined} />;
   const id = attachmentIdFromSrc(href);
   if (id) {
     const name = typeof title === 'string' && title.trim() ? title.trim() : nodeText(children).trim() || undefined;
@@ -4189,12 +4663,22 @@ function MarkdownLink({ node: _node, href, title, children, ...rest }: any) {
       />
     );
   }
+  const relativePath = typeof href === 'string' ? checkoutRelativeFilePath(href) : null;
+  if (relativePath) {
+    const label = nodeText(children).trim() || fileLabel(relativePath);
+    if (looksLikeImagePath(relativePath)) {
+      return <LocalArtifactImage artifactPath={relativePath} alt={label} />;
+    }
+    return <LocalArtifactFile artifactPath={relativePath} label={label} downloadName={fileLabel(relativePath)} />;
+  }
   if (typeof href === 'string' && isLocalFileSrc(href)) {
     return (
-      <span className="md-image-unavailable" title={href}>
-        <PaperClipOutlined />
-        <code>{fileLabel(href)}</code>
-      </span>
+      <Tooltip content={href} delay={TEXT_TOOLTIP_DELAY_MS} mono>
+        <span className="md-image-unavailable">
+          <PaperClipOutlined />
+          <code>{fileLabel(href)}</code>
+        </span>
+      </Tooltip>
     );
   }
   // A `#`-reference routes to the thing it names; anything else is an ordinary link.
@@ -4283,7 +4767,7 @@ export const MD = memo(function MD({
   // The plugin and its options, as unified's own tuple: an entry here is an *attacher*, and a card
   // plugin handed over already called would be installed as one and asked to read a tree it was
   // never given.
-  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host }]);
+  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host }], orbitLinkGroupRemarkPlugin);
   if (tail) plugins.push(remarkTail);
   return (
     <div className="md">
@@ -4352,47 +4836,34 @@ function TranslatedReply({ node }: { node: TextNode }) {
     () => (bilingual && translation?.text !== undefined ? bilingualPairs(translation.text, node.text) : null),
     [bilingual, translation?.text, node.text],
   );
+  // Both languages on: "Translated · Hide original" rides at the end of the reply's last line, which
+  // is the original's when there is one (docs/mocks/translation-bilingual-hover).
+  const bilingualFoot = bilingualOn ? (
+    <ReplyTranslationFoot
+      translation={translation}
+      seq={node.seq}
+      flipped={false}
+      onFlip={flip}
+      originalHidden={originalHidden}
+      onHideOriginal={toggleHidden}
+    />
+  ) : null;
+  const hasEnglish = bilingual && !pairs && !!bilingualEnglish(node.text);
   return (
     <div className={pending ? 'chat-translated-reply is-pending' : 'chat-translated-reply'}>
       {bilingual && pairs ? (
-        <>
-          <InterleavedReply pairs={pairs} seq={node.seq} />
-          <ReplyTranslationFoot
-            translation={translation}
-            pending={pending}
-            seq={node.seq}
-            flipped={flipped}
-            onFlip={flip}
-            onHideOriginal={toggleHidden}
-          />
-        </>
+        <InterleavedReply pairs={pairs} seq={node.seq} tail={bilingualFoot} />
       ) : bilingual ? (
         <>
-          <AssistantBubble text={translated} seq={node.seq} />
-          <div className="chat-bilingual-reply">
-            <BilingualEnglish text={node.text} collapsible />
-          </div>
-          <ReplyTranslationFoot
-            translation={translation}
-            pending={pending}
-            seq={node.seq}
-            flipped={flipped}
-            onFlip={flip}
-            onHideOriginal={toggleHidden}
-          />
+          <AssistantBubble text={translated} seq={node.seq} tail={hasEnglish ? undefined : bilingualFoot} />
+          {hasEnglish && (
+            <div className="chat-bilingual-reply">
+              <BilingualEnglish text={node.text} collapsible tail={bilingualFoot} />
+            </div>
+          )}
         </>
       ) : bilingualOn ? (
-        <>
-          <AssistantBubble text={translated} seq={node.seq} />
-          <ReplyTranslationFoot
-            translation={translation}
-            seq={node.seq}
-            flipped={false}
-            onFlip={flip}
-            originalHidden
-            onHideOriginal={toggleHidden}
-          />
-        </>
+        <AssistantBubble text={translated} seq={node.seq} tail={bilingualFoot} />
       ) : translation?.text !== undefined && !translation.failed ? (
         // Delivered: the flip rides at the end of the reply's last line.
         <AssistantBubble
@@ -4414,40 +4885,75 @@ function TranslatedReply({ node }: { node: TextNode }) {
 // the translation with the original's matching block right under it, smaller and grey, and no divider
 // inside a pair. An item's original sits under its own words, indented with them; a heading's under the
 // heading, in a lighter weight. Code, tables and images are drawn once, from the translation.
-function InterleavedReply({ pairs, seq }: { pairs: BilingualPair[]; seq?: number }) {
+//
+// A block that is nothing but a reference to a task is drawn as its card, as anywhere MD draws a block
+// on its own: an item that is only a card wears no bullet beside it, and two or more such blocks in a
+// row are one task list (docs/mocks/task-link-card/board.png, B), drawn once from the translation like
+// code and tables — the rows say the tasks as they are now, in no language of their own.
+function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]; seq?: number; tail?: ReactNode }) {
   const agentLanguage = useContext(TranslationCtx)?.agentLanguage ?? DEFAULT_AGENT_LANGUAGE;
-  const original = (pair: BilingualPair) =>
+  const cards = useContext(OrbitLinkCardsCtx);
+  const exporting = useContext(ExportCtx) != null;
+  const isTaskCard = (pair: BilingualPair) => {
+    if (!cards || exporting || (pair.kind !== 'item' && pair.kind !== 'paragraph')) return false;
+    const ref = loneReference(pair.text);
+    return ref !== null && targetForReference(ref)?.kind === 'task';
+  };
+  const pairs: Array<BilingualPair & { taskCard?: boolean }> = [];
+  for (let i = 0; i < blocks.length; ) {
+    let end = i;
+    while (end < blocks.length && isTaskCard(blocks[end])) end++;
+    if (end - i >= 2) {
+      const run = blocks.slice(i, end);
+      pairs.push({ kind: 'other', depth: run[0].depth, text: run.map((pair) => pair.text.trim()).join('\n\n') });
+      i = end;
+    } else {
+      pairs.push(end > i ? { ...blocks[i], taskCard: true } : blocks[i]);
+      i++;
+    }
+  }
+  // The tail ends the last pair: its original's last line, or its own text's when it has no original.
+  const original = (pair: BilingualPair, tail?: ReactNode) =>
     pair.original ? (
       <div className={pair.kind === 'heading' ? 'chat-bilingual-original is-heading' : 'chat-bilingual-original'} lang={agentLanguage}>
-        <MD breaks>{pair.original}</MD>
+        <MD breaks tail={tail}>{pair.original}</MD>
       </div>
     ) : null;
   return (
     <div className="chat-msg chat-assistant chat-interleaved" data-seq={seq}>
       {pairs.map((pair, i) => {
         const indent = pair.depth > 0 ? { paddingLeft: `${pair.depth * 22}px` } : undefined;
+        const last = i === pairs.length - 1 ? tail : undefined;
+        const textTail = pair.original ? undefined : last;
         let body: ReactNode;
-        if (pair.kind === 'item') {
+        if (pair.kind === 'item' && pair.taskCard) {
+          body = (
+            <>
+              <MD tail={textTail}>{pair.text}</MD>
+              {original(pair, last)}
+            </>
+          );
+        } else if (pair.kind === 'item') {
           const ordered = /^\d/.test(pair.marker ?? '');
           const item = (
             <li>
-              <MD>{pair.text}</MD>
-              {original(pair)}
+              <MD tail={textTail}>{pair.text}</MD>
+              {original(pair, last)}
             </li>
           );
           body = ordered ? <ol start={parseInt(pair.marker ?? '1', 10)}>{item}</ol> : <ul>{item}</ul>;
         } else if (pair.kind === 'quote') {
           body = (
             <blockquote>
-              <MD>{pair.text}</MD>
-              {original(pair)}
+              <MD tail={textTail}>{pair.text}</MD>
+              {original(pair, last)}
             </blockquote>
           );
         } else {
           body = (
             <>
-              <MD>{pair.text}</MD>
-              {original(pair)}
+              <MD tail={textTail}>{pair.text}</MD>
+              {original(pair, last)}
             </>
           );
         }
@@ -4465,7 +4971,9 @@ function InterleavedReply({ pairs, seq }: { pairs: BilingualPair[]; seq?: number
 // or wrote, under a dashed divider in smaller grey text — its prose only, a code block being drawn once
 // above. A reply's English that runs over BILINGUAL_COLLAPSE_LINES lines starts as a two-line faded
 // preview with "Show English · N lines", which opens it in place (frame 3); per message, not kept.
-function BilingualEnglish({ text, collapsible = false }: { text: string; collapsible?: boolean }) {
+// A tail (a reply's "Translated · Hide original") ends its last line; while collapsed, that line is out
+// of sight, so the tail follows "Show English · N lines" instead.
+function BilingualEnglish({ text, collapsible = false, tail }: { text: string; collapsible?: boolean; tail?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const agentLanguage = useContext(TranslationCtx)?.agentLanguage ?? DEFAULT_AGENT_LANGUAGE;
   const english = bilingualEnglish(text);
@@ -4475,12 +4983,15 @@ function BilingualEnglish({ text, collapsible = false }: { text: string; collaps
   return (
     <div className={collapsed ? 'chat-bilingual is-collapsed' : 'chat-bilingual'} lang={agentLanguage}>
       <div className="chat-bilingual-text">
-        <MD breaks>{english}</MD>
+        <MD breaks tail={collapsed ? undefined : tail}>{english}</MD>
       </div>
       {collapsed && (
-        <button type="button" className="chat-translate-action chat-bilingual-more" onClick={() => setOpen(true)}>
-          {showEnglishLabel(lines, agentLanguage)}
-        </button>
+        <div className="chat-bilingual-more">
+          <button type="button" className="chat-translate-action" onClick={() => setOpen(true)}>
+            {showEnglishLabel(lines, agentLanguage)}
+          </button>
+          {tail}
+        </div>
       )}
     </div>
   );
@@ -4607,7 +5118,7 @@ function isLaunchReceipt(node: ToolNode): boolean {
 // Each tool renders as a single folded row (icon · name · summary · status);
 // clicking expands to show the call body, any sub-workspace transcript, and the
 // result.
-function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
+function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; startOpen?: boolean }) {
   // A `!`-shell command the user ran (runner tags its tool_use id `shell-…`) renders as a
   // distinct "Shell" card, not Claude's Bash tool — see describeTool's isShell branch.
   const isShell = node.id.startsWith('shell-');
@@ -4631,6 +5142,7 @@ function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
   // asked and how it was answered (see `questionUnread` below for the one time it still does).
   const usuallyOpen =
     !!exp ||
+    !!startOpen ||
     node.name === 'ExitPlanMode' ||
     isShell ||
     isAutoOpenBatch(node);
@@ -4690,6 +5202,12 @@ function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
   // A SubAgent's tier, model, time and cost, and its Why, come from its run rather than its call.
   const isDelegate = node.name === DELEGATE_TOOL;
   const run = useContext(SubagentRunsCtx).get(node.id);
+  const taskLookup = useContext(TaskLookupCtx);
+  // A background SubAgent that has ended: its card draws the end (SubagentCardEnd), joined to its end turn by run id.
+  const ended = isDelegate ? subagentEnded(run) : undefined;
+  const runId = isDelegate && node.result ? delegateRunId(resultContent) : null;
+  const endWake = useContext(SubagentWakesCtx).get(runId ?? '');
+  const dontSend = useContext(SubagentQueuedWakesCtx).get(runId ?? '');
   const meta = isDelegate ? subagentMeta(run) ?? undefined : toolMeta;
   const why = isDelegate ? subagentWhy(run) : null;
   const waitingFor = useContext(SubagentWaitingCtx).get(node.id);
@@ -4711,6 +5229,19 @@ function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
   if ((node.name === 'AskUserQuestion' || node.name === 'ExitPlanMode') && live && !node.result) return null;
   // A spawned child session (mcp__orbit__session_create): once its result is back, render a
   // clickable card that jumps to the child instead of the default folded JSON.
+  // A bg_run call is its job's card from start to end (JobCard); one refused, or whose answer names no job, stays a call.
+  if (node.name === BG_RUN_TOOL && !node.result?.isError) {
+    const receipt = node.result ? bgRunReceipt(resultContent) : null;
+    if (!node.result || receipt) {
+      return <JobCard seq={node.seq} input={input} jobId={receipt?.jobId ?? null} startedAt={receipt?.startedAt ?? null} live={live} />;
+    }
+  }
+  // A drive_sync (or documents_sync) call is its sync's card once its answer names the sync; an older runner's answer
+  // names none and stays a call (board docs/mocks/drive-sync-card).
+  if (isDriveSyncTool(node.name) && node.result && !node.result.isError) {
+    const syncId = driveSyncIdOf(resultText(resultContent));
+    if (syncId) return <DriveSyncCard syncId={syncId} />;
+  }
   if (node.name === 'mcp__orbit__session_create' && node.result && !node.result.isError) {
     // Nothing to render until the untrimmed result lands (see needsWholeResult).
     if (node.result.truncated && !fullResult) return null;
@@ -4718,6 +5249,21 @@ function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
   }
   // A drafting call that made a card is the card; one that made none (a dry run, a refusal) stays a call. A clipped
   // answer that does not name its card yet waits for the whole one (see needsWholeResult), as a session's does.
+  // An Orbit workflow is its own block (board parts 2 and 3): its calls by phase, read from the server.
+  if (node.name === ORBIT_WORKFLOW_TOOL) {
+    return (
+      <OrbitWorkflowBlock
+        node={node}
+        running={taskLookup.running(node.id)}
+        title={summary}
+        source={body}
+        card={(id) => {
+          const child = node.children.find((c): c is ToolNode => c.kind === 'tool' && c.id === id);
+          return child ? <WorkflowCallCard node={child} live={live} /> : null;
+        }}
+      />
+    );
+  }
   if (draftCall && node.result && !node.result.isError) {
     const draftId = wikiChatDraftIdOf(resultContent);
     if (draftId) return <WikiDraftCard draftId={draftId} />;
@@ -4727,8 +5273,8 @@ function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
     <>
       <div
         data-seq={node.seq}
-        // Where a SubAgent's finished line finds the card it was started from (SubagentFinishedCard).
-        data-subagent-run={isDelegate && node.result ? delegateRunId(resultContent) ?? undefined : undefined}
+        // The run a SubAgent's card stands for: its end turn is joined to it by this id.
+        data-subagent-run={runId ?? undefined}
         // Where the composer band's Agents list finds a run's block (SessionAgentsStrip).
         data-delegate-call={isDelegate ? node.id : undefined}
         className={`chat-tool-card chat-tone-${tone ?? 'default'}${isSubWorkspace ? ' chat-tool-task' : ''}${
@@ -4747,16 +5293,18 @@ function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
           <span className="chat-tool-icon">{icon}</span>
           <span className="chat-tool-name">{label}</span>
           {p ? (
-            <span className="chat-tool-summary mono chat-path" title={path}>
-              <b className="chat-path-file">{p.base}</b>
-              {p.dir && <span className="chat-path-dir">{p.dir}</span>}
-            </span>
+            <Tooltip content={path} delay={TEXT_TOOLTIP_DELAY_MS} mono>
+              <span className="chat-tool-summary mono chat-path">
+                <b className="chat-path-file">{p.base}</b>
+                {p.dir && <span className="chat-path-dir">{p.dir}</span>}
+              </span>
+            </Tooltip>
           ) : (
             title && <span className={`chat-tool-summary${summaryMono ? ' mono' : ''}`}>{title}</span>
           )}
           {tag && <span className="chat-tool-tag">{tag}</span>}
           {isBackgroundTask ? (
-            <TaskBadgeAndStatus node={node} live={live} meta={meta} />
+            <TaskBadgeAndStatus node={node} live={live} meta={meta} run={isDelegate ? run : undefined} />
           ) : outcome?.kind === 'replied' ? (
             // The engine files "Chat about this" as the call's error; it is the person's reply.
             <MessageFilled className="chat-tool-status replied" />
@@ -4767,7 +5315,14 @@ function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
             </>
           )}
         </div>
-        {isBackgroundTask && !(hasDetail && open) && (waitingLine ?? <SubagentLiveLine node={node} live={live} />)}
+        {isBackgroundTask &&
+          !(hasDetail && open) &&
+          (waitingLine ??
+            (ended ? (
+              <SubagentFoldedEnd run={ended} onShowFiles={() => setManualOpen(true)} />
+            ) : (
+              <SubagentLiveLine node={node} live={live} />
+            )))}
         {questions.length > 0 && !(hasDetail && open) && (
           <QuestionFolded
             questions={shown}
@@ -4813,19 +5368,35 @@ function ToolView({ node, live }: { node: ToolNode; live?: boolean }) {
             {/* A sub-agent's totals close its transcript rather than open it. */}
             {isBackgroundTask && node.name !== 'Workflow' && <TaskProgressDetail id={node.id} />}
             {/* A question's result, once read, is only the replay above said again. */}
+            {/* An interrupted run's result is only the runner saying it was interrupted: its end says that, once. */}
             {isDelegate
-              ? node.result && !node.result.isError && (
+              ? node.result && !node.result.isError && ended?.status !== 'INTERRUPTED' && (
                   <DelegateResult content={resultContent} run={run} seq={node.seq} steps={node.children} />
                 )
               : node.result && !node.result.isError && !hideResult && !launchReceipt && !outcome && (
                   <ToolResult seq={node.seq} content={resultContent} compact markdown={isSubWorkspace} />
                 )}
             {!node.result && isShell && <LiveShellOutput toolUseId={node.id} seq={node.seq} />}
+            {ended && <SubagentEndBlock run={ended} runId={runId} wake={endWake} />}
           </div>
         )}
+        {/* Its end turn still on the queue: the agent has not read it, and the reader can keep it back. */}
+        {ended && dontSend && <SubagentWakeQueued onDontSend={dontSend} />}
       </div>
       {ownerWords && <OwnerChatBubble words={ownerWords} />}
     </>
+  );
+}
+
+/** A workflow call's SubAgent card, opened from its row: today's SubAgent block, reading the call's run. */
+function WorkflowCallCard({ node, live }: { node: ToolNode; live?: boolean }) {
+  const runs = useContext(SubagentRunsCtx);
+  const run = useContext(WorkflowRunsCtx).calls.get(node.id);
+  const merged = useMemo(() => (run ? new Map(runs).set(node.id, run) : runs), [runs, run, node.id]);
+  return (
+    <SubagentRunsCtx.Provider value={merged}>
+      <ToolView node={node} live={live} startOpen />
+    </SubagentRunsCtx.Provider>
   );
 }
 
@@ -4958,9 +5529,11 @@ function StepLive({ node }: { node: ToolNode }) {
         <span className={what?.mono ? 'mono' : undefined}>{what?.text}</span>
       </div>
       {command && (
-        <div className="chat-steps-live-cmd mono" title={command}>
-          <span className="chat-steps-elbow">⎿</span> $ {command}
-        </div>
+        <Tooltip content={command} truncatedOnly mono>
+          <div className="chat-steps-live-cmd mono">
+            <span className="chat-steps-elbow">⎿</span> $ {command}
+          </div>
+        </Tooltip>
       )}
     </div>
   );
@@ -4984,7 +5557,19 @@ function leadToolSummary(desc: ToolDesc): { text: string; mono: boolean } | unde
  * workflow) or tool calls made (an agent), and a spinner for as long as the work runs — the call
  * itself returned the moment it launched, so its own result would put a check on work just begun.
  */
-function TaskBadgeAndStatus({ node, live, meta }: { node: ToolNode; live?: boolean; meta?: string }) {
+function TaskBadgeAndStatus({
+  node,
+  live,
+  meta,
+  run,
+}: {
+  node: ToolNode;
+  live?: boolean;
+  meta?: string;
+  /** A SubAgent's run: once it has ended, its end is the card's status, not the call's (a background call only
+   *  answered with its receipt, so it always reads as a success). */
+  run?: SubagentRunView;
+}) {
   const lookup = useContext(TaskLookupCtx);
   const progress = lookup.progress(node.id);
   const badge = (progress && progressBadge(progress)) ?? meta;
@@ -4993,6 +5578,9 @@ function TaskBadgeAndStatus({ node, live, meta }: { node: ToolNode; live?: boole
       {badge && <span className="chat-tool-meta">{badge}</span>}
       {lookup.running(node.id) ? (
         <LoadingOutlined className="chat-tool-status running" spin />
+      ) : run && run.status !== 'RUNNING' ? (
+        // ✓ for DONE; the mark and a word for every other end, grey for a stop (SubagentCardEnd).
+        <SubagentEndStatus run={run as SubagentEndedRun} />
       ) : (
         <ToolStatus node={node} live={live} />
       )}
@@ -5015,22 +5603,24 @@ function SubagentWhy({ why, run }: { why: string; run: SubagentRunView | undefin
     : undefined;
   return (
     <>
-      <div className="chat-subagent-why" title={tooltip}>
-        <b>Why</b> · {why}
-        {more && (
-          <button
-            type="button"
-            className="chat-subagent-why-more"
-            aria-expanded={open}
-            onClick={(e) => {
-              e.stopPropagation();
-              setOpen((v) => !v);
-            }}
-          >
-            {open ? 'Hide' : 'Details'}
-          </button>
-        )}
-      </div>
+      <Tooltip content={tooltip} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <div className="chat-subagent-why">
+          <b>Why</b> · {why}
+          {more && (
+            <button
+              type="button"
+              className="chat-subagent-why-more"
+              aria-expanded={open}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen((v) => !v);
+              }}
+            >
+              {open ? 'Hide' : 'Details'}
+            </button>
+          )}
+        </div>
+      </Tooltip>
       {open && (
         <ul className="chat-subagent-why-list">
           {reasons.map((line, i) => (
@@ -5594,16 +6184,32 @@ function QuestionReplay({ questions, outcome }: { questions: AskedQuestion[]; ou
 }
 
 // SessionCreateCard renders the result of mcp__orbit__session_create as a clickable card that
-// jumps to the spawned child session, instead of the default folded JSON blob.
+// jumps to the spawned child session, instead of the default folded JSON blob. The result is what
+// the session was at creation; inside a conversation view the card also asks the view's link
+// previews (`OrbitLinkCardsProvider`) for the session as it is now, so a rename or a run shows.
 function SessionCreateCard({ result }: { result: any }) {
   const nav = useContext(SessionNavCtx);
-  let s: any = null;
-  try {
-    s = JSON.parse(resultText(result));
-  } catch {
-    return null;
-  }
-  if (!s || typeof s.id !== 'string') return null;
+  const cards = useContext(OrbitLinkCardsCtx);
+  const s = useMemo(() => {
+    try {
+      const parsed = JSON.parse(resultText(result));
+      return parsed && typeof parsed.id === 'string' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }, [result]);
+  const link = useMemo<OrbitLinkRef | null>(() => {
+    const id = s ? canonicalId(s.id) : null;
+    return id ? { target: { kind: 'session', id }, source: { kind: 'ref', ref: `orbit-session:${s.id}` } } : null;
+  }, [s]);
+  useEffect(() => {
+    if (link) cards?.register(link);
+  }, [cards, link]);
+  if (!s) return null;
+  const preview = link ? cards?.previewFor(link) : undefined;
+  const live = preview?.state === 'ok' && preview.kind === 'session' ? preview.session : undefined;
+  const title = live?.title || s.title || 'New session';
+  const status = live ? cards!.stateWord(live) : s.status ? String(s.status) : '';
   const clickable = !!nav;
   return (
     <div
@@ -5617,11 +6223,11 @@ function SessionCreateCard({ result }: { result: any }) {
         <ApiOutlined />
       </span>
       <span className="chat-session-card-main">
-        <span className="chat-session-card-title">{s.title || 'New session'}</span>
+        <span className="chat-session-card-title">{title}</span>
         <span className="chat-session-card-meta">
           {s.workspaceName && <span className="chat-session-card-workspace">{s.workspaceName}</span>}
           {s.provider && <span className="chat-session-card-provider">{s.provider}</span>}
-          {s.status && <span className="chat-session-card-status">{String(s.status).toLowerCase()}</span>}
+          {status && <span className="chat-session-card-status">{status.toLowerCase()}</span>}
         </span>
       </span>
       {clickable && (

@@ -472,7 +472,8 @@ func TestTheClaimLoopHoldsItsReconciliationsWhileAClaimWaitsForItsAnswer(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := string(src)
+	// A Windows checkout has CRLF line endings.
+	body := strings.ReplaceAll(string(src), "\r\n", "\n")
 	body = body[strings.Index(body, "func runLoop("):]
 	body = body[:strings.Index(body, "\n}\n")]
 	loop := strings.Index(body, "\tfor loopCtx.Err() == nil {")
@@ -499,7 +500,7 @@ func TestTheClaimLoopHoldsItsReconciliationsWhileAClaimWaitsForItsAnswer(t *test
 	path := inLoop[failure:]
 	path = path[:strings.Index(path, "\n\t\tif job == nil {")]
 	held := strings.Index(path, "if claims.kept() {")
-	reconcile := strings.Index(path, "reclaimMissingSessions(")
+	reconcile := strings.Index(path, "reclaimClaimedSessions(")
 	if held < 0 || reconcile < held || !strings.Contains(path[held:reconcile], "lateClaimCheckAt = time.Now()\n") ||
 		!strings.Contains(path[held:reconcile], "} else {") {
 		t.Errorf("a claim that got no answer over the link is reconciled at once, not by the late check once it is answered:\n%s", path)

@@ -255,7 +255,7 @@ diagnose") and 2026-11-19 (built here, on `WHEN` schedules only; exact commands,
 - **Shown beside the probe, approved by the same press.** The create card's When block carries the probe's lines and
   command, then its own line: "Its runs may run" and the commands verbatim (`ScheduleWhenLines.diagnostics`). One
   Create approves both. In the model they stay apart: the envelope keeps the probe as its hash (`PROBE_COMMAND`) and
-  the list as the commands (`schedule.envelope_diagnostic_commands`, migration 1255, part `DIAGNOSTIC_COMMANDS`), so
+  the list as the commands (`schedule.envelope_diagnostic_commands`, migration 2137, part `DIAGNOSTIC_COMMANDS`), so
   the probe is never a diagnostic command nor the reverse. Only the owner's press writes the list: a session's
   change that names a command the envelope does not have waits for Allow ("Let {title} run new diagnostic
   commands?"); dropping one applies at once, like any narrowing.

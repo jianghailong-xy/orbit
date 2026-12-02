@@ -1,0 +1,32 @@
+-- 2010 — run_event's trigram index queues its new entries again, in a pending list a sixteenth of the default.
+--
+-- WHAT WAS WRONG
+-- --------------
+-- 1220 (2026-11-19) set fastupdate = off on `run_event_text_trgm`, so an indexed insert pays for each of its trigram
+-- entries as it is written, instead of the merge of a 4 MB pending list that took production's inserts up to 4–5 s.
+-- It measured single-event inserts. Since the runner link's merged calls (cc90512431), one INSERT carries every event
+-- of up to ~64 batches, about 100 rows, and pays for every one of their entries inside the transaction that holds the
+-- call's sessions. On the cell's load test (2026-12-01, GCE c2d-standard-56, 15,000 runners, 2,000 events a second,
+-- a quarter of them assistant text) that INSERT was the database's largest statement: about 70 ms a call, ~1,050
+-- buffer hits a row, ~1.4 of the 6.8 cores the database used on average, where the cell's sizing run (task C2b,
+-- 2026-10-31, before 1220) had it at 13 ms a call.
+--
+-- WHAT CHANGES
+-- ------------
+-- fastupdate = on, with gin_pending_list_limit = 256 (kB) on this index alone. Entries queue again, and a merge, which
+-- inserts each distinct trigram once with all its rows, runs whenever the list passes 256 kB: about every second or
+-- third merged call at that load, over a list a sixteenth the size of the one production's 4–5 s merges went through.
+-- Measured on that load test's database (run_event 15 GB, the index 1.9 GB), inserting 400 of its own recent events
+-- (a quarter assistant text) at a time, 20 times, twice for each setting:
+--   fastupdate = off (1220):        about 240 ms a statement, the slowest 354 ms;
+--   on, 256 kB (this migration):    about 34 ms, the slowest 44 ms, 4–5 ms left to merge at the end;
+--   on, 4 MB (before 1220):         about 23 ms, merges at 53–59 ms, 23 ms left to merge at the end.
+-- The ingest's slowest statement is now a small merge rather than every batch's full price.
+--
+-- Autovacuum also empties the list: run_event is append-only, and PostgreSQL 13+ vacuums a table after inserts alone
+-- (autovacuum_vacuum_insert_threshold).
+--
+-- No row is written. ALTER INDEX ... SET takes SHARE UPDATE EXCLUSIVE, which no insert or read waits for. Every
+-- statement can run twice.
+
+ALTER INDEX "run_event_text_trgm" SET (fastupdate = on, gin_pending_list_limit = 256);
