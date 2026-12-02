@@ -58,9 +58,16 @@ describe('a session a full runner, run or batch holds', () => {
     expect(el.textContent).toBe('Queued·runner full');
     await act(async () => (el.querySelector('button.chat-runner-updating-reason') as HTMLButtonElement).click());
     const pop = document.querySelector('.runner-updating-pop');
-    expect(pop?.textContent).toBe(
-      'HPC is using all 16 slots: 10 sessions are running a turn and 6 hold a slot with a background job. This message is sent as soon as one frees up.Waiting 15 min.',
-    );
+    // docs/mocks/runner-full-popover ④: the count, a meter of its 16 slots and its legend, then when it is sent.
+    expect([...pop!.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'HPC is using all 16 slots',
+      '10 running a turn6 background jobs',
+      'Sent as soon as one frees up. Waiting 15 min.',
+    ]);
+    expect([...pop!.querySelectorAll('.capacity-meter span')].map((s) => s.className)).toEqual([
+      ...Array(10).fill('is-turn'),
+      ...Array(6).fill('is-job'),
+    ]);
     expect(document.body.textContent).toContain('Runner full');
     // A server that predates Run now supplies no action or refusal.
     expect(pop?.querySelectorAll('button')).toHaveLength(0);
@@ -102,6 +109,14 @@ describe('a session a full runner, run or batch holds', () => {
     expect(pop?.querySelector('button')?.textContent).toBe('Run now');
     expect(pop?.querySelector('button')?.disabled).toBe(true);
     expect(pop?.querySelector('.queued-run-now-note')?.textContent).toBe(runNowRefusal);
+  });
+
+  it('draws a turn started over the limit past the meter\'s end, in the over-limit segment', async () => {
+    const el = mount(<CapacityHeldTag gate={{ ...gate, queuedActive: 17, queuedHeldByJobs: 0 }} machine="HPC" />);
+    await act(async () => el.querySelector('button')!.click());
+    const kinds = [...document.querySelectorAll('.capacity-meter span')].map((s) => s.className);
+    expect([kinds.length, kinds.at(-1), kinds.at(-2)]).toEqual([17, 'is-over', 'is-turn']);
+    expect(document.querySelector('.capacity-held-legend')).toBeNull();
   });
 
   it('a run that is full says run full', () => {
@@ -184,7 +199,7 @@ describe('a claim a full runner keeps waiting for its slot', () => {
     await act(async () => (el.querySelector('button.chat-runner-updating-reason') as HTMLButtonElement).click());
     const pop = document.querySelector('.runner-updating-pop');
     expect(pop?.textContent).toBe(
-      'cdvn0 is using all 4 slots: 0 sessions are running a turn and 4 hold a slot with a background job. This message is sent as soon as one frees up.Waiting 28 min.',
+      'cdvn0 is using all 4 slots0 running a turn4 background jobsSent as soon as one frees up. Waiting 28 min.',
     );
     expect(pop?.querySelectorAll('button')).toHaveLength(0);
   });
