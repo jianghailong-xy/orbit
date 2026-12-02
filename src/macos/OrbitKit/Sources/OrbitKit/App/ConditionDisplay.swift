@@ -34,7 +34,7 @@ public enum ScheduleConditionCopy {
         "Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them."
     public static let diagnosticsNone = "No diagnostic commands"
     /// A condition run's record, when its door refused commands (§7): one line, the commands verbatim.
-    public static let refused = "Refused: {commands}"
+    public static let refused = "Refused · {commands}"
     public static let keep = "Keep the approved command"
     public static let commandNote =
         "It runs on its own, without a model, every time the condition is checked. Read it before you allow it."

@@ -266,6 +266,16 @@ describe('a run its condition started names the firing (board ⑤)', () => {
   });
 });
 
+describe('a run its door refused commands for (§7)', () => {
+  it('adds one Refused line to the run strip, and none when nothing was refused', async () => {
+    const detail = conditionScheduleDetail(IDS.ceph);
+    await mount(<ScheduleRunStrip of={{ schedule: SCHEDULES.ceph as never, run: REFUSED_RUN as never, detail: detail as never }} />);
+    expect(text(host.querySelector('[data-run-refused]'))).toBe('Refused · ceph osd purge 3; rm -rf /var/lib/ceph');
+    await mount(<ScheduleRunStrip of={{ schedule: SCHEDULES.ceph as never, run: CEPH_RUN as never, detail: detail as never }} />);
+    expect(host.querySelector('[data-run-refused]')).toBeNull();
+  });
+});
+
 describe('Waiting on you: the can\'t-read card and the 30-day question (board ⑥)', () => {
   it("draws the can't-read card in the server's words, with Pause and Look into it", async () => {
     await mount(<OwnerRequestCard request={MON_CANT_READ_ITEM as never} now={Date.parse(CONDITION_NOW)} />);

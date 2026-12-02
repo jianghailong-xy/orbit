@@ -32,6 +32,13 @@ object ScheduleConditionCopy {
     const val seconds = "{count} s"
     const val minutes = "{count} min"
     const val hours = "{count} h"
+    const val mayRun = "Its runs may run"
+    const val diagnosticsTitle = "Let {title} run new diagnostic commands?"
+    const val diagnosticsKeep = "Keep the approved commands"
+    const val diagnosticsNote = "Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them."
+    const val diagnosticsNone = "No diagnostic commands"
+    /** A condition run's record, when its door refused commands (§7): one line, the commands verbatim. */
+    const val refused = "Refused · {commands}"
     const val keep = "Keep the approved command"
     const val commandNote = "It runs on its own, without a model, every time the condition is checked. Read it before you allow it."
 
@@ -40,6 +47,8 @@ object ScheduleConditionCopy {
         put("rules.short", rulesShort); put("rules.long", rulesLong); put("held", held); put("rearm", rearm)
         put("rearmWhenFalse", rearmWhenFalse); put("repeat", repeat); put("checked", checked); put("checkedNoRunner", checkedNoRunner)
         put("seconds", seconds); put("minutes", minutes); put("hours", hours); put("keep", keep); put("commandNote", commandNote)
+        put("mayRun", mayRun); put("diagnosticsTitle", diagnosticsTitle); put("diagnosticsKeep", diagnosticsKeep)
+        put("diagnosticsNote", diagnosticsNote); put("diagnosticsNone", diagnosticsNone); put("refused", refused)
         rearmOps.forEach { (k, v) -> put("rearmOps.$k", v) }
         repeatUnits.forEach { (k, v) -> put("repeatUnits.$k", v) }
     }
@@ -211,7 +220,8 @@ object ConditionDisplay {
     }
 
     /** A WHEN rule's lines worked out on the client, for a card from a server that sends none. */
-    fun whenLines(condition: ScheduleWhenCondition, runner: String?, keepsWorkspaceAwake: Boolean = false): ScheduleWhenLines {
+    fun whenLines(condition: ScheduleWhenCondition, runner: String?, keepsWorkspaceAwake: Boolean = false,
+                  diagnosticCommands: List<String> = emptyList()): ScheduleWhenLines {
         val text = if (condition.holdSeconds > 0) fill(CC.held, mapOf("condition" to condition.text, "duration" to durationText(condition.holdSeconds)))
             else condition.text
         val r = condition.rearm
@@ -222,8 +232,13 @@ object ConditionDisplay {
         val checked = runner?.let { fill(CC.checked, mapOf("interval" to interval, "runner" to it)) }
             ?: fill(CC.checkedNoRunner, mapOf("interval" to interval))
         return ScheduleWhenLines(text, "$rearm $checked", condition.command, repeatText(condition.repeatSeconds),
-            if (keepsWorkspaceAwake) CC.keepsAwake else null)
+            if (keepsWorkspaceAwake) CC.keepsAwake else null,
+            if (diagnosticCommands.isEmpty()) null else ScheduleDiagnosticsLine(CC.mayRun, diagnosticCommands))
     }
+
+    /** "Refused: ceph osd purge 3; rm -rf /tmp/x" for a run whose door refused commands; null for none. */
+    fun refusedText(run: ScheduleRunView): String? =
+        run.refusedCommands.takeIf { it.isNotEmpty() }?.let { fill(CC.refused, mapOf("commands" to it.joinToString("; "))) }
 
     /** The When line split for drawing: the condition in bold, the hold after it ("**Raw used above 90%** for 10 min"). */
     fun whenTextParts(lines: ScheduleWhenLines, condition: ScheduleWhenCondition?): Pair<String, String> {

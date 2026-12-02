@@ -303,7 +303,7 @@ final class ConditionDisplayTests: XCTestCase {
         {"id":"r","scheduleId":"s","plannedAt":"2026-11-21T03:12:00.000Z","state":"CHANGED",
          "refusedCommands":["ceph osd purge 3","rm -rf /x"]}
         """)
-        XCTAssertEqual(ConditionDisplay.refusedText(run), "Refused: ceph osd purge 3; rm -rf /x")
+        XCTAssertEqual(ConditionDisplay.refusedText(run), "Refused · ceph osd purge 3; rm -rf /x")
         let clean = try decode(ScheduleRunView.self, #"{"id":"r","scheduleId":"s","plannedAt":"2026-11-21T03:12:00.000Z","state":"CHANGED"}"#)
         XCTAssertNil(ConditionDisplay.refusedText(clean))
     }
