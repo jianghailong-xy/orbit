@@ -99,6 +99,7 @@ export const TERMINAL_REFUSED_ROUTES: readonly string[] = [
   'GET /attachments/usage/weeks/:week/files',
   'GET /auth/capabilities',
   'GET /events',
+  'GET /free-model-trial',
   'GET /guest-sessions',
   'GET /help/ask/conversations',
   'GET /help/ask/:id',
