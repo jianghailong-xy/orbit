@@ -97,7 +97,7 @@ const claudeTiers: Array<[ModelRoutingLevel, string, string]> = [
   ['S', SONNET, 'low'], ['M', SONNET, 'medium'], ['L', OPUS, 'high'], ['XL', OPUS, 'max'],
 ];
 for (const [level, model, effort] of claudeTiers) {
-  test(`Claude suggestion ${level} selects its model family and effort`, () => {
+  test(`Claude suggestion ${level} selects its model and effort`, () => {
     const value = input();
     value.task = { modelHint: level, modelHintReason: 'one service plus its spec' };
     const result = route(value);

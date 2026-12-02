@@ -3521,7 +3521,7 @@ export interface ProviderModelTier {
   model: string;
   /** The tiers this model fills, lowest first, at whatever effort each takes. Empty: ranked after tiered models. */
   levels: SubagentSize[];
-  /** `catalogue`: the preset, the built-in tier table or the model's family. `owner`: set on this page. Null: nobody has. */
+  /** `catalogue`: the preset or the model tier table. `owner`: set on this page. Null: nobody has. */
   source: 'catalogue' | 'owner' | null;
   /** The owner may set or clear it: a model of a key's own list that the catalogue gives no tier
    *  (PATCH /providers/mine/:providerId/model-tier), or any model of a built-in engine's catalogue

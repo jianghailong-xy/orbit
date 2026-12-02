@@ -226,7 +226,7 @@ test("step 1 prefers the owner's own tier over the engine's table, on one engine
   const d = routeSubagent(input('balance', [signIn('claude')], { modelCatalog: catalog, builtinModelTiers: tiers }));
   assert.deepEqual(picked(d), ['claude', 'claude-haiku-5-0']);
   assert.equal(d.fallbacks[0].model, SONNET);
-  // Without the owner's tier, the table's Sonnet (Haiku's family rule does not apply on the tabled Claude engine).
+  // Without the owner's tier, the table's Sonnet.
   assert.deepEqual(picked(routeSubagent(input('balance', [signIn('claude')], { modelCatalog: catalog }))), ['claude', SONNET]);
   // On a key's own list too: the owner's tier before the catalogue's.
   const ownKey: SubagentProvider = {
