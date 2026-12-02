@@ -92,6 +92,9 @@ export function updateNoteOf(
   return note;
 }
 
+/** The update note of an engine its last update left unable to start (RunnerEngineUpdate.broken). */
+export const ENGINE_BROKEN_BY_UPDATE = "doesn't start since its last update";
+
 /** What the version line adds after the drift once its warning is dismissed: `13d behind 0.169.0 · warning dismissed`. */
 export const ENGINE_UPDATE_WARNING_DISMISSED = ' · warning dismissed';
 
@@ -113,6 +116,9 @@ function undismissedUpdateNoteOf(
   pinned: boolean,
 ): { tone: 'quiet' | 'warn'; text: string } | null {
   if (!update) return null;
+  // Not a lag but an outage: the update left the CLI unable to start and the runner's own repair
+  // (reinstall, then the previous version) did not bring it back. Ahead of every other reading.
+  if (update.broken) return { tone: 'warn', text: ENGINE_BROKEN_BY_UPDATE };
   // Orbit deliberately isn't updating this one. There is more than one reason it might not be
   // — a package manager owns the install, or it belongs to a user this runner isn't — and this
   // line is too short to hold either. So it states only the part that is true of all of them,
