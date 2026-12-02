@@ -8,6 +8,15 @@ import (
 	"testing"
 )
 
+func readFileString(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 // No identity anywhere: the isolated global config names nobody and forbids git's guess, and the
 // repository's own config names nobody either. None of these run in parallel (t.Setenv).
 const noIdentityGlobalConfig = "[user]\n\tuseConfigOnly = true\n[commit]\n\tgpgSign = false\n"
