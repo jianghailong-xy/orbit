@@ -20,7 +20,7 @@ import { FakeKubeCluster } from './fake-kube-client';
 import { testManagedRunnerProfile } from './managed-runner-profile.fixture';
 
 /**
- * One deployment's sandboxes for a pg spec: its profile, pool and namespace (a fake API server sending every Pod through
+ * One deployment's sandboxes for a pg spec: its profile and namespace (a fake API server sending every Pod through
  * the real sandbox admission, rows read from the spec's database), its lifecycle, readiness and sweep, a clock the
  * spec moves, the supervisor's `ctl status` per run Pod, the canary's outcome, and what the sweep logged and told.
  */

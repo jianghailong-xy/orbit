@@ -3746,7 +3746,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2110 creates drive_usage (one row per account, cascading with `user`) and inserts a flagged row for every
       // account with a Drive version or staging. Only the new table is written; no `task`, `session`, ledger table or
       // preserved trigger/function is named.
-      '2110_drive_usage'],
+      '2110_drive_usage',
+      // 2111 deletes the sandboxes' row of managed_runner_capacity (namespace orbit-cloud-sandboxes) and widens
+      // managed_sandbox_stop_reason with NO_CAPACITY: the sandboxes' totals are the namespace's ResourceQuota alone.
+      // Only those two sandbox objects: no task, session, preserved relation, trigger, function or DONE fence is named.
+      '2111_sandbox_capacity_is_the_quota'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

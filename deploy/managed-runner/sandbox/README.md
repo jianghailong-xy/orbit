@@ -10,7 +10,7 @@ the apiserver never creates any of them. They change nothing in the runners' nam
 | `runtimeclass.json` | RuntimeClass `gvisor`, handler `runsc` | Every sandbox Pod runs under it. The node needs gVisor's containerd shim (the T1 spike report gives the install) |
 | `manager-rbac.json` | ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding `orbit-sandbox-manager` | The sandbox manager's own identity (below) |
 | `network-policy.template.json` | NetworkPolicy `sandbox-egress` | No ingress; egress to public IPv4 only (§4.4) |
-| `resource-quota.template.json` | ResourceQuota `sandbox-budget` | The profile's `sandbox.budget`, as Kubernetes' own lock (§5) |
+| `resource-quota.template.json` | ResourceQuota `sandbox-budget` | The sandboxes' totals, and the only place they exist (§5). The operator sets them |
 | `storageclass.template.json` | StorageClass `sandbox-data-xfs` | The runners' `runner-data-xfs` with `reclaimPolicy: Delete` and no reflink (§4.2) |
 
 The admission webhook's two sandbox configurations are beside the runners' in [../admission](../admission):
@@ -46,13 +46,29 @@ the runner manager's.
   egress is refused. Enforcement needs k3s's network policy controller (kube-router) on. Never remove an entry or add
   an exception without the owner: this policy and the gVisor RuntimeClass are the two locks between a sandbox and
   the Ceph data (§11).
-- **ResourceQuota.** `__BUDGET_CPU__`, `__BUDGET_MEMORY__`, `__BUDGET_EPHEMERAL_STORAGE__`, `__BUDGET_STORAGE__` and
-  `__BUDGET_PODS__` are the profile's `sandbox.budget` values. `__BUDGET_PVCS__` is the most volumes the namespace may
-  hold: the storage budget in GiB (a sandbox's disk is at least 1 GiB), or a smaller bound the operator chooses. Every
-  sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all. A
-  sandbox's Pods request exactly the reservation it holds, with memory and ephemeral limits equal to it and a CPU
-  limit of twice it, on purpose (Burstable, never Guaranteed: `managed-sandbox-pods.ts`). So the quota bounds CPU
-  requests and has no `limits.cpu`: with one equal to the budget, a full budget of requests would be refused.
+- **ResourceQuota.** The sandboxes' totals live here and nowhere else: Orbit holds no copy of them, no profile field
+  templates them, and the apiserver neither writes nor reads this object (the manager's Role has no `resourcequotas`
+  rule). The operator chooses every `__QUOTA_*__` value and sets it directly, here or later with `kubectl edit
+  resourcequota sandbox-budget -n orbit-cloud-sandboxes`; a change applies to the next Pod or volume made, with no
+  apiserver restart:
+  - `__QUOTA_CPU__`, `__QUOTA_MEMORY__` (both `requests.memory` and `limits.memory`), `__QUOTA_EPHEMERAL_STORAGE__`,
+    `__QUOTA_STORAGE__` (the volumes of all kept sandboxes, running and stopped) and `__QUOTA_PODS__`: what all
+    sandboxes together may hold. On .3 the owner set memory to `24Gi` (2026-12-02); the other values are the .3
+    operator's (Q8);
+  - `__QUOTA_PVCS__`: the most volumes the namespace may hold, at most the storage in GiB (a sandbox's disk is at
+    least 1 GiB), or a smaller bound the operator chooses.
+
+  Every sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all.
+  A sandbox's Pods request exactly the size it holds, with memory and ephemeral limits equal to it and a CPU limit of
+  twice it, on purpose (Burstable, never Guaranteed: `managed-sandbox-pods.ts`). So the quota bounds CPU requests and
+  has no `limits.cpu`: with one equal to the CPU requests, a full quota of requests would be refused. Leave room for
+  the readiness canary (0.1 CPU, 128 MiB, 64 MiB ephemeral, one Pod), or a full quota fails it too.
+
+  When the quota refuses a sandbox's volume or Pod (403, `exceeded quota`), Orbit answers `SANDBOX_NO_CAPACITY`: "no
+  room for this sandbox right now; nothing was stopped to make room", with no figure. A create ends `FAILED` with no
+  volume left; a wake leaves the sandbox `STOPPED` (stop reason `NO_CAPACITY`) with its volume kept. Neither is a
+  stall or `LOST`. What Orbit still holds itself is per account and per sandbox, which one namespace's quota cannot
+  say: 2 running and 5 kept per account, and each sandbox's size defaults and ceilings (the profile's `sandbox.sizes`).
 - **StorageClass.** The `${…}` tokens are the runner class's (`deploy/managed-runner/storage`): same Ceph-CSI build,
   pool, secrets, XFS, `rbd-nbd` and mount options. It has no `reflink` parameter (the patched Ceph-CSI then keeps
   upstream's `reflink=0`), and `reclaimPolicy: Delete`, so a purge that deletes the claim deletes the RBD image.

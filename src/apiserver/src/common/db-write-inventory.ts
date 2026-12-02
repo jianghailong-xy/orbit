@@ -2801,11 +2801,11 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount',
     shape: 'TX_RETRIED',
-    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s, a lifecycle state change\'s and a release\'s UPDATE by id), then the sandbox pool row of managed_runner_capacity by one conditional UPDATE, then, when a stop or a delete ends them, that sandbox\'s running managed_sandbox_exec rows. Always account, sandbox row, pool row, command rows.',
+    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s, a lifecycle state change\'s and a release\'s UPDATE by id), then, when a stop or a delete ends them, that sandbox\'s running managed_sandbox_exec rows. Always account, sandbox row, command rows. No pool row: the sandboxes\' totals are the namespace\'s ResourceQuota, never a row of Orbit\'s (migration 2111).',
     identity: 'The account and the closure its caller passes: createSandbox, wakeSandbox, and the manager\'s state changes with the releases. A create\'s row is written once by the attempt that commits; a wake and a release match only a row still in the state and holding the share they read.',
     isolation: '',
     attempts: 4,
-    replay: 'A rolled-back attempt reserved, released and wrote nothing. The re-run takes the account lock again and re-reads the caps, the row and the pool; a refusal is thrown inside the closure and rolls the whole of it back.',
+    replay: 'A rolled-back attempt reserved, released and wrote nothing. The re-run takes the account lock again and re-reads the caps and the row; a refusal is thrown inside the closure and rolls the whole of it back.',
     effects: 'None inside. Kubernetes objects are made and deleted by the manager outside this transaction.',
     answer: 'Typed 503 after retry exhaustion; nothing was admitted, woken or released.',
   },
@@ -3761,10 +3761,10 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'wiki-worker/wiki-repo-ops.ts#settleSnapshot', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult' },
   // Managed runner capacity (migration 0413): the pool's two conditional UPDATEs, run only inside the
   // transaction that records or clears the mapping's share.
-  { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted, and managed-runners/managed-sandbox-capacity.ts#takeFromPool' },
-  { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch, and managed-runners/managed-sandbox-capacity.ts#releaseSandboxCompute and #releaseSandboxDisk' },
-  // Sandbox capacity (docs/sandbox-design.md §5): the rows' reservations, each written only inside the account's
-  // unit, beside the pool's conditional UPDATE.
+  { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted' },
+  { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch' },
+  // Sandbox admission (docs/sandbox-design.md §5): the rows' own reservations, each written only inside the account's
+  // unit; no pool row (the totals are the namespace's ResourceQuota).
   { at: 'managed-runners/managed-sandbox-capacity.ts#createSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'managed-runners/managed-sandbox-capacity.ts#wakeSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxCompute', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },

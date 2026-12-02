@@ -1,9 +1,8 @@
-import { quantityUnits } from './managed-runner-capacity';
-
 /**
  * What one sandbox is made with, and the most it may ask for (docs/sandbox-design.md §4.3, §5). Every figure is a
- * profile value (`sandbox.sizes`, every field optional), so the owner can change the memory figures after the budget
- * decision without a code release. Where the profile names none, today's value applies.
+ * profile value (`sandbox.sizes`, every field optional), so the owner can change the memory figures without a code
+ * release. Where the profile names none, today's value applies. How much all sandboxes may hold together is not here:
+ * it is the namespace's ResourceQuota, which the operator sets.
  */
 
 /** What a sandbox is made with, in the units its row keeps. */
@@ -53,21 +52,12 @@ export function sandboxSizes(sandbox: { sizes?: SandboxSizeProfile } | undefined
   };
 }
 
-/** The budget fields a ceiling is held under. */
-interface SizeBudget {
-  cpu: unknown;
-  memory: unknown;
-  ephemeralStorage: unknown;
-  storage: unknown;
-}
-
 /**
  * Check `sandbox.sizes` as a profile gives it: absent, or an object of the fields above, each a positive whole number
- * (`cpuLimitFactor` any number of at least 1). A default may not exceed its ceiling, and a ceiling (and the ephemeral
- * figure) may not exceed the sandbox budget's total of its dimension. Every problem is reported; the value is returned
- * as written, for the fallbacks to be filled where it is read.
+ * (`cpuLimitFactor` any number of at least 1). A default may not exceed its ceiling. Every problem is reported; the
+ * value is returned as written, for the fallbacks to be filled where it is read.
  */
-export function parseSandboxSizes(value: unknown, budget: SizeBudget, problems: string[]): SandboxSizeProfile | undefined {
+export function parseSandboxSizes(value: unknown, problems: string[]): SandboxSizeProfile | undefined {
   if (value === undefined) return undefined;
   const where = 'sandbox.sizes';
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -79,23 +69,13 @@ export function parseSandboxSizes(value: unknown, budget: SizeBudget, problems: 
     if (!ok) problems.push(`${path} must be a positive whole number`);
     return ok;
   };
-  const total = (quantity: unknown, scale: 'unit' | 'milli', per: number): number | null => {
-    const units = typeof quantity === 'string' ? quantityUnits(quantity, scale) : null;
-    return units === null ? null : Math.floor(units / per);
-  };
-  // Each dimension's budget total, in the unit its figure is written in; null where the budget is itself unreadable
-  // (reported on its own path).
-  const dimensions: Record<'cpuMillis' | 'memoryMiB' | 'diskGiB', { budgetPath: string; limit: number | null }> = {
-    cpuMillis: { budgetPath: 'sandbox.budget.cpu', limit: total(budget.cpu, 'milli', 1) },
-    memoryMiB: { budgetPath: 'sandbox.budget.memory', limit: total(budget.memory, 'unit', 2 ** 20) },
-    diskGiB: { budgetPath: 'sandbox.budget.storage', limit: total(budget.storage, 'unit', 2 ** 30) },
-  };
+  const dimensions = ['cpuMillis', 'memoryMiB', 'diskGiB'] as const;
   const given = value as Record<string, unknown>;
-  const known = [...Object.keys(dimensions), 'ephemeralMiB', 'cpuLimitFactor'];
+  const known: string[] = [...dimensions, 'ephemeralMiB', 'cpuLimitFactor'];
   for (const key of Object.keys(given)) {
     if (!known.includes(key)) problems.push(`${where}.${key} is not a sandbox size (${known.join(', ')})`);
   }
-  for (const [key, { budgetPath, limit }] of Object.entries(dimensions)) {
+  for (const key of dimensions) {
     const v = given[key];
     if (v === undefined) continue;
     const path = `${where}.${key}`;
@@ -109,14 +89,10 @@ export function parseSandboxSizes(value: unknown, budget: SizeBudget, problems: 
     const ceiling = fields.ceiling === undefined ? undefined : positive(`${path}.ceiling`, fields.ceiling) ? fields.ceiling : undefined;
     const fallbackCeiling = (SANDBOX_SIZE_CEILINGS as unknown as Record<string, number>)[key];
     const fallbackDefault = (SANDBOX_SIZE_DEFAULTS as unknown as Record<string, number>)[key];
-    if (ceiling !== undefined && limit !== null && ceiling > limit) problems.push(`${path}.ceiling must not exceed ${budgetPath} (${limit})`);
     if (def !== undefined && (ceiling ?? fallbackCeiling) < def) problems.push(`${path}.default must not exceed its ceiling (${ceiling ?? fallbackCeiling})`);
     if (def === undefined && ceiling !== undefined && ceiling < fallbackDefault) problems.push(`${path}.ceiling must not be below its default (${fallbackDefault})`);
   }
-  if (given.ephemeralMiB !== undefined && positive(`${where}.ephemeralMiB`, given.ephemeralMiB)) {
-    const limit = total(budget.ephemeralStorage, 'unit', 2 ** 20);
-    if (limit !== null && given.ephemeralMiB > limit) problems.push(`${where}.ephemeralMiB must not exceed sandbox.budget.ephemeralStorage (${limit})`);
-  }
+  if (given.ephemeralMiB !== undefined) positive(`${where}.ephemeralMiB`, given.ephemeralMiB);
   const factor = given.cpuLimitFactor;
   if (factor !== undefined && (typeof factor !== 'number' || !Number.isFinite(factor) || factor < 1)) {
     problems.push(`${where}.cpuLimitFactor must be a number of at least 1`);

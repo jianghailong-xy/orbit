@@ -149,6 +149,17 @@ test('the sandbox section is optional, and a complete one is accepted as it is',
   assert.ok(without.ok && without.profile.backend !== 'docker' && without.profile.sandbox === undefined, 'absent: no sandboxes');
 });
 
+test('the sandbox section holds no total: no budget, and a ceiling is not held to one', () => {
+  // The sandboxes' totals are the namespace's ResourceQuota, which the operator sets and Orbit never reads (§5).
+  const profile = testManagedRunnerProfile({ sandbox: true });
+  assert.equal('budget' in profile.sandbox!, false, 'the section has no budget');
+  const parsed = parseManagedRunnerProfile(structuredClone(profile));
+  assert.ok(parsed.ok && parsed.profile.backend !== 'docker' && parsed.profile.sandbox && !('budget' in parsed.profile.sandbox), 'and none is read');
+  // A ceiling as large as the operator writes it is accepted: no total of Orbit's caps it.
+  const large = { ...profile, sandbox: { ...profile.sandbox!, sizes: { memoryMiB: { ceiling: 1024 * 1024 }, cpuMillis: { ceiling: 1_000_000 }, diskGiB: { ceiling: 100_000 }, ephemeralMiB: 1024 * 1024 } } };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(large)), { ok: true, profile: large });
+});
+
 test('every sandbox field is checked, and a malformed value is refused', () => {
   const withSandbox = (change: (sandbox: Record<string, any>, profile: Record<string, any>) => void) => {
     const profile = structuredClone(testManagedRunnerProfile({ sandbox: true })) as unknown as Record<string, any>;
@@ -170,12 +181,9 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['a base image by tag', (s) => (s.baseImage = 'registry.invalid/orbit-sandbox-base:latest'), /sandbox\.baseImage must be pinned by digest/],
     ['another StorageClass', (s) => (s.storageClass = 'runner-data'), /sandbox\.storageClass must be sandbox-data-xfs/],
     ['a placeholder', (s) => (s.runtimeClass = 'REPLACE_ME'), /sandbox\.runtimeClass is still a placeholder/],
-    ['a budget cpu that is no quantity', (s) => (s.budget.cpu = 'many'), /sandbox\.budget\.cpu is not a quantity/],
-    ['a budget memory that is no quantity', (s) => (s.budget.memory = '64 GB'), /sandbox\.budget\.memory is not a quantity/],
-    ['no ephemeral budget', (s) => delete s.budget.ephemeralStorage, /sandbox\.budget\.ephemeralStorage must be a non-empty string/],
-    ['zero pods', (s) => (s.budget.pods = 0), /sandbox\.budget\.pods must be an integer from 1/],
-    ['fractional attachments', (s) => (s.budget.attachments = 1.5), /sandbox\.budget\.attachments must be an integer/],
-    ['a storage budget that is no quantity', (s) => (s.budget.storage = 'lots'), /sandbox\.budget\.storage is not a quantity/],
+    // The sandboxes' totals are the namespace's ResourceQuota (§5): a budget left in the profile is refused, not read.
+    ['a budget left in the profile', (s) => (s.budget = { cpu: '16', memory: '24Gi', ephemeralStorage: '100Gi', pods: 8, attachments: 8, storage: '2Ti' }), /sandbox\.budget is not read: the sandboxes' totals are the ResourceQuota sandbox-budget in orbit-cloud-sandboxes/],
+    ['an empty budget', (s) => (s.budget = {}), /sandbox\.budget is not read/],
     ['no blocked CIDRs', (s) => (s.sandboxBlockedCidrs = []), /sandbox\.sandboxBlockedCidrs must be a list of 1 to 256 entries/],
     ['a CIDR without a prefix', (s) => (s.sandboxBlockedCidrs = ['203.0.113.10']), /sandboxBlockedCidrs\[0\] is not an IPv4 CIDR/],
     ['a CIDR with a prefix past 32', (s) => (s.sandboxBlockedCidrs = ['10.0.0.0/33']), /sandboxBlockedCidrs\[0\] is not an IPv4 CIDR/],
@@ -210,10 +218,6 @@ test('every sandbox field is checked, and a malformed value is refused', () => {
     ['a memory default above its ceiling', (s) => (s.sizes.memoryMiB.default = 9000), /sandbox\.sizes\.memoryMiB\.default must not exceed its ceiling \(8192\)/],
     ['a default above the ceiling it leaves in place', (s) => { delete s.sizes.cpuMillis.ceiling; s.sizes.cpuMillis.default = 2500; }, /sandbox\.sizes\.cpuMillis\.default must not exceed its ceiling \(2000\)/],
     ['a ceiling below the default it leaves in place', (s) => { delete s.sizes.diskGiB.default; s.sizes.diskGiB.ceiling = 5; }, /sandbox\.sizes\.diskGiB\.ceiling must not be below its default \(10\)/],
-    ['a memory ceiling above the budget', (s) => (s.sizes.memoryMiB.ceiling = 64 * 1024 + 1), /sandbox\.sizes\.memoryMiB\.ceiling must not exceed sandbox\.budget\.memory \(65536\)/],
-    ['a CPU ceiling above the budget', (s) => (s.sizes.cpuMillis.ceiling = 16_001), /sandbox\.sizes\.cpuMillis\.ceiling must not exceed sandbox\.budget\.cpu \(16000\)/],
-    ['a disk ceiling above the storage budget', (s) => (s.sizes.diskGiB.ceiling = 2049), /sandbox\.sizes\.diskGiB\.ceiling must not exceed sandbox\.budget\.storage \(2048\)/],
-    ['an ephemeral figure above the budget', (s) => (s.sizes.ephemeralMiB = 100 * 1024 + 1), /sandbox\.sizes\.ephemeralMiB must not exceed sandbox\.budget\.ephemeralStorage/],
     ['a zero memory default', (s) => (s.sizes.memoryMiB.default = 0), /sandbox\.sizes\.memoryMiB\.default must be a positive whole number/],
     ['a negative CPU ceiling', (s) => (s.sizes.cpuMillis.ceiling = -1), /sandbox\.sizes\.cpuMillis\.ceiling must be a positive whole number/],
     ['a fractional disk default', (s) => (s.sizes.diskGiB.default = 1.5), /sandbox\.sizes\.diskGiB\.default must be a positive whole number/],

@@ -11634,6 +11634,9 @@ enum ManagedSandboxStopReason {
   /// A re-probe of its supervisor found a blocked probe target reachable (T4): stopped by the sweep, its volume kept,
   /// and creates and wakes refused until the readiness canary passes again (migration 2071).
   NETWORK_UNCONFINED
+  /// A wake the namespace's ResourceQuota refused (403, "exceeded quota"): no room on the cluster right now, nothing
+  /// stopped to make some. It is STOPPED again with its volume kept, and can be woken later (migration 2111).
+  NO_CAPACITY
 
   @@map("managed_sandbox_stop_reason")
 }

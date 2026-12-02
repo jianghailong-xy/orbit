@@ -227,7 +227,10 @@ export class SandboxSweep {
     }
   }
 
-  /** The lifecycle's events (§6): RUNNING or FAILED after a create or a wake, and a stop for memory, told to the session. */
+  /**
+   * The lifecycle's events (§6): RUNNING or FAILED after a create or a wake, a stop for memory, and a wake the cluster
+   * had no room for, told to the session.
+   */
   private async tellEvent(row: ManagedSandbox, event: SandboxEvent): Promise<void> {
     if (!row.runsForSessionId) return;
     if (event === 'RUNNING') {
@@ -236,6 +239,10 @@ export class SandboxSweep {
         `Sandbox ${row.id} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}`);
     } else if (event === 'FAILED') {
       await this.tell(row, `failed:${row.stoppedAt?.getTime() ?? row.createdAt.getTime()}`, `Sandbox ${row.id} failed: ${row.failure ?? 'no reason was recorded.'}`);
+    } else if (event === 'NO_CAPACITY') {
+      await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`,
+        `Sandbox ${row.id} was not woken: Orbit Cloud has no room for it right now, and nothing was stopped to make room. `
+        + 'It is still stopped with its files kept; wake it again later.');
     } else {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`,
         `Sandbox ${row.id} ran out of memory at ${gib(row.memoryMiB)} and stopped; its files are kept. `

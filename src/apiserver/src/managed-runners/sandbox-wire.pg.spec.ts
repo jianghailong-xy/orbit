@@ -48,7 +48,6 @@ Module._load = function (request) {
       const images = { resolve: async () => { throw new Error('no registry in this spec'); } };
       const quiet = { log() {}, warn() {}, error() {} };
       const profile = testManagedRunnerProfile({ sandbox: true });
-      profile.sandbox.budget = { ...profile.sandbox.budget, pods: 500, attachments: 500 };
       const lifecycle = new SandboxLifecycle(deps.prisma, kube, profile, images, { log: quiet });
       return { lifecycle, worker: { start() {}, async stop() {} } };
     };

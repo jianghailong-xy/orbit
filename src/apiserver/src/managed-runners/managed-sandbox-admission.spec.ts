@@ -408,9 +408,20 @@ test('the NetworkPolicy: no ingress, public IPv4 only, every private, shared, li
 test('the quota, the StorageClass and the RuntimeClass are the ones the profile and the Pods name', () => {
   const quota = json(`${SANDBOX_DIR}/resource-quota.template.json`);
   assert.equal(quota.metadata.namespace, NS);
+  assert.equal(quota.metadata.name, 'sandbox-budget');
   for (const key of ['requests.cpu', 'requests.memory', 'limits.memory', 'requests.ephemeral-storage', 'requests.storage', 'pods', 'persistentvolumeclaims']) {
     assert.ok(quota.spec.hard[key], `the quota bounds ${key}`);
   }
+  // The sandboxes' totals live in this object alone (§5): the operator sets each value, no profile field templates it,
+  // and the manager may neither read nor write it.
+  for (const [key, value] of Object.entries(quota.spec.hard as Record<string, string>)) {
+    assert.match(value, /^__QUOTA_[A-Z_]+__$/, `${key} is the operator's to set`);
+  }
+  assert.match(quota.metadata.annotations['orbit.dev/totals'], /The cluster operator sets every value here directly; Orbit neither writes nor reads this object.*On \.3, requests\.memory and limits\.memory are 24Gi\./);
+  const rbac = json(`${SANDBOX_DIR}/manager-rbac.json`).items as any[];
+  const rules = rbac.flatMap((item) => (item.rules ?? []) as Array<{ resources: string[] }>);
+  assert.ok(rules.length > 0);
+  assert.ok(!rules.some((r) => r.resources.some((name) => /quota/i.test(name))), 'no RBAC on resourcequotas: Orbit does not read the quota');
   // A sandbox Pod's CPU limit is twice its request (Burstable, managed-sandbox-pods.ts): a CPU limit bound equal to the
   // budget would refuse Pods before their requests filled it.
   assert.equal(quota.spec.hard['limits.cpu'], undefined, 'the quota bounds CPU requests, not CPU limits');
