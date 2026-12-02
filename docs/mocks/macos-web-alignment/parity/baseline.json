@@ -126,16 +126,6 @@
       "by": "projects/tasks 354BJRBS"
     },
     {
-      "page": "tasks",
-      "text": "With a task open, the task’s own panel is the Mac’s task page: Run now is a full-width bar under the title, not a button in a top bar with ⋮ and ✕; Runs with is a line, not chips.",
-      "by": "second pass 357cgCLF"
-    },
-    {
-      "page": "tasks",
-      "text": "With a task open at 1100, the list panel cuts its note and Labels at its right edge where the web wraps them.",
-      "by": "second pass 357cgCLF"
-    },
-    {
       "page": "wiki",
       "text": "Wiki category rows below Plan keep system chevrons.",
       "by": "wiki/Drive 354BJRC2"
@@ -161,6 +151,12 @@
       "by": "wiki/Drive 354BJRC2"
     },
     {
+      "page": "drive",
+      "text": "The Drive head has a gear that opens Settings › Storage; the web’s Drive head has none (the web moved Storage under Settings, web 403012acf8).",
+      "by": "third pass 357xOBtu",
+      "status": "open: awaiting the owner’s ruling"
+    },
+    {
       "page": "scheduled",
       "text": "No difference left was listed for Scheduled (row time is now 14 pt).",
       "by": "scheduled/settings/machines 354BJRCc"
@@ -183,7 +179,8 @@
     {
       "page": "settings",
       "text": "General has no “Tasks a session files without asking” row: OrbitKit has no field for it (not approved for this pass).",
-      "by": "second pass 357cgCLF"
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
     },
     {
       "page": "machines",
@@ -218,12 +215,14 @@
     {
       "page": "settings-api-keys",
       "text": "With keys, there is no Add key button: OrbitKit has no create-key call.",
-      "by": "second pass 357cgCLF"
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
     },
     {
       "page": "settings-pools",
       "text": "New pool has no Mac page: OrbitKit has no create-pool call.",
-      "by": "Settings pages 357IEEfG"
+      "by": "Settings pages 357IEEfG",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
     },
     {
       "page": "tokens",
@@ -252,28 +251,26 @@
     },
     {
       "page": "settings-routing",
-      "text": "Tier cells are the Mac’s tier picker (arrows and a chevron), not the web’s dotted-underlined words; the web’s tooltips are hovers.",
-      "by": "second pass 357cgCLF"
-    },
-    {
-      "page": "settings-routing",
-      "text": "The Mac’s column is 1060 wide where the web’s wide page is 1080; at 1100 the provider beside a model name may truncate.",
+      "text": "The Mac’s column is 1060 wide where the web’s wide page is 1080.",
       "by": "second pass 357cgCLF"
     },
     {
       "page": "settings-workspace",
       "text": "The ⋮ menu has Open console only: no Duplicate, because OrbitKit’s create call cannot carry a workspace’s accounts or its worktree setting.",
-      "by": "second pass 357cgCLF"
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
     },
     {
       "page": "settings-workspace",
-      "text": "No per-engine account pickers and no Import Claude Code history / Imported conversations rows; Environment variables and Instructions open the Mac’s sheets, not drawers.",
-      "by": "second pass 357cgCLF"
+      "text": "No per-engine account pickers.",
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
     },
     {
       "page": "settings-workspace",
-      "text": "The Model row’s model name is not bold.",
-      "by": "second pass 357cgCLF"
+      "text": "No Import Claude Code history / Imported conversations rows.",
+      "by": "second pass 357cgCLF",
+      "status": "accepted by the owner 2026-12-02, needs OrbitKit"
     }
   ]
 }

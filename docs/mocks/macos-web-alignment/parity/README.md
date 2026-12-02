@@ -91,9 +91,11 @@ the verdict for each page and size says which client moved:
 ## The baseline
 
 - `baseline.json` → `accepted`: the signed-off board's 51 remaining differences (`../final.html`), less the 10 the
-  second alignment pass (task 357cgCLF) fixed and plus the 9 it left, so 50, listed in the report under their
-  page. A row the owner rejects gets `"status": "rejected by the owner"`. It is then reported as a known
-  difference still to fix.
+  second alignment pass (task 357cgCLF) fixed and plus the 9 it left; the third pass (task 357xOBtu) fixed four of
+  those and added the Drive head's gear, so 47, listed in the report under their page. A row the owner rejects gets
+  `"status": "rejected by the owner"`. It is then reported as a known difference still to fix. A row the owner
+  accepted for now carries its ruling (`"accepted by the owner 2026-12-02, needs OrbitKit"`), and a row still waiting
+  for one says so (`"open: awaiting the owner’s ruling"`).
 - Accepted pictures: `baseline/<page>-<size>-<side>.png` when present, otherwise the signed-off board's
   `../shots/final/`. The web's accepted layout boxes are in `baseline/` (from run 46850532710 at the signed-off
   code, whose web pictures matched the board's). The Mac's are read from the accepted pictures on every run.
