@@ -214,7 +214,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>C · Workspace.</strong> A normal iOS menu opens in place. The row has a "Workspace" label, so the value no longer looks like a checked item. With one workspace the row shows the name without chevrons.</div>
+  <div class="b-cap"><strong>C · Workspace.</strong> A normal iOS menu opens in place. The row has a "Workspace" label, so the value no longer looks like a checked item. The ✓ starts on <b>the workspace you were last in inside Orbit</b>. With one workspace the row shows the name without chevrons.</div>
   </div>
 
   <!-- D existing page -->
@@ -242,7 +242,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 <div class="b-notes">
 <span class="b-n">1</span>The shared items and the message share one card, like a composer. Items are tiles in a row that scrolls sideways (up to 10). A file that cannot go stays struck out, with its reason in red where the size goes.<br>
 <span class="b-n">2</span><b>Send to</b> is a two-option choice, New session or Existing session, with radio circles on the left, so it is clear what is selected. It opens on <b>New session every time</b>. The last choice is not remembered.<br>
-<span class="b-n">3</span>The workspace belongs to New session (indented under it) and is hidden when Existing session is selected. It defaults to the snapshot's <code>defaultWorkspace</code>, as today.<br>
+<span class="b-n">3</span>The workspace belongs to New session (indented under it) and is hidden when Existing session is selected. It defaults to <b>the workspace you are using in Orbit</b>: the one whose sessions you last had open. That stays true after you leave for Tasks or Settings, and it is the same workspace ⌘N / New session in the app would use. It falls back to the first workspace only if you have never opened one. Picking a different workspace here affects this share only.<br>
 <span class="b-n">4</span>"6 recent" is the snapshot's count, capped at 40 like today. With no recent sessions the row is disabled and reads "None yet".<br>
 <span class="b-n">5</span>Add does the same as today: it writes the inbox entry and opens Orbit on it. Nothing is sent. The message goes into the composer, ready to edit.
 </div>
@@ -321,7 +321,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
   <div><h5>Alternative: a segmented control</h5>
   <b>[ New session | Existing ]</b> under the message. Picking Existing shows search and the list inline in the same sheet. There is no pushed page, but the sheet scrolls again, and the list pushes the message box off-screen on smaller phones.</div>
   <div><h5>What changes in code</h5>
-  <code>ShareModel.init</code> defaults to <code>.newSession(defaultWorkspace)</code>. <code>ShareView.picker</code> is rebuilt as composer card + Send to card + pushed list. <code>ShareCopy</code> gets "Message (optional)", "Send to", "Existing session", "Change", "None yet". The inbox entry, hand-off and app-side claim stay as they are. Android's share page is a separate screen and is not covered here.</div>
+  <code>ShareModel.init</code> defaults to <code>.newSession(defaultWorkspace)</code>. The app remembers the last workspace you opened, puts it first in the snapshot, and <b>rewrites the snapshot when you switch workspaces</b>. Today the snapshot is only rewritten when a list loads, and outside the Agents section the current workspace falls back to the first one in the sidebar. <code>ShareView.picker</code> is rebuilt as composer card + Send to card + pushed list. <code>ShareCopy</code> gets "Message (optional)", "Send to", "Existing session", "Change", "None yet". The inbox entry, hand-off and app-side claim stay as they are. Android's share page is a separate screen and is not covered here.</div>
 </div>
 </section>
 </body></html>
