@@ -3310,6 +3310,7 @@ button.toast--pill:focus-visible {
   background: var(--brand-tint);
   color: var(--text-1);
   font-size: 14px;
+  container: picked-bar / inline-size;
 }
 .session-picked-count {
   flex: 1;
@@ -3319,6 +3320,17 @@ button.toast--pill:focus-visible {
 }
 .session-picked-bar .orbit-button {
   flex: none;
+}
+/* Two actions and the × leave a narrow column room for the number alone; the word stays for a screen reader. */
+@container picked-bar (max-width: 309px) {
+  .session-picked-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 /* Trash's own line: what it holds, and Empty Trash… */
 .session-trash-line {
