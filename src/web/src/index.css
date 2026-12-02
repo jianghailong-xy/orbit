@@ -220,6 +220,23 @@
 :root[data-theme='dark'] .hljs-attribute {
   color: #ffa657;
 }
+/* github.css draws these near-black or on light tints, which vanish on a dark page. */
+:root[data-theme='dark'] .hljs-subst,
+:root[data-theme='dark'] .hljs-emphasis,
+:root[data-theme='dark'] .hljs-strong {
+  color: #c9d1d9;
+}
+:root[data-theme='dark'] .hljs-bullet {
+  color: #e3b341;
+}
+:root[data-theme='dark'] .hljs-addition {
+  color: #7ee787;
+  background-color: rgba(46, 160, 67, 0.15);
+}
+:root[data-theme='dark'] .hljs-deletion {
+  color: #ffa198;
+  background-color: rgba(248, 81, 73, 0.15);
+}
 
 *,
 *::before,

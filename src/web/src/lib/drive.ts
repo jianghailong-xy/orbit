@@ -346,6 +346,21 @@ export const isHtml = (name: string): boolean => ['html', 'htm'].includes(extens
 
 export const isPdf = (name: string): boolean => extension(name) === 'pdf';
 
+/** Whether Drive can show a file at all: a picture, Markdown, a PDF, a web page, or text or code. */
+export const hasPreview = (name: string): boolean =>
+  pictureType(name) != null || isMarkdown(name) || isPdf(name) || isHtml(name) || isText(name);
+
+/** highlight.js's name (from its common set) for the code a file holds; null for plain text, which is not coloured. */
+const CODE: Record<string, string> = {
+  json: 'json', jsonl: 'json', ndjson: 'json', yaml: 'yaml', yml: 'yaml', toml: 'ini', ini: 'ini', cfg: 'ini',
+  conf: 'ini', properties: 'ini', xml: 'xml', sql: 'sql', sh: 'bash', bash: 'bash', zsh: 'bash', py: 'python',
+  rb: 'ruby', go: 'go', rs: 'rust', ts: 'typescript', tsx: 'typescript', js: 'javascript', jsx: 'javascript',
+  mjs: 'javascript', cjs: 'javascript', css: 'css', scss: 'scss', less: 'less', swift: 'swift', kt: 'kotlin',
+  kts: 'kotlin', java: 'java', c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', hpp: 'cpp', cs: 'csharp', php: 'php', lua: 'lua',
+  r: 'r', pl: 'perl', diff: 'diff', patch: 'diff', graphql: 'graphql', makefile: 'makefile',
+};
+export const codeLanguage = (name: string): string | null => CODE[extension(name)] ?? CODE[name.toLowerCase()] ?? null;
+
 /** A Markdown, text, code or HTML preview reads at most this much of the file. */
 export const TEXT_PREVIEW_BYTES = 1024 * 1024;
 
