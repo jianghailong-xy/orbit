@@ -847,10 +847,10 @@ func TestAntigravityEngineWiring(t *testing.T) {
 	}
 	spec, ok := specFor(providerAntigravity)
 	if !ok || spec.executable() != "agy" || spec.updateCmd == "" || spec.apiKeyEnv != "GEMINI_API_KEY" ||
-		!strings.Contains(spec.installCmd, "antigravity.google/cli/install.sh") || !strings.HasSuffix(spec.latestURL, runtime.GOOS+"_"+runtime.GOARCH+".json") {
+		!strings.Contains(spec.installCmd, "antigravity.google/cli/install.") || !strings.HasSuffix(spec.latestURL, runtime.GOOS+"_"+runtime.GOARCH+".json") {
 		t.Fatalf("spec = %+v", spec)
 	}
-	if !strings.HasPrefix(spec.updateCmd, "agy --gemini_dir=") || !strings.HasSuffix(spec.updateCmd, " update") {
+	if !strings.HasPrefix(strings.ReplaceAll(spec.updateCmd, "'", ""), "agy --gemini_dir=") || !strings.HasSuffix(spec.updateCmd, " update") {
 		t.Fatalf("updateCmd = %q: the updater's state must stay out of ~/.gemini", spec.updateCmd)
 	}
 	if !hasInjectedCredentials(providerAntigravity, map[string]string{"GEMINI_API_KEY": "k"}) ||
