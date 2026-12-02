@@ -585,6 +585,7 @@ import { Menu, type MenuItem } from './ui/Menu';
 import {
   SessionListRow,
   setTitleDragImage,
+  useRowKeyFocus,
   type SessionRowController,
   type SessionRowPress,
   type SessionRowSwipe,
@@ -1973,12 +1974,15 @@ function SessionProjectOrphanRow({
   menuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
 }) {
+  const keyFocus = useRowKeyFocus();
   return (
     <div
-      className={`session-row session-project-row${menuOpen ? ' menu-open' : ''}`}
+      className={`session-row session-project-row${menuOpen ? ' menu-open' : ''}${keyFocus.className}`}
       data-project-id={project.projectId}
       role="button"
       tabIndex={0}
+      onFocus={keyFocus.onFocus}
+      onBlur={keyFocus.onBlur}
       onClick={onOpen}
       onContextMenu={(e) => { e.preventDefault(); onMenuOpenChange(true); }}
       onKeyDown={(e) => {
