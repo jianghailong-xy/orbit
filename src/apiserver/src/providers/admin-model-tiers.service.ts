@@ -7,7 +7,7 @@ import { modelRuleKey } from '../runner-api/model-identity';
 import { offeredCatalogues } from '../runner-api/subagent-route';
 import { EFFORT_ORDER, matchCatalogue } from '../tasks/model-routing';
 import { MODEL_TIER_SIZES, modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
-import type { CreateModelTierDto, UpdateModelTierDto } from './dto';
+import type { AddModelTierDto, CreateModelTierDto, UpdateModelTierDto } from './dto';
 
 const NO_SUCH_ROW = 'no such model tier row';
 
@@ -35,14 +35,21 @@ export class AdminModelTiersService {
       tiers: tiersOf(dto.tiers),
       measuredOn: measuredOnOf(dto.measuredOn ?? null),
     };
-    const id = await withTransactionRetry(this.prisma, async (tx) => {
-      const rows = await lockedRows(tx);
-      refuseTakenIds(data.ids, rows);
-      const position = Math.max(0, ...rows.map((row) => row.position)) + 1;
-      const added = await tx.modelTier.create({ data: { ...data, position, addedBy: 'admin', addedById: adminId }, select: { id: true } });
-      return added.id;
-    }, loggedRetry(this.logger, 'modelTiers.create'));
-    return this.written(id);
+    return this.append({ ...data, addedBy: 'admin', addedById: adminId });
+  }
+
+  /** `model_tier_add` (the runner door): one unmeasured row at the end of the table, with where its model was read of.
+   *  `addedById` is the schedule the calling session serves, else that session. */
+  async addBySchedule(addedById: string, dto: AddModelTierDto): Promise<ModelTierTableRow> {
+    return this.append({
+      name: nameOf(dto.name),
+      ...idsOf(dto.ids),
+      tiers: tiersOf(dto.tiers),
+      measuredOn: null,
+      addedBy: 'schedule',
+      addedById,
+      sourceUrl: sourceUrlOf(dto.sourceUrl),
+    });
   }
 
   async update(id: string, dto: UpdateModelTierDto): Promise<ModelTierTableRow> {
@@ -85,6 +92,18 @@ export class AdminModelTiersService {
       }
     }, loggedRetry(this.logger, 'modelTiers.order'));
     return (await this.table().refresh()).map(wireRow);
+  }
+
+  /** One new row after every other, refusing an id another row holds. */
+  private async append(data: Omit<Prisma.ModelTierCreateInput, 'position' | 'ids'> & { ids: string[] }): Promise<ModelTierTableRow> {
+    const id = await withTransactionRetry(this.prisma, async (tx) => {
+      const rows = await lockedRows(tx);
+      refuseTakenIds(data.ids, rows);
+      const position = Math.max(0, ...rows.map((row) => row.position)) + 1;
+      const added = await tx.modelTier.create({ data: { ...data, position }, select: { id: true } });
+      return added.id;
+    }, loggedRetry(this.logger, 'modelTiers.append'));
+    return this.written(id);
   }
 
   private table() {
@@ -169,6 +188,12 @@ function tiersOf(value: unknown): Record<string, string> {
     }
   }
   return Object.fromEntries(entries) as Record<string, string>;
+}
+
+function sourceUrlOf(value: unknown): string {
+  const url = typeof value === 'string' ? value.trim() : '';
+  if (!/^https?:\/\/\S+$/.test(url)) throw new BadRequestException('sourceUrl must be the http(s) address the model was read of');
+  return url;
 }
 
 function measuredOnOf(value: unknown): Date | null {

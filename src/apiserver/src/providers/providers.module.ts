@@ -69,6 +69,6 @@ import { SharedPoolsService } from './shared-pools.service';
   // quota. Exported rather than re-provided there: a second provider entry would be a second
   // instance — for the quota, a second cache that starts cold — which is how the auto-run sweep
   // once ran twice.
-  exports: [ProvidersService, ProviderPlanUsageService, AccountHealthService],
+  exports: [ProvidersService, ProviderPlanUsageService, AccountHealthService, AdminModelTiersService],
 })
 export class ProvidersModule {}
