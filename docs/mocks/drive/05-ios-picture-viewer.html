@@ -1,0 +1,186 @@
+<!-- DESIGN MOCK (2026-12-02). A picture's page on iPhone, redrawn: frame 4 of 01-ios.html, after the owner's screenshot of a
+     1320 × 2868 phone screenshot drawn at 40% of the width. File names, sessions, sizes and dates are demo data.
+     Render: node docs/mocks/drive/render.mjs $PWD/docs/mocks/drive/05-ios-picture-viewer.html $PWD/docs/mocks/drive/05-ios-picture-viewer.png -->
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Drive - a picture's page on iPhone</title>
+<link rel="stylesheet" href="board.css">
+<style>
+  .ph.tall { height:932px; padding-bottom:0; }
+  .b-sb { display:flex; justify-content:space-between; padding:14px 30px 0; font:600 15px/1 Inter,sans-serif; height:44px; width:auto; background:none; position:static; white-space:nowrap; }
+  .b-sb.dark { color:#fff; }
+  .navc { display:flex; align-items:center; justify-content:space-between; padding:6px 16px; height:56px; }
+  .cap { width:44px; height:44px; border-radius:22px; background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.12); display:flex; align-items:center; justify-content:center; color:var(--t1); font-size:22px; }
+  .cap.pair { width:100px; justify-content:space-around; }
+  .cap.dk { background:rgba(255,255,255,.14); box-shadow:none; color:#fff; }
+  /* a phone screenshot as a picture: white screen with list rows */
+  .shot { background:#fff; position:relative; overflow:hidden; }
+  .shot i.r { display:block; height:7px; border-radius:3px; background:#d9d9de; margin:0 9% 0 9%; }
+  .shot i.r.s { background:#ececf0; margin-right:30%; }
+  .shot i.h { display:block; height:9px; border-radius:3px; background:#bfc3cc; margin:0 50% 0 9%; }
+  .shot i.o { display:block; height:6px; border-radius:3px; background:#f6c27a; margin:0 45% 0 9%; }
+  .shot i.sp { display:block; }
+  .shot i.bar { position:absolute; left:12%; right:12%; bottom:4%; height:5%; border-radius:99px; background:#f1f1f4; }
+  .framed { border-radius:10px; box-shadow:0 0 0 0.5px rgba(0,0,0,.18), 0 4px 18px rgba(0,0,0,.10); }
+  .dots { display:flex; gap:7px; justify-content:center; padding:12px 0 0; }
+  .dots b { width:7px; height:7px; border-radius:50%; background:#c9c9cf; }
+  .dots b.on { background:#55555e; }
+  .wcard { background:var(--grp); border-radius:12px; margin:0 16px; }
+  .gest { position:absolute; z-index:6; font:600 12px/1.3 Inter,sans-serif; color:#fff; background:rgba(62,105,246,.92); border-radius:8px; padding:5px 8px; white-space:nowrap; }
+  .arrow { position:absolute; z-index:6; color:rgba(62,105,246,.95); font:700 26px/1 Inter,sans-serif; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; background:#fff; border-radius:22px 22px 0 0; padding:8px 0 26px; box-shadow:0 -6px 30px rgba(0,0,0,.25); }
+  .grab { width:38px; height:5px; border-radius:3px; background:#d0d0d5; margin:0 auto 12px; }
+  .cmp { width:100%; border-collapse:collapse; font-size:13px; background:#fff; border-radius:12px; overflow:hidden; }
+  .cmp th, .cmp td { text-align:left; padding:8px 12px; border-top:1px solid var(--sep); vertical-align:top; }
+  .cmp th { background:#f6f6f8; font-weight:600; border-top:0; }
+  .rec { display:inline-block; font:700 11px/1 Inter,sans-serif; padding:4px 7px; border-radius:5px; background:var(--brand); color:#fff; margin-left:6px; }
+  .wide-row { margin-top:34px; }
+</style>
+<body><div class="board">
+<h1>Drive · a picture's page on iPhone (proposal)</h1>
+<p class="lede">Redraws frame 4 of <code>01-ios.png</code>. Today a picture is drawn inside a black band at most 420 pt tall, so a phone screenshot
+(1320 × 2868) is 175 pt wide on a 440 pt screen, and a third of the page is empty. The picture can't be zoomed, and the next screenshot in the folder
+is two taps away. Other drive apps on the phone agree on four things, and the proposal takes all four: the picture is the page; tapping it opens a
+black full-screen viewer; that viewer zooms and swipes down to close; sideways swipes page through the folder's pictures
+(Google Drive since 2013, Dropbox, Files' Quick Look). Demo data throughout.</p>
+
+<div class="grid">
+
+<!-- 1 today -->
+<div>
+  <div class="fh"><span class="n">1</span>Today <span class="dec" style="background:#fde8e6;color:#b3261e">What the owner saw</span></div>
+  <div class="ph tall" style="background:var(--grp)">
+    <div class="b-sb"><span>9:35</span><span>●●● 4G</span></div>
+    <div class="navc"><span class="cap">‹</span><span class="cap pair"><i data-ic="share"></i><i data-ic="more"></i></span></div>
+    <div style="background:#000;height:420px;padding:20px 0;display:flex;justify-content:center;position:relative">
+      <div class="shot" style="width:175px;height:380px;padding-top:34px">
+        <i class="h"></i><i class="sp" style="height:22px"></i><i class="r"></i><i class="sp" style="height:6px"></i><i class="o"></i>
+        <i class="sp" style="height:24px"></i><i class="r"></i><i class="sp" style="height:6px"></i><i class="r s"></i>
+        <i class="sp" style="height:16px"></i><i class="r"></i><i class="sp" style="height:6px"></i><i class="r s"></i>
+        <i class="sp" style="height:16px"></i><i class="r"></i><i class="sp" style="height:6px"></i><i class="r s"></i><i class="bar"></i>
+      </div>
+      <span class="mk abs" style="left:110px;top:30px">1</span>
+      <span class="mk abs" style="right:12px;top:200px">2</span>
+    </div>
+    <div style="padding:16px 18px 4px"><div style="font-weight:700;font-size:24px">2-home.png</div><div class="sub" style="font-size:15px">PNG · 161 KB · 1320 × 2868 · iPhone 6.9</div></div>
+    <div class="grp" style="margin-top:10px"><div class="row" style="padding:12px 14px"><div class="av agent">C</div><div class="l"><div class="sub" style="margin:0">Last written today 05:56 by</div><div class="t1 b">Agent in Prepare the App Store review</div></div><span class="chev">›</span></div></div>
+    <div class="btns" style="margin-top:14px"><span class="btn" style="background:#e3e3e8">Download</span><span class="btn pri">Share link…</span></div>
+    <div style="position:absolute;left:16px;right:16px;bottom:30px;height:150px;border:1.5px dashed #e0453a;border-radius:12px"></div>
+    <span class="mk abs" style="left:24px;bottom:160px">3</span>
+  </div>
+  <p class="note"><b>1</b> The band's height is fixed (420 pt with 20 pt of black above and below), so a tall picture shrinks to 40% of the width
+  and a wide one floats in black. <b>2</b> It can't be zoomed or opened full screen, and nothing leads to the folder's next picture: Back, then the next row.
+  <b>3</b> Under the buttons, 150 pt or more is empty on every picture.</p>
+</div>
+
+<!-- 2 proposal: the page -->
+<div>
+  <div class="fh"><span class="n">2</span>Proposal · the page <span class="dec">The picture is the page</span><span class="dec">Who wrote it stays</span></div>
+  <div class="ph tall" style="background:var(--grp)">
+    <div class="b-sb"><span>9:35</span><span>●●● 4G</span></div>
+    <div class="navc"><span class="cap">‹</span><span class="cap pair"><i data-ic="share"></i><i data-ic="more"></i></span></div>
+    <div style="height:536px;display:flex;justify-content:center;align-items:center;position:relative;padding:8px 0 0">
+      <div class="shot framed" style="width:243px;height:528px;padding-top:46px">
+        <i class="h"></i><i class="sp" style="height:30px"></i><i class="r"></i><i class="sp" style="height:8px"></i><i class="o"></i>
+        <i class="sp" style="height:32px"></i><i class="r"></i><i class="sp" style="height:8px"></i><i class="r s"></i>
+        <i class="sp" style="height:22px"></i><i class="r"></i><i class="sp" style="height:8px"></i><i class="r s"></i>
+        <i class="sp" style="height:22px"></i><i class="r"></i><i class="sp" style="height:8px"></i><i class="r s"></i><i class="bar"></i>
+      </div>
+      <span class="mk abs" style="left:84px;top:20px">1</span>
+      <span class="gest" style="left:150px;top:250px">Tap → full screen</span><span class="mk abs" style="left:262px;top:243px">2</span>
+      <span class="arrow" style="left:22px;top:260px">‹</span><span class="arrow" style="right:22px;top:260px">›</span>
+      <span class="mk abs" style="right:16px;top:300px">3</span>
+    </div>
+    <div class="dots"><b></b><b class="on"></b><b></b><b></b><b></b></div>
+    <div style="padding:10px 18px 4px"><div style="font-weight:700;font-size:22px">2-home.png</div><div class="sub" style="font-size:14px">PNG · 161 KB · 1320 × 2868 · iPhone 6.9 · 2 of 5</div></div>
+    <div class="grp" style="margin-top:8px"><div class="row" style="padding:10px 14px"><div class="av agent">C</div><div class="l"><div class="sub" style="margin:0">Last written today 05:56 by</div><div class="t1 b">Agent in Prepare the App Store review</div></div><span class="chev">›</span></div></div>
+    <div class="btns" style="margin-top:12px"><span class="btn" style="background:#e3e3e8">Download</span><span class="btn pri">Share link…</span></div>
+    <span class="mk abs" style="right:12px;top:690px">4</span>
+  </div>
+  <p class="note"><b>1</b> The picture takes the room the page has: as wide as fits and up to ~58% of the screen's height, on the page's own grey
+  with a hairline and a soft shadow (white screenshots don't melt into it). No black band. A 1320 × 2868 screenshot goes from 175 pt wide to 243 pt;
+  a landscape picture runs the full 408 pt. <b>2</b> A tap opens frame 3. <b>3</b> A sideways swipe moves to the folder's next or previous
+  picture in the folder's own order; the dots and "2 of 5" say where you are. Only pictures are paged; a Markdown file between them is skipped.
+  <b>4</b> Who last wrote it (rule 6), Earlier versions, Download and Share link stay as they are. They just sit lower, and the page scrolls when
+  versions or a link add rows.</p>
+</div>
+
+<!-- 3 full-screen viewer -->
+<div>
+  <div class="fh"><span class="n">3</span>Full-screen viewer <span class="dec">Zoom</span><span class="dec">Swipe down to close</span><span class="dec">Tap hides the bars</span></div>
+  <div class="ph tall" style="background:#000">
+    <div class="b-sb dark"><span>9:35</span><span>●●● 4G</span></div>
+    <div class="navc" style="color:#fff"><span class="cap dk">✕</span>
+      <div style="text-align:center"><div style="font-weight:600;font-size:15px">2-home.png</div><div style="font-size:12.5px;color:#a8a8b0">2 of 5</div></div>
+      <span class="cap dk"><i data-ic="share"></i></span></div>
+    <div style="position:absolute;left:0;right:0;top:110px;bottom:40px;display:flex;justify-content:center;align-items:center">
+      <div class="shot" style="width:358px;height:778px;padding-top:66px">
+        <i class="h"></i><i class="sp" style="height:44px"></i><i class="r"></i><i class="sp" style="height:12px"></i><i class="o"></i>
+        <i class="sp" style="height:46px"></i><i class="r"></i><i class="sp" style="height:12px"></i><i class="r s"></i>
+        <i class="sp" style="height:32px"></i><i class="r"></i><i class="sp" style="height:12px"></i><i class="r s"></i>
+        <i class="sp" style="height:32px"></i><i class="r"></i><i class="sp" style="height:12px"></i><i class="r s"></i><i class="bar"></i>
+      </div>
+    </div>
+    <span class="gest" style="left:120px;top:420px">Pinch or double-tap to zoom</span><span class="mk abs" style="left:300px;top:413px">1</span>
+    <span class="gest" style="left:150px;top:560px">Swipe down to close</span><span class="mk abs" style="left:282px;top:553px">2</span>
+    <span class="gest" style="left:130px;top:700px">Tap: hide / show the bars</span><span class="mk abs" style="left:300px;top:693px">3</span>
+    <span class="mk abs" style="right:26px;top:122px">4</span>
+  </div>
+  <p class="note"><b>1</b> Pinch or double-tap zooms up to the picture's own pixels (1320 × 2868 here: 3× the fitted size), then pans; double-tap
+  again fits it. <b>2</b> Swiping down follows the finger and drops back to frame 2 on the same picture. <b>3</b> A tap hides the bars and the
+  status bar, so only the picture shows. <b>4</b> Sideways swipes page through the folder's pictures here too, but not while zoomed in, so
+  panning never flips the page (Dropbox's rule). Share is the system share sheet with the file itself, as the page's ⬆ is today.
+  The viewer reads the whole file (the 30 MB preview limit stays); a bigger picture keeps its icon and Download.</p>
+</div>
+</div>
+
+<div class="wide-row">
+<!-- 4 option B -->
+<div style="display:grid;grid-template-columns:440px 1fr;gap:26px;align-items:start">
+  <div>
+    <div class="fh"><span class="n">4</span>Option B · the viewer first <span class="dec" style="background:#efeff2;color:#55555e">Files / Google Drive style</span></div>
+    <div class="ph tall" style="background:#000">
+      <div class="b-sb dark"><span>9:35</span><span>●●● 4G</span></div>
+      <div class="navc" style="color:#fff"><span class="cap dk">‹</span>
+        <div style="text-align:center"><div style="font-weight:600;font-size:15px">2-home.png</div><div style="font-size:12.5px;color:#a8a8b0">2 of 5</div></div>
+        <span class="cap dk" style="font:700 17px/1 Inter">ⓘ</span></div>
+      <div style="position:absolute;left:0;right:0;top:110px;height:470px;display:flex;justify-content:center;align-items:flex-start;overflow:hidden">
+        <div class="shot" style="width:358px;height:778px;padding-top:66px">
+          <i class="h"></i><i class="sp" style="height:44px"></i><i class="r"></i><i class="sp" style="height:12px"></i><i class="o"></i>
+          <i class="sp" style="height:46px"></i><i class="r"></i><i class="sp" style="height:12px"></i><i class="r s"></i>
+          <i class="sp" style="height:32px"></i><i class="r"></i><i class="sp" style="height:12px"></i><i class="r s"></i></div>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div style="padding:0 18px 4px"><div style="font-weight:700;font-size:20px">2-home.png</div><div class="sub" style="font-size:14px">PNG · 161 KB · 1320 × 2868 · iPhone 6.9</div></div>
+        <div class="wcard" style="margin-top:8px"><div class="row" style="padding:10px 14px;border:0"><div class="av agent">C</div><div class="l"><div class="sub" style="margin:0">Last written today 05:56 by</div><div class="t1 b">Agent in Prepare the App Store review</div></div><span class="chev">›</span></div></div>
+        <div class="btns" style="margin-top:12px"><span class="btn" style="background:#e3e3e8">Download</span><span class="btn pri">Share link…</span></div>
+      </div>
+      <span class="mk abs" style="right:26px;top:122px">1</span>
+    </div>
+    <p class="note"><b>1</b> Opening a picture opens frame 3 straight away; its name, who wrote it, versions and the buttons move into a sheet behind ⓘ
+    (or a swipe up). Fastest for paging through screenshots, but rule 6, who wrote it, is one tap away on every picture.</p>
+  </div>
+  <div>
+    <h3 style="margin:30px 0 10px;font-size:16px">To decide: A (frames 2 + 3) or B (frames 4 + 3)</h3>
+    <table class="cmp">
+      <tr><th></th><th>A · page, then viewer <span class="rec">Recommended</span></th><th>B · viewer first</th></tr>
+      <tr><td>Who wrote it (rule 6)</td><td>On the page, as on every other file's page</td><td>Behind ⓘ; a picture's page differs from a Markdown file's</td></tr>
+      <tr><td>Paging 5 screenshots</td><td>Swipe on the page, or tap once and swipe full screen</td><td>Swipe straight away</td></tr>
+      <tr><td>Looking closely</td><td>One tap, then zoom</td><td>Zoom straight away</td></tr>
+      <tr><td>Other clients</td><td>Web, Mac and Android keep frame 4's layout; only sizing, the viewer and paging are new</td><td>Each client's file page splits in two for pictures</td></tr>
+      <tr><td>Like</td><td>Google Drive's file details + its viewer; Dropbox's preview with its bars</td><td>Files' Quick Look and Photos</td></tr>
+    </table>
+    <h3 style="margin:22px 0 8px;font-size:16px">Landing, cheapest first (iOS; web, Mac and Android follow as for every frame)</h3>
+    <ol class="note" style="font-size:13px;padding-left:18px;margin:0">
+      <li><b>Size the picture to the page</b> (frame 2 ①): drop the black band and the fixed 420 pt; fit inside the width and ~58% of the height. Small, one view.</li>
+      <li><b>Full-screen viewer</b> (frame 3): a scroll view zooming up to the picture's pixels, tap for the bars, swipe down to close. Medium, new view, no server change.</li>
+      <li><b>Paging through the folder</b> (frames 2 ③ and 3 ④): the folder's pictures in its own order, read from the folder already loaded; the next one's bytes are read before you get there. Medium.</li>
+    </ol>
+  </div>
+</div>
+</div>
+
+</div>
+<script src="icons.js"></script>
+<script src="marks.js"></script>
+</body></html>
