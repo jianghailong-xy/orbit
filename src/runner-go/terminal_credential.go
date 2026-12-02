@@ -20,7 +20,8 @@ import (
 // the 30 days the server gives it (D7 = B).
 //
 // It is kept in the OS keychain — the macOS Keychain through /usr/bin/security, the Linux Secret Service through
-// secret-tool — and where there is none, in a 0600 file under ORBIT_HOME. Never in the environment: no variable is
+// secret-tool — and where there is none, in a 0600 file under ORBIT_HOME (on Windows, a file whose DACL admits only
+// this account, SYSTEM and Administrators: chmodPrivate). Never in the environment: no variable is
 // read or set for it, and the keychain tools are handed it on stdin, never as an argument another process could list.
 
 const terminalHelp = `orbit terminal — sign this terminal in to Orbit
@@ -33,7 +34,8 @@ A terminal signs in with this machine's runner: run 'orbit register' first. 'orb
 asks the Orbit app on your phone to approve "Terminal on <this machine>" and shows the code the app
 shows; once you approve, the credential is remembered for 30 days in the OS keychain (macOS
 Keychain, or the Linux Secret Service when one is running), and otherwise in
-$ORBIT_HOME/terminal.json (0600). It is never put in the environment. A credential that expired or
+$ORBIT_HOME/terminal.json (0600; on Windows, an access list that admits only your account,
+SYSTEM and Administrators). It is never put in the environment. A credential that expired or
 that the server refuses (revoked on its machine's page in Settings) is replaced by asking again.
 `
 
@@ -196,7 +198,7 @@ func writePrivateFile(path string, data []byte) error {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(configFilePerm); err != nil {
+	if err := fchmodPrivate(tmp, configFilePerm); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -210,7 +212,7 @@ func writePrivateFile(path string, data []byte) error {
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		return err
 	}
-	return os.Chmod(path, configFilePerm)
+	return chmodPrivate(path, configFilePerm)
 }
 
 // loadTerminalCredential is the credential kept for server: the keychain's, else the file's; nil when there is none.

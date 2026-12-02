@@ -201,7 +201,7 @@ func (im *wikiImporter) onServer(sources []wikiImportSource) error {
 	if err := im.state.save(); err != nil {
 		return err
 	}
-	root, _ := wikiImportGit(wikiImportRepoDir, "rev-parse", "--show-toplevel")
+	root, _ := gitPathOut(wikiImportGit(wikiImportRepoDir, "rev-parse", "--show-toplevel"))
 	body := map[string]interface{}{
 		"id": id, "maxOps": im.opts.maxOps, "concurrency": im.opts.concurrency, "checkoutRoot": root, "notes": notes,
 	}

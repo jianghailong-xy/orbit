@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -38,7 +37,8 @@ var (
 
 // setupService installs + starts a background service that runs `orbit run` (with
 // ORBIT_HOME=orbitHome) and restarts on failure, and returns the service it started, for
-// `orbit register` to wait on. Linux uses systemd; macOS uses a launchd LaunchAgent.
+// `orbit register` to wait on. Linux uses systemd; macOS uses a launchd LaunchAgent; Windows uses a
+// scheduled task started at the account's sign-in (service_windows_task.go).
 // Returns an error instead of exiting, so `orbit register` can call it best-effort. The
 // runner authenticates through the machine's local Claude Code login, so no API key is
 // involved here.
@@ -58,8 +58,10 @@ func setupService(orbitHome string, proxyVars []envVar) (*runnerService, error) 
 		})
 	case "darwin":
 		return installLaunchd(exe, orbitHome, launchdLabel, proxyVars)
+	case "windows":
+		return installWindowsTask(exe, orbitHome, proxyVars)
 	default:
-		return nil, errors.New("background service is only supported on Linux (systemd) and macOS (launchd); run `orbit run` under your own supervisor")
+		return nil, errors.New("background service is only supported on Linux (systemd), macOS (launchd) and Windows (a logon task); run `orbit run` under your own supervisor")
 	}
 }
 
@@ -104,6 +106,8 @@ func uninstallService() {
 			}
 		}
 		uninstallLaunchd(home, launchdLabel)
+	case "windows":
+		uninstallWindowsTask()
 	}
 }
 
@@ -468,7 +472,7 @@ func primaryGroup(u *user.User) string {
 func runnerEnginePath(home, path string) string {
 	for _, dir := range engineInstallerDirs(home) {
 		if !pathContains(path, dir) {
-			path = dir + ":" + path
+			path = dir + pathListSeparator + path
 		}
 	}
 	return pathWithManagedRgLast(path)
@@ -493,11 +497,17 @@ func engineInstallerDirs(home string) []string {
 		return nil
 	}
 	home = filepath.Clean(home)
-	return []string{
+	dirs := []string{
 		filepath.Join(home, ".kimi-code", "bin"),
 		filepath.Join(home, ".opencode", "bin"),
 		filepath.Join(home, ".local", "bin"),
 	}
+	if runtime.GOOS == "windows" {
+		// Antigravity's Windows installer puts agy under %LOCALAPPDATA% rather than in ~/.local/bin.
+		// First here, so last on the PATH: ~/.local/bin keeps the lead it has everywhere.
+		dirs = append([]string{filepath.Join(windowsLocalAppData(home), "agy", "bin")}, dirs...)
+	}
+	return dirs
 }
 
 // installedByOfficialInstaller reports whether this binary sits where an official installer puts
@@ -522,6 +532,12 @@ const defaultSystemPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sb
 // another user, the process PATH is root's (or sudo-sanitized), so query that
 // user's own login shell; otherwise the current PATH already is theirs.
 func userLoginPath(u *user.User, fallback string) string {
+	if runtime.GOOS == "windows" {
+		// A Windows user's Uid is a SID, never os.Getuid's -1, and there is no su: the
+		// runner installs and runs as the signed-in user, whose sign-in PATH is read
+		// from the registry.
+		return windowsLoginPath()
+	}
 	if u.Uid != strconv.Itoa(os.Getuid()) {
 		if out, err := exec.Command("su", "-", u.Username, "-c", "printenv PATH").Output(); err == nil {
 			if p := strings.TrimSpace(string(out)); p != "" {
@@ -536,8 +552,8 @@ func userLoginPath(u *user.User, fallback string) string {
 }
 
 func pathContains(path, dir string) bool {
-	for _, p := range strings.Split(path, ":") {
-		if p == dir {
+	for _, p := range splitPathList(path) {
+		if pathEntryKey(p) == pathEntryKey(dir) {
 			return true
 		}
 	}
@@ -887,8 +903,8 @@ func ensureOwnedByUser(dir string) {
 	if err != nil {
 		return
 	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok || int(st.Uid) == os.Getuid() {
+	st, ok := unixStatOf(fi)
+	if !ok || int(st.uid) == os.Getuid() {
 		return
 	}
 	u, err := user.Current()

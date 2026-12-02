@@ -22,7 +22,7 @@ Any computer you can open a terminal on can run your agents. Each machine runs t
      curl -fsSL https://your-orbit-server/install.sh | bash
      ```
 
-     On Windows, in PowerShell: `irm https://your-orbit-server/install.ps1 | iex`.
+     Windows isn't supported yet. The **Windows** tab says so and shows the same Linux command: install WSL and run the command inside it.
 3. Run it as the user account that should run agents (an agent runs it as the account the agent runs under). Agents get that account's access to files and credentials, so a dedicated account is a good idea on a shared machine.
 4. Your browser opens to confirm the machine belongs to you. Approve it. Approving is always your step: the agent can't do it for you. If that machine has no browser, for example a server you reach over SSH, open the link it prints on any device, or press **No browser on that machine? Enter its code** on the **Add a machine** page and approve it there.
 5. The page ticks off each step. Once the machine is online it lists its coding CLIs and whether each is signed in. Press **Start a session**, or **Machine settings** to see it.

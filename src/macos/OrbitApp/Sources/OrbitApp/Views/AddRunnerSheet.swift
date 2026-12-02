@@ -362,6 +362,18 @@ struct RunnerInstallCommandBox: View {
     @State private var copied = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if platform == .windows {
+                Text(RunnerPageCopy.RUNNER_WINDOWS_NOTE)
+                    .font(.orbitListSubtitle)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            commandCard
+        }
+    }
+
+    private var commandCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(promptedCommand)
                 .font(.orbitMono)

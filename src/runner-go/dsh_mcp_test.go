@@ -752,7 +752,7 @@ func (h *dshRealHarness) kill() {
 		}
 		cmdline, _ := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline"))
 		if strings.Contains(string(cmdline), patch) && pid != os.Getpid() {
-			if syscall.Kill(pid, syscall.SIGKILL) == nil {
+			if testKill(pid, syscall.SIGKILL) == nil {
 				killed++
 			}
 		}
