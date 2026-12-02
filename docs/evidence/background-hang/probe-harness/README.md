@@ -6,10 +6,11 @@ The 00:53 sample was inside `ComposerView.addMenu`'s `UIPasteboard.hasImages`. T
 condition in the Simulator and profile it.
 
 It builds the iPhone app's own `CompactShell` from the tree's shell and shared sources into a throwaway app pointed at
-`stub.py` (one RUNNING session, S1, whose 300-round transcript grows by a round every second), with OrbitiOSApp's
+`stub.py` (one RUNNING session, S1, whose 300-round transcript grows by a round every second once the test turns that on), with OrbitiOSApp's
 background checkpoint and `MainStallWatch`, which posts every main-thread stall of 100 ms or more to the stub.
-`BackgroundHangTests` opens S1, types into the composer, presses Home, waits, and comes back. At each step `run.sh`
-samples the app's process with `sample(1)`, and while the app is away it switches the simulator's appearance twice,
+`BackgroundHangTests` opens S1, waits with nothing arriving, turns the growth on and waits again, types into the composer,
+presses Home, waits, and comes back. At each step `run.sh` photographs the main thread's stack with lldb, again and again
+(`stacks-*.txt`, counted in `stacks-*-summary.txt`; `sample(1)` read no stacks from a Simulator process), and while the app is away it switches the simulator's appearance twice,
 as iOS does for its snapshots. Stalls in a phase after the app was suspended include the suspension itself.
 
 To run it: copy this directory to `.bh-probe/` at the repo root and `client.probe.yml` to

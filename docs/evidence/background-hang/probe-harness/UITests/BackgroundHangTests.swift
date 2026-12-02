@@ -16,6 +16,15 @@ final class BackgroundHangTests: ProbeCase {
         _ = answered.wait(timeout: .now() + 10)
     }
 
+    private func grow(_ on: Bool) {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:8765/__grow")!)
+        request.httpMethod = "POST"
+        request.httpBody = (on ? "on" : "off").data(using: .utf8)
+        let answered = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { _, _, _ in answered.signal() }.resume()
+        _ = answered.wait(timeout: .now() + 10)
+    }
+
     func test1BackgroundWithTheComposerFocused() {
         resetStub()
         let app = XCUIApplication()
@@ -31,16 +40,22 @@ final class BackgroundHangTests: ProbeCase {
         }
         settle(5)
         shot("01-open")
-        host("fg-sample")           // 15 s of the foreground, for comparison
-        settle(17)
+        host("fg-quiet")            // 20 s of the foreground with nothing arriving
+        settle(22)
+        grow(true)                  // a busy agent from here on: a round every second
+        host("fg-busy")             // 20 s of the foreground while rounds arrive
+        settle(22)
 
-        // The composer: the lowest text input on screen.
-        let inputs = app.textViews.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
+        // The composer: the lowest text input on screen, tapped by its centre (a transcript row updated
+        // under the query has no activation point, so no element is asked whether it is hittable).
+        let inputs = app.textViews.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
         if let composer = inputs.max(by: { $0.frame.minY < $1.frame.minY }) {
-            composer.tap()
+            let frame = composer.frame
+            note("composer frame: \(frame)")
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
             settle(1)
-            composer.typeText("A draft left in the box")
-            note("composer: \(describe(composer))")
+            app.typeText("A draft left in the box")
         } else {
             note("no composer found")
             tree(app, "no-composer")

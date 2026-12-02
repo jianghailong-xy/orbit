@@ -82,17 +82,19 @@ def fresh_state():
     events = []
     for i in range(1, ROUNDS + 1):
         events += round_events(len(events) + 1, i, ago((ROUNDS - i) * 2 + 2))
-    return {"events": events, "next": ROUNDS + 1}
+    return {"events": events, "next": ROUNDS + 1, "grow": False}
 
 
 STATE = fresh_state()
 
 
 def grow():
-    """A busy agent: one more round every second, for as long as the stub runs."""
+    """A busy agent: one more round every second, while POST /__grow said on."""
     while True:
         time.sleep(1)
         with LOCK:
+            if not STATE["grow"]:
+                continue
             i = STATE["next"]
             STATE["next"] += 1
             STATE["events"] += round_events(len(STATE["events"]) + 1, i, now())
@@ -216,6 +218,14 @@ class Handler(BaseHTTPRequestHandler):
             text = self.rfile.read(n).decode("utf-8", "replace") if n else ""
             with open(MARKS, "a") as f:
                 f.write("%.3f %s %s\n" % (time.time(), parts[0][2:], text))
+            return self.send(200, {"ok": True})
+        if parts == ["__grow"]:
+            n = int(self.headers.get("Content-Length") or 0)
+            on = (self.rfile.read(n).decode() if n else "") == "on"
+            with LOCK:
+                STATE["grow"] = on
+            with open(MARKS, "a") as f:
+                f.write("%.3f host %.3f grow-%s\n" % (time.time(), time.time(), "on" if on else "off"))
             return self.send(200, {"ok": True})
         self.body()
         if parts == ["__reset"]:

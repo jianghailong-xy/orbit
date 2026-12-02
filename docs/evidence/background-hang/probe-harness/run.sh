@@ -38,27 +38,37 @@ for domain in com.apple.Preferences com.apple.keyboard.preferences; do
 done
 
 probe_pid() { pgrep -n -x BhProbe; }
-take_sample() {  # $1 name, $2 seconds
-  local pid; pid=$(probe_pid)
+# sample(1) read no stacks from a Simulator process on the runner (an empty call graph), so the main thread is
+# photographed with lldb instead: attach, print thread 1's backtrace, detach, again until the window closes.
+snapshots() {  # $1 name, $2 seconds
+  local pid end n=0; pid=$(probe_pid)
   if [ -z "$pid" ]; then echo "$(date +%s) no BhProbe process for $1" >> "$OUT/ios/watcher.log"; return; fi
-  echo "$(date +%s) sample $1 pid $pid for $2 s" >> "$OUT/ios/watcher.log"
-  sudo sample "$pid" "$2" 1 -mayDie -file "$OUT/ios/sample-$1.txt" >> "$OUT/ios/watcher.log" 2>&1 || true
+  end=$(( $(date +%s) + $2 ))
+  echo "$(date +%s) snapshots $1 pid $pid for $2 s" >> "$OUT/ios/watcher.log"
+  while [ "$(date +%s)" -lt "$end" ]; do
+    n=$((n + 1))
+    { echo "=== $1 #$n at $(date +%s.%N)"
+      sudo xcrun lldb --batch -p "$pid" -o "thread backtrace -c 120 1" 2>&1 | grep -E 'frame #|thread #1' ; } >> "$OUT/ios/stacks-$1.txt"
+  done
+  echo "$(date +%s) $1: $n snapshots" >> "$OUT/ios/watcher.log"
 }
 watch_marks() {
   touch "$OUT/ios/marks.log"
   tail -n0 -F "$OUT/ios/marks.log" 2>/dev/null | while read -r _ kind _ what; do
     [ "$kind" = host ] || continue
     case "$what" in
-      fg-sample) take_sample foreground 15 & ;;
-      home) take_sample home 20 & ;;
+      fg-quiet) snapshots fg-quiet 18 & ;;
+      fg-busy) snapshots fg-busy 18 & ;;
+      home) snapshots home 20 & ;;
       flip)
-        take_sample flip 28 &
+        snapshots flip 26 &
         sleep 3; xcrun simctl ui "$IPHONE_UDID" appearance dark; echo "$(date +%s) dark" >> "$OUT/ios/watcher.log"
         sleep 10; xcrun simctl ui "$IPHONE_UDID" appearance light; echo "$(date +%s) light" >> "$OUT/ios/watcher.log" ;;
-      back) take_sample back 9 & ;;
+      back) snapshots back 9 & ;;
     esac
   done
 }
+sudo DevToolsSecurity -enable >/dev/null 2>&1 || true
 watch_marks &
 WATCH_PID=$!
 
@@ -89,6 +99,31 @@ for ms, ph, t in sorted(rows, reverse=True)[:60]:
     print("stall %6d ms  in %-10s at %s" % (ms, ph, t))
 print("total stalls:", len(rows), " >=1 s:", sum(1 for r in rows if r[0] >= 1000))
 PY
+# Per window: how many snapshots had each app function on the main thread (BhProbe frames only).
+for f in "$OUT"/ios/stacks-*.txt; do
+  [ -f "$f" ] || continue
+  python3 - "$f" > "${f%.txt}-summary.txt" <<'PY' || true
+import re, sys, collections
+snaps, cur = [], None
+for line in open(sys.argv[1]):
+    if line.startswith("=== "): cur = []; snaps.append(cur); continue
+    if cur is not None and "frame #" in line: cur.append(line.strip())
+own, top = collections.Counter(), collections.Counter()
+for s in snaps:
+    seen = set()
+    for fr in s:
+        m = re.search(r"BhProbe`(.+?)(?: at |$)", fr)
+        if m: seen.add(m.group(1)[:160])
+    for name in seen: own[name] += 1
+    if s:
+        m = re.search(r"`(.+?)(?: \+ \d+)?(?: at |$)", s[0]); top[(m.group(1) if m else s[0])[:120]] += 1
+print("snapshots:", len(snaps))
+print("\n-- top of stack --")
+for k, v in top.most_common(15): print("%3d  %s" % (v, k))
+print("\n-- app functions on the stack (snapshots containing) --")
+for k, v in own.most_common(60): print("%3d  %s" % (v, k))
+PY
+done
 grep -E '" 404 ' "$OUT/ios/requests.log" | sed -E 's/^[0-9:.]+ //' | sort | uniq -c | sort -rn > "$OUT/ios/not-served.txt" || true
 ls -la "$OUT/ios"
 exit "$STATUS"
