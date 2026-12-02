@@ -44,6 +44,7 @@ import io.orbitd.android.core.cards.OrbitEvent
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.cards.OrbitEventLine
 import io.orbitd.android.cards.LocalSteerDeliveries
+import io.orbitd.android.directory.RunningOverLimit
 import io.orbitd.android.cards.TranscriptCardView
 import io.orbitd.android.cards.isOrbitTurnCard
 import io.orbitd.android.cards.conversationCard
@@ -80,7 +81,7 @@ private val WAKE_LINE_KEYS = listOf(":workflow", ":subagent", ":wake", ":watch")
 
 @Composable
 internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Transcript?, open: (String) -> Unit, highlighted: Boolean = false,
-    detailOnly: Boolean = false, target: Long? = null) {
+    detailOnly: Boolean = false, target: Long? = null, overLimit: RunningOverLimit? = null) {
     // The turns Orbit opened, folded with their answers (ExchangeFold): [target] opens the way down to a record a link landed on.
     if (row.exchanges.isNotEmpty()) {
         ExchangeFoldView(row, target) { folded -> TranscriptRowView(folded, model, live, open, folded.contains(target ?: -1), target = target) }
@@ -302,7 +303,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         }
         // The main checkout's card (board 01) and an action's outcome line (board 03).
         if (event.type == MainCheckout.ROW_CARD) { MainCheckout.changedNotice(shown.fields)?.let { Box(Modifier.conversationCard()) { MainCheckoutCard(it, row.key, event.seq, event.ts) } }; return@Column }
-        if (event.type == MainCheckout.ROW_RESULT) { MainCheckout.resultNotice(shown.fields)?.let { MainCheckoutResultRow(it) }; return@Column }
+        if (event.type == MainCheckout.ROW_RESULT) { MainCheckout.resultNotice(shown.fields)?.let { MainCheckoutResultRow(it, MainCheckout.retryOf(shown.fields), event.seq) }; return@Column }
         // A person's turn as iOS draws it (`UserBubbleView`, UserBubble.kt): images and files over the bubble, the English the agent got
         // inside it under the words, then copy · time · the translation's press on the trailing edge.
         if (userBubble) {
@@ -330,10 +331,15 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
                 if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
-                if (words.isNotBlank() || time != null || (delivered && foot != null)) UserTurnMetaLine(lead = {
+                if (words.isNotBlank() || time != null || (delivered && foot != null) || overLimit != null) UserTurnMetaLine(lead = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (words.isNotBlank()) UserTurnCopy { loadFull(copy = true, reveal = false) }
                         time?.let { UserTurnMetaText(it) }
+                        // A turn started over its runner's limit ends its message's own line, as on web and iOS, not a line under it.
+                        if (overLimit != null) {
+                            if (time != null) UserTurnMetaText("·")
+                            RunningOverLimitFoot(overLimit)
+                        }
                     }
                 }, foot = if (delivered) foot else null, dotted = time != null)
                 if (!delivered) foot?.invoke()

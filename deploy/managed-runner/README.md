@@ -22,8 +22,8 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.172.0, Claude Code 2.1.332 (which also runs
-Anthropic-dialect API keys, DeepSeek's included), OpenCode 1.19.6, Kimi Code 2.8.1, Antigravity CLI 1.5.20,
+package snapshot and every engine Orbit runs: Codex 0.172.0, Claude Code 2.1.333 (which also runs
+Anthropic-dialect API keys, DeepSeek's included), OpenCode 1.19.6, Kimi Code 2.8.1, Antigravity CLI 1.5.21,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
 the SHA-256/SHA-512 their publishers' manifests give; Codex, Claude Code and OpenCode are their npm
@@ -205,6 +205,24 @@ keeps beating until then. It has no preStop sleep. Tini forwards the signal to t
 runner, which owns signaling/draining its engine children; do not broadcast a signal to the whole
 process group and prematurely kill active turns. Budget expiry or uncertain old-node status requires
 operator reconciliation/fencing, not a second writer. Keep the original PVC on sleep or failure.
+
+### Isolation model
+
+The Pod is the sandbox for everything a session runs. The runner container is non-root (uid 10001),
+with no capabilities, `allowPrivilegeEscalation: false`, a read-only root filesystem and seccomp
+`RuntimeDefault`; the host firewall limits where it can connect. Under those settings an engine's own
+sandbox cannot start, because bubblewrap cannot create a user namespace, and the Pod's settings are not
+relaxed to let it: that would loosen the boundary between tenants on a shared kernel to keep one inside
+a session. So on Orbit Cloud:
+
+- Codex Auto runs with `danger-full-access` (Auto's approval policy and reviewer unchanged), and
+  app-server starts with that default, so Codex does not look for bubblewrap. Codex has no file or
+  network boundary of its own here; the Pod is the only one (`src/runner-go/codex_cloud_sandbox.go`).
+- Codex's read-only runs (a read-only SubAgent, a scheduled check-only run) run the same way rather than
+  not at all: their commands work, and only their instructions keep them from writing.
+- Chromium runs with `--no-sandbox` for the same reason (`src/runner-go/browser_supervisor.go`).
+
+A self-registered runner keeps Codex's own sandbox.
 
 ## Manager environment profile
 

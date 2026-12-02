@@ -51,7 +51,9 @@ data class ComposerDraft(val text: String = "", val selectionStart: Int = 0, val
 
 data class DraftTarget(val workspaceId: String, val folderId: String? = null, val runnerId: String? = null,
     /** A page's chat whose first message opens it through the page's own door ([ChatDoor]): "drive". Its draft is its own. */
-    val chat: String? = null) {
+    val chat: String? = null,
+    /** What the draft reads in place of a workspace row, for a chat whose workspace is hidden or not made yet (the Drive chat's `cloud.seed`). */
+    val detail: JsonObject? = null) {
     val isMachineDraft get() = runnerId != null && workspaceId.isEmpty()
     val key get() = if (isMachineDraft) "new-session:runner:${ObjectId.canonical(runnerId!!) ?: runnerId}"
         else if (chat != null) "new-chat:$chat:${ObjectId.canonical(workspaceId) ?: workspaceId}"

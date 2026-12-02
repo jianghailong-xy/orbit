@@ -160,11 +160,31 @@ final class ConsoleRegistry {
             }
             onCreated(session)
         }
+        wireDraft(model)
+        return model
+    }
+
+    func driveDraftModel(seed: DriveChatCloud.Seed, runnerID: String?, agents: AgentsModel?,
+                         accountDefaultEffort: String?) -> ConsoleModel {
+        let defaultModel = seed.model ?? agents?.effectiveDefaultModel(
+            engine: "claude", provider: seed.provider, runnerId: runnerID)
+            ?? AgentDefaults.defaultModel(engine: "claude", provider: seed.provider, catalog: nil, configured: [])
+        let model = ConsoleModel(
+            draftFor: nil, defaultModel: defaultModel, driveSeed: seed, driveRunnerID: runnerID,
+            configuredProviders: agents?.configuredProviders ?? [],
+            configuredProvidersLoaded: agents?.configuredProvidersLoaded ?? false,
+            providerPools: agents?.providerPools ?? [], sharedPools: agents?.sharedPools ?? [],
+            modelCatalog: agents?.modelCatalog(for: runnerID), accountDefaultEffort: accountDefaultEffort,
+            baseURL: baseURL, tokenStore: tokenStore, attachments: attachments)
+        wireDraft(model)
+        return model
+    }
+
+    private func wireDraft(_ model: ConsoleModel) {
         model.onToast = { [weak self] request in self?.onToast(request, nil) }
         wireAccountDefaults(model)
         model.managedRunner = managedRunner
         model.onRunnersRead = { [weak self] rows in self?.onRunnersRead(rows) }
-        return model
     }
 
     /// Open a session's console at one record — a link that named it (`AppModel.followRecord`). A

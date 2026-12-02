@@ -39,6 +39,9 @@ targets:
     sources:
       - path: Sources
       - path: Support/Assets.xcassets
+      # The privacy manifest (required-reason APIs, collected data): a resource at the bundle root.
+      - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
       # Shared SwiftUI + view-models from the macOS shell, minus the macOS-only files (app entry,
       # menu-bar tray, local-runner control, Sparkle updater, global hotkey). Keep this exclude
       # list in sync with the macOS-only files in OrbitApp/Sources/OrbitApp.
@@ -92,6 +95,9 @@ targets:
         excludes:
           - "Info.plist"
           - "*.entitlements"
+          - "PrivacyInfo.xcprivacy"
+      - path: OrbitShare/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: OrbitKit
         product: OrbitKit

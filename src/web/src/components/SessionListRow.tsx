@@ -99,6 +99,8 @@ export const SessionListRow = memo(function SessionListRow({
   menu,
   menuLabel = 'More actions',
   onOpen,
+  onPick,
+  picked = false,
   data,
   menuOpen,
   pressAt,
@@ -127,6 +129,11 @@ export const SessionListRow = memo(function SessionListRow({
   menuLabel?: string;
   /** What a click, Enter or Space opens, once the click's guards have let it through. */
   onOpen: () => void;
+  /** A Shift-click (`range`) or a ⌘/Ctrl-click: picks the row for an action on several, rather than opening it.
+   *  Absent where rows are not picked (a touch list, a project's page). */
+  onPick?: (range: boolean) => void;
+  /** Whether the row is among the picked ones. */
+  picked?: boolean;
   data?: Record<`data-${string}`, string>;
   /** Whether this row's ⋯ menu is open. */
   menuOpen: boolean;
@@ -155,7 +162,7 @@ export const SessionListRow = memo(function SessionListRow({
   return (
     <div
       {...data}
-      className={`session-row${className ? ` ${className}` : ''}${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${dragging ? ' dragging' : ''}`}
+      className={`session-row${className ? ` ${className}` : ''}${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${dragging ? ' dragging' : ''}${picked ? ' picked' : ''}`}
       role="button"
       tabIndex={0}
       draggable={canDrag || undefined}
@@ -170,8 +177,16 @@ export const SessionListRow = memo(function SessionListRow({
       // field saves).
       onMouseDown={(e) => {
         if (editing && !(e.target instanceof HTMLInputElement)) e.preventDefault();
+        // A Shift-click picks a run of rows; it should not select their text too.
+        else if (onPick && e.shiftKey) e.preventDefault();
       }}
-      onClick={open}
+      onClick={(e) => {
+        if (onPick && !editing && (e.shiftKey || e.metaKey || e.ctrlKey)) {
+          onPick(e.shiftKey);
+          return;
+        }
+        open();
+      }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
         e.preventDefault();

@@ -92,7 +92,11 @@ final class ManagedRunnerWiringTests: XCTestCase {
     func testEveryConsoleTheRegistryMakesIsHandedTheManagedRunner() throws {
         let registry = code(try source("ConsoleRegistry.swift"))
         let draft = try slice(registry, from: "func draftModel(for agent: Agent", to: "return model")
-        XCTAssertTrue(draft.contains("model.managedRunner = managedRunner"))
+        let drive = try slice(registry, from: "func driveDraftModel(", to: "return model")
+        let wiring = try slice(registry, from: "private func wireDraft(", to: "\n    }")
+        XCTAssertTrue(draft.contains("wireDraft(model)"))
+        XCTAssertTrue(drive.contains("wireDraft(model)"))
+        XCTAssertTrue(wiring.contains("model.managedRunner = managedRunner"))
         let live = try slice(registry, from: "private func makeModel(", to: "return model")
         XCTAssertTrue(live.contains("model.managedRunner = managedRunner"))
     }

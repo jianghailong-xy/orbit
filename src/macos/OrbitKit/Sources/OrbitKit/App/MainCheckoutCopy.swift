@@ -213,11 +213,24 @@ public enum MainCheckoutCopy {
         case .push: return "Nothing pushed"
         case .rescue: return "Nothing saved"
         case .discard: return "Nothing discarded"
+        case .setIdentity: return "Nothing set"
         }
     }
 
     private static func gitVerb(_ kind: MainCheckoutActionKind) -> String {
-        kind == .rescue ? "save" : kind.rawValue
+        switch kind {
+        case .rescue: return "save"
+        case .setIdentity: return "set the name and email"
+        default: return kind.rawValue
+        }
+    }
+
+    /// GIT_IDENTITY_MISSING: the git write the action needed first.
+    private static func identityNeededFor(_ kind: MainCheckoutActionKind) -> String {
+        switch kind {
+        case .commit, .push, .setIdentity: return "commit"
+        case .move, .rescue, .discard: return "save a rescue branch"
+        }
     }
 
     private static func cant(_ kind: MainCheckoutActionKind) -> String { "Can't \(gitVerb(kind)) right now" }
@@ -286,6 +299,9 @@ public enum MainCheckoutCopy {
                     ? " The main checkout still has \(uncommittedFiles(r.remaining ?? 0, other: true))."
                     : " The main checkout is clean again."
                 return line(.ok, "Discarded \(n) from the main checkout.", "\(after) A copy of what it held is on \(r.rescueBranch ?? "").")
+            case .setIdentity:
+                return line(.ok, "Saved the git name and email for \(r.root)",
+                            " on \(r.runnerName ?? "the runner") to that repository's .git/config only.")
             }
         }
 
@@ -344,6 +360,10 @@ public enum MainCheckoutCopy {
             }
             return line(.refused, "\(none):",
                         " git couldn't \(gitVerb(r.kind))\(quoted(r.gitMessage)). The main checkout was left as it was.")
+        case "GIT_IDENTITY_MISSING":
+            return line(.refused, "\(none):",
+                        " git on \(r.runnerName ?? "the runner") has no name or email for \(r.root), so Orbit couldn't "
+                            + "\(identityNeededFor(r.kind)). Nothing was changed. Add a name and email to continue.")
         case "ACTION_IN_FLIGHT":
             return line(.refused, "\(none):", " another action on this main checkout is still running. Try again when it finishes.")
         case "CHECKOUT_NOT_REPORTED":
@@ -365,6 +385,37 @@ public enum MainCheckoutCopy {
     }
 
     // MARK: "Ask the agent …" prompts (the contract leaves their words to the client)
+
+    // MARK: the form under a GIT_IDENTITY_MISSING line
+
+    public static let identityName = "Name"
+    public static let identityEmail = "Email"
+    public static let identitySubmit = "Save and try again"
+    public static let identitySaving = "Saving…"
+
+    /// Under the fields: what is written, and where.
+    public static func identityNote(root: String) -> String {
+        "Saved as user.name and user.email in \(root)/.git/config only, not your global git config."
+    }
+
+    public enum IdentityField: Sendable { case name, email }
+
+    /// Why a value can't be git's user.name / user.email, or nil when it can: non-blank, one line.
+    public static func identityFieldError(_ field: IdentityField, _ value: String) -> String? {
+        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return field == .name ? "Enter a name." : "Enter an email."
+        }
+        if value.contains(where: { $0 == "\r" || $0 == "\n" || $0 == "\0" }) {
+            return field == .name ? "The name must be one line." : "The email must be one line."
+        }
+        return nil
+    }
+
+    /// Whether a GIT_IDENTITY_MISSING line is answered: a later set_identity on the same checkout is done.
+    public static func identityAnswered(_ refusal: MainCheckoutActionResult,
+                                        laterResults: [MainCheckoutActionResult]) -> Bool {
+        laterResults.contains { $0.kind == .setIdentity && $0.status == "done" && $0.root == refusal.root }
+    }
 
     public static func askAboutChangesPrompt(root: String, paths: [String]) -> String {
         "These files changed in the main checkout \(root) during your last turn, outside this session's worktree: "

@@ -86,6 +86,11 @@ const subagentPreamble = "You are a SubAgent: another agent handed you the task 
 // subagentWaitSlice is how long one subagent_wait exchange holds the socket: well inside bgSocketTimeout.
 var subagentWaitSlice = 20 * time.Second
 
+// subagentSteerFollowUpWait is how long a Claude child whose turn ended with a subagent_send message unechoed is
+// given to open the turn that message starts (runClaudeChildProcess). The CLI has already read the frame, so the
+// echo comes at once when it does; a variable only so a test need not sit it out.
+var subagentSteerFollowUpWait = 30 * time.Second
+
 // subagentEditTool is how a child tool's input names the files it writes.
 type subagentEditTool struct {
 	// fields are the input fields that may name the file, tried in order: a string names one, a list of strings
@@ -196,7 +201,10 @@ func delegateToolDescriptor(obj func(map[string]interface{}, ...string) map[stri
 			" when it ends; if it runs longer than this call may wait, the call returns status \"running\" and Orbit starts" +
 			" a turn in this session with the result when it ends: end your turn then instead of polling. With" +
 			" background: true it returns { runId, status: \"running\" } at once and Orbit wakes this session with the" +
-			" result when it ends. SubAgents share your working tree; give parallel ones disjoint files. A SubAgent cannot" +
+			" result when it ends. To steer a SubAgent while it runs (align on its plan, correct course, add what it" +
+			" needs), call subagent_send with its runId and your message: it reads the message at its next tool round" +
+			" and keeps going, without being stopped; resume is for a SubAgent that has ended." +
+			" SubAgents share your working tree; give parallel ones disjoint files. A SubAgent cannot" +
 			" ask the user anything and cannot delegate further. With workspace (any workspace of this account, by" +
 			" name) or needs (runner capabilities such as \"os:darwin\"), it runs on that workspace's machine instead:" +
 			" remote SubAgents run on that workspace's own HEAD in its own repository and return text only, plus" +
@@ -220,7 +228,7 @@ func delegateToolDescriptor(obj func(map[string]interface{}, ...string) map[stri
 				"type":        "boolean",
 				"description": "Return at once and be woken with the result when the SubAgent ends (default false, or the type's is_background).",
 			},
-			"resume":    str("The runId of a finished SubAgent of this session to continue: it keeps its own conversation and gets prompt as its next message. A remote one continues on the workspace it ran on, in a new worktree of that workspace's HEAD: what it changed before was discarded. Leave out workspace and needs."),
+			"resume":    str("The runId of a finished SubAgent of this session to continue: it keeps its own conversation and gets prompt as its next message. To message one still running, use subagent_send instead. A remote one continues on the workspace it ran on, in a new worktree of that workspace's HEAD: what it changed before was discarded. Leave out workspace and needs."),
 			"workspace": str("Run on any workspace of this account, by name (e.g. one on a Mac). Runs on that workspace's own HEAD in its own repository and returns text only. Check it first with provider_list(workspace): it says which providers and models that workspace's runner can run, and why not."),
 			"needs": map[string]interface{}{
 				"type": "array", "items": map[string]interface{}{"type": "string"},
@@ -378,6 +386,9 @@ type subagentRun struct {
 	cmd        *exec.Cmd
 	stopReason string
 	cancel     context.CancelFunc
+	// steer writes a subagent_send message into the turn the child engine is running (subagent_send.go): set by its
+	// engine's child runner once a turn is running, and nil before and after, and on an engine that takes none.
+	steer subagentSteerFn
 	// workspace names the workspace a remote run runs on (§10): its child is another runner's, and this one only
 	// follows its events. Empty for a run on this machine.
 	workspace string
@@ -709,6 +720,12 @@ func (s *bgJobService) handleSubagent(op string, args map[string]interface{}) bg
 		s.subagents.mu.Lock()
 		defer s.subagents.mu.Unlock()
 		return bgSocketResponse{OK: true, Result: run.reportLocked()}
+	case "subagent_send":
+		sent, err := s.sendToSubagent(args)
+		if err != nil {
+			return bgSocketResponse{Error: err.Error()}
+		}
+		return bgSocketResponse{OK: true, Result: sent}
 	case "subagent_detach":
 		run := s.subagents.get(getString(args, "runId"))
 		if run == nil {
@@ -1255,10 +1272,18 @@ func (s *bgJobService) runSubagentChild(ctx context.Context, run *subagentRun, e
 	if !ok {
 		return ExecResult{}, fmt.Errorf("SubAgents cannot run on the %s engine on this runner", engine)
 	}
+	setSteer := func(steer subagentSteerFn) {
+		s.subagents.mu.Lock()
+		run.steer = steer
+		s.subagents.mu.Unlock()
+	}
 	res, conversation, err := runChild(withSubagentApprovals(ctx, run.id), subagentChild{
 		t: s.t, parent: s.currentJob(), exec: exec, def: def, runID: run.id, engineSession: engineSession, resume: resume,
 		cwd: s.execDir, scratch: scratch, stateDir: stateDir, prompt: prompt, emit: emit, spawned: spawned, stderr: stderr,
+		onSteer: setSteer,
 	})
+	// Whatever the engine registered went with its turn.
+	setSteer(nil)
 	if conversation != "" && conversation != engineSession {
 		// The conversation the engine opened, which a resume continues.
 		s.subagents.mu.Lock()
@@ -1321,12 +1346,13 @@ func claudeChildSession(parent *ClaimedSession, target AgentExecConfig, def suba
 // cwd, in child mode — its own scratch dir, its own conversation, one prompt, no checkout of its own, nothing
 // finalized and nothing committed. Every stream message is parsed by the session's own handleMessage.
 func runClaudeChild(ctx context.Context, c subagentChild) (ExecResult, string, error) {
-	res, err := runClaudeChildProcess(ctx, c.parent, c.exec, c.def, c.runID, c.engineSession, c.resume, c.cwd, c.scratch, c.prompt, c.emit, c.spawned, c.stderr)
+	res, err := runClaudeChildProcess(ctx, c.parent, c.exec, c.def, c.runID, c.engineSession, c.resume, c.cwd, c.scratch, c.prompt, c.emit, c.spawned, c.stderr, c.onSteer)
 	return res, c.engineSession, err
 }
 
 func runClaudeChildProcess(ctx context.Context, parent *ClaimedSession, exec AgentExecConfig, def subagentDefinition, runID,
-	engineSession string, resume bool, cwd, scratch, prompt string, emit emitFn, spawned func(*exec.Cmd), tail *subagentStderrTail) (ExecResult, error) {
+	engineSession string, resume bool, cwd, scratch, prompt string, emit emitFn, spawned func(*exec.Cmd), tail *subagentStderrTail,
+	onSteer func(subagentSteerFn)) (ExecResult, error) {
 	child, args := claudeChildSession(parent, exec, def, runID, engineSession, resume, scratch)
 	sp, err := spawnClaude(ctx, child, cwd, args)
 	if err != nil {
@@ -1355,35 +1381,114 @@ func runClaudeChildProcess(ctx context.Context, parent *ClaimedSession, exec Age
 		_ = waitSessionProcessTree(sp.cmd)
 		return ExecResult{}, err
 	}
+	// A subagent_send message (subagent_send.go) is one more user frame on the stdin that stays open across the turn,
+	// as a session's steer is: the CLI reads it at once, folds it into the conversation at its next tool round and
+	// echoes it back (--replay-user-messages) under the uuid it was written with. One the CLI still holds when its
+	// turn ends opens a turn of its own on the same conversation, whose result is then the run's (total_cost_usd and
+	// usage are the process's running totals): the read goes on while a message is unechoed, for as long as
+	// subagentSteerFollowUpWait passes without that echo.
+	var steerMu sync.Mutex
+	steerClosed := false
+	unechoed := map[string]bool{}
+	steer := func(message string) (deliveryState, error) {
+		uuid, err := randomUUID()
+		if err != nil {
+			return "", err
+		}
+		steerMu.Lock()
+		defer steerMu.Unlock()
+		if steerClosed {
+			return "", errSubagentTurnOver
+		}
+		if _, err := io.WriteString(sp.stdin, userTurnFrame(engineSession, uuid, []map[string]interface{}{{"type": "text", "text": message}})); err != nil {
+			return "", err
+		}
+		unechoed[uuid] = true
+		return deliveryWritten, nil
+	}
+	lines := make(chan string)
+	go func() {
+		defer close(lines)
+		sc := bufio.NewScanner(sp.stdout)
+		sc.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		// Drain what is left so the CLI can exit.
+		_, _ = io.Copy(io.Discard, sp.stdout)
+	}()
 	var res ExecResult
 	got := false
 	var output claudeTurnOutput
-	sc := bufio.NewScanner(sp.stdout)
-	sc.Buffer(make([]byte, 0, 1024*1024), 16*1024*1024)
-	for sc.Scan() {
-		var msg map[string]interface{}
-		if json.Unmarshal([]byte(strings.TrimSpace(sc.Text())), &msg) != nil {
-			continue
+	var followUp <-chan time.Time // armed by a result that left a message unechoed
+	offerSteer := func(steer subagentSteerFn) {
+		if onSteer != nil {
+			onSteer(steer)
 		}
-		if _, ok := parseControlResponse(msg); ok {
-			continue
-		}
-		if msg["type"] == "result" {
-			res, got = resultFrom(msg, ctx), true
-			// Claude Code ends a spent window or a refused sign-in with a "success" result whose reply is the
-			// failure: what it was is read off that reply, for the fallback ask (subagentLimitFailure).
-			if failure := claudeTurnFailureOf(res.Result); failure.Kind != "" || res.Status == stFailed {
-				res.Failure = failure.wire()
-				res.Admission = output.admission(res, firstNonEmpty(failure.Said, strings.TrimSpace(res.Result)))
-			}
-			break
-		}
-		output.observe(msg)
-		handleMessage(msg, emit, nil)
 	}
+	offerSteer(steer)
+read:
+	for {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				break read
+			}
+			var msg map[string]interface{}
+			if json.Unmarshal([]byte(strings.TrimSpace(line)), &msg) != nil {
+				continue
+			}
+			if _, ok := parseControlResponse(msg); ok {
+				continue
+			}
+			if isReplayedUserTurn(msg) {
+				steerMu.Lock()
+				if unechoed[echoUUID(msg)] {
+					delete(unechoed, echoUUID(msg))
+					// The turn it opened, if the last one had ended, is under way: its result ends the run.
+					followUp = nil
+				}
+				steerMu.Unlock()
+			}
+			if msg["type"] == "result" {
+				res, got = resultFrom(msg, ctx), true
+				// Claude Code ends a spent window or a refused sign-in with a "success" result whose reply is the
+				// failure: what it was is read off that reply, for the fallback ask (subagentLimitFailure).
+				if failure := claudeTurnFailureOf(res.Result); failure.Kind != "" || res.Status == stFailed {
+					res.Failure = failure.wire()
+					res.Admission = output.admission(res, firstNonEmpty(failure.Said, strings.TrimSpace(res.Result)))
+				}
+				steerMu.Lock()
+				waiting := len(unechoed)
+				if waiting == 0 {
+					steerClosed = true
+				}
+				steerMu.Unlock()
+				if waiting == 0 {
+					break read
+				}
+				followUp = time.After(subagentSteerFollowUpWait)
+				continue
+			}
+			output.observe(msg)
+			handleMessage(msg, emit, nil)
+		case <-followUp:
+			break read
+		}
+	}
+	offerSteer(nil)
+	steerMu.Lock()
+	steerClosed = true
+	dropped := len(unechoed)
 	_ = sp.stdin.Close()
-	// Drain what is left so the CLI can exit, then reap it and anything it left in its process group.
-	_, _ = io.Copy(io.Discard, sp.stdout)
+	steerMu.Unlock()
+	if got && dropped > 0 {
+		res.Result = strings.TrimSpace(res.Result + fmt.Sprintf("\n\n%d message(s) sent with subagent_send reached the"+
+			" SubAgent's engine but were not read before it ended.", dropped))
+	}
+	for range lines {
+	}
+	// Reap the CLI and anything it left in its process group.
 	<-stderrDone
 	waitErr := waitSessionProcessTree(sp.cmd)
 	if !got {
@@ -1509,6 +1614,16 @@ type subagentChild struct {
 	// stderr keeps the end of what the child's engine wrote to stderr, for a failed end's result. An engine whose
 	// runner reports stderr as events (Codex) fills it through emit; one that reads it itself writes here. May be nil.
 	stderr *subagentStderrTail
+	// onSteer is how an engine that can take a message mid-turn (subagentSteerable) offers subagent_send its way in
+	// once its turn is running, and withdraws it (nil) when the turn can take none. May be nil.
+	onSteer func(subagentSteerFn)
+}
+
+// offerSteer hands subagent_send the child's way into its running turn, when there is a run to hand it to.
+func (c subagentChild) offerSteer(steer subagentSteerFn) {
+	if c.onSteer != nil {
+		c.onSteer(steer)
+	}
 }
 
 // subagentStderrTailBytes is how much of a child engine's stderr a failed run keeps: its last lines.

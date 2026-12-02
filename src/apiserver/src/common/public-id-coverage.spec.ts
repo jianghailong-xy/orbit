@@ -105,7 +105,8 @@ const RUNNER_ISSUED_PARAMS = new Set(['jobId']);
 //
 // Plus the query names that carry an id without being a field of anything, so no body ever spells
 // them: `around`, the transcript record — a turn, an event or a tool call — that
-// GET /sessions/:id/events/page reads a page around (a wiki footnote's location link).
+// GET /sessions/:id/events/page reads a page around (a wiki footnote's location link). A tool call is
+// named by its tool_use id, which the pipe hands through untouched (`PublicIdPipe.orMatching`).
 const QUERY_ONLY_IDS: ReadonlySet<string> = new Set(['around']);
 const ID_QUERIES: ReadonlySet<string> = new Set([...PUBLIC_ID_FIELDS, ...QUERY_ONLY_IDS]);
 

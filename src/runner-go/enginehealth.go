@@ -570,6 +570,17 @@ func (p *engineHealthProbe) run(ctx context.Context) {
 	}
 }
 
+// awaitFirstEngineProbe holds startup work that would spawn engine CLIs of its own until the first engine probe has
+// answered (or the loop stops): a managed runner's first heartbeat waits for that probe to say what is installed and
+// signed in here (managedStartupBeat), and on a Cloud runner's two CPUs an engine CLI started beside it is what made
+// the probe take 10 s there: eight concurrent kimi starts took its own handshake from 0.7 s to 19 s (2026-11-28).
+func awaitFirstEngineProbe(ctx context.Context, probed <-chan struct{}) {
+	select {
+	case <-probed:
+	case <-ctx.Done():
+	}
+}
+
 func (p *engineHealthProbe) startRegionCheck() {
 	if p.checkRegion != nil {
 		go p.checkRegion()

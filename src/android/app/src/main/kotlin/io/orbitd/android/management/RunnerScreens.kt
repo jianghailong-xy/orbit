@@ -1,5 +1,6 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.composer.WelcomeCopy
 import io.orbitd.android.directory.QueuedCapacity
 import android.content.Intent
 import androidx.activity.compose.LocalActivity
@@ -1794,6 +1795,30 @@ private fun PasteBack(relay: SignInRelay, page: String?, open: (String) -> Unit,
 }
 
 /** AddRunnerSheet: the install command, waiting for the new machine, and approving or denying one with no browser. */
+/**
+ * The sentence for the agent already on that computer (docs/mocks/add-runner-with-agent): it installs Orbit, registers in the background
+ * and brings the person the approval. Copy, or Share to the computer it has to reach. A new account's welcome card's first step, and Add a
+ * machine's first section; iOS AgentSetupPromptBox.
+ */
+@Composable
+internal fun AgentSetupPromptBox(origin: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val prompt = WelcomeCopy.welcomeAgentPrompt(origin)
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SelectionContainer { Text(prompt, style = MaterialTheme.typography.bodySmall) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { copyText(context, "Agent prompt", prompt); copied = true }) {
+                Text(if (copied) "Copied" else WelcomeCopy.WELCOME_COPY_PROMPT)
+            }
+            FilledTonalButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, prompt), null)) }) { Text(RunnerCopy.SHARE) }
+        }
+    }
+}
+
 @Composable
 internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (String) -> Unit) {
     val model = remember(api) { RunnersModel(api) }
@@ -1856,7 +1881,15 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
                     Text(RunnerCopy.ADD, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
-                Text(RunnerCopy.ADD_LEAD, Modifier.padding(vertical = 12.dp))
+                // The agent already on the new machine does the setup, first (the web's Add a machine page).
+                Text(RunnerCopy.ASK_AGENT, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+                Text(RunnerCopy.ASK_AGENT_HELP, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AgentSetupPromptBox(RunnerPage.origin(api.handle.account.server), Modifier.padding(top = 8.dp))
+                Text(RunnerCopy.RUN_YOURSELF, Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
+                // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
+                Text(RunnerCopy.ADD_LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
                         SegmentedButton(selected = platform == choice, onClick = { platform = choice },

@@ -23,6 +23,7 @@ import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
 import type { FeishuGroupRoute } from './feishu-group.service';
 import { FEISHU_OPEN_REPLIES } from './feishu-open-limits';
 import { credentialsOf, type FeishuOwnerApp } from './feishu-owner.service';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 
 /**
  * What the bot answers in a group (§8.1). English, as every word the bot sends (CLAUDE.md §5); and, since everyone in
@@ -327,7 +328,7 @@ export class FeishuChatRouteService {
    * expired, another account's, or issued to an open_id that is no longer the app's owner.
    */
   async confirm(ownerId: string, dto: FeishuChatConfirm): Promise<FeishuChatRoute> {
-    const workspace = await this.prisma.workspace.findFirst({ where: { id: dto.workspaceId, ownerId, deletedAt: null }, select: { id: true } });
+    const workspace = await this.prisma.workspace.findFirst({ where: { id: dto.workspaceId, ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
     if (!workspace) throw new NotFoundException('No such workspace.');
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { appId: true, ownerOpenId: true } });
     const ticketHash = hashChatTicket(dto.ticket);

@@ -207,13 +207,13 @@ internal fun rememberProjectSessionsButton(app: OrbitApplication, handle: Sessio
     } }
 }
 
-/** The project's sessions over a phone's conversation (board 5): today's sessions page in a bottom sheet that opens at half height and
- * drags to full; ✕, the scrim, a drag down and Back close it. A member picked in it is handed to [pick] with the sheet gone. */
+/** The project's sessions over a phone's conversation (board 5): today's sessions page in a bottom sheet that opens at full height
+ * (owner 2026-12-01, as iOS does); ✕, the scrim, a drag down and Back close it. A member picked in it is handed to [pick] with the sheet gone. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProjectSessionsSheet(app: OrbitApplication, handle: SessionHandle, projectId: String, workspaceId: String?, data: DirectoryData,
     api: DirectoryApi, open: (OrbitRoute) -> Unit, close: () -> Unit, onCount: (Int) -> Unit, pick: (OrbitRoute) -> Unit) {
-    val state = rememberModalBottomSheetState()
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val route = remember(projectId, workspaceId) { OrbitRoute(Destination.PROJECT_SESSIONS, projectId, workspaceId, origin = Origin.LIST) }
     ModalBottomSheet(onDismissRequest = close, sheetState = state, modifier = Modifier.testTag("project-sessions-sheet")) {

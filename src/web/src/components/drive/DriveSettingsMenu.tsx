@@ -2,21 +2,22 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { DeleteOutlined, RightOutlined, SettingOutlined } from '@ant-design/icons';
 import { Menu, type MenuItem } from '../ui/Menu';
-import { driveUsageQuery, storageUsageQuery } from '../../lib/queries';
-import { formatSize } from '../../lib/drive';
+import { driveUsageQuery } from '../../lib/queries';
+import { formatBinarySize, formatSize } from '../../lib/drive';
 
 export type DriveStorageLevel = 'ok' | 'amber' | 'red';
 
-/** The per-account limit counts attachments only (GET /storage/usage totalBytes against quotaBytes); the drive's own
- *  limit is the server store's (storeUsedBytes of storeQuotaBytes, flagged by nearQuota). Each is read apart, and the
- *  worst of the two sets the gear's dot. */
+/** The account's Drive quota counts the drive's share, Trash and older versions included (GET /drive/usage driveBytes
+ *  against quotaBytes; attachments are not limited, docs/mocks/drive-account-quota); the server store's own limit is
+ *  storeUsedBytes of storeQuotaBytes, flagged by nearQuota. Each is read apart, and the worst of the two sets the
+ *  gear's dot. */
 export function driveStorageState(
-  drive: { nearQuota?: boolean; storeUsedBytes?: number; storeQuotaBytes?: number } | undefined,
-  attachments: { totalBytes: number; quotaBytes: number | null } | undefined,
+  drive: { driveBytes?: number; quotaBytes?: number; nearQuota?: boolean; storeUsedBytes?: number; storeQuotaBytes?: number } | undefined,
 ) {
-  const limit = attachments?.quotaBytes ?? null;
-  const quotaPercent = attachments && limit !== null && limit > 0 ? Math.floor((attachments.totalBytes / limit) * 100) : null;
-  const quotaFull = quotaPercent !== null && attachments!.totalBytes >= limit!;
+  const limit = drive?.quotaBytes ?? null;
+  const used = drive?.driveBytes ?? 0;
+  const quotaPercent = limit !== null && limit > 0 ? Math.floor((used / limit) * 100) : null;
+  const quotaFull = quotaPercent !== null && used >= limit!;
   const hasStore = drive?.storeUsedBytes !== undefined && !!drive.storeQuotaBytes;
   const storeFull = hasStore && drive!.storeUsedBytes! >= drive!.storeQuotaBytes!;
   const storePercent = hasStore ? Math.floor((drive!.storeUsedBytes! / drive!.storeQuotaBytes!) * 100) : null;
@@ -30,18 +31,19 @@ export function driveStorageState(
 function Meter() {
   const navigate = useNavigate();
   const { data: drive } = useQuery(driveUsageQuery());
-  const { data: usage } = useQuery(storageUsageQuery());
   if (!drive) return <div className="drive-meter-empty">Reading storage…</div>;
-  const s = driveStorageState(drive, usage);
+  const s = driveStorageState(drive);
   const base = drive.totalBytes || 1;
   const share = (bytes: number) => `${Math.min(100, (bytes / base) * 100)}%`;
   const driveOnly = Math.max(0, drive.driveBytes - drive.trashBytes);
 
   let quotaLine: string;
-  if (s.limit === null || !usage) quotaLine = 'No limit set';
-  else if (s.quotaLevel === 'red') quotaLine = `Other files ${formatSize(usage.totalBytes)} of ${formatSize(s.limit)}. New attachments are refused.`;
-  else if (s.quotaLevel === 'amber') quotaLine = `Other files ${formatSize(usage.totalBytes)} of ${formatSize(s.limit)}. New attachments stop at ${formatSize(s.limit)}.`;
-  else quotaLine = `Other files ${formatSize(usage.totalBytes)} of ${formatSize(s.limit)}`;
+  // The quota in binary units, as an administrator sets it (formatBinarySize), so 50 GiB reads back as 50 GiB.
+  const ofLimit = s.limit === null ? '' : `Drive ${formatBinarySize(drive.driveBytes)} of ${formatBinarySize(s.limit)}`;
+  if (s.limit === null) quotaLine = 'No limit set';
+  else if (s.quotaLevel === 'red') quotaLine = `${ofLimit}. New uploads are refused: empty Trash or delete files to make room.`;
+  else if (s.quotaLevel === 'amber') quotaLine = `${ofLimit}. Uploads stop at ${formatBinarySize(s.limit)}.`;
+  else quotaLine = ofLimit;
 
   let storeLine: string | null = null;
   if (s.storeLevel === 'red') storeLine = "The drive's storage is full. Ask the operator to raise the limit.";
@@ -77,8 +79,7 @@ function Meter() {
 export function DriveSettingsMenu() {
   const navigate = useNavigate();
   const { data: drive } = useQuery(driveUsageQuery());
-  const { data: usage } = useQuery(storageUsageQuery());
-  const { level } = driveStorageState(drive, usage);
+  const { level } = driveStorageState(drive);
   const items: MenuItem[] = [
     {
       key: 'trash',

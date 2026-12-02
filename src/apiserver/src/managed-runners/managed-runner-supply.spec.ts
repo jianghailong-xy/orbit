@@ -290,12 +290,13 @@ test('with a Kimi key first and a DeepSeek key after it, a Claude/Codex runner i
 });
 
 
-test('first-session history is scoped to the runner and excludes task runs, children and landing rows', async () => {
+test('first-session history is scoped to the runner and excludes task runs, children, landing rows and conversations no person opened', async () => {
   let seen: unknown;
   const prisma = { session: { findFirst: async (args: unknown) => { seen = args; return { id: 'earlier-conversation' }; } } } as never;
   await assertManagedFirstSessionRuntime(prisma, { runnerId: 'managed-runner', runtime: 'claude', bringsOwnCredentials: false, runner: { defaultRemoved: [], engines: null } });
+  // opened_by PERSON (docs/drive-chat-runs-on-cloud.md S8): a Drive chat does not use up the owner's first-session check.
   assert.deepEqual(seen, {
-    where: { assignedRunnerId: 'managed-runner', taskId: null, parentSessionId: null, sessionKind: 'CONVERSATION' },
+    where: { assignedRunnerId: 'managed-runner', taskId: null, parentSessionId: null, sessionKind: 'CONVERSATION', openedBy: 'PERSON' },
     select: { id: true },
   });
 });

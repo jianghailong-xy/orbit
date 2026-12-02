@@ -37,6 +37,10 @@ const (
 	driveSyncChangedReason = "Changed while uploading. It was being written to."
 )
 
+// driveSyncFinalReportWithin is how long the report that ends a sync is tried: the server's DRIVE_SYNC_STALE_MS, for
+// which it still reads a silent sync as running.
+const driveSyncFinalReportWithin = 2 * time.Minute
+
 type driveSyncFailure struct {
 	Path  string `json:"path"`
 	Error string `json:"error"`
@@ -267,8 +271,27 @@ func endDriveSync(t *Transport, id, reason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), driveTimeout)
 	defer cancel()
 	body := map[string]interface{}{"status": "FAILED", "error": reason}
-	if err := t.do(ctx, http.MethodPatch, driveSyncSyncsRoute+"/"+url.PathEscape(id), body, nil, driveTimeout); err != nil {
+	if err := endDriveSyncReport(ctx, t, id, body); err != nil {
 		logln("drive sync: could not end the sync whose job did not start:", err)
+	}
+}
+
+// endDriveSyncReport sends the report that ends a sync, again after a failure worth trying again, until ctx ends. The
+// server ends a sync only on this report: one that is lost leaves the sync running there for good, so the tray shows it
+// stopped with its failures under Needs you, and a later clean sync of the same folder cannot settle them.
+func endDriveSyncReport(ctx context.Context, t *Transport, id string, body interface{}) error {
+	wait := time.Second
+	for {
+		err := t.do(ctx, http.MethodPatch, driveSyncSyncsRoute+"/"+url.PathEscape(id), body, nil, driveTimeout)
+		if err == nil || !driveSyncTransient(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, 10*time.Second)
 	}
 }
 
@@ -281,7 +304,13 @@ func (r *driveSyncReporter) send(ctx context.Context, final bool) {
 	if !final && version == r.sent {
 		return
 	}
-	if err := r.t.do(ctx, http.MethodPatch, driveSyncSyncsRoute+"/"+url.PathEscape(r.id), body, nil, driveTimeout); err != nil {
+	var err error
+	if final {
+		err = endDriveSyncReport(ctx, r.t, r.id, body)
+	} else {
+		err = r.t.do(ctx, http.MethodPatch, driveSyncSyncsRoute+"/"+url.PathEscape(r.id), body, nil, driveTimeout)
+	}
+	if err != nil {
 		logln("drive sync: a progress report failed:", err)
 		return
 	}
@@ -325,7 +354,7 @@ func runDriveSync(ctx context.Context, t *Transport, opts driveSyncOptions) (dri
 			}
 		})
 		// The last report goes even when the sync's own context ended: a killed sync says it stopped.
-		final, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		final, cancel := context.WithTimeout(context.Background(), driveSyncFinalReportWithin)
 		defer cancel()
 		reporter.send(final, true)
 	}

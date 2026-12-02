@@ -104,8 +104,11 @@ type linkWork struct {
 	// attempt counts the connections that could not be had or ended since the work started or a connection carried a
 	// heartbeat the control plane reconciled: what the wait before the next connection grows with.
 	attempt int
-	calls   map[string]*linkCall
-	events  chan linkWorkEvent
+	// everConnected is whether this process has had a connection at all: until it has, the wait between attempts is
+	// capped (linkStartupBackoffMax) and every attempt is logged.
+	everConnected bool
+	calls         map[string]*linkCall
+	events        chan linkWorkEvent
 
 	loggedErr   string
 	loggedErrAt time.Time
@@ -441,6 +444,7 @@ func (w *linkWork) adopt(conn, old *linkWorkConn, why string) bool {
 	runnerBrowser().SetOffered(welcome.GetBrowser())
 	w.mu.Lock()
 	w.cur = conn
+	w.everConnected = true
 	// The backoff is not reset here but once the connection has carried a reconciled heartbeat (reconciled): a
 	// connection that ends before that is followed by a longer wait than the last.
 	w.lastErr, w.loggedErr = nil, ""
@@ -487,13 +491,20 @@ func (w *linkWork) failed(err error) time.Duration {
 	w.attempt++
 	w.lastErr = err
 	now := w.now()
+	// A runner that has not had a link yet is starting (or its gateway is being replaced as it does): try again soon
+	// rather than at the backoff's minute.
+	if !w.everConnected && !linkAsksLater(err) {
+		wait = min(wait, linkStartupBackoffMax)
+	}
 	// A next connection that cannot be had while the current one still carries the work (a renewal, a drain) leaves
 	// the runner with a link: only a time with none counts as one without it.
 	if w.cur == nil && w.lostAt.IsZero() {
 		w.lostAt = now
 	}
 	msg := err.Error()
-	quiet := msg == w.loggedErr && now.Sub(w.loggedErrAt) < linkLogQuiet
+	// Every attempt is said until a connection has been had once: a start that cannot reach its gateway is exactly
+	// when the log has to say what happened.
+	quiet := w.everConnected && msg == w.loggedErr && now.Sub(w.loggedErrAt) < linkLogQuiet
 	if !quiet {
 		w.loggedErr, w.loggedErrAt = msg, now
 	}

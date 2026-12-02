@@ -1,6 +1,6 @@
 # Design proposal: one runner image across apiservers during a deploy
 
-Status: proposal, revision 2, 2026-12-01. Nothing here is implemented yet. The implementation plan is
+Status: implemented and lab-tested, 2026-12-02 (record: docs/managed-runner-design.md, "Implementation record: one runner image across apiservers"; lab report: S7, file 357F8FDwjhxjW8REXzgeN). The implementation plan is
 [managed-runner-image-skew-plan.md](managed-runner-image-skew-plan.md). Revision 2 takes in a review by Claude Fable
 5.2 (summarised under "Review" at the end).
 
@@ -131,10 +131,19 @@ by part 1 in the new process; the old process can still roll back once, on the f
 
 ### What stays open
 
-- **A rollback across the change.** When the deploy rolls back to a release without part 1, `-next` runs old code. It
-  creates Pods on its pin while the gateway still points at the process with part 1, whose guard read its profile at
-  start and admits only the newer image and its own previous one. That is the 2026-11-30 refusal again, once. Since
-  commit `75ef1eac92` it reads as an admission refusal and is retried while work waits.
+- **A rollback to an image that is neither pinned nor previous.** The guard admits the pinned image and
+  `runner.previousImage` only. A rollback two releases back, or to any other digest, makes Pods the running guard refuses
+  (the 2026-11-30 refusal). Since commit `75ef1eac92` it reads as an admission refusal and is retried while work waits,
+  but nothing here makes it succeed. The earlier worry that an old process's guard judges a rollback Pod was not
+  reachable in the S7 lab: on a rollback the gate kept `-next` from creating anything while the old process lived, so
+  every rollback Pod was judged by the newer guard. A rollback to the release just before is covered and was admitted.
+- **Docker's roll flap (F3).** Rolling back and forth also happens on Docker, with a pinned local image ID
+  (`docker-backend.ts:168,284`). The Docker backend reports no peers' image to the rule, so this case is not covered.
+- **The lock-blip window (F9).** Liveness is the advisory lock alone. A process whose coordination connection drops is
+  invisible until its next 5 s poll reconnects, while it still serves the webhook; a new process is invisible until its
+  first connect. Each actor checks its peers before acting, so the new process's own invisibility is harmless. What
+  remains is a blip on the process the gateway points at during the roughly one-minute overlap: it reproduces the refusal
+  once, and the retry absorbs it. The S7 lab did not provoke it.
 
 ## Options considered
 

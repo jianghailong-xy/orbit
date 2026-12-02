@@ -65,6 +65,7 @@ import {
 } from '@ant-design/icons';
 import { keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AgentToolsDrawer, agentToolsMenuStatus } from './AgentToolsDrawer';
+import { useReportChatOnScreen } from './BootGate';
 import {
   applyReferencePick,
   chipDeletionRange,
@@ -177,6 +178,7 @@ import {
   projectSessionsQuery,
   PROJECT_SESSION_REFRESH_MS,
   runnersQuery,
+  workspaceSessionCountsQuery,
   pendingCriteriaDecisionsQuery,
   pendingDecisionsQuery,
   projectMergedPromotionsQuery,
@@ -205,7 +207,9 @@ import {
   folderNameDraft,
   folderPageEmpty,
   folderNameFailure,
+  filedListPage,
   listShowsFolders,
+  placedByOwnFiling,
   sessionsInFolder,
   SCHEDULED_RUNS_COPY,
   SCHEDULED_RUNS_FOLDER,
@@ -369,6 +373,7 @@ import {
   createInteractiveSession,
   createSessionFolder,
   deleteSession,
+  emptySessionTrash,
   deleteSessionFolder,
   cleanUpWorkspaceRepo,
   enableWorkspaceIsolation,
@@ -404,7 +409,7 @@ import {
 import { DshRepairCard } from './Transcript';
 import { useAgentFix } from './AgentFix';
 import { sandboxFixTarget } from '../lib/agentFix';
-import type { TranslationActionResponse } from '@orbit/shared';
+import type { SessionSearchHit, TranslationActionResponse } from '@orbit/shared';
 import { useApprovalDecisions } from '../lib/approvalDecisions';
 import {
   agentLanguageOf,
@@ -560,6 +565,8 @@ import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
 import { UNDER_REVIEW, underReviewLine } from './OwnerConfirmationReview';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
+import { infraMentions, OS_LABEL, runnerTitle, type MentionPick as AtPick } from '../lib/atMentions';
+import { machineOs } from '../lib/machineOs';
 import { FIND_HINT, openSessionFind, SessionFind } from './SessionFind';
 import { ShareModal } from './ShareModal';
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
@@ -597,6 +604,7 @@ import {
   autoMenuNote,
   type ModeCapsule,
   modeCorrectionRefusals,
+  pickBecomesAccountDefault,
   standingRefusal,
 } from '../lib/sessionPermissionMode';
 import { usePermissionModeChangeHistory } from '../lib/permissionModeChangeHistory';
@@ -668,6 +676,8 @@ import {
   sessionReleasedByMove,
   sessionRowIcons,
   sessionRowMarks,
+  sessionRunnerStopped,
+  RUNNER_STOPPED_LINE,
   type SessionRowIcon,
 } from '../lib/sessionDisplay';
 import { SessionCreatedTasksIcon, SessionMarkChips, SessionRowIcons, SessionStateGlyph } from './SessionStateDisplay';
@@ -1159,6 +1169,21 @@ function ContextWindowIndicator({
   );
 }
 
+/** Copy for rows picked with Shift/⌘-click and for emptying Trash (docs/mocks/session-multi-select-trash). */
+const PICKED_COPY = {
+  count: (n: number) => `${n} selected`,
+  sessions: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
+  menu: (action: 'delete' | 'restore' | 'purge', n: number) =>
+    action === 'delete' ? `Move ${n} to Trash` : action === 'restore' ? `Move ${n} to Open` : `Delete ${n} Permanently…`,
+  purgeTitle: (n: number) => `Delete ${n === 1 ? '1 session' : `${n} sessions`} permanently?`,
+  purgeBody: (n: number) =>
+    `${n === 1 ? 'This session and its' : `These ${n} sessions and their`} full transcripts will be permanently deleted. This cannot be undone.`,
+  emptyTitle: 'Empty Trash?',
+  emptyBody: (workspace: string | null) =>
+    `Every session in ${workspace ? `${workspace}'s` : 'this'} Trash and its full transcript will be permanently deleted. They cannot be recovered.`,
+  inTrash: (n: number | null) => (n == null ? 'In Trash' : `${n === 1 ? '1 session' : `${n} sessions`} in Trash`),
+} as const;
+
 // The slices of the session list, in menu order. Open is the overwhelmingly common
 // one, so the other two live in the header's scope menu rather than a permanent tab row.
 type SessionView = SessionListView;
@@ -1573,6 +1598,9 @@ export const sessionLine = (
   // produced nothing since the wait began, so that preview would echo the message back as though it
   // were being answered (see waitingNoticeFor). Blue, because this is progress — just not the
   // agent's yet.
+  // Its runner stopped cleanly (the server's runnerAway): nothing runs, so no running line; it resumes when the
+  // runner starts again.
+  if (live && sessionRunnerStopped(s)) return { text: RUNNER_STOPPED_LINE, tone: 'queued' };
   // A claim a full runner keeps waiting for its slot reads as the queued wait it is, in the queued row's own words.
   const slotWait = live ? slotWaitGate(s) : null;
   if (slotWait) return { text: CAPACITY_HELD_LINE, tone: 'queued', hint: capacityHeldHint(slotWait, machine, Date.now()) };
@@ -1973,6 +2001,12 @@ interface SessionListActions {
   renamed: (id: string, title: string | null) => void;
   /** A session row's click, Enter or Space; `page` for a row of a project's page. */
   openSession: (session: any, page: boolean) => void;
+  /** A Shift-click (`range`) or ⌘/Ctrl-click on a row of the workspace's list: picks it (pickedSessions). */
+  pick: (id: string, range: boolean) => void;
+  /** A plain click on a row of the workspace's list: lets go of the picked rows, and starts the next run there. */
+  unpick: (id: string) => void;
+  /** The picked rows' action from a picked row's menu: to Trash, back to Open, or deleted for good. */
+  picked: (action: 'delete' | 'restore' | 'purge') => void;
   projectSessions: (projectId: string, openId?: string | null) => void;
   openProject: (projectId: string) => void;
   /** A project row's menu's Open Session: the session its line is about. */
@@ -2029,6 +2063,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   recaps,
   machine,
   hoverTipOpen,
+  picked,
   rows,
   actions,
 }: {
@@ -2052,6 +2087,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
   recaps: boolean;
   machine: string | null;
   hoverTipOpen: boolean | undefined;
+  /** How many rows are picked when this is one of them, else 0. */
+  picked: number;
   rows: SessionRowController;
   actions: RefObject<SessionListActions>;
 }) {
@@ -2125,8 +2162,23 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // Rename… opens a field rather than acting, so it is no swipe action (as on iOS) and
   // sits with the other … items. A trashed session's title isn't edited (the header's
   // isn't either). Built only when a menu opens (SessionListRow).
+  // A picked row's menu acts on every picked row: the actions that make sense for several at once.
+  const pickedItem = (action: 'delete' | 'restore' | 'purge', close: () => void): MenuItem => ({
+    key: `picked-${action}`,
+    icon: swipeButtons[action].icon,
+    danger: action !== 'restore',
+    label: PICKED_COPY.menu(action, picked),
+    onSelect: () => {
+      close();
+      actions.current.picked(action);
+    },
+  });
   const menuItems = (close: () => void, kebab?: () => HTMLElement | null): MenuItem[] =>
-    memberView === 'trash'
+    picked > 1
+      ? memberView === 'trash'
+        ? [pickedItem('restore', close), { key: 'divider', type: 'separator' }, pickedItem('purge', close)]
+        : [pickedItem('delete', close)]
+      : memberView === 'trash'
       ? [menuItem('restore', close), { key: 'divider', type: 'separator' }, menuItem('purge', close, kebab)]
       : [
           ...swipeActions.leading.map((action) => menuItem(action, close, kebab)),
@@ -2162,7 +2214,10 @@ const SessionEntryRow = memo(function SessionEntryRow({
       pressAt={pressAt}
       swipeAt={swipeAt}
       dragging={dragging}
+      picked={picked > 0}
+      onPick={page || rows.touch ? undefined : (range) => actions.current.pick(s.id, range)}
       onOpen={() => {
+        if (!page) actions.current.unpick(s.id);
         if (!openable) return;
         actions.current.openSession(actionSession, page);
       }}
@@ -3815,7 +3870,14 @@ export function WorkspaceView({
   // does not list takes the list to where it is filed (the effect after `listedSessions`).
   const pageInUrl = !conversationRoute;
   const urlFolder = searchParams.get('folder');
-  const [conversationPage, setConversationPage] = useState<string | null>(urlFolder);
+  // A conversation opened with its row already read (a reload, which the splash read it for) starts on the page it
+  // is filed on, where the effect after `listedSessions` would take it a moment later: the list reads that page
+  // once, the read the splash warmed, instead of the workspace's own list and then the page.
+  const [conversationPage, setConversationPage] = useState<string | null>(() => {
+    if (urlFolder || pageInUrl) return urlFolder;
+    const opened = qc.getQueryData(sessionQuery(selectedId).queryKey);
+    return opened && placedByOwnFiling(opened) ? filedListPage(opened) : null;
+  });
   if (pageInUrl && conversationPage !== urlFolder) setConversationPage(urlFolder);
   const folderParam = pageInUrl ? urlFolder : conversationPage;
   const setListPage = (page: string | null, replace = false): void => {
@@ -4687,8 +4749,7 @@ export function WorkspaceView({
     // task's runs) takes the list to the coordinator's page, where that row is selected for it. A coordinator in
     // another workspace has no row in this list: the member is placed where it is filed itself.
     const filed = headerCoordinator && headerCoordinator.workspaceId === scopeWorkspaceId ? headerCoordinator : selectedSession;
-    const place = filed.runSource === 'SCHEDULE' ? SCHEDULED_RUNS_FOLDER
-      : filed.folderId ? encodeId(filed.folderId) : null;
+    const place = filedListPage(filed);
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
@@ -4835,6 +4896,25 @@ export function WorkspaceView({
     [openProjectId, pageCoordinator, projectMembers, landingsSummary],
   );
   const sections = listProjectId ? projectSections : workspaceSections;
+  // Rows picked with Shift-click (a run from the anchor) or ⌘/Ctrl-click (one row), to act on together
+  // (docs/mocks/session-multi-select-trash). Only the workspace's own list, and never a project row: what is
+  // picked is what `pickableIds` still shows, in its order, so a row that leaves the list leaves the pick.
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const pickAnchor = useRef<string | null>(null);
+  const pickableIds = useMemo(
+    () => listProjectId ? [] : sections.flatMap((sec) => sec.sessions.flatMap((e) => (e.kind === 'project' ? [] : [e.id]))),
+    [sections, listProjectId],
+  );
+  const pickedIds = useMemo(() => pickableIds.filter((id) => picked.has(id)), [pickableIds, picked]);
+  const pickedSet = useMemo(() => new Set(pickedIds), [pickedIds]);
+  const clearPicked = useCallback(() => {
+    setPicked((prev) => (prev.size ? new Set() : prev));
+  }, []);
+  // Another view, workspace, folder or project page is another list: nothing stays picked across.
+  useEffect(() => {
+    clearPicked();
+    pickAnchor.current = null;
+  }, [effectiveView, scopeWorkspaceId, folderParam, listProjectId, clearPicked]);
   // What the session column draws, in its order, as one list the window mounts a part of
   // (SessionListWindow): the top block (a terminal's Needs you row, a project page's cards, the empty
   // note), the Scheduled runs row, the folder rows with an open name field in its place, then each
@@ -5044,7 +5124,11 @@ export function WorkspaceView({
     const remembered = scopeWorkspaceId ? lastSessionByWorkspace.get(scopeWorkspaceId) : undefined;
     const target = listedSessions.find((s) => s.id === remembered?.sessionId) ?? listedSessions[0];
     if (!target) return;
-    if (remembered?.projectId && target.id === remembered.sessionId) carryProjectPage(remembered.projectId);
+    // The column it had beside it comes back with it; a project row's coordinator opens its column, as the
+    // row's click and the arrow keys onto it do (owner 2026-11-14).
+    const columnProject = (target.id === remembered?.sessionId ? remembered.projectId : null)
+      ?? listedCoordinatorProjects.get(target.id);
+    if (columnProject) carryProjectPage(columnProject);
     navigate(sessionItemPath(target), { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- carryProjectPage is rebuilt each render
   }, [
@@ -5058,6 +5142,7 @@ export function WorkspaceView({
     foldersQ.isPending,
     projectData.placing,
     listedSessions,
+    listedCoordinatorProjects,
     scopeWorkspaceId,
     navigate,
     sessionItemPath,
@@ -5836,6 +5921,8 @@ export function WorkspaceView({
     detachedNow,
     backToLatest: streamBackToLatest,
   } = stream;
+  // A reload on this session holds the boot splash until its messages (or its empty state) are drawn.
+  useReportChatOnScreen(!!selectedId && eventsSessionId === selectedId && !seeding);
   // The top pill: what is loading above, or the way back up once the reader has left the tail. It is
   // drawn in the header row — centred in it on a wide window, on a line of its own on a phone.
   // A page that lands within LOADING_OLDER_SHOW_AFTER_MS says nothing: only a slow one is announced.
@@ -6148,7 +6235,12 @@ export function WorkspaceView({
   const overflowSeq = overflow && !selectedTrashed && sessionRunStateOf(selectedSession) === 'RUNNING'
     ? lastUserEventSeq(transcriptEvents, true)
     : null;
-  const turnFoot = overflow && overflowSeq !== null
+  // Its runner stopped cleanly while the turn ran: the turn's foot says so in place of a running turn (§15.18).
+  const selectedRunnerStopped = !!selectedSession && !selectedTrashed && sessionRunnerStopped(selectedSession);
+  const stoppedSeq = selectedRunnerStopped ? lastUserEventSeq(transcriptEvents) : null;
+  const turnFoot = stoppedSeq !== null
+    ? { seq: stoppedSeq, tag: <span className="chat-runner-updating">{RUNNER_STOPPED_LINE}</span> }
+    : overflow && overflowSeq !== null
     ? { seq: overflowSeq, tag: <RunningOverLimitFoot overflow={overflow} />, running: true }
     : queuedFoot;
   // What stands in for an empty transcript — exactly one of these, so the loading skeleton can't
@@ -7630,8 +7722,9 @@ export function WorkspaceView({
       // The Mode pick is different: without a write-back it lived on that one session only, and
       // a task-launched run inherits the ACCOUNT default server-side, so an edited pick is written
       // back there — one place, not one per checkout, which is the point of the move off Workspace.
-      // Best-effort: a failed PATCH costs a remembered default, never a wrong dispatch.
-      if (created && sentMode && sentMode !== accountDefaultPermissionMode) {
+      // Best-effort: a failed PATCH costs a remembered default, never a wrong dispatch. Plan and Default stay on
+      // this session (pickBecomesAccountDefault).
+      if (created && sentMode && sentMode !== accountDefaultPermissionMode && pickBecomesAccountDefault(sentMode)) {
         qc.setQueryData<any>(meQuery().queryKey, (old: any) =>
           old ? { ...old, preferences: { ...old.preferences, defaultPermissionMode: sentMode } } : old,
         );
@@ -8284,6 +8377,145 @@ export function WorkspaceView({
       returnFocus,
     });
   };
+  // ── Picked rows and Empty Trash (docs/mocks/session-multi-select-trash) ─────────────────────────
+  // Each picked row goes through the route one row's action uses, side by side; the rows leave the list
+  // at once, and one toast reports them all. A row whose request failed comes back with the next read.
+  const pickedRows = (): any[] => pickedIds.map((id) => orderedSessions.find((s: any) => s.id === id)).filter(Boolean);
+  const leavePicked = (ids: readonly string[]): void => {
+    // The open conversation among them: on to the nearest row that stays, as leaveIfOpen does for one.
+    if (selectedId && ids.includes(selectedId)) {
+      const idx = orderedSessions.findIndex((s: any) => s.id === selectedId);
+      const stays = (s: any) => !ids.includes(s.id);
+      const next = orderedSessions.slice(idx + 1).find(stays) ?? orderedSessions.slice(0, Math.max(idx, 0)).reverse().find(stays);
+      const a = scopeWorkspaceId ?? workspacesForRunner[0]?.id;
+      navigate(next ? sessionPath(next.id)
+        : a ? `/workspaces/${encodeId(a)}${listSearch}` : `/settings/machines/${encodeId(runner.id)}${listSearch}`);
+    }
+    for (const id of ids) dropFromLists(id);
+    clearPicked();
+  };
+  const settlePicked = async (
+    rows: any[],
+    run: (id: string) => Promise<unknown>,
+  ): Promise<{ done: any[]; failed: number; error: string | null }> => {
+    const results = await Promise.allSettled(rows.map((s) => run(s.id)));
+    refreshSessionLists();
+    const failure = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    return {
+      done: rows.filter((_, i) => results[i].status === 'fulfilled'),
+      failed: results.length - results.filter((r) => r.status === 'fulfilled').length,
+      error: failure ? (failure.reason as Error)?.message ?? null : null,
+    };
+  };
+  const trashPicked = (): void => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    const go = async (): Promise<void> => {
+      leavePicked(rows.map((s) => s.id));
+      const { done, failed, error } = await settlePicked(rows, deleteSession);
+      if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Trash`, error);
+      if (!done.length) return;
+      message.sessionsNotice({
+        event: 'trash',
+        headline: `${PICKED_COPY.sessions(done.length)} moved to Trash`,
+        icon: 'trash',
+        action: {
+          label: 'Undo',
+          ariaLabel: `Undo moving ${PICKED_COPY.sessions(done.length)} to Trash`,
+          onClick: () => {
+            void Promise.allSettled(done.map((s) => restoreSession(s.id))).then(() => refreshSessionLists());
+          },
+        },
+      });
+    };
+    // As for one row (requestTrash): Trash pauses a public link, which is said before the move.
+    const shared = rows.filter((s) => (s.id === selectedId ? selectedShared : s.shared === true)).length;
+    if (!shared) {
+      void go();
+      return;
+    }
+    void confirm({
+      title: `Move ${PICKED_COPY.sessions(rows.length)} to Trash?`,
+      description: `${shared === 1 ? 'One of them has a public link' : `${shared} of them have public links`}, paused while in Trash. Restoring a session turns its link back on.`,
+      confirmText: 'Move to Trash',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: () => void go(),
+    });
+  };
+  const restorePicked = async (): Promise<void> => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    leavePicked(rows.map((s) => s.id));
+    const { done, failed, error } = await settlePicked(rows, restoreSession);
+    if (failed) message.error(`Couldn't move ${failed} of ${rows.length} to Open`, error);
+    if (done.length) message.sessionsNotice({ event: 'restore', headline: `${PICKED_COPY.sessions(done.length)} moved to Open`, tone: 'success', icon: 'check' });
+  };
+  const purgePicked = (): void => {
+    const rows = pickedRows();
+    if (!rows.length) return;
+    void confirm({
+      title: PICKED_COPY.purgeTitle(rows.length),
+      description: PICKED_COPY.purgeBody(rows.length),
+      confirmText: 'Delete permanently',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        leavePicked(rows.map((s) => s.id));
+        const { done, failed, error } = await settlePicked(rows, purgeSession);
+        if (failed) message.error(`Couldn't delete ${failed} of ${rows.length} permanently`, error);
+        if (done.length) message.sessionsNotice({ event: 'purge', headline: `${PICKED_COPY.sessions(done.length)} permanently deleted`, tone: 'danger', icon: 'trash' });
+      },
+    });
+  };
+  const runPicked = (action: 'delete' | 'restore' | 'purge'): void => {
+    setMenuOpenId(null);
+    if (action === 'delete') trashPicked();
+    else if (action === 'restore') void restorePicked();
+    else purgePicked();
+  };
+  // Empty Trash: everything this workspace's Trash lists, gone for good, in one request
+  // (DELETE /sessions/trash). The rows leave at once; the server may take a while over many.
+  const emptyTrash = (): void => {
+    const workspaceId = scopeWorkspaceId;
+    if (!workspaceId) return;
+    const workspace = workspacesForRunner.find((a) => a.id === workspaceId);
+    void confirm({
+      title: PICKED_COPY.emptyTitle,
+      description: PICKED_COPY.emptyBody(workspace?.name ?? null),
+      confirmText: 'Empty Trash',
+      danger: true,
+      cancelText: 'Cancel',
+      onConfirm: async () => {
+        leavePicked(pickableIds);
+        try {
+          const { purged } = await emptySessionTrash(workspaceId);
+          message.sessionsNotice({ event: 'empty-trash', headline: 'Trash emptied', detail: `${PICKED_COPY.sessions(purged)} permanently deleted`, tone: 'danger', icon: 'trash' });
+        } catch (e) {
+          message.error("Couldn't empty Trash", (e as Error).message);
+        } finally {
+          refreshSessionLists();
+        }
+      },
+    });
+  };
+  // Esc lets go of the picked rows; Delete or Backspace runs the bar's red button on them.
+  useEffect(() => {
+    if (!pickedIds.length) return;
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        clearPicked();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        runPicked(effectiveView === 'trash' ? 'purge' : 'delete');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   // The settings' Name field (or Rename… on a row's ⋯) renames. Optimistically patch the title into
   // every cached session list (the header reads `selected.title` off that list, not the detail
   // query) — a project's sessions page included, where a row can be renamed too — so the new name
@@ -8792,11 +9024,12 @@ export function WorkspaceView({
   };
 
   // Attach images to a live/resumable session (scoped to its id) or while composing a new
-  // one (uploaded unscoped, then scoped to the session the send creates). Either way the
-  // runner must be online to fetch the bytes — the `+` menu still offers both items, and
-  // picking into a state where this is false reports why instead of dropping the file.
+  // one (uploaded unscoped, then scoped to the session the send creates). The bytes wait on the
+  // control plane until the runner reads the message, so attaching asks what sending asks: a runner
+  // that takes work, which an asleep managed runner does (it wakes for the send). The `+` menu still
+  // offers both items, and picking into a state where this is false reports why instead of dropping the file.
   const canAttach =
-    runner.online &&
+    runnerTakesWork &&
     !selectedTrashed &&
     !sameSessionSendBlocked &&
     (selected ? live || resumable : composing);
@@ -10142,10 +10375,8 @@ export function WorkspaceView({
         shownOnOwnModels ? undefined : shownModel,
         runner.runsAsRoot,
         runner.modelCatalog,
-        // The open session's runner reported Codex's sandbox cannot start there: Auto says it is off.
-        selected?.codexSandboxUnavailable === true,
       ),
-    [shownEngine, shownOnOwnModels, shownModel, runner.runsAsRoot, runner.modelCatalog, selected?.codexSandboxUnavailable],
+    [shownEngine, shownOnOwnModels, shownModel, runner.runsAsRoot, runner.modelCatalog],
   );
   // Model, Mode, Effort & Provider can be changed any time on a live session (the runner must be
   // online to act on it), and none of them aborts the running turn. When the change lands is the
@@ -11508,10 +11739,11 @@ export function WorkspaceView({
   // The engine's guess at the next message (lib/promptSuggestion): offered in an idle, empty
   // composer as a grey line where "Reply…" would be, taken with Tab (a double-tap on a touch
   // screen). Only the placeholders above that explain why the box cannot send outrank it — and
-  // those states never offer one.
+  // those states never offer one. Read off the transcript as drawn: a message accepted but not yet
+  // echoed (a full runner) is a user row there, and hides the queued tail that `queuedTurns` counts.
   const waitingSummary = selectedSession as { pendingApprovals?: number; waitingKind?: string | null } | null;
   const offeredSuggestion = offeredPromptSuggestion(
-    eventsSessionId === selectedId ? currentPromptSuggestion(events) : null,
+    eventsSessionId === selectedId ? currentPromptSuggestion(transcriptEvents) : null,
     {
       idle,
       queuedTurns: visibleQueuedTurns.length,
@@ -11522,7 +11754,6 @@ export function WorkspaceView({
       sendable:
         !!selectedSession &&
         !selectedTrashed &&
-        !selectedCompleted &&
         !selectedMissing &&
         !loadingSession &&
         !sameSessionSendBlocked &&
@@ -11709,6 +11940,28 @@ export function WorkspaceView({
       setRenamingId(null);
       if (title) renameMut.mutate({ id, title });
     },
+    pick: (id, range) => {
+      const anchor = pickAnchor.current ?? selectedId;
+      const from = anchor ? pickableIds.indexOf(anchor) : -1;
+      const to = pickableIds.indexOf(id);
+      if (to < 0) return;
+      if (range && from >= 0) {
+        setPicked(new Set(pickableIds.slice(Math.min(from, to), Math.max(from, to) + 1)));
+        pickAnchor.current = anchor;
+        return;
+      }
+      setPicked((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+      pickAnchor.current = id;
+    },
+    unpick: (id) => {
+      clearPicked();
+      pickAnchor.current = id;
+    },
+    picked: runPicked,
     openSession: (session, page) => {
       // Picked in the phone's sheet: the sheet closes and the conversation turns into the member,
       // in the open conversation's place, so ← still returns to the list behind it (board 5).
@@ -11815,6 +12068,7 @@ export function WorkspaceView({
         recaps={recapsEnabled}
         machine={runnerShownName}
         hoverTipOpen={hoverTipOpen}
+        picked={!pageProjectId && pickedSet.has(entry.id) ? pickedIds.length : 0}
         rows={rowController}
         actions={listActions}
       />
@@ -12059,7 +12313,24 @@ export function WorkspaceView({
             the header. ⌘K stays the primary way in; this is the only one on a touch device, where
             there's no keyboard to press it with and a `title` tooltip never shows — so the label
             and the target size have to carry it. */}
-        {!listProjectId && <div
+        {/* Rows picked with Shift/⌘-click: the field gives way to what can be done to them all. */}
+        {!listProjectId && pickedIds.length > 0 && (
+          <div className="session-picked-bar" role="toolbar" aria-label="Selected sessions">
+            <span className="session-picked-count">{PICKED_COPY.count(pickedIds.length)}</span>
+            {effectiveView === 'trash' ? (
+              <>
+                <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
+                <Button size="small" variant="primary" danger onClick={() => runPicked('purge')}>Delete…</Button>
+              </>
+            ) : (
+              <>
+                <Button size="small" variant="primary" danger onClick={() => runPicked('delete')}>Move to Trash</Button>
+                <Button size="small" onClick={clearPicked}>Done</Button>
+              </>
+            )}
+          </div>
+        )}
+        {!listProjectId && pickedIds.length === 0 && <div
           className="session-search"
           role="button"
           tabIndex={0}
@@ -12075,6 +12346,13 @@ export function WorkspaceView({
           <span className="session-search-label">{openFolder ? FOLDER_COPY.searchIn(openFolder.name) : 'Search sessions'}</span>
           {!isMobile && <kbd className="session-search-kbd">{SEARCH_HINT}</kbd>}
         </div>}
+        {/* Trash says what it holds and offers to empty it, behind a confirmation. */}
+        {!listProjectId && effectiveView === 'trash' && !listEmpty && !loadingSessions && (
+          <div className="session-trash-line">
+            <span>{PICKED_COPY.inTrash(hasMoreSessions ? null : listedSessions.length)}</span>
+            <button type="button" className="session-trash-empty" onClick={emptyTrash}>Empty Trash…</button>
+          </div>
+        )}
         {/* A folder's page names its tag filter under the field too, with one click to clear it: the
             page's narrow head has no room to spell the tag out in the trigger. */}
         {(openFolder || onScheduledRuns) && activeTag && (
@@ -12094,7 +12372,7 @@ export function WorkspaceView({
           </div>
         )}
         <div
-          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}`}
+          className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}`}
           ref={listRef}
           {...listDragProps}
         >
@@ -12757,8 +13035,9 @@ export function WorkspaceView({
                 sessionId={selectedId}
                 stream={stream}
                 // Held for the region or by its runner's update, or not claimed by any runner yet:
-                // nothing is working on its message, which waits under the Queued state.
-                live={live && !selectedRegionHeld && !runnerUpdatingGate && !selectedIsQueued}
+                // nothing is working on its message, which waits under the Queued state. Nor on a runner that
+                // stopped cleanly: its turn's foot says so instead of "Working…".
+                live={live && !selectedRegionHeld && !runnerUpdatingGate && !selectedIsQueued && !selectedRunnerStopped}
                 turnImages={turnImages}
                 inserts={transcriptInserts}
                 authErrorHelp={authErrorHelp}
@@ -13995,17 +14274,34 @@ export function SessionComposer({
     ...sessionSearchQuery(mentionToken?.trim() ?? ''),
     enabled: mentionToken !== null && !composerDisabled,
   });
-  const mentionMatches = useMemo(
+  // Typing also finds your workspaces and machines by name (board docs/mocks/at-workspace-machine): a
+  // few each, above the sessions, from the lists the console already reads. A blank `@` stays recents.
+  const mentionTyped = !!mentionToken?.trim() && !composerDisabled;
+  const mentionWorkspacesQ = useQuery({ ...workspacesQuery(), enabled: mentionTyped });
+  const mentionRunnersQ = useQuery({ ...runnersQuery(), enabled: mentionTyped });
+  const mentionCountsQ = useQuery({ ...workspaceSessionCountsQuery(), enabled: mentionTyped });
+  const mentionInfra = useMemo(
     () =>
-      mentionToken === null
-        ? []
-        : // Your own conversations and project coordinators: a task run is the agents' work, reached
-          // by pasting its link (owner, 2026-11-28; board 07). Landings never come back from search.
-          (mentionSearchQ.data?.hits ?? [])
-            .filter((hit) => hit.id !== selectedId && hit.title && !hit.taskId)
-            .slice(0, 8),
-    [mentionToken, mentionSearchQ.data, selectedId],
+      mentionTyped
+        ? infraMentions(mentionToken ?? '', mentionWorkspacesQ.data ?? [], mentionRunnersQ.data ?? [])
+        : { workspaces: [], machines: [] },
+    [mentionTyped, mentionToken, mentionWorkspacesQ.data, mentionRunnersQ.data],
   );
+  type MentionPick = AtPick<SessionSearchHit>;
+  const mentionMatches = useMemo((): MentionPick[] => {
+    if (mentionToken === null) return [];
+    const infra: MentionPick[] = [
+      ...mentionInfra.workspaces.map((w) => ({ kind: 'workspace' as const, id: w.id, title: w.name, workspace: w })),
+      ...mentionInfra.machines.map((r) => ({ kind: 'machine' as const, id: r.id, title: runnerTitle(r), runner: r })),
+    ];
+    // Your own conversations and project coordinators: a task run is the agents' work, reached
+    // by pasting its link (owner, 2026-11-28; board 07). Landings never come back from search.
+    const sessions = (mentionSearchQ.data?.hits ?? [])
+      .filter((hit) => hit.id !== selectedId && hit.title && !hit.taskId)
+      .slice(0, 8 - infra.length)
+      .map((hit) => ({ kind: 'session' as const, id: hit.id, title: hit.title, hit }));
+    return [...infra, ...sessions];
+  }, [mentionToken, mentionInfra, mentionSearchQ.data, selectedId]);
   useEffect(() => {
     setMentionIndex(0);
   }, [mentionToken]);
@@ -14015,8 +14311,8 @@ export function SessionComposer({
     !composerDisabled &&
     (mentionMatches.length > 0 || mentionSearchQ.isLoading || showsEmpty(mentionToken));
   const mentionIdx = mentionMatches.length ? Math.min(mentionIndex, mentionMatches.length - 1) : 0;
-  const pickMention = (hit: { id: string; title: string }): void => {
-    const next = applyReferencePick(text, hit.title, { kind: 'session', id: hit.id }, composerRefs);
+  const pickMention = (pick: MentionPick): void => {
+    const next = applyReferencePick(text, pick.title, { kind: pick.kind, id: pick.id }, composerRefs);
     setText(next.text);
     setComposerRefs(next.refs);
     setMentionDismissed(null);
@@ -14108,7 +14404,45 @@ export function SessionComposer({
     setMenuLeft(Math.max(8, Math.min(x, boxRect.width - width - 8)));
   }, [menuAnchorAt, text]);
   const now = Date.now();
-  const mentionRows: RefMenuRow[] = mentionMatches.map((hit) => {
+  const mentionGrouped = mentionMatches.some((m) => m.kind !== 'session');
+  const mentionRows: RefMenuRow[] = mentionMatches.map((m) => {
+    if (m.kind === 'workspace') {
+      const runner = (mentionRunnersQ.data ?? []).find((r) => r.id === m.workspace.runnerId);
+      const running = (mentionCountsQ.data ?? []).find((c) => c.workspaceId === m.id)?.running ?? 0;
+      const where = runner ? `on ${runnerTitle(runner)}${runner.online ? '' : ' (offline)'}` : 'No machine';
+      return {
+        key: `workspace:${m.id}`,
+        shape: 'workspace',
+        group: 'Workspaces',
+        tone: !runner ? 'idle' : runner.online ? 'ok' : 'fail',
+        title: m.title,
+        sub: [where, m.workspace.workDir].filter(Boolean).join(' · '),
+        state: running > 0 ? `${running} running` : null,
+        stateTone: 'run',
+        time: null,
+      };
+    }
+    if (m.kind === 'machine') {
+      const r = m.runner;
+      const names = (mentionWorkspacesQ.data ?? []).filter((w) => w.runnerId === r.id).map((w) => w.name as string);
+      const runs = names.length === 0 ? 'No workspaces' : names.length === 1 ? `Runs ${names[0]}` : `Runs ${names[0]} and ${names.length - 1} more`;
+      const os = OS_LABEL[machineOs(r) ?? ''];
+      return {
+        key: `machine:${m.id}`,
+        shape: 'machine',
+        group: 'Machines',
+        tone: r.online ? 'ok' : 'fail',
+        title: m.title,
+        sub: [runs, os].filter(Boolean).join(' · '),
+        state: r.online ? 'Online' : 'Offline',
+        time: r.online
+          ? typeof r.maxConcurrent === 'number'
+            ? `${r.activeSessions ?? 0} of ${r.maxConcurrent} slots`
+            : null
+          : rowTime(r.lastHeartbeatAt, now),
+      };
+    }
+    const hit = m.hit;
     const [tone, state]: [RefMenuTone, string | null] =
       hit.waitingOn === 'PERSON'
         ? ['wait', 'Waiting on you']
@@ -14120,6 +14454,7 @@ export function SessionComposer({
     return {
       key: hit.id,
       shape: 'round',
+      group: mentionGrouped ? 'Sessions' : undefined,
       tone,
       title: hit.title,
       // A match on the branch says so, or nothing on the row explains why it is here.
@@ -14316,13 +14651,15 @@ export function SessionComposer({
       )}
       {showMention && (
         <ComposerRefMenu
-          heading={mentionToken?.trim() ? 'Sessions' : 'Recent sessions'}
+          heading={
+            mentionGrouped ? `Matching “${mentionToken?.trim()}”` : mentionToken?.trim() ? 'Sessions' : 'Recent sessions'
+          }
           query={mentionToken ?? ''}
           rows={mentionRows}
           activeIndex={mentionIdx}
           loading={mentionSearchQ.isLoading}
           left={menuLeft}
-          hint="Paste a session link to reference it"
+          hint={mentionToken?.trim() ? 'Paste a session link to reference it' : 'Type a workspace or machine name too'}
           onPick={(i) => pickMention(mentionMatches[i])}
           onHover={setMentionIndex}
         />
@@ -14454,13 +14791,13 @@ export function SessionComposer({
           // A pasted session, project or task link becomes its chip once its title is read.
           const pastedText = typeof e.clipboardData?.getData === 'function' ? e.clipboardData.getData('text/plain') : '';
           if (pastedText) chipPastedUrl(pastedText);
-          if (!canAttach) return;
           const files = Array.from(e.clipboardData?.items ?? [])
             .filter((it) => it.kind === 'file')
             .map((it) => it.getAsFile())
             .filter((f): f is File => !!f);
           if (files.length) {
             e.preventDefault();
+            // addImage refuses with a toast where attaching is not possible, rather than the paste vanishing.
             files.forEach((f) => void addImage(f));
           }
         }}
@@ -14839,7 +15176,7 @@ export function SessionComposer({
         {/* Mode: the mode the engine actually runs in, as the server recorded it, and the gap from the
             intent the menu's check stays on (docs/mocks/permission-mode-actual, A1 and C1). The reason
             for a gap is said on hover and at the head of the menu. */}
-        <Tooltip content={capsule.reason ? `${capsule.reason.lead} ${capsule.reason.rest}` : null}>
+        <Tooltip content={capsule.reason ? `${capsule.reason.lead} ${capsule.reason.rest}` : null} popupClassName="composer-mode-tip">
         <span className="composer-pill">
           <Select
             size="small"
@@ -14849,7 +15186,7 @@ export function SessionComposer({
             renderValue={() => <ModeCapsuleValue capsule={capsule} />}
             renderOption={(option) => <ModeOptionLabel label={option.label} />}
             header={capsule.reason ? <ModeReason reason={capsule.reason} /> : undefined}
-            popupClassName={capsule.reason ? 'composer-mode-popup' : undefined}
+            popupClassName="composer-mode-popup"
             onValueChange={(v) => {
               if (v === null) return;
               if (live) {

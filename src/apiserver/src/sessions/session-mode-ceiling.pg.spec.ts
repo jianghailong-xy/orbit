@@ -369,7 +369,7 @@ test('a session cannot start a session wider than itself', {
     assert.equal(row.rootSessionId, null, 'a refused request joined no tree');
   });
 
-  await t.test('session_create with no mode: the account default gives way, and the answer says so', async () => {
+  await t.test('session_create with no mode: Auto gives way, and the answer says so', async () => {
     await accountDefault(null);
     for (const mode of ['plan', 'default', 'acceptEdits']) {
       const parent = await sessionIn(mode);
@@ -379,21 +379,21 @@ test('a session cannot start a session wider than itself', {
       assert.match(String(answer.json.permissionModeNote), new RegExp(`"${mode}"`));
       assert.deepEqual((await childrenOf(parent)).map((child) => child.permissionMode), [mode]);
     }
-    // Not wider: exactly what it was. An unset default is Auto, which Don't Ask, Auto and Bypass may start.
+    // Not wider: Auto, which Don't Ask, Auto and Bypass may start.
     for (const mode of ['dontAsk', 'auto', 'bypassPermissions']) {
       const parent = await sessionIn(mode);
       const answer = await spawn(parent, {});
       assert.equal(answer.status, 201, answer.text);
       assert.equal(answer.json.permissionModeNote, undefined, answer.text);
-      assert.deepEqual((await childrenOf(parent)).map((child) => child.permissionMode), [null]);
+      assert.deepEqual((await childrenOf(parent)).map((child) => child.permissionMode), ['auto']);
     }
-    // A default the parent may start is kept, narrower than the parent or not.
+    // The account default is not what an unnamed child starts in: a Plan default under an Auto parent is Auto.
     await accountDefault('plan');
-    const parent = await sessionIn('default');
+    const parent = await sessionIn('auto');
     const answer = await spawn(parent, {});
     assert.equal(answer.status, 201, answer.text);
     assert.equal(answer.json.permissionModeNote, undefined, answer.text);
-    assert.deepEqual((await childrenOf(parent)).map((child) => child.permissionMode), ['plan']);
+    assert.deepEqual((await childrenOf(parent)).map((child) => child.permissionMode), ['auto']);
     await accountDefault(null);
   });
 

@@ -8,6 +8,7 @@ import {
   useState,
   type JSX,
   type Ref,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -109,13 +110,13 @@ import {
 } from './AcceptanceConfirmationCard';
 import { AppLink } from './AppLink';
 import { CardActionButton, CardActions } from './CardAction';
-import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
+import { ENTER_HINT, refreshCardKeys, useDecisionCardKeys } from './CardHotkey';
 import { PROVENANCE_LABEL, shortSeal } from './CriteriaDecisionCard';
 import { LazyBoundary } from './ErrorBoundary';
 import { MainBranchSelect } from './MainBranchSelect';
 import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
 import { ago } from '../lib/watches';
-import { ReviewCard } from './ReviewCard';
+import './ReviewCard.css';
 import { START_REVIEW_WIDE_QUERY, useIsMobile, useMediaQuery } from '../lib/useMediaQuery';
 import { useOwnerCardTranslation } from './TranslationParts';
 import { Alert } from './ui/Alert';
@@ -754,7 +755,7 @@ export function StartProjectCard({
         <div className="start-card-plan">
           {graph ? (
             <LazyBoundary fallback={levels}>
-              <LazyStartPlanGraph projectId={projectId} data={graph} fallback={levels} onDrawn={setGraphDrawn} />
+              <LazyStartPlanGraph projectId={projectId} data={graph} fallback={levels} onDrawn={setGraphDrawn} column={wide} />
             </LazyBoundary>
           ) : (
             levels
@@ -909,6 +910,12 @@ export function SessionStartProjectCard({
 }): JSX.Element | null {
   const [reviewOpen, setReviewOpen] = useState(false);
   const wide = useMediaQuery(START_REVIEW_WIDE_QUERY);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Which card holds the keys moves as the review opens and closes (`CardHotkey.ts`).
+  useEffect(() => {
+    refreshCardKeys();
+    return refreshCardKeys;
+  }, [reviewOpen]);
   const qc = useQueryClient();
   const project = projectId ?? '';
   const enabled = Boolean(projectId);
@@ -1057,7 +1064,7 @@ export function SessionStartProjectCard({
       error={start.isError && start.variables?.requestId === shown.itemId ? start.error : null}
       keys={keys}
       // The project's own sessions page draws the card in its single-column dialog.
-      wide={wide && !bare}
+      wide={wide}
       projectHref={`/projects/${encodeURIComponent(project)}`}
       onDraft={(next) => setEdited({ itemId: shown.itemId, draft: next })}
       onStart={press}
@@ -1068,8 +1075,9 @@ export function SessionStartProjectCard({
   if (bare) return card;
   // In the conversation the question is a small preview on every width, as iOS draws it
   // (`ApprovalReviewLayout`): the heading, the project and its tally, and a press opens the whole
-  // card in the review dialog with Start at its foot. Drawn whole, the criteria, settings and plan
-  // took screens of the transcript.
+  // card in the one start dialog every way in opens (`StartDialog`). Drawn whole, the criteria,
+  // settings and plan took screens of the transcript. The card stays mounted behind the preview, so
+  // closing the dialog keeps what was edited and opened in it.
   const preview = (
     <>
       <span className="review-card-title">{START_PROJECT_TITLE}</span>
@@ -1082,12 +1090,16 @@ export function SessionStartProjectCard({
     </>
   );
   return (
-    <ReviewCard id="settlement-preview" title={START_PROJECT_TITLE} summary={title}
-      open={reviewOpen} onOpenChange={setReviewOpen}
-      dialogClassName="start-review-dialog" dialogWidth="var(--start-review-width, 720px)"
-      preview={{ className: stale ? 'approval-card start-card-preview is-stale' : 'approval-card start-card-preview', content: preview }}>
-      {card}
-    </ReviewCard>
+    <div className="review-card" id="settlement-preview">
+      <button ref={trigger} type="button"
+        className={stale ? 'review-card-preview approval-card start-card-preview is-stale' : 'review-card-preview approval-card start-card-preview'}
+        aria-haspopup="dialog" aria-expanded={reviewOpen} onClick={() => setReviewOpen(true)}>
+        {preview}
+      </button>
+      <StartDialog open={reviewOpen} onClose={() => setReviewOpen(false)} returnFocus={trigger} keepMounted>
+        {card}
+      </StartDialog>
+    </div>
   );
 }
 
@@ -1245,9 +1257,8 @@ function OwnerStartProjectCard({
 }
 
 /** The start card over a page: the owner's own "Start…", or — `asked` — the coordinator's request,
- *  answered here (the project's sessions page, docs/mocks/project-start-sessions-page). A dialog on a
- *  wide screen and a sheet from the bottom on a phone, as iOS puts it up. Mounted only while open, so
- *  a page nobody starts from never reads the plan's graph for it. */
+ *  answered here (the project's sessions page, docs/mocks/project-start-sessions-page). Mounted only
+ *  while open, so a page nobody starts from never reads the plan's graph for it. */
 export function ProjectStartDialog({
   projectId,
   open,
@@ -1262,9 +1273,40 @@ export function ProjectStartDialog({
   onViewTasks?: () => void;
   asked?: boolean;
 }): JSX.Element {
+  return (
+    <StartDialog open={open} onClose={onClose}>
+      {!open ? null : asked ? (
+        <SessionStartProjectCard projectId={projectId} bare onStarted={onClose} onViewTasks={onViewTasks} />
+      ) : (
+        <OwnerStartProjectCard projectId={projectId} onStarted={onClose} onViewTasks={onViewTasks} />
+      )}
+    </StartDialog>
+  );
+}
+
+/** The one dialog the whole start card is read and answered in, however it was opened: the
+ *  conversation's preview, the project panel's "Review and start", the project page's "Start…". A
+ *  dialog on a wide screen — two columns from 1200px, the plan's graph on the left
+ *  (docs/mocks/start-review-graph-left, board 02) — and a sheet from the bottom on a phone, as iOS
+ *  puts it up. */
+function StartDialog({
+  open,
+  onClose,
+  returnFocus,
+  keepMounted = false,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** The press that opened it, which focus goes back to. */
+  returnFocus?: RefObject<HTMLElement | null>;
+  /** The card stays mounted while the dialog is closed: the conversation's preview keeps its draft. */
+  keepMounted?: boolean;
+  children: ReactNode;
+}): JSX.Element {
   const narrow = useIsMobile();
-  // A task opened from the card's graph opens over the project's page: the dialog gets out of its
-  // way rather than standing over it.
+  // A task opened from the card's graph opens over the page: the dialog gets out of its way rather
+  // than standing over it.
   const { pathname } = useLocation();
   const openedAt = useRef(pathname);
   useEffect(() => {
@@ -1274,20 +1316,16 @@ export function ProjectStartDialog({
     }
     if (pathname !== openedAt.current) onClose();
   }, [onClose, open, pathname]);
-  const card = !open ? null : asked ? (
-    <SessionStartProjectCard projectId={projectId} bare onStarted={onClose} onViewTasks={onViewTasks} />
-  ) : (
-    <OwnerStartProjectCard projectId={projectId} onStarted={onClose} onViewTasks={onViewTasks} />
-  );
   return narrow ? (
     <Drawer open={open} onClose={onClose} title={START_PROJECT_TITLE} placement="bottom" height="92%"
-      className="start-card-sheet">
-      {card}
+      className="start-card-sheet" returnFocus={returnFocus} keepMounted={keepMounted}>
+      {children}
     </Drawer>
   ) : (
     // No title of its own on a wide screen: the card's head is its heading.
-    <Dialog open={open} onClose={onClose} title={null} width={640} className="start-card-dialog">
-      {card}
+    <Dialog open={open} onClose={onClose} title={null} width="var(--start-review-width, 640px)"
+      className="start-card-dialog" returnFocus={returnFocus} keepMounted={keepMounted}>
+      {children}
     </Dialog>
   );
 }

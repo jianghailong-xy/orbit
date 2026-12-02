@@ -14,6 +14,7 @@ import {
   undeliveredWakeTurn,
 } from './background-job-wake';
 import { forwardedDescription, handoffSuccessorOf } from './handoff-wake-forward';
+import { clipResult } from './subagent-run';
 
 /**
  * The wake a SubAgent run's end owes its parent session (docs/subagent-design.md §2, §5.2), held by the server.
@@ -32,7 +33,7 @@ import { forwardedDescription, handoffSuccessorOf } from './handoff-wake-forward
  */
 
 /** How much of a run's result its wake quotes. */
-export const SUBAGENT_WAKE_RESULT_CAP = 6_000;
+export const SUBAGENT_WAKE_RESULT_CAP = 40_960;
 
 /** The reason on a run the runner's stop interrupted, as a killed bg_run job's is named. */
 export const SUBAGENT_RUNNER_STOPPED_REASON = 'runner_shutdown';
@@ -61,7 +62,7 @@ type WakeIdentity = {
 function wakeOf(row: WakeIdentity & { resultSummary: string | null }): BackgroundWakeDto {
   const runId = uuidToBase62(row.id);
   const result = (row.resultSummary ?? '').replace(/\0/g, '');
-  const excerpt = result.length > SUBAGENT_WAKE_RESULT_CAP ? `${result.slice(0, SUBAGENT_WAKE_RESULT_CAP)}…` : result;
+  const excerpt = clipResult(result, SUBAGENT_WAKE_RESULT_CAP);
   return {
     wakeId: `${runId}:exit`,
     jobId: runId,
@@ -121,7 +122,7 @@ export async function fileWorkflowWake(
     ...(row.error ? [`Error: ${row.error}`] : []),
     ...(row.result ? [`Result: ${row.result}`] : []),
   ].join('\n');
-  const excerpt = result.length > SUBAGENT_WAKE_RESULT_CAP ? `${result.slice(0, SUBAGENT_WAKE_RESULT_CAP)}…` : result;
+  const excerpt = clipResult(result, SUBAGENT_WAKE_RESULT_CAP);
   // Keep the summary with the wake so it survives turn coalescing and forwarding to another session.
   const stats = `Calls done: ${row.callsDone}, failed: ${row.callsFailed}. Cost: $${row.costUsd.toFixed(2)}.`;
   const wake: BackgroundWakeDto = {
