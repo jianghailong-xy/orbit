@@ -386,6 +386,24 @@ describe('the folder tree and the list', () => {
     expect(location).toBe('/drive?folder=f-data');
   });
 
+  it('drags the folder column wider by its border and keeps the width for the next visit', async () => {
+    await visit('/drive');
+    await until(() => expect(document.querySelector('.files-side-resizer')).toBeTruthy());
+    const page = () => document.querySelector<HTMLElement>('.files-page')!;
+    // Until dragged, the stylesheet's width holds.
+    expect(page().style.getPropertyValue('--files-side-w')).toBe('');
+    const handle = document.querySelector<HTMLElement>('.files-side-resizer')!;
+    handle.parentElement!.getBoundingClientRect = () => ({ width: 220 }) as DOMRect;
+    document.querySelector<HTMLElement>('.files-list-wrap')!.getBoundingClientRect = () => ({ width: 900 }) as DOMRect;
+    await act(async () => {
+      handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 220, bubbles: true }));
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 300 }));
+      window.dispatchEvent(new MouseEvent('mouseup'));
+    });
+    expect(page().style.getPropertyValue('--files-side-w')).toBe('300px');
+    expect(localStorage.getItem('orbit:drive-folders-width')).toBe('300');
+  });
+
   it('opens a folder row on a single click', async () => {
     await visit('/drive?folder=f-ui');
     await until(() => expect(row('screens')).toBeTruthy());

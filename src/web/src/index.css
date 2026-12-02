@@ -33358,7 +33358,7 @@ td > .routing-report-tier + .model-routing-flag {
   }
   .app-shell .files-page:has(.files-pane:not(.is-over)) {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr) auto;
+    grid-template-columns: var(--files-side-w, 220px) minmax(0, 1fr) auto;
     grid-template-rows: auto minmax(0, 1fr);
   }
   .app-shell .files-page:has(.files-pane:not(.is-over)) > .files-body {

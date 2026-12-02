@@ -82,14 +82,28 @@ span.files-title-parent {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) auto;
+  grid-template-columns: var(--files-side-w, 220px) minmax(0, 1fr) auto;
 }
 
 .files-side {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--border-subtle);
+}
+/* The column's border drags its width, as the wiki directory's does (.wk-dir-resizer). */
+.files-side-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  z-index: 5;
+  cursor: col-resize;
+}
+.files-side-resizer:hover {
+  background: rgba(51, 112, 255, 0.12);
 }
 .files-tree {
   flex: 1;
@@ -846,7 +860,7 @@ span.files-title-parent {
 /* Where the Drive chat's column takes a share of the window, the tree gives up some width so Name keeps 240px. */
 @media (max-width: 1500px) {
   .files-body {
-    grid-template-columns: 196px minmax(0, 1fr) auto;
+    grid-template-columns: var(--files-side-w, 196px) minmax(0, 1fr) auto;
   }
   .files-tree {
     padding-left: 16px;
