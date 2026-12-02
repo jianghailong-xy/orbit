@@ -26,7 +26,7 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.2.0"
+const agentGuideVersion = "1.2.1"
 
 // guideObject is one of the contract's five objects (§1.1) and the question it answers.
 type guideObject struct {
