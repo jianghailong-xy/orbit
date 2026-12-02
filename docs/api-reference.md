@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 42 |
 | `user` | 605 |
 | `admin` | 32 |
-| `runner` | 267 |
+| `runner` | 269 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **950** |
+| **Total** | **952** |
 
 ## Public routes
 
@@ -913,6 +913,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/sandboxes` | body `SandboxCreateDto` | `RunnerSandboxController.create` |
 | `DELETE` | `/api/runner/sandboxes/:id` | path `id` | `RunnerSandboxController.delete` |
 | `POST` | `/api/runner/sandboxes/:id/extend` | body `SandboxExtendDto`; path `id` | `RunnerSandboxController.extend` |
+| `POST` | `/api/runner/sandboxes/:id/seed/end` | body `SandboxSeedEndDto`; path `id` | `RunnerSandboxController.seedEnd` |
+| `POST` | `/api/runner/sandboxes/:id/seed/progress` | path `id` | `RunnerSandboxController.seedProgress` |
 | `POST` | `/api/runner/sandboxes/:id/stop` | path `id` | `RunnerSandboxController.stop` |
 | `POST` | `/api/runner/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `RunnerSandboxController.wake` |
 | `POST` | `/api/runner/schedule-runs/:id/stop` | path `id` | `RunnerSchedulesController.stop` |
