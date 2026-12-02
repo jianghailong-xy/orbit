@@ -57,6 +57,9 @@ func engineShimTarget(path string) ([]string, bool) {
 	if ext != ".cmd" && ext != ".bat" {
 		return nil, false
 	}
+	if argv, ok := cursorLauncherTarget(path); ok {
+		return argv, true
+	}
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) > 64<<10 {
 		return nil, false
@@ -129,4 +132,20 @@ func shimRunsNode(before string) bool {
 // word of its line, as cmd-shim writes it for a package binary with no #! line.
 func shimRunsDirectly(before string) bool {
 	return before == ""
+}
+
+// cursorLauncherTarget reads Cursor CLI's Windows launcher, cursor-agent.cmd, which runs cursor-agent.ps1 in
+// PowerShell, which runs the node.exe beside it on the index.js beside it: those two, when both are there.
+func cursorLauncherTarget(path string) ([]string, bool) {
+	if !strings.EqualFold(filepath.Base(path), cursorEntryPoint+".cmd") {
+		return nil, false
+	}
+	dir := filepath.Dir(path)
+	node, script := filepath.Join(dir, "node.exe"), filepath.Join(dir, "index.js")
+	for _, f := range []string{node, script} {
+		if info, err := os.Stat(f); err != nil || !info.Mode().IsRegular() {
+			return nil, false
+		}
+	}
+	return []string{node, script}, true
 }

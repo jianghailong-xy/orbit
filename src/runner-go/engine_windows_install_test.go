@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -189,5 +190,70 @@ func TestEngineCommandSkipsTheShim(t *testing.T) {
 	cmd := engineCommand("fakeengine", "--append-system-prompt", "line one\nline two")
 	if cmd.Path != node || len(cmd.Args) != 4 || cmd.Args[1] != script || cmd.Args[3] != "line one\nline two" {
 		t.Fatalf("command = %q %q", cmd.Path, cmd.Args)
+	}
+}
+
+// Cursor CLI's Windows launcher goes through PowerShell to the node.exe and index.js beside it; the runner runs
+// those two itself.
+func TestCursorLauncherTarget(t *testing.T) {
+	dir := t.TempDir()
+	launcher := filepath.Join(dir, "cursor-agent.cmd")
+	touch(t, launcher)
+	if _, ok := cursorLauncherTarget(launcher); ok {
+		t.Fatal("read without node.exe and index.js beside it")
+	}
+	node, script := filepath.Join(dir, "node.exe"), filepath.Join(dir, "index.js")
+	touch(t, node)
+	touch(t, script)
+	if argv, ok := cursorLauncherTarget(launcher); !ok || len(argv) != 2 || argv[0] != node || argv[1] != script {
+		t.Fatalf("launcher: %q %v", argv, ok)
+	}
+	if _, ok := cursorLauncherTarget(filepath.Join(dir, "other.cmd")); ok {
+		t.Fatal("another .cmd was read as Cursor's launcher")
+	}
+}
+
+func writeTestZip(t *testing.T, path string, files map[string]string) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	for name, body := range files {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Cursor CLI's Windows zip unpacks under its one root directory, and an entry outside it refuses the whole package.
+func TestUnpackCursorZip(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good.zip")
+	writeTestZip(t, good, map[string]string{"dist-package/index.js": "js", "dist-package/node_modules/a/b.js": "b"})
+	out := filepath.Join(dir, "out")
+	if err := unpackCursorZip(good, out); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(out, "node_modules", "a", "b.js")); err != nil || string(data) != "b" {
+		t.Fatalf("unpacked %q, %v", data, err)
+	}
+	for name, entry := range map[string]string{"escape": "dist-package/../evil", "outside": "other/x", "drive": "dist-package/C:/x"} {
+		bad := filepath.Join(dir, name+".zip")
+		writeTestZip(t, bad, map[string]string{entry: "x"})
+		if err := unpackCursorZip(bad, filepath.Join(dir, name)); err == nil || !strings.HasPrefix(err.Error(), "CURSOR_INSTALL_FAILED") {
+			t.Errorf("%s: %v", entry, err)
+		}
 	}
 }

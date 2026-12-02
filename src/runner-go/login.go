@@ -571,7 +571,7 @@ func (r *loginRelay) start(lr LoginCommand, report func(LoginResultRequest)) {
 		}
 		google = &antigravityGoogleLoginOutput{}
 	} else if flow.engine == providerCursor {
-		cmd = exec.CommandContext(ctx, cursorExe, flow.argv[1:]...)
+		cmd = engineCommandContext(ctx, cursorExe, flow.argv[1:]...)
 		cmd.Dir = filepath.Join(cursorDir, "home")
 		// The whole tree goes when the sign-in ends early: the launcher execs node, which keeps polling.
 		configureEngineCommandTree(cmd)

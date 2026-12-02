@@ -110,12 +110,18 @@ func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 	}{
 		{"darwin", "arm64", "darwin/arm64", "c6d9e2eaa1b1e24221517e0b4206b1f1593792e6f0d8a52e9b507bbe7ab0cc77", 178006204},
 		{"linux", "amd64", "linux/x64", "6f6bf39dd2df29dcd38643cdfab0155ce71699953889f732deec123f6562bb2d", 183861376},
+		{"windows", "amd64", "windows/x64", "d61e1a977fee1c951488aae6f5728e84adce44a63b7d5329c9ecd67a9f405011", 78240565},
+		{"windows", "arm64", "windows/arm64", "c88cfdd63a13e5091028985e9c6457934a42b90995bae368c33b9b8933879c41", 76128555},
 	} {
 		artifact, err := cursorArtifactFor(c.goos, c.arch)
 		if err != nil || artifact.path != c.path || artifact.sha256 != c.sha256 || artifact.size != c.size {
 			t.Fatalf("%s/%s: %+v, %v; want %s, %d bytes, SHA-256 %s", c.goos, c.arch, artifact, err, c.path, c.size, c.sha256)
 		}
-		want := "https://downloads.cursor.com/lab/2026.10.14-941492e/" + c.path + "/agent-cli-package.tar.gz"
+		file := "agent-cli-package.tar.gz"
+		if c.goos == "windows" {
+			file = "agent-cli-package.zip" // what Cursor's install.ps1 fetches
+		}
+		want := "https://downloads.cursor.com/lab/2026.10.14-941492e/" + c.path + "/" + file
 		if got := cursorTarballURL(artifact); got != want {
 			t.Fatalf("%s/%s downloads from %s, want %s", c.goos, c.arch, got, want)
 		}
@@ -124,15 +130,15 @@ func TestCursorPinnedBuildPerPlatform(t *testing.T) {
 			t.Fatalf("a %s/%s runner: %v", c.goos, c.arch, err)
 		}
 	}
-	if len(cursorArtifacts) != 2 {
-		t.Fatalf("the pinned build has tarballs for %d platforms, want darwin/arm64 and linux/amd64 alone", len(cursorArtifacts))
+	if len(cursorArtifacts) != 4 {
+		t.Fatalf("the pinned build has packages for %d platforms, want darwin/arm64, linux/amd64 and windows/amd64 and arm64", len(cursorArtifacts))
 	}
-	for _, platform := range []string{"darwin/amd64", "linux/arm64", "windows/amd64", "freebsd/amd64"} {
+	for _, platform := range []string{"darwin/amd64", "linux/arm64", "freebsd/amd64"} {
 		goos, arch, _ := strings.Cut(platform, "/")
 		_, err := cursorArtifactFor(goos, arch)
 		if err == nil || !strings.HasPrefix(err.Error(), "CURSOR_PLATFORM_UNSUPPORTED:") ||
-			!strings.Contains(err.Error(), "only on darwin/arm64, linux/amd64 runners") || !strings.HasSuffix(err.Error(), "this runner is "+platform) {
-			t.Fatalf("%s: %v, want CURSOR_PLATFORM_UNSUPPORTED naming the two measured platforms", platform, err)
+			!strings.Contains(err.Error(), "only on darwin/arm64, linux/amd64, windows/amd64, windows/arm64 runners") || !strings.HasSuffix(err.Error(), "this runner is "+platform) {
+			t.Fatalf("%s: %v, want CURSOR_PLATFORM_UNSUPPORTED naming the measured platforms", platform, err)
 		}
 		useCursorPlatform(t, goos, arch)
 		if err := cursorPlatformError(); err == nil || !strings.HasPrefix(err.Error(), "CURSOR_PLATFORM_UNSUPPORTED:") {
