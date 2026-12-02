@@ -3,6 +3,7 @@ import type { SubagentSize } from '@orbit/shared';
 import { api } from '../api';
 import { PROVIDERS_BASE } from '../lib/providerAdmin';
 import {
+  inheritsTiers,
   modelTierText,
   qualitySummary,
   subagentTiersQuery,
@@ -52,9 +53,9 @@ function TierCell({ provider, model }: { provider: ProviderTierRow; model: Provi
   });
   const text = modelTierText(model);
   const unset = model.levels.length === 0;
-  const older = unset && !!model.supersededBy;
+  const inherited = inheritsTiers(model);
   if (!model.editable || (!provider.providerId && provider.kind !== 'builtin')) {
-    return <span className={older ? 'model-tiers-older' : unset ? 'model-tiers-unset' : undefined}>{text}</span>;
+    return <span className={inherited ? 'model-tiers-inherited' : unset ? 'model-tiers-unset' : undefined}>{text}</span>;
   }
   const items: MenuItem[] = [
     ...TIER_LEVELS.map((level): MenuItem => ({
@@ -75,7 +76,7 @@ function TierCell({ provider, model }: { provider: ProviderTierRow; model: Provi
       trigger={
         <button
           type="button"
-          className={`model-tiers-set${older ? ' model-tiers-older' : unset ? ' model-tiers-unset' : ''}`}
+          className={`model-tiers-set${inherited ? ' model-tiers-inherited' : unset ? ' model-tiers-unset' : ''}`}
           aria-label={`Tier of ${model.model}: ${text}`}
           disabled={set.isPending}
         >

@@ -48,7 +48,7 @@ export const DEFAULT_MODEL_TIER_TABLE = {
 
 /**
  * No routing path reads this any more: the model tier table (`model_tier`, modelTierRows) tiers what it did. Kept
- * until the family code is removed (docs/model-tier-table-design.md §8), for markSuperseded's display only.
+ * until the family code is removed (docs/model-tier-table-design.md §8); no display reads it either.
  *
  * Tiers by model family, for every catalogue the table above does not describe (Cursor, Antigravity, and any
  * engine after them) and for a key's model that neither its preset nor the owner tiers. A family, not a model
@@ -1125,7 +1125,7 @@ const OPTIMIZE_LABEL = { cost: 'Cost', balance: 'Balance', intelligence: 'Intell
  * (matchCatalogue) has no tier. On every engine a model
  * the owner tiers (builtinModelTiers) takes the owner's tier instead (withOwnerTiers).
  */
-type SubagentCatalogInput = Pick<SubagentRoutingInput, 'modelCatalog' | 'runtimeDefaultModels' | 'builtinModelTiers' | 'modelTiers'>;
+export type SubagentCatalogInput = Pick<SubagentRoutingInput, 'modelCatalog' | 'runtimeDefaultModels' | 'builtinModelTiers' | 'modelTiers'>;
 
 function builtinTierRows(
   engine: string,

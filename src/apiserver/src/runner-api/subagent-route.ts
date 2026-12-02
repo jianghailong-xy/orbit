@@ -4,8 +4,8 @@ import {
   antigravityBaseModel,
   credentialEngines,
   ENGINE_CLI_NAMES,
+  type ModelQuality,
   type ProviderModelTier,
-  type RunnerModelInfo,
   type ProviderTierRow,
   type SubagentTiersResponse,
   providerPreset,
@@ -27,7 +27,6 @@ import { isPoolCandidate } from '../providers/pool-admission';
 import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
-  familyNewest,
   lowestTier,
   MODEL_ROUTING_LEVELS,
   matchCatalogue,
@@ -38,9 +37,11 @@ import {
   subagentEngineRows,
   type ModelRoutingEngineState,
   type ModelRoutingOptimizeFor,
+  type SubagentCatalogInput,
   type SubagentEngineReport,
   type SubagentModelRow,
   type SubagentPoolMember,
+  type SubagentProviderEngine,
   type SubagentProvider,
   type SubagentRoutingDecision,
   type SubagentRoutingInput,
@@ -401,17 +402,51 @@ async function readConfiguredProviders(
   return [...keys, ...poolProviders];
 }
 
-/** Marks each untiered model of a built-in engine whose family's newest model is tiered there: routing uses the
- *  newest on purpose, so the page reads "Older · uses <newest>", not "Not set". An owner's tier makes a model
- *  tiered, so it is never marked. Display only; no routing decision reads this. */
-export function markSuperseded(models: readonly ProviderModelTier[], catalog: readonly RunnerModelInfo[]): void {
-  for (const model of models) {
-    if (model.levels.length > 0) continue;
-    const newest = familyNewest(model.model, catalog);
-    if (newest && newest !== model.model && models.some((row) => row.model === newest && row.levels.length > 0)) {
-      model.supersededBy = newest;
+/** One provider's models for the Tier column, from its engines' tier rows: each model once, with every tier it fills
+ *  (lowest first) and the model tier table row it inherits them from (`inheritedFrom`, design §6). A built-in engine
+ *  lists its whole catalogue, the models no row tiers as Not set, after its tiered ones; a key on that catalogue lists
+ *  only its tiered rows, since the tier is the engine's to set, not the key's. */
+export function providerTierModels(
+  engines: readonly SubagentProviderEngine[],
+  builtin: boolean,
+  providerId: string | null,
+  catalogInput: SubagentCatalogInput,
+  ownerTiers: BuiltinModelTiers,
+  quality: () => ModelQuality,
+): ProviderModelTier[] {
+  const models = new Map<string, ProviderModelTier>();
+  for (const engine of engines) {
+    const rows = subagentEngineRows(engine, catalogInput) as Array<SubagentModelRow & Partial<KeyModelRow>>;
+    const listed: Array<SubagentModelRow & Partial<KeyModelRow>> = builtin
+      ? [...rows, ...(catalogInput.modelCatalog?.[engine.engine as AgentProvider] ?? [])
+        .filter((model) => !rows.some((row) => row.model === model.value))
+        .map((model): SubagentModelRow => ({ model: model.value, effort: null, level: null }))]
+      : engine.models ? rows : rows.filter((row) => row.level);
+    const owned = engine.models ? undefined : ownerTiers[engine.engine];
+    for (const row of listed) {
+      const seen = models.get(row.model) ?? {
+        model: row.model,
+        levels: [],
+        source: null,
+        editable: false,
+        outputPricePerMTok: null,
+        // Pooled by identity by the caller, once every row is known.
+        quality: quality(),
+      };
+      if (row.level && !seen.levels.includes(row.level)) seen.levels.push(row.level);
+      seen.source = seen.source ?? row.source ?? (owned?.[row.model] ? 'owner' : row.level ? 'catalogue' : null);
+      seen.editable = seen.editable || builtin || (row.editable === true && providerId !== null);
+      seen.outputPricePerMTok = seen.outputPricePerMTok ?? row.outputPricePerMTok ?? null;
+      if (row.inheritedFrom && !seen.inheritedFrom) seen.inheritedFrom = row.inheritedFrom;
+      models.set(row.model, seen);
     }
   }
+  for (const model of models.values()) {
+    model.levels.sort((a, b) => MODEL_ROUTING_LEVELS.indexOf(a) - MODEL_ROUTING_LEVELS.indexOf(b));
+  }
+  const ordered = [...models.values()];
+  if (builtin) ordered.sort((a, b) => Number(a.levels.length === 0) - Number(b.levels.length === 0));
+  return ordered;
 }
 
 /**
@@ -463,44 +498,8 @@ export async function subagentTierView(
       .filter(({ provider }) => provider.inScope)
       .map((entry, index): ProviderTierRow => {
         const builtin = index < builtins.length;
-        const models = new Map<string, ProviderModelTier>();
-        for (const engine of entry.provider.engines) {
-          const rows = subagentEngineRows(engine, catalogInput) as Array<SubagentModelRow & Partial<KeyModelRow>>;
-          // A built-in engine lists its whole catalogue, the models no row tiers as Not set; a key on that catalogue
-          // lists only its tiered rows, since the tier is the engine's to set, not the key's.
-          const listed: Array<SubagentModelRow & Partial<KeyModelRow>> = builtin
-            ? [...rows, ...(catalogInput.modelCatalog?.[engine.engine as AgentProvider] ?? [])
-              .filter((model) => !rows.some((row) => row.model === model.value))
-              .map((model): SubagentModelRow => ({ model: model.value, effort: null, level: null }))]
-            : engine.models ? rows : rows.filter((row) => row.level);
-          const owned = engine.models ? undefined : ownerTiers[engine.engine];
-          for (const row of listed) {
-            const seen = models.get(row.model) ?? {
-              model: row.model,
-              levels: [],
-              source: null,
-              editable: false,
-              outputPricePerMTok: null,
-              // Pooled by identity below, once every row is known.
-              quality: qualityOf(emptyTally(), label),
-            };
-            if (row.level && !seen.levels.includes(row.level)) seen.levels.push(row.level);
-            seen.source = seen.source ?? row.source ?? (owned?.[row.model] ? 'owner' : row.level ? 'catalogue' : null);
-            seen.editable = seen.editable || builtin || (row.editable === true && entry.providerId !== null);
-            seen.outputPricePerMTok = seen.outputPricePerMTok ?? row.outputPricePerMTok ?? null;
-            models.set(row.model, seen);
-          }
-        }
-        for (const model of models.values()) {
-          model.levels.sort((a, b) => MODEL_ROUTING_LEVELS.indexOf(a) - MODEL_ROUTING_LEVELS.indexOf(b));
-        }
-        // A built-in engine's older family models sort after its tiered ones and before the plain Not set ones.
-        if (builtin) markSuperseded([...models.values()], catalogInput.modelCatalog?.[entry.provider.slug as AgentProvider] ?? []);
-        const ordered = [...models.values()];
-        if (builtin) {
-          const rank = (model: ProviderModelTier) => (model.levels.length > 0 ? 0 : model.supersededBy ? 1 : 2);
-          ordered.sort((a, b) => rank(a) - rank(b));
-        }
+        const ordered = providerTierModels(entry.provider.engines, builtin, entry.providerId, catalogInput, ownerTiers,
+          () => qualityOf(emptyTally(), label));
         return {
           slug: entry.provider.slug,
           label: entry.label,
