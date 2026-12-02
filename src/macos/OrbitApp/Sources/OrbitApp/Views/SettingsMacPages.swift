@@ -165,7 +165,21 @@ struct SettingsMacTable<Rows: View>: View {
     let empty: String?
     @ViewBuilder let rows: Rows
 
+    /// The room the flexible column keeps before the table scrolls sideways, as the web's table frame does.
+    private static var flexMinimum: CGFloat { 140 }
+
+    private var minimumWidth: CGFloat {
+        heads.reduce(24 + CGFloat(max(heads.count - 1, 0)) * 12) { $0 + ($1.1 ?? Self.flexMinimum) }
+    }
+
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            table.frame(minWidth: minimumWidth, idealWidth: minimumWidth, maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal) { table.frame(width: minimumWidth) }
+        }
+    }
+
+    private var table: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 ForEach(Array(heads.enumerated()), id: \.offset) { _, head in
@@ -736,8 +750,12 @@ struct SettingsMacSecretsPage: View {
             }
             Text("Replacing a saved secret only affects future uses. Copies already on machines keep the old value until their task or session ends, or until you revoke them.")
                 .font(.orbitLabel)
-                .foregroundStyle(OrbitTokens.Palette.text3)
+                .foregroundStyle(OrbitTokens.Palette.text2)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(OrbitTokens.Palette.bgSunken, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .padding(.top, 2)
         }
     }
 
@@ -983,10 +1001,9 @@ struct SettingsMacPoolsPage: View {
         let lists = MachinesAndModelsLists(model)
         Form {
             if lists.memberPools.isEmpty && lists.ownPools.isEmpty {
+                // The page's head already says what a pool is; making one is the web's (OrbitKit has no create call).
                 Section {
                     Text("No account pools yet.").foregroundStyle(.secondary)
-                } footer: {
-                    Text(ProvidersOverview.accountPoolsDetail)
                 }
             }
             MachinesAndModelsPoolsSection(memberPools: lists.memberPools, ownPools: lists.ownPools, open: nil)
@@ -1070,11 +1087,13 @@ struct SettingsMacWorkspacePage: View {
                                 model.selectedSection = .runners
                             } label: {
                                 HStack(spacing: 4) {
-                                    Text(RunnerPageFormat.displayName(machine))
+                                    Text(RunnerPageFormat.displayName(machine)).font(.orbitTableCell)
                                     Image(systemName: "chevron.right").font(.orbitChevronFine)
                                 }
+                                .foregroundStyle(OrbitTokens.Palette.text2)
+                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(MacWebButtonStyle(kind: .link))
+                            .buttonStyle(.plain)
                         } else {
                             Text("—").foregroundStyle(OrbitTokens.Palette.text2)
                         }

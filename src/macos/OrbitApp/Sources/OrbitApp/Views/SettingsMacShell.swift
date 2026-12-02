@@ -234,7 +234,7 @@ struct SettingsMacContent: View {
         case .secrets: SettingsMacSecretsPage()
         case .apiKeys: SettingsMacKeysPage()
         case .pools: SettingsMacPoolsPage()
-        case .routing: ModelRoutingPage()
+        case .routing: ModelRoutingPage(showsDescription: false)
         default: SettingsView(macPage: nav.page)
         }
     }
