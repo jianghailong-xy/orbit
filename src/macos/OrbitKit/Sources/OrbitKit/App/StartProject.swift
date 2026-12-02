@@ -1202,6 +1202,7 @@ public struct StartSettingsDraft: Equatable, Sendable {
     public var complete: Bool {
         line != .unknown && (1...StartProject.maxConcurrentTasks).contains(maxConcurrentTasks)
             && (landingCheckTimeoutSeconds.map { $0 > 0 } ?? true)
+            && (mergeCheckTimeoutSeconds.map { $0 > 0 } ?? true)
     }
 
     /// Whether a merge check is set: an empty one is a setting like any other, said as None.
@@ -1478,6 +1479,13 @@ public enum RunSettings {
     public static let landingCheckNotUsed = "Not used"
     public static let mergeCheckNone = "None"
     public static let mergeCheckNoneSays = "Work lands once it rebases cleanly."
+    /// The check's budget, under the command: the seconds it may run before the landing is stopped.
+    /// An empty box is the one-hour default the platform runs a check with no budget on.
+    public static let mergeCheckTimeout = "Times out after"
+    public static let mergeCheckTimeoutUnit = "seconds"
+    public static let mergeCheckTimeoutHint =
+        "How long the check may run on the combined tree before the landing is stopped. "
+        + "One hour unless set — leave the box empty for that."
 
     /// The words after the number: "At most 3 tasks at a time".
     public static func tasksAtATime(_ count: Int?) -> String {

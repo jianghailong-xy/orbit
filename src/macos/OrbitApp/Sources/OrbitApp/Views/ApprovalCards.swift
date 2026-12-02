@@ -4184,6 +4184,24 @@ struct StartProjectCard: View {
                 .editorField()
                 .disabled(!editable)
             editorHint(draft.hasMergeCheck ? draft.mergeCheckHint : RunSettings.mergeCheckNoneSays)
+            // The check's budget: an empty box is the platform's one-hour default.
+            HStack(spacing: 8) {
+                Text(RunSettings.mergeCheckTimeout).font(.orbitProse)
+                TextField("", value: Binding(
+                    get: { draft.mergeCheckTimeoutSeconds },
+                    set: { value in update { $0.mergeCheckTimeoutSeconds = value } }), format: .number)
+                    .accessibilityLabel(RunSettings.mergeCheckTimeout)
+                    .accessibilityIdentifier("start-merge-check-timeout")
+                    #if os(iOS)
+                    .keyboardType(.numberPad)
+                    #endif
+                    .editorField()
+                    .frame(maxWidth: 110)
+                    .disabled(!editable)
+                Text(RunSettings.mergeCheckTimeoutUnit).font(.orbitProse).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            editorHint(RunSettings.mergeCheckTimeoutHint)
         case .atMost:
             // How many tasks may be in flight at once, within the door's own bounds.
             Stepper(value: Binding(get: { draft.maxConcurrentTasks },

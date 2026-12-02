@@ -2877,11 +2877,20 @@ struct OwnerStartProjectSheet: View {
                 .environment(\.dismissApprovalReview, { dismiss() })
                 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
-                #endif
                 .toolbar { ApprovalReviewCloseButton { dismiss() } }
+                #else
+                // A desktop sheet's one header holds the Close once the card is drawn (Esc closes
+                // it), so the sheet's own bar is only for the wait before (section 6, One header).
+                .toolbar { if !cardDrawn { ApprovalReviewCloseButton { dismiss() } } }
+                #endif
         }
         .task { await store.loadStartCard() }
         .startReviewSheetSizing()
+    }
+
+    /// Whether the three reads the card is set from have answered, so the card is on screen.
+    private var cardDrawn: Bool {
+        store.document != nil && store.confirmation != nil && store.integration != nil
     }
 
     /// Drawn once the three reads it is set from have answered — the document, the seal, and the
@@ -2889,7 +2898,7 @@ struct OwnerStartProjectSheet: View {
     /// was read would suggest one over it.
     @ViewBuilder
     private var card: some View {
-        if let document = store.document, let standing = store.confirmation, store.integration != nil {
+        if cardDrawn, let document = store.document, let standing = store.confirmation {
             let settings = StartProject.defaultSettings(view: store.integration,
                                                         maxConcurrentTasks: document.maxConcurrentTasks,
                                                         graph: store.graph)

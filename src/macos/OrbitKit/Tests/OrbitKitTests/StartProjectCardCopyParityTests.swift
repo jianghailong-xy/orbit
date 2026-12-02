@@ -288,6 +288,16 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         assertDeclares(web, "RUN_MERGE_CHECK_SET", RunSettings.mergeCheckSet)
         assertDeclares(web, "RUN_MERGE_CHECK_NONE", RunSettings.mergeCheckNone)
         assertDeclares(web, "RUN_MERGE_CHECK_NONE_SAYS", RunSettings.mergeCheckNoneSays)
+        assertDeclares(web, "RUN_MERGE_CHECK_TIMEOUT", RunSettings.mergeCheckTimeout)
+        assertDeclares(web, "RUN_MERGE_CHECK_TIMEOUT_UNIT", RunSettings.mergeCheckTimeoutUnit)
+        // The hint is written on two lines at the other end, one literal each.
+        XCTAssertTrue(web.contains("export const RUN_MERGE_CHECK_TIMEOUT_HINT =\n"
+                                   + "  'How long the check may run on the combined tree before the landing is stopped. '\n"
+                                   + "  + 'One hour unless set — leave the box empty for that.';"),
+                      "RUN_MERGE_CHECK_TIMEOUT_HINT drifted")
+        XCTAssertEqual(RunSettings.mergeCheckTimeoutHint,
+                       "How long the check may run on the combined tree before the landing is stopped. "
+                           + "One hour unless set — leave the box empty for that.")
         assertSentence(web, RunSettings.tasksAtATime(Self.count),
                        [("tasks", "${count === 1 ? 'task' : 'tasks'}")], "the words after the number")
         XCTAssertEqual(RunSettings.tasksAtATime(1), "task at a time")
