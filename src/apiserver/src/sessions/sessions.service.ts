@@ -162,6 +162,7 @@ import {
   supportsTargetBoundCurrentWorkSteer,
   uuidToBase62,
   toUuid,
+  openCodeFreeModel,
   accountToMoveTo,
   isAccountEngine,
   planUsageBlockedUntil,
@@ -291,6 +292,8 @@ import { MAX_UPLOAD_BYTES } from '../attachments/attachments.media';
 import { trashHoldOf } from '../files/file-retention';
 import { FilesService } from '../files/files.service';
 import { attachmentDisposition } from '../files/user-file-response';
+import { assertFreeTrialOffered, readFreeTrialRequest } from '../free-model-trial/free-model-trial';
+import { newWorkspaceTrialSeed } from '../workspaces/trial-default';
 import {
   CreateSessionDto,
   MoveSessionDto,
@@ -1528,7 +1531,8 @@ export class SessionsService {
       releasesLostRun?: string;
     },
   ) {
-    refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode });
+    // Accepting the free-model trial is the owner's own decision, as a permission mode is.
+    refuseOwnerFieldsToToken(opts?.credential, { permissionMode: dto.permissionMode, freeTrialConsent: dto.freeTrialConsent });
     // A repeat of a request that already made its session answers with that session, before anything is checked
     // against the state of now or written: the first one's answer may have been lost on the way back (migration 1730).
     if (dto.clientRequestId !== undefined) {
@@ -1599,6 +1603,13 @@ export class SessionsService {
     ) {
       throw new BadRequestException('cursorAccount must be "default" or the id of one of the runner\'s accounts');
     }
+    // A free-model trial session (docs/opencode-free-model-trial-plan.md): OpenCode's built-in provider on a pinned free
+    // model, resolved as a request naming that pair is. Whether this owner, workspace and runner are offered it, and its
+    // consent, is checked once the runner is known (assertFreeTrialOffered, below).
+    const freeTrial = readFreeTrialRequest(dto);
+    const asked: CreateSessionDto = freeTrial
+      ? { ...dto, engine: AgentProvider.OPENCODE, provider: AgentProvider.OPENCODE, model: freeTrial.model }
+      : dto;
     // A workspace this session makes, on the machine the request names, in the transaction that creates it
     // (docs/first-workspace-contract.md §3). Read and refused before anything else is resolved, so another account's
     // machine is a 403 whatever the rest of the body says. Every check below then reads it as a workspace with no
@@ -1713,19 +1724,38 @@ export class SessionsService {
     // A workspace made with this session has no id for workspace-provider to seed yet. Give an
     // unnamed start on a managed runner the same initial provider as an existing empty workspace.
     let newWorkspaceProvider: string | undefined;
-    if (newWorkspace && !dto.engine && !dto.provider && !opts?.anchor) {
+    if (newWorkspace && !asked.engine && !asked.provider && !opts?.anchor) {
       const managed = await this.prisma.managedRunner.findUnique({
         where: { runnerId: newWorkspace.runnerId }, select: { initialProvider: true },
       });
       if (managed) newWorkspaceProvider = managed.initialProvider ?? await managedFirstSessionKey(this.prisma, ownerId) ?? undefined;
     }
-    const resolved = await this.startResolution(ownerId, { ...dto, provider: dto.provider ?? newWorkspaceProvider, anchor: opts?.anchor });
+    // A workspace made with this session has none to seed the free-model trial from either (trial-default.ts).
+    let trialSeed: ReadSeed | null = newWorkspace && !asked.engine && !asked.provider && !opts?.anchor
+      ? await newWorkspaceTrialSeed(this.prisma, ownerId, newWorkspace.runnerId)
+      : null;
+    const resolved = await this.startResolution(
+      ownerId,
+      { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider, anchor: opts?.anchor },
+      (read) => { trialSeed = read?.freeTrial ? read : null; },
+    );
     const { provider, providerBuiltin } = resolved;
-    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id.
-    const model = resolved.model ?? undefined;
+    // The model as asked; an old OpenCode request's `orbit-<key>/<model>` is stored as its bare id. A start on a
+    // trial seed that names none runs the seed's, never OpenCode's own keyless default.
+    const model = resolved.model ?? trialSeed?.model ?? undefined;
+    // Asked as a trial, or started on the trial seed with a free model: the session is one (Session.freeTrial).
+    const onFreeTrial = !!freeTrial
+      || (!!trialSeed && resolved.provider === AgentProvider.OPENCODE && !!openCodeFreeModel(model ?? ''));
     // A key or an account pool brings its own credential; only an engine's own sign-in is the runner's.
     const bringsOwnCredentials = resolved.credential.kind !== 'login';
     await this.assertOwnedRefs(ownerId, { workspaceId: dto.workspaceId, assignedRunnerId }, workspaceScope);
+    // Refused here, with nothing written, when the trial is not offered or not yet accepted. A workspace this request
+    // makes has no environment of its own yet.
+    const recordTrialConsent = freeTrial
+      ? (await assertFreeTrialOffered(
+          this.prisma, ownerId, assignedRunnerId, dto.workspaceId ? { env: workspaceEnv } : undefined, freeTrial,
+        )).recordConsent
+      : false;
     // §3.2: a session opened from a folder's page is filed in that folder, which has to be one of
     // the caller's folders in the workspace this session is created in. A plain read: a folder
     // never changes workspace, and one deleted before the INSERT fails its foreign key there.
@@ -1992,12 +2022,14 @@ export class SessionsService {
     // A managed runner installs no engine on demand, so its first session runs on a runtime it reported
     // ready — the default derived above is the one it became READY with — or is refused MODEL_UNAVAILABLE
     // here (docs/managed-runner-design.md, "Provisioning retry wake and sleep" 3). Keyed on the runner,
-    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md).
+    // whichever workspace the session is in or makes (docs/managed-runner-no-default-workspace.md). A free-trial
+    // session counts OpenCode there only while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is on.
     if (targetRunner?.managedRunner) {
       await assertManagedFirstSessionRuntime(this.prisma, {
         runnerId: assignedRunnerId,
         runtime,
         bringsOwnCredentials,
+        freeTrial: !!freeTrial,
         workspaceEnv,
         runner: targetRunner,
       });
@@ -2012,7 +2044,7 @@ export class SessionsService {
     const runtimeSessionId = randomUUID();
     // The session INSERT, written by itself (writeFenced) or, for a session that makes its workspace, inside that
     // transaction with the workspace it made (createInNewWorkspace).
-    const insertSession = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => client.session.create({
+    const insertSessionRow = (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => client.session.create({
       data: {
         ...(opts?.id ? { id: opts.id } : {}),
         ...(dto.clientRequestId ? { clientRequestId: dto.clientRequestId } : {}),
@@ -2105,8 +2137,22 @@ export class SessionsService {
         ...(wikiChat ? { wikiChatSpaceId: wikiChat.spaceId } : {}),
         // An Ask for its whole life, from this statement (migration 0850); the guard refuses every later write of it.
         ...(opts?.helpAsk ? { helpAsk: opts.helpAsk as unknown as Prisma.InputJsonValue } : {}),
+        // What clients label it by ("<model> · Free trial"), from this statement.
+        ...(onFreeTrial ? { freeTrial: true } : {}),
       },
     });
+    // The account's acceptance of the free-model trial, in the transaction that inserts its first trial session (every
+    // path below runs this in one): kept from the first acceptance, never moved by a later one. Before the INSERT, so the
+    // user row is taken before the session.
+    const insertSession = async (client: PrismaService | Prisma.TransactionClient, madeWorkspaceId?: string) => {
+      if (recordTrialConsent) {
+        await client.user.updateMany({
+          where: { id: ownerId, freeModelTrialConsentedAt: null },
+          data: { freeModelTrialConsentedAt: new Date() },
+        });
+      }
+      return insertSessionRow(client, madeWorkspaceId);
+    };
     // The run this one replaces, released in the insert's own transaction (`releasesLostRun`): only a task's run, on a
     // write that is that task's.
     const lostRun = opts?.releasesLostRun && dto.taskId ? { sessionId: opts.releasesLostRun, taskId: dto.taskId } : null;
@@ -2141,7 +2187,7 @@ export class SessionsService {
             lostRunReleased = lostRun !== null
               && await releaseLostRun(client as Prisma.TransactionClient, lostRun);
             return insertSession(client);
-          }, { transaction: lostRun !== null })
+          }, { transaction: lostRun !== null || recordTrialConsent })
     ).catch(async (e: unknown) => {
       // The same request twice at once: the other one's INSERT won the key's index, so this one answers with the
       // session that one made. Re-read rather than parsed out of the error, as below.

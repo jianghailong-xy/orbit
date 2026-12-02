@@ -30,7 +30,7 @@ import { RUNNER_PRESENCE, runnerIsOnline, runnerOfflineSql } from '../runners/ru
 import { routeSubagent, subagentCandidateRefusal, subagentRunnableModels } from '../tasks/model-routing';
 import { engineState, taskRouteReads } from '../tasks/task-route-decision';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
-import { agentProviderSeed } from '../workspaces/workspace-provider';
+import { agentProviderSeed, type AgentProviderSeed } from '../workspaces/workspace-provider';
 import { stripNul } from './strip-nul';
 import { appliedDecision, fallbackCandidates, noProviderMessage } from './subagent-run';
 import { subagentRouteInput, type SubagentPlanUsageReader } from './subagent-route';
@@ -357,7 +357,7 @@ export async function remoteSubagentExec(
   });
   if (!parent) return { refusal: 'the parent session is gone' };
   const target = args.target;
-  const seed = target
+  const seed: AgentProviderSeed = target
     ? {
       engine: target.engine as AgentProvider,
       provider: target.provider,
@@ -378,8 +378,9 @@ export async function remoteSubagentExec(
       declaredProvider: seed.provider,
       declaredProviderBuiltin: seed.providerBuiltin,
       customRow: keyRow,
-      sessionModel: target?.model ?? null,
-      usesRuntimeDefaultModel: !target,
+      // A trial seed (trial-default.ts) pins its free model: OpenCode's own keyless default is another one.
+      sessionModel: target?.model ?? (seed.freeTrial ? seed.model ?? null : null),
+      usesRuntimeDefaultModel: !target && !seed.freeTrial,
       runtimeDefaultModels: workspace.runner.runtimeDefaultModels,
       workspaceModel: workspace.model,
       modelCatalog: workspace.runner.modelCatalog,
