@@ -125,15 +125,6 @@ func TestVolumeCheckLeavesAnUnreadableCommitToAPerson(t *testing.T) {
 	}
 }
 
-func readFileString(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 func TestCheckoutDamageSaysWhyARepositoryCannotBeRead(t *testing.T) {
 	healthy := initRepo(t)
 	if err := os.MkdirAll(filepath.Join(healthy, "sub"), 0o755); err != nil {

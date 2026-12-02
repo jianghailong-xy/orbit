@@ -102,7 +102,13 @@ final class TypingFoldWiringTests: XCTestCase {
                       "without the nav bar's backdrop the transcript scrolls under the clock")
 
         XCTAssertTrue(view.contains("TranscriptView(console: console, hidesStickyQuestion: foldsChrome(console),"))
-        XCTAssertTrue(view.contains("if #available(iOS 18, macOS 15, *), !hidesStickyQuestion, let q = stuckBubble {"))
+        // The phone's question (the nav bar's capsule) folds with the rest; the Mac draws no question at all
+        // (docs/mocks/macos-web-alignment, owner ruling 3).
+        let question = try slice(view, from: "@ViewBuilder private func principalQuestion(_ proxy: ScrollViewProxy) -> some View {",
+                                 to: "stickyQuestion(q, proxy: proxy)")
+        XCTAssertTrue(question.contains("if #available(iOS 18, macOS 15, *), !hidesStickyQuestion,"))
+        XCTAssertEqual(view.components(separatedBy: "stickyQuestion(q, proxy: proxy)").count - 1, 1,
+                       "the phone's capsule is the one sticky question")
     }
 
     /// The flag is the editor's own focus, not a copy of it: the field binds to the console's
