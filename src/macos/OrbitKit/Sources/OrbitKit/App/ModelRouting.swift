@@ -4,7 +4,7 @@ import Foundation
 // switches — Route by tier, and Optimize For under it — then every model with the tier it is routed at beside how its
 // SubAgent runs went in the period. Web parity: `pages/settings/ModelRoutingPage.tsx` and `lib/routingReport.ts`,
 // whose words these are (`ModelRoutingCopyParityTests` reads them back out of those files). The report's Workflows view
-// and its Agent filter are the web's alone.
+// and its Agent filter are drawn on the Mac only (task 357cgCLFGGIRATNqKEUgC); the iPhone shows the SubAgents view.
 
 /// One row of `GET /tasks/model-routing/report/subagents` (shared `SubagentReportGroup`): the SubAgent runs routed at
 /// one tier onto one provider and model, workflow calls included.
@@ -63,14 +63,67 @@ public struct SubagentReportGroup: Codable, Equatable, Sendable {
     }
 }
 
-/// `GET /tasks/model-routing/report/subagents?since=&agentId=`: the SubAgents view's rows. Its `workflows` are not read.
+/// One row of the report's Workflows view (shared `WorkflowReportGroup`): the runs of one workflow in the period.
+public struct WorkflowReportGroup: Decodable, Equatable, Sendable, Identifiable {
+    public let name: String
+    /// The newest description its runs gave; nil when none gave one.
+    public let description: String?
+    public let runs: Int
+    /// Of `runs`, those still running.
+    public let running: Int
+    public let calls: Int
+    /// Calls that ended without finishing: failed, interrupted or stopped.
+    public let failedCalls: Int
+    public let costUsd: Double
+    /// The median time its ended runs took, in milliseconds; nil while none has ended.
+    public let durationP50Ms: Double?
+    public var id: String { name }
+
+    public init(name: String, description: String? = nil, runs: Int, running: Int = 0, calls: Int = 0,
+                failedCalls: Int = 0, costUsd: Double = 0, durationP50Ms: Double? = nil) {
+        self.name = name
+        self.description = description
+        self.runs = runs
+        self.running = running
+        self.calls = calls
+        self.failedCalls = failedCalls
+        self.costUsd = costUsd
+        self.durationP50Ms = durationP50Ms
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, description, runs, running, calls, failedCalls, costUsd, durationP50Ms
+    }
+
+    /// Read leniently, as `SubagentReportGroup` is: a figure this build cannot read counts as 0.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        description = (try? c.decodeIfPresent(String.self, forKey: .description)) ?? nil
+        func int(_ key: CodingKeys) -> Int { ((try? c.decodeIfPresent(Int.self, forKey: key)) ?? nil) ?? 0 }
+        runs = int(.runs)
+        running = int(.running)
+        calls = int(.calls)
+        failedCalls = int(.failedCalls)
+        costUsd = ((try? c.decodeIfPresent(Double.self, forKey: .costUsd)) ?? nil) ?? 0
+        durationP50Ms = (try? c.decodeIfPresent(Double.self, forKey: .durationP50Ms)) ?? nil
+    }
+}
+
+/// `GET /tasks/model-routing/report/subagents?since=&agentId=`: the SubAgents view's rows and the Workflows view's.
+/// An older server sends no `workflows`: that reads as none.
 public struct SubagentRoutingReport: Decodable, Equatable, Sendable {
     public let subagents: [SubagentReportGroup]
-    public init(subagents: [SubagentReportGroup]) { self.subagents = subagents }
-    private enum CodingKeys: String, CodingKey { case subagents }
+    public let workflows: [WorkflowReportGroup]
+    public init(subagents: [SubagentReportGroup], workflows: [WorkflowReportGroup] = []) {
+        self.subagents = subagents
+        self.workflows = workflows
+    }
+    private enum CodingKeys: String, CodingKey { case subagents, workflows }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         subagents = try c.decodeIfPresent([SubagentReportGroup].self, forKey: .subagents) ?? []
+        workflows = (try? c.decodeIfPresent([WorkflowReportGroup].self, forKey: .workflows)) ?? []
     }
 }
 

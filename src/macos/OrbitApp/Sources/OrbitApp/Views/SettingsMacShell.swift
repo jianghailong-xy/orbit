@@ -144,7 +144,7 @@ struct SettingsMacSidebar: View {
     /// Workspaces, as the web's: each one by name with its machine at the end, most recently used first.
     @ViewBuilder private var workspacesGroup: some View {
         let runners = model.runners?.runners ?? []
-        let all = model.agents?.items ?? []
+        let all = Self.byRecentUse(model.agents?.items ?? [])
         let shown = all.filter { matches($0.name) }
         if !shown.isEmpty {
             head("Workspaces")
@@ -157,6 +157,15 @@ struct SettingsMacSidebar: View {
                 }
             }
         }
+    }
+
+    /// The web's `byRecentUse`: the workspace a session last did anything in first; one never used (or from an older
+    /// server, with no `lastActiveAt`) after them, in the list's own order.
+    static func byRecentUse(_ workspaces: [Agent]) -> [Agent] {
+        let at = { (w: Agent) in w.lastActiveAt.flatMap(RelativeTime.parse)?.timeIntervalSince1970 ?? 0 }
+        return workspaces.enumerated()
+            .sorted { at($0.element) != at($1.element) ? at($0.element) > at($1.element) : $0.offset < $1.offset }
+            .map(\.element)
     }
 
     private func meta(_ text: String) -> some View {
@@ -209,19 +218,19 @@ struct SettingsMacContent: View {
                 .centered()
             }
         } else if let id = nav.workspaceID {
-            VStack(alignment: .leading, spacing: 0) {
-                if let workspace = model.agents?.agent(id) {
-                    head(workspace.name, SettingsMacWorkspacePage.headline(workspace, runners: model.runners?.runners ?? []))
-                }
-                SettingsMacWorkspacePage(workspaceID: id)
-            }
-            .centered()
+            // The page draws its own head: its line and its ⋯ menu read the workspace's own read.
+            SettingsMacWorkspacePage(workspaceID: id)
+                .centered()
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                head(nav.page.title, nav.page.subtitle)
+                // Account pools has no page head on the web: its section's own title and line say it.
+                if nav.page != .pools {
+                    SettingsMacHead(title: nav.page.title, subtitle: nav.page.subtitle)
+                }
                 page
             }
-            .centered()
+            // Model routing is one of the web's wide pages (`settings-page--wide`, a 1080 column): its tables want the room.
+            .centered(nav.page == .routing ? 1060 : 860)
         }
     }
 
@@ -234,27 +243,47 @@ struct SettingsMacContent: View {
         case .secrets: SettingsMacSecretsPage()
         case .apiKeys: SettingsMacKeysPage()
         case .pools: SettingsMacPoolsPage()
-        case .routing: ModelRoutingPage(showsDescription: false)
+        case .routing: SettingsMacRoutingPage()
         default: SettingsView(macPage: nav.page)
         }
     }
 
     private func head(_ title: String, _ subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
-            if !subtitle.isEmpty {
-                Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+        SettingsMacHead(title: title, subtitle: subtitle)
+    }
+}
+
+/// A Settings page's head (web `SettingsHeader`): its title and the line under it, and the page's action at the end.
+struct SettingsMacHead<Action: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder var action: Action
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            action
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, OrbitTokens.Space.paneGutter + 16)
         .padding(.top, 16).padding(.bottom, 6)
     }
 }
 
+extension SettingsMacHead where Action == EmptyView {
+    init(title: String, subtitle: String) {
+        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
 private extension View {
-    func centered() -> some View {
-        frame(maxWidth: 860).frame(maxWidth: .infinity)
+    func centered(_ width: CGFloat = 860) -> some View {
+        frame(maxWidth: width).frame(maxWidth: .infinity)
     }
 }
 #endif

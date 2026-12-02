@@ -264,8 +264,24 @@ final class AgentsModel {
 
     /// How each model's SubAgent runs went in a period (GET /tasks/model-routing/report/subagents): the Model routing
     /// page's runs beside each model's tier. Read by the page itself, each time its period changes.
-    func subagentRoutingReport(_ period: ModelRoutingPeriod) async throws -> SubagentRoutingReport {
-        try await api.subagentRoutingReport(since: period.since(now: Date()))
+    /// `agentID` narrows the runs to one workspace's (the Mac's Agent filter); nil reads every workspace's.
+    func subagentRoutingReport(_ period: ModelRoutingPeriod, agentID: String? = nil) async throws -> SubagentRoutingReport {
+        try await api.subagentRoutingReport(since: period.since(now: Date()), agentId: agentID)
+    }
+
+    /// What a workspace's sessions no longer ask about (its "always allow" answers); nil when it can't be read.
+    func permissionRules(_ id: String) async -> [WorkspacePermissionRule]? {
+        try? await api.workspacePermissionRules(id)
+    }
+
+    /// Revoke one always-allowed answer. Answers why it failed, or nil.
+    func removePermissionRule(_ id: String, ruleID: String) async -> String? {
+        do {
+            try await api.removeWorkspacePermissionRule(id, ruleID: ruleID)
+            return nil
+        } catch {
+            return APIClient.failureReason(error)
+        }
     }
 
     /// Set or clear (nil) the owner's tier for one model (of their own key, or of a built-in engine's catalogue),

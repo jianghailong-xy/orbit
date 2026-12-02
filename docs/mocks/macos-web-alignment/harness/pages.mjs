@@ -16,6 +16,9 @@ export const PAGES = [
   { key: 'projects', title: 'Projects', web: () => '/projects', swift: ['Views/MacProjectsPage.swift', 'Views/ProjectsView.swift'] },
   { key: 'project', title: 'Project page', web: (s) => `/projects/${s.pub.project}`, swift: ['Views/ProjectsView.swift', 'Views/ProjectLandingCard.swift', 'Views/ProjectGraphView.swift'] },
   { key: 'tasks', title: 'Tasks', web: () => '/tasks', swift: ['Views/MacTasksTable.swift', 'Views/TasksView.swift', 'Views/TaskListParts.swift'] },
+  // The Tasks page with a task open beside its rows, and its Batches view (task 357cgCLFGGIRATNqKEUgC).
+  { key: 'tasks-open', title: 'Tasks: a task open', web: (s) => `/tasks/${s.pub.loose.open}`, swift: ['Views/MacTasksTable.swift', 'Views/TasksView.swift', 'Views/TaskListParts.swift'] },
+  { key: 'tasks-batches', title: 'Tasks: Batches', web: () => '/tasks?view=batches', swift: ['Views/MacTasksTable.swift', 'Views/TasksView.swift', 'Views/TaskListParts.swift'] },
   { key: 'wiki', title: 'Wiki', web: (s) => `/wiki/${s.wiki.slug}`, swift: ['Views/WikiContentsColumn.swift', 'Views/WikiScreens.swift', 'Views/WikiArticleView.swift', 'Views/WikiChatViews.swift'] },
   { key: 'drive', title: 'Drive', web: () => '/drive', swift: ['Views/DriveViews.swift', 'Views/DriveChatViews.swift'] },
   { key: 'scheduled', title: 'Scheduled', web: () => '/scheduled', swift: ['Views/ScheduledMacPage.swift', 'Views/ScheduleCards.swift'] },

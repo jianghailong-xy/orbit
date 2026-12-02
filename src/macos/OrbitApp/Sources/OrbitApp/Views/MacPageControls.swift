@@ -147,6 +147,54 @@ struct MacSearchField: View {
     }
 }
 
+/// The web's `Select`: a framed 32pt box with the picked option's words and a chevron, opening a menu of the options.
+struct MacWebSelect<Value: Hashable>: View {
+    struct Option: Identifiable {
+        let value: Value
+        let label: String
+        var id: Value { value }
+    }
+
+    let label: String
+    let options: [Option]
+    @Binding var selection: Value
+    /// The box's width, as the web's `style={{ width }}`; nil fits the words.
+    var width: CGFloat? = nil
+    /// The box spans the width it is given (the web's full-width Select).
+    var fills = false
+
+    var body: some View {
+        Menu {
+            ForEach(options) { option in
+                Button(option.label) { selection = option.value }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(options.first { $0.value == selection }?.label ?? "")
+                    .font(.orbitListTitle)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1)
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.down")
+                    .font(.orbitChevronFine)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+            }
+            .padding(.horizontal, 11)
+            .frame(width: width, height: 32)
+            .frame(maxWidth: fills ? .infinity : nil)
+            .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+                .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: !fills, vertical: true)
+        .accessibilityLabel(label)
+    }
+}
+
 /// A page's card (`.orbit-card`): white on a subtle 1pt edge, 10pt corners.
 struct MacCard<Content: View>: View {
     var padding: CGFloat = 18

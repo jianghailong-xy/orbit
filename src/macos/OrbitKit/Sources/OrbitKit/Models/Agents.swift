@@ -100,6 +100,9 @@ public struct UpdateAgentRequest: Encodable, Sendable {
     public var workflowsEnabled: Bool?
     /// How finished work reaches main on GitHub: `PULL_REQUEST` or `PUSH_AS_ME`.
     public var landingMode: String?
+    /// The repository the workspace's directory is a checkout of (`Agent.repoUrl`), restated or corrected; "" clears it
+    /// so the runner detects origin again.
+    public var repoUrl: String?
 
     public init(name: String? = nil, description: String? = nil,
                 model: String? = nil,
@@ -111,7 +114,8 @@ public struct UpdateAgentRequest: Encodable, Sendable {
                 runnerId: String? = nil, workDir: String? = nil, env: [String: String]? = nil,
                 enabled: Bool? = nil, autoInitGit: Bool? = nil, enableWorktree: Bool? = nil,
                 subagentsEnabled: Bool? = nil, subagentsMaxRunning: Int? = nil, workflowsEnabled: Bool? = nil,
-                landingMode: String? = nil) {
+                landingMode: String? = nil, repoUrl: String? = nil) {
+        self.repoUrl = repoUrl
         self.landingMode = landingMode
         self.name = name
         self.description = description
@@ -144,3 +148,29 @@ public struct ReorderAgentsRequest: Encodable, Sendable {
     public init(ids: [String]) { self.ids = ids }
 }
 
+
+/// One standing "always allow" answer of a workspace (shared `WorkspacePermissionRuleInfo`): its tool, and the calls of
+/// it the answer covers — "" for every call to that tool.
+public struct WorkspacePermissionRule: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let toolName: String
+    public let ruleContent: String
+    public let createdAt: String?
+
+    public init(id: String, toolName: String, ruleContent: String = "", createdAt: String? = nil) {
+        self.id = id
+        self.toolName = toolName
+        self.ruleContent = ruleContent
+        self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, toolName, ruleContent, createdAt }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        toolName = try c.decode(String.self, forKey: .toolName)
+        ruleContent = ((try? c.decodeIfPresent(String.self, forKey: .ruleContent)) ?? nil) ?? ""
+        createdAt = (try? c.decodeIfPresent(String.self, forKey: .createdAt)) ?? nil
+    }
+}

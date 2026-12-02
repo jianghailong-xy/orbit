@@ -31,8 +31,9 @@ struct TasksListView: View {
             @Bindable var tasks = tasks
             Group {
                 #if os(macOS)
-                // Nothing selected: the web's table over the whole panel. Beside a task, the narrow list.
-                if rowNavigation == .selection && model.selectedTaskID == nil && model.taskOverPageID == nil {
+                // The web's table, over the whole panel or beside the open task's panel (`MacPagePanel`). Under a task
+                // opened over another page, the narrow list.
+                if rowNavigation == .selection && model.taskOverPageID == nil {
                     MacTasksTable(tasks: tasks, decorate: { row, task in AnyView(rowActions(row, tasks, task)) }) {
                         if let error = tasks.errorText { errorBanner(error, tasks: tasks) }
                         if let conflict = tasks.runConflict { runConflictBanner(conflict, tasks: tasks) }

@@ -101,6 +101,27 @@ struct SettingsView: View {
     /// property of its own: the release build could not type-check `body` as one expression (v0.1.261-beta.10,
     /// run 43775274262).
     private var form: some View {
+        Group {
+            // The main window's General is the web's page of cards (New sessions, Translation, Orchestration); the
+            // Settings window (⌘,) keeps every section in the one grouped form.
+            if visiblePage == .general { generalPage } else { groupedForm }
+        }
+        // Persisted the moment it flips: the Save button lives in another section, and a capability
+        // switch that looks set but was never written is the one kind of lie this screen cannot
+        // afford.
+        .onChange(of: orchestration) { saveOrchestration() }
+        .onChange(of: promptSuggestions) { savePromptSuggestions() }
+        .onChange(of: recaps) { saveRecaps() }
+        .onChange(of: translation) { saveTranslation() }
+        .onChange(of: promptOptimizer) { savePromptOptimizer() }
+        .onChange(of: translationLanguage) { saveTranslationLanguage() }
+        .onChange(of: translationAgentLanguage) { saveTranslationAgentLanguage() }
+        .onChange(of: bilingual) { saveBilingual() }
+        // Another client changed it: follow the account.
+        .onChange(of: model.user?.preferences?.translationBilingual) { bilingual = model.user?.preferences?.translationBilingual == true }
+    }
+
+    private var groupedForm: some View {
         Form {
             accountSection.macPage(.profile, shown: visiblePage)
             machinesSection.macPage(.machines, shown: visiblePage)
@@ -117,19 +138,125 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .settingsAnchorScroll()
         .navigationTitle("Settings")
-        // Persisted the moment it flips: the Save button lives in another section, and a capability
-        // switch that looks set but was never written is the one kind of lie this screen cannot
-        // afford.
-        .onChange(of: orchestration) { saveOrchestration() }
-        .onChange(of: promptSuggestions) { savePromptSuggestions() }
-        .onChange(of: recaps) { saveRecaps() }
-        .onChange(of: translation) { saveTranslation() }
-        .onChange(of: promptOptimizer) { savePromptOptimizer() }
-        .onChange(of: translationLanguage) { saveTranslationLanguage() }
-        .onChange(of: translationAgentLanguage) { saveTranslationAgentLanguage() }
-        .onChange(of: bilingual) { saveBilingual() }
-        // Another client changed it: follow the account.
-        .onChange(of: model.user?.preferences?.translationBilingual) { bilingual = model.user?.preferences?.translationBilingual == true }
+    }
+
+    // MARK: General, as the web's page (GeneralPage.tsx)
+
+    /// Settings → General in the main window: the web's three cards, each row its title, its one line and its control,
+    /// every change written as it is made (the web has no Save button here).
+    private var generalPage: some View {
+        SettingsMacPageBody {
+            newSessionsCard
+            translationCard
+            orchestrationCard
+        }
+        .settingsAnchorScroll()
+        .onChange(of: permMode) { saveDefaultPermission() }
+    }
+
+    private var newSessionsCard: some View {
+        SettingsMacSection(title: SettingsMacCopy.newSessions) {
+            SettingsMacCard {
+                SettingsMacRow(title: SettingsMacCopy.defaultPermissionMode, description: SettingsMacCopy.defaultPermissionModeLine,
+                               first: true) {
+                    MacWebSelect(label: SettingsMacCopy.defaultPermissionMode,
+                                 options: AgentDefaults.permissionModes.map { MacWebSelect<PermissionMode>.Option(value: $0, label: AgentDefaults.label($0)) },
+                                 selection: $permMode, width: 200)
+                }
+                .settingRow("defaultPermissionMode")
+                SettingsMacRow(title: SettingsCopy.suggestedReplies, description: SettingsMacCopy.suggestedRepliesLine) {
+                    SettingsMacSwitch(label: SettingsCopy.suggestedReplies, isOn: $promptSuggestions)
+                }
+                .settingRow("promptSuggestions")
+                SettingsMacRow(title: PromptOptimizerCopy.title, description: PromptOptimizerCopy.hint) {
+                    SettingsMacSwitch(label: PromptOptimizerCopy.title, isOn: $promptOptimizer)
+                        .accessibilityIdentifier(PromptOptimizerCopy.toggleIdentifier)
+                        .disabled(PromptOptimizer.unavailable(model.user))
+                }
+                .settingRow("promptOptimizer")
+                if PromptOptimizer.unavailable(model.user) {
+                    generalNotice(PromptOptimizerCopy.unavailable)
+                }
+                SettingsMacRow(title: SettingsCopy.sessionRecaps, description: SettingsMacCopy.sessionRecapsLine) {
+                    SettingsMacSwitch(label: SettingsCopy.sessionRecaps, isOn: $recaps)
+                }
+                .settingRow("recaps")
+            }
+        }
+    }
+
+    private var translationCard: some View {
+        let unavailable = SessionTranslation.unavailable(model.user)
+        let languages = TranslationLanguage.allCases.map { MacWebSelect<TranslationLanguage>.Option(value: $0, label: $0.name) }
+        return SettingsMacSection(title: TranslationCopy.title) {
+            SettingsMacCard {
+                SettingsMacRow(title: TranslationCopy.translateConversations,
+                               description: TranslationCopy.translateConversationsHint(translationAgentLanguage), first: true) {
+                    SettingsMacSwitch(label: TranslationCopy.translateConversations, isOn: $translation)
+                        .accessibilityIdentifier(TranslationCopy.toggleIdentifier)
+                        .disabled(unavailable)
+                }
+                .settingRow("translationEnabled")
+                if unavailable {
+                    generalNotice(TranslationCopy.unavailable)
+                }
+                SettingsMacRow(title: TranslationCopy.yourLanguage, description: TranslationCopy.yourLanguageHint) {
+                    MacWebSelect(label: TranslationCopy.yourLanguage, options: languages, selection: $translationLanguage, width: 200)
+                        .accessibilityIdentifier(TranslationCopy.languageIdentifier)
+                        .disabled(unavailable)
+                }
+                .settingRow("translationLanguage")
+                SettingsMacRow(title: TranslationCopy.agentsWorkIn, description: TranslationCopy.agentsWorkInHint) {
+                    MacWebSelect(label: TranslationCopy.agentsWorkIn, options: languages, selection: $translationAgentLanguage,
+                                 width: 200)
+                        .accessibilityIdentifier(TranslationCopy.agentLanguageIdentifier)
+                        .disabled(unavailable)
+                }
+                .settingRow("translationAgentLanguage")
+                // Only while translation is on (mark A).
+                if !unavailable && translation {
+                    SettingsMacRow(title: TranslationCopy.showBothLanguages) {
+                        SettingsMacSwitch(label: TranslationCopy.showBothLanguages, isOn: $bilingual)
+                            .accessibilityIdentifier(TranslationCopy.bilingualIdentifier)
+                    }
+                    .settingRow("translationBilingual")
+                }
+            }
+            Text(TranslationCopy.bilingualFootnote + " " + TranslationCopy.footnote)
+                .font(.orbitNote)
+                .foregroundStyle(OrbitTokens.Palette.text3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var orchestrationCard: some View {
+        SettingsMacSection(title: SettingsMacCopy.orchestration) {
+            SettingsMacCard {
+                SettingsMacRow(title: SettingsCopy.letSessionsOrchestrate, description: SettingsMacCopy.letSessionsOrchestrateLine,
+                               first: true) {
+                    SettingsMacSwitch(label: SettingsCopy.letSessionsOrchestrate, isOn: $orchestration)
+                }
+                .settingRow("enableOrchestration")
+            }
+        }
+    }
+
+    /// The web's `.settings-translation-notice`: an amber line inside the card, under the row it is about.
+    private func generalNotice(_ text: String) -> some View {
+        Text(text)
+            .font(.orbitNote)
+            .foregroundStyle(ProjectPalette.warningInk)
+            .fixedSize(horizontal: false, vertical: true)
+            .orbitAmberNotice()
+            .padding(.bottom, 12)
+    }
+
+    /// General writes the default mode as it is picked, as the web's Select does.
+    private func saveDefaultPermission() {
+        let stored = PermissionMode(rawValue: model.user?.preferences?.defaultPermissionMode ?? "")
+            ?? AgentDefaults.defaultPermissionMode
+        guard stored != permMode else { return }
+        Task { await model.savePreferences(UpdatePreferencesRequest(defaultPermissionMode: permMode.rawValue)) }
     }
     /// The page the main window's Settings shows; nil in the Settings window (⌘,), which lists every section.
     private var visiblePage: SettingsMacPage? { inSettingsWindow ? nil : macPage }
@@ -719,6 +846,21 @@ enum SettingsMacPage: String, CaseIterable, Identifiable {
         case .updates: return "How this app keeps itself up to date."
         }
     }
+}
+
+/// The one-line row descriptions the web's Settings pages draw (`PERSONAL_SETTINGS` in shared/src/settingsIndex.ts),
+/// where OrbitKit's `SettingsCopy` holds the longer hint the web keeps for the tooltip. Mac only.
+enum SettingsMacCopy {
+    static let newSessions = "New sessions"
+    static let orchestration = "Orchestration"
+    static let defaultPermissionMode = "Default permission mode"
+    static let defaultPermissionModeLine = "The mode a new session starts in, unless the composer picks another."
+    static let suggestedRepliesLine = "When a Claude turn ends, the empty message box offers what you'd probably type next."
+    static let sessionRecapsLine = "Session lists show a one-line summary of each conversation instead of its raw last reply."
+    static let letSessionsOrchestrateLine = "Sessions can start and manage other sessions, and manage agents and runners, via the orbit MCP tools."
+    static let routeByTierLine = "Task runs and SubAgents run on a model of the tier their work needs."
+    static let runPinnedElsewhere = "Run pinned tasks elsewhere"
+    static let runPinnedElsewhereLine = "When the account a task is pinned to can't run, let it run on another account. Providers you've blocked stay out either way."
 }
 
 extension View {

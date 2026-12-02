@@ -41,6 +41,7 @@ import SwiftUI
 // orbitFigureUnit  the `%` beside it                                 .callout med 16       16 med
 // orbitProjectTitle, …CardTitle      the project page (macOS only)   —                     33/16 semi
 // orbitNote/Fine/Badge  the web's 12.5/11.5/11 (macOS only)          —                     12.5/11.5/11
+// orbitBatchLabel  a Batches row's label (macOS only)               —                     12.5 mono
 //
 // Rule of thumb when adding UI: reading text → prose family; tappable words → orbitLabel or
 // larger; monospaced content → the mono family; only true glance-metadata may use orbitMeta.
@@ -147,6 +148,8 @@ extension Font {
     static let orbitNote: Font = .system(size: 12.5)
     /// A group's note, a meter's figures: 11.5.
     static let orbitFine: Font = .system(size: 11.5)
+    /// A batch's label on the Tasks page's Batches table (`.batch-name`): 12.5 monospaced.
+    static let orbitBatchLabel: Font = .system(size: 12.5, design: .monospaced)
     /// A row's badge and its task count: 11.
     static let orbitBadge: Font = .system(size: 11)
 

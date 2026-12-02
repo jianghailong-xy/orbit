@@ -841,8 +841,66 @@ struct MacPagePanel: View {
     var settingsNav: SettingsMacNav? = nil
     /// The list's width per section while a detail is beside it, as the reader dragged it.
     @State private var listWidths: [AppSection: CGFloat] = [:]
+    /// The window's width, for the task panel's share of it (web `52vw`).
+    @State private var windowWidth: CGFloat = 1100
 
     var body: some View {
+        Group {
+            if taskBesideTable { taskSplit } else { page }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { windowWidth = $0 }
+    }
+
+    /// Tasks with a task open, as the web's shell has it: the table keeps its own panel and the task opens in a second
+    /// panel beside it, `clamp(460px, 52vw, 780px)` wide, the canvas between them.
+    private var taskBesideTable: Bool {
+        section == .tasks && settingsNav == nil && model.selectedTaskID != nil && model.taskOverPageID == nil
+    }
+
+    private var taskPanelWidth: CGFloat { min(780, max(460, (windowWidth * 0.52).rounded())) }
+
+    private var taskSplit: some View {
+        HStack(spacing: OrbitTokens.Space.panelGap) {
+            VStack(spacing: 0) {
+                MacPageHeader(section: section)
+                SectionContent(section: section)
+                    .frame(maxHeight: .infinity)
+            }
+            // The list gives way to the task panel: what no longer fits is cut at its right edge, as the web's is.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .clipShape(Self.bottomCorners)
+            .background { panelCard }
+            SectionDetail(section: section)
+                .frame(width: taskPanelWidth)
+                .frame(maxHeight: .infinity)
+                .layoutPriority(1)
+                .clipShape(Self.bottomCorners)
+                .background { panelCard }
+        }
+        .padding(.trailing, OrbitTokens.Space.panelGap)
+        .padding(.bottom, OrbitTokens.Space.panelGap)
+        .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+    }
+
+    private static var bottomCorners: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(bottomLeadingRadius: OrbitTokens.Radius.panel,
+                               bottomTrailingRadius: OrbitTokens.Radius.panel, style: .continuous)
+    }
+
+    /// One of the split's panels: `panel`'s card without the canvas around it.
+    private var panelCard: some View {
+        RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
+            .fill(OrbitTokens.Palette.bgBase)
+            .overlay(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
+            .padding(.top, OrbitTokens.Space.panelGap)
+            .ignoresSafeArea(.container, edges: .top)
+    }
+
+    @ViewBuilder private var page: some View {
         let detail = showsDetail
         // The web's project page is the whole panel, its list hidden; `← Back` returns to it.
         let pageOnly = detail && section == .projects
@@ -996,7 +1054,8 @@ private struct MacPageHeader: View {
             return model.selectedAgentID.flatMap { model.agents?.agent($0)?.name }
         // The projects index and the task table head themselves (`MacProjectsPage`, `MacTasksTable`).
         case .projects: return nil
-        case .tasks: return model.selectedTaskID == nil && model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
+        // The table heads itself, with a task open beside it too; under a task opened over another page, the narrow list.
+        case .tasks: return model.taskOverPageID == nil ? nil : model.tasks?.scopeTitle
         case .following: return AppSection.following.title
         case .settings: return AppSection.settings.title
         // The files' page heads itself, with the web's buttons (`DriveListColumn.header`); Trash and Storage keep this one.
