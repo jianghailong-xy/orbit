@@ -368,7 +368,7 @@ JSON 的 `kinds.<kind>.fields` 与 TS 的 `KIND_SPECS[kind].fields` 用同一套
   merge_receipt、note），`ref` 两种写法都解不出 id 的，在 schema 这一步就拒 `WIKI_SCHEMA`，`errors[]` 按 path
   （`ops[i].sources[j].ref`）点名，消息里说这种 kind 该填什么。任何 ref 都不会原样拿去比 uuid 列：10-04 线上把 tool_use_id
   填进出处，值原样进了 uuid 列，Prisma 报 P2007，整个请求 500，dryRun 也一样。
-- **`tool_call` 的 tool_use_id**（契约 `sourceInput.toolUseId`）：先当行 id 找；本 owner 没有这个 id 的行，再当 tool_use_id 找。
+- **`tool_call` 的 tool_use_id**（契约 `sourceInput.toolUseId`）：按 tool_use_id 在 `run_event` 的 `tool_use` 事件里找（`tool_call` 表已于迁移 2011 删除，不再按行 id 找）。
   先找调用方会话自己的调用；没有，再找本 owner 的其他会话，恰好一个会话带它才算数。同一会话里同一次调用被重复入库
   （线上有 324 个 tool_use_id 各存了 2–19 行，内容逐字节相同），算一次调用，取最早那一行；两个及以上会话都带它，或者谁都
   没带（下一条的待核实除外），就是 `WIKI_SOURCE_UNRESOLVED`。存进 `wiki_source.ref` 的是行 id。决定（decide）和核实时，
@@ -1225,7 +1225,7 @@ JSON 里是 `space.settings.maintenance` 与 `maintenance`；实现在 `src/apis
   同一 hash 已在游标推进过的页上发过时，`unchanged = true`，作业可以跳过。
 - **批量项目只给聚合统计**：任务标题把数字读成 `#` 之后，同一项目（没有项目时同一清单）里有 20 个以上同模板的任务，就是批量项目，
   它的会话不出案卷，只出一条聚合：任务按状态计数、本页会话数、最常见的报错签名（FineWeb 的 11 万个任务只有 7 个模板）。
-- **报错簇**：`tool_call.is_error` 按（工具, 归一化首行——数字、hex、路径、引号内文本换成占位符）分组，统计 space 近 14 天停下来的会话，
+- **报错簇**：`run_event` 的 `tool_result.isError` 按（工具, 归一化首行——数字、hex、路径、引号内文本换成占位符）分组，统计 space 近 14 天停下来的会话，
   3 个以上会话共有的才算簇，页上只给本页会话所在的簇。
 
 ### 16.4 游标推进

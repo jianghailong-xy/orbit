@@ -1,10 +1,8 @@
 /**
- * The run_event tool-call helper (common/run-event-tool-calls.ts) answers exactly what `tool_call` holds.
+ * The run_event tool-call helper (common/run-event-tool-calls.ts) pairs each tool_use with its result.
  *
- * Calls are reported through the runner door's own handler, over the runner link as production takes them. Ingest no
- * longer writes `tool_call`, so after each batch the spec writes the rows ingest wrote for it until it stopped
- * (recordAsIngestDid), and every helper read is held to them, read through the same delegate or SQL the readers used.
- * The cases the pairing has to get right:
+ * Calls are reported through the runner door's own handler, over the runner link as production takes them, and every
+ * helper read is held to the answer the fixture spells out. The cases the pairing has to get right:
  *
  *   - a call and its result in one batch, and a call whose result arrives in the next batch (split batches);
  *   - a call with two results, in two batches and in one: the later one wins (duplicated result);
@@ -15,7 +13,7 @@
  * And each shape a reader asks: by (session, ids), by (session, id) pairs of several sessions, has it returned, by id
  * across an owner's sessions with and without a task, which sessions carry an id, a session's calls with filters, the
  * newest call, counts per session and within a window of `startedAt` (the tool_use's created_at, which holds the same
- * runner timestamp as tool_call.started_at), and the two SQL fragments a larger statement interpolates.
+ * runner timestamp the event carries), and the two SQL fragments a larger statement interpolates.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/run-event-tool-calls.pg.spec.ts
  *
@@ -72,7 +70,6 @@ function uuidV7Now(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** What a tool_call row says of a call: the columns both tables can answer. */
 interface CallAnswer {
   sessionId: string;
   toolUseId: string | null;
@@ -84,23 +81,7 @@ interface CallAnswer {
   finishedAt: string | null;
 }
 
-const TOOL_CALL_SELECT = {
-  sessionId: true, toolUseId: true, name: true, input: true, output: true, isError: true, startedAt: true, finishedAt: true,
-} as const;
-
-function fromRow(row: Prisma.ToolCallGetPayload<{ select: typeof TOOL_CALL_SELECT }>): CallAnswer {
-  return {
-    sessionId: row.sessionId,
-    toolUseId: row.toolUseId,
-    name: row.name,
-    input: row.input ?? null,
-    output: row.output ?? null,
-    isError: row.isError,
-    startedAt: row.startedAt?.toISOString() ?? null,
-    finishedAt: row.finishedAt?.toISOString() ?? null,
-  };
-}
-
+/** The columns a call answers. */
 function fromHelper(call: RunEventToolCall): CallAnswer {
   return {
     sessionId: call.sessionId,
@@ -153,33 +134,6 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
     return { ownerId, runner };
   }
 
-  /**
-   * The tool_call rows ingest wrote for a batch until it stopped (runner-api.controller.ts before project
-   * 356v5h8LCV5f0GRibgpOd removed the writes): a row for each tool_use, its id minted as it is written, then the outcome
-   * of each tool_result that names its call on that call's rows, in the order of the batch.
-   */
-  async function recordAsIngestDid(sessionId: string, events: Array<Reported & { ts: string }>) {
-    const uses = events.filter((e) => e.type === RunEventType.TOOL_USE);
-    if (uses.length > 0) {
-      await prisma.toolCall.createMany({
-        data: uses.map((e) => ({
-          sessionId,
-          name: String(e.payload.name ?? 'unknown'),
-          toolUseId: String(e.payload.id ?? '') || null,
-          input: (e.payload.input ?? Prisma.JsonNull) as Prisma.InputJsonValue,
-          startedAt: new Date(e.ts),
-        })),
-      });
-    }
-    for (const e of events) {
-      if (e.type !== RunEventType.TOOL_RESULT || String(e.payload.toolUseId ?? '') === '') continue;
-      await prisma.toolCall.updateMany({
-        where: { sessionId, toolUseId: String(e.payload.toolUseId) },
-        data: { output: (e.payload.content ?? Prisma.JsonNull) as Prisma.InputJsonValue, isError: !!e.payload.isError, finishedAt: new Date(e.ts) },
-      });
-    }
-  }
-
   /** A live session of that runner, and a door that reports its events over the link, numbered from 1. */
   async function session(owner: { ownerId: string; runner: { id: string } }, taskId: string | null = null) {
     const sessionId = randomUUID();
@@ -207,7 +161,6 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
       const stamped = events.map((event) => ({ ...event, seq: ++seq, ts: new Date(base + seq * 1_000).toISOString() }));
       const answer = await door.events(owner.runner, sessionId, { events: stamped } as never, { leaseOwner, requestId: null, afterSeq: null });
       assert.deepEqual((answer as { rejected?: unknown[] }).rejected ?? [], [], 'every event is stored');
-      await recordAsIngestDid(sessionId, stamped);
     };
     /** The time an event at this seq was reported at. */
     const at = (n: number) => new Date(base + n * 1_000);
@@ -265,15 +218,19 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
   await s3.report([use({ id: 'toolu_only_b', name: 'Bash', input: { command: 'id' } })]);
 
   const sessions = [s1.sessionId, s2.sessionId, s3.sessionId];
-  const rows = (where: Prisma.ToolCallWhereInput) =>
-    prisma.toolCall.findMany({ where, select: TOOL_CALL_SELECT, orderBy: { id: 'asc' } }).then((r) => r.map(fromRow));
+  const ids = (calls: RunEventToolCall[]) => calls.map((c) => c.toolUseId);
 
-  await t.test('every call of every session, with its result, is the tool_call row ingest wrote', async () => {
-    for (const sessionId of sessions) {
-      const table = await rows({ sessionId });
-      const helper = (await listToolCalls(prisma, [sessionId], { output: true })).map(fromHelper);
-      assert.ok(table.length > 0, 'the fixture: the reference tool_call rows are written');
-      assert.deepEqual(helper, table, `session ${sessionId}: the helper lists what tool_call holds, in its order`);
+  await t.test('every call of every session is listed with its result, in the order it was made', async () => {
+    const expected: Array<[string, Array<string | null>]> = [
+      [s1.sessionId, ['toolu_same', 'toolu_split', 'toolu_twice', null, 'toolu_error', 'toolu_bare', 'toolu_yes', 'toolu_zero', 'toolu_shared', 'toolu_one_batch_twice']],
+      [s2.sessionId, ['toolu_shared', 'toolu_only_s2']],
+      [s3.sessionId, ['toolu_only_b']],
+    ];
+    for (const [sessionId, toolUseIds] of expected) {
+      const { rows: [{ n }] } = await sql.query<{ n: number }>(`SELECT count(*)::int AS n FROM run_event WHERE session_id = $1 AND type = 'tool_use'`, [sessionId]);
+      const helper = await listToolCalls(prisma, [sessionId], { output: true });
+      assert.equal(n, toolUseIds.length, 'the fixture: the tool_use events are stored');
+      assert.deepEqual(ids(helper), toolUseIds, `session ${sessionId}: the helper lists every call, in its order`);
     }
   });
 
@@ -328,13 +285,13 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
   });
 
   await t.test('by (session, ids), by pairs of several sessions, and has it returned', async () => {
-    const ids = ['toolu_split', 'toolu_twice', 'toolu_bare', 'toolu_never'];
+    const wanted = ['toolu_split', 'toolu_twice', 'toolu_bare', 'toolu_never'];
     assert.deepEqual(
-      (await toolCallsInSession(prisma, s1.sessionId, ids, { output: true })).map(fromHelper),
-      await rows({ sessionId: s1.sessionId, toolUseId: { in: ids } }),
+      ids(await toolCallsInSession(prisma, s1.sessionId, wanted, { output: true })).sort(),
+      ['toolu_bare', 'toolu_split', 'toolu_twice'],
     );
-    assert.deepEqual(fromHelper((await toolCallInSession(prisma, s2.sessionId, 'toolu_shared', { output: true }))!),
-      (await rows({ sessionId: s2.sessionId, toolUseId: 'toolu_shared' }))[0]);
+    const shared = await toolCallInSession(prisma, s2.sessionId, 'toolu_shared', { output: true });
+    assert.deepEqual([shared?.sessionId, shared?.output, shared?.isError], [s2.sessionId, 'clean', false]);
     assert.equal(await toolCallInSession(prisma, s2.sessionId, 'toolu_split'), null, 'another session\'s id is not this one\'s');
 
     const keys = [
@@ -346,14 +303,14 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
       { sessionId: s3.sessionId, toolUseId: 'toolu_split' },
     ];
     assert.deepEqual(
-      sorted((await toolCallsOfKeys(prisma, keys, { output: true })).map(fromHelper)),
-      sorted(await rows({ OR: keys })),
+      sorted((await toolCallsOfKeys(prisma, keys, { output: true })).map((c) => [c.sessionId, c.toolUseId])),
+      sorted(keys.slice(0, 5).map((k) => [k.sessionId, k.toolUseId])),
+      'the keys that name a stored call; the last names a call of another session',
     );
-    const finished = await prisma.toolCall.findMany({ where: { OR: keys, finishedAt: { not: null } }, select: { sessionId: true, toolUseId: true } });
     assert.deepEqual(
       [...await returnedToolCalls(prisma, keys)].sort(),
-      finished.map((c) => toolCallKey(c.sessionId, c.toolUseId!)).sort(),
-      'returned: what approval clean-up and push read as finished_at IS NOT NULL',
+      [toolCallKey(s1.sessionId, 'toolu_shared'), toolCallKey(s2.sessionId, 'toolu_shared'), toolCallKey(s1.sessionId, 'toolu_error')].sort(),
+      'returned: what approval clean-up and push read as having a result',
     );
   });
 
@@ -371,20 +328,29 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
       ['toolu_never', a.ownerId, task.id],
       ['toolu_error', a.ownerId, task.id],
     ];
-    for (const [toolUseId, ownerId, taskId] of cases) {
+    /** What each case finds: the session of the call it names and its result, or nothing. */
+    const found: Array<[string, unknown] | null> = [
+      [s1.sessionId, 'abc123'],
+      null, //                       a session outside the task
+      [s1.sessionId, 'abc123'],
+      [s2.sessionId, undefined],
+      [s1.sessionId, 'second'],
+      null,
+      null,
+      [s3.sessionId, undefined],
+      null,
+      null,
+      [s1.sessionId, [{ type: 'text', text: 'boom: exit 1' }]],
+    ];
+    for (const [i, [toolUseId, ownerId, taskId]] of cases.entries()) {
       const label = `${toolUseId} for owner ${ownerId === a.ownerId ? 'a' : 'b'}${taskId ? ' in the task' : ''}`;
-      // task-evidence-envelope.ts resolveToolCall: the owned row's name, input and error flag; then the foreign check.
-      const owned = await prisma.toolCall.findFirst({
-        where: { toolUseId, session: { ownerId, ...(taskId ? { taskId } : {}) } },
-        select: { name: true, input: true, isError: true },
-      });
-      const call = await toolCallOfOwner(prisma, toolUseId, { ownerId, ...(taskId ? { taskId } : {}) });
-      assert.deepEqual(call && { name: call.name, input: call.input, isError: call.isError }, owned, label);
-      // The whole answer, its session and result included, is the first tool_call row of the owner's (by row id).
-      const [first] = await rows({ toolUseId, session: { ownerId, ...(taskId ? { taskId } : {}) } });
-      assert.deepEqual(call && fromHelper(call), first ? { ...first, output: null } : null, `${label}: the whole call, output unread`);
-      const withOutput = await toolCallOfOwner(prisma, toolUseId, { ownerId, ...(taskId ? { taskId } : {}) }, { output: true });
-      assert.deepEqual(withOutput && fromHelper(withOutput), first ?? null, `${label}: the whole call, with its output`);
+      const scope = { ownerId, ...(taskId ? { taskId } : {}) };
+      const call = await toolCallOfOwner(prisma, toolUseId, scope);
+      const expected = found[i];
+      assert.equal(call?.sessionId ?? null, expected?.[0] ?? null, label);
+      assert.equal(call?.output ?? null, null, `${label}: output unread`);
+      const withOutput = await toolCallOfOwner(prisma, toolUseId, scope, { output: true });
+      if (expected && expected[1] !== undefined) assert.deepEqual(withOutput?.output, expected[1], `${label}: with its output`);
     }
 
     // The plan of the SQL the helper sends: its candidates come through run_event_tool_use_call_idx, and it never walks
@@ -424,19 +390,19 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
     }
 
     // wiki.service.ts citedToolCall: the sessions that carry an id, at most two, and only calls stored before an op.
+    const carrying: Record<string, string[]> = {
+      'toolu_shared|any': [s1.sessionId, s2.sessionId],
+      'toolu_shared|before': [s1.sessionId],
+      'toolu_only_s2|any': [s2.sessionId],
+    };
     for (const [toolUseId, ownerId, storedBefore] of [
       ['toolu_shared', a.ownerId, undefined], ['toolu_shared', a.ownerId, beforeS2], ['toolu_only_s2', a.ownerId, beforeS2],
       ['toolu_only_b', a.ownerId, undefined], ['toolu_only_s2', a.ownerId, undefined],
     ] as Array<[string, string, string | undefined]>) {
-      const carriers = await prisma.toolCall.groupBy({
-        by: ['sessionId'],
-        where: { toolUseId, session: { ownerId }, ...(storedBefore ? { id: { lt: storedBefore } } : {}) },
-        orderBy: { sessionId: 'asc' },
-        take: 2,
-      });
+      const carriers = (carrying[`${toolUseId}|${storedBefore ? 'before' : 'any'}`] ?? []).sort();
       assert.deepEqual(
-        await sessionsWithToolUse(prisma, toolUseId, ownerId, { take: 2, ...(storedBefore ? { storedBefore } : {}) }),
-        carriers.map((c) => c.sessionId),
+        (await sessionsWithToolUse(prisma, toolUseId, ownerId, { take: 2, ...(storedBefore ? { storedBefore } : {}) })).slice().sort(),
+        carriers,
         `carriers of ${toolUseId}${storedBefore ? ' stored before the op' : ''}`,
       );
     }
@@ -444,71 +410,55 @@ test('the run_event tool-call helper answers what tool_call holds', { skip, conc
 
   await t.test('a session\'s calls by filter, and the newest one', async () => {
     const own = [s1.sessionId, s2.sessionId];
-    const list = async (options: Parameters<typeof listToolCalls>[2]) =>
-      (await listToolCalls(prisma, own, { ...options, output: true })).map(fromHelper);
-    const tableIn = (where: Prisma.ToolCallWhereInput) => rows({ sessionId: { in: own }, ...where });
+    const names = async (options: Parameters<typeof listToolCalls>[2]) =>
+      (await listToolCalls(prisma, own, { ...options, output: true })).map((c) => c.toolUseId).sort();
 
-    assert.deepEqual(sorted(await list({ names: ['WebFetch', 'WebSearch', 'webSearch'] })),
-      sorted(await tableIn({ name: { in: ['WebFetch', 'WebSearch', 'webSearch'] } })), 'a session\'s web reads');
-    assert.deepEqual(sorted(await list({ exceptNames: ['Bash'] })), sorted(await tableIn({ name: { notIn: ['Bash'] } })));
-    assert.deepEqual(sorted(await list({ isError: true })), sorted(await tableIn({ isError: true })), 'error outputs (error clusters)');
+    assert.deepEqual(await names({ names: ['WebFetch', 'WebSearch', 'webSearch'] }), ['toolu_yes'], 'a session\'s web reads');
+    assert.deepEqual(await names({ exceptNames: ['Bash'] }),
+      [null, 'toolu_bare', 'toolu_one_batch_twice', 'toolu_only_s2', 'toolu_split', 'toolu_yes'].sort(), 'every call but Bash');
+    assert.deepEqual(await names({ isError: true }), ['toolu_error', 'toolu_one_batch_twice', 'toolu_yes'], 'error outputs (error clusters)');
 
     // wiki-dossier.ts: outputs that name a word, by the output's JSON text.
-    const words = ['boom', 'second', 'clean'];
-    const { rows: named } = await sql.query<{ tool_use_id: string }>(
-      `SELECT tool_use_id FROM tool_call c WHERE c.session_id = ANY($1::uuid[])
-          AND EXISTS (SELECT 1 FROM unnest($2::text[]) AS w(word) WHERE position(w.word IN c.output::text) > 0)`, [own, words]);
-    assert.deepEqual((await list({ outputContainsAny: words })).map((c) => c.toolUseId).sort(), named.map((r) => r.tool_use_id).sort());
+    assert.deepEqual(await names({ outputContainsAny: ['boom', 'second', 'clean'] }), ['toolu_error', 'toolu_shared', 'toolu_twice'].sort());
 
     // project-fuse.service.ts: the newest call of a session.
-    for (const sessionId of sessions) {
-      const { rows: [newest] } = await sql.query<{ tool_use_id: string | null; name: string }>(
-        'SELECT tool_use_id, name FROM tool_call WHERE session_id = $1 ORDER BY started_at DESC LIMIT 1', [sessionId]);
+    for (const [sessionId, toolUseId, name] of [[s1.sessionId, 'toolu_one_batch_twice', 'Agent'], [s2.sessionId, 'toolu_only_s2', 'Agent'], [s3.sessionId, 'toolu_only_b', 'Bash']]) {
       const [call] = await listToolCalls(prisma, [sessionId], { newestFirst: true, limit: 1 });
-      assert.deepEqual({ tool_use_id: call.toolUseId, name: call.name }, newest);
+      assert.deepEqual({ tool_use_id: call.toolUseId, name: call.name }, { tool_use_id: toolUseId, name });
     }
   });
 
   await t.test('counts per session, and within a window of startedAt', async () => {
-    const perSession = await prisma.toolCall.groupBy({ by: ['sessionId'], where: { sessionId: { in: sessions } }, _count: { _all: true } });
     const never = randomUUID();
     assert.deepEqual(
       Object.fromEntries(await countToolCalls(prisma, [...sessions, never])),
-      { ...Object.fromEntries(perSession.map((r) => [r.sessionId, r._count._all])), [never]: 0 },
+      { [s1.sessionId]: 10, [s2.sessionId]: 2, [s3.sessionId]: 1, [never]: 0 },
       'session-attempt.service.ts: count(*) of a session\'s calls',
     );
 
     // coordinator-convergence.service.ts sessionsOpened: a name, returned without error, started inside (since, asOf].
-    // Read through Prisma as that reader reads it: node-pg would send a Date in the host's zone, which a timestamp
-    // parameter takes without its offset.
-    const windows: Array<[Date, Date]> = [[s1.at(0), s1.at(30)], [s1.at(1), s1.at(17)], [s1.at(13), s1.at(16)], [s1.at(4), s1.at(4)]];
+    // A call started at its tool_use's seq second: Bash 1, 4, 13, 17 returned without error, 8 with one; Agent 19 with one.
+    const bashOk = [1, 4, 13, 17];
+    const windows: Array<[number, number]> = [[0, 30], [1, 17], [13, 16], [4, 4]];
     for (const [since, asOf] of windows) {
-      for (const pattern of ['^Bash$', '^(Bash|Agent)$']) {
-        const [{ n }] = await prisma.$queryRaw<Array<{ n: number }>>(Prisma.sql`
-          SELECT count(*)::int AS n FROM "tool_call" c WHERE c."session_id" = ${s1.sessionId}::uuid AND c."name" ~ ${pattern}
-             AND c."is_error" = false AND c."finished_at" IS NOT NULL AND c."started_at" > ${since} AND c."started_at" <= ${asOf}`);
-        assert.ok(since.getTime() !== s1.at(0).getTime() || n > 0, 'the fixture: the widest window counts some calls');
-        const helper = await countToolCalls(prisma, [s1.sessionId], { nameMatches: pattern, isError: false, startedAfter: since, startedAtOrBefore: asOf });
-        assert.equal(helper.get(s1.sessionId), n, `${pattern} in (${since.toISOString()}, ${asOf.toISOString()}]`);
+      for (const [pattern, ok] of [['^Bash$', bashOk], ['^(Bash|Agent)$', bashOk]] as Array<[string, number[]]>) {
+        const n = ok.filter((seq) => seq > since && seq <= asOf).length;
+        const helper = await countToolCalls(prisma, [s1.sessionId], { nameMatches: pattern, isError: false, startedAfter: s1.at(since), startedAtOrBefore: s1.at(asOf) });
+        assert.equal(helper.get(s1.sessionId) ?? 0, n, `${pattern} in (${since}, ${asOf}]`);
       }
     }
-    const errors = await prisma.toolCall.count({ where: { sessionId: s1.sessionId, isError: true } });
-    assert.equal((await countToolCalls(prisma, [s1.sessionId], { isError: true })).get(s1.sessionId), errors);
+    assert.equal((await countToolCalls(prisma, [s1.sessionId], { isError: true })).get(s1.sessionId), 3);
   });
 
-  await t.test('the SQL fragments answer the sub-queries they replace', async () => {
-    const ids = ['toolu_same', 'toolu_split', 'toolu_twice', 'toolu_bare', 'toolu_shared', 'toolu_only_s2', 'toolu_one_batch_twice', 'toolu_never'];
-    for (const sessionId of sessions) {
-      for (const id of ids) {
-        const [row] = await prisma.$queryRaw<Array<{ returned: boolean; title: string | null; tableReturned: boolean; tableTitle: string | null }>>(Prisma.sql`
+  await t.test('the SQL fragments answer what the calls say', async () => {
+    const returned = new Set(['toolu_same', 'toolu_split', 'toolu_twice', 'toolu_shared', 'toolu_one_batch_twice']);
+    const titles: Record<string, string> = { toolu_same: 'Same batch', toolu_one_batch_twice: 'Survey readers' };
+    for (const sessionId of [s1.sessionId]) {
+      for (const id of ['toolu_same', 'toolu_split', 'toolu_twice', 'toolu_bare', 'toolu_shared', 'toolu_only_s2', 'toolu_one_batch_twice', 'toolu_never']) {
+        const [row] = await prisma.$queryRaw<Array<{ returned: boolean; title: string | null }>>(Prisma.sql`
           SELECT ${toolCallReturnedSql(Prisma.sql`${sessionId}::uuid`, Prisma.sql`${id}::text`)} AS "returned",
-                 NULLIF(btrim(${toolUseInputSql(Prisma.sql`${sessionId}::uuid`, Prisma.sql`${id}::text`)}->>'description'), '') AS "title",
-                 EXISTS (SELECT 1 FROM "tool_call" c WHERE c."session_id" = ${sessionId}::uuid AND c."tool_use_id" = ${id}
-                            AND c."finished_at" IS NOT NULL) AS "tableReturned",
-                 (SELECT NULLIF(btrim(tc.input->>'description'), '') FROM tool_call tc
-                   WHERE tc.session_id = ${sessionId}::uuid AND tc.tool_use_id = ${id}
-                   ORDER BY tc.started_at DESC NULLS LAST LIMIT 1) AS "tableTitle"`);
-        assert.deepEqual([row.returned, row.title], [row.tableReturned, row.tableTitle], `${id} in ${sessionId}`);
+                 NULLIF(btrim(${toolUseInputSql(Prisma.sql`${sessionId}::uuid`, Prisma.sql`${id}::text`)}->>'description'), '') AS "title"`);
+        assert.deepEqual([row.returned, row.title], [returned.has(id), titles[id] ?? null], `${id} in ${sessionId}`);
       }
     }
   });

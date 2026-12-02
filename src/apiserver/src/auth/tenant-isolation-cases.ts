@@ -1025,6 +1025,15 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  * that shows the route finds its object only under the caller's own account. Kept as short as it can be.
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
+  // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
+  'POST /sandboxes/:id/wake':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'POST /sandboxes/:id/extend':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-control.ts:244 (extend)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'POST /sandboxes/:id/stop':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:226 (stop)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
+  'DELETE /sandboxes/:id':
+    "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/sandbox-lifecycle.ts:579 (purge)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   // ── Drive's /documents alias, where its case spends a spare (DRIVE_SPARE_SPENDING_ALIASES) ─────────────────────
   ...Object.fromEntries(Object.entries(DRIVE_SPARE_SPENDING_ALIASES).map(([route, scoped]) => [route,
     `the same handler as ${route.replace(' /documents/', ' /drive/')}, whose case above holds it across accounts: `
@@ -1477,6 +1486,11 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({ params: {}, query: { workspaceId: mine.workspaceId, folderId: of.folderId } }),
   },
   'GET /sessions query runnerId': { request: (of) => ({ params: {}, query: { runnerId: of.runnerId } }) },
+  // The free-model trial's eligibility read: the runner is looked up among the caller's own, so A's answers 404 as one
+  // that names nothing does (free-model-trial/free-model-trial.ts).
+  'GET /free-model-trial query runnerId': { request: (of) => ({ params: {}, query: { runnerId: of.runnerId } }) },
+  // The workspace it may be asked about is looked up among the caller's own the same way.
+  'GET /free-model-trial query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   // The attempt a landing page names: B reads its own landing with A's job in the query, and is
   // answered as if it named nothing — the job is resolved within that landing and nowhere else.
   'GET /sessions/:id/landing/log query jobId': {

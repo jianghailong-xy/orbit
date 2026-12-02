@@ -46,7 +46,13 @@ var scheduleToolNames = map[string]bool{
 }
 
 // scheduleTimerChoice is design §1's table, in the words schedule_create and schedule_wakeup both carry.
-const scheduleTimerChoice = "Pick the timer by what the person wants. \"Keep checking while we work on this\": " +
+const scheduleTimerChoice = "Pick the timer by what the person wants, and first ask whose work the checking serves. " +
+	"Checking that follows up this conversation's own work (verifying a change made or shipped here, watching its " +
+	"rollout or migration land, waiting for its fix to show, anything that is over once the result is seen) is " +
+	"schedule_wakeup with recurring: true, even every 30 minutes for days and even when the person says \"check every " +
+	"N and tell me\": the ticks keep this conversation's context, can act on what they find, and stop (stop: true) " +
+	"once it is seen. A scheduled task is standing work the person wants whether or not this conversation goes on: " +
+	"every run starts a new session that knows only its prompt, and runs until ended. \"Keep checking while we work on this\": " +
 	"schedule_wakeup with recurring: true, which belongs to this conversation and ends with it. \"Tell me when that " +
 	"task or session gets there\": task_await, session_await or watch_create, which wait for a state, not a time. " +
 	"\"Start this task on Friday\": the task's runAt, because the work is a deliverable with evidence and a landing. " +
@@ -137,7 +143,7 @@ func scheduleToolDescriptors(obj func(map[string]interface{}, ...string) map[str
 				"won't report it as news. Ask the person only for what is theirs to decide (how often, what it may do), and " +
 				"fill in the rest yourself. A WHEN rule needs that baseline and is refused without one: run the condition's " +
 				"command once and pass what it read, such as {key: \"raw-used@87%\", summary: \"Raw used is 87% now\"}. " +
-				conditionProbeRules + " " + scheduleDurationGuidance,
+				conditionProbeRules + " With a WHEN rule, also propose rule.diagnosticCommands: " + conditionDiagnosticRules + " " + scheduleDurationGuidance,
 			"inputSchema": obj(map[string]interface{}{
 				"intent":   str("The person's own words, verbatim. Kept as what was asked."),
 				"title":    str("A short name for the list, such as \"Codex stable check\"."),

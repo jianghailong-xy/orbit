@@ -84,6 +84,7 @@ type SessionShape struct {
 	// The switches the session was spawned with.
 	Watches       bool
 	Browser       bool
+	Sandbox       bool
 	Orchestration bool
 	Wiki          bool
 	Workflows     bool // the Agent's Workflows switch; the tool is offered only to a session that also delegates
@@ -137,6 +138,7 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 		InsideRecordedWork: s.insideRecordedWork(),
 		Watches:            s.watchesOn(),
 		Browser:            s.BrowserEnabled,
+		Sandbox:            s.SandboxEnabled,
 		Orchestration:      s.AllowOrchestration,
 		Wiki:               !s.WikiDisabled,
 		Workflows:          s.workflowsOn(),
@@ -147,7 +149,7 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 	server := &mcpServer{
 		sessionID: s.SessionID, taskID: s.TaskID, allowPermissionPrompt: true,
 		allowOrchestration: s.AllowOrchestration, watchesOff: !s.watchesOn(), wikiOff: s.WikiDisabled,
-		documentsOff: !documentsEnabledFromEnv(), browserOn: s.BrowserEnabled, workflowsOff: !s.workflowsOn(),
+		documentsOff: !documentsEnabledFromEnv(), browserOn: s.BrowserEnabled, sandboxOn: s.SandboxEnabled, workflowsOff: !s.workflowsOn(),
 		scheduleRun: s.ScheduleRun,
 	}
 	shape.Tools = toolNameSet(server.toolDescriptorsFor(role == roleSubAgent))
@@ -400,6 +402,11 @@ var instructionUnits = []instructionUnit{
 	{id: "wiki.search-by-path", owner: "wiki: wiki_search", kind: kindDisposition,
 		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Wiki }, channels: []instructionChannel{channelSystem}, core: orbitWikiPathInstructions,
 		tools: []string{"wiki_search"}, detail: "wiki_search description", guardedBy: []string{"I7-wiki-path-search"}},
+	{id: "sandbox.check", owner: "sandboxes: sandbox_create, sandbox_list, bg_run {sandbox}", kind: kindDisposition,
+		// A nil tool set counts as serving every tool, so the unit asks for the sandbox tools by name: only a session
+		// whose tool list names sandbox_create is told it.
+		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["sandbox_create"] }, channels: []instructionChannel{channelSystem},
+		core: sandboxInstructionLine, tools: []string{"sandbox_create"}, detail: "guide topic sandbox", guardedBy: []string{"I10-sandbox-check"}},
 	{id: "cli.orbit-cli", owner: "the Orbit CLI: guide, --receipt", kind: kindEnvironment,
 		appliesTo: orbitSession, channels: []instructionChannel{channelSystem}, core: orbitCLIUseInstructions,
 		detail: "guide and capabilities --json", guardedBy: []string{"X1-mcp-missing-cli-fallback"}},

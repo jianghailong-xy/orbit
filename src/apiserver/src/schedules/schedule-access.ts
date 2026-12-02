@@ -38,6 +38,7 @@ import {
 } from '@orbit/shared';
 
 import type { AccessLevel } from './schedule-envelope';
+import { parseRule, ruleDiagnosticCommands } from './schedule-time';
 
 export const SCHEDULE_ACCESS_NOT_ENFORCEABLE = 'SCHEDULE_ACCESS_NOT_ENFORCEABLE';
 
@@ -168,6 +169,9 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__subagent_send',
   // Puts a sign-in card in front of the owner and waits for it (runner-go browser_tools.go): not a check's to ask.
   'mcp__orbit__browser_request_sign_in',
+  // Orbit Cloud sandboxes (runner-go sandbox_tools.go): a check creates and runs nothing in one.
+  'mcp__orbit__sandbox_create', 'mcp__orbit__sandbox_wake', 'mcp__orbit__sandbox_list',
+  'mcp__orbit__sandbox_extend', 'mcp__orbit__sandbox_stop', 'mcp__orbit__sandbox_delete',
 ];
 
 /**
@@ -395,4 +399,66 @@ export function scheduleRunDisallowedTools(
  */
 export function scheduleRunAgentFields(accessLevel: AccessLevel | null | undefined): { scheduledCheckOnly?: true } {
   return accessLevel === 'CHECK_ONLY' ? { scheduledCheckOnly: true } : {};
+}
+
+/**
+ * How the approval door answers a run a WHEN schedule's condition started (trigger CONDITION;
+ * docs/condition-triggers-design.md §7). Such a run is unattended by design, so no request of it ever becomes a card:
+ *
+ *   * a shell command its engine asks about that is, whole and exactly, one of the schedule's diagnostic commands the
+ *     owner approved on the create card is ALLOWED;
+ *   * anything else, a command not in the list (the probe command among them: it was approved as the probe, never as
+ *     a diagnostic command), a command with its own environment, one a runner-hosted job asks about, or any other
+ *     tool, is DENIED at once, and the run goes on and says in its report what it could not check.
+ *
+ * Called only after the level's own denials (scheduleRunDeniesApproval, checkOnlyRefusesApproval) have passed the
+ * request, so the list can never name a denied command back in; and instead of the workspace's Always-allow rules,
+ * which never widen what a condition run may do. `refused` is what the run record keeps: the command, or the tool's
+ * name when it was no shell command.
+ */
+export function conditionRunApproval(
+  diagnosticCommands: readonly string[],
+  toolName: string,
+  input: unknown,
+  backgroundJobId: string | null | undefined,
+): { status: 'ALLOWED'; message: string } | { status: 'DENIED'; message: string; refused: string } {
+  const card = input as { command?: unknown; env?: unknown } | null;
+  const command = toolName === 'Bash' && typeof card?.command === 'string' ? card.command.trim() : null;
+  const env = card?.env;
+  const plain = env == null || (typeof env === 'object' && Object.keys(env as object).length === 0);
+  if (command && plain && !backgroundJobId?.trim() && diagnosticCommands.includes(command)) {
+    return { status: 'ALLOWED', message: CONDITION_RUN_ALLOWED_MESSAGE };
+  }
+  return { status: 'DENIED', message: conditionRunRefusedMessage(diagnosticCommands), refused: command || toolName };
+}
+
+/** What an approval a condition run's diagnostic command was answered with records. */
+export const CONDITION_RUN_ALLOWED_MESSAGE =
+  'Allowed: one of the diagnostic commands the owner approved for this schedule\'s condition runs.';
+
+/** What the engine reads when the door refuses a condition run's request (conditionRunApproval). */
+export function conditionRunRefusedMessage(diagnosticCommands: readonly string[]): string {
+  const list = diagnosticCommands.length > 0
+    ? `the diagnostic commands its owner approved, exactly as written: ${diagnosticCommands.map((c) => JSON.stringify(c)).join(', ')}`
+    : 'no commands that need approval: its owner approved no diagnostic commands';
+  return `Not run, and nobody was asked: a run started by its schedule's condition may run ${list}. `
+    + 'Go on with what you can read, and say in your report what you could not check and why.';
+}
+
+/**
+ * The diagnostic commands a condition run may run with no card: those of its schedule's rule that the owner approved
+ * (the envelope's list), so a rule that somehow names a command no press approved grants nothing. [] when the rule is
+ * no WHEN rule or cannot be read.
+ */
+export function conditionRunDiagnosticCommands(
+  schedule: { rule: unknown; envelopeDiagnosticCommands: readonly string[] } | null | undefined,
+): string[] {
+  if (!schedule) return [];
+  let listed: string[];
+  try {
+    listed = ruleDiagnosticCommands(parseRule(schedule.rule));
+  } catch {
+    return [];
+  }
+  return listed.filter((c) => schedule.envelopeDiagnosticCommands.includes(c));
 }

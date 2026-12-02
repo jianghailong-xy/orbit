@@ -62,6 +62,7 @@ const (
 	objectMergeReceipt  operationObject = "merge_receipt"
 	objectSchedule      operationObject = "schedule"
 	objectBrowser       operationObject = "browser"
+	objectSandbox       operationObject = "sandbox"
 	// The catalogue itself: what the guide reads to say which operation answers a request.
 	objectCatalog operationObject = "catalog"
 )
@@ -2954,7 +2955,7 @@ func buildOperationCatalog() []*operation {
 					"permissionMode": map[string]interface{}{
 						"type":        "string",
 						"enum":        append([]string{}, allPermissionModes...),
-						"description": strings.TrimSpace("How much the sub-session may do without a human: \"plan\" investigates and proposes without touching anything, \"default\" asks before each unapproved action, \"acceptEdits\" pre-approves file edits only, \"auto\" lets the model decide when to ask and is the mode for unattended work that has to run commands, \"dontAsk\" never asks but refuses anything not already approved, commands and background jobs included, \"bypassPermissions\" never asks and allows everything. Omit to start it in Auto, whatever the owner's account default. It can never be wider than this session's own mode: a wider mode is refused, and when Auto is wider the sub-session runs in this session's own mode. A mode that asks parks the sub-session on an approval card until a human answers, so pick one only if someone is watching. "),
+						"description": strings.TrimSpace("How much the sub-session may do without a human: \"plan\" investigates and proposes without touching anything, \"default\" asks before each unapproved action, \"acceptEdits\" pre-approves file edits only, \"auto\" lets the model decide when to ask and is the mode for unattended work that has to run commands, \"dontAsk\" never asks but refuses anything not already approved, commands and background jobs included, \"bypassPermissions\" never asks and allows everything. Omit to start it in Auto, whatever the owner's account default. It can never be wider than this session's own mode: a wider mode is refused, and when Auto is wider the sub-session runs in this session's own mode. A mode that asks parks the sub-session on an approval card until a human answers, so pick one only if someone is watching. An Antigravity sub-session refuses to start in any mode but \"auto\" or \"bypassPermissions\" when its checkout has .agents/ hooks, MCP config or plugins: use \"auto\" there. "),
 					},
 					"worktree":  map[string]interface{}{"type": "boolean", "description": "Pass false to run the session in the agent's own checkout, with no branch and no worktree, even when the agent isolates each session in a worktree. For work that changes no code (investigating, reading logs, answering a question, read-only queries): it leaves no unmerged branch behind. Not for code changes: the session edits the checkout every other non-isolated session shares, and has no branch to merge. Omit it to follow the agent's own setting; true cannot turn isolation on for an agent that has it off."},
 					"wait":      map[string]interface{}{"type": "boolean", "description": "Wait for the new session to finish all its work and return its full state inline: its first turn settled and nothing it started still runs (no background job, subagent or turn the engine started itself) or is set to wake it. Up to about 10 minutes, less when this session was itself spawned by a wait. The wait is recorded on Orbit's server as a watch before it starts, so when that time runs out or the connection drops, the call returns the session as last seen with the watch under \"watch\", and the watch wakes this session when it has; end your turn then instead of polling. If the server does not record the watch, the result says no server-held watch backs the wait, and a refused watch returns at once. Default false: returns immediately. Whatever happens while waiting, the session is created: an answer that has not settled names it under \"wait\" with session_get as the next step, never session_create."},
@@ -3246,6 +3247,8 @@ func buildOperationCatalog() []*operation {
 	// The Orbit Cloud browser (browser_tools.go): any session of the account may read it, and the tools are left out
 	// entirely while the server's browser switch is off.
 	add(gateAlways, browserToolDescriptors(obj)...)
+	// The Orbit Cloud sandboxes (sandbox_tools.go): left out of the tool list while the server's switch is off.
+	add(gateAlways, sandboxToolDescriptors(obj)...)
 	// Always advertised: an agent that cannot see the tool falls back to
 	// Bash(run_in_background), and a session without the runner socket gets a
 	// refusal that says why rather than a silently engine-owned process.
@@ -3983,7 +3986,15 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				},
 				"env": map[string]interface{}{
 					"type":        "object",
-					"description": "Extra environment variables, layered over the agent's own.",
+					"description": "Extra environment variables, layered over the agent's own. Not taken with sandbox.",
+				},
+				"sandbox": map[string]interface{}{
+					"type": "string",
+					"description": "Run the command in this Orbit Cloud sandbox (its id, from sandbox_create or sandbox_list) instead of" +
+						" on this machine: under bash -lc there (sh -c in an image without bash), in /work, with none of this" +
+						" machine's environment, so cwd and env are not taken with it. The output, exit code, bg_output, wakes and" +
+						" the job id you cite are as for any job, and bg_kill kills the command in the sandbox too. The owner's" +
+						" card, when this session's mode asks, shows this command and the sandbox.",
 				},
 			}, "command", "kind"),
 		},
@@ -4690,6 +4701,7 @@ func finishOperationCatalog(ops []*operation) []*operation {
 		{"subagent", subagentCLICapabilities},
 		{"settings", settingsCLICapabilities},
 		{"browser", browserCLICapabilities},
+		{"sandbox", sandboxCLICapabilities},
 		{"account", userCLICapabilities},
 		{"guide", guideCLICapabilities},
 	}
@@ -5633,6 +5645,45 @@ var catalogMetadata = map[string]operationMeta{
 		Intent:          "Ask the account owner to sign in to a site in the Orbit Cloud runner's browser, and wait for their answer.",
 		SuccessEvidence: "A Waiting-on-you card the owner answered: signed in, or not now.",
 		Returns:         "The answer (JSON): requestId, site, answer (SIGNED_IN, NOT_NOW, EXPIRED or WITHDRAWN), leaseReleased, leaseRetaken, message.",
+	},
+
+	// ── Orbit Cloud sandboxes ──
+	"sandbox_create": {
+		Object:          objectSandbox,
+		Intent:          "Create an Orbit Cloud sandbox to run a check that needs root, another OS or a service such as Postgres.",
+		SuccessEvidence: "A receipt with the sandbox's id and state RESOLVING; the session is woken when it is RUNNING or FAILED.",
+		Returns:         "The sandbox (JSON): id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_wake": {
+		Object:          objectSandbox,
+		Intent:          "Wake a stopped sandbox as it was; its checkout is not reseeded and its services are not running.",
+		SuccessEvidence: "A receipt with state WAKING; the session is woken when it is RUNNING.",
+		Returns:         "The sandbox (JSON): id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_list": {
+		Object:          objectSandbox,
+		Intent:          "List the account's sandboxes, running and stopped.",
+		SuccessEvidence: "Each sandbox with its state, disk used, purge date and the session it runs for.",
+		Returns:         "The sandboxes (JSON): sandboxes[] of id, state, stopsAt, purgeAt, failure, seedFailure.",
+	},
+	"sandbox_extend": {
+		Object:          objectSandbox,
+		Intent:          "Add minutes to a running sandbox's time to live, up to 8 hours per run.",
+		SuccessEvidence: "The new stop time (stopsAt).",
+		Returns:         "The sandbox (JSON): id, state, stopsAt.",
+	},
+	"sandbox_stop": {
+		Object:          objectSandbox,
+		Intent:          "Stop a sandbox, keeping its storage until the purge date.",
+		SuccessEvidence: "A receipt naming the purge date (purgeAt).",
+		Returns:         "The sandbox (JSON): id, state, purgeAt.",
+	},
+	"sandbox_delete": {
+		Object:          objectSandbox,
+		Intent:          "Delete a sandbox and its storage, stopping it first if it runs.",
+		Destructive:     true,
+		SuccessEvidence: "A receipt with state DELETING.",
+		Returns:         "The sandbox (JSON): id, state.",
 	},
 
 	// ── the guide ──

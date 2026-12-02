@@ -899,7 +899,10 @@ public enum TranscriptRows {
         // a nested transcript, progress — and must never fold into a run. So does Orbit's own
         // SubAgent (`mcp__orbit__delegate`), which draws the child's steps under the same block
         // (docs/subagent-design.md §6.4), and an Orbit workflow, whose block counts its calls.
+        // Orbit's task and project creation are drawn as their own card ("Create task …"), never behind
+        // a steps line (web: `isGroupableTool` lists the same three names).
         case "AskUserQuestion", "ExitPlanMode", "mcp__orbit__session_create", "Task", "Agent", "Workflow",
+             "mcp__orbit__task_create", "mcp__orbit__task_create_batch", "mcp__orbit__project_create",
              SubagentBlock.toolName, WorkflowBlock.toolName, BgJobCard.toolName,
              // An agent's directory sync is its sync's card, live after the turn ends (DriveSyncCard).
              DriveSyncCard.toolName:

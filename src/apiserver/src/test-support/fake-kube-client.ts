@@ -6,6 +6,8 @@ import {
   KubeUnreachableError,
   type ConfigMap,
   type JsonPatchOperation,
+  type KubeExec,
+  type KubeExecOptions,
   type KubeObject,
   type KubePods,
   type KubeResource,
@@ -14,6 +16,7 @@ import {
   type PersistentVolume,
   type PersistentVolumeClaim,
   type Pod,
+  type SandboxKubeClient,
   type Secret,
   type VolumeAttachment,
 } from '../managed-runners/kube-client';
@@ -39,6 +42,9 @@ import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
  * Pod using it is gone unless `autoDetach` is off), and faults — a create that commits and then
  * times out, one that times out without committing, a server error, or an API server that cannot be
  * reached — consumed in order by the matching call.
+ *
+ * `sandboxClient()` is the sandbox manager's client of the same cluster, with `pods/exec`: each exec
+ * is kept in `execs`, and the test plays the command's side (`onExec`).
  */
 
 /** `drivesecrets`: the Secrets of the files namespace, where the manager writes mount credentials (`driveSecrets`). */
@@ -52,7 +58,26 @@ export type FakeKubeOp =
   | 'list'
   | 'watch'
   | 'getPersistentVolume'
-  | 'listVolumeAttachments';
+  | 'listVolumeAttachments'
+  | 'getClusterClass'
+  | 'exec';
+
+/** One exec the fake opened: what the client sent, and the command's side of the stream for the test to play. */
+export interface FakeExec {
+  pod: string;
+  command: string[];
+  tty: boolean;
+  stdin: Buffer[];
+  stdinClosed: boolean;
+  resizes: Array<{ columns: number; rows: number }>;
+  /** The client dropped the connection. */
+  closed: boolean;
+  stdout(data: string | Buffer): void;
+  stderr(data: string | Buffer): void;
+  exit(exitCode: number): void;
+  /** The connection is lost with no status. */
+  lose(): void;
+}
 
 /** The installed admission webhook: refused, it says why. Throwing is the webhook failing. */
 export type FakeAdmissionWebhook = (request: PodAdmissionRequest) => Promise<{ allowed: boolean; message?: string }>;
@@ -111,6 +136,13 @@ export class FakeKubeCluster {
    * count them. None until set.
    */
   resourceQuota?: { name: string; hard: Partial<Record<'pods' | 'persistentvolumeclaims' | 'secrets', number>> };
+  /** The cluster's RuntimeClasses and StorageClasses by name, which `sandboxClient()` reads (§3's readiness). */
+  readonly runtimeClasses = new Set<string>(['gvisor']);
+  readonly storageClasses = new Set<string>(['sandbox-data-xfs']);
+  /** Every exec opened through `sandboxClient()`, in order. */
+  readonly execs: FakeExec[] = [];
+  /** Plays the command of each new exec; without it an exec stays open until the test ends it. */
+  onExec?: (exec: FakeExec) => void;
   private readonly stores: Record<Kind, Map<string, KubeObject>> = {
     persistentvolumeclaims: new Map(),
     secrets: new Map(),
@@ -155,6 +187,78 @@ export class FakeKubeCluster {
         this.fault('listVolumeAttachments');
         return [...this.volumeAttachments.values()].map((va) => clone(va));
       },
+    };
+  }
+
+  /** The sandbox manager's client of this cluster (construct the cluster with the sandbox namespace). */
+  sandboxClient(options: { delayMs?: number; username?: string } = {}): SandboxKubeClient {
+    const base = this.client(options);
+    return {
+      namespace: this.namespace,
+      persistentVolumeClaims: base.persistentVolumeClaims,
+      pods: base.pods,
+      exec: async (pod, execOptions) => this.exec(pod, execOptions),
+      listVolumeAttachments: base.listVolumeAttachments,
+      runtimeClassExists: async (name) => {
+        this.calls.push({ op: 'getClusterClass', name });
+        this.fault('getClusterClass');
+        return this.runtimeClasses.has(name);
+      },
+      storageClassExists: async (name) => {
+        this.calls.push({ op: 'getClusterClass', name });
+        this.fault('getClusterClass');
+        return this.storageClasses.has(name);
+      },
+    };
+  }
+
+  private exec(name: string, options: KubeExecOptions): KubeExec {
+    this.calls.push({ op: 'exec', kind: 'pods', name });
+    this.fault('exec', 'pods');
+    const pod = this.stores.pods.get(name) as Pod | undefined;
+    if (!pod) throw new KubeApiError(404, 'NotFound', `pods "${name}" not found`);
+    if (pod.status?.phase !== 'Running') throw new KubeApiError(400, 'BadRequest', `cannot exec into a container in pod ${name}, which is not running`);
+    let resolve!: (status: { exitCode: number }) => void;
+    let reject!: (error: Error) => void;
+    const done = new Promise<{ exitCode: number }>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    done.catch(() => undefined);
+    const exec: FakeExec = {
+      pod: name,
+      command: [...options.command],
+      tty: options.tty === true,
+      stdin: [],
+      stdinClosed: false,
+      resizes: [],
+      closed: false,
+      stdout: (data) => options.onStdout?.(Buffer.from(data)),
+      stderr: (data) => options.onStderr?.(Buffer.from(data)),
+      exit: (exitCode) => resolve({ exitCode }),
+      lose: () => reject(new KubeAmbiguousError(`EXEC pods ${name}: the stream ended with no status`)),
+    };
+    this.execs.push(exec);
+    // After the caller has the stream in hand, as a real command's first output comes after the upgrade.
+    setImmediate(() => this.onExec?.(exec));
+    return {
+      write: async (data) => {
+        if (exec.closed) throw new KubeAmbiguousError(`EXEC pods ${name}: the stream is closed`);
+        exec.stdin.push(Buffer.from(data));
+      },
+      closeStdin: () => {
+        exec.stdinClosed = true;
+      },
+      resize: (columns, rows) => {
+        exec.resizes.push({ columns, rows });
+      },
+      pause: () => undefined,
+      resume: () => undefined,
+      close: () => {
+        exec.closed = true;
+        exec.lose();
+      },
+      done,
     };
   }
 

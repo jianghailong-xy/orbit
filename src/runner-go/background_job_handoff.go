@@ -65,14 +65,16 @@ func (j *bgJob) recordLocked(sessionID string) bgJobRecord {
 		OutputSeen:         j.outputSeen,
 		WakeOnStallSeconds: int(j.wakeOnStall / time.Second),
 		StallWakes:         j.stallWakes,
+		Sandbox:            j.sandbox,
 		StallWokenFor:      j.stallWokenFor,
 	}
 }
 
 // runnerSelfUpdatingLocked reports whether the runner is stopping to re-execute into a self-update,
-// with a pool to hand this tailer's jobs to. Caller holds b.mu.
+// with a pool to hand this tailer's jobs to. Never on Windows, where the restart is a new process
+// (selfUpdateHandsOnJobs). Caller holds b.mu.
 func (b *bgTailer) runnerSelfUpdatingLocked() bool {
-	return b.pool != nil && b.runnerStoppingLocked() && errors.Is(context.Cause(b.shutdown), errRunnerSelfUpdate)
+	return selfUpdateHandsOnJobs && b.pool != nil && b.runnerStoppingLocked() && errors.Is(context.Cause(b.shutdown), errRunnerSelfUpdate)
 }
 
 // handOffJobs is the drain of a runner stopping to re-execute into a self-update. A service is killed
@@ -177,6 +179,14 @@ func (b *bgTailer) adoptJobs(jobs []*bgJob) {
 	for _, job := range jobs {
 		jobCtx, cancel := context.WithCancel(b.ctx)
 		job.cancel = cancel
+		if job.sandbox != "" && job.kill != nil {
+			// Its command in the sandbox goes first, as for a job this tailer starts.
+			end := job.kill
+			job.kill = func() {
+				b.killSandboxCommand(job)
+				end()
+			}
+		}
 		b.mu.Lock()
 		b.jobs[job.id] = job
 		b.mu.Unlock()

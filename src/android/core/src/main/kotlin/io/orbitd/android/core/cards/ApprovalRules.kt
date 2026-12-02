@@ -42,10 +42,12 @@ object ApprovalRules {
         "find", "sed")
     /** `python`, `python3`, `python3.12`: interpreters too. */
     private val python = Regex("^python[0-9.]*$")
-    /** Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program. */
+    /** Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program.
+     *  `orbit sandbox`'s rule would cover `orbit sandbox exec`, which runs anything in a sandbox. */
     private val runsGivenCode = mapOf(
         "bun" to setOf("run", "x", "exec", "repl"), "deno" to setOf("run", "eval", "repl", "x"),
-        "npm" to setOf("exec"), "pnpm" to setOf("exec", "dlx"), "yarn" to setOf("exec", "dlx"))
+        "npm" to setOf("exec"), "pnpm" to setOf("exec", "dlx"), "yarn" to setOf("exec", "dlx"),
+        "orbit" to setOf("sandbox"))
     fun remember(tool: String, input: JsonObject): List<PermissionRule> = when {
         tool.isBlank() || tool in asks -> emptyList()
         tool == "Bash" && input.flag("orbitScheduleCheckOnly") -> input.text("command")?.takeIf { it.isNotBlank() }

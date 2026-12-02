@@ -15,8 +15,8 @@ import XCTest
 /// with a count, a title or a seal in it is rendered here with sentinels, which are then put back as
 /// the web template's own interpolations — so the words either side of a number are held too.
 ///
-/// What is NOT compared, deliberately: the provenance badge (`FROM ORBIT`), which this client does
-/// not draw on this card any more than on the confirmation card beside it, and the `ago` words,
+/// What is NOT compared, deliberately: the provenance badge (`FROM ORBIT`), which the browser takes
+/// from the confirmation card's `PROVENANCE_LABEL` rather than declaring it here, and the `ago` words,
 /// which each end takes from its own clock (`RelativeTime.format` here, `ago` there).
 final class StartProjectCardCopyParityTests: XCTestCase {
 
@@ -127,6 +127,16 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         assertDeclares(web, "START_OPENS_COORDINATOR", StartProject.opensCoordinator)
         assertDeclares(web, "START_NOW", StartProject.now)
         assertDeclares(web, "START_YOU", StartProject.you)
+        // The conversation's preview (docs/design/start-card-system.md, 1.1).
+        assertDeclares(web, "START_VIEW_DETAILS_AND_ACT", StartProject.viewDetailsAndAct)
+        assertDeclares(web, "START_VIEW_DETAILS", StartProject.viewDetails)
+        // The foot of the one-column plan preview (section 4, rule 3).
+        assertDeclares(web, "START_OPEN_WHOLE_GRAPH", StartProject.openWholeGraph)
+        // The landing check row on a main line (section 5).
+        assertDeclares(web, "RUN_LANDING_CHECK_NOT_USED", RunSettings.landingCheckNotUsed)
+        assertSentence(web, StartProject.previewSummary(Self.title, criteria: Self.count, tasks: 24),
+                       [(Self.title, "${title}"), ("\(Self.count) criteria", "${criteria} criteria"),
+                        ("24 tasks", "${tasks} tasks")], "the preview's summary line")
         // What still comes to the owner, and whose settings these are.
         assertDeclares(web, "START_COMES_TO_YOU", StartProject.comesToYou)
         assertDeclares(web, "START_DECIDE_DONE", StartProject.decideDone)
@@ -160,7 +170,7 @@ final class StartProjectCardCopyParityTests: XCTestCase {
             "...(draft.line === 'PROJECT_BRANCH' ? {",
             "{draft.line === null ? (",
             "<div className=\"start-card-hint\">{START_NO_LINE}</div>",
-            "{draft.line !== null && draft.deliveryMode !== null ? (",
+            "{draft.line === 'MAIN' && draft.deliveryMode !== null ? (",
             "{draft.line !== null ? <div className=\"start-card-row\" data-landing-check=\"true\">",
         ] {
             XCTAssertTrue(card.contains(literal), "\(Self.card) no longer says \(literal)")
@@ -278,6 +288,9 @@ final class StartProjectCardCopyParityTests: XCTestCase {
         assertDeclares(web, "RUN_MERGE_CHECK_SET", RunSettings.mergeCheckSet)
         assertDeclares(web, "RUN_MERGE_CHECK_NONE", RunSettings.mergeCheckNone)
         assertDeclares(web, "RUN_MERGE_CHECK_NONE_SAYS", RunSettings.mergeCheckNoneSays)
+        assertDeclares(web, "RUN_MERGE_CHECK_TIMEOUT", RunSettings.mergeCheckTimeout)
+        assertDeclares(web, "RUN_MERGE_CHECK_TIMEOUT_UNIT", RunSettings.mergeCheckTimeoutUnit)
+        assertDeclares(web, "RUN_MERGE_CHECK_TIMEOUT_HINT", RunSettings.mergeCheckTimeoutHint)
         assertSentence(web, RunSettings.tasksAtATime(Self.count),
                        [("tasks", "${count === 1 ? 'task' : 'tasks'}")], "the words after the number")
         XCTAssertEqual(RunSettings.tasksAtATime(1), "task at a time")

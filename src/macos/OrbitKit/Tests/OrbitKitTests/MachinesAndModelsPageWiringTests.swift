@@ -305,6 +305,32 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         XCTAssertTrue(code(try appSource("RunnersModel.swift")).contains("self.api.denyDevice(userCode: userCode)"))
     }
 
+    /// The sheet a register link opens is the web /enroll page, not form rows: the mark over a title,
+    /// and a request that is gone — a 404 on the lookup or on a press — says the link has expired and
+    /// offers `orbit register` to copy, where it used to print the server's "not found or expired".
+    func testARegisterLinkOpensTheEnrollPageAndAGoneRequestSaysTheLinkExpired() throws {
+        let sheet = code(try appSource("Views/AddRunnerSheet.swift"))
+        try assertInOrder(sheet, ["if enrollCode != nil {", "linkPage", "} else {", "Form {"], "a link's page in place of the form")
+        let page = try slice(sheet, from: "private var linkPage: some View {", to: "private struct EnrollMark: View {")
+        try assertInOrder(page, ["EnrollMark(state: linkMark)", "linkContent",
+                                 "if gone { return .expired }",
+                                 "if gone {", "linkTitle(RunnerPageCopy.RUNNER_ENROLL_EXPIRED)",
+                                 "RunnerPageCopy.RUNNER_ENROLL_EXPIRED_DETAIL", "RegisterCommandButton()",
+                                 "linkTitle(RunnerPageCopy.RUNNER_DEVICE_APPROVED)",
+                                 "linkTitle(RunnerPageCopy.RUNNER_DEVICE_DENIED)",
+                                 "pendingRequest(device, name: name)",
+                                 "RunnerPageCopy.RUNNER_ENROLL_REREGISTER_TITLE : RunnerPageCopy.RUNNER_ENROLL_TITLE",
+                                 "RunnerPageCopy.RUNNER_ENROLL_CODE_HINT",
+                                 "decide(approve: true)", "decide(approve: false)",
+                                 "RunnerPageCopy.RUNNER_ENROLL_NOTE"],
+                          "the link's page")
+        XCTAssertTrue(sheet.contains("PlatformPasteboard.copyString(\"orbit register\")"))
+        XCTAssertEqual(sheet.components(separatedBy: "if failure.gone, enrollCode != nil { gone = true } else { message = failure.reason }").count - 1,
+                       2, "a lookup and a press both turn a gone request into the expired page")
+        let model = code(try appSource("RunnersModel.swift"))
+        XCTAssertTrue(model.contains("if case APIError.http(status: 404, _) = error { gone = true }"))
+    }
+
     /// The list's own move and delete, a move saved as the web list's drag order is, and a delete
     /// that asks first. The list does not show an Edit button.
     func testListReordersAndRemovesAfterAsking() throws {
@@ -340,7 +366,12 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     /// → Resources → Capacity → Engines → Workspaces → About → Rotate Token… → Remove Runner.
     func testTheSectionsComeInTheMocksOrder() throws {
         let page = try detail()
-        let body = try slice(page, from: "Form {", to: ".formStyle(.grouped)")
+        let wholeBody = try slice(page, from: "Form {", to: ".formStyle(.grouped)")
+        // The Mac follows the web (Resources, Engines, Capacity); the iPhone keeps the mocks' order.
+        let macBlock = try slice(wholeBody, from: "#if os(macOS)\n            if managedWaiting {", to: "#else\n")
+        try assertInOrder(macBlock, ["resourcesSection(workspaces, now: now)", "enginesSection(offline: offline, now: now)",
+                                     "capacitySection(now: now)"], "the Mac's sections")
+        let body = wholeBody.replacingOccurrences(of: macBlock, with: "")
         try assertInOrder(body, ["head(now: now)", "if !items.isEmpty {", "attentionSection(items, now: now)",
                                  "resourcesSection(workspaces, now: now)", "capacitySection(now: now)", "enginesSection(offline: offline, now: now)",
                                  "workspacesSection(workspaces)", "aboutSection(now: now)", "rotateSection",
@@ -366,6 +397,13 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                       "Text(statusLine(now: now))", "RunnerPageFormat.hostLine(runner, managed: managedRow != nil)",
                       ".listRowBackground(Color.clear)"] {
             XCTAssertTrue(head.contains(piece), "the head lost \(piece)")
+        }
+        // The Mac's head follows the web: no tile, the presence in the status pill beside the name.
+        let macHead = try slice(head, from: "#if os(macOS)\n            VStack(alignment: .leading, spacing: 6) {", to: "#else\n")
+        XCTAssertFalse(macHead.contains("RunnerMachineTile"), "the Mac's head has no icon tile")
+        for piece in ["RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)",
+                      "Text(statusLine(now: now))", "Text(host)"] {
+            XCTAssertTrue(macHead.contains(piece), "the Mac's head lost \(piece)")
         }
     }
 

@@ -104,9 +104,15 @@ class DriveChatDeviceTest {
         SystemClock.sleep(600)
         capture("10a-title-menu")
         compose.onNodeWithTag("chat-new").performClick()
-        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 && exists("drive-chat-folder-chip") }
-        await { exists("drive-chat-runs-on") }
-        compose.onNodeWithText("Folder · Scans").assertExists()
+        // Board drive-chat 03: only the examples over the session page's whole composer, the scope line under it, no → in the head, ✕ kept.
+        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 && exists("drive-chat-scope") }
+        compose.onNodeWithText("In Scans").assertExists()
+        compose.onAllNodesWithTag("drive-chat-runs-on").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-folder-chip").assertCountEquals(0)
+        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(0)
+        compose.onNodeWithTag("chat-close").assertExists()
+        compose.onNodeWithTag("composer-mode").assertExists()
+        compose.onNodeWithTag("composer-model").assertExists()
         SystemClock.sleep(1200)
         capture("10-new-chat-half")
         // Frame 11: back to the chat, full height: the turn, its note, and its change card with Undo.
@@ -157,8 +163,9 @@ class DriveChatDeviceTest {
         login("""{"driveChats":[],"driveCloud":{"state":"READY"}}""")
         openDrive()
         compose.onNodeWithTag("chat-fab").performClick()
-        await { exists("drive-chat-runs-on") && compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
+        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
         compose.onAllNodesWithText("Runs in").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-runs-on").assertCountEquals(0)
         SystemClock.sleep(1200)
         capture("a-empty-chat")
         control("""{"driveCloud":{"state":"ASLEEP","online":false}}""")

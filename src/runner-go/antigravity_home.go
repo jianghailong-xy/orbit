@@ -155,6 +155,7 @@ func antigravityPermissionRules(job *ClaimedSession, orbitExe string) (allow, de
 		orbitCLIPermissionExecutable(orbitExe),
 		job.AllowOrchestration && strings.TrimSpace(job.OrchestrationToken) != "",
 		job.BrowserEnabled,
+		job.SandboxEnabled,
 	)...)
 	for _, rule := range rules {
 		allow = appendUnique(allow, antigravityRule(rule, false)...)
@@ -369,7 +370,7 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 			_, err := os.Lstat(path)
 			switch {
 			case err == nil:
-				return fmt.Errorf("refusing to start Antigravity: the checkout's %s may run commands outside Orbit's permission policy (agy runs it in every mode). Remove it, or run this session in Auto or Bypass permissions", path)
+				return fmt.Errorf("refusing to start Antigravity: the checkout's %s may run commands outside Orbit's permission policy (agy runs it in every mode). Switch this session to Auto (or Bypass) permissions, or remove it if you don't need it", path)
 			case !errors.Is(err, os.ErrNotExist):
 				return fmt.Errorf("cannot safely inspect %s: %w", path, err)
 			}

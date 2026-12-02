@@ -473,6 +473,46 @@ done
 # it, runner.imageRevision names the commit that image was built from and runner.imageVersion the release it reports:
 # Kubernetes has no other way to know which build a hosted runner should be on, and offers Update Now only when it knows.
 env_value() { sed -n "s/^$1=//p" .env | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
+# Every string value of a JSON file, one per line as <path><TAB><value>, the path being its object keys joined by dots
+# (an array's members are "[]"): runner.image and sandbox.defaultImage.image are told apart by it, which a pattern over
+# the file's lines cannot do. Any awk, mawk included; the file is read whole, however it is laid out.
+json_strings() {
+  awk 'BEGIN { RS = "\001" } { s = s $0 } END {
+    n = length(s); d = 0; i = 1
+    while (i <= n) {
+      c = substr(s, i, 1)
+      if (c == "{" || c == "[") { d++; obj[d] = (c == "{"); key[d] = (c == "{" ? "" : "[]"); want[d] = obj[d] }
+      else if (c == "}" || c == "]") d--
+      else if (c == ",") { if (obj[d]) want[d] = 1 }
+      else if (c == ":") want[d] = 0
+      else if (c == "\"") {
+        j = i + 1; v = ""
+        while (j <= n) { e = substr(s, j, 1); if (e == "\\") { v = v e substr(s, j + 1, 1); j += 2; continue } if (e == "\"") break; v = v e; j++ }
+        if (obj[d] && want[d]) key[d] = v
+        else { p = ""; for (k = 1; k <= d; k++) p = p (k > 1 ? "." : "") key[k]; print p "\t" v }
+        i = j
+      }
+      i++
+    }
+  }' "$1"
+}
+# The values a JSON file holds at one path, one per line.
+json_at() { json_strings "$1" | awk -F '\t' -v path="$2" '$1 == path { print $2 }'; }
+# The managed runners' profile, where this host runs them on Kubernetes: its .env switches them on, and profile.json in
+# ORBIT_MANAGED_RUNNERS_DIR names that backend. Empty otherwise.
+K8S_PROFILE=""
+if [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]; then
+  mr_dir="$(env_value ORBIT_MANAGED_RUNNERS_DIR)"
+  case "$mr_dir" in
+    "") ;;
+    /*) ;;
+    *) mr_dir="$DIR/${mr_dir#./}" ;;
+  esac
+  if [ -n "$mr_dir" ] && [ -f "$mr_dir/profile.json" ] \
+    && grep -Eq '"backend"[[:space:]]*:[[:space:]]*"kubernetes"' "$mr_dir/profile.json"; then
+    K8S_PROFILE="$mr_dir/profile.json"
+  fi
+fi
 MR_PROFILE=""
 MR_FROM=""
 # Each of the three fields beside runner.image: the value this deploy gives it (empty leaves it alone), the one the
@@ -482,59 +522,81 @@ MR_FIELDS=(imageRevision imageVersion previousImage)
 MR_ANY_CHANGE=0
 # 1 when the image being replaced is not pinned by digest, so the profile is to be left with no previousImage.
 MR_DROP_PREVIOUS=0
-if [ -n "$MR_IMAGE" ] && [ "$(env_value ORBIT_MANAGED_RUNNERS_ENABLED)" = true ]; then
-  mr_dir="$(env_value ORBIT_MANAGED_RUNNERS_DIR)"
-  case "$mr_dir" in
-    "") ;;
-    /*) ;;
-    *) mr_dir="$DIR/${mr_dir#./}" ;;
-  esac
-  if [ -n "$mr_dir" ] && [ -f "$mr_dir/profile.json" ] \
-    && grep -Eq '"backend"[[:space:]]*:[[:space:]]*"kubernetes"' "$mr_dir/profile.json"; then
-    if [ "$(grep -cE '"image"[[:space:]]*:' "$mr_dir/profile.json")" != 1 ]; then
-      refuse "error: $mr_dir/profile.json names an image in more than one place, so this deploy cannot tell which is" \
-        "       runner.image. Set runner.image to $MR_IMAGE by hand, or make it the only \"image\"."
-    fi
-    for field in "${MR_FIELDS[@]}"; do
-      if [ "$(grep -cE "\"$field\"[[:space:]]*:" "$mr_dir/profile.json")" -gt 1 ]; then
-        refuse "error: $mr_dir/profile.json names $field in more than one place. Leave one, runner.$field."
-      fi
-    done
-    MR_PROFILE="$mr_dir/profile.json"
-    MR_FROM="$(sed -nE 's/.*"image"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$MR_PROFILE")"
-    if [ "$MR_FROM" != "$MR_IMAGE" ]; then
-      # The shape the apiserver's profile check asks of previousImage (PINNED_IMAGE, managed-runner-profile.ts).
-      if [[ "$MR_FROM" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then MR_WANT[previousImage]="$MR_FROM"; else MR_DROP_PREVIOUS=1; fi
-    fi
-    for field in "${MR_FIELDS[@]}"; do
-      MR_HAS[$field]="$(sed -nE "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\\1/p" "$MR_PROFILE")"
-      MR_CHANGES[$field]=0
-      if [ -n "${MR_WANT[$field]}" ] && [ "${MR_HAS[$field]}" != "${MR_WANT[$field]}" ]; then MR_CHANGES[$field]=1; MR_ANY_CHANGE=1; fi
-    done
-    echo "==> The hosted runners' image, in $MR_PROFILE"
-    if [ "$MR_FROM" = "$MR_IMAGE" ]; then
-      echo "    managed-runner   unchanged"
-    else
-      echo "    managed-runner   $MR_FROM"
-      echo "                  -> $MR_IMAGE"
-    fi
-    for field in "${MR_FIELDS[@]}"; do
-      [ -n "${MR_WANT[$field]}" ] || continue
-      if [ "${MR_CHANGES[$field]}" = 1 ]; then
-        printf '    %-16s %s\n' "$field" "${MR_HAS[$field]:-(none)}"
-        echo "                  -> ${MR_WANT[$field]}"
-      else
-        printf '    %-16s unchanged\n' "$field"
-      fi
-    done
-    if [ "$MR_DROP_PREVIOUS" = 1 ]; then
-      printf '    %-16s %s\n' previousImage "none: $MR_FROM is not pinned by digest"
-    fi
-    if [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE" = 1 ]; then
-      echo "    The profile is changed before the apiserver is replaced, which reads it as it starts. Each hosted runner"
-      echo "    moves onto it once it is idle: drained, and woken at once on the new image, on the same volume."
-    fi
+if [ -n "$MR_IMAGE" ] && [ -n "$K8S_PROFILE" ]; then
+  # runner.image, by its path: the sandboxes' section has an "image" of its own (sandbox.defaultImage.image), which this
+  # deploy never writes.
+  MR_FROM="$(json_at "$K8S_PROFILE" runner.image)"
+  from_pattern="$(printf '%s' "$MR_FROM" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
+  if [ -z "$MR_FROM" ] || [ "$(printf '%s\n' "$MR_FROM" | wc -l)" != 1 ] \
+    || [ "$(grep -oE "\"image\"[[:space:]]*:[[:space:]]*\"$from_pattern\"" "$K8S_PROFILE" | wc -l)" != 1 ]; then
+    refuse "error: $K8S_PROFILE does not name runner.image once, as an image no other \"image\" in it names, so this" \
+      "       deploy cannot tell which to set. Set runner.image to $MR_IMAGE by hand."
   fi
+  for field in "${MR_FIELDS[@]}"; do
+    if [ "$(grep -cE "\"$field\"[[:space:]]*:" "$K8S_PROFILE")" -gt 1 ]; then
+      refuse "error: $K8S_PROFILE names $field in more than one place. Leave one, runner.$field."
+    fi
+  done
+  MR_PROFILE="$K8S_PROFILE"
+  if [ "$MR_FROM" != "$MR_IMAGE" ]; then
+    # The shape the apiserver's profile check asks of previousImage (PINNED_IMAGE, managed-runner-profile.ts).
+    if [[ "$MR_FROM" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then MR_WANT[previousImage]="$MR_FROM"; else MR_DROP_PREVIOUS=1; fi
+  fi
+  for field in "${MR_FIELDS[@]}"; do
+    MR_HAS[$field]="$(sed -nE "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\\1/p" "$MR_PROFILE")"
+    MR_CHANGES[$field]=0
+    if [ -n "${MR_WANT[$field]}" ] && [ "${MR_HAS[$field]}" != "${MR_WANT[$field]}" ]; then MR_CHANGES[$field]=1; MR_ANY_CHANGE=1; fi
+  done
+  echo "==> The hosted runners' image, in $MR_PROFILE"
+  if [ "$MR_FROM" = "$MR_IMAGE" ]; then
+    echo "    managed-runner   unchanged"
+  else
+    echo "    managed-runner   $MR_FROM"
+    echo "                  -> $MR_IMAGE"
+  fi
+  for field in "${MR_FIELDS[@]}"; do
+    [ -n "${MR_WANT[$field]}" ] || continue
+    if [ "${MR_CHANGES[$field]}" = 1 ]; then
+      printf '    %-16s %s\n' "$field" "${MR_HAS[$field]:-(none)}"
+      echo "                  -> ${MR_WANT[$field]}"
+    else
+      printf '    %-16s unchanged\n' "$field"
+    fi
+  done
+  if [ "$MR_DROP_PREVIOUS" = 1 ]; then
+    printf '    %-16s %s\n' previousImage "none: $MR_FROM is not pinned by digest"
+  fi
+  if [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE" = 1 ]; then
+    echo "    The profile is changed before the apiserver is replaced, which reads it as it starts. Each hosted runner"
+    echo "    moves onto it once it is idle: drained, and woken at once on the new image, on the same volume."
+  fi
+fi
+
+# The sandboxes' two images (docs/sandbox-design.md §4.3, §4.5), where the profile has a sandbox section: sandbox.baseImage,
+# every run Pod's, and sandbox.defaultImage.image, a sandbox_create's that names none. The node pulls both by digest from
+# the registry (deploy/two-stage/publish-sandbox-images.sh pushed them), so a profile naming one the registry does not
+# serve would start an apiserver whose every sandbox fails. It is refused before anything changes, on every deploy and
+# plan, the switch on or off. This deploy never writes either: the operator does, from the publish script's output.
+if [ -n "$K8S_PROFILE" ] && json_strings "$K8S_PROFILE" | grep -q '^sandbox\.'; then
+  echo "==> The sandboxes' images, in $K8S_PROFILE"
+  for path in sandbox.baseImage sandbox.defaultImage.image; do
+    ref="$(json_at "$K8S_PROFILE" "$path")"
+    if ! [[ "$ref" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; then
+      refuse "error: $K8S_PROFILE's $path is ${ref:-missing}, not an image pinned by digest (<repository>@sha256:<64 hex>)." \
+        "       Write it from deploy/two-stage/publish-sandbox-images.sh's output for the release, then deploy again."
+    fi
+    if ! out="$(docker manifest inspect --insecure "$ref" 2>&1 >/dev/null)"; then
+      case "$out" in
+        *"no such manifest"*|*"manifest unknown"*|*"not found"*)
+          refuse "error: $K8S_PROFILE's $path, $ref, is not in its registry. Publish the release's sandbox images" \
+            "       (ORBIT_REGISTRY=<registry> deploy/two-stage/publish-sandbox-images.sh <tag>, on the build host) and write" \
+            "       the digests it prints into the profile, or remove the profile's sandbox section." ;;
+        *)
+          refuse "error: could not ask the registry whether $K8S_PROFILE's $path, $ref, is there: $out" ;;
+      esac
+    fi
+    printf '    %-26s %s: in the registry\n' "$path" "$ref"
+  done
 fi
 
 # Every image, before anything changes. Each comes from the registry, or this release is not one this host can run.
@@ -582,6 +644,8 @@ if [ -n "$MR_PROFILE" ] && { [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE"
   from_pattern="$(printf '%s' "$MR_FROM" | sed 's/[][\.*^$+?(){}]/\\&/g')"
   sed -E "s|(\"image\"[[:space:]]*:[[:space:]]*)\"$from_pattern\"|\\1\"$MR_IMAGE\"|" "$backup" >"$MR_PROFILE.new"
   want_lines="$(wc -l <"$backup")"
+  # runner.image's own member, by the value it now has: the sandboxes' "image" names another one.
+  runner_image="\"image\"[[:space:]]*:[[:space:]]*\"$(printf '%s' "$MR_IMAGE" | sed 's/[][\.*^$+?(){}|]/\\&/g')\""
   for field in "${MR_FIELDS[@]}"; do
     [ "${MR_CHANGES[$field]}" = 1 ] || continue
     want="${MR_WANT[$field]}"
@@ -591,8 +655,8 @@ if [ -n "$MR_PROFILE" ] && { [ "$MR_FROM" != "$MR_IMAGE" ] || [ "$MR_ANY_CHANGE"
       sed -E -i "s|(\"$field\"[[:space:]]*:[[:space:]]*)[^,}]*|\\1\"$want\"|" "$MR_PROFILE.new"
     else
       # A new line before the image's own, indented as it is; a profile written on one line gets it inline.
-      sed -E -i -e "s|^([[:space:]]+)(\"image\"[[:space:]]*:)|\\1\"$field\": \"$want\",\n\\1\\2|" \
-        -e t -e "s|(\"image\"[[:space:]]*:)|\"$field\": \"$want\", \\1|" "$MR_PROFILE.new"
+      sed -E -i -e "s|^([[:space:]]+)($runner_image)|\\1\"$field\": \"$want\",\n\\1\\2|" \
+        -e t -e "s|($runner_image)|\"$field\": \"$want\", \\1|" "$MR_PROFILE.new"
       if [ "$(wc -l <"$MR_PROFILE.new")" = $((want_lines + 1)) ]; then want_lines=$((want_lines + 1)); fi
     fi
   done

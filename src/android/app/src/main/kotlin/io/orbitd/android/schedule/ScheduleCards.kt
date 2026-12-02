@@ -25,6 +25,7 @@ import io.orbitd.android.core.schedule.ConditionDisplay
 import io.orbitd.android.core.schedule.ConditionView
 import io.orbitd.android.core.schedule.ScheduleCard
 import io.orbitd.android.core.schedule.ScheduleChangeOpening
+import io.orbitd.android.core.schedule.ScheduleConditionCopy
 import io.orbitd.android.core.schedule.ScheduleChangeRecord
 import io.orbitd.android.core.schedule.ScheduleCopy
 import io.orbitd.android.core.schedule.ScheduleCopy as SC
@@ -109,7 +110,8 @@ fun ScheduleCreateCard(card: ScheduleCard, panel: Boolean = false, decide: suspe
     val zone = java.util.TimeZone.getDefault().id
     val whenText = card.`when`?.let { ScheduleDisplay.createWhen(it, Instant.now(), zone) }
     // A WHEN rule's When lines: the server's, else worked out from the rule.
-    val conditionLines = card.`when`?.let { w -> w.rule.condition?.let { w.condition ?: ConditionDisplay.whenLines(it, runner = null) } }
+    val conditionLines = card.`when`?.let { w -> w.rule.condition?.let { w.condition ?: ConditionDisplay.whenLines(it, runner = null,
+        diagnosticCommands = (w.rule as? ScheduleRule.When)?.diagnosticCommands.orEmpty()) } }
     CardBox(tag = "schedule-create-card") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -134,6 +136,13 @@ fun ScheduleCreateCard(card: ScheduleCard, panel: Boolean = false, decide: suspe
                             conditionLines.awake?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
                             Spacer(Modifier.height(2.dp))
                             ConditionCommandBox(conditionLines.command)
+                            conditionLines.diagnostics?.takeIf { it.commands.isNotEmpty() }?.let { d ->
+                                // §7: the commands its runs may run with nobody asked, approved by the same press.
+                                Column(Modifier.testTag("schedule-create-when-diagnostics"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(d.label, style = MaterialTheme.typography.bodyMedium, color = secondary)
+                                    d.commands.forEach { ConditionCommandBox(it) }
+                                }
+                            }
                         }
                     }
                 } else whenText?.let { w ->
@@ -186,6 +195,16 @@ fun ScheduleEnvelopeCard(card: ScheduleCard, scheduleTitle: String?, ruleNow: Sc
                     // changing what was approved.
                     text.now?.let { now -> FactRow(SC.EnvelopeCard.now) { ConditionCommandBox(now.text) } }
                     FactRow(SC.EnvelopeCard.asked) { ConditionCommandBox(text.asked.text) }
+                } else if (card.envelope?.widens?.contains("DIAGNOSTIC_COMMANDS") == true) {
+                    // New diagnostic commands: each side lists its commands verbatim, one box a line.
+                    val boxes: @Composable (String) -> Unit = { side ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (side == ScheduleConditionCopy.diagnosticsNone) Text(side, style = MaterialTheme.typography.bodyMedium)
+                            else side.split("; ").forEach { ConditionCommandBox(it) }
+                        }
+                    }
+                    text.now?.let { now -> FactRow(SC.EnvelopeCard.now) { boxes(now.text) } }
+                    FactRow(SC.EnvelopeCard.asked) { boxes(text.asked.text) }
                 } else {
                     text.now?.let { now -> FactRow(SC.EnvelopeCard.now) { Text(now.text, style = MaterialTheme.typography.bodyMedium) } }
                     FactRow(SC.EnvelopeCard.asked) {
@@ -288,6 +307,10 @@ fun ScheduleRunStrip(schedule: ScheduleView, run: ScheduleRunView, condition: Co
             val text = if (notStarted) ScheduleRunStatusDisplay.strip(run, schedule.accessLevel, zone)
                 else ScheduleDisplay.runStripText(run.plannedAt, run.startedAt, schedule.accessLevel, zone)
             Text(text, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        ConditionDisplay.refusedText(run)?.let {
+            Text(it, Modifier.testTag("schedule-run-refused"), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

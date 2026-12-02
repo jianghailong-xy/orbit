@@ -26,6 +26,8 @@ var (
 )
 
 type openCodeTurnResult struct {
+	// Model is the id the turn ran with (job.Agent.Model), read when it fails (opencode_free_models.go).
+	Model            string
 	Status           string
 	Result           string
 	Subtype          string
@@ -420,7 +422,7 @@ func openCodeCommandArgs(job *ClaimedSession, execDir string, filePaths []string
 }
 
 func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn) openCodeTurnResult {
-	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID}
+	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
 	if ctx.Err() != nil {
 		return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
 	}
@@ -491,6 +493,7 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 		envWiki:                           wikiEnv(job.WikiDisabled),
 		envDocuments:                      documentsEnv(job.DocumentsDisabled),
 		envBrowser:                        browserEnv(job.BrowserEnabled),
+		envSandbox:                        sandboxEnv(job.SandboxEnabled),
 		envWorkflows:                      workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun:                    scheduleRunEnv(job.ScheduleRun),
 		envOrchestrationToken:             job.OrchestrationToken,
@@ -648,7 +651,11 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 		}
 		result.Status, result.Subtype, result.Error = stFailed, "error", message
 		if message != "" {
-			emit(evError, map[string]interface{}{"message": message})
+			payload := map[string]interface{}{"message": message}
+			if isOpenCodeFreeModelFailure(result.Model, message) {
+				payload["code"], payload["model"] = freeModelUnavailableCode, result.Model
+			}
+			emit(evError, payload)
 		}
 	}
 }
@@ -931,6 +938,7 @@ func openCodeConfigContent(job *ClaimedSession, scratchDir, agentName string, es
 			envWiki:                     wikiEnv(job.WikiDisabled),
 			envDocuments:                documentsEnv(job.DocumentsDisabled),
 			envBrowser:                  browserEnv(job.BrowserEnabled),
+			envSandbox:                  sandboxEnv(job.SandboxEnabled),
 			envWorkflows:                workflowsEnv(job.WorkflowsDisabled),
 			envScheduleRun:              scheduleRunEnv(job.ScheduleRun),
 			envOrchestrationToken:       job.OrchestrationToken,

@@ -122,6 +122,22 @@ func (s *bgJobService) requestSetsEnv(spec bgJobSpec) bool {
 // cardInput is what the owner reads on the card: everything that decides what the job does, and that it runs
 // outside the engine's sandbox, which nothing else about a shell command says.
 func (s *bgJobService) cardInput(spec bgJobSpec) map[string]interface{} {
+	if spec.Sandbox != "" {
+		// The command as it runs there, and where (§7.3): the card never shows `orbit sandbox exec`, which is how the
+		// runner reaches the sandbox and would read as a grant for anything. `sandbox` is what the server scopes an
+		// "always allow" from this card by: to sandboxes alone (apiserver common/permission-rules.ts).
+		input := map[string]interface{}{
+			"command": spec.Command,
+			"cwd":     sandboxJobDir,
+			"kind":    spec.Kind,
+			"runsOn":  "sandbox " + spec.Sandbox,
+			"sandbox": spec.Sandbox,
+		}
+		if spec.Description != "" {
+			input["description"] = spec.Description
+		}
+		return input
+	}
 	input := map[string]interface{}{
 		"command": spec.Command,
 		"cwd":     spec.Dir,
@@ -445,9 +461,10 @@ func (s *bgJobService) startOwnerWait(args map[string]interface{}) bgSocketRespo
 	// The browser switch too, which browser_request_sign_in is served under (browser_tools.go).
 	job := s.currentJob()
 	browserOn := job != nil && job.BrowserEnabled
-	command := fmt.Sprintf("{ rm -f %s && ORBIT_AGENT_ID=%s ORBIT_TASK_ID=%s %s=%s %s=%s %s=%s %s= %s mcp; } < %s",
+	sandboxOn := job != nil && job.SandboxEnabled
+	command := fmt.Sprintf("{ rm -f %s && ORBIT_AGENT_ID=%s ORBIT_TASK_ID=%s %s=%s %s=%s %s=%s %s=%s %s= %s mcp; } < %s",
 		shellQuote(file.Name()), shellQuote(s.agentID), shellQuote(s.taskID),
-		envMCPOrchestration, orchestrationEnv(s.allowOrchestration), envBrowser, browserEnv(browserOn),
+		envMCPOrchestration, orchestrationEnv(s.allowOrchestration), envBrowser, browserEnv(browserOn), envSandbox, sandboxEnv(sandboxOn),
 		envMCPTools, shellQuote(name), envMCPCallTimeout,
 		shellQuote(exe), shellQuote(file.Name()))
 	status, err := s.bg.startJob(bgJobSpec{

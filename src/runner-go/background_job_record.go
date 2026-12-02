@@ -50,6 +50,9 @@ type bgJobRecord struct {
 	WakeOnStallSeconds int       `json:"wakeOnStallSeconds,omitempty"`
 	StallWakes         int       `json:"stallWakes,omitempty"`
 	StallWokenFor      time.Time `json:"stallWokenFor"`
+	// Sandbox is the sandbox a bg_run {sandbox} job's command runs in, so the next image's kill of it reaches the
+	// sandbox too (killSandboxCommand). An image that predates it reads none, and ends only the CLI.
+	Sandbox string `json:"sandbox,omitempty"`
 }
 
 func bgJobRecordPath(sessionID, jobID string) string {

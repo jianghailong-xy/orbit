@@ -22,8 +22,8 @@ or infer permission from available credentials. Local fixtures are preparation e
 ## Image and build
 
 [Dockerfile](image/Dockerfile) pins the base images by digest, Go 1.27.1, Node 26.10.0, a dated Debian
-package snapshot and every engine Orbit runs: Codex 0.172.0, Claude Code 2.1.333 (which also runs
-Anthropic-dialect API keys, DeepSeek's included), OpenCode 1.19.6, Kimi Code 2.8.1, Antigravity CLI 1.5.21,
+package snapshot and every engine Orbit runs: Codex 0.173.0, Claude Code 2.1.334 (which also runs
+Anthropic-dialect API keys, DeepSeek's included), OpenCode 1.19.6, Kimi Code 2.8.1, Antigravity CLI 1.5.22,
 Cursor CLI 2026.10.14-941492e and DeepSeek Harness 0.2.0-rc.2. [pins.json](image/pins.json) records each
 pin and where its digest comes from. Kimi Code and Antigravity CLI are fetched by URL and checked against
 the SHA-256/SHA-512 their publishers' manifests give; Codex, Claude Code and OpenCode are their npm
@@ -238,7 +238,10 @@ admission reserves from; the lifecycle budgets include the idle interval before 
 sleep, how often an intent waiting for capacity looks again, and how long a stop for sleep may take
 before the delay is reported. The test owner supplies every value. Without a valid
 profile the feature reports itself unavailable and nothing is reconciled. Only the authorized isolated
-test apiserver may set these variables; no default entry point does. The optional `backend` field
+test apiserver may set these variables; no default entry point does. The optional `sandbox` section (Orbit Cloud sandboxes, docs/sandbox-design.md §3–§5) is shaped like
+[manager-profile-sandbox.example.json](manager-profile-sandbox.example.json), which holds only that section: paste it under
+`sandbox` in an actual profile. Absent, the environment has no sandboxes, whatever
+`ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED` says. The optional `backend` field
 names the run backend: absent or `kubernetes` is this Kubernetes environment; `docker` is one host's
 Docker, reached only through the restricted Docker channel — its profile shape is
 [docker-channel/manager-profile.example.json](docker-channel/manager-profile.example.json), and the

@@ -390,10 +390,11 @@ describe('a new chat (board ②, drive-chat 02)', () => {
     expect(document.querySelector('.wk-chat-run'), 'no Runs on line').toBeNull();
     expect(document.querySelector('.wk-chat-choose, .wk-chat-pick'), 'no workspace picker').toBeNull();
     expect(document.querySelector('.wk-chat-empty'), 'no empty-state words').toBeNull();
-    expect(field().getAttribute('placeholder')).toBe('Ask about your files, or say how to sort them');
-    // The composer is + and Send: no mode, model, account or gauges (owner Q2 A).
+    expect(field().getAttribute('placeholder')).toBe('Ask about your files');
+    // The composer is the session page's whole composer: the mode and the model stay (owner 12-02).
     const toolbar = document.querySelector('.wk-chat-composer .composer-toolbar')!;
-    expect(toolbar.querySelector('.composer-pill, .composer-model-chip, .composer-usage')).toBeNull();
+    expect(toolbar.querySelector('.composer-model-chip')).toBeTruthy();
+    expect(toolbar.querySelector('.composer-pill')).toBeTruthy();
     expect(toolbar.querySelector('.composer-attach-btn')).toBeTruthy();
     expect(byLabel('Send')).toBeTruthy();
     const examples = [...document.querySelectorAll<HTMLButtonElement>('.wk-chat-examples.is-rows .wk-chat-example')];
@@ -411,8 +412,9 @@ describe('a new chat (board ②, drive-chat 02)', () => {
   it('works on the first chat, before the hidden workspace exists: no workspace read, the seed\'s model, and a create that names no workspace', async () => {
     expect(chats.workspace).toBeNull();
     await open('/drive?folder=scans');
-    // The composer is drawn from cloud.seed, not from a workspace row.
+    // The composer is drawn from cloud.seed (Claude Code's models), not from a workspace row.
     expect(document.querySelector('.wk-chat-composer')).not.toBeNull();
+    expect(document.body.textContent).toContain('Claude Opus 5.5');
     await type('Sort these scans by month');
     await press(byLabel('Send'));
     const created = writes.find((w) => w.path === '/api/drive/chats')!;
@@ -549,11 +551,17 @@ describe('the frames of cloud.state (board drive-chat 02)', () => {
       { slug: 'deepseek', label: 'DeepSeek', runtime: 'claude', presetSlug: 'deepseek', models: [{ label: 'DeepSeek V4 Flash', value: 'deepseek-flash' }] },
     ];
   };
-  it('names no other engine’s model for a new chat when the owner has Codex and DeepSeek providers (no model control, owner Q2 A)', async () => {
+  const modelMenuText = async (): Promise<string> => {
+    await press(document.querySelector('.composer-model-chip'));
+    return [...document.querySelectorAll('[role="menu"]')].map((menu) => menu.textContent ?? '').join(' | ');
+  };
+
+  it('offers only Claude Code’s models for a new chat when the owner has Codex and DeepSeek providers', async () => {
     otherEngines();
     await open('/drive');
-    expect(document.querySelector('.composer-model-chip')).toBeNull();
-    expect(document.body.textContent).not.toMatch(/GPT-5|Codex|DeepSeek/u);
+    const menu = await modelMenuText();
+    expect(menu).toContain('Claude Opus 5.5');
+    expect(menu).not.toMatch(/GPT-5|Codex|DeepSeek/u);
     await type('What is here?');
     await press(byLabel('Send'));
     const body = writes.find((w) => w.path === '/api/drive/chats')?.body;
@@ -561,11 +569,13 @@ describe('the frames of cloud.state (board drive-chat 02)', () => {
     expect(body?.model ?? 'claude-opus-5-5').not.toBe('gpt-5-codex');
   });
 
-  it('reads a seed that names another engine as Claude Code, never sending that engine’s model', async () => {
+  it('reads a seed that names another engine as Claude Code, never offering that engine’s models', async () => {
     otherEngines();
     chats.cloud = { ...READY, seed: { engine: 'codex', provider: 'codex-key', providerBuiltin: false, model: 'gpt-5-codex', effort: null } };
     await open('/drive');
-    expect(document.body.textContent).not.toMatch(/GPT-5|Codex/u);
+    const menu = await modelMenuText();
+    expect(menu).toContain('Claude Opus 5.5');
+    expect(menu).not.toMatch(/GPT-5|Codex/u);
     await type('What is here?');
     await press(byLabel('Send'));
     expect(writes.find((w) => w.path === '/api/drive/chats')?.body?.model ?? 'claude-opus-5-5').not.toBe('gpt-5-codex');

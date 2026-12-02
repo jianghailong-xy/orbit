@@ -24,6 +24,7 @@ import type {
 } from '@orbit/shared';
 import type {
   BackgroundJobStopResponse,
+  SandboxView,
   BackgroundJobTailResponse,
   BgShell,
   ConfirmationAnswersCard,
@@ -516,6 +517,17 @@ export const getBackgroundJobTail = (id: string, jobId: string): Promise<Backgro
 export const stopBackgroundJob = (id: string, jobId: string): Promise<BackgroundJobStopResponse> =>
   api<BackgroundJobStopResponse>(`/sessions/${id}/background/jobs/${encodeURIComponent(jobId)}/stop`, { method: 'POST' });
 
+/** The account's sandboxes, running and stopped (docs/sandbox-design.md §9): 404 while sandboxes are off. */
+export const listSandboxes = (): Promise<SandboxView[]> => api<SandboxView[]>('/sandboxes');
+
+/** Stops a running sandbox: its storage is kept and it can be woken (§6). */
+export const stopSandbox = (id: string): Promise<SandboxView> =>
+  api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}/stop`, { method: 'POST' });
+
+/** Deletes a sandbox and its storage at once (§6). */
+export const deleteSandbox = (id: string): Promise<SandboxView> =>
+  api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
   api<SubagentRunView[]>(`/sessions/${id}/subagents`);
@@ -584,6 +596,11 @@ export const createInteractiveSession = (body: {
   /** This request's own key: a repeat with the same one answers with the session the first made (migration 1730),
    *  so the composer's Retry of a first message whose answer was lost opens no second session. */
   clientRequestId?: string;
+  /** A free-model trial session (board free-model-trial/01): OpenCode's own provider on `model`, one of the free
+   *  models. Refused (FreeTrialCreateRefusal) when the owner is not offered the trial. */
+  freeTrial?: true;
+  /** With `freeTrial`: the free-model card's press, which accepts the trial for the account. */
+  freeTrialConsent?: true;
 }, signal?: AbortSignal) =>
   api<{ id: string; workspaceId?: string | null }>('/sessions', {
     method: 'POST',
@@ -1936,6 +1953,9 @@ export const removeSessionGuest = (sessionId: string, userId: string) =>
 
 /** Shared with me: the sessions the caller is a guest of. */
 export const listGuestSessions = () => api<{ sessions: GuestSessionSummary[] }>('/guest-sessions');
+/** Leave a session shared with you: it leaves Shared with me, and its guest door answers 404 after. */
+export const leaveGuestSession = (id: string) =>
+  api<{ ok: true }>(`/guest-sessions/${encodeURIComponent(id)}/leave`, { method: 'POST' });
 
 /** What the guest door adds to the public page's reads: who shared it, and whether its agent waits on them. */
 export interface GuestSession extends SharedSession {
@@ -2107,6 +2127,9 @@ export interface TaskRunRoute {
  *  per-session git worktree result (null until the runner reports completion). */
 export interface SessionDetail {
   id: string;
+  /** A free-model trial session (POST /sessions `freeTrial`, migration 2144): its model pill says "Free trial" for
+   *  the whole session. Optional, because an older server does not send it. */
+  freeTrial?: boolean;
   /** What drives the session (contract §2.9 LS6): `LANDING` is platform work with no engine.
    *  Optional, because a server that predates the column does not send it. */
   sessionKind?: 'CONVERSATION' | 'LANDING';
