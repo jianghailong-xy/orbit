@@ -4,8 +4,8 @@ package main
 //
 // dsh 0.2.0-rc.2 is admitted on Node 26 only: P0 measured it on the official v26.10.0 build with its
 // npm 11.19.1, and on nothing else (docs/deepseek-harness-runtime-contract.md §1). A runner whose
-// service PATH has Node 26 runs dsh on it, as it always has. Any other Linux x64 runner gets Node 26
-// from the install itself: that same official build, downloaded from nodejs.org, checked against the
+// service PATH has Node 26 runs dsh on it, as it always has. Any other admitted runner (Linux, macOS)
+// gets Node 26 from the install itself: the official build for its platform, downloaded from nodejs.org, checked against the
 // size and SHA-256 its signed SHASUMS256.txt records, and unpacked into a directory of Orbit's own,
 // <orbit home>/engines/node/v26.10.0, which is never rewritten afterwards.
 //
@@ -36,19 +36,25 @@ import (
 
 const dshNodeVersion = "v26.10.0"
 
-// dshNodeBuild is the official linux-x64 build of dshNodeVersion: the tarball's name, which is also the
-// one directory it holds everything under, and the size and SHA-256 of node-v26.10.0-linux-x64.tar.gz.
-// The digest is SHASUMS256.txt's, whose signature by a Node.js release key listed in nodejs/node's
-// README (5BE8A3F6C8A5C01D106C0AD820B1A390B168D356) was verified when it was pinned. Tests replace it
-// with a tarball of their own.
-var dshNodeBuild = struct {
+// dshNodeBuilds are the official builds of dshNodeVersion, by the runner's GOOS/GOARCH: each tarball's
+// name, which is also the one directory it holds everything under, and its size and SHA-256. The digests
+// are SHASUMS256.txt's, whose signature by a Node.js release key listed in nodejs/node's README
+// (5BE8A3F6C8A5C01D106C0AD820B1A390B168D356) was verified when each was pinned. The platforms here are
+// the ones DeepSeek Harness is admitted on (dshPlatformAdmission).
+var dshNodeBuilds = map[string]dshNodeTarball{
+	"linux/amd64":  {name: "node-v26.10.0-linux-x64", sha256: "cb5c9ce9c80d7b8821e3a258543c71b939138cf17c74d5cc44bbe85d6dbc5ad8", size: 62659089},
+	"linux/arm64":  {name: "node-v26.10.0-linux-arm64", sha256: "423a41bff8e2a2fa15e702fefe2919ef95823b2378744daccb8439302534b44f", size: 62423797},
+	"darwin/arm64": {name: "node-v26.10.0-darwin-arm64", sha256: "751fdf7439f115d87ee2a8f3f18c065b6151852068e3e666ac60ac2996f75ac9", size: 58175384},
+	"darwin/amd64": {name: "node-v26.10.0-darwin-x64", sha256: "ebbe9ab9b58ad6bb54390d6e2c862c1afa7d4475fb7e8ae8146acde211bf70df", size: 59578150},
+}
+
+type dshNodeTarball struct {
 	name, sha256 string
 	size         int64
-}{
-	name:   "node-v26.10.0-linux-x64",
-	sha256: "cb5c9ce9c80d7b8821e3a258543c71b939138cf17c74d5cc44bbe85d6dbc5ad8",
-	size:   62659089,
 }
+
+// dshNodeBuild is this runner's entry in dshNodeBuilds. Tests replace it with a tarball of their own.
+var dshNodeBuild = dshNodeBuilds[runtime.GOOS+"/"+runtime.GOARCH]
 
 // dshNodeDownloadBase is where Node builds are fetched from. Tests point it at a server of their own.
 var dshNodeDownloadBase = "https://nodejs.org/dist"
@@ -128,7 +134,7 @@ func installDshNode(ctx context.Context, proxyVars []envVar) error {
 	if err := unpackDshNode(tarball, unpacked); err != nil {
 		return err
 	}
-	// The checked bytes can still need a glibc or a library this machine does not have.
+	// The checked bytes can still need a glibc, a library or a macOS release this machine does not have.
 	probeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(probeCtx, filepath.Join(unpacked, "bin", "node"), "--version")

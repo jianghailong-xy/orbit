@@ -75,6 +75,7 @@ import io.orbitd.android.reader.ComposerFold
 import io.orbitd.android.reader.SteerDelivery
 import io.orbitd.android.reader.UnreadSteer
 import io.orbitd.android.reader.queuedTail
+import io.orbitd.android.reader.turnsOnTheirWay
 import io.orbitd.android.tasks.TaskDetailCopy
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.flow.first
@@ -194,7 +195,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     LaunchedEffect(standing) { if (standing == null) spent = null }
     val suggestion = if (target != null || standing == spent) null else offeredPromptSuggestion(standing, detail,
         draftEmpty = draft.text.isEmpty() && draft.attachments.isEmpty() && draft.pending == null,
-        usable = usable && !state.busy && !state.waiting)
+        usable = usable && !state.busy && !state.waiting,
+        heldTurns = turnsOnTheirWay(session?.snapshot?.queuedTurns.orEmpty(), session?.transcript?.events.orEmpty()))
     val send = { queueForNextTurn: Boolean -> spent = standing; model.send(seed, queueForNextTurn) }
     var inputFocused by remember { mutableStateOf(false) }
     // Android hides its keyboard without taking the field's focus with it, where iOS's first responder resigns. The

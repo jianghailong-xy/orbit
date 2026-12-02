@@ -606,6 +606,159 @@
   font-size: 13px;
   color: var(--text-2);
 }
+/* Files → Storage's Drive block (docs/mocks/drive-account-quota/02-storage): what the Drive keeps against its quota, a
+   bar blue / amber / red, its parts, and near or at the limit what happens. The rows after it divide from it as rows do. */
+.storage-drive {
+  padding: 12px 0;
+}
+.storage-drive + .settings-row {
+  border-top: 1px solid var(--border-subtle);
+}
+.storage-drive-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.storage-drive-head .settings-storage-size {
+  white-space: nowrap;
+}
+.storage-drive-head .orbit-badge {
+  margin-left: 6px;
+}
+.storage-drive-used {
+  color: var(--text-1);
+  font-weight: 500;
+}
+.storage-drive[data-level='red'] .storage-drive-used {
+  color: var(--error);
+}
+.storage-drive-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin: 8px 0 6px;
+  border-radius: 3px;
+  background: var(--fill-muted);
+  overflow: hidden;
+}
+.storage-drive-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--brand);
+}
+.storage-drive[data-level='amber'] .storage-drive-bar > span {
+  background: var(--warning-solid);
+}
+.storage-drive[data-level='red'] .storage-drive-bar > span {
+  background: var(--error);
+}
+.storage-drive-split {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.storage-drive-note {
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.storage-drive[data-level='amber'] .storage-drive-note {
+  color: var(--warning);
+}
+.storage-drive[data-level='red'] .storage-drive-note {
+  color: var(--error);
+}
+.storage-drive-trash {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  margin: 6px 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--brand);
+  cursor: pointer;
+}
+.storage-drive-trash:hover {
+  text-decoration: underline;
+}
+.storage-drive-trash .anticon {
+  font-size: 10px;
+}
+/* Settings → Storage's total (docs/mocks/storage-page-rethink/01-board): one number, then a bar and a legend in three
+   parts, the Drive's files, its Trash and everything else. The Drive's own bar shows its Trash in the same grey. */
+.storage-total {
+  margin-bottom: 20px;
+}
+.storage-total ~ .settings-card + .settings-card {
+  margin-top: 12px;
+}
+.storage-total-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.storage-total-bytes {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.storage-total-caption {
+  font-size: 14px;
+  color: var(--text-2);
+}
+.storage-total-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin: 12px 0 8px;
+  border-radius: 4px;
+  background: var(--fill-muted);
+  overflow: hidden;
+}
+.storage-total-bar > span {
+  display: block;
+  height: 100%;
+}
+.storage-total-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.storage-total-legend > span::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--part);
+}
+.storage-part-files {
+  --part: var(--brand);
+  background: var(--part);
+}
+.storage-part-trash,
+.storage-drive .storage-drive-bar > span.storage-drive-bar-trash {
+  --part: var(--text-3);
+  background: var(--part);
+}
+.storage-part-other {
+  --part: var(--success-solid);
+  background: var(--part);
+}
+.storage-total-legend > span {
+  background: none;
+}
 .settings-card + .settings-section {
   margin-top: 28px;
 }
@@ -1016,12 +1169,6 @@
   border-bottom: 0;
 }
 
-/* Settings → Storage: each ranking row opens the files it counts. */
-.storage-usage-chevron {
-  margin-left: 8px;
-  font-size: 11px;
-  color: var(--text-3);
-}
 .storage-files-back {
   margin: 0 0 8px -8px;
 }

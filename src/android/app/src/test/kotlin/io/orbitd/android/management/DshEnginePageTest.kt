@@ -83,7 +83,7 @@ class DshEnginePageTest {
         fixture.runnerEngines = harness(installed = false, error = "DSH_PLATFORM_UNSUPPORTED: darwin/arm64")
         fixture.runnerExtra = ""","capabilities":["provider:dsh"]"""
         page()
-        await("DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only.")
+        await("DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only.")
         assertEquals(0, shown("Install DeepSeek Harness"))
     }
 

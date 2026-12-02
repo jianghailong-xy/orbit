@@ -160,11 +160,31 @@ final class ConsoleRegistry {
             }
             onCreated(session)
         }
+        wireDraft(model)
+        return model
+    }
+
+    func driveDraftModel(seed: DriveChatCloud.Seed, runnerID: String?, agents: AgentsModel?,
+                         accountDefaultEffort: String?) -> ConsoleModel {
+        let defaultModel = seed.model ?? agents?.effectiveDefaultModel(
+            engine: "claude", provider: seed.provider, runnerId: runnerID)
+            ?? AgentDefaults.defaultModel(engine: "claude", provider: seed.provider, catalog: nil, configured: [])
+        let model = ConsoleModel(
+            draftFor: nil, defaultModel: defaultModel, driveSeed: seed, driveRunnerID: runnerID,
+            configuredProviders: agents?.configuredProviders ?? [],
+            configuredProvidersLoaded: agents?.configuredProvidersLoaded ?? false,
+            providerPools: agents?.providerPools ?? [], sharedPools: agents?.sharedPools ?? [],
+            modelCatalog: agents?.modelCatalog(for: runnerID), accountDefaultEffort: accountDefaultEffort,
+            baseURL: baseURL, tokenStore: tokenStore, attachments: attachments)
+        wireDraft(model)
+        return model
+    }
+
+    private func wireDraft(_ model: ConsoleModel) {
         model.onToast = { [weak self] request in self?.onToast(request, nil) }
         wireAccountDefaults(model)
         model.managedRunner = managedRunner
         model.onRunnersRead = { [weak self] rows in self?.onRunnersRead(rows) }
-        return model
     }
 
     /// Open a session's console at one record — a link that named it (`AppModel.followRecord`). A
@@ -214,6 +234,14 @@ final class ConsoleRegistry {
     func persistAll() {
         for (id, model) in models { persist(id, model) }
     }
+
+    /// The iOS app went to the background or came back: every console holds its transcript publishes
+    /// while it is away (`ConsoleModel.holdsPublishes`), and a console made meanwhile starts holding.
+    func setInBackground(_ away: Bool) {
+        inBackground = away
+        for model in models.values { model.holdsPublishes = away }
+    }
+    @ObservationIgnored private var inBackground = false
 
     /// Nudge every cached console to reconnect its live stream now — called when the app returns to
     /// the foreground, where a socket suspended in the background can be dead but not yet erroring.
@@ -287,6 +315,7 @@ final class ConsoleRegistry {
         wireAccountDefaults(model)
         model.managedRunner = managedRunner
         model.onRunnersRead = { [weak self] rows in self?.onRunnersRead(rows) }
+        model.holdsPublishes = inBackground
         seedSessionContext(model)
         if let record = pendingRecords.removeValue(forKey: sessionID) { model.openRecord(record) }
         return model

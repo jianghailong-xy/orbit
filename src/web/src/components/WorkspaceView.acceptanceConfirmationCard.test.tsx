@@ -227,7 +227,9 @@ const mounted = (): HTMLDivElement => {
 };
 const count = (selector: string): number => mounted().querySelectorAll(selector).length;
 const settlementPreview = () => mounted().querySelector<HTMLButtonElement>('#settlement-preview .review-card-preview');
-const reviewDialog = () => document.querySelector<HTMLElement>('.review-card-dialog[data-open]');
+// The criteria cards review in ReviewCard's dialog; the start card in its own (`StartDialog`): a sheet on a phone.
+const reviewDialog = () => document.querySelector<HTMLElement>(
+  '.review-card-dialog[data-open], .start-card-dialog[data-open], .start-card-sheet[data-open]');
 const reviewForm = () => reviewDialog() ?? mounted().querySelector<HTMLElement>('#settlement-preview');
 
 async function openSettlementReview(): Promise<void> {
@@ -638,7 +640,13 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
     });
     await openSettlementReview();
     const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
-    expect(reviewForm()!.querySelectorAll('.settlement-card.start-card')).toHaveLength(1);
+    expect(reviewForm()!.querySelectorAll('.start-card')).toHaveLength(1);
+    // The card is drawn straight on the review surface (`StartDialog`), whose title is its one heading
+    // with Orbit's mark beside it: no frame, no head of the card's own.
+    expect(reviewForm()!.querySelector('.start-review > .start-card')).not.toBeNull();
+    expect(reviewForm()!.querySelectorAll('.approval-card, .settlement-card, .settlement-card-heading')).toHaveLength(0);
+    expect(reviewForm()!.querySelector('.orbit-overlay-title .start-review-heading')?.textContent).toBe(START_PROJECT_TITLE);
+    expect(reviewForm()!.querySelector('.orbit-overlay-title .criteria-provenance')?.textContent).toBe('FROM ORBIT');
     // The plan by level, off the dependency graph: A starts with the project, B after it. The graph is
     // the card's own read, answered after the card is drawn: on a wide screen nothing else is waited
     // for first, so the list is waited for here.
@@ -647,6 +655,9 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
         .toEqual(['1Athe sealNow', '2Bthe card']);
     });
     // One setting changed on the card before the press: at most 5 tasks, not the suggested 3.
+    const atMost = (): HTMLButtonElement => [...card().querySelectorAll<HTMLButtonElement>('.start-card-row-button')]
+      .find((row) => row.textContent?.startsWith('At most'))!;
+    await act(async () => atMost().click());
     const count5 = card().querySelector<HTMLInputElement>('.start-card-count input')!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -665,7 +676,7 @@ describe('the start card in WorkspaceView', { timeout: 60_000 }, () => {
       });
       await openSettlementReview();
     }
-    expect(card().querySelector<HTMLInputElement>('.start-card-count input')?.value).toBe('5');
+    expect(atMost().textContent).toContain('At most5 tasks at a time');
     const start = [...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button')]
       .find((button) => labelOf(button) === START_PROJECT_ACTION)!;
     await act(async () => {
@@ -894,17 +905,17 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       expect(count('#settlement-preview')).toBe(1);
     });
     await openSettlementReview();
-    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.settlement-card')!;
+    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
     const actions = (): HTMLButtonElement[] => [
       ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
     ];
-    // Exactly two, and it is the second one that hands the reply over.
-    expect(actions().map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
+    // Exactly two, and it is the first one that hands the reply over.
+    expect(actions().map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
     expect(count('.composer-replyto'), 'the composer was already armed').toBe(0);
     const requestedBefore = requested.length;
 
     await act(async () => {
-      actions()[1]!.click();
+      actions()[0]!.click();
     });
 
     // replyTo is set: the bar names this plan, and the composer asks for what should change.
@@ -926,7 +937,7 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       expect(document.activeElement).toBe(mounted().querySelector('.composer-box textarea'));
     });
     await openSettlementReview();
-    expect(actions()[0]!.disabled, 'Start the project went dead with the handoff').toBe(false);
+    expect(actions()[1]!.disabled, 'Start the project went dead with the handoff').toBe(false);
     // No text box grew inside the card — the sentence is typed in the one composer at the bottom —
     // and nothing was written anywhere.
     expect(card().querySelectorAll('textarea:not([aria-label="Landing check"])')).toHaveLength(0);
@@ -951,17 +962,17 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
       expect(count('#settlement-preview')).toBe(1);
     });
     await openSettlementReview();
-    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.settlement-card')!;
+    const card = (): HTMLElement => reviewForm()!.querySelector<HTMLElement>('.start-card')!;
     const actions = (): HTMLButtonElement[] => [
       ...card().querySelectorAll<HTMLButtonElement>('.settlement-card-actions button'),
     ];
     await waitForUi(() => {
-      expect(actions()[0]!.querySelector('.approval-kbd')?.textContent, 'Start the project holds no key')
+      expect(actions()[1]!.querySelector('.approval-kbd')?.textContent, 'Start the project holds no key')
         .toBe(ENTER_HINT);
     });
 
     await act(async () => {
-      actions()[1]!.click();
+      actions()[0]!.click();
     });
     await waitForUi(() => {
       expect(count('.composer-replyto')).toBe(1);
@@ -1001,7 +1012,7 @@ describe('Chat about this on the start card', { timeout: 60_000 }, () => {
     expect(sendTurnMock).toHaveBeenCalledTimes(1);
     await openSettlementReview();
     await waitForUi(() => {
-      expect(actions()[0]!.querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
+      expect(actions()[1]!.querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
       expect(reviewDialog()!.contains(document.activeElement)).toBe(true);
     });
     await act(async () => {

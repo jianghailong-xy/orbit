@@ -266,6 +266,19 @@ jobs:
               echo "::error::Profile '$name' does not carry the App Group group.io.orbitd.app; regenerate it after enabling the group on its App ID."
               exit 1
             fi
+            # The app (not the share extension) signs in with Apple: its profile must carry the capability.
+            if [ "$2" = PROVISION_PROFILE_NAME ] \
+              && ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.applesignin' "$RUNNER_TEMP/$2.plist" >/dev/null 2>&1; then
+              echo "::error::Profile '$name' does not carry Sign in with Apple; enable it on the io.orbitd.app App ID, then regenerate the profile."
+              exit 1
+            fi
+            # Universal links (applinks:orbitd.io): until the App ID has Associated Domains and the profile is regenerated,
+            # the build ships without them rather than failing — links then open the site, as before.
+            if [ "$2" = PROVISION_PROFILE_NAME ] \
+              && ! /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.associated-domains' "$RUNNER_TEMP/$2.plist" >/dev/null 2>&1; then
+              echo "::warning::Profile '$name' does not carry Associated Domains: this build ships without universal links. Enable it on the io.orbitd.app App ID, then regenerate the profile."
+              /usr/libexec/PlistBuddy -c 'Delete :com.apple.developer.associated-domains' "$GITHUB_WORKSPACE/src/ios/Support/Orbit.entitlements"
+            fi
             cp "$file" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
             echo "$2=$name" >> "$GITHUB_ENV"
             echo "Installed profile '$name' ($uuid)"

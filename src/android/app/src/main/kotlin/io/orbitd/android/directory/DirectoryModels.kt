@@ -77,6 +77,9 @@ data class DirectorySession(
     val runStatus: String? = null, val endReason: String? = null, val error: String? = null, val retryAt: String? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,
+    /** The server's `runnerUnreachable`: a turn running on a runner that is not answering ([SessionMark.RUNNER_UNREACHABLE]); null
+     * from an older server. */
+    val runnerUnreachable: Boolean? = null,
     /** Tasks this session created that are still running or queued; null when none and from an older server. */
     val createdTasksActive: SessionCreatedTasksActive? = null,
     /** What the newest running sub-agent is doing, as its launch call described it; null when none is or it said nothing. */

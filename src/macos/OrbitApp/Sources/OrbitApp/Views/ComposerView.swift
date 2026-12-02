@@ -308,7 +308,7 @@ struct ComposerView: View {
     // The models of the current engine and provider, in catalog order (Opus → Haiku). The model control's
     // menu is `.menuOrder(.fixed)`, so they read top to bottom in this order on both platforms —
     // the web menu's order — rather than being reversed when iOS opens the menu upward.
-    private var modelMenuItems: [ModelOption] {
+    var modelMenuItems: [ModelOption] {
         if !console.providerCapabilitiesResolved {
             return [ModelOption(
                 id: console.modelID,
@@ -390,8 +390,16 @@ struct ComposerView: View {
         if console.welcomes, console.replyContext == nil { return WelcomeCopy.WELCOME_PLACEHOLDER }
         // A wiki chat's panel says what to ask, unless a reply has its own words.
         if console.replyContext == nil, let emptyPlaceholder { return emptyPlaceholder }
-        return console.replyContext?.placeholder ?? "Message…"
+        return console.replyContext?.placeholder ?? Self.idlePlaceholder
     }
+
+    /// What an idle composer asks for: the web's "Reply…" on the Mac (board docs/mocks/macos-web-alignment, session
+    /// row "Composer"); the iPhone keeps its own.
+    #if os(macOS)
+    static let idlePlaceholder = "Reply…"
+    #else
+    static let idlePlaceholder = "Message…"
+    #endif
 
     /// A turn of a Cursor CLI session is running now, read off the authoritative record the Stop morph
     /// reads, or the stream before that record catches up.
@@ -436,7 +444,9 @@ struct ComposerView: View {
             waitingOnReader: !console.state.pendingApprovals.isEmpty
                 || (session?.pendingApprovals ?? 0) > 0 || session?.waitingKind != nil,
             sendable: console.sendBlockedMessage == nil && console.runnerOnline != false
-                && session?.effectiveLifecycleState == .open)
+                && session?.effectiveLifecycleState == .open,
+            // A message sent and still waiting for its turn (a full runner) has said something already.
+            heldTurns: !console.state.accepted.isEmpty || !console.state.queued.isEmpty)
     }
 
     /// Frame 2's ✦ Optimize: the account has it on and the box holds a draft it can improve (the
@@ -748,7 +758,7 @@ struct ComposerView: View {
         #else
         TextField(placeholder, text: $console.composerText, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.orbitControl)
+            .font(.orbitComposer)
             .lineLimit(1...6)
             // Fill the card's width: the text runs across the whole card, above the toolbar.
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -902,6 +912,22 @@ struct ComposerView: View {
             })
     }
 
+    /// Send's mark. On the Mac the web's 32pt disc (`.composer-send`): `--border` grey until there is something to send,
+    /// then the brand, with a white arrow. On iOS the filled arrow glyph.
+    @ViewBuilder private var sendGlyph: some View {
+        #if os(macOS)
+        Image(systemName: "arrow.up")
+            .font(.orbitSendGlyph)
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(console.canSend ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border))
+        #else
+        Image(systemName: "arrow.up.circle.fill")
+            .font(sendGlyphFont)
+            .foregroundStyle(console.canSend ? Color.accentColor : Color.secondary)
+        #endif
+    }
+
     /// Send, or Stop while a turn runs — the toolbar's right end, in a 32pt frame so its centre sits
     /// on the card's corner centre whatever size the glyph is on this platform.
     @ViewBuilder
@@ -970,9 +996,7 @@ struct ComposerView: View {
                 // A send that arrives while an attachment is still uploading waits for the
                 // bytes (ConsoleModel.send) rather than dropping it. Spin in place — same
                 // footprint, so nothing reflows — so that wait doesn't read as a dead tap.
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(sendGlyphFont)
-                    .foregroundStyle(console.canSend ? Color.accentColor : Color.secondary)
+                sendGlyph
                     .opacity(console.waitingForUploads ? 0 : 1)
                     .overlay {
                         if console.waitingForUploads { ProgressView().controlSize(.small) }
@@ -1189,7 +1213,7 @@ struct ComposerView: View {
             // possible, and the row is left out rather than shown inert — the common case, one Claude
             // sign-in and no keys. Grouped by where a credential comes from (board iOS 4 ④): the
             // runner's own sign-in, the account pools, the keys — only what the session's engine runs.
-            if console.providerSwitchChoices.count > 1 || console.accountRowsOffered {
+            if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
                 Menu {
                     let choices = console.providerSwitchChoices
                     ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
@@ -1391,9 +1415,9 @@ struct ComposerView: View {
         .contentShape(Rectangle())
         #else
         (Text(smart ? "✦ " : "").foregroundStyle(Color.accentColor)
-            + Text(modelDisplayName).fontWeight(.semibold).foregroundStyle(Color.primary)
+            + Text(modelDisplayName).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text1)
             + Text(chipEffortLabel.isEmpty ? "" : " ")
-            + Text(chipEffortLabel).foregroundStyle(Color.secondary))
+            + Text(chipEffortLabel).foregroundStyle(OrbitTokens.Palette.text2))
             .lineLimit(1)
         #endif
     }
@@ -1484,7 +1508,8 @@ struct ComposerView: View {
             // Paste an image from the clipboard (macOS does this via the ⌘V monitor above). Only
             // shown when the clipboard actually holds an image — `hasImages` is a non-consuming
             // check, so it doesn't trigger the paste-access banner until the user taps to paste.
-            if UIPasteboard.general.hasImages {
+            // Read from a cache: asking the pasteboard here blocks the main thread (ClipboardImages).
+            if ClipboardImages.shared.hasImages {
                 Button {
                     if let img = UIPasteboard.general.image {
                         Task { await attachClipboardImage(img) }
@@ -1495,7 +1520,11 @@ struct ComposerView: View {
         } label: {
             Image(systemName: "plus")
                 .font(addGlyphFont)
+                #if os(macOS)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                #else
                 .foregroundStyle(.secondary)
+                #endif
                 // The toolbar's left end: a 32pt square, the same frame Send has on the right, so
                 // the glyph's centre sits on the card's corner centre (8pt of toolbar padding + 16).
                 // The whole square is tappable, and its explicit size is also what keeps this Menu
@@ -1503,9 +1532,13 @@ struct ComposerView: View {
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
         }
+        #if os(macOS)
+        .macPlainMenu()
+        #else
         .borderlessMenuStyle()
         .menuIndicator(.hidden)
         .fixedSize()
+        #endif
         // The `+` renders accent-blue by default on iOS (same menu-tint fallback as the footer
         // pickers); keep it neutral so the send button stays the composer box's only accent.
         .neutralMenuTint(.secondary)
@@ -1549,7 +1582,11 @@ struct ComposerView: View {
             .fontWeight(.medium)
             #endif
             .lineLimit(1)
+            #if os(macOS)
+            .foregroundStyle(highlighted ? Color.orange : OrbitTokens.Palette.text2)
+            #else
             .foregroundStyle(highlighted ? Color.orange : Color.secondary)
+            #endif
             .contentShape(Rectangle())
     }
 
@@ -3225,6 +3262,19 @@ private struct CoordinatorHandoffConfirmPresentation: ViewModifier {
         } message: {
             Text(CoordinatorContextCopy.phoneConfirmMessage(waits: waits ?? [], running: actions.running))
         }
+        #endif
+    }
+}
+
+extension View {
+    /// macOS: a menu whose label is drawn as the SwiftUI view it is, in its own colours and weights, rather than as
+    /// AppKit's borderless pop-up title, which tinted the composer's `+` and permission mode in the accent colour while
+    /// the web draws them in its greys (board docs/mocks/macos-web-alignment, session row "Composer"). No-op on iOS.
+    @ViewBuilder func macPlainMenu() -> some View {
+        #if os(macOS)
+        self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        #else
+        self
         #endif
     }
 }

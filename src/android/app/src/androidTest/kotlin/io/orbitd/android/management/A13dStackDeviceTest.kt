@@ -128,14 +128,14 @@ class A13dStackDeviceTest {
         // A13-14: the switch is written alone, and the server keeps what was written.
         val routingBefore = read("users/me").jsonObject["preferences"]?.jsonObject?.get("modelRouting")
         ok("smart model selection starts on on the server ($routingBefore)", routingBefore == null || routingBefore == JsonPrimitive(true))
-        // The switch is on Sessions' page (docs/mocks/ios-settings-order).
-        click(hasText("Sessions") and hasClickAction()); await("Route by tier")
+        // The switch is on Providers → Model routing, as the web has it.
+        click(hasText("Providers") and hasClickAction()); click(hasTestTag("model-routing")); await("Route by tier")
         click(hasText("Route by tier") and isToggleable())
         eventually("preferences.modelRouting is false") { read("users/me").jsonObject["preferences"]!!.jsonObject["modelRouting"] == JsonPrimitive(false) }
         click(hasText("Route by tier") and isToggleable())
         eventually("preferences.modelRouting is true again") { read("users/me").jsonObject["preferences"]!!.jsonObject["modelRouting"] == JsonPrimitive(true) }
         capture("stack-smart-selection-on")
-        back(); await("Appearance")
+        back(); back(); await("Appearance")
 
         // A13-7: the tokens the account issued on the web, and one revoked from here.
         val issued = keep("server-access-tokens-before", "access-tokens").jsonObject["tokens"]!!.objects()
@@ -177,7 +177,7 @@ class A13dStackDeviceTest {
         val before = keep("server-runners-before", "runners").objects()
         click(hasText("Machines & models") and hasClickAction()); await("a13d-spare")
         // The machines sit under what needs you and what each engine runs on: bring them on screen.
-        compose.onNode(hasText("Add Runner") and hasClickAction()).performScrollTo()
+        compose.onNode(hasText(RunnerCopy.ADD) and hasClickAction()).performScrollTo()
         capture("stack-runners")
         val names = before.map { it.s("displayName")?.takeIf(String::isNotEmpty) ?: it.s("name").orEmpty() }
         val firstId = before.first().s("id")!!

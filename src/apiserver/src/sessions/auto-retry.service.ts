@@ -71,7 +71,8 @@ import {
   loggedRetry,
   withTransactionRetry,
 } from '../common/transaction-retry';
-import { RUNNER_BEATS } from '../runners/runner-presence';
+import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
+import { isHeldForLostRunner } from './lost-runner-run';
 import {
   RELEASE_FAILURE_SELECT,
   releaseWasFailure,
@@ -491,8 +492,11 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
             verifies: { select: { terminalReason: true, supersededByTaskId: true } },
           },
         },
-        // When the reaper gave up on this session — the clock MAX_OFFLINE_WAIT_MS runs on.
+        // When the reaper gave up on this session — the clock MAX_OFFLINE_WAIT_MS runs on — or, for an auto-run task's
+        // run the reaper kept held for its runner, when it did (sessions/lost-runner-run.ts), and whether it still is.
         finishedAt: true,
+        runnerLostAt: true,
+        inboxLeaseOwner: true,
         // The rest of what deriveSessionCapabilities reads, so the runner-liveness question
         // is answered by the same function that gates resume() rather than by a fourth
         // hand-rolled heartbeat comparison that can drift from it.
@@ -646,10 +650,22 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
             continue;
           }
         }
-        if (capabilities.resumeBlockedReason === 'RUNNER_OFFLINE') {
-          const waited = session.finishedAt ? now.getTime() - session.finishedAt.getTime() : 0;
+        // An auto-run task's run the reaper kept HELD for its runner (sessions/lost-runner-run.ts) waits for that runner
+        // the same way, on its own clock: held, it is never RUNNER_OFFLINE to the capabilities above (a held row's next
+        // message waits queued for its runner instead), and a re-send queued now would wait for a machine that may never
+        // return, with nothing left to give up on it. Spent, the retry is over and the task's scheduler starts a
+        // replacement (TasksService.replaceLostRuns), releasing this run as it does.
+        const heldForRunner = isHeldForLostRunner(session);
+        const runnerAway = heldForRunner
+          ? !runnerIsOnline(session.assignedRunner, now.getTime())
+          : capabilities.resumeBlockedReason === 'RUNNER_OFFLINE';
+        if (runnerAway) {
+          const lostAt = heldForRunner ? session.runnerLostAt : session.finishedAt;
+          const waited = lostAt ? now.getTime() - lostAt.getTime() : 0;
           if (waited > MAX_OFFLINE_WAIT_MS) {
-            await this.disarm(session.id, session, session.retryAt, 'runner never came back');
+            await this.disarm(session.id, session, session.retryAt, heldForRunner
+              ? 'runner never came back; the task\'s scheduler starts a replacement'
+              : 'runner never came back');
           } else {
             await this.rearm(
               session.id,

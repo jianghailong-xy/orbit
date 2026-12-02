@@ -30,6 +30,7 @@ import { derivedUuid } from './project-dispatch-identity';
 import { openItemTurnId } from './project-open-item';
 import { ProjectOrphanSweepService } from './project-orphan-sweep.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * EVERY PENDING ITEM HAS AN ADDRESSEE; THE SWEEP REPORTS THE ONES THAT DO NOT, ONCE
@@ -233,9 +234,7 @@ async function task(
 /** A revision of the envelope a current runner sends, citing a tool call of `run`. */
 async function submit(stack: Stack, w: World, taskId: string, run: string): Promise<string> {
   const cited = `toolu_orphan_${randomUUID().slice(0, 8)}`;
-  await stack.db.toolCall.create({
-    data: { sessionId: run, name: 'Bash', toolUseId: cited, input: { command: 'npm test' }, isError: false },
-  });
+  await seedToolCalls(stack.db, { sessionId: run, name: 'Bash', toolUseId: cited, input: { command: 'npm test' }, isError: false });
   const receipt = await stack.evidence.submit(
     w.ownerId,
     taskId,

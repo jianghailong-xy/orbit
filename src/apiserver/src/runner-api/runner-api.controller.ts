@@ -3,9 +3,10 @@ import { appendRunQuestionContext, questionRecipient, RUN_QUESTION_PREFIX } from
 import { DRAIN_SKIPS_HELD, translationLanguages, turnTranslationOf } from '../sessions/turn-translation';
 import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
 import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeless-checkout';
+import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1 } from '@orbit/shared';
+import { BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -40,6 +41,7 @@ import { plainToInstance } from 'class-transformer';
 import { PublicIdPipe } from '../common/public-id';
 import { KeepsPublicIdTwin, MachineProtocol } from '../common/machine-protocol';
 import { isStopping, pauseUnlessStopping } from '../common/graceful-stop';
+import { toolCallsInSession, toolCallsOfKeys } from '../common/run-event-tool-calls';
 import { registerFeishuReply } from '../feishu/feishu-outbox-register';
 import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sessions/session-state';
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
@@ -69,7 +71,6 @@ import { CreatorType, Prisma, TaskStatus, type Runner } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PLAN_USAGE_CAS_ATTEMPTS, storeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { latestAgentToolsReport } from './agent-tools-report';
-import { reportsCodexSandboxUnavailable } from './codex-sandbox-report';
 import { withActiveSessions } from '../providers/active-sessions';
 import { accountAfterSignOut, accountAfterUsageLimit, accountAfterUsageLimitAt, accountSwitchNotice, changedPlans, runAccount, waitsForWarmCache } from '../providers/plan-usage-accounts';
 import {
@@ -212,6 +213,7 @@ import {
   type SessionMessageFrom,
   CLONE_WORKDIR_CAPABILITY,
 } from '@orbit/shared';
+import { isSystemWorkspace } from '../workspaces/visible-workspace';
 import { lastProviderByWorkspace, withProviderSeed } from '../workspaces/workspace-provider';
 import type { TaskRunsWith } from '../workspaces/start-anchor';
 import { generateToken, generateUserCode, sha256 } from '../common/crypto.util';
@@ -363,6 +365,7 @@ import {
   buildUpdateResumeContinuation,
 } from './resume-continuation';
 import { appendBackgroundJobsContext } from './background-jobs-context';
+import { isReplyFileWakeTurn, ReplyFileWakeDto, type ReplyFileWakeReceipt, replyFileWakeTurnId } from './reply-file-wake';
 import {
   appendBackgroundWakeContext,
   BACKGROUND_WAKE_TURN_PREFIX,
@@ -475,10 +478,13 @@ import { normalizeToolOutputEvent } from './tool-output';
 import type { KeyObject } from 'node:crypto';
 import {
   admitLinkCallConnections,
+  LINK_EVENTS_REVIVABLE_CAPABILITY,
   linkCallCutShort,
   readLinkEventBatch,
   refusedValueState,
   rejectionOf,
+  SESSION_CLOSED_REVIVABLE,
+  sessionRevivable,
   storedLinkCallSeqs,
   tombstoneRow,
   unstorableTombstone,
@@ -653,6 +659,12 @@ import {
   scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import { storableBranchCommits } from './branch-commits';
+import {
+  gitIdentityPausedLine,
+  gitIdentityRefusal,
+  pauseForGitIdentity,
+  type PausedForGitIdentity,
+} from '../owner-requests/git-identity';
 
 // Must stay >= the runner's own loginRelayTimeout (login.go): the runner kills its CLI at that
 // point, so anything still marked in-flight past this window has no process behind it.
@@ -668,6 +680,18 @@ const ACCOUNT_REMOVE_MOVE_TIMEOUT_MS = 6 * 60 * 60_000;
 export const CURSOR_LOGIN_RELAY_TIMEOUT_MS = 30 * 60_000;
 
 /** How long a sign-in of `engine` may stay in flight before it is swept as timed out. */
+/** A runner's name as the owner reads it. */
+async function runnerNameOf(tx: Prisma.TransactionClient, runnerId: string): Promise<string> {
+  const runner = await tx.runner.findUnique({ where: { id: runnerId }, select: { name: true, displayName: true } });
+  return runner?.displayName ?? runner?.name ?? 'this runner';
+}
+
+/** The project a session's task is filed under, or null: a paused write names it on the owner's request. */
+async function taskProjectId(tx: Prisma.TransactionClient, taskId: string | null): Promise<string | null> {
+  if (!taskId) return null;
+  return (await tx.task.findUnique({ where: { id: taskId }, select: { projectId: true } }))?.projectId ?? null;
+}
+
 export function loginRelayTimeoutMs(engine: string | null | undefined): number {
   return engine === 'cursor' ? CURSOR_LOGIN_RELAY_TIMEOUT_MS : LOGIN_RELAY_TIMEOUT_MS;
 }
@@ -748,7 +772,6 @@ const INGEST_SESSION_SELECT = {
   // Same one-shot-per-run reason as runtimeSessionId: the stamp ingestEvents takes is only taken
   // while this is still null, and the row is held FOR UPDATE across that decision.
   engineStartedAt: true,
-  codexSandboxUnavailable: true,
   enginePhase: true,
   // Which task this run executes and which door created it — read only when a user turn in
   // this batch is the one that delivers the task's brief (`readTurnCards`).
@@ -783,9 +806,9 @@ interface IngestOutcome {
  * A merged link call's own transaction, as each of its batches' ingest runs inside it (ingestLinkEventCall): the
  * session's row and stored seqs, read for every session of the call at once under the locks the call took, and the
  * call's run_event rows, which the ingest adds its own to rather than inserting them, for the call to insert every
- * session's in one statement once all are derived. With them, the ingest also hands the call its tool_call writes and
- * its Session write rather than issuing them (IngestWrite), for the call to issue each for every batch at once. Absent,
- * it writes everything itself.
+ * session's in one statement once all are derived. With them, the ingest also hands the call its tool-call read-back
+ * and its Session write rather than issuing them (IngestWrite), for the call to issue each for every batch at once.
+ * Absent, it writes everything itself.
  */
 interface MergedIngest {
   tx: Prisma.TransactionClient;
@@ -793,32 +816,26 @@ interface MergedIngest {
   stored: Set<number>;
   runEvents?: Prisma.RunEventCreateManyInput[];
 }
-/** A tool_result's outcome, for the rows of the call it names (writeToolCalls). */
-interface ToolCallResult {
-  toolUseId: string;
-  output: Prisma.InputJsonValue | Prisma.NullTypes.JsonNull;
-  isError: boolean;
-  finishedAt: Date;
-}
-/** A batch's tool_call writes (ingestSteps), and the ids of the calls whose launch rows it reads back once they are written. */
-interface ToolCallWrites {
+/**
+ * What a batch's ingest reads back of its tool calls once its events are stored (ingestSteps): the calls its results
+ * returned, whose cards it collects, and the calls whose launch rows it reads.
+ */
+interface ToolCallLookups {
   sessionId: string;
-  /** A row for each tool_use. */
-  uses: Prisma.ToolCallCreateManyInput[];
-  /** The outcome of each tool_result that names its call, in the order of the batch. */
-  results: ToolCallResult[];
+  /** The tool_use id each tool_result that names its call names, in the order of the batch. */
+  returned: string[];
   launchCandidates: string[];
 }
-/** What a batch reads back once its tool_call writes are written: the launch rows, and the cards its returned calls collected. */
+/** What a batch reads back of its tool calls: the launch rows, and the cards its returned calls collected. */
 interface ToolCallReads {
   launchRows: Array<{ toolUseId: string | null; name: string; input: Prisma.JsonValue; output: Prisma.JsonValue }>;
   abandonedApprovals: string[];
 }
 /** What a batch's ingest hands the merged link call collecting its writes (MergedIngest.runEvents), in this order. */
 type IngestWrite =
-  | { step: 'tools'; writes: ToolCallWrites }
+  | { step: 'tools'; lookups: ToolCallLookups }
   | { step: 'session'; data: Prisma.SessionUpdateInput };
-/** A batch's ingest, as steps (ingestSteps): it yields its writes, and is answered the reads of the tool_call ones. */
+/** A batch's ingest, as steps (ingestSteps): it yields its writes, and is answered its tool-call read-back. */
 type IngestSteps = AsyncGenerator<IngestWrite, IngestOutcome, ToolCallReads | undefined>;
 // A merged link call's transaction is run again without a batch whose ingest failed, at most this many times: past
 // that, every batch it still holds is sent alone. So a call of many batches the database refuses values of costs three
@@ -894,78 +911,36 @@ async function ingestAlone(steps: IngestSteps): Promise<IngestOutcome> {
 }
 
 /**
- * A batch's tool_call writes on its own, and what it reads back of them: a row for each tool_use, each result's outcome
- * on the rows of its call, the cards the returned calls collect, then the launch rows, read under this transaction so
- * that the rows just written are visible.
+ * A batch's tool-call read-back on its own: the cards the returned calls collect, then the launch calls, read from
+ * run_event (common/run-event-tool-calls.ts) under this transaction, which has already stored the batch's events.
  */
-async function writeToolCalls(tx: Prisma.TransactionClient, writes: ToolCallWrites): Promise<ToolCallReads> {
-  const { sessionId } = writes;
-  if (writes.uses.length > 0) await chunkedCreateMany((data) => tx.toolCall.createMany({ data }), writes.uses as never[]);
-  if (writes.results.length > 0) {
-    await Promise.all(writes.results.map((result) => tx.toolCall.updateMany({
-      where: { sessionId, toolUseId: result.toolUseId },
-      data: { output: result.output, isError: result.isError, finishedAt: result.finishedAt },
-    })));
-  }
-  const abandonedApprovals = await reapApprovalsOfReturnedCalls(tx, sessionId, writes.results.map((result) => result.toolUseId));
-  const launchRows = writes.launchCandidates.length > 0
-    ? await tx.toolCall.findMany({
-        where: { sessionId, toolUseId: { in: writes.launchCandidates } },
-        select: { toolUseId: true, name: true, input: true, output: true },
-      })
-    : [];
+async function readBackToolCalls(tx: Prisma.TransactionClient, lookups: ToolCallLookups): Promise<ToolCallReads> {
+  const { sessionId } = lookups;
+  const abandonedApprovals = await reapApprovalsOfReturnedCalls(tx, sessionId, lookups.returned);
+  const launchRows = (await toolCallsInSession(tx, sessionId, lookups.launchCandidates, { output: true }))
+    .map(({ toolUseId, name, input, output }) => ({ toolUseId, name, input, output }));
   return { launchRows, abandonedApprovals };
 }
 
 /**
- * Every batch's tool_call writes of a merged link call (ingestLinkEventCall) and what each reads back of them, as
- * writeToolCalls writes and reads them for a batch alone but in one statement each, where alone each batch issues one
- * per result: the time of a merged transaction goes to the database rather than to a round trip, and to the apiserver's
- * event loop in between, for each statement (task C2b found 72% of it there). A result's outcome goes on every row of
- * its call, and of two results of one call the later one stays, as two statements one after the other left it.
+ * Every batch's tool-call read-back of a merged link call (ingestLinkEventCall), as readBackToolCalls reads it for a
+ * batch alone but in one statement each for every batch: the time of a merged transaction goes to the database rather
+ * than to a round trip, and to the apiserver's event loop in between, for each statement (task C2b found 72% of it
+ * there).
  */
-async function writeCallToolCalls(tx: Prisma.TransactionClient, writes: readonly ToolCallWrites[]): Promise<ToolCallReads[]> {
-  const uses = writes.flatMap((w) => w.uses);
-  if (uses.length > 0) await chunkedCreateMany((data) => tx.toolCall.createMany({ data }), uses as never[]);
-  const results = new Map<string, ToolCallResult & { sessionId: string }>();
-  for (const w of writes) {
-    for (const result of w.results) {
-      const call = `${w.sessionId}/${result.toolUseId}`;
-      results.delete(call);
-      results.set(call, { sessionId: w.sessionId, ...result });
-    }
-  }
-  if (results.size > 0) {
-    const rows = [...results.values()];
-    // Each value as text, read back as its column's type: an outcome is JSON (JSON null for none, as Prisma writes it),
-    // and a time the UTC wall time a timestamp(3) column holds, as Prisma writes one.
-    await tx.$executeRaw`
-      UPDATE "tool_call" AS t
-         SET "output" = r.output::jsonb, "is_error" = r.is_error::boolean, "finished_at" = r.finished_at::timestamp(3)
-        FROM unnest(
-               ${rows.map((r) => r.sessionId)}::uuid[],
-               ${rows.map((r) => r.toolUseId)}::text[],
-               ${rows.map((r) => JSON.stringify(r.output === Prisma.JsonNull ? null : r.output))}::text[],
-               ${rows.map((r) => String(r.isError))}::text[],
-               ${rows.map((r) => r.finishedAt.toISOString())}::text[]
-             ) AS r(session_id, tool_use_id, output, is_error, finished_at)
-       WHERE t."session_id" = r.session_id AND t."tool_use_id" = r.tool_use_id
-    `;
-  }
-  const collected = await reapApprovalsOfReturnedCallsIn(tx, writes.map((w) => ({
-    sessionId: w.sessionId,
-    toolUseIds: w.results.map((result) => result.toolUseId),
-  })));
-  const asked = writes.filter((w) => w.launchCandidates.length > 0);
+async function readBackCallToolCalls(tx: Prisma.TransactionClient, lookups: readonly ToolCallLookups[]): Promise<ToolCallReads[]> {
+  const collected = await reapApprovalsOfReturnedCallsIn(tx, lookups.map((l) => ({ sessionId: l.sessionId, toolUseIds: l.returned })));
+  // The launch calls, read from run_event, which the call stored every batch's events in before this.
   const launches = new Map<string, ToolCallReads['launchRows']>();
-  if (asked.length > 0) {
-    const rows = await tx.toolCall.findMany({
-      where: { OR: asked.map((w) => ({ sessionId: w.sessionId, toolUseId: { in: w.launchCandidates } })) },
-      select: { sessionId: true, toolUseId: true, name: true, input: true, output: true },
-    });
-    for (const { sessionId, ...row } of rows) launches.set(sessionId, [...(launches.get(sessionId) ?? []), row]);
+  const calls = await toolCallsOfKeys(
+    tx,
+    lookups.flatMap((l) => l.launchCandidates.map((toolUseId) => ({ sessionId: l.sessionId, toolUseId }))),
+    { output: true },
+  );
+  for (const { sessionId, toolUseId, name, input, output } of calls) {
+    launches.set(sessionId, [...(launches.get(sessionId) ?? []), { toolUseId, name, input, output }]);
   }
-  return writes.map((w) => ({ launchRows: launches.get(w.sessionId) ?? [], abandonedApprovals: collected.get(w.sessionId) ?? [] }));
+  return lookups.map((l) => ({ launchRows: launches.get(l.sessionId) ?? [], abandonedApprovals: collected.get(l.sessionId) ?? [] }));
 }
 
 /**
@@ -979,7 +954,6 @@ const INGESTED_SESSION_COLUMNS: Record<string, { column: string; type: 'text' | 
   lastTurnAt: { column: 'last_turn_at', type: 'timestamp' },
   runtimeSessionId: { column: 'runtime_session_id', type: 'text' },
   engineStartedAt: { column: 'engine_started_at', type: 'timestamp' },
-  codexSandboxUnavailable: { column: 'codex_sandbox_unavailable', type: 'boolean' },
   lastAssistantText: { column: 'last_assistant_text', type: 'text' },
   lastToolUse: { column: 'last_tool_use', type: 'text' },
   contextTokens: { column: 'context_tokens', type: 'integer' },
@@ -1038,7 +1012,7 @@ function ingestedSessionValue(type: (typeof INGESTED_SESSION_COLUMNS)[string]['t
 
 /**
  * Every session's one write of a merged link call (ingestLinkEventCall), where alone each is its own statement
- * (ingestSteps): one UPDATE for each set of columns the sessions write, for the reason writeCallToolCalls gives. Each
+ * (ingestSteps): one UPDATE for each set of columns the sessions write, for the reason readBackCallToolCalls gives. Each
  * session is in exactly one of them, so its row is still written once (common/lock-order.ts, I3), and each one's SET
  * list is the columns its own write would have set, so a trigger on a column fires for it as it did. `updated_at` is
  * set as Prisma sets an `@updatedAt` column. A write of a field this does not carry is issued on its own, as alone.
@@ -2786,6 +2760,13 @@ export class RunnerApiController {
         // Do not cancel on an indeterminate DB read; the next heartbeat retries.
       }
     }
+    // Of those lost leases, the ones that are a release rather than a takeover: runs held for this runner while it was
+    // lost and released by the replacement that took their place (sessions/lost-runner-run.ts). Only to a runner that
+    // declares SESSION_RELEASED_V1, which WIP-commits each before it detaches; any other runner detaches them as it
+    // always has. A read that fails names none, and the runner then detaches them as a takeover, committing nothing.
+    const releasedSessionIds = ownershipLostSessionIds.length > 0 && runnerSupportsCapability(capabilities, SESSION_RELEASED_V1)
+      ? await readReleasedLostRuns(this.prisma, runner.id, ownershipLostSessionIds).catch(() => [])
+      : [];
     // Persist each running session's live worktree diff so the composer's status bar can
     // appear mid-turn, not just at turn-complete. The `status in OPEN` guard stops a
     // straggler heartbeat from overwriting a just-finalized session's committed diff;
@@ -2873,13 +2854,17 @@ export class RunnerApiController {
     }
     // Record what the runner found at each workspace's working directory, so the config form can
     // report a bad path at edit time. Scoped to this runner's own workspaces: a probe names an
-    // workspace id, and only the machine that runs it can say anything about its disk.
+    // workspace id, and only the machine that runs it can say anything about its disk. Never the
+    // owner's Drive-chat workspace (docs/drive-chat-runs-on-cloud.md S7d): its directory is the
+    // mounted drive, whose top-level .git is no repository of the workspace's and whose quota is no
+    // free disk, so whatever a runner not yet updated reports of it is not written, and its disk gate
+    // never holds a chat (runner-disk-gate.ts).
     if (dto?.agentDirProbes?.length) {
       try {
         await Promise.all(
           dto.agentDirProbes.slice(0, 200).map(async (p) => {
             await this.prisma.workspace.updateMany({
-              where: { id: p.agentId, runnerId: runner.id, deletedAt: null },
+              where: { id: p.agentId, runnerId: runner.id, deletedAt: null, systemPurpose: null },
               data: {
                 workDirExists: p.exists,
                 // Only meaningful when the directory is there; a missing path reports neither.
@@ -2904,6 +2889,7 @@ export class RunnerApiController {
                   runnerId: runner.id,
                   workDir: p.workDir,
                   deletedAt: null,
+                  systemPurpose: null,
                   OR: [{ repoUrl: null }, { repoUrl: '' }],
                 },
                 data: { repoUrl },
@@ -3134,6 +3120,8 @@ export class RunnerApiController {
       cancelSessionIds,
       ...(keepWorkSessionIds.length > 0 ? { keepWorkSessionIds } : {}),
       leaseLostSessionIds: ownershipLostSessionIds,
+      // Only to a runner that declares SESSION_RELEASED_V1, and only when it names one.
+      ...(releasedSessionIds.length > 0 ? { releasedSessionIds } : {}),
       // Only to a runner that declares session-attach/v1, and only when it names one: every other runner's answer keeps
       // its shape.
       ...(attachSessionIds.length > 0 ? { attachSessionIds } : {}),
@@ -5086,6 +5074,8 @@ export class RunnerApiController {
         autoInitGit: workspace?.autoInitGit ?? undefined,
         // cf. the claim path: a folder Orbit made the workspace in is made on the machine if it is missing.
         ...(workspace?.autoCreateWorkDir ? { createWorkDir: true } : {}),
+        // cf. the claim path: the owner's Drive-chat workspace, whose workDir is the mounted drive.
+        ...(isSystemWorkspace(workspace) ? { driveChat: true } : {}),
         // cf. the claim path: the branch this session merges into (including a project task's
         // integration line), so a restarted runner still judges "already merged" against it.
         mergeTarget: s.mergeTarget
@@ -7534,6 +7524,49 @@ export class RunnerApiController {
   }
 
   /**
+   * A reply linked files the runner could not attach, and the runner asks for the turn that has the agent put them
+   * where a reply can carry them (reply-file-wake.ts), before it reports the reply's turn complete: that completion
+   * finds the turn queued, so the session stays RUNNING and the person sees the files without sending anything.
+   *
+   * One correction per reply, by the key, and none for a reply that was itself a correction. DROPPED also for a turn
+   * that is not this session's and for a session that has ended; the runner then keeps what it would have said for
+   * the agent's next turn.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('sessions/:id/reply-file-wake')
+  @HttpCode(200)
+  async replyFileWake(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('id', PublicIdPipe) sessionId: string,
+    @Body(PublicIdPipe.forFields('turnId')) dto: ReplyFileWakeDto,
+  ): Promise<ReplyFileWakeReceipt> {
+    await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    if (!this.sessions) throw new Error('reply-file wakes are filed through SessionsService, which this controller was built without');
+    const replied = await this.prisma.conversationTurn.findFirst({
+      where: { id: dto.turnId, sessionId },
+      select: { clientTurnId: true },
+    });
+    if (!replied || isReplyFileWakeTurn(replied.clientTurnId)) return { outcome: 'DROPPED' };
+    try {
+      const turn = await this.sessions.createTurn(
+        runner.ownerId,
+        sessionId,
+        { clientTurnId: replyFileWakeTurnId(dto.turnId), content: dto.message, intent: 'NEXT_TURN' },
+        {
+          coalesce: async (_tx, session) => {
+            if (sessionHasEnded(session)) throw new SessionNotSendable('the session has ended');
+            return null;
+          },
+        },
+      );
+      return { outcome: 'ENQUEUED', turnId: turn.turnId };
+    } catch (e) {
+      if (e instanceof SessionNotSendable || e instanceof NotFoundException) return { outcome: 'DROPPED' };
+      throw e;
+    }
+  }
+
+  /**
    * The runner's push to the person a session works for, when one of the session's background jobs ended while no
    * engine was there to read it (src/runner-go/background_job.go, alertIfNobodyIsWatching): the alert `orbit notify` and
    * the `notify` MCP tool send through POST /runner/notify (PushService.notifyAgentMessage), rate limit and all, titled
@@ -9462,12 +9495,13 @@ export class RunnerApiController {
     @Param('id', PublicIdPipe) sessionId: string,
     @Body() batch: RunEventBatch,
     @CurrentRunnerLink() link?: RunnerLinkContext,
+    @Headers(RUNNER_CAPABILITIES_HEADER) capabilities?: string | string[],
   ) {
     await this.assertEngineSessionById(sessionId, (runner as { ownerId?: string }).ownerId);
-    if (link) return this.linkEvents(runner, sessionId, batch, link);
+    if (link) return this.linkEvents(runner, sessionId, batch, link, parseRunnerCapabilities(capabilities) ?? []);
     const leaseOwner = parseLeaseGeneration(batch?.leaseOwner);
     // Sanitized here, at the edge, so nothing downstream can carry a byte Postgres refuses:
-    // every write below — run_event.payload, tool_call, the denormalized preview columns — is
+    // every write below — run_event.payload, the denormalized preview columns — is
     // derived from this array, and one NUL in one tool_result used to fail the batch and wedge
     // the session's stream behind it for good. See strip-nul.ts.
     // tool_output is normalized after sanitization: besides bounding its transient payload, this
@@ -9494,17 +9528,33 @@ export class RunnerApiController {
    * because the database refuses one of its values (storeLinkEvents). Any other failure fails the batch as it does over
    * HTTPS: the session closed, the lease lost, the database unavailable, a fault in the ingest itself. Nothing is
    * tombstoned for such a failure, because it is not the event's own.
+   *
+   * A session closed with a retry armed, or revived and waiting for its runner's claim, is refused as one that will be
+   * open again (SESSION_CLOSED_REVIVABLE, link-events.ts) to a runner that declares it reads that refusal
+   * (LINK_EVENTS_REVIVABLE_CAPABILITY): it keeps the session's events in its spool, and the revived session's
+   * supervisor sends them first. Any other runner is refused as before, and drops them.
    */
   private async linkEvents(
     runner: { id: string },
     sessionId: string,
     batch: unknown,
     link: RunnerLinkContext,
+    capabilities: readonly string[] = [],
   ): Promise<LinkEventsAnswer> {
     // The process the link token was minted for: the connection is its, whatever the body says.
     const leaseOwner = parseLeaseGeneration(link.leaseOwner, 'leaseOwner');
     const { events, tombstones, firstSeq, lastSeq } = readLinkEventBatch(batch);
-    const { unstorable, alreadyStored } = await this.storeLinkEvents(runner, sessionId, leaseOwner, events, tombstones);
+    let stored: { unstorable: LinkTombstone[]; alreadyStored: number };
+    try {
+      stored = await this.storeLinkEvents(runner, sessionId, leaseOwner, events, tombstones);
+    } catch (error) {
+      if (error instanceof ConflictException && capabilities.includes(LINK_EVENTS_REVIVABLE_CAPABILITY)
+        && await sessionRevivable(this.prisma, sessionId)) {
+        throw new ConflictException({ code: SESSION_CLOSED_REVIVABLE, message: error.message, retryable: false });
+      }
+      throw error;
+    }
+    const { unstorable, alreadyStored } = stored;
     if (alreadyStored === 0 && tombstones.length + unstorable.length === 0) return { ok: true, durableSeq: lastSeq, rejected: [] };
     // What the session's tombstones say of the batch's seqs, whichever delivery wrote them.
     const rejected = (await this.prisma.runEvent.findMany({
@@ -9562,9 +9612,10 @@ export class RunnerApiController {
    *     in one statement (admitLinkCallConnections);
    *   - the sessions: all of them locked in one statement, sorted by id, under lockSessionLeaseOwner's fence
    *     (lockLinkCallSessions), and their rows and stored seqs read in one statement each;
-   *   - their writes: every batch's tool_call rows, outcomes, collected cards and launch rows read back, each in one
-   *     statement (writeCallToolCalls), every session's one write in one statement for each set of columns written
-   *     (writeCallSessions), and their run_event rows in one statement once every batch is derived. Alone a batch
+   *   - their writes: every batch's collected cards and launch rows read back, each in one statement
+   *     (readBackCallToolCalls), every session's one write in one statement for each set of columns written
+   *     (writeCallSessions), and their run_event rows in one statement once every batch has built them, before the
+   *     tool-call read-back, which reads the calls from them. Alone a batch
    *     issues one or more of each, and in a merged call each one was a round trip the transaction waited on the
    *     apiserver's event loop for: task C2b measured 72% of a merged transaction's time spent so;
    *   - the other replicas' notice of each batch, every one of them in one statement of its own once the transaction
@@ -9663,8 +9714,8 @@ export class RunnerApiController {
         firstSeq: batch.read.firstSeq,
         lastSeq: batch.read.lastSeq,
       })));
-      // Each batch is ingested as linkEvents ingests it alone, every batch in step: each to its tool_call writes, which
-      // the call writes for all of them at once, then each to its Session write, the same, then each to its end. Writing
+      // Each batch is ingested as linkEvents ingests it alone, every batch in step: each to its tool-call read-back, which
+      // the call issues for all of them at once, then each to its Session write, the same, then each to its end. Writing
       // each its own, a batch goes to its end at once.
       const steps = open.map(({ batch, runnerId, leaseOwner }) => ({
         batch,
@@ -9698,15 +9749,22 @@ export class RunnerApiController {
         }
       };
       const outcomes = new Map<LinkCallBatch, IngestOutcome>();
-      const atTools: Array<{ batch: LinkCallBatch; ingest: IngestSteps; writes: ToolCallWrites }> = [];
+      const atTools: Array<{ batch: LinkCallBatch; ingest: IngestSteps; lookups: ToolCallLookups }> = [];
       for (const { batch, steps: ingest } of steps) {
         const step = await advance(batch, ingest);
         if (step.done) outcomes.set(batch, step.value);
-        else if (step.value.step === 'tools') atTools.push({ batch, ingest, writes: step.value.writes });
+        else if (step.value.step === 'tools') atTools.push({ batch, ingest, lookups: step.value.lookups });
         else throw new Error(`session ${batch.sessionId}: its ingest handed over its Session write before its tool calls`);
       }
+      // Every session's run_event rows in one statement, session by session as the ingests built them, before the
+      // tool-call read-back, which reads the calls from run_event (readBackCallToolCalls), as a batch alone
+      // has stored its events by then. Every ingest has built all of its rows by its tools step, and every session
+      // they belong to is held (rank 60 after rank 30).
+      if (runEvents) {
+        await callWrite(() => chunkedCreateMany((data) => tx.runEvent.createMany({ data, skipDuplicates: true }), runEvents as never[]));
+      }
       let reads: ToolCallReads[] = [];
-      if (atTools.length > 0) await callWrite(async () => (reads = await writeCallToolCalls(tx, atTools.map((at) => at.writes))));
+      if (atTools.length > 0) await callWrite(async () => (reads = await readBackCallToolCalls(tx, atTools.map((at) => at.lookups))));
       const atSession: Array<{ batch: LinkCallBatch; ingest: IngestSteps; data: Prisma.SessionUpdateInput }> = [];
       for (const [i, { batch, ingest }] of atTools.entries()) {
         const step = await advance(batch, ingest, reads[i]);
@@ -9724,11 +9782,6 @@ export class RunnerApiController {
       }
       for (const { batch } of steps) {
         ingested.push({ batch, outcome: outcomes.get(batch)!, coordinator: locked.get(batch.sessionId)!.coordinator });
-      }
-      // Every session's run_event rows in one statement, session by session as the ingests built them: nothing in an
-      // ingest reads them back, and every session they belong to is held (rank 60 after rank 30).
-      if (runEvents) {
-        await callWrite(() => chunkedCreateMany((data) => tx.runEvent.createMany({ data, skipDuplicates: true }), runEvents as never[]));
       }
       return { ingested, lockedAt };
     };
@@ -9816,7 +9869,7 @@ export class RunnerApiController {
   ): Promise<IngestOutcome> {
     // Retried whole. This is the durable event batch, and it is the clearest case for a retry there
     // is: every write in it is already idempotent (`run_event` by `(sessionId, seq)` with
-    // skipDuplicates, the tool_call outcome by tool_use id, the running sets by set semantics),
+    // skipDuplicates, the cards a returned call collects by tool_use id, the running sets by set semantics),
     // `durable` and `events` are derived from the request body on every attempt, and the ONE
     // Session write is accumulated from a row re-read under its lock on every attempt. The live
     // broadcast below is outside the loop, so a retried batch is published once, after the attempt
@@ -9832,8 +9885,8 @@ export class RunnerApiController {
    *
    * Inside a merged link call (`merged`, ingestLinkEventCall) it is the same ingest in the call's transaction: the call
    * has locked the session under the same fence and read its row and stored seqs, and it announces the batch once it
-   * has committed. A call that collects its batches' writes (MergedIngest.runEvents) is handed this batch's tool_call
-   * writes, and answers with what is read back of them, and then its one Session write: it issues each for every batch
+   * has committed. A call that collects its batches' writes (MergedIngest.runEvents) is handed this batch's tool-call
+   * read-back, and answers with what is read back, and then its one Session write: it issues each for every batch
    * at once, and resumes each batch once they are written.
    */
   private ingestSteps(
@@ -10293,23 +10346,12 @@ export class RunnerApiController {
           : {}),
         ...retry,
       });
-      // A new Codex process can repeat the notice. Only the first report changes the session.
-      const sandboxReportChanged = !session.codexSandboxUnavailable && reportsCodexSandboxUnavailable(durable);
-      if (sandboxReportChanged) sessionData.codexSandboxUnavailable = true;
-
-      const toolUses = events.filter((e) => e.type === RunEventType.TOOL_USE);
-
-      // Pair each tool_result back to the row its tool_use created, so the outcome columns
-      // (output / is_error / finished_at) stop being dead. The tool_use is always persisted
-      // before its result — same batch (its row is written first) or an earlier one (durable,
-      // idempotent by seq) — so the row exists by then. Matching on (sessionId, toolUseId) with a
-      // non-empty id keeps a result from smearing across the id-less rows old runtimes produced.
-      // finished_at is derived from the event ts, so replaying a retried batch rewrites identical
-      // values — idempotent without a guard. A runtime that streams incremental results for one id
-      // (rare) collapses to its last write, which is the outcome a reader wants.
-      const toolResults = events.filter(
-        (e) => e.type === RunEventType.TOOL_RESULT && String((e.payload as { toolUseId?: unknown }).toolUseId ?? '') !== '',
-      );
+      // The calls the batch's tool_results return, by the id each names: the cards those calls asked are
+      // collected below. A result that names no call (the id-less ones old runtimes produced) returns none.
+      const returnedToolUseIds = events
+        .filter((e) => e.type === RunEventType.TOOL_RESULT)
+        .map((e) => String((e.payload as { toolUseId?: unknown }).toolUseId ?? ''))
+        .filter((id) => id !== '');
 
       // Maintain the running background-shell set (Session.runningBgShells), which drives the
       // "Background running" status on the list + header. Added on a background launch (keyed by
@@ -10330,10 +10372,11 @@ export class RunnerApiController {
       // shell, and neither ever gets a terminal <task-notification>, since the runner retires only
       // the shells it registered. Counting the tool_use alone therefore wedged the id in this set,
       // and "N background processes running" on the session, for good (task
-      // 34ScjH8o8Bv1NvkPYCkoe). The verdict is read from the tool_call row rather than from the
-      // batch, for two reasons: the row is where the pair is already joined (name+input from the
-      // tool_use, text from its result), and it is durable — the same reading applied to an id
-      // already in the set is what heals one that got in that way (bgRefused below).
+      // 34ScjH8o8Bv1NvkPYCkoe). The verdict is read from the call as run_event pairs it
+      // (common/run-event-tool-calls.ts) rather than from the batch, for two reasons: the read is
+      // where the pair is joined (name+input from the tool_use, text from its result, whichever
+      // batch each came in), and it is durable — the same reading applied to an id already in the
+      // set is what heals one that got in that way (bgRefused below).
       const batchToolIds = new Set<string>();
       for (const e of events) {
         const isUse = e.type === RunEventType.TOOL_USE;
@@ -10345,36 +10388,21 @@ export class RunnerApiController {
         );
         if (id) batchToolIds.add(id);
       }
-      // The batch's tool_call writes, and what is read back of them once they are written: the
-      // launch rows of the batch's own calls and of the shells the set already holds, and the cards
-      // the returned calls collected. A card whose call has now returned can never be answered, and
-      // a self-driven stretch never reaches /turn-complete, where the other collections run — so it
-      // is collected here, by the write that records the return (see reapApprovalsOfReturnedCalls).
-      // On its own the batch writes them (writeToolCalls); a merged link call collecting its writes
-      // writes every batch's at once (writeCallToolCalls) and hands back this batch's reads.
-      const toolCalls: ToolCallWrites = {
+      // What is read back of the batch's tool calls once its events are stored: the launch rows of
+      // the batch's own calls and of the shells the set already holds, and the cards the returned
+      // calls collected. A card whose call has now returned can never be answered, and a
+      // self-driven stretch never reaches /turn-complete, where the other collections run — so it
+      // is collected here, by the ingest that records the return (see reapApprovalsOfReturnedCalls).
+      // On its own the batch reads them (readBackToolCalls); a merged link call collecting its
+      // writes reads every batch's at once (readBackCallToolCalls) and hands back this batch's reads.
+      const toolCalls: ToolCallLookups = {
         sessionId,
-        uses: toolUses.map((e) => ({
-          sessionId,
-          name: String((e.payload as Record<string, unknown>).name ?? 'unknown'),
-          toolUseId: String((e.payload as { id?: unknown }).id ?? '') || null,
-          input: ((e.payload as Record<string, unknown>).input ?? Prisma.JsonNull) as Prisma.InputJsonValue,
-          startedAt: new Date(e.ts),
-        })),
-        results: toolResults.map((e) => {
-          const p = e.payload as { toolUseId?: unknown; content?: unknown; isError?: unknown };
-          return {
-            toolUseId: String(p.toolUseId),
-            output: (p.content ?? Prisma.JsonNull) as Prisma.InputJsonValue,
-            isError: !!p.isError,
-            finishedAt: new Date(e.ts),
-          };
-        }),
+        returned: returnedToolUseIds,
         launchCandidates: [...new Set<string>([...batchToolIds, ...session.runningBgShells])],
       };
       const { launchRows, abandonedApprovals } = merged?.runEvents
-        ? ((yield { step: 'tools', writes: toolCalls }) as ToolCallReads)
-        : await writeToolCalls(tx, toolCalls);
+        ? ((yield { step: 'tools', lookups: toolCalls }) as ToolCallReads)
+        : await readBackToolCalls(tx, toolCalls);
       const bgConfirmed = new Set<string>();
       const bgRefused = new Set<string>();
       for (const row of launchRows) {
@@ -10387,8 +10415,8 @@ export class RunnerApiController {
         if (bgLaunchConfirmed(kind, row.output)) bgConfirmed.add(id);
         else bgRefused.add(id);
       }
-      // tool_call has no uniqueness on (session, tool_use_id), so an id can have more than one row:
-      // any row that confirms it is the answer.
+      // A runtime may use one tool_use id for more than one call, so an id can have more than one
+      // launch: any that confirms it is the answer.
       for (const id of bgConfirmed) bgRefused.delete(id);
       const bgStarted = [...batchToolIds].filter((id) => bgConfirmed.has(id));
       // The runtime's own sub-agents (Claude Code's Agent tool, formerly Task) and its workflows (the
@@ -10462,10 +10490,10 @@ export class RunnerApiController {
       // background_task: at launch, beside the tool_use bgStarted counts, and again when a runner
       // that re-executed into a self-update adopts it. That second report is the only thing that
       // can put the job back: the new process's /takeover-leases has just cleared this set, and it
-      // does not re-send the tool_use, since tool_call has no uniqueness on its id and a second one
-      // would be a second row. Only a report carrying a `kind` counts — that is what marks a
-      // runner-hosted job, as background-jobs-context.ts reads it too — because an engine's own
-      // shell carries none, and that shell died with its engine.
+      // does not re-send the tool_use, since a second one would be stored as a second call. Only a
+      // report carrying a `kind` counts — that is what marks a runner-hosted job, as
+      // background-jobs-context.ts reads it too — because an engine's own shell carries none, and
+      // that shell died with its engine.
       // A SubAgent still running, reported again behind a `resumed` handshake (runner-go subagent.go
       // announceSubagents): its delegate call goes back into the running SubAgents, never the job sets.
       const subRunning = events
@@ -10527,7 +10555,7 @@ export class RunnerApiController {
       let subagents = bgReset ? [] : [...session.runningSubagents];
       // The launch verdict above, applied to what the set already holds: an id whose launch the
       // record refutes is not a running process. This is also how a set already wedged that way
-      // heals — the refused call's row sits in tool_call with the hook's refusal as its output, so
+      // heals — the refused call's result event holds the hook's refusal as its content, so
       // the next batch of any kind drops the id, rather than waiting for a process that never
       // existed to report its death. An id with no launch row at all is left alone: a runner-hosted
       // `bgj_` job states itself with a `running` report instead, and silence is not evidence
@@ -10624,7 +10652,7 @@ export class RunnerApiController {
       return {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
-        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || sandboxReportChanged,
+        restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted,
       };
     };
     return ingest.call(this);
@@ -10810,7 +10838,12 @@ export class RunnerApiController {
     // Retried whole: one locked re-read decides the final status and the checkout lifetime, and a
     // re-run re-reads it. A session another writer finalized first is seen as finalized, which is
     // the answer this already gives.
+    // The commit at the run's end (or its park checkpoint) refused for want of a git identity is paused, not lost: the
+    // work stays in the checkout, the session's Commit is what puts it on the branch, and the owner's answer presses it.
+    const identity = dto.captureError ? gitIdentityRefusal(dto.captureErrorCode, dto.captureErrorRoot) : null;
+    const paused: { request: PausedForGitIdentity | null } = { request: null };
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      paused.request = null;
       await this.lockSessionLeaseOwner(tx, sessionId, runner.id, leaseOwner);
       if (!release && !TERMINAL.includes(dto.status as string)) {
         throw new BadRequestException('finalization status must be terminal');
@@ -11019,7 +11052,12 @@ export class RunnerApiController {
           // actions last recorded alone — and never over a commit still in flight, whose own
           // outcome is the more specific answer to the same question and is still owed to the row.
           ...(dto.captureError && current.commitStatus !== 'pending'
-            ? { commitStatus: 'error', commitError: dto.captureError.slice(0, 1000) }
+            ? {
+                commitStatus: 'error',
+                commitError: dto.captureError.slice(0, 1000),
+                // Paused on a missing git identity (below): the session says so, and what answers it.
+                ...(identity ? { commitResultMessage: gitIdentityPausedLine(await runnerNameOf(tx, runner.id), identity.root) } : {}),
+              }
             : {}),
           // The session is ending — Claude (and its background children) are gone, so neither
           // the background-shell set nor any in-flight sub-workspace (Task/Workspace) can still be live.
@@ -11174,6 +11212,17 @@ export class RunnerApiController {
           dto.captureError.slice(0, 1000),
         );
       }
+      if (identity) {
+        const projectId = await taskProjectId(tx, current.taskId);
+        paused.request = await pauseForGitIdentity(tx, {
+          ownerId: current.ownerId,
+          runnerId: runner.id,
+          root: identity.root,
+          askingSessionId: sessionId,
+          projectId,
+          write: { kind: 'COMMIT', sessionId, taskId: current.taskId, projectId },
+        });
+      }
       return {
         finalized: true,
         effectiveStatus,
@@ -11202,6 +11251,7 @@ export class RunnerApiController {
         checksSettled,
       };
     }, loggedRetry(this.logger, 'runnerApi.finalize'));
+    if (paused.request) await this.announceGitIdentityRequest(paused.request);
     // A run the region check refused or stopped (§10): the session goes on, so no settlement is announced. Its row
     // and its queue changed, and the runner's slot is free for another session.
     if ('regionRested' in outcome) {
@@ -11665,6 +11715,9 @@ export class RunnerApiController {
     // docs/design/protected-branch-landing.md §4.6: the pull request a `pull_request` result left this Merge waiting
     // on, for the door to open after the commit. Reset by every attempt of the closure.
     let waitingPullRequestId: string | null = null;
+    // A merge git had no name or email for wrote nothing: it is paused and the owner asked for one, not failed.
+    const identity = dto.status === 'error' ? gitIdentityRefusal(dto.code, dto.root) : null;
+    const paused: { request: PausedForGitIdentity | null } = { request: null };
     // Retried whole. The worktree-op claim is re-read under its row lock inside the closure, so a
     // re-run either still owns the operation it is reporting on or finds it reclaimed — the same
     // two outcomes a first attempt has.
@@ -11793,6 +11846,37 @@ export class RunnerApiController {
         landedCheckpointId = authority.checkpointId;
       }
 
+      // A merge refused for want of a git identity is paused: the owner's request records it, and answering that
+      // request queues it again through Merge. A recovery action is the owner's own press on a check they are looking
+      // at, and keeps the runner's answer as before. No receipt is written for it — nothing was attempted
+      // on the repository, so there is no outcome to record — and the session reads the pause, not git's words.
+      paused.request = null;
+      if (identity && current.mergeRecoveryAction === null) {
+        const projectId = await taskProjectId(tx, current.taskId);
+        paused.request = await pauseForGitIdentity(tx, {
+          ownerId: current.ownerId,
+          runnerId: runner.id,
+          root: identity.root,
+          askingSessionId: sessionId,
+          projectId,
+          write: {
+            kind: 'MERGE', sessionId, taskId: current.taskId, projectId,
+            mergeTarget: current.mergeTarget,
+            requestedBy: current.mergeRequestedBy === 'USER' || current.mergeRequestedBy === 'AGENT' ? current.mergeRequestedBy : null,
+          },
+        });
+      }
+      const pausedFor = paused.request;
+      if (pausedFor && identity) {
+        await tx.session.update({
+          where: { id: sessionId },
+          data: {
+            mergeStatus: 'error',
+            mergeError: gitIdentityPausedLine(pausedFor.runnerName, identity.root),
+          },
+        });
+        return;
+      }
       // A landing that leaves no recovery standing ends the recovery action with it. LOCAL_SYNC_PENDING is the
       // landing still being finished: it keeps both, for sync-local.
       const recoveryKept = !!recovery && recovery.code !== 'DONE';
@@ -11930,6 +12014,7 @@ export class RunnerApiController {
         .catch((error) => this.logger.warn(
           `landing settlement after merge-result failed: ${(error as Error)?.message ?? error}`));
     }
+    if (paused.request) await this.announceGitIdentityRequest(paused.request);
     // §4.6 step 3: the Merge waits on its pull request, which the door opens on GitHub now that the row committed.
     if (waitingPullRequestId) await this.pullRequestDoor?.advance([waitingPullRequestId]);
     // §5.5: a Push as me Merge's outcome stays on its workspace.
@@ -11940,6 +12025,25 @@ export class RunnerApiController {
     // still pending and a successor process re-runs it.
     if (!released) this.queue.notifySessionQueued(runner.id);
     return { ok: true };
+  }
+
+  /**
+   * After the commit that paused a write on a missing git identity: the session the request shows in is now waiting on
+   * its owner, so its row moves up and its signal changes, as any filing's does; a request this write filed is pushed to
+   * the owner once. Never raised: the result is recorded either way.
+   */
+  private async announceGitIdentityRequest(paused: PausedForGitIdentity): Promise<void> {
+    try {
+      const request = await this.prisma.ownerRequest.findUnique({
+        where: { id: paused.requestId }, select: { ownerId: true },
+      });
+      if (!request) return;
+      await this.prisma.session.updateMany({ where: { id: paused.askedBySessionId }, data: { listedAt: new Date() } });
+      this.realtime.publishOwnerSignalChanged(request.ownerId, [paused.askedBySessionId]);
+      if (paused.created) void this.push.notifyOwnerRequest(paused.requestId);
+    } catch (error) {
+      this.logger.warn(`announcing git identity request ${paused.requestId} failed: ${(error as Error).message}`);
+    }
   }
 
   /** Outcome of a heartbeat-delivered CommitCommand — persist it so the worktree status bar
@@ -11981,8 +12085,12 @@ export class RunnerApiController {
     // the entry that listed it is done and gcWorktrees may now reclaim it.
     const clean =
       dto.status === 'committed' || dto.status === 'nochange' || dto.status === 'discarded';
+    // A commit git had no name or email for wrote nothing: it is paused, and the owner asked for one, not failed.
+    const identity = dto.status === 'error' ? gitIdentityRefusal(dto.code, dto.root) : null;
+    const paused: { request: PausedForGitIdentity | null } = { request: null };
     // Retried whole, on the same claim fence as the merge result above.
     await withTransactionRetry(this.prisma, async (tx) => {
+      paused.request = null;
       const locked = await tx.$queryRaw<
         Array<{
           status: string;
@@ -11992,12 +12100,16 @@ export class RunnerApiController {
           commitStatus: string | null;
           commitOperationId: string | null;
           commitOperationOwner: string | null;
+          ownerId: string;
+          taskId: string | null;
+          commitAction: string | null;
         }>
       >`
         SELECT ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt", "inbox_lease_owner" AS "inboxLeaseOwner",
                "commit_status" AS "commitStatus",
                "commit_operation_id" AS "commitOperationId",
-               "commit_operation_owner" AS "commitOperationOwner"
+               "commit_operation_owner" AS "commitOperationOwner",
+               "owner_id" AS "ownerId", "task_id" AS "taskId", "commit_action" AS "commitAction"
         FROM "session"
         WHERE id = ${sessionId}::uuid AND "assigned_runner_id" = ${runner.id}::uuid
         FOR UPDATE
@@ -12036,6 +12148,20 @@ export class RunnerApiController {
         });
         return;
       }
+      // A Discard saves a copy of the work first, and is paused the same way: what it was asked to do is the owner's
+      // press, which is not run again unasked. Only a commit is.
+      if (identity && current.commitAction !== 'discard') {
+        const projectId = await taskProjectId(tx, current.taskId);
+        paused.request = await pauseForGitIdentity(tx, {
+          ownerId: current.ownerId,
+          runnerId: runner.id,
+          root: identity.root,
+          askingSessionId: sessionId,
+          projectId,
+          write: { kind: 'COMMIT', sessionId, taskId: current.taskId, projectId },
+        });
+      }
+      const pausedFor = paused.request;
       await tx.session.update({
         where: { id: sessionId },
         data: {
@@ -12045,6 +12171,8 @@ export class RunnerApiController {
           // why it failed and what to do, for one that did not (git's words stay in commitError).
           commitResultMessage: clean
             ? (dto.message ?? null)
+            : pausedFor && identity
+              ? gitIdentityPausedLine(pausedFor.runnerName, identity.root)
             : dto.status === 'error'
               ? dto.summary?.trim().slice(0, 1000) || null
               : null,
@@ -12058,6 +12186,7 @@ export class RunnerApiController {
         await tx.abandonedCheckout.deleteMany({ where: { sessionId } });
       }
     }, loggedRetry(this.logger, 'runnerApi.commitResult'));
+    if (paused.request) await this.announceGitIdentityRequest(paused.request);
     // Mirror mergeResult: release a message queued behind this commit now that the
     // checkout is free, rather than waiting for the queue's periodic poll.
     if (!released) this.queue.notifySessionQueued(runner.id);

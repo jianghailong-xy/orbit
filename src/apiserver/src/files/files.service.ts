@@ -2,8 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   GoneException,
-  HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -21,7 +19,7 @@ import { Readable } from 'node:stream';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { sessionJudgesEvidence } from '../tasks/task-evidence-decision';
-import { citedFileIds, fileSize, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
+import { citedFileIds, storedEvidenceEnvelope, type EvidenceCheck } from '../tasks/task-evidence-envelope';
 import {
   LocalFileStore,
   filesConfigFrom,
@@ -42,6 +40,7 @@ import { IMAGE_HEADER_BYTES, imageSizeOf, type ImageSize } from './image-size';
 import { S3FileStore } from './s3-file-store';
 import { parseTestReport, type TestReportSummary, type TEST_REPORT_UPLOAD } from './test-report';
 import { attachmentDisposition, inlineType } from './user-file-response';
+import { driveShareSql, otherSql, trashOnlySql } from '../drive/drive-usage-sql';
 
 /** A FilesConfig to use instead of the environment's; nothing provides one but a spec. */
 export const FILES_CONFIG = Symbol('FILES_CONFIG');
@@ -80,8 +79,6 @@ const FILE_LIST_LIMIT = 200;
 const STORE_FALLBACK_WARNING_MS = 60_000;
 const STORE_USAGE_CACHE_MS = 3 * 60_000;
 
-/** The code of an upload refused because the account has used its quota (ORBIT_DRIVE_QUOTA_BYTES). */
-export const FILE_QUOTA_EXCEEDED = 'FILE_QUOTA_EXCEEDED';
 
 /** How many projects and tasks the usage read names, largest first. */
 const USAGE_RANKING_ROWS = 10;
@@ -94,8 +91,6 @@ export interface StorageUsage {
   /** What the account keeps now, each content once. */
   totalBytes: number;
   fileCount: number;
-  /** ORBIT_DRIVE_QUOTA_BYTES, when this deployment sets one. */
-  quotaBytes: number | null;
   /** Largest first. A file counts under its task, and its task's project. */
   projects: { projectId: string; title: string; bytes: number; fileCount: number }[];
   tasks: { taskId: string; title: string; bytes: number; fileCount: number }[];
@@ -112,6 +107,8 @@ export interface DriveUsage {
   storeUsedBytes?: number;
   storeQuotaBytes?: number;
   nearQuota?: boolean;
+  /** The account's Drive quota, which `driveBytes` counts against; absent when it has none (`DriveQuotaService`). */
+  quotaBytes?: number;
 }
 
 /** How many files one page of a Storage file list holds. */
@@ -403,8 +400,8 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * A new attachment row for an upload the route has accepted: the bytes kept, then the row naming them. An upload past the
-   * account's quota is refused before anything is kept; the route removes its temporary file.
+   * A new attachment row for an upload the route has accepted: the bytes kept, then the row naming them. Attachments are
+   * never limited by a quota (the account's quota is its Drive's, drive/drive-quota.service.ts).
    */
   async createAttachment(
     upload: FileUpload,
@@ -419,7 +416,6 @@ export class FilesService implements OnApplicationBootstrap {
       uploadedByGuestId?: string | null;
     },
   ): Promise<{ id: string }> {
-    await this.assertWithinQuota(scope.ownerId, upload);
     const sha256 = await this.store(upload);
     const createdAt = new Date();
     return this.prisma.attachment.create({
@@ -856,7 +852,7 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * What an account keeps (§2.10), for its Settings and for the quota: each content once, however many rows name it, because
+   * What an account keeps (§2.10), for its Settings: each content once, however many rows name it, because
    * that is what is kept. A row with a tombstone no longer counts, its bytes being on their way out.
    */
   private async storedTotals(ownerId: string): Promise<{ bytes: number; files: number }> {
@@ -872,66 +868,16 @@ export class FilesService implements OnApplicationBootstrap {
   }
 
   /**
-   * Refuses an upload that would take the account past its quota, when the deployment sets one. Bytes the account already
-   * keeps cost nothing more. Read without a lock, so uploads racing at the limit can pass it by what they carry, at most
-   * 25 MiB each: a quota is there to bound what an account keeps, not to count its last byte.
-   */
-  private async assertWithinQuota(ownerId: string, upload: Pick<HashedTempFile, 'sha256' | 'size'>): Promise<void> {
-    const quota = this.config.quotaBytes;
-    if (!quota) return;
-    const kept = await this.prisma.attachment.findFirst({
-      where: { ownerId, sha256: upload.sha256, expiredAt: null },
-      select: { id: true },
-    });
-    if (kept) return;
-    const { bytes } = await this.storedTotals(ownerId);
-    if (bytes + upload.size <= quota) return;
-    throw new HttpException(
-      {
-        code: FILE_QUOTA_EXCEEDED,
-        message:
-          `This account's file storage is full: ${fileSize(bytes)} of ${fileSize(quota)} is in use and this file is `
-          + `${fileSize(upload.size)}, so nothing was kept. Older uploads free up room as they expire, or ask this `
-          + "instance's administrator for a larger quota.",
-        usedBytes: bytes,
-        quotaBytes: quota,
-      },
-      HttpStatus.PAYLOAD_TOO_LARGE,
-    );
-  }
-
-  /**
    * What the account keeps in all (§2.5): the drive's share, the rest, and their sum, each content once. A content the
    * drive names (a chunk of a version, current or in Trash, or of a write not committed yet) is the drive's even when an
-   * attachment holds the same bytes, so it is never counted twice. A separate query: `storedTotals` and the attachment
-   * quota are unchanged, so drive bytes can never refuse an attachment upload.
+   * attachment holds the same bytes, so it is never counted twice. `driveBytes` is what the account's Drive quota counts
+   * (drive/drive-quota.service.ts).
    */
   async driveUsage(ownerId: string): Promise<DriveUsage> {
     const [row] = await this.prisma.$queryRaw<Array<{ drive: bigint; trash: bigint; other: bigint }>>`
-      WITH held AS (
-        SELECT c.sha256, MAX(c.size_bytes) AS size,
-               BOOL_OR(v.trash_group_id IS NULL AND e.trashed_at IS NULL) AS live
-          FROM drive_version_chunk c
-          JOIN drive_version v ON v.id = c.version_id AND v.owner_id = c.owner_id
-          JOIN drive_entry e ON e.id = v.entry_id AND e.owner_id = v.owner_id
-         WHERE c.owner_id = ${ownerId}::uuid
-         GROUP BY c.sha256
-        UNION ALL
-        SELECT sc.sha256, MAX(sc.size_bytes), TRUE
-          FROM drive_staging_chunk sc
-         WHERE sc.owner_id = ${ownerId}::uuid
-           AND NOT EXISTS (SELECT 1 FROM drive_version_chunk c WHERE c.owner_id = sc.owner_id AND c.sha256 = sc.sha256)
-         GROUP BY sc.sha256
-      ), other AS (
-        SELECT MAX(size_bytes) AS size
-          FROM attachment
-         WHERE owner_id = ${ownerId}::uuid AND expired_at IS NULL
-           AND (sha256 IS NULL OR sha256 NOT IN (SELECT sha256 FROM held))
-         GROUP BY COALESCE(sha256, id::text)
-      )
-      SELECT (SELECT COALESCE(SUM(size), 0) FROM held)::bigint AS drive,
-             (SELECT COALESCE(SUM(size), 0) FROM held WHERE NOT live)::bigint AS trash,
-             (SELECT COALESCE(SUM(size), 0) FROM other)::bigint AS other`;
+      SELECT COALESCE((SELECT bytes FROM (${driveShareSql(ownerId)}) AS d), 0)::bigint AS drive,
+             (${trashOnlySql(ownerId)}) AS trash,
+             (${otherSql(ownerId)}) AS other`;
     const driveBytes = Number(row.drive);
     const otherBytes = Number(row.other);
     const usage = { totalBytes: driveBytes + otherBytes, driveBytes, trashBytes: Number(row.trash), otherBytes };
@@ -1004,7 +950,6 @@ export class FilesService implements OnApplicationBootstrap {
     return {
       totalBytes: totals.bytes,
       fileCount: totals.files,
-      quotaBytes: this.config.quotaBytes ?? null,
       projects: projects.map(({ id, title, bytes, files }) => ({ projectId: id, title, bytes: Number(bytes), fileCount: Number(files) })),
       tasks: tasks.map(({ id, title, bytes, files }) => ({ taskId: id, title, bytes: Number(bytes), fileCount: Number(files) })),
       weeks: Array.from({ length: USAGE_WEEKS }, (_, index) => {

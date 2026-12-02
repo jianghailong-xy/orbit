@@ -18,27 +18,42 @@ export function wikiDirectoryMax(start: number, mainWidth: number): number {
 export const clampWikiDirectoryWidth = (width: number, max: number = WIKI_DIRECTORY_WIDTH.max): number =>
   Math.min(max, Math.max(WIKI_DIRECTORY_WIDTH.min, Math.round(width)));
 
-export function readWikiDirectoryWidth(): number {
+/** The width dragged to in this browser under `key`, clamped; null when none was. */
+export function readStoredColumnWidth(key: string): number | null {
   try {
-    const stored = Number(localStorage.getItem(WIDTH_KEY));
+    const stored = Number(localStorage.getItem(key));
     if (stored > 0 && Number.isFinite(stored)) return clampWikiDirectoryWidth(stored);
   } catch {
     // Storage unavailable: the default width.
   }
-  return WIKI_DIRECTORY_WIDTH.initial;
+  return null;
 }
 
-/** The column's width and the mouse-down for its border's handle; the width is kept in this browser on release. */
-export function useWikiDirectoryWidth(): [number, (event: ReactMouseEvent<HTMLElement>) => void] {
-  const [width, setWidth] = useState(readWikiDirectoryWidth);
+export function readWikiDirectoryWidth(): number {
+  return readStoredColumnWidth(WIDTH_KEY) ?? WIKI_DIRECTORY_WIDTH.initial;
+}
+
+/**
+ * A column whose border drags its width, in the range above: the width dragged to (null until the first drag, so
+ * the stylesheet's default holds) and the mouse-down for the handle, which sits inside the column. `page` and `main`
+ * select, from the handle, the page and the content beside the column that must keep `mainMin`. The width is kept
+ * in this browser under `key` on release.
+ */
+export function useColumnWidth(
+  key: string,
+  page: string,
+  main: string,
+): [number | null, (event: ReactMouseEvent<HTMLElement>) => void] {
+  const [width, setWidth] = useState(() => readStoredColumnWidth(key));
   const startResize = (event: ReactMouseEvent<HTMLElement>) => {
     event.preventDefault();
     const startX = event.clientX;
-    const main = event.currentTarget.closest('.wk-page')?.querySelector('.wk-main');
-    const max = wikiDirectoryMax(width, main?.getBoundingClientRect().width ?? Infinity);
-    let next = width;
+    const start = width ?? event.currentTarget.parentElement?.getBoundingClientRect().width ?? WIKI_DIRECTORY_WIDTH.initial;
+    const mainEl = event.currentTarget.closest(page)?.querySelector(main);
+    const max = wikiDirectoryMax(start, mainEl?.getBoundingClientRect().width ?? Infinity);
+    let next = start;
     const onMove = (ev: MouseEvent) => {
-      next = clampWikiDirectoryWidth(width + ev.clientX - startX, max);
+      next = clampWikiDirectoryWidth(start + ev.clientX - startX, max);
       setWidth(next);
     };
     const onUp = () => {
@@ -47,7 +62,7 @@ export function useWikiDirectoryWidth(): [number, (event: ReactMouseEvent<HTMLEl
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       try {
-        localStorage.setItem(WIDTH_KEY, String(next));
+        localStorage.setItem(key, String(next));
       } catch {
         // Storage unavailable: the width lasts this page.
       }
@@ -58,4 +73,10 @@ export function useWikiDirectoryWidth(): [number, (event: ReactMouseEvent<HTMLEl
     window.addEventListener('mouseup', onUp);
   };
   return [width, startResize];
+}
+
+/** The wiki directory column's width and the mouse-down for its border's handle. */
+export function useWikiDirectoryWidth(): [number, (event: ReactMouseEvent<HTMLElement>) => void] {
+  const [width, startResize] = useColumnWidth(WIDTH_KEY, '.wk-page', '.wk-main');
+  return [width ?? WIKI_DIRECTORY_WIDTH.initial, startResize];
 }

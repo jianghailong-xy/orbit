@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -275,7 +274,7 @@ func TestANamedPipeInPlaceOfADirectoryDoesNotHang(t *testing.T) {
 		if err := os.Rename(uploads, uploads+"-moved"); err != nil {
 			t.Fatal(err)
 		}
-		if err := syscall.Mkfifo(uploads, 0o644); err != nil {
+		if err := testMkfifo(uploads, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		opensAtOnce(t, uploads, "notes.txt", before)
@@ -287,7 +286,7 @@ func TestANamedPipeInPlaceOfADirectoryDoesNotHang(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := syscall.Mkfifo(filepath.Join(uploads, "shots"), 0o644); err != nil {
+		if err := testMkfifo(filepath.Join(uploads, "shots"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		opensAtOnce(t, uploads, filepath.Join("shots", "notes.txt"), before)

@@ -3642,7 +3642,94 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // schedule_change_request JSON, superseding pending run-limit-only requests and withdrawing their owner_request
       // items. None of the preserved relations, and no trigger, function or DONE fence changes. Written as 1840,
       // renumbered to 1850 after main took 1840.
-      '1850_schedule_run_limit_removed'],
+      '1850_schedule_run_limit_removed',
+      // 1870 sets `workspace.landing_mode` to PULL_REQUEST where it is NULL and makes PUSH_AS_ME the column default.
+      // Rows and a default of `workspace` only; no `task`, `session`, ledger table or preserved trigger/function is
+      // touched, and no DONE fence changes.
+      '1870_workspace_landing_push_as_me_default',
+      // 1880 adds the nullable session.runner_lost_at (catalog only, no default, no row rewritten) and builds the partial
+      // index session_runner_lost_held_idx on it CONCURRENTLY. Only `session` is touched; no trigger, function, preserved
+      // relation or DONE fence changes. Written as 1853, renumbered to 1880 after main took 1870.
+      '1880_session_runner_lost_at',
+      // 1900 builds the index session_assigned_runner_idx on session.assigned_runner_id CONCURRENTLY (catalog only, no
+      // row written). Only `session` gains an index; no column, trigger, function, preserved relation or DONE fence
+      // changes.
+      '1900_session_assigned_runner_idx',
+      // 1907 widens main_checkout_request_action_chk to allow 'set_identity' (docs/main-checkout-git-contract.md), added
+      // NOT VALID and then validated; `main_checkout_request` is none of the preserved relations, no trigger, function or
+      // DONE fence changes, and no row is written.
+      '1907_main_checkout_set_identity',
+      // 1910 drops session.codex_sandbox_unavailable (added by 1450, unread and unwritten since 75d359526b) after a dependency
+      // check, under a retried lock_timeout. Only `session` loses a column; no preserved relation, trigger, function or
+      // DONE fence changes, and no row is written.
+      '1910_session_codex_sandbox_unavailable_drop',
+      // 1911 widens owner_request_kind_chk and owner_request_payload_chk with GIT_IDENTITY and builds the partial unique
+      // index owner_request_git_identity_pending_key over no rows. Constraint swaps only: no row written, no trigger,
+      // function, preserved relation or DONE fence changes. Written as 1910, renumbered to 1911 after main took 1910.
+      '1911_owner_request_git_identity',
+      // 1913 adds the nullable user.closed_at and user_identity.refresh_token_enc (catalog only, no default, no row
+      // rewritten) and widens user_identity_provider_chk to admit 'apple'. Only `user` and `user_identity` are touched;
+      // no trigger, function, preserved relation or DONE fence changes.
+      '1913_account_closure_apple_sign_in',
+      // 1943 builds three partial indexes on run_event CONCURRENTLY (a tool call by session and tool_use id, its result
+      // by session and tool_use id, and a call by tool_use id alone), catalog only, no row written. Only `run_event`
+      // gains indexes; no column, trigger, function, preserved relation or DONE fence changes.
+      '1943_run_event_tool_call_lookup_idx',
+      // 1947 builds the partial index run_event_tool_error_session_idx on run_event CONCURRENTLY (a session's error
+      // results), catalog only, no row written. Only `run_event` gains an index; no column, trigger, function, preserved
+      // relation or DONE fence changes.
+      '1947_run_event_tool_error_idx',
+      // 1951 replaces task_verification_finding_immutable_guard's body so the purge of the finding's own account (the
+      // transaction-local orbit.account_purge) may delete it, and drops NOT NULL from runner_link_revocation.owner_id.
+      // Catalog only, no row written; no preserved relation, trigger, DONE fence or other function changes.
+      '1951_account_purge',
+      // 1963 sets two autovacuum storage parameters on `run_event` (insert threshold 50000, insert scale factor 0),
+      // catalog only. No column, index, trigger, function, preserved relation or DONE fence changes, and no row is
+      // read or written.
+      '1963_run_event_autovacuum_insert',
+      // 1970 adds user.drive_quota_bytes (nullable) and user.drive_quota_unlimited (default false) with a CHECK over
+      // the two. Only `user` is touched: no task, preserved relation, trigger, function or DONE fence changes.
+      '1970_user_drive_quota',
+      // 1971 rewrites the wiki's citations of a tool_call row (wiki_source rows, changeset op payload sources, doc footnotes
+      // and kept section versions' footnotes) to the run_event of the call's result or tool_use, and drops the never-written
+      // wiki_entry_revision.author_tool_call_id and wiki_changeset.tool_call_id. Wiki tables only: no task, preserved
+      // relation, trigger, function or DONE fence is named, read or written.
+      '1971_wiki_tool_call_citations_to_events',
+      // 2000 adds the function open_list_bump_keys and replaces open_list_bump_session (1464) with the same keys, the
+      // same compare and the same trigger, its UPDATE path comparing the ingest's drawn columns first and bumping in
+      // one statement. No table, trigger, preserved relation or DONE fence changes, and no row is written. Written as 1930,
+      // renumbered to 2000 after main took 1951-1970 and other branches took up to 1990.
+      '2000_open_list_bump_cost',
+      // 2010 sets fastupdate = on and gin_pending_list_limit = 256 on run_event's trigram index (1220 had turned
+      // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
+      // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
+      '2010_run_event_text_trgm_small_pending_list',
+      // 2047 adds the nullable workspace.system_purpose with a CHECK (NULL, or DRIVE_CHAT with a runner) and a partial
+      // unique index on (owner_id, system_purpose) over live rows. Only `workspace` is touched, catalog only (every row
+      // holds NULL): no task, preserved relation, trigger, function or DONE fence changes, and no row is written.
+      '2047_workspace_system_purpose',
+      // 2050 adds the nullable apiserver_process.runner_image (catalog only, no default, no row rewritten): the runner
+      // image each apiserver process pins, NULL for a process from an earlier release. Only `apiserver_process` is
+      // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
+      // on other branches when it was written.
+      '2050_apiserver_process_runner_image',
+      // 2083 widens `project_coordinator_wake_event_chk` by `PROJECT_MERGED_INTO_UPSTREAM` and changes nothing else: no
+      // row is written, and no `task`, `session`, ledger table or preserved trigger/function is named, so it is not
+      // another writer of the DONE fence.
+      '2083_project_merged_into_upstream_wake',
+      // 2090 and 2100 build one index each, CONCURRENTLY, on the Drive chunk tables (owner_id, sha256) for Drive usage's
+      // reads; no row is written and no `task`, `session`, ledger table or preserved trigger/function is named.
+      '2090_drive_version_chunk_owner_sha256_idx',
+      '2100_drive_staging_chunk_owner_sha256_idx',
+      // 2101 adds the nullable session.owner_last_sent_at (catalog only, no default) and fills it from conversation_turn's
+      // owner-sent rows and the session's own opening columns. It writes that one `session` column and nothing else: no
+      // task, preserved relation, trigger, function or DONE fence is named, read or changed. Written as 2097, renumbered
+      // above main's 2100.
+      '2101_session_owner_last_sent_at',
+      // 2110 creates drive_usage (one row per account, cascading with `user`) and inserts a flagged row for every
+      // account with a Drive version or staging. Only the new table is written; no `task`, `session`, ledger table or
+      // preserved trigger/function is named.
+      '2110_drive_usage'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

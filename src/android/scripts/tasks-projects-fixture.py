@@ -448,6 +448,8 @@ class Handler(cards.Handler):
         if path.startswith('/api/auth/'):
             return self.delegate_post(raw)
         if self.headers.get('Authorization') != 'Bearer a08-fixture-access': return self.reply({}, 401)
+        # The composer's pasted-link previews: a read by POST, which must not reach the cards fixture's write door (it settles the card).
+        if path == '/api/link-previews': return self.reply(dict(previews=[]))
         rule = f'{self.command} {path}'
         with LOCK:
             dropped = state['dropNext'].get(rule, 0) > 0

@@ -1,0 +1,200 @@
+#if os(macOS)
+import SwiftUI
+
+/// The Mac's design tokens: the web's values, so the Mac draws what the web draws (project "macOS client
+/// matches the web", board docs/mocks/macos-web-alignment, Shared foundation). Every colour, type size,
+/// spacing and radius the Mac's shared foundation uses is here, and only here.
+///
+/// The region between BEGIN GENERATED and END GENERATED is written by `scripts/gen-mac-tokens.mjs` from
+/// `src/web/src/index.css` (the `:root` and `[data-theme='dark']` tokens, the sidebar's `.tp-*` rules and
+/// the `.app-shell` panel rules); CI runs `--check`, so do not edit it by hand. The "Mac-only" section
+/// after it holds the values that have no CSS counterpart (read from the board's measurements of the
+/// built web at 1100×720); the script never touches it. CSS px are Mac points.
+///
+/// macOS only: the iPhone compiles these same sources and keeps its own (Dynamic Type) look.
+enum OrbitTokens {
+    // BEGIN GENERATED (scripts/gen-mac-tokens.mjs from src/web/src/index.css) — do not edit by hand
+
+    // MARK: Colours — index.css `:root` (light) and `[data-theme='dark']`
+
+    enum Palette {
+        /// `--bg-base`: what a page's panel is filled with.
+        static let bgBase = Color(light: OrbitTokens.hex(0xFFFFFF), dark: OrbitTokens.hex(0x202023))
+        /// `--bg-hover`: a row under the pointer.
+        static let bgHover = Color(light: OrbitTokens.hex(0xF5F6F7), dark: OrbitTokens.hex(0x343437))
+        /// `--fill-muted`: a quiet pill's fill.
+        static let fillMuted = Color(light: OrbitTokens.hex(0xF1F1F4), dark: OrbitTokens.hex(0x38383C))
+        /// `--bg-sunken`: inline code's chip.
+        static let bgSunken = Color(light: OrbitTokens.hex(0xF7F8FA), dark: OrbitTokens.hex(0x17171A))
+        /// `--border`.
+        static let border = Color(light: OrbitTokens.hex(0xDEE0E3), dark: OrbitTokens.hex(0x424246))
+        /// `--border-subtle`: the panel's edge, the sidebar's dividers.
+        static let borderSubtle = Color(light: OrbitTokens.hex(0xECEEF1), dark: OrbitTokens.hex(0x343437))
+        /// `--text-1`.
+        static let text1 = Color(light: OrbitTokens.hex(0x1F2329), dark: OrbitTokens.hex(0xC9CED5))
+        /// `--text-2`.
+        static let text2 = Color(light: OrbitTokens.hex(0x646A73), dark: OrbitTokens.hex(0xA7ADB6))
+        /// `--text-3`.
+        static let text3 = Color(light: OrbitTokens.hex(0x8F959E), dark: OrbitTokens.hex(0x9A9FA8))
+        /// `--text-4`.
+        static let text4 = Color(light: OrbitTokens.hex(0xA8ACB3), dark: OrbitTokens.hex(0x858A93))
+        /// `--brand`: links, primary buttons, a selected row's text, focus.
+        static let brand = Color(light: OrbitTokens.hex(0x3370FF), dark: OrbitTokens.hex(0x5B8CFF))
+        /// `--brand-strong`.
+        static let brandStrong = Color(light: OrbitTokens.hex(0x245AE0), dark: OrbitTokens.hex(0x7AA2FF))
+        /// `--brand-tint`: a selected row's fill.
+        static let brandTint = Color(light: OrbitTokens.hex(0xEAF1FF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.16))
+        /// `--brand-border`: the edge of a brand-tinted strip.
+        static let brandBorder = Color(light: OrbitTokens.hex(0xBCD3FF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.32))
+        /// `--brand-tint-hover`.
+        static let brandTintHover = Color(light: OrbitTokens.hex(0xE1EBFF), dark: Color(red: 91 / 255, green: 140 / 255, blue: 1, opacity: 0.24))
+        /// `--warning-solid`: the sidebar's waiting counts.
+        static let warningSolid = Color(light: OrbitTokens.hex(0xFA8C16), dark: OrbitTokens.hex(0xE0902B))
+        /// `--error-solid`: a failed count, a cancelled prerequisite's lock.
+        static let errorSolid = Color(light: OrbitTokens.hex(0xD4380D), dark: OrbitTokens.hex(0xE5613C))
+        /// `--success-solid`: an online dot.
+        static let successSolid = Color(light: OrbitTokens.hex(0x2EA121), dark: OrbitTokens.hex(0x3FB45B))
+        /// `--canvas`: the window behind the panel, which the sidebar sits on.
+        static let canvas = Color(light: OrbitTokens.hex(0xF4F4F4), dark: OrbitTokens.hex(0x17171A))
+    }
+
+    // MARK: TypeSize (points) — the web's px
+
+    enum TypeSize {
+        /// `.session-title` `font-size`: A list row's title (session rows).
+        static let listTitle: CGFloat = 14
+        /// `.session-preview` `font-size`: A list row's second line, grey.
+        static let listSubtitle: CGFloat = 13
+        /// `.page-title` `font-size`: A page's title in its header: semibold.
+        static let pageTitle: CGFloat = 20
+        /// `.composer-field textarea.orbit-textarea` `font-size`: The composer's field.
+        static let composer: CGFloat = 15
+        /// `.tp-nav-shortcut` `font-size`: A sidebar row's shortcut hint (⌘P, ⌘1).
+        static let shortcutHint: CGFloat = 12
+        /// `.tp-item` `font-size`: a sidebar row's label.
+        static let sidebarLabel: CGFloat = 14
+        /// `.tp-group-name` `font-size`: a sidebar group's head, semibold.
+        static let sidebarGroup: CGFloat = 13
+        /// `.tp-brand-name` `font-size`: the brand row's "Orbit", semibold.
+        static let brandName: CGFloat = 18
+        /// `.tp-brand-logo` `font-size`.
+        static let brandLogo: CGFloat = 22
+        /// `.tp-ico` `font-size`: a sidebar row's icon.
+        static let sidebarIcon: CGFloat = 16
+    }
+
+    // MARK: Space (points) — the web's px
+
+    enum Space {
+        /// `.app-shell` `--panel-gap`: the canvas between the window's edge and the panel.
+        static let panelGap: CGFloat = 8
+        /// `.workspace-split` `--pane-gutter`.
+        static let paneGutter: CGFloat = 20
+        /// `.session-row` `padding`: A list row's vertical padding.
+        static let listRowV: CGFloat = 6
+        /// `.session-row` `padding` (value 2 of the shorthand): A list row's side padding.
+        static let listRowH: CGFloat = 8
+        /// `.app-view--doc` `padding` (value 2 of the shorthand): A page's side padding (Projects, a project, Tasks).
+        static let pageSide: CGFloat = 32
+        /// `.tp-section` `padding` (value 2 of the shorthand): a sidebar block's side inset.
+        static let sidebarInset: CGFloat = 8
+        /// `.tp-item` `padding` (value 2 of the shorthand): a sidebar row's inner side padding.
+        static let sidebarRowPadding: CGFloat = 8
+        /// `.tp-item` `gap`: the gap between a row's icon and label.
+        static let sidebarRowGap: CGFloat = 10
+        /// `.tp-divider` `margin`: margins of the line under the fixed rows.
+        static let sidebarDividerV: CGFloat = 8
+        /// `.tp-divider` `margin` (value 2 of the shorthand).
+        static let sidebarDividerH: CGFloat = 16
+    }
+
+    // MARK: Radius (points) — the web's px
+
+    enum Radius {
+        /// `.app-shell` `--panel-radius`.
+        static let panel: CGFloat = 12
+        /// `.composer-box` `border-radius`: The composer's box.
+        static let composer: CGFloat = 24
+        /// `.md code` `border-radius`: An inline code chip.
+        static let inlineCode: CGFloat = 4
+        /// `.tp-item` `border-radius`: a sidebar row's selection.
+        static let row: CGFloat = 6
+    }
+
+    // MARK: ListRow (points) — the web's px
+
+    enum ListRow {
+        /// `.session-row` `min-height`: A session row: title and preview.
+        static let sessionHeight: CGFloat = 64
+        /// `.task-row` `height`: A task row (one line in the web's table).
+        static let taskHeight: CGFloat = 44
+    }
+
+    // MARK: Sidebar (points) — the web's px
+
+    enum Sidebar {
+        /// `.tp-item` `height`.
+        static let rowHeight: CGFloat = 36
+        /// `.tp-group-head` `height`.
+        static let groupHeadHeight: CGFloat = 32
+        /// `.tp-brand` `height`.
+        static let brandHeight: CGFloat = 52
+        /// `.tp-user-trigger` `height`.
+        static let accountHeight: CGFloat = 44
+    }
+
+    // END GENERATED
+
+    fileprivate static func hex(_ value: UInt32) -> Color {
+        Color(red: Double((value >> 16) & 0xFF) / 255,
+              green: Double((value >> 8) & 0xFF) / 255,
+              blue: Double(value & 0xFF) / 255)
+    }
+}
+
+// MARK: - Mac-only values (hand-written; scripts/gen-mac-tokens.mjs --check ignores everything below)
+// A value is here only because no web rule sets it, or the rule's value is not the one the Mac draws.
+// Where the web rule disagrees with the Mac, the rule is named so the difference is visible; the Mac's
+// value was not changed (the board's measurements of the built web at 1100×720 are the Mac's reference).
+
+extension OrbitTokens.TypeSize {
+    /// `body` 14/22: no rule sets a font-size on body, html or :root; the 14 is what the board measured.
+    static let base: CGFloat = 14
+    /// Glance metadata. The web's `.session-time` is 12.5; the Mac draws 12.
+    static let meta: CGFloat = 12
+    /// A column's or a session's header. The web's `.session-col-title` is 15; the Mac draws 17.
+    static let header: CGFloat = 17
+    /// Inline `code` in a message: `.md code { font-size: 0.88em }` of the 14 base. An em, which the
+    /// generator does not resolve.
+    static let inlineCode: CGFloat = 12.3
+}
+
+extension OrbitTokens.Space {
+    /// A list's inset from the panel's edge: no single web rule sets it.
+    static let listInset: CGFloat = 8
+}
+
+extension OrbitTokens.Radius {
+    /// A card, a button and a segmented track: the web's components set these in their own library rules.
+    static let card: CGFloat = 10
+    /// A field, a banner and a segment inside its track: likewise no single web rule.
+    static let field: CGFloat = 8
+    /// A status pill. The web's `.status-pill` is fully round (999px); the Mac draws 10.
+    static let pill: CGFloat = 10
+}
+
+extension OrbitTokens.ListRow {
+    /// A project row: title, goal, progress. Its height comes from its contents on the web.
+    static let projectHeight: CGFloat = 67
+}
+
+extension OrbitTokens.Sidebar {
+    /// The rail's width as the web draws it at 1100. The web's `.app-nav` is 264; the Mac draws 280.
+    static let width: CGFloat = 280
+    /// The web's sidebar is fixed width; the Mac's rail is resizable between these.
+    static let minWidth: CGFloat = 220
+    static let maxWidth: CGFloat = 360
+    /// The avatar in `.tp-user-trigger`: no web rule sets the avatar's size.
+    static let avatar: CGFloat = 32
+}
+#endif

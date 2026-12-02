@@ -37,7 +37,7 @@ func takeSubagentTreeSnapshot(dir string) (subagentTreeSnapshot, bool) {
 	if err != nil {
 		return subagentTreeSnapshot{}, false
 	}
-	root := strings.TrimSpace(string(top))
+	root, _ := gitPathOut(strings.TrimSpace(string(top)), nil)
 	// Read raw: the first column of a porcelain line may be a space, which a trimmed read would lose.
 	out, err := exec.Command("git", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames").Output()
 	if err != nil {

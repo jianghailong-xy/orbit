@@ -106,7 +106,7 @@ func forkCheckoutDir(sessionID string) (string, error) {
 	}
 	cwd, err := os.Getwd()
 	if err == nil {
-		if top, err := git(cwd, "rev-parse", "--show-toplevel"); err == nil && top != "" {
+		if top, err := gitPathOut(git(cwd, "rev-parse", "--show-toplevel")); err == nil && top != "" {
 			return top, nil
 		}
 	}
@@ -170,13 +170,14 @@ func snapshotCheckout(dir, message string) (sha, head string, err error) {
 	if tree == headTree {
 		return head, head, nil
 	}
-	commitEnv := env
-	if email, _ := git(dir, "config", "user.email"); email == "" {
-		commitEnv = append(commitEnv,
-			"GIT_AUTHOR_NAME=Orbit", "GIT_AUTHOR_EMAIL=orbit@localhost",
-			"GIT_COMMITTER_NAME=Orbit", "GIT_COMMITTER_EMAIL=orbit@localhost")
+	// The snapshot is the user's commit, under their own git identity: none is invented.
+	if err := requireGitIdentity(dir); err != nil {
+		return "", "", fmt.Errorf("forkFromSession: %w", err)
 	}
-	sha, err = gitEnv(dir, commitEnv, "commit-tree", tree, "-p", head, "-m", message)
+	sha, err = gitEnv(dir, env, "commit-tree", tree, "-p", head, "-m", message)
+	if ie := asGitIdentityError(classifyGitIdentity(dir, err)); ie != nil {
+		return "", "", fmt.Errorf("forkFromSession: %w", ie)
+	}
 	if err != nil || !fullSha.MatchString(sha) {
 		return "", "", fmt.Errorf("forkFromSession: commit-tree failed: %w", err)
 	}
@@ -226,7 +227,7 @@ func checkForkSubmodules(dir string) error {
 	readEnv := append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	for _, p := range paths {
 		sub := filepath.Join(dir, p)
-		if top, err := git(sub, "rev-parse", "--show-toplevel"); err != nil || filepath.Clean(top) != filepath.Clean(sub) {
+		if top, err := gitPathOut(git(sub, "rev-parse", "--show-toplevel")); err != nil || !samePath(top, sub) {
 			continue
 		}
 		status, err := gitEnv(sub, readEnv, "status", "--porcelain", "--ignore-submodules=none")
@@ -258,7 +259,7 @@ func forkSubmoduleRefusal(path, why string) error {
 // forkWorkDirOf is the main checkout of the repository dir belongs to: the workDir itself for the
 // workDir, its main worktree for a session's linked worktree.
 func forkWorkDirOf(dir string) string {
-	common, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := gitPathOut(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 	if err != nil || common == "" {
 		return dir
 	}
@@ -335,7 +336,7 @@ func (g *forkRefGC) sweep(repoDirs []string, open []string, now time.Time) []str
 		if dir == "" || !isGitRepo(dir) {
 			continue
 		}
-		common, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		common, err := gitPathOut(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
 		if err != nil || seenRepo[common] {
 			continue
 		}

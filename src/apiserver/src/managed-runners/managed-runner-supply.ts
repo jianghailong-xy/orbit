@@ -192,9 +192,10 @@ export async function ownerManagedKeys(prisma: Pick<PrismaService, 'modelProvide
  * rather than refused while it has reported nothing (docs/managed-runner-design.md, "Implementation
  * record: capacity, wake and sleep").
  *
- * "First" is the workspace provider seed's own measure, taken over the runner: no conversation on that
- * runner yet (task runs and spawned children do not count). Once there is one, the workspace's history
- * decides, as it does for every workspace, and this is not asked.
+ * "First" is the workspace provider seed's own measure, taken over the runner: no conversation a person
+ * opened on that runner yet (task runs, spawned children and conversations an Orbit door opened, a Drive
+ * chat among them, do not count). Once there is one, the workspace's history decides, as it does for every
+ * workspace, and this is not asked.
  */
 export async function assertManagedFirstSessionRuntime(
   prisma: Pick<PrismaService, 'session'>,
@@ -222,8 +223,10 @@ export async function assertManagedFirstSessionRuntime(
   if (ownCredentials && managedKeyRunnable(args.runner, args.runtime)) return;
   const ran = await prisma.session.findFirst({
     // `kind` is the seed's own measure (workspace-provider.ts): a LANDING row is not a session a
-    // person started, and its provider is the reserved `orbit` slug no engine runs.
-    where: { assignedRunnerId: args.runnerId, taskId: null, parentSessionId: null, sessionKind: 'CONVERSATION' },
+    // person started, and its provider is the reserved `orbit` slug no engine runs. So is `opened_by`
+    // (docs/drive-chat-runs-on-cloud.md S8): a Drive chat, a wiki chat or a coordinator is no person's
+    // first session, and does not use up this check.
+    where: { assignedRunnerId: args.runnerId, taskId: null, parentSessionId: null, sessionKind: 'CONVERSATION', openedBy: 'PERSON' },
     select: { id: true },
   });
   if (ran) return;

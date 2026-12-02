@@ -264,7 +264,7 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 	// project's FIRST landing hits. Same expansion the session path does in sessionExecDir, done
 	// once so the checkout check and the scratch worktree both work from the resolved path.
 	workDir := expandTilde(cmd.WorkDir)
-	repoRoot, err := git(workDir, "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(workDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		return errorResult("FETCH", "FETCH_FAILED", map[string]any{
 			"detail": fmt.Sprintf("%s is not a git checkout: %v", workDir, err),
@@ -297,6 +297,11 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 			progress.setRound(1)
 		}
 		return observeLanding(jobCtx, cmd, repoRoot, reached)
+	}
+	// Every other job may merge or replay, committing as the user: with no identity for git, it is
+	// refused before a scratch worktree is staged or a ref written.
+	if ie := asGitIdentityError(requireGitIdentity(repoRoot)); ie != nil {
+		return integrationIdentityResult("FETCH", ie)
 	}
 
 	scratch := integrationScratchPath(cmd)
@@ -340,6 +345,11 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 		}
 		removeIntegrationWorktree(repoRoot, scratch)
 		last = one(jobCtx, cmd, repoRoot, scratch, reached, progress)
+		// A merge or replay git refused with no path in conflict, because the identity went missing
+		// while the job ran, is that refusal and not a conflict.
+		if last.State == "CONFLICT" && len(last.Conflicts) == 0 && gitIdentityMissing(repoRoot) {
+			return integrationIdentityResult(last.Phase, &gitIdentityError{Root: gitIdentityRoot(repoRoot)})
+		}
 		// The one thing worth doing again inside a single job: the target moved between the check
 		// and the push, so the tree that was tested is no longer the tree that would land. Re-read
 		// the refs and re-run the checks on the new combination (§2.5 J5). A LAND_TASK only: a
@@ -1296,6 +1306,10 @@ func promoteOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scra
 // the conflicting paths when git refuses. A refusal is always cleaned up: the worktree is removed
 // after the job either way, but an aborted merge is what makes the paths readable.
 func integrationMerge(scratch, what, message string) (string, []string, error) {
+	// The merge commit is the user's: none is invented (git_identity.go).
+	if err := requireGitIdentity(scratch); err != nil {
+		return "", nil, err
+	}
 	if _, err := git(scratch, "merge", "--no-ff", "-m", message, what); err != nil {
 		conflicts := conflictPaths(scratch)
 		_, _ = git(scratch, "merge", "--abort")
@@ -1309,6 +1323,10 @@ func integrationMerge(scratch, what, message string) (string, []string, error) {
 // result. The rebase runs in the scratch worktree and touches no branch: what it produces is a
 // detached HEAD, which is exactly what the push then names.
 func integrationRebase(scratch, base, onto, source string) (string, []string, error) {
+	// The replay commits as the user, the original authors kept: none is invented (git_identity.go).
+	if err := requireGitIdentity(scratch); err != nil {
+		return "", nil, err
+	}
 	if _, err := git(scratch, "checkout", "--detach", source); err != nil {
 		return "", nil, err
 	}
@@ -1908,7 +1926,7 @@ func (s *integrationFailureScan) section(redactor *integrationOutputRedactor) st
 // that leaves a child holding the output is not a failure).
 func runIntegrationCommand(ctx context.Context, dir, command string, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
 	output := newIntegrationOutput()
-	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
+	cmd := exec.CommandContext(ctx, agentBash(), "-lc", command)
 	cmd.Dir = dir
 	configureSessionProcessTree(cmd)
 	cmd.Stdout = output
@@ -1916,7 +1934,10 @@ func runIntegrationCommand(ctx context.Context, dir, command string, onStart fun
 	if onStart != nil {
 		onStart(output)
 	}
-	runErr := cmd.Run()
+	runErr := startSessionProcessTree(cmd)
+	if runErr == nil {
+		runErr = cmd.Wait()
+	}
 	// Normal end or not, what the command left behind in its process group goes now, and the
 	// uploader sends what the command printed before the next step starts.
 	_ = terminateSessionProcessTree(cmd)
@@ -2339,7 +2360,7 @@ func sweepIntegrationScratch(roots []string, active func(jobID string) bool) {
 // directory itself names; one whose repository is gone, or that is not a worktree at all, is
 // removed as a plain directory.
 func removeIntegrationScratch(path string) {
-	if common, err := git(path, "rev-parse", "--git-common-dir"); err == nil && common != "" {
+	if common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir")); err == nil && common != "" {
 		if !filepath.IsAbs(common) {
 			common = filepath.Join(path, common)
 		}
@@ -2527,6 +2548,12 @@ func countCommits(dir, from, to string) int {
 		return 0
 	}
 	return n
+}
+
+// integrationIdentityResult is a job refused because git has no name or email for the repository: the
+// shared code, with the repository whose .git/config the answer is saved to in the detail.
+func integrationIdentityResult(phase string, ie *gitIdentityError) integrationResult {
+	return errorResult(phase, gitIdentityMissingCode, map[string]any{"root": ie.Root, "detail": ie.Error()})
 }
 
 func errorResult(phase, code string, detail map[string]any) integrationResult {

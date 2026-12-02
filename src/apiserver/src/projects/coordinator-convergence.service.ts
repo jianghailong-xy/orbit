@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
+import { countToolCalls } from '../common/run-event-tool-calls';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -183,8 +184,9 @@ export class CoordinatorConvergenceService {
    * the same committed rows, so whoever acts on it can act on it again after a restart.
    *
    * Each kind is counted on the clock of the row that records it: `run_event.ingested_at`, which the
-   * database writes; `tool_call.started_at`, the only time a tool call has; `task.superseded_at`,
-   * written with the link it dates.
+   * database writes; a tool call's `startedAt`, which is its tool_use event's `run_event.created_at` —
+   * the runner's timestamp of the call, not the database's receive time (common/run-event-tool-calls.ts);
+   * `task.superseded_at`, written with the link it dates.
    */
   async assessSpend(projectId: string, asOf: Date = new Date()): Promise<CoordinatorSpendAssessment> {
     const since = new Date(asOf.getTime() - COORDINATOR_SPEND_WINDOW_MS);
@@ -193,7 +195,6 @@ export class CoordinatorConvergenceService {
       limitOverrides: unknown;
       unboundedAuthorizedBy: unknown;
       selfStartedTurns: number;
-      sessionsOpened: number;
     }>>(Prisma.sql`
       SELECT p."coordinator_session_id" AS "coordinatorSessionId",
              p."convergence_thresholds" AS "limitOverrides",
@@ -201,12 +202,7 @@ export class CoordinatorConvergenceService {
              (SELECT count(*)::int FROM "run_event" e
                WHERE e."session_id" = p."coordinator_session_id"
                  AND e."type" = 'turn_end' AND e."turn_id" IS NULL
-                 AND e."ingested_at" > ${since} AND e."ingested_at" <= ${asOf}) AS "selfStartedTurns",
-             (SELECT count(*)::int FROM "tool_call" c
-               WHERE c."session_id" = p."coordinator_session_id"
-                 AND c."name" ~ ${SESSION_OPENING_TOOL}
-                 AND c."is_error" = false AND c."finished_at" IS NOT NULL
-                 AND c."started_at" > ${since} AND c."started_at" <= ${asOf}) AS "sessionsOpened"
+                 AND e."ingested_at" > ${since} AND e."ingested_at" <= ${asOf}) AS "selfStartedTurns"
         FROM "project" p
        WHERE p."id" = ${projectId}::uuid
     `);
@@ -223,9 +219,20 @@ export class CoordinatorConvergenceService {
                                AND r."superseded_by_task_id" IS NOT NULL))
     `);
 
+    // `isError: false` is a call that returned, and returned without an error.
+    const coordinator = project.coordinatorSessionId;
+    const sessionsOpened = coordinator
+      ? (await countToolCalls(this.prisma, [coordinator], {
+          nameMatches: SESSION_OPENING_TOOL,
+          isError: false,
+          startedAfter: since,
+          startedAtOrBefore: asOf,
+        })).get(coordinator) ?? 0
+      : 0;
+
     const spend: CoordinatorSpend = {
       selfStartedTurns: project.selfStartedTurns,
-      sessionsOpened: project.sessionsOpened,
+      sessionsOpened,
       successorRetries: successorRetries(chained, since),
     };
     const limits = resolveCoordinatorSpendLimits(

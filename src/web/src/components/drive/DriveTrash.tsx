@@ -152,8 +152,9 @@ export function DriveTrash() {
           </span>
         </h1>
         <div className="files-head-actions">
-          <Button icon={<LeftOutlined />} onClick={() => navigate('/drive')}>
-            Drive
+          {/* Trash is opened from Settings → Storage, so that is where it leads back to. */}
+          <Button icon={<LeftOutlined />} onClick={() => navigate('/settings/storage')}>
+            Storage
           </Button>
           <Button danger icon={<DeleteOutlined />} disabled={groups.length === 0} onClick={empty}>
             Empty Trash…

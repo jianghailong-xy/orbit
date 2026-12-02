@@ -11,7 +11,7 @@
 
 ## 固定版本安装
 
-首版准入为 Linux x64 上的 Node 26。P0 的真实实验使用官方 Node v26.10.0 构建（自带 npm 11.19.1）；其他平台、架构、Node 主版本及真实模型仍未验证。runner 拒绝其他平台，返回 `DSH_PLATFORM_UNSUPPORTED`。
+准入为 Linux（x64、arm64）和 macOS（arm64、x64）上的 Node 26。P0 的真实实验使用官方 Node v26.10.0 构建（自带 npm 11.19.1）。2026-12-02 在 macOS 27.2 arm64（Mac mini）上实测：官方 darwin-arm64 构建大小和 sha256 与固定值一致，`npm ci` 内嵌锁文件无失败，`dsh --version` 为 0.2.0-rc.2，五个真 dsh 测试（多轮 ACP、重启/取消/租约恢复、Seatbelt 下的缓存根与上传目录写入、默认模式拒写）全部通过。同日在 GitHub Actions 的真机上实测另两个平台（一次性探针分支，未合入）：Linux arm64（`ubuntu-24.04-arm`，aarch64）与 Intel Mac（`macos-15-intel`，macOS 15.7 x86_64，非 Rosetta），各自的官方 Node 构建与固定值一致，`npm ci` 无失败，`dsh --version` 为 0.2.0-rc.2，同样五个真 dsh 测试全部通过；Linux arm64 上全套真 dsh 测试的结果与 Linux x64 相同（会话日志上传和两项 Orbit MCP 测试在两者上都失败，修改前即如此）。Windows、其他 Node 主版本及真实模型仍未验证；runner 拒绝这些平台，返回 `DSH_PLATFORM_UNSUPPORTED`。
 
 Node 从哪来（`src/runner-go/dsh_node.go`）：
 

@@ -1,7 +1,9 @@
 package io.orbitd.android.projects
 
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.SideEffect
@@ -55,7 +57,7 @@ class DeliveryModeCardTest {
         compose.runOnUiThread { compose.activity.setContent { OrbitTheme(darkTheme = false) {
             var draft by remember(request, view) { mutableStateOf(StartProjectCopy.Draft.of(request.settings, view)) }
             SideEffect { drawn = draft }
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Box(Modifier.fillMaxSize()) {
                 StartProjectCard(project, "Landing observation", asked = false, askedAgo = null, request = request,
                     criteria = listOf(StartCriterion(1, "Finished work is recorded as landed once it is seen on main.")),
                     plan = StartProjectCopy.PlanView(1, null), hasCoordinator = true, escalationSeconds = 7_200, draft = draft, onDraft = { draft = it },
@@ -68,45 +70,42 @@ class DeliveryModeCardTest {
 
     private fun shows(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
 
+    /** Delivery is a row only on a main line (docs/design/start-card-system.md, section 5): its value, and a press that opens both ways
+     * where the row is, each with what it means and the chosen one ticked. */
     @Test fun theStartCardOffersTheAgentsWayOnAMainLineAndFollowsIt() {
         card(request("MAIN"), view("PLATFORM"))
-        compose.onNodeWithTag("$tag-delivery").performScrollTo().assertIsEnabled().assertTextEquals("${RunSettings.deliveryPlatform} ▾")
-        compose.onNodeWithTag("$tag-delivery-hint").assertTextEquals(RunSettings.deliveryPlatformHint("main"))
-        compose.onNodeWithTag("$tag-automatic-says").assertTextEquals(RunSettings.automaticSays(true, "MAIN", true, "main"))
+        compose.onNodeWithTag("$tag-delivery-value", useUnmergedTree = true).performScrollTo().assertTextEquals(RunSettings.deliveryPlatform)
+        compose.onNodeWithText(RunSettings.deliveryPlatformHint("main")).assertDoesNotExist()
         shows("Each merge into main")
-        // The menu: both ways, each with what it means, the chosen one ticked.
-        compose.onNodeWithTag("$tag-delivery").performClick()
+        compose.onNodeWithTag("$tag-delivery").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithTag("$tag-delivery:PLATFORM").assert(hasText("✓ ${RunSettings.deliveryPlatform}")).assert(hasText(RunSettings.deliveryPlatformHint("main")))
         compose.onNodeWithTag("$tag-delivery:AGENT_PUSH").assert(hasText(RunSettings.deliveryAgentPush)).assert(hasText(RunSettings.deliveryAgentPushHint("main")))
-        compose.onNodeWithTag("$tag-delivery:AGENT_PUSH").performClick()
+        compose.onNodeWithTag("$tag-delivery:AGENT_PUSH").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals("AGENT_PUSH", drawn?.deliveryMode)
-        compose.onNodeWithTag("$tag-delivery").assertTextEquals("${RunSettings.deliveryAgentPush} ▾")
-        compose.onNodeWithTag("$tag-delivery-hint").assertTextEquals(RunSettings.deliveryAgentPushHint("main"))
-        // No merge into main asks anybody now: the sentence under the switch says who pushes, and Comes to you has no merge.
-        compose.onNodeWithTag("$tag-automatic-says").assertTextEquals(RunSettings.automaticSaysAgentPush(true, "main"))
+        compose.onNodeWithTag("$tag-delivery-editor").assertDoesNotExist()
+        compose.onNodeWithTag("$tag-delivery-value", useUnmergedTree = true).assertTextEquals(RunSettings.deliveryAgentPush)
+        // No merge into main asks anybody now: Comes to you has no merge.
         compose.onNodeWithText("Each merge into main").assertDoesNotExist()
         compose.onNode(hasText("Any change to the criteria") and hasAnyAncestor(hasTestTag("$tag-comes-to-you")), useUnmergedTree = true).assertExists()
-        // A line moved off main takes the way back to Orbit's, and the agent's is no longer offered.
+        // A line moved off main takes the way back to Orbit's, and the row goes with the main line.
         compose.onNodeWithTag("$tag-line").performScrollTo().performClick()
-        compose.onNodeWithTag("$tag-line:PROJECT_BRANCH").performClick()
+        compose.onNodeWithTag("$tag-line:PROJECT_BRANCH").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals("PLATFORM", drawn?.deliveryMode)
-        compose.onNodeWithTag("$tag-delivery").performScrollTo().assertIsNotEnabled().assertTextEquals("${RunSettings.deliveryPlatform} ▾")
-        compose.onNodeWithTag("$tag-delivery-hint").assertTextEquals(RunSettings.deliveryNeedsMainLine("main"))
+        compose.onNodeWithTag("$tag-delivery").assertDoesNotExist()
     }
 
-    @Test fun onAProjectBranchTheAgentsWayIsDrawnAndNotOffered() {
+    @Test fun onAProjectBranchTheAgentsWayIsNotARow() {
         card(request("PROJECT_BRANCH"), view("PLATFORM", line = null))
-        compose.onNodeWithTag("$tag-delivery").performScrollTo().assertIsNotEnabled().assertTextEquals("${RunSettings.deliveryPlatform} ▾")
-        compose.onNodeWithTag("$tag-delivery-hint").assertTextEquals(RunSettings.deliveryNeedsMainLine("main"))
-        compose.onNodeWithTag("$tag-automatic-says").assertTextEquals(RunSettings.automaticSays(true, "PROJECT_BRANCH", true, "main"))
+        compose.onNodeWithTag("$tag-line").performScrollTo()
+        compose.onNodeWithTag("$tag-delivery").assertDoesNotExist()
     }
 
     @Test fun aReadThatSaysNoModeDrawsNoDeliveryRow() {
         card(request("MAIN"), view(null))
+        compose.onNodeWithTag("$tag-line").performScrollTo()
         compose.onNodeWithTag("$tag-delivery").assertDoesNotExist()
-        compose.onNodeWithTag("$tag-automatic-says").assertTextEquals(RunSettings.automaticSays(true, "MAIN", true, "main"))
     }
 
     // MARK: How it runs

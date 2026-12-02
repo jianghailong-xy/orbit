@@ -45,7 +45,7 @@ class AddRunnerDialogTest {
         val session = fixture.session()
         runBlocking { fixture.signIn(session) }
         val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
-        compose.setContent { AddRunnerDialog(api, {}, {}) }
+        compose.setContent { AddRunnerDialog(api, {}) {} }
         compose.onNode(hasSetTextAction()).performTextInput(fixture.DEVICE_CODE)
         await("vmi3337007")
     }
@@ -59,6 +59,35 @@ class AddRunnerDialogTest {
         compose.waitForIdle()
     }
     private fun decisions() = fixture.calls.filter { it.startsWith("POST runners/device/") }
+
+    /** The agent already on that machine first (docs/mocks/add-runner-with-agent): its prompt with Copy prompt, then the command. */
+    @Test fun theAgentsPromptComesBeforeTheCommand() {
+        val session = fixture.session()
+        runBlocking { fixture.signIn(session) }
+        val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
+        compose.setContent { AddRunnerDialog(api, {}) {} }
+        val prompt = io.orbitd.android.composer.WelcomeCopy.welcomeAgentPrompt(RunnerPage.origin(api.handle.account.server))
+        await(prompt)
+        fun top(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().single().boundsInRoot.top
+        assertTrue(top(RunnerCopy.ASK_AGENT) < top(prompt))
+        assertTrue(top(prompt) < top(RunnerCopy.RUN_YOURSELF))
+        assertTrue(top(RunnerCopy.RUN_YOURSELF) < top(RunnerCopy.ADD_LEAD))
+        assertEquals(1, presses(io.orbitd.android.composer.WelcomeCopy.WELCOME_COPY_PROMPT))
+    }
+
+    /** Opened by an `/enroll?code=…` link: that machine's approval alone, its code already looked up — none of the setup. */
+    @Test fun anEnrollLinkOpensOnlyThatMachinesApproval() {
+        val session = fixture.session()
+        runBlocking { fixture.signIn(session) }
+        val api = ManagementApi(session, (session.state.value as AuthState.SignedIn).handle)
+        compose.setContent { AddRunnerDialog(api, {}, enrollCode = fixture.DEVICE_CODE) {} }
+        await("vmi3337007")
+        assertEquals(1, compose.onAllNodesWithText("Approve this machine").fetchSemanticsNodes().size)
+        assertEquals(1, presses(RunnerCopy.APPROVE))
+        for (setup in listOf(RunnerCopy.ASK_AGENT, RunnerCopy.RUN_YOURSELF, RunnerCopy.WAITING_FOR_NEW, RunnerCopy.NO_BROWSER)) {
+            assertEquals(setup, 0, compose.onAllNodesWithText(setup).fetchSemanticsNodes().size)
+        }
+    }
 
     @Test fun aPendingRequestOffersDenyBesideApproveAndDenyingSaysNothingWasAdded() {
         lookUp()

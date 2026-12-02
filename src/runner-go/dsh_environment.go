@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -341,15 +342,29 @@ export function apply(ctx, config) {
 //
 // This plugin wraps the sandbox seam itself (ctx.sandbox.confine) and adds the root to the
 // profile the selected platform runner already built, just before the command: a `--bind` mount
-// beside bwrap's workspace bind, a `--rw` grant beside the Landlock launcher's. Read-only mode is
+// beside bwrap's workspace bind, a `--rw` grant beside the Landlock launcher's, and on macOS a
+// `(allow file-write* (subpath …))` form after the Seatbelt profile's own, by each root's real path,
+// which is the one Seatbelt matches (/tmp and /var/folders are links into /private).
+//
+// On Windows the sandbox is dsh's ACL restricted-token runner, whose token writes only where a DACL entry
+// names its workspace write SID (--write-sid). There is no flag to add a root: a root is granted by giving
+// that SID an entry on it, which dsh's own AclWriteGrant does (config.windowsAcl names its module in this
+// install). Only the session's uploads directory is granted (config.windowsGrant): it is the session's own
+// and small. The shared cache root and Drive folders are not. Each session has its own worktree, so its own
+// SID, and every grant rewrites the security of the whole tree beneath it and leaves an entry there for
+// good; on a multi-gigabyte cache that is minutes per new session and a list that only grows (owner,
+// 2026-12-02). A confined command writing there escalates on Windows, as before. Read-only mode is
 // left exactly as it was, and a profile this does not recognize is left as it was too — the
 // command then meets the same denial, and the same escalation, it met before: never a wider
 // sandbox, and never a command that fails differently.
 const dshSandboxCacheRootPlugin = `// Orbit: the runner's shared toolchain cache is a writable root of the session's own sandbox.
+import { realpathSync } from 'node:fs';
 export const name = 'orbit-sandbox-cache-root';
 export const inject = ['sandbox'];
 export function apply(ctx, config) {
   const roots = [config.root, ...(Array.isArray(config.extra) ? config.extra : [])].filter((root) => typeof root === 'string' && root !== '');
+  const windowsGrant = (Array.isArray(config.windowsGrant) ? config.windowsGrant : []).filter((root) => typeof root === 'string' && root !== '');
+  const granted = new Set();
   const sandbox = ctx.sandbox;
   if (roots.length === 0 || typeof sandbox?.confine !== 'function') return;
   const confine = sandbox.confine.bind(sandbox);
@@ -362,6 +377,41 @@ export function apply(ctx, config) {
     const head = wrapped.argv.slice(0, separator);
     const extra = head.includes('--ro-bind') ? roots.flatMap((root) => ['--bind', root, root])
       : head.includes('--rw') ? roots.flatMap((root) => ['--rw', root]) : undefined;
+    const profile = head.indexOf('-p') + 1;
+    if (extra === undefined && profile > 0 && typeof head[profile] === 'string' && head[profile].includes('(deny file-write*)')) {
+      const real = (root) => { try { return realpathSync(root); } catch { return root; } };
+      const quoted = roots.map((root) => '(subpath "' + real(root).replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '")');
+      const seatbelt = [...head];
+      seatbelt[profile] += ' (allow file-write* ' + quoted.join(' ') + ')';
+      return { ...wrapped, argv: [...seatbelt, ...wrapped.argv.slice(separator)] };
+    }
+    const writeSid = head.indexOf('--write-sid') + 1;
+    if (extra === undefined && writeSid > 0 && typeof head[writeSid] === 'string') {
+      const sid = head[writeSid];
+      const pending = windowsGrant.filter((root) => !granted.has(sid + '\0' + root));
+      if (pending.length > 0 && typeof config.windowsAcl === 'string') {
+        try {
+          const { AclWriteGrant } = await import(config.windowsAcl);
+          const grant = AclWriteGrant.create(sid);
+          try {
+            for (const root of pending) {
+              grant.add(root, true);
+              granted.add(sid + '\0' + root);
+            }
+          } finally {
+            grant.dispose();
+          }
+        } catch (error) {
+          console.warn('orbit-sandbox-cache-root: could not grant ' + pending.join(', ') + ' to the Windows sandbox: ' + (error?.message ?? error));
+        }
+      }
+      const stay = roots.filter((root) => !windowsGrant.includes(root));
+      if (!told && stay.length > 0) {
+        told = true;
+        console.warn('orbit-sandbox-cache-root: on Windows ' + stay.join(', ') + ' stay read-only inside the sandbox; a command writing there runs outside it after asking');
+      }
+      return wrapped;
+    }
     if (extra === undefined) {
       if (!told) {
         told = true;
@@ -373,6 +423,18 @@ export function apply(ctx, config) {
   };
 }
 `
+
+// dshSandboxGOOS is the platform whose sandbox the cache-root plugin is configured for. Tests set it.
+var dshSandboxGOOS = runtime.GOOS
+
+// dshFileURL is path as a file: URL, which an ES module import takes: file:///C:/... for a Windows path.
+func dshFileURL(path string) string {
+	slashed := filepath.ToSlash(path)
+	if !strings.HasPrefix(slashed, "/") {
+		slashed = "/" + slashed
+	}
+	return (&url.URL{Scheme: "file", Path: slashed}).String()
+}
 
 // Tools whose work runs in a child agent. A child's escalation never reaches ACP and its tool
 // calls are not projected (P4 evidence), so Orbit could neither ask about nor show them.
@@ -423,6 +485,11 @@ func dshAgentOverlayPatch(home string, agent DshAgentOverlay) ([]byte, error) {
 	extra = append(extra, agent.Drive...)
 	if len(extra) > 0 {
 		rootsConfig["extra"] = extra
+	}
+	// Windows grants the uploads directory alone, through dsh's own ACL module (dshSandboxCacheRootPlugin).
+	if dshSandboxGOOS == "windows" && strings.TrimSpace(agent.Uploads) != "" {
+		rootsConfig["windowsGrant"] = []string{agent.Uploads}
+		rootsConfig["windowsAcl"] = dshFileURL(filepath.Join(dshVersionDir(), "node_modules", "@deepseek-ai", "dsh-sandbox-windows-acl", "lib", "index.js"))
 	}
 	if err := insert("orbit-sandbox-cache-root", "sandbox-cache-root", dshSandboxCacheRootPlugin, rootsConfig); err != nil {
 		return nil, err
@@ -501,7 +568,7 @@ func privateDshDir(dir string) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("invalid session directory")
 	}
-	return os.Chmod(dir, machineHomePerm)
+	return chmodPrivate(dir, machineHomePerm)
 }
 
 func writeDshConfigFile(path string, data []byte) error {

@@ -82,7 +82,12 @@ for svc in "${services[@]}"; do
 done
 unit="c2-loadgen-$name"
 cgroup[loadgen]="/sys/fs/cgroup/system.slice/$unit.scope"
-gateway_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$project-link-gateway")"
+# The runners dial the link gateway's own address, so no docker-proxy stands between; on a stack of two nodes
+# (staging.gateways.compose.yml) they dial the layer-4 balancer in front of both, as a cell's runners do, or every
+# connection would land on the first node and the second would carry none.
+connect_to="$project-link-gateway"
+[ "$(setting STAGING_GATEWAYS 1)" = 2 ] && connect_to="$project-link-balancer"
+gateway_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$connect_to")"
 api="http://$(setting STAGING_BIND 127.0.0.1):$(setting STAGING_HTTP_PORT 18086)"
 metrics="http://127.0.0.1:$(setting STAGING_METRICS_PORT 19464)/metrics"
 nats_monitor="http://127.0.0.1:$(setting STAGING_NATS_MONITOR_PORT 18222)"
@@ -320,7 +325,7 @@ psql_at -c "SELECT json_build_object('statements', count(*), 'calls', coalesce(s
   FROM pg_stat_statements" > "$out/pgss-totals.json"
 psql_at -c "SELECT s.relname, pg_size_pretty(pg_total_relation_size(s.relid)), s.n_live_tup, s.n_dead_tup
   FROM pg_stat_user_tables s
-  WHERE s.schemaname = 'public' AND s.relname IN ('run_event', 'tool_call', 'session', 'runner', 'runner_presence', 'workspace')" > "$out/sizes.txt"
+  WHERE s.schemaname = 'public' AND s.relname IN ('run_event', 'session', 'runner', 'runner_presence', 'workspace')" > "$out/sizes.txt"
 df -h / "$state" >> "$out/sizes.txt"
 for svc in "${services[@]}"; do
   docker logs --since "$started" "$project-$svc" > "$out/logs/$svc.log" 2>&1 || true
