@@ -3,9 +3,11 @@ import OrbitKit
 
 /// A reply's `orbit-document:<id>` link drawn as the drive file it names (docs/mocks/drive, 01-ios ⑮, D21): its
 /// icon, name, folder and size, read live so a later overwrite shows, and a tap opens it in Drive. A file that has
-/// since moved to Trash or gone says so instead of breaking. Not evidence: an agent still cites a file by file_upload.
+/// since moved to Trash or gone says so instead of breaking. In a phone's conversation the page is pushed over it
+/// (`opensPagesOverConsole`), so back returns to the conversation. Not evidence: an agent still cites a file by file_upload.
 struct DriveLinkCard: View {
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.opensPagesOverConsole) private var overConsole
     let entryID: String
     let label: String
     @State private var read: Read = .loading
@@ -20,7 +22,7 @@ struct DriveLinkCard: View {
         Group {
             switch read {
             case .found(let entry) where entry.trashedAt == nil:
-                Button { app?.openDriveEntry(entry) } label: {
+                Button { app?.openDriveEntry(entry, overConsole: overConsole) } label: {
                     card(icon: DriveLogic.systemImage(entry), name: entry.name, line: DriveLogic.cardLine(entry),
                          live: true)
                 }
