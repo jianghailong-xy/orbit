@@ -137,6 +137,11 @@ type fakeSandbox struct {
 	progress int
 	ends     []map[string]interface{}
 	sessions []string
+	// runTakes is how long each run takes before its command starts: a slow clone of the bundle.
+	runTakes time.Duration
+	// progressDuringRun is how many progress reports arrived while a run was under way.
+	progressDuringRun int
+	running           bool
 }
 
 func newFakeSandbox(t *testing.T) *fakeSandbox {
@@ -149,6 +154,9 @@ func newFakeSandbox(t *testing.T) *fakeSandbox {
 		case r.URL.Path == "/api/runner/sandboxes/sbx-9/seed/progress" && r.Method == http.MethodPost:
 			f.mu.Lock()
 			f.progress++
+			if f.running {
+				f.progressDuringRun++
+			}
 			f.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		case r.URL.Path == "/api/runner/sandboxes/sbx-9/seed/end" && r.Method == http.MethodPost:
@@ -204,6 +212,15 @@ func (f *fakeSandbox) exec(w http.ResponseWriter, r *http.Request) {
 		}
 		relayControl(c, map[string]interface{}{"type": "exit", "code": code})
 	case "run":
+		f.mu.Lock()
+		f.running = true
+		f.mu.Unlock()
+		time.Sleep(f.runTakes)
+		defer func() {
+			f.mu.Lock()
+			f.running = false
+			f.mu.Unlock()
+		}()
 		argv := q["argv"]
 		for i := range argv {
 			argv[i] = f.inside(argv[i])
@@ -349,6 +366,29 @@ func TestSandboxSeederSeedsTheCheckoutIntoWork(t *testing.T) {
 	}
 	if msg := seedTestGit(t, work, "log", "-1", "--format=%s"); msg != "Orbit seed of feature/seed at "+head {
 		t.Errorf("/work's commit = %q", msg)
+	}
+}
+
+// The clone of the bundle into /work moves no byte over the connection, and a large checkout's takes minutes under
+// gVisor (2.5 GB took 124 s on .3, T18): the seed keeps telling the server it is at work, so SEEDING's 120 s stall
+// allowance does not end a seed that is cloning.
+func TestSandboxSeederReportsProgressWhileTheBundleClones(t *testing.T) {
+	shortSeedPoll(t)
+	old := sandboxSeedProgressEvery
+	sandboxSeedProgressEvery = 20 * time.Millisecond
+	t.Cleanup(func() { sandboxSeedProgressEvery = old })
+	checkout, _ := seedTestRepo(t)
+	f := newFakeSandbox(t)
+	f.runTakes = 300 * time.Millisecond
+	newTestSeeder(t, f, checkout, "SEEDING").run(context.Background())
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.ends) != 1 || f.ends[0]["failure"] != nil {
+		t.Fatalf("seed ends = %+v, want one with no failure", f.ends)
+	}
+	if f.progressDuringRun < 5 {
+		t.Errorf("progress reports while the bundle cloned = %d, want one every %s of its %s", f.progressDuringRun, sandboxSeedProgressEvery, f.runTakes)
 	}
 }
 
