@@ -117,7 +117,7 @@ table.d th{background:#f0f0f3;font-weight:600}
       <li><span class="m g">3</span><span><b>顶层不显示文件夹芯片</b>；进到子文件夹才出现 <code>Receipts 2026</code>（去掉 “Folder ·” 前缀，图标已经说明是文件夹），选中文件时并排出现 <code>3 files</code>。</span></li>
       <li><span class="m g">4</span><span><b>翻译开关进工具栏</b>，缩成 <code>ZH → EN</code> 小字，状态不变。</span></li>
       <li><span class="m g">5</span><span><b>工具栏只留</b> + 附件、模型（点开里仍能改 effort / 权限模式）、发送。上下文环在有读数之前不画。</span></li>
-      <li><span class="m g">6</span><span>聊天中：头部标题变成聊天名；改动卡片沿用 <code>DriveChangeCards</code>，不新造外观。</span></li>
+      <li><span class="m g">6</span><span><b>头部去掉 → （Open as a full session）</b>，只剩 + / 活动 / ✕；要在会话页打开，用聊天列表里该行的 ⋯ → Open as a full session（今天就有）。聊天中头部标题变成聊天名；改动卡片沿用 <code>DriveChangeCards</code>，不新造外观。</span></li>
     </ol>
   </div>
 </div>
@@ -134,6 +134,7 @@ table.d th{background:#f0f0f3;font-weight:600}
 <tr><td>空态贴底 + 示例行样式</td><td><code>.wk-chat-empty</code> / <code>.wk-chat-example</code>（Drive 用 <code>.is-drive</code> 限定，Wiki 不动）</td></tr>
 <tr><td>顶层不出文件夹芯片；芯片去前缀</td><td><code>DriveChatHost.tsx</code> 的 <code>page</code>、<code>driveChatFolderLabel</code>；turn context 仍照发顶层</td></tr>
 <tr><td>工具栏收紧、翻译开关进工具栏（Q2 选 A 时）</td><td><code>SessionComposer</code> 加一个紧凑模式参数，只有 Drive 面板传；会话页不变</td></tr>
+<tr><td>头部去掉 → 按钮</td><td><code>WikiChatPanel.tsx</code> 头部（Drive 面板不画；Wiki 面板是否一起去掉另定）</td></tr>
 <tr><td>iOS / Mac / Android 跟进</td><td>web 定稿后另开任务，按设计图 02-native 的位置</td></tr>
 </table>
 </div>
@@ -152,8 +153,8 @@ const I = {
   up:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 13V3M4 7l4-4 4 4"/></svg>',
   chev:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="width:11px;height:11px"><path d="M4 6l4 4 4-4"/></svg>',
 };
-const head = (title, line) => `<div class="hd${line ? ' hdline' : ''}"><div class="t">${title}<span class="car"></span></div><div class="sp"></div>
-  <div class="ib">${I.plus}</div><div class="ib">${I.arrow}</div><div class="ib">${I.list}</div><div class="ib">${I.x}</div></div>`;
+const head = (title, line, arrow = !line) => `<div class="hd${line ? ' hdline' : ''}"><div class="t">${title}<span class="car"></span></div><div class="sp"></div>
+  <div class="ib">${I.plus}</div>${arrow ? `<div class="ib">${I.arrow}</div>` : ''}<div class="ib">${I.list}</div><div class="ib">${I.x}</div></div>`;
 const pin = (n, x, y, g) => `<span class="pin m${g ? ' g' : ''}" style="left:${x}px;top:${y}px">${n}</span>`;
 const set = (id, html) => (document.getElementById(id).innerHTML = html);
 
