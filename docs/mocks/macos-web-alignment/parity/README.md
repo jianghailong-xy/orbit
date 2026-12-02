@@ -27,16 +27,30 @@ have: `node parity/compare.mjs --shots <dir> --out <dir>`. Exit codes: 0 no new 
 
 ## When a web change lands
 
-A push to `main` or to the project line that changes `src/web/src/**`, the Mac app's sources
-(`src/macos/OrbitApp/Sources/**`) or `parity/baseline/` runs the check by itself (the workflow's `web-change` job
-decides, in seconds on Linux; probe branches always run), so the run after an alignment lands is the next report. When that run reports new differences, `file-task.mjs` files
-one Orbit task under the project for an agent to align the Mac. The task carries the report, the drifted pages'
-pictures (web | Mac now, accepted | now) as attachments, the push's web commits and files, each page's Swift files
-(`swift` in `../harness/pages.mjs`, beside `SHARED_SWIFT`) and the steps to finish: align, re-run on a probe branch,
-accept the new shots, and re-run clean. A page an open parity task already covers (label `parity:<page>`) is left to
-that task. The workflow's `env` names the project and the workspace; the repository secret `ORBIT_PARITY_TOKEN` is a
-personal access token with `tasks:read` and `tasks:write`. To see the task a report would file without filing it:
-`node parity/file-task.mjs --report <report dir> --dry-run`.
+The check also runs by itself when the web UI (`src/web/src/**`), the Mac app's sources
+(`src/macos/OrbitApp/Sources/**`) or `parity/baseline/` changed: at every such push to the project line, and once a
+day on `main` (03:17 UTC) when the day's commits changed them. The workflow's `web-change` job decides, in seconds
+on Linux, so no other push starts a Mac. A Mac or baseline change counts so that the run after an alignment lands is
+the next report. To check `main` at every push instead, add `"main"` to the workflow's `push.branches` and drop its
+`schedule`.
+
+When such a run reports new differences, `file-task.mjs` files one Orbit task under the project for an agent to
+align the Mac. The task carries:
+
+- the report and the drifted pages' pictures (web | Mac now, accepted | now) as attachments;
+- the push's web commits and files;
+- each page's Swift files (`swift` in `../harness/pages.mjs`, beside `SHARED_SWIFT`);
+- the steps to finish: align, re-run on a probe branch, accept the new shots, re-run clean.
+
+A page an open parity task already covers (label `parity:<page>`) is left to that task. The workflow's `env` names
+the project and the workspace. The repository secret `ORBIT_PARITY_TOKEN` is a personal access token with
+`tasks:read` and `tasks:write` for all workspaces. A token confined to one workspace is refused on the attachment,
+task-list and project-task routes.
+
+On a probe branch the step only prints, in order, every request it would send (`--dry-run`, token left out). On a
+`probe/macos-web-parity-filer-*` branch, once the secret exists, it files the task for real, held from running and
+labelled `parity-probe` (`--probe`), so the whole path can be shown without an agent picking it up. Cancel that task
+afterwards. Locally: `node parity/file-task.mjs --report <report dir> --dry-run`.
 
 ## What it compares
 
