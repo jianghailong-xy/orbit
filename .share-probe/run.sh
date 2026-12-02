@@ -26,6 +26,7 @@ for page in sheet sessions; do
   timeout 60 "$BIN" -probe.page "$page" -probe.shot "$OUT/mac-$page.png" || STATUS=1
 done
 
+if [ "${ONLY:-}" = mac ]; then ls -la "$OUT"; for f in mac-sheet mac-sessions; do [ -s "$OUT/$f.png" ] || { echo "missing $f.png"; STATUS=1; }; done; echo "exit=$STATUS" > "$OUT/status.txt"; exit "$STATUS"; fi
 echo "==> iPhone"
 xcodegen generate > /dev/null || STATUS=1
 UDID=$(xcrun simctl list devices available -j | python3 -c '
