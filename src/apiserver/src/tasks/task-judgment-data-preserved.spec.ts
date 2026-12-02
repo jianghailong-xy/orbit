@@ -3750,7 +3750,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2111 deletes the sandboxes' row of managed_runner_capacity (namespace orbit-cloud-sandboxes) and widens
       // managed_sandbox_stop_reason with NO_CAPACITY: the sandboxes' totals are the namespace's ResourceQuota alone.
       // Only those two sandbox objects: no task, session, preserved relation, trigger, function or DONE fence is named.
-      '2111_sandbox_capacity_is_the_quota'],
+      '2111_sandbox_capacity_is_the_quota',
+      // 2143 creates model_tier (the server-wide model tier table, docs/model-tier-table-design.md §7.1) and inserts its
+      // 14 starting rows. Only the new table is written; no `task`, `session`, ledger table or preserved
+      // trigger/function is named.
+      '2143_model_tier'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -11470,6 +11470,30 @@ model ModelIdentity {
   @@map("model_identity")
 }
 
+/// The server-wide model tier table (migration 2143, docs/model-tier-table-design.md §7.1): one row per model, the
+/// sizes it serves and the effort each asks for. `position` is the one order of the table; within a size the lower
+/// position is chosen first. `ids` are the model's spellings as written and `ruleKeys` the modelRuleKey of each, in
+/// the same order; the server keeps a rule key to one row. Read through src/tasks/model-tier-table.ts.
+model ModelTier {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  position   Int       @unique
+  name       String
+  ids        String[]
+  ruleKeys   String[]  @map("rule_keys")
+  /// Size (`S`, `M`, `L`, `XL`) → effort: `{"S": "low", "M": "medium"}`.
+  tiers      Json
+  /// The day it was tested against the size benchmarks; null when it never was.
+  measuredOn DateTime? @map("measured_on") @db.Date
+  /// `initial` (migration 2143), `admin` or `schedule` (the daily new-model schedule); a CHECK holds it to these.
+  addedBy    String    @map("added_by")
+  /// The admin or the schedule that added it; null for `initial`.
+  addedById  String?   @map("added_by_id") @db.Uuid
+  sourceUrl  String?   @map("source_url")
+  updatedAt  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("model_tier")
+}
+
 /// Account health (migration 1494, docs/routing-account-health-design.md §6): what Orbit has learned about an
 /// account from the runs it sent there, beside quota (what the provider reports) and the owner's pause. One live
 /// row (clearedAt null) per owner, subjectKey and scopeModel — held by the partial unique index
