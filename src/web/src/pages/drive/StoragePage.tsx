@@ -5,7 +5,6 @@ import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../.
 import { driveUsageQuery, storageUsageQuery, type DriveUsage, type StorageUsage } from '../../lib/queries';
 import { Badge } from '../../components/ui/Badge';
 import { formatBinarySize } from '../../lib/drive';
-import { encodeId } from '../../lib/idCodec';
 import { PERSONAL_SETTINGS as S } from '../settings/settingsIndex';
 
 /** A week as its Monday reads, in the zone the server counted it in. */
@@ -130,16 +129,9 @@ export function StorageSettingsPage() {
           <SettingsRow title="Total" control={<span className="settings-storage-size">{formatBinarySize(drive.totalBytes)}</span>} />
         </SettingsCard>
       )}
+      {/* No projects or tasks ranking: those files are counted into usage retroactively, so a ranking by them misleads. */}
       {usage && (
         <>
-          <UsageSection
-            title="Largest projects"
-            rows={usage.projects.map(({ projectId, title, bytes }) => ({ key: projectId, name: title, size: formatBinarySize(bytes), to: `/settings/storage/projects/${encodeId(projectId)}` }))}
-          />
-          <UsageSection
-            title="Largest tasks"
-            rows={usage.tasks.map(({ taskId, title, bytes }) => ({ key: taskId, name: title, size: formatBinarySize(bytes), to: `/settings/storage/tasks/${encodeId(taskId)}` }))}
-          />
           <UsageSection
             title="Added each week"
             rows={[...usage.weeks].reverse().map(({ weekStart, bytes }) => ({

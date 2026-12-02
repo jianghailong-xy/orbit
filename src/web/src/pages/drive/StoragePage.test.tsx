@@ -44,19 +44,19 @@ function render(answer?: StorageUsage, drive?: DriveUsage) {
 const card = (html: string) => html.slice(html.indexOf('Stored files')).replace(/<[^>]+>/g, '|').replace(/\|+/g, '|');
 
 describe('Settings → Storage', () => {
-  it('is a page of its own, headed Storage, with each ranking a section of rows', () => {
+  it('is a page of its own, headed Storage, with the weeks a section of rows and no projects or tasks ranking', () => {
     const html = render(usage());
     expect(html).toMatch(/<h1[^>]*>Storage<\/h1>/);
     const sections = [...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
-    expect(sections).toEqual(['Largest projects', 'Largest tasks', 'Added each week']);
+    // Project and task files are counted into usage retroactively, so they are not ranked here.
+    expect(sections).toEqual(['Added each week']);
   });
 
-  it('says what the account keeps, where most of it is, and what each week added', () => {
+  it('says what the account keeps and what each week added', () => {
     const text = card(render(usage()));
     // Every size on the page in binary units (docs/mocks/drive-account-quota/02-storage, D1 A).
     expect(text).toContain('|1.5 GiB · 3,120 files|');
-    expect(text).toContain('Largest projects|Drive|1 GiB|');
-    expect(text).toContain('Largest tasks|Web evidence card|300 MiB|Retention|12 MiB|');
+    expect(text).not.toContain('Web evidence card');
     expect(text).toContain('Added each week|Week of Nov 2|118 MiB|Week of Oct 26|5 MiB|');
     expect(text).not.toContain(' of 1');
     expect(text).not.toContain('Your storage is full');
@@ -88,11 +88,9 @@ describe('Settings → Storage', () => {
     expect(text(full)).toContain('New uploads are refused until the Drive is under 50 GiB.');
   });
 
-  it('leaves out the rankings an account has nothing in, and counts one file as one', () => {
+  it('counts one file as one', () => {
     const text = card(render(usage({ totalBytes: 10, fileCount: 1, projects: [], tasks: [], weeks: [{ weekStart: '2026-11-02', bytes: 10 }] })));
     expect(text).toContain('|10 B · 1 file|');
-    expect(text).not.toContain('Largest projects');
-    expect(text).not.toContain('Largest tasks');
     expect(text).toContain('Added each week|Week of Nov 2|10 B|');
   });
 
