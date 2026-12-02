@@ -61,6 +61,11 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == sessionScopeCommand {
 		os.Exit(runSessionScope(os.Args[2:]))
 	}
+	// This binary as a background job's keeper on Windows, which the runner starts as its own executable
+	// (background_job_keeper_windows.go).
+	if len(os.Args) > 1 && os.Args[1] == bgJobKeeperCommand {
+		os.Exit(runBgJobKeeper(os.Args[2:]))
+	}
 	// This binary as the read-only credential helper every network git command names by the runner's own
 	// executable (network_git.go), which under test is this one.
 	if len(os.Args) > 1 && os.Args[1] == gitCredentialReadOnlyCommand {

@@ -235,6 +235,9 @@ type bgJob struct {
 	startedAt   time.Time
 	cancel      context.CancelFunc // kills this job's process group, and only this one
 	done        chan struct{}      // closed after the terminal event has been emitted
+	// processCreated is when pid started, where a record needs it to tell the job's process from a later
+	// one with the same pid (bgJobRecord.ProcessCreated); zero elsewhere.
+	processCreated int64
 
 	wakeOnExit   bool
 	wakeOnOutput bool
@@ -424,7 +427,19 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 	// A child of the tailer's context (the session), never the engine's — and its
 	// own child at that, so one job can be killed without touching the others.
 	jobCtx, cancel := context.WithCancel(b.ctx)
-	cmd := exec.CommandContext(jobCtx, agentBash(), "-lc", spec.Command)
+	// A job that may be recorded leaves its exit code where a runner that was not running when it ended can read it, on
+	// a platform whose runner cannot reap a job a runner before it started (bgJobCommand).
+	exitPath := ""
+	if b.pool != nil {
+		exitPath = bgJobExitPath(b.sessionID, jobID)
+	}
+	cmd, err := bgJobCommand(jobCtx, spec.Command, jobID, exitPath)
+	if err != nil {
+		cancel()
+		f.Close()
+		b.wg.Done()
+		return nil, err
+	}
 	configureSessionProcessTree(cmd)
 	job := &bgJob{
 		id:           jobID,
@@ -503,6 +518,7 @@ func (b *bgTailer) launchJob(p *bgPreparedJob) (bgJobStatus, error) {
 	trackMemoryRoots(spec.SessionID, true, cmd.Process.Pid)
 	b.mu.Lock()
 	job.pid = cmd.Process.Pid
+	job.processCreated = processCreatedAt(job.pid)
 	job.startedAt = time.Now()
 	// A job that has produced nothing yet has produced nothing since it existed: its first report
 	// says its age, not an instant. See bgJob.lastOutputAt.
