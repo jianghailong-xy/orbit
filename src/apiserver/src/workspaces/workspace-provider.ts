@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { AgentProvider } from '@orbit/shared';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
 import { legacySessionEngine, recordedEngine } from '../providers/session-engine';
+import { applyTrialDefault, consentedWorkspaces } from './trial-default';
 
 /**
  * Which provider a workspace's next session starts on.
@@ -52,6 +53,8 @@ export interface AgentProviderSeed {
   /** The model that same session runs on (Session.model): null until its first claim settles one, and
    *  null for a seed no session gave (the floor, a managed runner's first). Absent = null. */
   model?: string | null;
+  /** The seed is a free-model trial's: a session started from it unnamed is one too. Absent = it is none. */
+  freeTrial?: boolean;
 }
 
 /** A project that has never run anything has no history to read; start where Orbit starts. */
@@ -110,6 +113,11 @@ export const DEFAULT_AGENT_PROVIDER: AgentProviderSeed = {
  *
  * The session's engine is its recorded one; a row an older API replica wrote has none, and is placed by
  * the rules dispatch followed before the split (legacySessionEngine), read here only for those rows.
+ *
+ * The free-model trial adds two rules for the workspaces of owners who accepted it (trial-default.ts): with no
+ * real model the trial is the start; with one, a trial session never is. They are read and applied around the
+ * query below, which stays 0670's; only an owner with a real model whose newest session was a trial has the
+ * index walked again, past the trials, to the newest one that was none.
  */
 export async function lastProviderByWorkspace(
   // A caller inside a transaction can hand over its own client.
@@ -118,6 +126,7 @@ export async function lastProviderByWorkspace(
 ): Promise<Map<string, AgentProviderSeed>> {
   const ids = [...new Set(workspaceIds.filter((id): id is string => !!id))];
   if (ids.length === 0) return new Map();
+  const consented = await consentedWorkspaces(prisma, ids);
   const rows = await prisma.$queryRaw<Array<{
     workspace_id: string;
     engine: string | null;
@@ -180,11 +189,52 @@ export async function lastProviderByWorkspace(
       seeds.set(r.workspace_id, { engine, provider: r.provider, providerBuiltin: false, model: null });
       continue;
     }
-    const engine = recordedEngine(r.engine) ?? (r.owner_id
-      ? await legacySessionEngine(prisma, { provider: r.provider, providerBuiltin: r.provider_builtin, ownerId: r.owner_id })
-      : null);
-    seeds.set(r.workspace_id, { engine, provider: r.provider, providerBuiltin: r.provider_builtin, model: r.model ?? null });
+    seeds.set(r.workspace_id, await historySeed(prisma, r));
   }
+  if (consented.length > 0) await applyTrialDefault(prisma, consented, seeds, (past) => lastUntrialledByWorkspace(prisma, past));
+  return seeds;
+}
+
+interface HistoryRow {
+  workspace_id: string;
+  engine: string | null;
+  provider: string;
+  model: string | null;
+  provider_builtin: boolean;
+  owner_id: string | null;
+}
+
+/** A person-opened session's row as a seed. */
+async function historySeed(prisma: Prisma.TransactionClient, r: HistoryRow): Promise<AgentProviderSeed> {
+  const engine = recordedEngine(r.engine) ?? (r.owner_id
+    ? await legacySessionEngine(prisma, { provider: r.provider, providerBuiltin: r.provider_builtin, ownerId: r.owner_id })
+    : null);
+  return { engine, provider: r.provider, providerBuiltin: r.provider_builtin, model: r.model ?? null };
+}
+
+/**
+ * The newest person-opened session of each workspace that is no free-model trial (absent = none). The same
+ * LATERAL on the same partial index, `free_trial` filtered off the rows it walks.
+ */
+async function lastUntrialledByWorkspace(
+  prisma: Prisma.TransactionClient,
+  ids: string[],
+): Promise<Map<string, AgentProviderSeed>> {
+  const rows = await prisma.$queryRaw<HistoryRow[]>(Prisma.sql`
+    WITH a(id) AS (SELECT unnest(ARRAY[${Prisma.join(ids)}]::uuid[]))
+    SELECT a.id AS workspace_id, s.engine, s.provider, s.model, s.provider_builtin, s.owner_id::text AS owner_id
+    FROM a
+    CROSS JOIN LATERAL (
+      SELECT engine, provider, model, provider_builtin, owner_id
+      FROM "session"
+      WHERE workspace_id = a.id AND task_id IS NULL AND parent_session_id IS NULL
+        AND kind = 'CONVERSATION' AND opened_by = 'PERSON' AND NOT free_trial
+      ORDER BY created_at DESC
+      LIMIT 1
+    ) s
+  `);
+  const seeds = new Map<string, AgentProviderSeed>();
+  for (const r of rows) seeds.set(r.workspace_id, await historySeed(prisma, r));
   return seeds;
 }
 

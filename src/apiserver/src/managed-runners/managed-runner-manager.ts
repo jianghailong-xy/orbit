@@ -48,7 +48,7 @@ import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
 import { readVolumeMeasurement, type VolumeMeasurement } from './managed-runner-storage';
-import { managedKeySupply, managedRuntimeSupply, type ManagedSupplyRunner } from './managed-runner-supply';
+import { managedKeySupply, managedRuntimeSupply, managedTrialSupply, type ManagedSupplyRunner } from './managed-runner-supply';
 import {
   MANAGED_RUNNER_VOLUME_SWITCHED_ACTIVITY,
   ManagedVolumeSwitchRefused,
@@ -84,8 +84,9 @@ const REPEATED_OOM_REASON = 'Stopped because the machine ran out of memory twice
  * handle, the bootstrap credential of the generation and the runner credential it carries) →
  * STARTING (the one instance of the current generation, until the runner row has a fresh heartbeat
  * reporting a runtime installed and signed in, or one installed that a model key of the owner's own
- * runs on — the runtime, or the key's slug, is what READY records as `initialProvider`; without either
- * it reports MODEL_UNAVAILABLE) → READY; and FAILED, with a structured cause, when the attempt
+ * runs on — the runtime, or the key's slug, is what READY records as `initialProvider`; without either,
+ * OpenCode for free-trial sessions while ORBIT_OPENCODE_FREE_TRIAL_CLOUD is on (`managedTrialSupply`);
+ * without any it reports MODEL_UNAVAILABLE) → READY; and FAILED, with a structured cause, when the attempt
  * budget is spent or what the backend holds is not what the mapping recorded. It never deletes a
  * data volume, a runner row or a workspace. The only objects it removes, always by UID, are an
  * instance whose host reported it stopped, when it is replaced or put to sleep, and the bootstrap
@@ -924,9 +925,12 @@ export class ManagedRunnerManager {
     // READY needs model supply as well as a live instance: a runtime signed in on the runner, or else
     // one of the owner's own model keys a runtime it has installed runs. What it is found ready with —
     // the runtime's name, or the key's slug — is what a first session on this runner starts on,
-    // recorded, never guessed later.
+    // recorded, never guessed later. Last, and only while its Cloud switch is on, the free-model trial on
+    // OpenCode: recorded as MANAGED_TRIAL_SUPPLY, supply for a free-trial session alone.
     const [runtime] = managedRuntimeSupply(report);
-    const initialProvider = runtime ?? (await managedKeySupply(this.prisma, mapping.ownerId, report));
+    const initialProvider = runtime
+      ?? (await managedKeySupply(this.prisma, mapping.ownerId, report))
+      ?? managedTrialSupply(report);
     if (!initialProvider) return this.withoutSupply(mapping);
     // The attempts it took stay counted until it has stayed up (`stoodUp`): a crash loop that
     // reaches READY each time still ends.
