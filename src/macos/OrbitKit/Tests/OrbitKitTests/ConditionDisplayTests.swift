@@ -54,7 +54,7 @@ final class ConditionDisplayTests: XCTestCase {
 
     func testAWhenRuleReadsAndWritesItsCondition() throws {
         let rule = try decode(ScheduleRule.self, Self.guardRule)
-        guard case .when(let id, let runs, let condition) = rule else { return XCTFail("not a WHEN rule: \(rule)") }
+        guard case .when(let id, let runs, let condition, _) = rule else { return XCTFail("not a WHEN rule: \(rule)") }
         XCTAssertEqual(id, "c-guard")
         XCTAssertEqual(runs, 3)
         XCTAssertEqual(condition.compare, ConditionCompare(op: "GT", value: 90))
