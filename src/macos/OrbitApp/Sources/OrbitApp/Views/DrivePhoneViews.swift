@@ -737,17 +737,15 @@ struct DriveSyncDetailsSheet: View {
 struct DriveFilePage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.displayScale) private var scale
     let entryID: String
     @State private var actions = DriveRowActions()
     @State private var gone = false
-    /// The picture swiped to, when it is not the one the page opened on (05-ios-picture-viewer, frame 2 ③).
+    /// The picture swiped to, when it is not the one the page opened on (05-ios-picture-viewer, option B).
     @State private var shownID: String?
     /// The folder's pictures this one pages through, in the folder's order; empty until they are read.
     @State private var pictures: [DriveEntry] = []
-    /// The picture open full screen (frame 3).
-    @State private var viewing: DriveEntry?
-    @State private var pageSize: CGSize = .zero
+    /// A picture's details, behind ⓘ.
+    @State private var infoShown = false
 
     private var currentID: String { shownID ?? entryID }
 
@@ -763,76 +761,11 @@ struct DriveFilePage: View {
 
     private func page(_ model: DriveModel, _ entry: DriveEntry) -> some View {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if kind == .picture {
-                    picturePager(model, entry)
-                } else {
-                    DrivePreview(model: model, entry: entry).padding(.horizontal, 16)
-                }
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.name).font(.title2.weight(.bold)).textSelection(.enabled)
-                        Text(facts(model, entry)).font(.orbitSubtext).foregroundStyle(.secondary)
-                    }
-                    VStack(spacing: 0) {
-                        writerCard(model, entry)
-                        if !model.earlierVersions(of: entry).isEmpty {
-                            Divider().padding(.leading, 44)
-                            earlierRow(model, entry)
-                        }
-                    }
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-                    if let link = model.link(of: entry) {
-                        Label(DriveLogic.sharedLine(link), systemImage: "link")
-                            .font(.orbitListSubtitle).foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 10) {
-                        Button { download(model, entry) } label: {
-                            Text("Download").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .accessibilityIdentifier("drive-download")
-                        Button { actions.sharing = entry } label: {
-                            Text("Share link…").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("drive-share-link")
-                    }
-                    .controlSize(.large)
-                }
-                .padding(.horizontal, 16)
-            }
-            .padding(.bottom, 24)
-        }
-        .background(Color(.systemGroupedBackground))
-        .background(GeometryReader { geometry in
-            Color.clear
-                .onAppear { pageSize = geometry.size }
-                .onChange(of: geometry.size) { _, size in pageSize = size }
-        })
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { download(model, entry) } label: { Image(systemName: "square.and.arrow.up") }
-                    .accessibilityLabel("Share")
-                Menu {
-                    Button {
-                        actions.renameText = entry.name
-                        actions.renaming = entry
-                    } label: { Label(DriveLogic.renameTitle, systemImage: "pencil") }
-                    Button { actions.moving = [entry] } label: { Label("Move…", systemImage: "folder") }
-                    Divider()
-                    Button(role: .destructive) {
-                        Task {
-                            await model.moveToTrash(entries: [entry])
-                            dismiss()
-                        }
-                    } label: { Label("Move to Trash", systemImage: "trash") }
-                } label: { Image(systemName: "ellipsis") }
-                .accessibilityLabel("More")
-                .accessibilityIdentifier("drive-file-more")
+        return Group {
+            if kind == .picture {
+                pictureViewer(model, entry)
+            } else {
+                filePage(model, entry)
             }
         }
         .task(id: "\(model.changes):\(entry.id):\(entry.currentVersionId ?? "")") {
@@ -843,43 +776,115 @@ struct DriveFilePage: View {
             let found = DriveLogic.pagedPictures(read.entries)
             pictures = found.contains { $0.id == entry.id } ? found : []
         }
-        .fullScreenCover(item: $viewing) { start in
-            DrivePictureViewer(model: model, pictures: pictures.isEmpty ? [start] : pictures, startID: start.id) { last in
-                shownID = last
-                viewing = nil
+    }
+
+    /// A picture opens full screen (05-ios-picture-viewer, option B, owner 12-02): its name, who wrote it, versions
+    /// and the buttons are behind ⓘ.
+    private func pictureViewer(_ model: DriveModel, _ entry: DriveEntry) -> some View {
+        DrivePictureViewer(model: model, pictures: pictures.isEmpty ? [entry] : pictures,
+                           current: Binding(get: { currentID }, set: { if let id = $0 { shownID = id } }),
+                           close: { dismiss() }, info: { infoShown = true })
+            .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $infoShown) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(entry.name).font(.title3.weight(.bold)).textSelection(.enabled)
+                                Spacer(minLength: 8)
+                                moreMenu(model, entry)
+                            }
+                            Text(facts(model, entry)).font(.orbitSubtext).foregroundStyle(.secondary)
+                        }
+                        details(model, entry)
+                    }
+                    .padding(16)
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+                .driveActionSheets(model: model, actions: $actions, here: nil)
+                .accessibilityIdentifier("drive-picture-info")
+            }
+    }
+
+    /// Any other file's page (frames 4-5): its preview, then its details.
+    private func filePage(_ model: DriveModel, _ entry: DriveEntry) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                DrivePreview(model: model, entry: entry)
+                    .padding(.horizontal, 16)
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(entry.name).font(.title2.weight(.bold)).textSelection(.enabled)
+                        Text(facts(model, entry)).font(.orbitSubtext).foregroundStyle(.secondary)
+                    }
+                    details(model, entry)
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.bottom, 24)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { download(model, entry) } label: { Image(systemName: "square.and.arrow.up") }
+                    .accessibilityLabel("Share")
+                moreMenu(model, entry)
             }
         }
         .driveActionSheets(model: model, actions: $actions, here: nil)
     }
 
-    /// The picture sized to the page, and a sideways swipe to the folder's other pictures (05-ios-picture-viewer,
-    /// frame 2): as wide as fits and up to 58% of the page's height, never past its own pixels; a tap opens frame 3.
+    /// Under the name and its facts: who last wrote it, its earlier versions, its link, Download and Share link.
     @ViewBuilder
-    private func picturePager(_ model: DriveModel, _ entry: DriveEntry) -> some View {
-        let paged = pictures.isEmpty ? [entry] : pictures
-        DrivePicturePager(pictures: paged, current: Binding(get: { currentID }, set: { if let id = $0 { shownID = id } })) { picture in
-            DrivePagePicture(model: model, entry: picture) { viewing = picture }
-        }
-        // 12 pt above and below, so the scroll view does not cut the picture's shadow.
-        .frame(height: pictureHeight(model, entry) + 24)
-        .animation(.easeInOut(duration: 0.2), value: pictureHeight(model, entry))
-        if (2...12).contains(paged.count) {
-            HStack(spacing: 7) {
-                ForEach(paged) { picture in
-                    Circle().fill(picture.id == entry.id ? Color.secondary : Color(.tertiaryLabel)).frame(width: 7, height: 7)
-                }
+    private func details(_ model: DriveModel, _ entry: DriveEntry) -> some View {
+        VStack(spacing: 0) {
+            writerCard(model, entry)
+            if !model.earlierVersions(of: entry).isEmpty {
+                Divider().padding(.leading, 44)
+                earlierRow(model, entry)
             }
-            .frame(maxWidth: .infinity)
-            .accessibilityHidden(true)
         }
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        if let link = model.link(of: entry) {
+            Label(DriveLogic.sharedLine(link), systemImage: "link")
+                .font(.orbitListSubtitle).foregroundStyle(.secondary)
+        }
+        HStack(spacing: 10) {
+            Button { download(model, entry) } label: {
+                Text("Download").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("drive-download")
+            Button { actions.sharing = entry } label: {
+                Text("Share link…").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("drive-share-link")
+        }
+        .controlSize(.large)
     }
 
-    private func pictureHeight(_ model: DriveModel, _ entry: DriveEntry) -> CGFloat {
-        let limit = max(240, pageSize.height * 0.58)
-        guard let image = model.pictureImage(for: entry), image.size.width > 0, pageSize.width > 32 else { return limit }
-        let points = CGSize(width: image.size.width * image.scale / scale, height: image.size.height * image.scale / scale)
-        let width = min(pageSize.width - 32, points.width)
-        return min(limit, width * points.height / points.width)
+    private func moreMenu(_ model: DriveModel, _ entry: DriveEntry) -> some View {
+        Menu {
+            Button {
+                actions.renameText = entry.name
+                actions.renaming = entry
+            } label: { Label(DriveLogic.renameTitle, systemImage: "pencil") }
+            Button { actions.moving = [entry] } label: { Label("Move…", systemImage: "folder") }
+            Divider()
+            Button(role: .destructive) {
+                Task {
+                    await model.moveToTrash(entries: [entry])
+                    infoShown = false
+                    dismiss()
+                }
+            } label: { Label("Move to Trash", systemImage: "trash") }
+        } label: { Image(systemName: "ellipsis") }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("drive-file-more")
     }
 
     private func facts(_ model: DriveModel, _ entry: DriveEntry) -> String {
@@ -916,14 +921,20 @@ struct DriveFilePage: View {
         .padding(12)
         .contentShape(Rectangle())
         if let session {
-            Button { model.openSession?(session) } label: { card }.buttonStyle(.plain)
+            Button {
+                infoShown = false
+                model.openSession?(session)
+            } label: { card }.buttonStyle(.plain)
         } else {
             card
         }
     }
 
     private func earlierRow(_ model: DriveModel, _ entry: DriveEntry) -> some View {
-        Button { app.push(.driveVersions(entryID: entry.id)) } label: {
+        Button {
+            infoShown = false
+            app.push(.driveVersions(entryID: entry.id))
+        } label: {
             HStack(spacing: 12) {
                 Image(systemName: "clock.arrow.circlepath").foregroundStyle(.secondary).frame(width: 28)
                 Text(DriveLogic.earlierVersionsTitle).foregroundStyle(.primary)
@@ -947,14 +958,11 @@ struct DriveFilePage: View {
     }
 }
 
-/// A picture fitted to the room it is given, framed on the page's grey (05-ios-picture-viewer, frame 2), Markdown
-/// rendered as the Wiki renders it (read-only), text as written, and any other file its icon (frames 4-5).
+/// A picture drawn on black edge to edge, Markdown rendered as the Wiki renders it (read-only), text as written, and
+/// any other file its icon (frames 4-5).
 struct DrivePreview: View {
     let model: DriveModel
     let entry: DriveEntry
-    /// What a tap on the picture does: open it full screen.
-    var open: (() -> Void)?
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
         let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
@@ -977,22 +985,13 @@ struct DrivePreview: View {
     private func content(_ kind: DriveLogic.Preview, _ data: Data) -> some View {
         switch kind {
         case .picture:
-            if let image = model.pictureImage(for: entry) {
-                Button { open?() } label: {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(.separator), lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.10), radius: 9, y: 4)
-                        // Never drawn past its own pixels: a small picture stays small.
-                        .frame(maxWidth: image.size.width * image.scale / scale,
-                               maxHeight: image.size.height * image.scale / scale)
-                }
-                .buttonStyle(.plain)
-                .disabled(open == nil)
-                .accessibilityLabel(entry.name)
-                .accessibilityHint("Opens the picture full screen")
+            if let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .padding(.vertical, 20)
+                    .frame(maxWidth: .infinity, maxHeight: 420)
+                    .background(Color.black)
             } else {
                 icon(note: "Couldn't load the preview.")
             }
@@ -1025,23 +1024,7 @@ struct DrivePreview: View {
     }
 }
 
-// MARK: - paging and the full-screen viewer (05-ios-picture-viewer, frames 2-3)
-
-/// One page of a picture's page: the picture fitted inside the pager's height and the page's margins.
-private struct DrivePagePicture: View {
-    let model: DriveModel
-    let entry: DriveEntry
-    let open: () -> Void
-
-    var body: some View {
-        DrivePreview(model: model, entry: entry, open: open)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            // A neighbour reads its bytes as soon as the pager lays it out, before it is swiped to.
-            .task(id: "\(entry.id):\(entry.currentVersionId ?? "")") { await model.loadPreview(entry) }
-    }
-}
+// MARK: - a picture full screen (05-ios-picture-viewer, option B)
 
 /// Pages sideways through a folder's pictures, one page each, keeping `current` on the one in view. `locked` stops
 /// the paging (a zoomed picture pans instead).
@@ -1088,25 +1071,19 @@ private struct DrivePicturePager<Page: View>: View {
     }
 }
 
-/// A folder's pictures full screen on black (frame 3): pinch or double-tap zooms up to the picture's own pixels, a
-/// tap hides the bars, pulling down closes, and sideways swipes page while the picture is not zoomed in. `close` is
-/// told the picture last shown, so the page opens on it.
+/// A picture's page: the folder's pictures full screen on black (05-ios-picture-viewer, option B): pinch or double-tap
+/// zooms up to the picture's own pixels, a tap hides the bars, pulling down closes, pushing up (or ⓘ) shows its
+/// details, and sideways swipes page while the picture is not zoomed in.
 struct DrivePictureViewer: View {
     let model: DriveModel
     let pictures: [DriveEntry]
-    let close: (String) -> Void
-    @State private var current: String?
+    @Binding var current: String?
+    let close: () -> Void
+    let info: () -> Void
     @State private var barsShown = true
     @State private var zoomed = false
     @State private var pull: CGFloat = 0
     @State private var shareFile: DriveSharedFile?
-
-    init(model: DriveModel, pictures: [DriveEntry], startID: String, close: @escaping (String) -> Void) {
-        self.model = model
-        self.pictures = pictures
-        self.close = close
-        _current = State(initialValue: startID)
-    }
 
     private var entry: DriveEntry { pictures.first { $0.id == current } ?? pictures[0] }
 
@@ -1116,8 +1093,7 @@ struct DrivePictureViewer: View {
             DrivePicturePager(pictures: pictures, current: $current, locked: zoomed) { picture in
                 DriveViewerPage(model: model, entry: picture,
                                 tap: { withAnimation(.easeInOut(duration: 0.2)) { barsShown.toggle() } },
-                                zoom: { zoomed = $0 }, pull: { pull = $0 },
-                                dismiss: { close(picture.id) })
+                                zoom: { zoomed = $0 }, pull: { pull = $0 }, dismiss: close, info: info)
             }
             .ignoresSafeArea()
             if barsShown && pull == 0 { bar.transition(.opacity) }
@@ -1129,10 +1105,10 @@ struct DrivePictureViewer: View {
         .accessibilityIdentifier("drive-picture-viewer")
     }
 
-    /// ✕ at the top left, the name and "2 of 5", and Share at the top right (owner, 12-02).
+    /// ✕ at the top left, the name and "2 of 5", and Share and ⓘ at the top right (owner, 12-02).
     private var bar: some View {
         HStack(spacing: 12) {
-            Button { close(entry.id) } label: {
+            Button(action: close) {
                 Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
             }
             .background(.ultraThinMaterial, in: Circle())
@@ -1145,14 +1121,21 @@ struct DrivePictureViewer: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            Button {
-                let shown = entry
-                Task { if let url = await model.downloadForSharing(shown) { shareFile = DriveSharedFile(url: url) } }
-            } label: {
-                Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+            HStack(spacing: 0) {
+                Button {
+                    let shown = entry
+                    Task { if let url = await model.downloadForSharing(shown) { shareFile = DriveSharedFile(url: url) } }
+                } label: {
+                    Image(systemName: "square.and.arrow.up").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Share")
+                Button(action: info) {
+                    Image(systemName: "info.circle").frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Details")
+                .accessibilityIdentifier("drive-viewer-info")
             }
-            .background(.ultraThinMaterial, in: Circle())
-            .accessibilityLabel("Share")
+            .background(.ultraThinMaterial, in: Capsule())
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
@@ -1168,11 +1151,12 @@ private struct DriveViewerPage: View {
     let zoom: (Bool) -> Void
     let pull: (CGFloat) -> Void
     let dismiss: () -> Void
+    let info: () -> Void
 
     var body: some View {
         Group {
             if let image = model.pictureImage(for: entry) {
-                DriveZoomableImage(image: image, tap: tap, zoom: zoom, pull: pull, dismiss: dismiss)
+                DriveZoomableImage(image: image, tap: tap, zoom: zoom, pull: pull, dismiss: dismiss, info: info)
             } else if case .failed? = model.preview(for: entry) {
                 Text("Couldn't load the preview.").font(.orbitLabel).foregroundStyle(.secondary)
             } else {
@@ -1185,13 +1169,15 @@ private struct DriveViewerPage: View {
 }
 
 /// A picture in a UIScrollView, for the zoom SwiftUI has no control for: fitted at first, pinch or double-tap up to
-/// its own pixels, a single tap passed on, and a pull down past 110 pt (or a quick flick) passed on as `dismiss`.
+/// its own pixels, a single tap passed on, a pull down past 110 pt (or a quick flick) passed on as `dismiss`, and a
+/// push up past 80 pt as `info`.
 private struct DriveZoomableImage: UIViewRepresentable {
     let image: UIImage
     let tap: () -> Void
     let zoom: (Bool) -> Void
     let pull: (CGFloat) -> Void
     let dismiss: () -> Void
+    let info: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -1292,10 +1278,12 @@ private struct DriveZoomableImage: UIViewRepresentable {
         func scrollViewWillEndDragging(_ scroll: UIScrollView, withVelocity velocity: CGPoint,
                                        targetContentOffset: UnsafeMutablePointer<CGPoint>) {
             let distance = pulled(scroll)
+            let pushed = zoomed ? 0 : max(0, scroll.contentOffset.y + scroll.contentInset.top)
+            parent.pull(0)
             if distance > 110 || (distance > 20 && velocity.y < -1.2) {
                 parent.dismiss()
-            } else {
-                parent.pull(0)
+            } else if pushed > 80 || (pushed > 20 && velocity.y > 1.2) {
+                parent.info()
             }
         }
 
