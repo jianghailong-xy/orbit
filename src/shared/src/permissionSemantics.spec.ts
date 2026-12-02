@@ -63,14 +63,14 @@ describe('derivePermissionSemantics on a root runner', () => {
     );
     expect(s.honored).toBe(false);
     expect(s.unapproved).toBe('allow');
-    expect(s.shortNote).toBe('unavailable on a root runner, runs as Auto');
+    expect(s.shortNote).toBe('unavailable on a root runner');
   });
 
   it('says Default for a model with no Auto, which is what it will run as', () => {
     const s = derivePermissionSemantics(AgentProvider.CLAUDE, PermissionMode.BYPASS, 'a-model-with-no-auto', true);
     expect(s.honored).toBe(false);
     expect(s.unapproved).toBe('ask');
-    expect(s.shortNote).toBe('unavailable on a root runner, runs as Default');
+    expect(s.shortNote).toBe('unavailable on a root runner');
   });
 
   it('leaves Bypass honored on a non-root runner', () => {
