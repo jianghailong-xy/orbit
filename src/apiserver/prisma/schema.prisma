@@ -388,6 +388,8 @@ model User {
   driveChatQuestions    DriveChatQuestion[]
   /// The mount credentials of its managed runner's generations (migration 1339).
   driveMountCredentials DriveMountCredential[]
+  /// Its stored Drive usage, recomputed by DriveUsageWorker when flagged (migration 2110).
+  driveUsage            DriveUsage?
 
   /// The account's one managed runner mapping, when it has one (migration 0399).
   managedRunner    ManagedRunner?
@@ -3945,6 +3947,21 @@ model DriveVersionChunk {
   /// INCLUDE ("size_bytes") in the migration only (2090), for Drive usage's per-account reads.
   @@index([ownerId, sha256], map: "drive_version_chunk_owner_sha256_idx")
   @@map("drive_version_chunk")
+}
+
+/// An account's Drive usage as last computed (2110, docs/drive-usage-snapshot-change-plan.md §B1): Drive and Trash
+/// bytes, when, and whether a Drive write committed since. Every Drive writer flags it after its commit
+/// (drive/drive-usage-sql.ts flagDriveUsage), creating the row when missing; DriveUsageWorker recomputes flagged rows,
+/// uncomputed ones and any older than 6 hours. `computedAt` is null for a row flagged and never computed.
+model DriveUsage {
+  ownerId    String    @id @map("owner_id") @db.Uuid
+  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "drive_usage_owner_id_fkey")
+  driveBytes BigInt    @default(0) @map("drive_bytes")
+  trashBytes BigInt    @default(0) @map("trash_bytes")
+  computedAt DateTime? @map("computed_at") @db.Timestamptz(3)
+  stale      Boolean   @default(false)
+
+  @@map("drive_usage")
 }
 
 /// What one deletion (`DELETE`) or one overwrite (`VERSION`) put in Trash (1327, docs/drive-technical-design.md
