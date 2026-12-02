@@ -30,7 +30,7 @@ Docker, run another OS, or be one the owner does not want an agent to install th
 | S1 | How much power inside a sandbox | **A**: root inside a container run under **gVisor** (`runsc`). No nested Docker in v1. A microVM with nested Docker is v2. A privileged container is ruled out. |
 | S2 | Lifetime | Started by a session (or by the owner, S17). **Stops** with that session, at its TTL (default 2 h, extendable to 8 h per run), or when idle (S12). A running sandbox keeps the runner awake. What happens to its storage is S13. |
 | S3 | Getting code in | `seed: checkout` at create, and `orbit sandbox cp` both ways. No shared mount. |
-| S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; per-sandbox ceilings; within the sandboxes' share, §5). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue. |
+| S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; per-sandbox ceilings; within the sandboxes' share, §5, which since the owner's decision of 2026-12-02 is the namespace's ResourceQuota alone). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue. |
 | S5 | Images | Any public image up to a size ceiling, resolved and recorded by digest, plus a default `orbit-sandbox` image with common toolchains and services. |
 | S6 | Network | Public internet and DNS only. No private address, not the node (by any of its addresses), not Ceph, no other sandbox, no runner. |
 | S7 | Where | Sandboxes **run** only on Orbit Cloud's cluster, behind their own switch, off by default. Who may **use** them is S15 and S18. |
@@ -44,7 +44,7 @@ Docker, run another OS, or be one the owner does not want an agent to install th
 | S15 | Self-registered runners | Sessions on a machine the account registered itself (`orbit` on its own Mac, Linux or Windows machine) use sandboxes exactly as Cloud sessions do: same tools, CLI, `bg_run {sandbox}`, quota and account boundary. The sandbox still runs on Orbit Cloud's cluster. |
 | S16 | Filesystem layout | **The whole volume, chrooted.** The image is copied onto the PVC once. Every run mounts the PVC whole, and the supervisor chroots into it, so every file and directory the agent makes is kept. To mount `/proc`, `/sys` and `/dev` inside it, the run container gets **`CAP_SYS_ADMIN`**, inside gVisor's own kernel. The supervisor drops it from every command it runs. |
 | S17 | Calls with no session | **The owner's path.** A CLI call that names no session is the owner's own terminal, as it is for every other CLI write. It may create and wake sandboxes. Such a sandbox runs for no session: idle counts only its commands and attached clients, and the TTL still applies. |
-| S18 | Eligibility | **The managed runners' rule:** every enabled account, open sign-up included (`EVERY_ACCOUNT` within `enabledAccountsOnly`, `managed-runner-eligibility.ts`). The per-account caps and the sandboxes' budget bound what one account can take. |
+| S18 | Eligibility | **The managed runners' rule:** every enabled account, open sign-up included (`EVERY_ACCOUNT` within `enabledAccountsOnly`, `managed-runner-eligibility.ts`). The per-account caps and the sandboxes' budget bound what one account can take (the budget is the namespace's ResourceQuota, §5). |
 
 ## 1. Today
 
@@ -99,7 +99,7 @@ Docker, run another OS, or be one the owner does not want an agent to install th
 ```
 agent on any runner of the account (managed, or registered by the account), or the owner's own terminal
   ├─ sandbox_create / _wake / _stop / _delete / _extend / _list  ── MCP or CLI ──▶ apiserver
-  │                                                                          │ admission (sandbox share, quota)
+  │                                                                          │ admission (account caps, ceilings)
   │                                                                          ▼
   │                       Kubernetes, namespace orbit-cloud-sandboxes ──▶ PVC (Ceph RBD) + Pod (gVisor, supervisor)
   ├─ orbit sandbox exec <id> [-- cmd] ── WebSocket, gateway ──▶ apiserver ──▶ pods/exec ──▶ supervisor ──▶ chroot
@@ -341,35 +341,45 @@ start:
 
 ## 5. Resources and admission
 
-- **The sandboxes' share.** The profile gains a sandbox budget, carved out of what the runners use. It covers every
-  dimension the pool counts (`managed-runner-capacity.ts:26-33`):
-  - CPU and memory requests;
-  - ephemeral storage;
-  - Pods;
-  - volume attachments;
-  - the Ceph bytes of all kept sandboxes, running and stopped.
+- **The sandboxes' totals are Kubernetes'.** What all sandboxes together may hold lives in one place: the
+  ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` (owner decision, 2026-12-02). It bounds CPU, memory and
+  ephemeral-storage requests (and memory and ephemeral limits), the storage of all kept sandboxes' volumes, Pods and
+  PVCs. The cluster operator sets its values directly (`deploy/managed-runner/sandbox/README.md`); on .3, memory is
+  24 GiB. Orbit holds no copy of them: the profile has no sandbox budget, `managed_runner_capacity` has no row for
+  sandboxes (migration 2111), and the manager has no RBAC on `resourcequotas`, so Orbit never reads the quota
+  either. No Orbit surface shows the totals or what is left of them: not the API, a refusal, the CLI, a tool, the
+  guide or the web panel. A sandbox shows only its own size. Every sandbox Pod, its init containers included, states
+  requests and limits, so the quota counts it. The runners' own pool is unchanged; the operator keeps it and the
+  sandboxes' quota within the node together, so a sandbox cannot take room a sleeping runner needs to wake.
+- **No room is SANDBOX_NO_CAPACITY.** When the quota refuses a sandbox's PVC or one of its Pods (403 Forbidden,
+  `exceeded quota`), the manager does not wait for its deadline. The sandbox says `SANDBOX_NO_CAPACITY: Orbit Cloud
+  has no room for this sandbox right now. Nothing was stopped to make room.`, with no figure, and its session is told:
+  - a create (the PVC in `PROVISIONING`, the unpack Pod in `UNPACKING`, the run Pod in `STARTING`) ends `FAILED`
+    before its first run, so its PVC is deleted as §6 says, and nothing is kept;
+  - a wake (the run Pod in `WAKING`) goes back to `STOPPED` with stop reason `NO_CAPACITY`, its PVC kept and a new
+    purge date 30 days on, and can be woken again later; it is not `FAILED`.
 
-  On .3 it comes out of the runners' budget, which shrinks by the same amount, so a sandbox can never take room a
-  sleeping runner needs to wake. The numbers are Q8. The namespace's ResourceQuota repeats them (CPU, memory and
-  storage requests, Pods, PVCs) as Kubernetes' own lock. Every sandbox Pod, its init containers included, states
-  requests, so the quota admits it.
-- **Its own reservation.** Each `ManagedSandbox` carries its reservation, with the pool's conditional-UPDATE pattern:
-  - compute (CPU, memory, one Pod, one attachment) is reserved on create and on wake, and released in the transaction
+  A quota refusal is never `LOST` and never a stall. Kubernetes' own message, which carries the quota's figures, goes
+  only to the operator's log.
+- **Its own size.** Each `ManagedSandbox` records what it holds in its `reserved_*` columns, which the caps count and
+  its Pods are sized from; nothing outside the row is reserved against:
+  - compute (CPU, memory, one Pod, one attachment) is held from create and wake, and released in the transaction
     that marks it `STOPPED` or `FAILED`. The unpack Pod runs within it;
-  - Ceph bytes (`diskGiB`) are reserved on create, and released in the transaction that purges it, or that deletes the
-    PVC of a sandbox that failed before it first ran (§6).
+  - disk (`diskGiB`) is held from create, and released in the transaction that purges it, or that deletes the PVC of
+    a sandbox that failed before it first ran (§6).
 - **The node.** Each running sandbox adds a gVisor sandbox process and an `rbd-nbd` daemon on the node. Their memory
   counts against the node. The spike measures both (§12), and the profile's per-sandbox memory
   request includes them. gVisor also charges file cache to the Pod's memory (§4.3), so the request is set equal to the
   limit.
-- **Per account:**
+- **Per account and per sandbox, in Orbit,** because one namespace's quota cannot say them:
+  - each sandbox's size defaults and ceilings (the profile's `sandbox.sizes`; §4.2, §4.3);
   - at most **2 running** and **5 kept** (running plus stopped);
   - a create or wake beyond 2 running is refused, and the refusal lists the running ones;
   - a create beyond 5 kept is refused, and the refusal lists the stopped ones with their purge dates;
   - creates, wakes, stops and deletes of one account are serialized under a per-account transaction advisory lock, so
     concurrent calls never pass either cap.
-- **Refused, not queued.** A sandbox that does not fit is refused at once with the reason. No runner or other sandbox
-  is stopped to make room.
+- **Refused, not queued.** A sandbox over a cap or a ceiling is refused at once with the reason, and one the quota
+  has no room for ends as above. No runner or other sandbox is stopped to make room.
 - **No runner needed.** A sandbox runs on the cluster whatever runner the calling session is on (S15). It needs no
   managed runner awake, and a self-registered machine going offline does not touch it beyond S12's idle rule.
 
@@ -400,6 +410,8 @@ the failure:
   first command) has its PVC deleted at once. A half-copied
   image is never kept, never counts toward the 5 kept, and can never be woken.
 - **A sandbox that fails in `WAKING`** has run before, so its PVC is kept as for `STOPPED`, and it can be woken again.
+- **No room in the namespace's quota** is not a failure of the sandbox (§5): a create ends `FAILED` at once with
+  `SANDBOX_NO_CAPACITY` and no PVC, and a wake goes back to `STOPPED` (`NO_CAPACITY`) with its PVC kept.
 - **Throughput.** On the loaded lab host the unpack copied about 6 MB/s (1.37 GB took 213 to 250 s), and a seed
   through `pods/exec` moved under 1 MB/s (34 MB in 37 to 51 s). If the default image's first start stays in minutes
   when measured unloaded, v2's prepared-PVC clone may move into v1.
@@ -437,7 +449,7 @@ from their own terminal (S17) runs for no session.
   - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
   - the session it runs for, if any, also counts while it has a turn running or a job;
   - a runner that failed, waits for room or went offline (a laptop closed) has no turns, so its sandboxes stop after
-    15 minutes rather than holding the pool for 8 hours.
+    15 minutes rather than holding the cluster's room for 8 hours.
 - **Notices.** Five minutes before a TTL or idle stop, the session is told, in the way a `bg_run` job reports. A
   sandbox that becomes `RUNNING` or `FAILED` after `sandbox_create` or `sandbox_wake` wakes its session with the
   result.
@@ -721,7 +733,7 @@ constraint. Purged rows are kept 30 days, then deleted.
   every private address, so 10.66.0.2 and 192.168.1.12 among them, and the node by every address. It is proven by the
   canary and by each Pod's own probe before a command runs. Neither lock may be turned off for a sandbox.
 - **Who may use sandboxes (S18).** Every enabled account, open sign-up included, on any machine it registers (S15).
-  The per-account caps and the sandboxes' budget bound what one account can take.
+  The per-account caps and the namespace's ResourceQuota (§5) bound what one account can take.
 - **The account is the boundary between people (S9).** Any session of an account, and its owner, can use any of its
   sandboxes. No one in another account can.
 - **No Orbit credential enters a sandbox,** and no private route leaves one (§4.4). A sandbox that is broken into holds
@@ -733,7 +745,7 @@ constraint. Purged rows are kept 30 days, then deleted.
   any web page.
 - **The manager's new power is limited to one namespace.** It can exec only in `orbit-cloud-sandboxes`. The webhook
   refuses its exec anywhere else, and admits only Pods a row expects, in the two exact shapes of §4.3 (§4.1).
-- **Load** is bounded by the ceilings, §5's share and caps, and the namespace quota. **Egress abuse** (scanning,
+- **Load** is bounded by the ceilings, §5's caps, and the namespace's ResourceQuota. **Egress abuse** (scanning,
   mining, spam) leaves from the node's public address, as a runner's can today. The operator's existing policy for
   runners applies.
 - **Untrusted images** run only inside gVisor, once, to be copied, and never again. The digest is recorded, so what
@@ -762,7 +774,7 @@ constraint. Purged rows are kept 30 days, then deleted.
 - **Wake.** Stop, wake, and check that the files and Postgres data are there.
 
 **v1 (Kubernetes backend, lab then .3):** §3–§8, §10, and §9's v1 row. Before .3: Q2 settled, k3s's policy controller
-confirmed on, `sandboxBlockedCidrs` and `sandboxProbeTargets` written, the kubelet's image GC thresholds set, and Q8's numbers in the profile.
+confirmed on, `sandboxBlockedCidrs` and `sandboxProbeTargets` written, the kubelet's image GC thresholds set, and Q8's numbers in the namespace's ResourceQuota.
 Accepted when:
 
 1. **Basic flow.** A Cloud session creates a sandbox with the default image and `seed: checkout`. It starts Postgres,
@@ -783,7 +795,8 @@ Accepted when:
 6. **Deadlines and failures.** A forced stall in each pre-running state ends in `FAILED` at its deadline, with its
    reservation released. A failure before the first run leaves no PVC; a failure in `WAKING` keeps it.
 7. **Caps.** A third running sandbox, a sixth kept one, and one over a ceiling are refused with §5's reasons. Twenty
-   concurrent creates for one account never pass the caps.
+   concurrent creates for one account never pass the caps. A PVC or Pod the namespace's quota refuses gives
+   `SANDBOX_NO_CAPACITY`: a create leaves no PVC, and a wake leaves the sandbox `STOPPED` with its PVC.
 8. **A deploy mid-job.** An apiserver handover while a `bg_run {sandbox}` job runs, and the job ends with the test's
    own exit code. With the client killed outright, the command is killed within 10 minutes, and a later reattach
    reports so. `bg_kill` leaves no process in the sandbox, on Linux, macOS and Windows.
@@ -824,10 +837,11 @@ browser; a clone of a prepared PVC for the default image, so its first start ski
   S6 says all public addresses until asked otherwise.
 - **Q5.** Whether production's public path (which registered machines use) has a CDN or proxy that limits
   WebSocket upgrades, duration or idle time.
-- **Q8.** The sandbox budget on .3: how much of the 10 TiB usable goes to sandboxes, and the CPU, memory, Pods and
-  attachments all running sandboxes may hold. The node has 8 CPU and 62 GiB and runs up to 32 runners. A starting point for
-  the owner and operator to correct: 1 TiB of Ceph, 4 CPU and 16 GiB of requests, 8 Pods and 8 attachments. The canary (§3) counts in them, and
-  in the namespace's ResourceQuota.
+- **Q8.** The sandboxes' totals on .3, which the operator sets in the namespace's ResourceQuota `sandbox-budget` and
+  Orbit neither copies nor reads (§5): how much of the 10 TiB usable goes to sandboxes, and the CPU, memory, Pods and
+  PVCs all sandboxes may hold. The node has 8 CPU and 62 GiB and runs up to 32 runners. Memory is 24 GiB (owner,
+  2026-12-02). A starting point for the rest, for the owner and operator to correct: 1 TiB of Ceph, 4 CPU of
+  requests, 8 Pods and 8 PVCs. The canary (§3) counts in the quota.
 - **Q10.** Whether the default per-sandbox memory (4 GiB) fits the repo's suites, given that gVisor charges file
   cache to the Pod. T1b answers it.
 - **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
@@ -855,7 +869,7 @@ Drafted by Claude Fable 5.2 in its third review. Sizes: S under a day, M 1–2 d
 | T6 | Images and release | `orbit-sandbox` and `orbit-sandbox-base` built and pushed with each release | T4 | both images by digest; Postgres, Node and Go present | M |
 | T7 | Kubernetes client | sandbox-namespace client; PVC and Pod calls; WebSocket `pods/exec` transport | T1, T3 | transport specs; a lab exec round trip | M |
 | T8 | Cluster manifests and admission | namespace, ServiceAccount, Role, NetworkPolicy, ResourceQuota, StorageClass; row-driven Pod whitelist; `pods/exec` CONNECT rule | T1, T3 | §12.9's webhook, manager-exec and Orbit-down bullets, in the lab | L |
-| T9 | Capacity and caps | sandbox pool row, per-sandbox reservation, account caps under the advisory lock | T3 | §12.7's twenty concurrent creates | M |
+| T9 | Capacity and caps | per-sandbox reservation, account caps under the advisory lock (its sandbox pool row was removed on 2026-12-02: the totals are the namespace's ResourceQuota, §5) | T3 | §12.7's twenty concurrent creates | M |
 | T10 **CP** | Manager lifecycle | registry digest, configuration and size; create, unpack, start, wake, stop, delete, purge; deadlines and failure rules | T3, T4, T7, T9 | §12.4, §12.6; §12.3 without a seed, in the lab | XL |
 | T11 | Sweep, readiness, idle | sweep, `LOST`, orphan Pods, PVC report, canary, TTL and idle, notices, `SANDBOX` work reason, switch-off stops | T10 | §12.5, §12.12, §12.14; the canary bullet of §12.9 | L |
 | T12 | Control routes and auth | create, wake, list, extend, stop and delete routes; the session rule; the mode gate; owner login; 404 for other accounts | T10 | §12.11; §12.9's first two bullets | M |
@@ -874,6 +888,6 @@ Drafted by Claude Fable 5.2 in its third review. Sizes: S under a day, M 1–2 d
   - after T10: T11 and T12, then T13, T15 and T17;
   - last: T14, T16, T18 and T19, in that order.
 - **Needs the owner or the .3 operator:** all of T2; T1's answers on Q7 and on how long the policy takes to apply;
-  and T19's install, policy-controller check, kubelet GC and budget cut.
+  and T19's install, policy-controller check, kubelet GC and the ResourceQuota's values.
 - **Hold point:** if T1 finds that mounts or extended attributes do not work under gVisor as S16 assumes, T4 and T10
   change shape. They wait for T1's report.

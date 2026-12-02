@@ -5351,7 +5351,9 @@ export type SandboxState =
 /** Why a sandbox stopped (§6); the stop always keeps the storage. */
 export type SandboxStopReason =
   | 'AGENT' | 'OWNER' | 'ADMIN' | 'SESSION_ENDED' | 'TTL' | 'IDLE' | 'ACCOUNT_DISABLED' | 'SWITCHED_OFF' | 'LOST'
-  | 'OUT_OF_MEMORY';
+  | 'OUT_OF_MEMORY' | 'NETWORK_UNCONFINED'
+  /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
+  | 'NO_CAPACITY';
 
 /**
  * One sandbox of the account as `GET /sandboxes` (the owner's door) and `GET /runner/sandboxes` answer it

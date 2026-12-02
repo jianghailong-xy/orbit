@@ -285,6 +285,12 @@ relay must ping; Cloudflare's own restarts can drop connections. No maximum dura
 
 It comes out of the runners' budget, which shrinks by the same amount. The canary Pod counts inside it.
 
+Since 2026-12-02 these figures are the namespace's ResourceQuota `sandbox-budget` in `orbit-cloud-sandboxes` and
+nowhere else: the operator sets them there (`deploy/managed-runner/sandbox/README.md`), and the managed-runner
+profile has no sandbox budget for T19 to write (docs/sandbox-design.md §5). The owner raised sandbox memory to
+24 GiB on 2026-12-02 (00:28Z), so the quota's `requests.memory` and `limits.memory` on .3 are `24Gi`. Volume
+attachments have no quota line; the quota bounds PVCs instead.
+
 | Dimension | Sandboxes | Runners, now → after |
 | --- | --- | --- |
 | Ceph bytes (all kept sandboxes) | 1 TiB | 10 TiB → 9 TiB usable |

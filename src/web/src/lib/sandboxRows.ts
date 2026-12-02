@@ -34,6 +34,8 @@ const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
   SWITCHED_OFF: 'sandboxes were switched off',
   LOST: 'its Pod was lost',
   OUT_OF_MEMORY: 'it ran out of memory',
+  NETWORK_UNCONFINED: 'its network was not confined',
+  NO_CAPACITY: 'no room to wake it right now',
 };
 
 /** Running first (those still coming up with them), then stopped and the rest; each group newest first. */
