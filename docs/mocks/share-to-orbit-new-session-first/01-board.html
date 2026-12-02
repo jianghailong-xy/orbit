@@ -142,9 +142,24 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 </div>
 </section>
 
+<style>
+.bbar{position:absolute;left:0;right:0;bottom:0;padding:12px 16px 34px;background:linear-gradient(rgba(28,28,30,0),#1c1c1e 22%);display:flex;gap:10px;align-items:center}
+.wpill{height:54px;border-radius:27px;background:#2c2c2e;border:1px solid #3a3a3c;display:flex;align-items:center;gap:6px;padding:0 16px;font-size:15px;color:#fff;flex:none}
+.wpill .k{font-size:11px;color:#8e8e93;display:block;line-height:1.1}
+.big{flex:1;height:54px;border-radius:27px;background:#0a84ff;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:600}
+.big.busy{background:#0a6fd6}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(255,255,255,.35);border-top-color:#fff}
+.go{color:#5a5a5e;font-size:17px;margin-left:auto;flex:none}
+.row.press{background:#3a3a3c}
+.kb2{position:absolute;left:0;right:0;bottom:0;height:290px;background:#2b2b2d;border-top:1px solid #3a3a3c}
+.kb2 .keys{display:grid;grid-template-columns:repeat(10,1fr);gap:7px;padding:12px 5px}
+.kb2 .keys span{height:42px;border-radius:7px;background:#6b6b6f}
+.mbtn.big2{background:#0a84ff;font-weight:600}
+</style>
+
 <!-- ───────── 1 Proposed ───────── -->
 <section class="b-part">
-<div class="b-h"><b>① Proposed</b> Write first, then choose where. New session is selected by default, and existing sessions are one row away.</div>
+<div class="b-h"><b>① Proposed</b> Nothing to select: tapping New session, or a session, goes straight to Orbit</div>
 <div class="b-row">
 
   <!-- A default -->
@@ -152,21 +167,25 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
   <div class="ph">
     <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
-      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl p ring" style="position:relative">Add<span class="pin" style="right:-14px;top:-14px">5</span></span></div>
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span style="width:86px"></span></div>
       <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">1</span>
         <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
         <div class="msg">Message (optional)</div>
       </div>
-      <div class="lbl">Send to</div>
-      <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">2</span>
-        <div class="row"><span class="radio on">✓</span><span class="ic new">＋</span><div class="tx">New session</div></div>
-        <div class="row indent ring" style="position:relative;outline-offset:-3px"><span class="pin" style="right:6px;top:-10px">3</span>Workspace<span class="r">orbit-ws01 <span class="chev">⌃⌄</span></span></div>
-        <div class="row ring" style="position:relative;outline-offset:-3px"><span class="pin" style="right:6px;top:-10px">4</span><span class="radio"></span><span class="ic ex">☰</span><div class="tx">Existing session</div><span class="r">6 recent <span class="chev">›</span></span></div>
+      <div class="lbl">Or add to a recent session</div>
+      <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">3</span>
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div><span class="go">›</span></div>
+        <div class="row ring" style="position:relative;outline-offset:-3px"><span class="pin" style="right:6px;top:-10px">4</span><span style="color:#0a84ff">⌕ All sessions</span><span class="r">40 <span class="chev">›</span></span></div>
       </div>
-      <div class="home"></div>
+      <div class="bbar">
+        <span class="wpill ring" style="position:relative"><span class="pin" style="right:-10px;top:-12px">5</span><span><span class="k">Workspace</span>orbit-ws01</span><span class="chev">⌃⌄</span></span>
+        <span class="big ring" style="position:relative"><span class="pin" style="right:-10px;top:-12px">2</span>＋ New session</span>
+      </div>
     </div>
   </div>
-  <div class="b-cap"><strong>A · Opens like this every time.</strong> The file, then a message box right under it, then a short "Send to" card with <b>New session</b> already selected. There is nothing to scroll, and Add is enabled straight away, so one tap is enough.</div>
+  <div class="b-cap"><strong>A · What opens.</strong> The nav bar has Cancel and no Add. <b>New session</b> is the big button at the bottom, where your thumb already is. Tapping it goes to Orbit right away. Each recent session is also a one-tap action (›), not a checkbox.</div>
   </div>
 
   <!-- B typing -->
@@ -174,19 +193,19 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
   <div class="ph">
     <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
-      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl p">Add</span></div>
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span style="width:86px"></span></div>
       <div class="card">
         <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
         <div class="msg typed">Orbit crashed on my iPhone right after I opened a session. Find the cause in this report and fix it.<span class="caret"></span></div>
       </div>
-      <div class="lbl">Send to</div>
-      <div class="card">
-        <div class="row"><span class="radio on">✓</span><span class="ic new">＋</span><div class="tx">New session <span style="color:#8e8e93;font-size:14px">· orbit-ws01</span></div></div>
+      <div class="bbar" style="bottom:290px;padding-bottom:12px;background:#1c1c1e">
+        <span class="wpill"><span><span class="k">Workspace</span>orbit-ws01</span><span class="chev">⌃⌄</span></span>
+        <span class="big">＋ New session</span>
       </div>
-      <div class="kb"><div class="keys"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
+      <div class="kb2"><div class="keys"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
     </div>
   </div>
-  <div class="b-cap"><strong>B · Typing.</strong> The keyboard opens only when you tap the box (no autofocus, so A stays fully visible). While it is up, "Send to" shrinks to one line so the destination stays visible above the keyboard. The box grows up to 6 lines, then scrolls.</div>
+  <div class="b-cap"><strong>B · Typing.</strong> No autofocus. When you tap the box, the bottom bar rides up with the keyboard, so <b>New session is always one tap away</b>. The recent list hides behind the keyboard because it is the less common path.</div>
   </div>
 
   <!-- C workspace menu -->
@@ -194,19 +213,25 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
   <div class="ph">
     <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
-      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl p">Add</span></div>
+      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span style="width:86px"></span></div>
       <div class="card">
         <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
         <div class="msg">Message (optional)</div>
       </div>
-      <div class="lbl">Send to</div>
+      <div class="lbl">Or add to a recent session</div>
       <div class="card">
-        <div class="row"><span class="radio on">✓</span><span class="ic new">＋</span><div class="tx">New session</div></div>
-        <div class="row indent">Workspace<span class="r">orbit-ws01 <span class="chev">⌃⌄</span></span></div>
-        <div class="row"><span class="radio"></span><span class="ic ex">☰</span><div class="tx">Existing session</div><span class="r">6 recent <span class="chev">›</span></span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div><span class="go">›</span></div>
+        <div class="row"><span style="color:#0a84ff">⌕ All sessions</span><span class="r">40 <span class="chev">›</span></span></div>
+      </div>
+      <div class="bbar">
+        <span class="wpill"><span><span class="k">Workspace</span>orbit-ws01</span><span class="chev">⌃⌄</span></span>
+        <span class="big">＋ New session</span>
       </div>
       <div class="dim"></div>
-      <div class="menu" style="right:16px;top:430px">
+      <div class="menu" style="left:16px;bottom:96px">
+        <div class="h">New session starts in</div>
         <div><span class="ck">✓</span>orbit-ws01</div>
         <div><span class="ck"></span>orbit-ws03</div>
         <div><span class="ck"></span>orbit-ws04</div>
@@ -214,66 +239,69 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>C · Workspace.</strong> A normal iOS menu opens in place. The row has a "Workspace" label, so the value no longer looks like a checked item. The ✓ starts on <b>the workspace you were last in inside Orbit</b>. With one workspace the row shows the name without chevrons.</div>
+  <div class="b-cap"><strong>C · Workspace.</strong> The pill next to the button is a separate control. It opens a menu and does <b>not</b> start anything. It starts on the workspace you are using in Orbit. Picking one only changes where the next New session tap goes. With one workspace, the pill disappears.</div>
   </div>
 
-  <!-- D existing page -->
+  <!-- D all sessions -->
   <div>
   <div class="ph">
     <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
-      <div class="nav"><span class="gl back">‹ Back</span><span class="t">Existing session</span><span style="width:70px"></span></div>
+      <div class="nav"><span class="gl back">‹ Back</span><span class="t">All sessions</span><span style="width:70px"></span></div>
       <div class="search">⌕ Search sessions</div>
       <div class="card">
-        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
-        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div></div>
-        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div></div>
-        <div class="row"><div class="tx"><div class="tt">Task: Native apps answer the missing git id…</div><div class="sub">orbit-ws01 · 47m ago</div></div></div>
-        <div class="row"><div class="tx"><div class="tt">Task: S7: lab runs of gapless deploys that c…</div><div class="sub">orbit-ws01 · 51m ago</div></div></div>
-        <div class="row"><div class="tx"><div class="tt">Task: T1b Suites, memory limit and through…</div><div class="sub">orbit-ws03 · 1h ago</div></div></div>
-        <div class="row"><div class="tx"><div class="tt">Judgment: Orbit Cloud sandboxes v1</div><div class="sub">orbit-ws01 · 1h ago</div></div></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Native apps answer the missing git id…</div><div class="sub">orbit-ws01 · 47m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: S7: lab runs of gapless deploys that c…</div><div class="sub">orbit-ws01 · 51m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: T1b Suites, memory limit and through…</div><div class="sub">orbit-ws03 · 1h ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Judgment: Orbit Cloud sandboxes v1</div><div class="sub">orbit-ws01 · 1h ago</div></div><span class="go">›</span></div>
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>D · Existing session</strong> opens as a pushed page: search on top, then the recent list (the same snapshot and filter as today). Tapping a row picks it and goes back to A. Nothing is checked here because nothing was picked yet.</div>
+  <div class="b-cap"><strong>D · All sessions.</strong> A pushed page with search and the full list (same snapshot and filter as today, up to 40). <b>Tapping a row goes to Orbit right away</b>, the same as on A. The message you typed comes along.</div>
   </div>
 
 </div>
 <div class="b-notes">
-<span class="b-n">1</span>The shared items and the message share one card, like a composer. Items are tiles in a row that scrolls sideways (up to 10). A file that cannot go stays struck out, with its reason in red where the size goes.<br>
-<span class="b-n">2</span><b>Send to</b> is a two-option choice, New session or Existing session, with radio circles on the left, so it is clear what is selected. It opens on <b>New session every time</b>. The last choice is not remembered.<br>
-<span class="b-n">3</span>The workspace belongs to New session (indented under it) and is hidden when Existing session is selected. It defaults to <b>the workspace you are using in Orbit</b>: the one whose sessions you last had open. That stays true after you leave for Tasks or Settings, and it is the same workspace ⌘N / New session in the app would use. It falls back to the first workspace only if you have never opened one. Picking a different workspace here affects this share only.<br>
-<span class="b-n">4</span>"6 recent" is the snapshot's count, capped at 40 like today. With no recent sessions the row is disabled and reads "None yet".<br>
-<span class="b-n">5</span>Add does the same as today: it writes the inbox entry and opens Orbit on it. Nothing is sent. The message goes into the composer, ready to edit.
+<span class="b-n">1</span>The shared items and the message share one card, like a composer. Items are tiles in a row that scrolls sideways (up to 10). A file that cannot go stays struck out, with its reason in red where the size goes. If nothing can go, the button and the rows are disabled.<br>
+<span class="b-n">2</span><b>New session is an action, not an option.</b> Tapping it writes the inbox entry and opens Orbit on a new draft in the workspace shown on the pill (E → F). There are no radios, no ✓ and no Add button.<br>
+<span class="b-n">3</span>The three most recent sessions sit inline. Each row is an action, marked with › rather than a checkbox, and tapping it does the same hand-off into that session.<br>
+<span class="b-n">4</span>"All sessions" pushes D. The count is the snapshot's. With no recent sessions, the whole "Or add to…" block is hidden and New session is the only path.<br>
+<span class="b-n">5</span>Workspace pill: it defaults to the workspace you are using in Orbit (the one whose sessions you last had open; the app rewrites the snapshot on every switch). It falls back to the first workspace only if you have never opened one.
 </div>
 </section>
 
-<!-- ───────── 2 After picking / hand-off / mac ───────── -->
+<!-- ───────── 2 Hand-off / mac ───────── -->
 <section class="b-part">
-<div class="b-h"><b>② After choosing</b> An existing session you picked shows inside the card. Orbit then opens on a staged composer (same hand-off as today).</div>
+<div class="b-h"><b>② Tap → Orbit</b> One tap hands off. The app opens on the staged composer, and nothing is sent until you send.</div>
 <div class="b-row">
 
-  <!-- E existing picked -->
+  <!-- E tapping -->
   <div>
   <div class="ph">
     <div class="sb"><span>12:56</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
-      <div class="nav"><span class="gl">Cancel</span><span class="t">Add to Orbit</span><span class="gl p">Add</span></div>
-      <div class="card">
-        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div>
-          <div class="tile"><span class="img"></span><div><div class="nm">IMG_4410.PNG</div><div class="sz">1.2 MB</div></div></div>
-          <div class="tile bad"><span class="fi">MOV</span><div><div class="nm">Screen recording.mov</div><div class="sz">Too large (max 25 MB)</div></div></div></div>
-        <div class="msg">Message (optional)</div>
+      <div class="nav"><span class="gl" style="opacity:.4">Cancel</span><span class="t">Add to Orbit</span><span style="width:86px"></span></div>
+      <div class="card" style="opacity:.55">
+        <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
+        <div class="msg typed">Orbit crashed on my iPhone right after I opened a session. Find the cause in this report and fix it.</div>
       </div>
-      <div class="lbl">Send to</div>
-      <div class="card">
-        <div class="row"><span class="radio"></span><span class="ic new">＋</span><div class="tx">New session</div></div>
-        <div class="row ring" style="position:relative;outline-offset:-3px"><span class="pin" style="right:6px;top:-10px">6</span><span class="radio on">✓</span><span class="ic ex">☰</span><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago · <span style="color:#0a84ff">Change</span></div></div></div>
+      <div class="lbl" style="opacity:.55">Or add to a recent session</div>
+      <div class="card" style="opacity:.55">
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div><span class="go">›</span></div>
+        <div class="row"><span style="color:#0a84ff">⌕ All sessions</span><span class="r">40 <span class="chev">›</span></span></div>
       </div>
-      <div class="home"></div>
+      <div class="bbar">
+        <span class="wpill" style="opacity:.4"><span><span class="k">Workspace</span>orbit-ws01</span><span class="chev">⌃⌄</span></span>
+        <span class="big busy ring" style="position:relative"><span class="pin" style="right:-10px;top:-12px">6</span><span class="spin"></span>Opening Orbit…</span>
+      </div>
     </div>
   </div>
-  <div class="b-cap"><strong>E · Existing session picked.</strong> The "Existing session" row turns into the session you picked. Tapping "Change" opens D again, and tapping New session switches back with one tap. Also shown: three items, one of them struck out.</div>
+  <div class="b-cap"><strong>E · The tap.</strong> The tapped control shows a spinner and everything else locks for the moment it takes to copy the files and write the entry. Then the sheet closes and Orbit opens. A tapped session row shows the same spinner in place of its ›.</div>
   </div>
 
   <!-- F app -->
@@ -291,7 +319,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>F · In Orbit (unchanged).</strong> Add opens the app on a new session draft in orbit-ws01. The file is attached and the message is in the composer. You can still change the model or mode, then send.</div>
+  <div class="b-cap"><strong>F · In Orbit.</strong> A new draft in orbit-ws01, with the file attached and your message in the composer. You can still change the model or mode before sending. A wrong tap costs nothing, because nothing is sent until you tap ↑.</div>
   </div>
 
   <!-- G mac -->
@@ -303,25 +331,27 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
         <div class="att"><div class="tile"><span class="fi">IPS</span><div><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
         <div class="msg">Message (optional)</div>
       </div>
-      <div class="lbl">Send to</div>
+      <div class="lbl">Or add to a recent session</div>
       <div class="card">
-        <div class="row"><span class="radio on">✓</span><div class="tx">New session</div><span class="r">orbit-ws01 <span class="chev">⌃⌄</span></span></div>
-        <div class="row"><span class="radio"></span><div class="tx">Existing session</div><span class="r">Choose… <span class="chev">⌄</span></span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Runner shells, process control, sockets</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · 40m ago</div></div><span class="go">›</span></div>
+        <div class="row"><div class="tx"><div class="tt">Task: OrbitKit: repoint the owner's-Start pa…</div><div class="sub">orbit-ws01 · 41m ago</div></div><span class="go">›</span></div>
+        <div class="row"><span style="color:#0a84ff">⌕ All sessions</span><span class="r">40 <span class="chev">›</span></span></div>
       </div>
     </div>
-    <div class="foot"><span class="mbtn">Cancel</span><span class="mbtn p">Add</span></div>
+    <div class="foot" style="align-items:center"><span style="margin-right:auto;color:#8e8e93">Workspace <span class="mbtn" style="color:#fff">orbit-ws01 ⌃⌄</span></span><span class="mbtn">Cancel</span><span class="mbtn big2">New session</span></div>
   </div>
-  <div class="b-cap" style="width:560px"><strong>G · macOS Share menu (same view).</strong> The popover gets the same structure. There is room to put the workspace on the New session row. "Choose…" opens a searchable list in a popover, then shows the session you picked like E. Return presses Add.</div>
+  <div class="b-cap" style="width:560px"><strong>G · macOS Share menu (same view).</strong> New session is the default button (Return), and clicking a session row goes straight there. The workspace menu sits at the left of the footer.</div>
   </div>
 </div>
 
 <div class="dec">
-  <div><h5>Recommended: one "Send to" choice, recent sessions on a pushed page</h5>
-  A–E above. The common case is one tap, and the message box sits where you can see it. Old sessions are one tap away and keep full search. <span class="rec">Recommended.</span></div>
-  <div><h5>Alternative: a segmented control</h5>
-  <b>[ New session | Existing ]</b> under the message. Picking Existing shows search and the list inline in the same sheet. There is no pushed page, but the sheet scrolls again, and the list pushes the message box off-screen on smaller phones.</div>
+  <div><h5>Why no Add button</h5>
+  Once New session acts on tap, a separate Add would mean "pick, then confirm" for sessions only. Making every destination a one-tap action, like the people row in the iOS share sheet, keeps a single rule. Nothing is sent from here, so a wrong tap is cheap (F).</div>
+  <div><h5>Open question</h5>
+  Should recent sessions also act on one tap (drawn here), or only New session? The alternative keeps a ✓ on session rows plus an Add button that appears only after one is picked. That is two rules on one sheet, so I recommend one tap for both.</div>
   <div><h5>What changes in code</h5>
-  <code>ShareModel.init</code> defaults to <code>.newSession(defaultWorkspace)</code>. The app remembers the last workspace you opened, puts it first in the snapshot, and <b>rewrites the snapshot when you switch workspaces</b>. Today the snapshot is only rewritten when a list loads, and outside the Agents section the current workspace falls back to the first one in the sidebar. <code>ShareView.picker</code> is rebuilt as composer card + Send to card + pushed list. <code>ShareCopy</code> gets "Message (optional)", "Send to", "Existing session", "Change", "None yet". The inbox entry, hand-off and app-side claim stay as they are. Android's share page is a separate screen and is not covered here.</div>
+  <code>ShareView.picker</code> becomes a composer card, the recent rows and a bottom bar. <code>ShareModel</code> drops <code>destination</code> and <code>canAdd</code>; <code>add(to:)</code> takes the tapped target. The app remembers the last workspace you opened, puts it first in the snapshot, and rewrites the snapshot when you switch workspaces. <code>ShareCopy</code>: "Message (optional)", "Or add to a recent session", "All sessions", "Workspace", "Opening Orbit…"; "Add" goes. The inbox entry, hand-off and app-side claim stay as they are.</div>
 </div>
 </section>
 </body></html>
