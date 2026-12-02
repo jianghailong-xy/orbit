@@ -15,7 +15,7 @@ import (
 func TestRunnerHelperProcess(t *testing.T) {
 	runs := os.Getenv("ORBIT_LAUNCHER_TEST_RUNS")
 	if runs == "" {
-		t.Skip("child process of TestTheLauncherStartsTheRunnerAgainWhenItExitsToRestart")
+		return // run as a test of its own: nothing to do
 	}
 	data, _ := os.ReadFile(runs)
 	n := strings.Count(string(data), "\n")

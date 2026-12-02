@@ -20,7 +20,7 @@ import (
 // keeps orbit.exe, waiting until its stdin closes.
 func TestRunningExeHelperProcess(t *testing.T) {
 	if os.Getenv("ORBIT_RUNNING_EXE_HELPER") == "" {
-		t.Skip("child process of TestASelfUpdateMovesTheRunningExeAsideAndALaterStartRemovesIt")
+		return // run as a test of its own: nothing to do (cmd/windows-tests counts a skip as not passing)
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)
 	os.Exit(0)
