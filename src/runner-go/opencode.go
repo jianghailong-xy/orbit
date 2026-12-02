@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -456,7 +455,7 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 		emit(evError, map[string]interface{}{"message": err.Error()})
 		return result
 	}
-	cmd := exec.CommandContext(ctx, providerOpenCode, openCodeCommandArgs(job, execDir, filePaths, agentName)...)
+	cmd := engineCommandContext(ctx, providerOpenCode, openCodeCommandArgs(job, execDir, filePaths, agentName)...)
 	cmd.Dir = execDir
 	// A session's configuration directory is its own. OpenCode always merges the machine's global
 	// configuration (~/.config/opencode/opencode.json…), which can carry mcp servers, plugins

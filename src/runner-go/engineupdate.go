@@ -12,6 +12,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -787,6 +788,11 @@ func runnerUserLabel() string {
 }
 
 func engineUpdateCommand(spec engineSpec, binPath, home string) (string, bool) {
+	if runtime.GOOS == "windows" {
+		if cmd, ok := windowsNpmUpdate(spec, binPath); ok {
+			return cmd, true
+		}
+	}
 	if spec.updateCmd != "" {
 		return spec.updateCmd, true
 	}
@@ -800,6 +806,16 @@ func engineUpdateCommand(spec engineSpec, binPath, home string) (string, bool) {
 		return "", false
 	}
 	return spec.installCmd, spec.installCmd != ""
+}
+
+// windowsNpmUpdate is the update of an engine npm installed on Windows, where the engine on PATH is npm's .cmd
+// shim: npm itself, asking for the platform binary by name. Left to the engine's own updater, an npm reinstall that
+// skipped optional dependencies left Codex without codex.exe — installed, and unable to start.
+func windowsNpmUpdate(spec engineSpec, binPath string) (string, bool) {
+	if spec.npmPackage == "" || !strings.EqualFold(filepath.Ext(binPath), ".cmd") {
+		return "", false
+	}
+	return windowsNpmInstall(spec.npmPackage), true
 }
 
 // updateErrDetail extracts the most actionable line from a failed update's output: it

@@ -600,7 +600,11 @@ func writeDshConfigFile(path string, data []byte) error {
 func dshBaseEnv() []string {
 	keys := []string{"USER", "LOGNAME", "LANG", "LC_ALL", "TERM", "TMPDIR",
 		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"}
-	env := []string{"HOME=" + userHome(), "PATH=" + dshServicePath(), envRunnerChild + "=1"}
+	env := append([]string{"HOME=" + userHome(), "PATH=" + dshServicePath(), envRunnerChild + "=1"}, windowsProcessEnv()...)
+	if runtime.GOOS == "windows" {
+		// Node's home on Windows, and where its tools keep their data.
+		keys = append(keys, "USERPROFILE", "APPDATA", "LOCALAPPDATA")
+	}
 	for _, key := range keys {
 		if value, ok := os.LookupEnv(key); ok {
 			env = append(env, key+"="+value)
