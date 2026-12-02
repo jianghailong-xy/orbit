@@ -48,3 +48,10 @@ export function modelTierRow(position: number, name: string, tiers: Tiers, ids: 
 
 export const STARTING_MODEL_TIERS: readonly ModelTierRow[] = SECTION_4.map(([name, tiers, ids, measured], index) =>
   modelTierRow(index + 1, name, tiers, ids, measured));
+
+/** The starting table with a row an admin added for `id`, serving every size: for specs about what routing does with a
+ *  model at several tiers, which no starting GPT row serves. */
+export const startingTiersAndEverySize = (id: string): readonly ModelTierRow[] => [
+  ...STARTING_MODEL_TIERS,
+  modelTierRow(STARTING_MODEL_TIERS.length + 1, id, { S: 'low', M: 'medium', L: 'high', XL: 'xhigh' }, [id]),
+];

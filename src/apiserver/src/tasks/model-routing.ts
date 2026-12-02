@@ -22,36 +22,12 @@ export const MODEL_ROUTING_POLICY_VERSION = 4;
 export const MODEL_ROUTING_LEVELS = ['S', 'M', 'L', 'XL'] as const;
 export type ModelRoutingLevel = (typeof MODEL_ROUTING_LEVELS)[number];
 
-export const DEFAULT_MODEL_TIER_TABLE = {
-  claude: {
-    S: { prefix: 'claude-sonnet-', effort: 'low' },
-    M: { prefix: 'claude-sonnet-', effort: 'medium' },
-    L: { prefix: 'claude-opus-', effort: 'high' },
-    XL: { prefix: 'claude-opus-', effort: 'max' },
-  },
-  codex: {
-    S: { effort: 'low' },
-    M: { effort: 'medium' },
-    L: { effort: 'high' },
-    XL: { effort: 'xhigh' },
-  },
-  // SubAgent routing only (MODEL_ROUTING_ENGINES does not list it). Each tier takes the first of its models
-  // the runner reports: catalogues differ by account and site, and K3 is on every one reported so far.
-  // Efforts are Kimi's own thinking levels (low, high, max).
-  kimi: {
-    S: { models: ['kimi-code/k3'], effort: 'low' },
-    M: { models: ['kimi-code/k3'], effort: 'high' },
-    L: { models: ['kimi-code/k3.1-pro', 'kimi-code/k3'], effort: 'high' },
-    XL: { models: ['kimi-code/k3.1-pro', 'kimi-code/k3'], effort: 'max' },
-  },
-} as const;
-
 /**
- * No routing path reads this any more: the model tier table (`model_tier`, modelTierRows) tiers what it did. Kept
+ * No routing path reads this any more: the model tier table (`model_tier`, modelTierRows) tiers every catalogue. Kept
  * until the family code is removed (docs/model-tier-table-design.md §8); no display reads it either.
  *
- * Tiers by model family, for every catalogue the table above does not describe (Cursor, Antigravity, and any
- * engine after them) and for a key's model that neither its preset nor the owner tiers. A family, not a model
+ * Tiers by model family, as every catalogue but Claude's, Codex's and Kimi Code's was tiered, and a key's model that
+ * neither its preset nor the owner tiers. A family, not a model
  * list, so a release the catalogue adds later (`claude-opus-5-6`, `gemini-4-xenon`) is tiered with no edit
  * here: each tier takes the family's newest model the catalogue reports (familyNewest). In order of preference
  * within a tier. The efforts are what each tier asks for; a model runs at the highest of its own reported levels
@@ -195,7 +171,8 @@ export function matchCatalogue(models: readonly string[], table: readonly ModelT
 /** A catalogue's tier rows by the model tier table: at each tier, the rows that serve it in the table's position
  *  order, each with the first model of the catalogue that inherits it and then the first it matches (matchCatalogue),
  *  at the row's effort for that tier, clamped to the model's own levels; then every other model untiered (reachable
- *  by name). */
+ *  by name). Claude Code's catalogue reports no levels, so a model of it that lists none takes the row's effort as
+ *  written. */
 function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], table: readonly ModelTierRow[]): SubagentModelRow[] {
   const ordered = [...table].sort((a, b) => a.position - b.position);
   const matches = matchCatalogue(catalog.map((model) => model.value), ordered, engine);
@@ -209,8 +186,9 @@ function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], tabl
       for (const inheritedFrom of [entry.name, null]) {
         const model = catalog[matches.findIndex((match) => match.row === entry && match.inheritedFrom === inheritedFrom)];
         if (!model) continue;
+        const unlisted = engine === AgentProvider.CLAUDE && !model.reasoningLevels?.length;
         rows.push({
-          model: model.value, effort: clampEffort(wanted, model.reasoningLevels), level,
+          model: model.value, effort: unlisted ? wanted : clampEffort(wanted, model.reasoningLevels), level,
           ...(inheritedFrom ? { inheritedFrom } : {}),
         });
         tiered.add(model.value);
@@ -236,8 +214,8 @@ const OWNER_TIER_EFFORT: Record<ModelRoutingLevel, string> = { S: 'low', M: 'med
  *  (`UserPreferences.builtinModelTiers`, docs/subagent-design.md §7). */
 export type BuiltinModelTiers = Readonly<Record<string, Readonly<Record<string, ModelRoutingLevel>>>>;
 
-/** An engine's catalogue rows with the owner's tiers applied: each model the owner tiers leaves the built-in
- *  table's and the model tier table's rows and takes one row at the owner's tier, the tier's effort clamped to its levels.
+/** An engine's catalogue rows with the owner's tiers applied: each model the owner tiers leaves the model tier
+ *  table's rows and takes one row at the owner's tier, the tier's effort clamped to its levels.
  *  A tier for a model the catalogue does not report adds nothing. Untiered rows stay last. */
 function withOwnerTiers(
   rows: SubagentModelRow[],
@@ -261,7 +239,7 @@ export function familyTier(model: string): ModelRoutingLevel | null {
   return rule ? MODEL_ROUTING_LEVELS.find((level) => rule.tiers[level]) ?? null : null;
 }
 
-/** The built-in engines with a tier table: the only ones a run can be routed onto from another (§4.3, §6). */
+/** The engines a workspace's routing choice may name: the ones a run can be routed onto from another (§4.3, §6). */
 export const MODEL_ROUTING_ENGINES: readonly string[] = [AgentProvider.CLAUDE, AgentProvider.CODEX];
 
 /** At or above this share of a window used, an engine is not picked for a fresh run (§6). */
@@ -521,18 +499,24 @@ const FAILURE_WORDING = {
 } as const;
 
 /** The tier a run counts as for escalation: the one it recorded, else the lowest tier of its model's row of the model
- *  tier table (`table`), else, on Codex, the tier whose effort it ran at. */
+ *  tier table (`table`), else, on Codex, the tier its effort stands for in that table (effortLevel). */
 export function priorLevel(run: ModelRoutingRun, runtime: string, table: readonly ModelTierRow[]): ModelRoutingLevel | null {
   if (run.level) return run.level;
   const ran = run.runtime ?? runtime;
   const tier = run.model ? lowestTier(modelTierRowOf(run.model, table, ran)) : null;
   if (tier) return tier;
-  if (ran === AgentProvider.CODEX) {
-    return MODEL_ROUTING_LEVELS.find((level) =>
-      DEFAULT_MODEL_TIER_TABLE.codex[level].effort === run.effort,
-    ) ?? null;
-  }
-  return null;
+  return ran === AgentProvider.CODEX ? effortLevel(run.effort, table) : null;
+}
+
+/** The tier an effort stands for: the first whose rows all ask at least that much (with the starting rows low is S,
+ *  medium M, high L, xhigh XL). Null for no effort, one nobody ranks, or one above every tier's. */
+function effortLevel(effort: string | null | undefined, table: readonly ModelTierRow[]): ModelRoutingLevel | null {
+  const ran = EFFORT_ORDER.indexOf(effort ?? '');
+  if (ran < 0) return null;
+  return MODEL_ROUTING_LEVELS.find((level) => {
+    const asked = table.map((row) => EFFORT_ORDER.indexOf(row.tiers[level] ?? '')).filter((rank) => rank >= 0);
+    return asked.length > 0 && Math.min(...asked) >= ran;
+  }) ?? null;
 }
 
 /** No I/O or writes to the task: every decision depends only on these value snapshots. */
@@ -962,7 +946,7 @@ export interface SubagentModelRow {
 export interface SubagentProviderEngine {
   engine: string;
   /** The rows of a model space of the provider's own. Absent: the engine's runner-reported catalogue,
-   *  which the built-in tier table (DEFAULT_MODEL_TIER_TABLE) or the model tier table describes. */
+   *  which the model tier table describes. */
   models?: readonly SubagentModelRow[];
   /** For a key on that catalogue: USD per million output tokens by model id (models.dev). */
   prices?: Readonly<Record<string, number>>;
@@ -1035,8 +1019,8 @@ export interface SubagentRoutingInput {
   engines: Readonly<Record<string, SubagentEngineReport>> | null;
   modelCatalog?: RunnerModelCatalog | null;
   runtimeDefaultModels?: RuntimeDefaultModels | null;
-  /** The model tier table (`model_tier`, model-tier-table.ts), as read for this route: what tiers every catalogue the
-   *  built-in table does not describe (modelTierRows). */
+  /** The model tier table (`model_tier`, model-tier-table.ts), as read for this route: what tiers every engine's
+   *  catalogue (modelTierRows). */
   modelTiers: readonly ModelTierRow[];
   /** The runner `engines` reports on, as the reasons name it; `the parent's runner` when absent. A remote SubAgent
    *  is routed on its target workspace's runner (§10.3). */
@@ -1046,7 +1030,7 @@ export interface SubagentRoutingInput {
    *  all — never the parent's model. Absent: the first provider in the owner's order that lists it, else the parent's. */
   strictNamedModel?: boolean;
   /** The owner's tiers for built-in engines' catalogue models (`UserPreferences.builtinModelTiers`): each overrides
-   *  the built-in table and the model tier table for that model on that engine. Absent: none set. */
+   *  the model tier table for that model on that engine. Absent: none set. */
   builtinModelTiers?: BuiltinModelTiers;
   /** The account's smart model selection switch (common/model-routing-switch.ts). False: no tier is routed —
    *  a named model is still used, anything else runs on the parent's. Absent: on. */
@@ -1118,14 +1102,11 @@ const levelIndex = (level: ModelRoutingLevel): number => MODEL_ROUTING_LEVELS.in
 const OPTIMIZE_LABEL = { cost: 'Cost', balance: 'Balance', intelligence: 'Intelligence' } as const;
 
 /**
- * The built-in tier table's rows for an engine's runner-reported catalogue: Claude's families at the
- * table's efforts, the family's first model by catalogue priority (as routeTaskRun picks it), and Codex's
- * runner default at each effort, and Kimi's first reported model of each tier. Every other engine's
- * catalogue is tiered by the model tier table (modelTierRows); a model that neither matches a row nor inherits one
- * (matchCatalogue) has no tier. On every engine a model
- * the owner tiers (builtinModelTiers) takes the owner's tier instead (withOwnerTiers).
+ * The tier rows for an engine's runner-reported catalogue: every engine's is tiered by the model tier table
+ * (modelTierRows), and a model that neither matches a row nor inherits one (matchCatalogue) has no tier. On every
+ * engine a model the owner tiers (builtinModelTiers) takes the owner's tier instead (withOwnerTiers).
  */
-export type SubagentCatalogInput = Pick<SubagentRoutingInput, 'modelCatalog' | 'runtimeDefaultModels' | 'builtinModelTiers' | 'modelTiers'>;
+export type SubagentCatalogInput = Pick<SubagentRoutingInput, 'modelCatalog' | 'builtinModelTiers' | 'modelTiers'>;
 
 function builtinTierRows(
   engine: string,
@@ -1137,41 +1118,12 @@ function builtinTierRows(
 
 function builtinRows(engine: string, input: SubagentCatalogInput): SubagentModelRow[] {
   const catalog = input.modelCatalog?.[engine as AgentProvider] ?? [];
-  return withOwnerTiers(tableRows(engine, input, catalog), catalog, input.builtinModelTiers?.[engine]);
-}
-
-function tableRows(engine: string, input: SubagentCatalogInput, catalog: readonly RunnerModelInfo[]): SubagentModelRow[] {
-  if (engine === AgentProvider.CLAUDE) {
-    const family = (prefix: string) => catalog
-      .filter((row) => row.value.startsWith(prefix))
-      .reduce<RunnerModelInfo | undefined>((best, row) =>
-        !best || (row.priority ?? Infinity) < (best.priority ?? Infinity) ? row : best, undefined);
-    return MODEL_ROUTING_LEVELS.flatMap((level) => {
-      const tier = DEFAULT_MODEL_TIER_TABLE.claude[level];
-      const model = family(tier.prefix);
-      return model ? [{ model: model.value, effort: tier.effort, level }] : [];
-    });
-  }
-  if (engine === AgentProvider.CODEX) {
-    const named = input.runtimeDefaultModels?.codex;
-    const model = catalog.find((row) => row.value === named) ?? catalog[0];
-    return model
-      ? MODEL_ROUTING_LEVELS.map((level) => ({ model: model.value, effort: DEFAULT_MODEL_TIER_TABLE.codex[level].effort, level }))
-      : [];
-  }
-  if (engine === AgentProvider.KIMI) {
-    return MODEL_ROUTING_LEVELS.flatMap((level) => {
-      const tier = DEFAULT_MODEL_TIER_TABLE.kimi[level];
-      const model = tier.models.find((value) => catalog.some((row) => row.value === value));
-      return model ? [{ model, effort: tier.effort, level }] : [];
-    });
-  }
-  return modelTierRows(engine, catalog, input.modelTiers);
+  return withOwnerTiers(modelTierRows(engine, catalog, input.modelTiers), catalog, input.builtinModelTiers?.[engine]);
 }
 
 /**
  * The tier rows routeSubagent reads for one engine of a provider: the provider's own model space, else the
- * engine's runner-reported catalogue through the built-in tier table. What the Providers page's Tier column
+ * engine's runner-reported catalogue through the model tier table. What the Providers page's Tier column
  * shows (GET /providers/subagent-tiers), so it cannot say a model is routed when the router would skip it.
  */
 export function subagentEngineRows(engine: SubagentProviderEngine, input: SubagentCatalogInput): SubagentModelRow[] {
@@ -1185,8 +1137,8 @@ interface SubagentCandidate extends SubagentModelRow {
   engineIndex: number;
   /** Its row's place in the engine's tier rows: the table's own order within a tier. */
   rowIndex: number;
-  /** Where its tier came from, for step 1 (§4.2): the owner's tier, a rule (a row of the model tier table, measured or
-   *  not, or a preset's catalogue), or an engine's built-in table. */
+  /** Where its tier came from, for step 1 (§4.2): the owner's tier, or a rule (a row of the model tier table, measured
+   *  or not, or a preset's catalogue). */
   origin: SubagentTierOrigin;
   /** The highest tier any row of this model reaches on this provider and engine; the asked tier for an untiered one. */
   ceiling: ModelRoutingLevel;
@@ -1214,13 +1166,10 @@ interface SubagentCandidate extends SubagentModelRow {
 const SUBAGENT_FITS = ['exact', 'higher', 'untiered', 'lower'] as const;
 type SubagentFit = (typeof SUBAGENT_FITS)[number];
 
-/** Where a model's tier came from, most preferred first (owner, 2026-11-22): the owner's own tier, a row of the
- *  model tier table (measured or not) or a preset's catalogue, an engine's built-in table. */
-const SUBAGENT_TIER_ORIGINS = ['owner', 'rule', 'table'] as const;
+/** Where a model's tier came from, most preferred first (owner, 2026-11-22): the owner's own tier, then a row of the
+ *  model tier table (measured or not) or a preset's catalogue. */
+const SUBAGENT_TIER_ORIGINS = ['owner', 'rule'] as const;
 type SubagentTierOrigin = (typeof SUBAGENT_TIER_ORIGINS)[number];
-
-/** The engines whose catalogue the built-in table tiers (DEFAULT_MODEL_TIER_TABLE); every other one's by the model tier table. */
-const TABLE_ENGINES: readonly string[] = [AgentProvider.CLAUDE, AgentProvider.CODEX, AgentProvider.KIMI];
 
 /**
  * How soon a weekly or monthly quota's reset has to be for Balance to call what is left of it about to go to waste
@@ -1780,11 +1729,10 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
         && opusUtilization !== null && opusUtilization >= ENGINE_QUOTA_LIMIT;
       const opusReason = `Opus's weekly quota is at ${opusUtilization}% on this account`;
       const rows = subagentEngineRows(spec, input);
-      // Where a row's tier came from (step 1, §4.2): the owner's, a rule's or a preset's, or the engine's table.
+      // Where a row's tier came from (step 1, §4.2): the owner's, or a rule's or a preset's.
       const origin = (row: SubagentModelRow): SubagentTierOrigin => {
         if (spec.models) return row.source === 'owner' ? 'owner' : 'rule';
-        if (row.level && input.builtinModelTiers?.[engine]?.[row.model] === row.level) return 'owner';
-        return TABLE_ENGINES.includes(engine) ? 'table' : 'rule';
+        return row.level && input.builtinModelTiers?.[engine]?.[row.model] === row.level ? 'owner' : 'rule';
       };
       const join = (row: SubagentModelRow, ceiling: ModelRoutingLevel, fit: SubagentFit, distance: number) => pool.push({
         ...row, provider, providerIndex, engine, engineIndex, rowIndex: Math.max(rows.indexOf(row), 0), origin: origin(row),
@@ -1792,7 +1740,7 @@ export function routeSubagent(input: SubagentRoutingInput): SubagentRoutingDecis
         suspect, trial,
       });
       // A model's own health entry removes that model's rows only, as the Opus window does; the rest of the account
-      // stays (§7.1). On an engine whose tiers are one model at several efforts, that is every tier of the account.
+      // stays (§7.1). For a model whose row serves several tiers, that is each of them.
       const modelOut = (row: SubagentModelRow) => modelHealth.get(row.model);
       if (!rows.some((row) => row.level)) {
         // No tiers at all: its default model runs, untiered; the rest of what it lists is reachable by name.

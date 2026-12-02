@@ -491,7 +491,7 @@ function newestCatalogRunner(db: Prisma.TransactionClient, ownerId: string) {
   return db.runner.findFirst({
     where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
     orderBy: [{ lastHeartbeatAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
-    select: { modelCatalog: true, runtimeDefaultModels: true },
+    select: { modelCatalog: true },
   });
 }
 
@@ -517,7 +517,6 @@ export async function subagentTierView(
   const ownerTiers = builtinModelTiers(owner?.preferences);
   const catalogInput = {
     modelCatalog: (runner?.modelCatalog ?? null) as RunnerModelCatalog | null,
-    runtimeDefaultModels: sanitizeRuntimeDefaultModels(runner?.runtimeDefaultModels),
     builtinModelTiers: ownerTiers,
     modelTiers: await modelTierTableOf(db as unknown as ModelTierDb).rows(),
   };
