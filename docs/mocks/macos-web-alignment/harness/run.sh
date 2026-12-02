@@ -62,6 +62,9 @@ APP="$HERE/mac/.dd/Build/Products/Debug/BoardShots.app/Contents/MacOS/BoardShots
 MAC_ARGS=(-board.server "http://127.0.0.1:$API_PORT" -board.seed "$OUT/seed.json" -board.out "$SHOTS"
           -board.sizes "$SIZES" -ApplePersistenceIgnoreState YES -AppleLanguages "(en)" -AppleLocale en_US)
 [ -n "$PAGES" ] && MAC_ARGS+=(-board.pages "$PAGES")
+# Settings' own pages: key → the Mac sidebar row the harness presses (pages.mjs SETTINGS_PAGES).
+node --input-type=module -e "import { SETTINGS_PAGES } from '$HERE/pages.mjs'; console.log(JSON.stringify(Object.fromEntries(SETTINGS_PAGES.map((p) => [p.key, p.mac]))))" > "$OUT/settings-pages.json" \
+  && MAC_ARGS+=(-board.settingsPages "$OUT/settings-pages.json")
 perl -e 'alarm shift; exec @ARGV' "${MAC_TIMEOUT:-900}" "$APP" "${MAC_ARGS[@]}" > "$SHOTS/mac-app.log" 2>&1 || { echo "mac app exit $?"; STATUS=1; }
 tail -40 "$SHOTS/mac-app.log"
 # A SwiftUI WindowGroup started as a bare executable can come up with no window on a CI Mac (wiki

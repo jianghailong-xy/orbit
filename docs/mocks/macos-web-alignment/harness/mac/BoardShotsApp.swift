@@ -144,7 +144,7 @@ enum Board {
             resize(width, height)
             try? await Task.sleep(for: .seconds(2))
             for page in pages {
-                await open(page, model, seed)
+                guard await open(page, model, seed, out: out) else { continue }
                 try? await Task.sleep(for: .seconds(settle))
                 shoot(to: "\(out)/\(page)-\(sizeKey)-mac.png")
             }
@@ -245,9 +245,22 @@ enum Board {
         }
     }
 
+    /// Settings' own pages (../pages.mjs SETTINGS_PAGES): key → the Mac sidebar row's title, from the file run.sh writes.
+    static let settingsRows: [String: String] = {
+        guard let path = arg("-board.settingsPages"), let data = FileManager.default.contents(atPath: path),
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return [:] }
+        return rows
+    }()
+
+    /// Opens the page; false when the Mac has no such page (a Settings row it does not list), so nothing is shot.
     @MainActor
-    static func open(_ page: String, _ model: AppModel, _ seed: Seed) async {
+    static func open(_ page: String, _ model: AppModel, _ seed: Seed, out: String) async -> Bool {
         log("open \(page)")
+        if let row = settingsRows[page] {
+            if model.selectedSection != .settings && model.selectedSection != .runners { model.selectedSection = .settings }
+            try? await Task.sleep(for: .seconds(1.5))
+            return pressSidebarRow(row, dumpTo: "\(out)/ax-\(page).txt")
+        }
         switch page {
         case "shell":
             model.selectedSection = .agents
@@ -274,8 +287,60 @@ enum Board {
         case "machines":
             model.selectedSection = .runners
             model.selectedRunnerID = seed.id("runners.studio")
-        default: log("unknown page \(page)")
+        default: log("unknown page \(page)"); return false
         }
+        return true
+    }
+
+    /// Presses the Settings sidebar's row titled `title`, found in the window's accessibility tree within the
+    /// sidebar's strip (the first 300 points), as a person's click would. When there is none, every label the tree
+    /// holds goes to `dumpTo`, so the log says what the sidebar listed instead.
+    @MainActor
+    static func pressSidebarRow(_ title: String, dumpTo path: String) -> Bool {
+        guard let window = mainWindow, let root = window.contentView else { log("settings: no window"); return false }
+        // The accessibility getters, read by selector: SwiftUI's elements answer some and not others.
+        func get(_ el: NSObject, _ key: String) -> Any? {
+            el.responds(to: NSSelectorFromString(key)) ? el.value(forKey: key) : nil
+        }
+        func text(_ el: NSObject) -> String {
+            let label = get(el, "accessibilityLabel") as? String ?? ""
+            return label.isEmpty ? (get(el, "accessibilityTitle") as? String ?? "") : label
+        }
+        func role(_ el: NSObject) -> String { get(el, "accessibilityRole") as? String ?? "-" }
+        func frame(_ el: NSObject) -> NSRect { (get(el, "accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
+        var labels: [String] = []
+        var found: NSObject?
+        func walk(_ el: NSObject, _ depth: Int) {
+            guard found == nil, depth < 60 else { return }
+            let t = text(el)
+            let f = frame(el)
+            if !t.isEmpty { labels.append("\(String(repeating: " ", count: min(depth, 30)))\(t) role=\(role(el)) frame=\(f)") }
+            if f.width > 0, f.minX - window.frame.minX < 300, t == title || t.hasSuffix(", \(title)") {
+                var node: NSObject? = el
+                while let n = node, role(n) != NSAccessibility.Role.button.rawValue {
+                    node = get(n, "accessibilityParent") as? NSObject
+                }
+                found = node ?? el
+                return
+            }
+            for child in get(el, "accessibilityChildren") as? [Any] ?? [] {
+                if let child = child as? NSObject { walk(child, depth + 1) }
+            }
+        }
+        walk(root, 0)
+        guard let row = found else {
+            try? (labels.joined(separator: "\n") + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+            log("settings: no sidebar row \"\(title)\" (\(labels.count) labels in \(path))")
+            return false
+        }
+        let f = frame(row)
+        if (get(row, "accessibilityPerformPress") as? NSNumber)?.boolValue == true {
+            log("settings: pressed \"\(title)\" at \(f)")
+        } else {
+            click(window, x: f.midX - window.frame.minX, yFromTop: window.frame.maxY - f.midY)
+            log("settings: clicked \"\(title)\" at \(f)")
+        }
+        return true
     }
 
     static var mainWindow: NSWindow? {
