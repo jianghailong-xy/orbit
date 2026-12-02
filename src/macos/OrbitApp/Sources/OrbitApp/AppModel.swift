@@ -4469,14 +4469,17 @@ final class AppModel {
         nav.path = [.wikiEntry(entryID: id)]
     }
 
-    /// A drive file (or folder) a reply links, opened in Drive (docs/mocks/drive, 01-ios ⑮): on the phone and
-    /// the iPad its page on the section's stack, on the Mac its folder with it selected.
-    func openDriveEntry(_ entry: DriveEntry) {
+    /// A drive file (or folder) a reply links (docs/mocks/drive, 01-ios ⑮). In a phone's conversation
+    /// (`overConsole`) its page is pushed over that console, so the back swipe returns to it; otherwise it opens
+    /// in Drive: on the iPad its page on the section's stack, on the Mac its folder with it selected.
+    func openDriveEntry(_ entry: DriveEntry, overConsole: Bool = false) {
+        let node: NavNode = entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)
+        if overConsole { return push(node) }
         selectedSection = .drive
         #if os(macOS)
         if entry.isFolder { drive?.open(folder: entry.id) } else { drive?.reveal(entry) }
         #else
-        nav.path = [entry.isFolder ? .driveFolder(entryID: entry.id, name: entry.name) : .driveFile(entryID: entry.id)]
+        nav.path = [node]
         #endif
     }
 

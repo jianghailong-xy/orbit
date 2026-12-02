@@ -354,6 +354,22 @@ const WIRED: readonly WiredWakeFact[] = [
     ],
   },
   {
+    // A promotion that merged the project's line into main, delivered by its own producer from the
+    // after-commit step every door ending a promotion job runs. The control is the same merge with
+    // the switch off: one refusal, and nothing written on the conversation.
+    event: 'PROJECT_MERGED_INTO_UPSTREAM',
+    producedBy: [
+      'projects/coordinator-wake.ts#projectMergedIntoUpstreamFact',
+      'projects/project-merged.producer.ts#factFor',
+    ],
+    negatives: [
+      {
+        spec: 'projects/project-merged-wake.pg.spec.ts',
+        test: 'a merge under a switched-off coordinator is refused once and wakes nobody',
+      },
+    ],
+  },
+  {
     // An evidence revision an agent submitted, which an Automatic project hands to its coordinator
     // to decide since 2026-09-29 (`completion-evidence.producer.ts`). Until then this was the one
     // kind with no switch at all — recorded under `route`'s permissive default and told to nobody —

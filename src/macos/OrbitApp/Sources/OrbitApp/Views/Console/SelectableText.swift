@@ -78,10 +78,15 @@ struct SelectableText: UIViewRepresentable {
         self.ink = ink
     }
 
+    /// Words drawn at the end of the last segment's last line (`MarkdownView.tail`): a translated
+    /// reply's "Translated · Hide original". Its link goes to the SwiftUI `openURL` around this view.
+    var tail: MarkdownTail? = nil
+
     /// Merged: several prose paragraphs sharing one selection domain (see `MarkdownView.proseGroups`).
-    init(segments: [ProseSegment], ink: ProseInk = .transcript) {
+    init(segments: [ProseSegment], ink: ProseInk = .transcript, tail: MarkdownTail? = nil) {
         self.segments = segments
         self.ink = ink
+        self.tail = tail
     }
 
     // Referenced only so the view re-renders (and rebuilds its baked fonts) when the system text size
@@ -113,6 +118,7 @@ struct SelectableText: UIViewRepresentable {
         var hasher = Hasher()
         hasher.combine(segments)
         hasher.combine(ink)
+        hasher.combine(tail)
         hasher.combine(dynamicTypeSize)
         return hasher.finalize()
     }
@@ -147,10 +153,13 @@ struct SelectableText: UIViewRepresentable {
         context.coordinator.opensOverConsole = context.environment.opensPagesOverConsole
         context.coordinator.opensOverPage = context.environment.opensTasksOverPage
         context.coordinator.sessionID = sessionPreview?.sessionID
+        let openURL = context.environment.openURL
+        context.coordinator.openTail = { openURL($0) }
         let key = renderKey
         guard context.coordinator.key != key else { return }   // nothing changed — keep any live selection
         context.coordinator.key = key
-        tv.linkTextAttributes = [.foregroundColor: UIColor.tintColor]
+        // Links take the tint from their own runs (`append`), so the tail's can stay grey.
+        tv.linkTextAttributes = [:]
         tv.attributedText = build()
     }
 
@@ -177,7 +186,26 @@ struct SelectableText: UIViewRepresentable {
         for (i, seg) in segments.enumerated() {
             append(seg, into: result, color: color, trailingNewline: i < segments.count - 1)
         }
+        if let tail { result.append(tailRun(tail, paragraphOf: result)) }
         return result
+    }
+
+    /// `MarkdownTail.text` in UIKit: "  Translated · " and its underlined action, `.caption2` like
+    /// `Font.orbitMeta`; clear, and no link, until shown.
+    private func tailRun(_ tail: MarkdownTail, paragraphOf text: NSAttributedString) -> NSAttributedString {
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.preferredFont(forTextStyle: .caption2),
+            .foregroundColor: tail.shown ? UIColor.secondaryLabel : UIColor.clear,
+        ]
+        if text.length > 0, let para = text.attribute(.paragraphStyle, at: text.length - 1, effectiveRange: nil) {
+            attributes[.paragraphStyle] = para
+        }
+        let run = NSMutableAttributedString(string: "  \(tail.lead) · ", attributes: attributes)
+        var action = attributes
+        action[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        if tail.shown { action[.link] = tail.url }
+        run.append(NSAttributedString(string: tail.action, attributes: action))
+        return run
     }
 
     /// Append one paragraph. `trailingNewline` opens the next segment (the break is styled here so it
@@ -208,7 +236,7 @@ struct SelectableText: UIViewRepresentable {
 
         // A Markdown segment's bare URLs are already `.link` runs by here (see `inlineMarkdownAttributed`),
         // so a pasted link is tappable: a selectable, non-editable UITextView opens `.link` runs on tap
-        // and `linkTextAttributes` tints them.
+        // and each is tinted here, on its own run (`linkTextAttributes` is empty so a tail's stays grey).
         let source = seg.markdown ? inlineMarkdownAttributed(seg.text) : AttributedString(seg.text)
         var previousLink: URL?
         for run in source.runs {
@@ -257,6 +285,7 @@ struct SelectableText: UIViewRepresentable {
                     // leave the app: its words read as prose.
                 } else {
                     attrs[.link] = link
+                    attrs[.foregroundColor] = UIColor.tintColor
                 }
             }
             previousLink = run.link
@@ -345,11 +374,16 @@ extension SelectableText {
         /// The session whose runner answers for a file named by path; nil outside a console, where
         /// such a link is drawn as prose and never reaches this handler.
         var sessionID: String?
+        /// Answers the tail's link (`SelectableText.tail`) through the SwiftUI `openURL` around the view.
+        var openTail: ((URL) -> Void)?
         private var downloading: Set<String> = []
 
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem,
                       defaultAction: UIAction) -> UIAction? {
             guard case .link(let url) = textItem.content else { return defaultAction }
+            if url.scheme == MarkdownTail.scheme {
+                return UIAction(title: "Open") { [weak self] _ in self?.openTail?(url) }
+            }
             if let route = ReferenceLink.route(url) {
                 return UIAction(title: "Open") { [weak self] _ in
                     guard let self else { return }

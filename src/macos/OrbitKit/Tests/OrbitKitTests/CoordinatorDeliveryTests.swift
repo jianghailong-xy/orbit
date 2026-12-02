@@ -206,6 +206,8 @@ final class CoordinatorDeliveryTests: XCTestCase {
             (.init(kind: .looksFinished, deliveredAt: at), "Looks finished, not recorded Done"),
             (.init(kind: .settledUnmerged, count: 2, deliveredAt: at), "Settled with work not on main: 2 commits"),
             (.init(kind: .settledUnmerged, count: 1, deliveredAt: at), "Settled with work not on main: 1 commit"),
+            (.init(kind: .mergedIntoMain, count: 14, deliveredAt: at), "Merged into main: 14 tasks"),
+            (.init(kind: .mergedIntoMain, count: 1, deliveredAt: at), "Merged into main: 1 task"),
             (.init(kind: .criteriaApproved, deliveredAt: at), "Criteria proposal approved"),
             (.init(kind: .criteriaRejected, deliveredAt: at), "Criteria proposal rejected"),
         ]
