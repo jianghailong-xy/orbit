@@ -350,6 +350,8 @@ private struct CompactSections: View {
                             case .watches:                      FollowingListView(rowNavigation: .push)
                             case .watchDetail(let watchID):     WatchDetailView(watchID: watchID)
                             case .wikiEntry(let entryID):       WikiEntryView(entryID: entryID, rowNavigation: .push)
+                            // A drive file or folder a reply links, and what its page pushes in turn.
+                            case .driveFile, .driveFolder, .driveVersions: DriveDestination(node: node)
                             // The other sections' pages ride their own stacks, not this one.
                             default:                         EmptyView()
                             }
@@ -455,6 +457,7 @@ private struct CompactSections: View {
                         case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
                         case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
                         case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
+                        case .settingsPage(.modelRouting): ModelRoutingPage()
                         default:                          EmptyView()
                         }
                     }

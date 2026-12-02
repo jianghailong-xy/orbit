@@ -15,18 +15,25 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.util.Locale
 
-/** One model of GET providers/subagent-tiers (shared ProviderModelTier). */
+/** One model of GET providers/subagent-tiers (shared ProviderModelTier). `identity` says which model it is on any provider or
+ *  engine (null from an older server); its `quality` is pooled over every row of that identity. */
 internal data class SubagentTierModel(val model: String, val levels: List<String>, val source: String?, val editable: Boolean,
                                       val outputPricePerMTok: Double?, val supersededBy: String? = null,
-                                      val quality: SubagentQuality = SubagentQuality.NONE)
+                                      val quality: SubagentQuality = SubagentQuality.NONE,
+                                      val identity: SubagentModelIdentity? = null)
+
+/** Which model a row is (shared ProviderModelTier.identity): `key` names the model, `name` is its vendor name when known. */
+internal data class SubagentModelIdentity(val key: String, val name: String?)
+
+/** A model's Quality on one line (web's qualitySummary): the figures there are, "Not enough data" with neither, "No runs yet" with no
+ *  run at all. `detail` is what a tap shows: both lines in full, and who rated. */
+internal data class QualitySummary(val text: String, val muted: Boolean, val detail: String?)
 
 /** Who rated a model's SubAgent runs (shared ModelQualityRater): a parent's own model and how many ratings it gave. */
 internal data class SubagentQualityRater(val provider: String, val label: String?, val count: Int)
@@ -73,7 +80,7 @@ internal data class SubagentSettings(val enabled: Boolean, val maxRunning: Int, 
     }
 }
 
-/** The SubAgents settings and the Providers page's Model tiers (docs/subagent-design.md §7, docs/mocks/subagent/05.png). */
+/** The SubAgents settings and the models' tiers Model routing lists (docs/subagent-design.md §7, docs/mocks/subagent/05.png). */
 internal object Subagents {
     const val GROUP = "SubAgents"
     const val SWITCH = "SubAgents"
@@ -84,8 +91,6 @@ internal object Subagents {
     const val PROVIDERS_DETAIL = "All enabled providers. Block one to keep SubAgents off it."
     const val RUNNING = "Running at once"
     const val RUNNING_DETAIL = "Per session: delegated SubAgents and workflow calls together"
-    const val TIERS = "Model tiers"
-    const val TIERS_FOOTER = "Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits."
     const val NOT_SET = "Not set"
     const val SUBSCRIPTION = "Subscription"
     const val CLEAR = "Clear"
@@ -96,11 +101,12 @@ internal object Subagents {
     const val SAVE_BLOCKED_FAILED = "Couldn't save blocked providers"
     const val TIER_SAVE_FAILED = "Couldn't save the tier"
     const val QUALITY = "Quality"
-    const val QUALITY_SUBAGENTS = "SubAgents"
-    const val QUALITY_TASKS = "Tasks"
     const val NOT_ENOUGH_RATINGS = "Not enough ratings"
     const val NOT_ENOUGH_TASKS = "Not enough tasks"
     const val NO_RUNS_YET = "No runs yet"
+    const val NOT_ENOUGH_DATA = "Not enough data"
+    /** A model's Tier or Price when its accounts differ. */
+    const val VARIES = "Varies"
     const val QUALITY_FOOTER = "Quality is shown, not used for routing. SubAgents: the parent session's 1–5 rating of each result, last 90 days, " +
         "recent ratings weighed more. Tasks: share of done tasks that passed on their first run; runs that hit a usage limit or a model at " +
         "capacity are left out."
@@ -113,7 +119,8 @@ internal object Subagents {
             row.list("models").mapNotNull { model ->
                 val name = model.str("model")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 SubagentTierModel(name, model.strings("levels"), model.str("source"), model.bool("editable") == true, model.dbl("outputPricePerMTok"), model.str("supersededBy"),
-                    SubagentQuality.of(model.obj("quality")))
+                    SubagentQuality.of(model.obj("quality")),
+                    model.obj("identity")?.let { identity -> identity.str("key")?.let { SubagentModelIdentity(it, identity.str("name")) } })
             })
     }
 
@@ -161,6 +168,31 @@ internal object Subagents {
                 QualityLine("${Math.round(it * 100)}% first pass · ${quality.completedTaskCount} tasks", false)
             } ?: QualityLine(NOT_ENOUGH_TASKS, true),
         )
+    }
+
+    /** Names compared case-blind, a run of digits as one number: "GPT-6.1" before "GPT-6.2", "K3" before "K12". */
+    fun compareNatural(a: String, b: String): Int {
+        val chunk = Regex("\\d+|\\D+")
+        val x = chunk.findAll(a.lowercase()).map { it.value }.toList()
+        val y = chunk.findAll(b.lowercase()).map { it.value }.toList()
+        for (i in 0 until minOf(x.size, y.size)) {
+            val (p, q) = x[i] to y[i]
+            val order = if (p[0].isDigit() && q[0].isDigit()) p.toBigInteger().compareTo(q.toBigInteger()) else p.compareTo(q)
+            if (order != 0) return order
+        }
+        return x.size - y.size
+    }
+
+    /** A model's Quality on one line (web's qualitySummary). */
+    fun qualitySummary(quality: SubagentQuality): QualitySummary {
+        val lines = qualityLines(quality)
+        if (lines.empty) return QualitySummary(NO_RUNS_YET, true, null)
+        val parts = listOfNotNull(
+            quality.averageRating?.let { String.format(Locale.US, "Rated %.1f (%d)", it, quality.ratedCount) },
+            quality.firstPassRate?.let { "${Math.round(it * 100)}% first pass · ${quality.completedTaskCount} tasks" },
+        )
+        val detail = listOfNotNull("SubAgents: ${lines.subagents.text}", "Tasks: ${lines.tasks.text}", lines.raters).joinToString("\n")
+        return if (parts.isEmpty()) QualitySummary(NOT_ENOUGH_DATA, true, detail) else QualitySummary(parts.joinToString(" · "), false, detail)
     }
 
     fun priceText(model: SubagentTierModel, billing: String) = when {
@@ -302,135 +334,8 @@ internal fun SubagentProvidersDialog(providers: List<SubagentProvider>, blocked:
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
 }
 
-/**
- * The Providers page's Model tiers (docs/subagent-design.md §7): each provider's models with the tiers routing reads for them and their
- * price per million output tokens. A model the owner may tier (a key's own, or any of a built-in engine's catalogue) opens a menu of the
- * four, and Clear where the owner's tier can be cleared; a tier the owner set carries a Yours tag. On a phone the provider sits above its
- * model in one cell.
- */
 @Composable
-internal fun ModelTiersSection(api: ManagementApi, revision: Long) {
-    var providers by remember(api) { mutableStateOf<List<SubagentProvider>?>(null) }
-    var failure by remember(api) { mutableStateOf<String?>(null) }
-    var reads by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(api, revision, reads) {
-        try { providers = Subagents.decode(api.get("providers/subagent-tiers")); failure = null }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { if (providers == null) failure = Subagents.PROVIDERS_LOAD_FAILED }
-    }
-    val rows = providers.orEmpty().filter { it.models.isNotEmpty() }
-    if (providers != null && rows.isEmpty() && failure == null) return
-    FormSection(Subagents.TIERS, footer = Subagents.TIERS_FOOTER + "\n\n" + Subagents.QUALITY_FOOTER) {
-        failure?.let { Text(it, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.red) }
-        if (providers == null && failure == null) Text("Loading…", Modifier.padding(vertical = 8.dp), color = Ink.muted)
-        if (rows.isNotEmpty()) BoxWithConstraints {
-            val wide = maxWidth >= 520.dp
-            Column {
-                TierRow(wide, header = true, provider = { Text(if (wide) "Provider" else "Provider / Model", style = it) },
-                    model = { Text("Model", style = it) },
-                    tier = { Text("Tier", style = it) }, quality = { Text(Subagents.QUALITY, style = it) },
-                    price = { Text("Price / M out", style = it) })
-                rows.forEach { provider ->
-                    provider.models.forEach { model ->
-                        HorizontalDivider()
-                        TierRow(wide, header = false,
-                            provider = { Text(provider.label, style = it, maxLines = 1) },
-                            model = { Text(model.model, style = it.copy(fontFamily = FontFamily.Monospace), maxLines = 1) },
-                            tier = { style ->
-                                TierCell(provider, model, style) { path, tier ->
-                                    scope.launch {
-                                        try {
-                                            api.patch(path, buildJsonObject {
-                                                put("model", model.model); put("tier", tier?.let(::JsonPrimitive) ?: JsonNull)
-                                            })
-                                            reads++; failure = null
-                                        } catch (e: CancellationException) { throw e } catch (_: Exception) { failure = Subagents.TIER_SAVE_FAILED }
-                                    }
-                                }
-                            },
-                            quality = { QualityCell(provider, model, it) },
-                            price = { Text(Subagents.priceText(model, provider.billing), style = it, maxLines = 1,
-                                color = if (model.outputPricePerMTok == null) Ink.muted else MaterialTheme.colorScheme.onSurface) })
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TierRow(wide: Boolean, header: Boolean, provider: @Composable (androidx.compose.ui.text.TextStyle) -> Unit,
-                    model: @Composable (androidx.compose.ui.text.TextStyle) -> Unit, tier: @Composable (androidx.compose.ui.text.TextStyle) -> Unit,
-                    quality: @Composable (androidx.compose.ui.text.TextStyle) -> Unit,
-                    price: @Composable (androidx.compose.ui.text.TextStyle) -> Unit) {
-    val style = if (header) MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, color = Ink.muted)
-        else MaterialTheme.typography.bodyMedium
-    val small = if (header) style else if (wide) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall.copy(color = Ink.muted)
-    if (wide) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Quality holds a source word and a figure with its count, so it takes the room the others can spare.
-        Box(Modifier.weight(0.75f)) { provider(style) }
-        Box(Modifier.weight(1.4f)) { model(small) }
-        Box(Modifier.weight(1.1f)) { tier(style) }
-        Box(Modifier.weight(2.1f)) { quality(small) }
-        Box(Modifier.weight(0.75f), contentAlignment = Alignment.CenterEnd) { price(style) }
-    } else Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        // A phone, as iOS: provider, tier and price on one line, the model across the full width under them. Tier and price
-        // are as wide as their longest values ("S–XL by effort", "Subscription"), so the columns line up.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { provider(style) }
-            Box(Modifier.width(112.dp)) { tier(style) }
-            Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) { price(style) }
-        }
-        if (!header) {
-            model(small)
-            // The Quality lines under the model name, as iOS draws them (board docs/mocks/model-quality/01-board.png, note E).
-            Box(Modifier.padding(top = 2.dp)) { quality(small) }
-        }
-    }
-}
-
-/** A model's Quality cell (docs/subagent-design.md §7.1): a SubAgents line and a Tasks line, or "No runs yet". A tap on the SubAgents
- *  line shows who rated, as the iOS popover does. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun QualityCell(provider: SubagentProvider, model: SubagentTierModel, style: androidx.compose.ui.text.TextStyle) {
-    val lines = Subagents.qualityLines(model.quality)
-    val base = style.copy(color = MaterialTheme.colorScheme.onSurface)
-    if (lines.empty) {
-        Text(Subagents.NO_RUNS_YET, style = base, color = Ink.muted, maxLines = 1,
-            modifier = Modifier.testTag("quality:${provider.slug}:${model.model}"))
-        return
-    }
-    Column(Modifier.testTag("quality:${provider.slug}:${model.model}"), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-        val subagents = @Composable { modifier: Modifier -> QualityLineRow(Subagents.QUALITY_SUBAGENTS, lines.subagents, base, modifier) }
-        val raters = lines.raters
-        if (raters == null) subagents(Modifier)
-        else {
-            val state = rememberTooltipState(isPersistent = true)
-            val scope = rememberCoroutineScope()
-            TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above), tooltip = { PlainTooltip { Text(raters) } },
-                state = state) {
-                subagents(Modifier.clickable { scope.launch { if (state.isVisible) state.dismiss() else state.show() } }
-                    .semantics { contentDescription = raters }
-                    .testTag("quality-raters:${provider.slug}:${model.model}"))
-            }
-        }
-        QualityLineRow(Subagents.QUALITY_TASKS, lines.tasks, base, Modifier)
-    }
-}
-
-@Composable
-private fun QualityLineRow(source: String, line: QualityLine, style: androidx.compose.ui.text.TextStyle, modifier: Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(source, Modifier.width(62.dp), style = MaterialTheme.typography.labelSmall, color = Ink.muted, maxLines = 1)
-        // Never cut: a column too narrow for a figure and its count wraps it instead.
-        Text(line.text, style = style, color = if (line.muted) Ink.muted else style.color, maxLines = 2)
-    }
-}
-
-@Composable
-private fun TierCell(provider: SubagentProvider, model: SubagentTierModel, style: androidx.compose.ui.text.TextStyle,
+internal fun TierCell(provider: SubagentProvider, model: SubagentTierModel, style: androidx.compose.ui.text.TextStyle,
                      set: (String, String?) -> Unit) {
     val text = Subagents.modelTierText(model)
     val color = if (Subagents.isOlder(model)) Ink.muted else if (model.levels.isEmpty()) Ink.amber else MaterialTheme.colorScheme.onSurface

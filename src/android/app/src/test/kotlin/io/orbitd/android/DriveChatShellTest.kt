@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
@@ -36,8 +37,25 @@ internal object DriveChatFake {
     @Volatile var needsYou = 0
     @Volatile var groups = "[]"
     @Volatile var questions = "[]"
+    /** `cloud` of the chats read, and the hidden workspace (null before the first chat made it). */
+    @Volatile var cloudState = "READY"
+    @Volatile var cloudReason: String? = null
+    @Volatile var hiddenWorkspace = false
+    /** The seed the server names, and whether the owner's runner has Codex and DeepSeek beside Claude Code (the engine menu's catalog). */
+    @Volatile var seedEngine = "claude"
+    @Volatile var seedModel = "claude-opus-5-5"
+    @Volatile var richCatalog = false
 
-    fun reset() { posts.clear(); chats = "[]"; needsYou = 0; groups = "[]"; questions = "[]" }
+    private val richRunner = """[{"id":"r1","name":"Fixture runner","online":true,"status":"ONLINE","capabilities":["provider:dsh"],
+        "engines":[{"engine":"claude","installed":true,"auth":"yes"},{"engine":"codex","installed":true,"auth":"yes"},
+          {"engine":"opencode","installed":true},{"engine":"dsh","installed":true,"dsh":{"versionCompatible":true}}],
+        "modelCatalog":{"claude":[{"value":"claude-opus-5-5","label":"Opus 5.5"},{"value":"claude-sonnet-5-5","label":"Sonnet 5.5"}],
+          "codex":[{"value":"gpt-6","label":"GPT-6"},{"value":"gpt-7","label":"GPT-7"}],"dsh":[{"value":"deepseek-v4-pro","label":"DeepSeek V4 Pro"}]}}]"""
+    private val richProviders = """[{"slug":"deepseek","label":"DeepSeek","runtime":"claude","presetSlug":"deepseek","engines":["claude","opencode","dsh"],
+        "models":[{"value":"deepseek-chat","label":"DeepSeek Chat"}]}]"""
+
+    fun reset() {
+        seedEngine = "claude"; seedModel = "claude-opus-5-5"; richCatalog = false; posts.clear(); chats = "[]"; needsYou = 0; groups = "[]"; questions = "[]"; cloudState = "READY"; cloudReason = null; hiddenWorkspace = false }
 
     /** One open chat, [NavShell.SESSION], whose turn moved two folders in, renamed a file and holds an overwrite for the owner. */
     fun withAChat() {
@@ -63,15 +81,24 @@ internal object DriveChatFake {
 
     fun answer(api: ApiRequest): ApiResponse? {
         val p = api.path
+        if (richCatalog && api.method.name == "GET") when (p) {
+            listOf("runners") -> return ok(richRunner)
+            listOf("providers") -> return ok(richProviders)
+            listOf("providers", "pools"), listOf("providers", "shared-pools") -> return ok("[]")
+        }
         if (p.take(2) != listOf("drive", "chats")) return DriveFake.answer(api)
         val body = api.body?.let { Wire.json.parseToJsonElement(it.decodeToString()) as JsonObject }
         if (api.method.name == "POST") posts += p.drop(2).joinToString("/") to body
         val rest = p.drop(2)
         return when {
-            rest.isEmpty() && api.method.name == "GET" -> ok("""{"workspace":{"id":"${NavShell.ALPHA}","name":"Alpha","runner":"Fixture runner","online":true},
-                "workspaceFrom":"ORBIT_CLOUD","fab":{"needsYou":$needsYou,"working":false},"chats":$chats,"more":false}""")
+            rest.isEmpty() && api.method.name == "GET" -> ok("""{"workspace":${if (hiddenWorkspace) """{"id":"${NavShell.ALPHA}","name":"Drive"}""" else "null"},
+                "workspaceFrom":${if (hiddenWorkspace) "\"ORBIT_CLOUD\"" else "null"},
+                "cloud":{"state":"$cloudState","runner":"Orbit Cloud","online":${cloudState == "READY"},"runnerId":"r1",
+                ${cloudReason?.let { """"reason":{"code":"X","message":"$it"},""" } ?: ""}
+                "seed":{"engine":"$seedEngine","provider":"$seedEngine","providerBuiltin":true,"model":"$seedModel","effort":null}},
+                "fab":{"needsYou":$needsYou,"working":false},"chats":$chats,"more":false}""")
             rest.isEmpty() -> ok("""{"sessionId":"${NavShell.SESSION}","chat":${chats.removePrefix("[").removeSuffix("]").ifBlank {
-                """{"sessionId":"${NavShell.SESSION}"}""" }},"workspace":{"id":"${NavShell.ALPHA}","name":"Alpha"}}""")
+                """{"sessionId":"${NavShell.SESSION}"}""" }},"workspace":{"id":"${NavShell.ALPHA}","name":"Drive"}}""")
             rest.size == 2 && rest[1] == "groups" -> ok("""{"groups":$groups}""")
             rest.size == 2 && rest[1] == "questions" -> ok("""{"questions":$questions}""")
             rest.size == 4 && rest[3] == "undo" -> { groups = groups.replace("\"status\":\"DONE\"", "\"status\":\"UNDONE\""); ok(groups.trim().removePrefix("[").removeSuffix("]")) }
@@ -86,8 +113,8 @@ internal object DriveChatFake {
 }
 
 /**
- * The Drive chat on Android (board docs/mocks/drive-chat/02-native.html frames 9–12, owner Q1 A): the round button over Upload, the
- * non-modal sheet on a new chat with Runs in, the folder chip and the examples, the first message through `POST /api/drive/chats`, a
+ * The Drive chat on Android (board docs/mocks/drive-chat/02-native.html frames 9–12, owner Q1 A; 03-panel-redesign): the round button over
+ * Upload, the non-modal sheet on a new chat with only its examples over the session page's composer and the scope line under it, the first message through `POST /api/drive/chats`, a
  * chat's change card with Undo and its overwrite card with Keep both, and the marks its changes leave on the list.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -118,12 +145,34 @@ class DriveChatShellTest {
         compose.onNodeWithTag("chat-fab").performClick()
         await { exists("chat-sheet-half") }
         compose.onNodeWithTag("chat-title").assertTextContains("New chat")
-        compose.onNodeWithText("Runs in").assertExists()
-        await { compose.onAllNodesWithText("Alpha").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Ask about your files, or say how to sort them.", substring = true).assertExists()
-        compose.onAllNodesWithTag("chat-example").assertCountEquals(3)
-        await { exists("drive-chat-folder-chip") }
-        compose.onNodeWithText("Folder · Drive").assertExists()
+        // Board drive-chat 03 ①: no → to a full session on Drive's sheet; ✕ stays, the one way to close it on a phone.
+        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(0)
+        compose.onNodeWithTag("chat-close").assertExists()
+        // ②: a new chat is only its three examples, stacked over the box; no "Runs on Orbit Cloud", no hint under the title.
+        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
+        compose.onAllNodesWithTag("drive-chat-runs-on").assertCountEquals(0)
+        compose.onAllNodesWithText("Runs on Orbit Cloud").assertCountEquals(0)
+        compose.onAllNodesWithText("Runs in").assertCountEquals(0)
+        compose.onAllNodesWithText("Ask about your files, or say how to sort them.").assertCountEquals(0)
+        compose.onAllNodesWithText("Every change it makes shows here, and can be undone.").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-asleep").assertCountEquals(0)
+        val examples = compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().map { it.boundsInRoot }
+        val box = compose.onNodeWithTag("composer-card").fetchSemanticsNode().boundsInRoot
+        val sheet = compose.onNodeWithTag("chat-sheet-half").fetchSemanticsNode().boundsInRoot
+        assertTrue("the examples stack one under the other", examples.zipWithNext().all { (a, b) -> a.bottom <= b.top })
+        assertTrue("the last example stands just over the box", examples.last().bottom <= box.top && box.top - examples.last().bottom < 80f)
+        assertTrue("each example is a full-width row", examples.all { it.width > sheet.width * 0.8f })
+        // ③: the composer is the session page's whole one: the mode and the model are there.
+        await { exists("composer-send") }
+        compose.onNodeWithTag("composer-mode").assertExists()
+        compose.onNodeWithTag("composer-model").assertExists()
+        // ④: no chips; one grey line under the box says what a message carries.
+        compose.onAllNodesWithTag("drive-chat-folder-chip").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-file-chip").assertCountEquals(0)
+        compose.onAllNodesWithText("Folder · Drive").assertCountEquals(0)
+        await { exists("drive-chat-scope") }
+        compose.onNodeWithText("In all of Drive").assertExists()
+        assertTrue("the line is under the box", compose.onNodeWithTag("drive-chat-scope").fetchSemanticsNode().boundsInRoot.top >= box.bottom)
         // Non-modal: the list behind stays there to be pressed, and the button is covered by the sheet.
         compose.onNodeWithTag("drive-entry:Datasets").assertExists()
         compose.onAllNodesWithTag("chat-fab").assertCountEquals(0)
@@ -139,8 +188,10 @@ class DriveChatShellTest {
         await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
         compose.onAllNodesWithTag("chat-example")[1].performClick()
         val handle = (app().session.state.value as AuthState.SignedIn).handle
-        await { app().composer(handle, io.orbitd.android.composer.DraftTarget(NavShell.ALPHA, chat = "drive").key).state.value.draft.text == "What’s taking up the most space?" }
+        await { app().composer(handle, io.orbitd.android.composer.DraftTarget("", chat = "drive").key).state.value.draft.text == "What’s taking up the most space?" }
         assertTrue("an example sends nothing", DriveChatFake.posts.isEmpty())
+        // The examples show only while the box is empty.
+        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().isEmpty() }
         await { compose.onAllNodes(hasTestTag("composer-send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("composer-send").performClick()
         // The send's own steps run on the main looper, which compose's waitUntil leaves paused here: idle it until the POST is out.
@@ -151,11 +202,175 @@ class DriveChatShellTest {
         assertTrue("the first message goes through Drive's door", DriveChatFake.posts.any { it.first == "" })
         val sent = DriveChatFake.posts.first { it.first == "" }.second!!
         assertEquals("What’s taking up the most space?", sent["text"]!!.jsonPrimitive.content)
-        assertEquals(NavShell.ALPHA, sent["workspaceId"]!!.jsonPrimitive.content)
+        assertFalse("the chat names no workspace: the server puts it on Orbit Cloud", sent.containsKey("workspaceId"))
         assertEquals("the top level is a null folder", JsonNull, sent["folderId"])
         assertNotNull(sent["clientTurnId"])
         // The sheet goes on in the chat it made.
         await { DriveStore.of(app(), handle).chat.current == NavShell.SESSION }
+    }
+
+    /** The first chat: no hidden workspace exists yet, so the composer starts from cloud.seed and the send still goes out. */
+    @Test fun theFirstChatSendsWithNoWorkspaceYet() {
+        DriveChatFake.hiddenWorkspace = false
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
+        compose.onAllNodesWithTag("chat-example")[0].performClick()
+        await { compose.onAllNodes(hasTestTag("composer-send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-send").performClick()
+        val until = System.currentTimeMillis() + 60_000
+        while (DriveChatFake.posts.none { it.first == "" } && System.currentTimeMillis() < until) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(50)
+        }
+        val sent = DriveChatFake.posts.first { it.first == "" }.second!!
+        assertEquals("Sort these receipts into Receipts 2026 by month", sent["text"]!!.jsonPrimitive.content)
+        assertFalse(sent.containsKey("workspaceId"))
+    }
+
+    /** The hidden workspace exists once the first chat made it; the composer is the same, and still reads no workspace row. */
+    @Test fun aNewChatOnTheHiddenWorkspaceDrawsTheSameComposer() {
+        DriveChatFake.hiddenWorkspace = true
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
+        compose.onAllNodesWithTag("drive-chat-runs-in").assertCountEquals(0)
+        await { compose.onAllNodes(hasTestTag("composer-send")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-model").assertExists()
+    }
+
+    @Test fun asleepSaysSendingWakesItAboveTheComposer() {
+        DriveChatFake.cloudState = "ASLEEP"
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-asleep") }
+        compose.onAllNodesWithText("Runs on Orbit Cloud").assertCountEquals(0)
+        compose.onNodeWithText("Orbit Cloud is asleep. Sending wakes it.").assertExists()
+        compose.onAllNodes(hasTestTag("composer-send")).assertCountEquals(1)
+    }
+
+    @Test fun aMessageSentWhileAsleepIsSaidToBeWaitingUnderTheConversation() {
+        DriveChatFake.withAChat()
+        DriveChatFake.chats = DriveChatFake.chats.replace("\"working\":false", "\"working\":true")
+        DriveChatFake.cloudState = "ASLEEP"
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-waking") }
+        compose.onNodeWithText("Waking Orbit Cloud…").assertExists()
+        compose.onNodeWithText("Your message runs once it is up.").assertExists()
+    }
+
+    private fun blocked(state: String, reason: String?, title: String, note: String?, action: String?) {
+        DriveChatFake.cloudState = state; DriveChatFake.cloudReason = reason
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-blocked") }
+        compose.onNodeWithTag("drive-chat-blocked-title").assertTextEquals(title)
+        if (note != null) compose.onNodeWithTag("drive-chat-blocked-note").assertTextEquals(note) else compose.onAllNodesWithTag("drive-chat-blocked-note").assertCountEquals(0)
+        if (action != null) compose.onNodeWithTag("drive-chat-action").assertTextEquals(action) else compose.onAllNodesWithTag("drive-chat-action").assertCountEquals(0)
+        compose.onAllNodesWithTag("chat-example").assertCountEquals(0)
+        compose.onAllNodes(hasTestTag("composer-send")).assertCountEquals(0)
+    }
+
+    @Test fun offHasNoButton() = blocked("OFF", null, "Drive chat is not available on this server", null, null)
+    @Test fun unavailableHasNoButton() = blocked("UNAVAILABLE", null, "Drive chat needs Orbit Cloud, which is not available for this account", null, null)
+    @Test fun failedOpensOrbitCloudWithTheServersReason() = blocked("FAILED", "Orbit Cloud is FAILED (nope).", "Orbit Cloud failed", "Orbit Cloud is FAILED (nope).", "Open Orbit Cloud")
+    @Test fun fencingKeepsTheLink() = blocked("FAILED", "Orbit Cloud is FENCING.", "Orbit Cloud is waiting for an operator", "Orbit Cloud is FENCING.", "Open Orbit Cloud")
+    @Test fun deletingHasNoLink() = blocked("FAILED", "Orbit Cloud is DELETING.", "Orbit Cloud is being removed", "Orbit Cloud is DELETING.", null)
+    @Test fun updatingHasNoButton() = blocked("UPDATING", "x", "Orbit Cloud is updating; try again in a few minutes", null, null)
+    @Test fun noModelLinksToAddingOne() = blocked("NO_MODEL", "x", "Orbit Cloud needs a model", "Sign in to an engine or add a model key to chat about your files.", "Add a model")
+    @Test fun notProvisionedOffersSetUp() = blocked("NOT_PROVISIONED", "x", "Drive chat runs on Orbit Cloud", "Orbit runs a runner for you on this server.", "Set up Orbit Cloud")
+
+    private fun openNewChatModelMenu() {
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-scope") && exists("composer-model") }
+        compose.onNodeWithTag("composer-model").performClick()
+        await { compose.onAllNodes(hasText("Provider") and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        await { compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun assertOnlyClaudeCodeIsOffered() {
+        compose.onNodeWithTag("composer-engine-title").assertTextEquals("Claude Code")
+        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(1)
+        compose.onAllNodes(hasText("GPT", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasText("Codex", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasText("DeepSeek V4", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+        compose.onAllNodes(hasTestTag("new-session-engine")).assertCountEquals(0)
+    }
+
+    /** The owner's runner also has Codex and DeepSeek Harness signed in: the new Drive chat's model menu still offers Claude Code's alone. */
+    @Test fun theNewChatsModelMenuOffersOnlyClaudeCodeWhereCodexAndDeepSeekAreAvailable() {
+        DriveChatFake.richCatalog = true
+        openNewChatModelMenu()
+        assertOnlyClaudeCodeIsOffered()
+        compose.onNodeWithTag("composer-mode").assertExists()
+    }
+
+    /** A seed that names another engine (the server never sends one) still starts the composer on Claude Code, and the chat is created without it. */
+    @Test fun aSeedNamingAnotherEngineStillStartsTheComposerOnClaudeCode() {
+        DriveChatFake.richCatalog = true; DriveChatFake.seedEngine = "codex"; DriveChatFake.seedModel = "gpt-6"
+        openNewChatModelMenu()
+        assertOnlyClaudeCodeIsOffered()
+        compose.onNode(hasText("Close") and hasAnyAncestor(isDialog())).performClick()
+        compose.onAllNodesWithTag("chat-example")[0].performClick()
+        await { compose.onAllNodes(hasTestTag("composer-send") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("composer-send").performClick()
+        val until = System.currentTimeMillis() + 60_000
+        while (DriveChatFake.posts.none { it.first == "" } && System.currentTimeMillis() < until) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(50)
+        }
+        val sent = DriveChatFake.posts.first { it.first == "" }.second!!
+        assertTrue("no other engine is asked for", sent["engine"]?.jsonPrimitive?.content.let { it == null || it == "claude" })
+        assertNotEquals("gpt-6", sent["model"]?.jsonPrimitive?.content)
+    }
+
+    /** An older Drive chat on another workspace keeps its own engine: its composer is the session's, with Codex's models, not Claude Code's.
+     *  The sheet still has no → in the head, ✕ kept, and the scope line under the composer. */
+    @Test fun anExistingChatOnAnotherEngineKeepsItsOwnEngineChoices() {
+        DriveChatFake.richCatalog = true; NavShell.sessionEngine = "codex"
+        DriveChatFake.withAChat()
+        openDrive()
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("chat-sheet-half") && exists("composer-model") }
+        compose.onNodeWithTag("chat-title").assertTextContains("Sort October receipts")
+        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(0)
+        compose.onNodeWithTag("chat-close").assertExists()
+        compose.onNodeWithTag("composer-mode").assertExists()
+        await { exists("drive-chat-scope") }
+        compose.onNodeWithText("In all of Drive").assertExists()
+        compose.onNodeWithTag("composer-model").performClick()
+        await { exists("composer-engine-title") }
+        compose.onNodeWithTag("composer-engine-title").assertTextEquals("Codex")
+        await { compose.onAllNodes(hasText("GPT-6", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasText("Opus 5.5", substring = true) and hasAnyAncestor(isDialog())).assertCountEquals(0)
+    }
+
+    /** In a folder the line names it; on a file's page it adds the file the message carries (folder id and entry id). */
+    @Test fun theScopeLineNamesTheFolderAndTheSelectionAMessageCarries() {
+        openDrive()
+        val handle = (app().session.state.value as AuthState.SignedIn).handle
+        val chats = DriveStore.of(app(), handle).chat
+        compose.runOnUiThread { chats.here = io.orbitd.android.drive.DriveChatHere("f-scans", "Scans") }
+        await { exists("chat-fab") }
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { exists("drive-chat-scope") }
+        await { compose.onAllNodesWithText("In Scans").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(io.orbitd.android.core.drive.DriveChatContext("f-scans", emptyList()), chats.context())
+        compose.runOnUiThread { chats.here = io.orbitd.android.drive.DriveChatHere("f-scans", "Scans", "e-lease", "lease.pdf") }
+        await { compose.onAllNodesWithText("In Scans · 1 file selected").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(io.orbitd.android.core.drive.DriveChatContext("f-scans", listOf("e-lease")), chats.context())
+        val body = io.orbitd.android.core.drive.DriveChatLogic.createBody("hi", "t1", chats.context())
+        assertEquals("f-scans", body["folderId"]!!.jsonPrimitive.content)
+        assertEquals("e-lease", body["entryIds"]!!.jsonArray.single().jsonPrimitive.content)
+        compose.runOnUiThread { chats.here = io.orbitd.android.drive.DriveChatHere(null, "Drive", "e-top", "notes.md") }
+        await { compose.onAllNodesWithText("In all of Drive · 1 file selected").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun aChatsCardsUndoAndKeepBothAndItsChangesMarkTheList() {

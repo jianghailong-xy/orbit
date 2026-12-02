@@ -86,7 +86,7 @@ struct SkillRow: View {
 /// record, a pool on its page — iOS's own; the Mac has none.
 ///
 /// iOS Settings opens its Providers half (what needs a person about a pool, the pools, the keys, the
-/// model tiers), as the web's Settings nav has that group; Settings lists the machines itself, in its
+/// Model routing row), as the web's Settings nav has that group; Settings lists the machines itself, in its
 /// own Machines group. Everywhere else it is the whole page.
 struct RunnersListView: View {
     enum Part { case all, providers }
@@ -167,9 +167,7 @@ struct RunnersListView: View {
                 MachinesAndModelsKeysSection(keys: lists.keys, balances: model.agents?.deepSeekBalances ?? [:],
                                           cursorModel: MachinesAndModels.cursorModel(lists.runners.filter { $0.online == true }),
                                           open: opensPools ? push : nil, health: AccountHealthRows(runners))
-                if let agents = model.agents {
-                    InfrastructureModelTiersSection(agents: agents)
-                }
+                modelRoutingSection
             }
             .orbitRevealSurface()   // macOS: reveal the unified `orbitSurface`
             .modifier(ManagedRunnerAboveList(display: managed, runnerID: model.managedRunner?.status?.runnerId,
@@ -234,6 +232,39 @@ struct RunnersListView: View {
             Button { model.push(.runnerDetail(runnerID: r.id)) } label: {
                 row.foregroundStyle(Color.primary)
             }
+        }
+    }
+
+    /// The row to Model routing, where the model tiers are, as the web has it under Providers: it says how routing
+    /// runs now — Off, or the Optimize For it routes by. A stack pushes the page; the three-column pane shows it in the
+    /// detail, as a selected machine's record.
+    private var modelRoutingSection: some View {
+        Section {
+            Button(action: openModelRouting) {
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        Text(ModelRouting.rowValue(model.user?.preferences)).foregroundStyle(Color.secondary)
+                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                    }
+                } label: {
+                    Label(ModelRouting.title, systemImage: "list.number")
+                }
+                .foregroundStyle(Color.primary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("providers.modelRouting")
+        } footer: {
+            Text(ModelRouting.description)
+        }
+    }
+
+    private func openModelRouting() {
+        if rowNavigation == .push {
+            model.push(.settingsPage(.modelRouting))
+        } else {
+            model.nav.popRunnerPages()
+            model.nav.replaceTop(with: .settingsPage(.modelRouting))
         }
     }
 
@@ -597,6 +628,9 @@ struct RunnerDetailView: View {
         case .runnerName(let id)?:
             RunnerNamePage(runnerID: id)
                 .modifier(RunnerSubpageBack())
+        case .settingsPage(.modelRouting)?:
+            // Opened from the list's Model routing row, in place of a record.
+            ModelRoutingPage()
         default:
             record
         }
@@ -641,6 +675,7 @@ struct RunnerDetailContent: View {
     let runner: Runner
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -701,6 +736,18 @@ struct RunnerDetailContent: View {
             if !items.isEmpty {
                 attentionSection(items, now: now)
             }
+            #if os(macOS)
+            // The web's order: Resources, Engines, then Capacity. The iPhone keeps its own below.
+            if managedWaiting {
+                managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
+                managedWaitingSection(RunnerPageCopy.RUNNER_ENGINES)
+                capacitySection(now: now)
+            } else {
+                resourcesSection(workspaces, now: now)
+                enginesSection(offline: offline, now: now)
+                capacitySection(now: now)
+            }
+            #else
             if managedWaiting {
                 managedWaitingSection(RunnerPageCopy.RUNNER_RESOURCES)
                 capacitySection(now: now)
@@ -710,6 +757,7 @@ struct RunnerDetailContent: View {
                 capacitySection(now: now)
                 enginesSection(offline: offline, now: now)
             }
+            #endif
             workspacesSection(workspaces)
             terminalsSection(now: now)
             aboutSection(now: now)
@@ -770,10 +818,44 @@ struct RunnerDetailContent: View {
     /// tone's colour.
     @ViewBuilder private func head(now: Date) -> some View {
         // The country its IP is in, ahead of the host and version.
-        let host = [RunnerPageFormat.location(runner), RunnerPageFormat.hostLine(runner, managed: managedRow != nil)]
+        #if os(macOS)
+        // The web's head ends with when the machine last checked in.
+        let checkIn = RunnerPageFormat.lastCheckIn(runner, now: now).map { RunnerPageCopy.RUNNER_ABOUT_LAST_CHECK_IN + " " + $0 }
+        #else
+        let checkIn: String? = nil
+        #endif
+        let host = [RunnerPageFormat.location(runner), RunnerPageFormat.hostLine(runner, managed: managedRow != nil), checkIn]
             .compactMap { $0?.isEmpty == false ? $0 : nil }
             .joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
         Section {
+            #if os(macOS)
+            // The web's head: the name, a status pill ("Online · 0 of 6 running") and the host line; no tile.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                    Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID))
+                        .font(.orbitMachineName)
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        RunnerStatusDot(presence: RunnerPageFormat.presence(runner, now: now), size: 8)
+                        if let managed = managedRow {
+                            Text(managed.label).foregroundStyle(managed.ink)
+                        } else {
+                            Text(statusLine(now: now)).foregroundStyle(OrbitTokens.Palette.text1)
+                        }
+                    }
+                    .font(.orbitMeta)
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background(OrbitTokens.Palette.fillMuted, in: Capsule())
+                    Spacer(minLength: 0)
+                }
+                if !host.isEmpty {
+                    Text(host).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+                }
+            }
+            .padding(.horizontal, 4)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            #else
             HStack(spacing: 14) {
                 RunnerMachineTile(presence: RunnerPageFormat.presence(runner, now: now))
                 VStack(alignment: .leading, spacing: 2) {
@@ -800,6 +882,7 @@ struct RunnerDetailContent: View {
             .padding(.horizontal, 4)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+            #endif
         }
     }
 
@@ -1387,6 +1470,20 @@ struct RunnerDetailContent: View {
     /// An engine the machine has opens its page, as does one it lacks whose page installs it; any other is
     /// only a line.
     @ViewBuilder private func engineRow(_ health: RunnerEngineHealth, offline: Bool, now: Date) -> some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 0) {
+            RunnerEngineTableRow(health: health, runner: runner, offline: offline, now: now,
+                                 open: RunnerEngineRow.opensPage(health, runner: runner)
+                                    ? { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } : nil)
+            if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
+                Button(ClaudeRegionCopy.CLAUDE_REGION_CHECK_AGAIN_TITLE) { checkRegion() }
+                    .buttonStyle(RunnerCapsuleButtonStyle())
+                    .disabled(offline || runners.regionChecking.contains(runner.id))
+                    .padding(.leading, RunnerEngineRow.textInset)
+                    .padding(.bottom, 4)
+            }
+        }
+        #else
         let row = RunnerEngineRow(health: health, runner: runner, offline: offline, now: now)
         if RunnerPageFormat.claudeRegionBlocked(runner, engine: health.engine) {
             // Check Again stands where Sign In would (board 03), and is a press of its own: the row's
@@ -1407,6 +1504,25 @@ struct RunnerDetailContent: View {
                     .padding(.leading, RunnerEngineRow.textInset)
                     .padding(.bottom, 4)
             }
+        } else if DshRuntime.offersAddKey(health, runner: runner), let base = model.baseURL {
+            // DeepSeek Harness runs on the account's DeepSeek keys: Add key opens the web's form for one, a
+            // press of its own beside the row's push. The keys are the account's, so offline doesn't hold it.
+            VStack(alignment: .leading, spacing: 0) {
+                Button { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } label: {
+                    row.foregroundStyle(Color.primary)
+                        .contentShape(Rectangle())
+                }
+                .runnerRowButtonStyle()
+                // The API keys list's "+ Add key": a blue text link, not a capsule (provider-engine-decoupling board).
+                Button { openURL(base.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")) } label: {
+                    Label(DshRuntime.addKey, systemImage: "plus")
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(Color.accentColor)
+                }
+                    .buttonStyle(.borderless)
+                    .padding(.leading, RunnerEngineRow.textInset)
+                    .padding(.bottom, 4)
+            }
         } else if RunnerEngineRow.opensPage(health, runner: runner) {
             Button { model.push(.runnerEngine(runnerID: runner.id, engine: health.engine)) } label: {
                 row.foregroundStyle(Color.primary)
@@ -1416,6 +1532,7 @@ struct RunnerDetailContent: View {
         } else {
             row
         }
+        #endif
     }
 
     @ViewBuilder private func aboutRow(_ label: String, _ value: String?) -> some View {

@@ -122,6 +122,35 @@ enum PlatformPasteboard {
     }
 }
 
+#if os(iOS)
+/// Whether the clipboard holds an image, for the composers' "Paste image" menu item. Asking
+/// `UIPasteboard.hasImages` is a synchronous XPC round-trip to the pasteboard daemon; asked from a
+/// view body it ran on the main thread at every layout, and once that reply stalled during a
+/// background snapshot the watchdog killed the app (0x8BADF00D). So it is asked off the main thread
+/// when the app becomes active or the clipboard changes, and views read the cached answer.
+@Observable
+final class ClipboardImages {
+    static let shared = ClipboardImages()
+    private(set) var hasImages = false
+
+    private init() {
+        for name in [UIApplication.didBecomeActiveNotification, UIPasteboard.changedNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refresh()
+            }
+        }
+        refresh()
+    }
+
+    private func refresh() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let has = UIPasteboard.general.hasImages
+            DispatchQueue.main.async { if self?.hasImages != has { self?.hasImages = has } }
+        }
+    }
+}
+#endif
+
 /// Fire a one-shot success haptic on iOS (e.g. to confirm a copy, where there's no hover/tooltip to
 /// lean on); a no-op on macOS, which has no haptic engine on the app surface.
 enum PlatformHaptics {
@@ -235,6 +264,47 @@ extension View {
         #endif
     }
 
+    /// macOS: a list whose rows draw the web's selection themselves (`orbitListRow`), so the table's grey/accent
+    /// highlight is turned off underneath them. No-op on iOS.
+    @ViewBuilder func orbitListSelectionByRows() -> some View {
+        #if os(macOS)
+        self.background(TableHighlightRemover())
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: a list row as the web draws one (board docs/mocks/macos-web-alignment, Shared foundation: List rows):
+    /// the 14pt title, at least `minHeight` tall, and a selected row filled with the brand tint on a 6pt radius,
+    /// inset from the list's edges. No-op on iOS, whose rows keep the system's look.
+    @ViewBuilder func orbitListRow(selected: Bool, minHeight: CGFloat = 0) -> some View {
+        #if os(macOS)
+        self.font(.orbitListTitle)
+            .frame(minHeight: minHeight)
+            .listRowBackground(
+                RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    .fill(selected ? OrbitTokens.Palette.brandTint : Color.clear)
+                    .padding(.horizontal, OrbitTokens.Space.listInset)
+                    .padding(.vertical, 1)
+            )
+        #else
+        self
+        #endif
+    }
+
+    /// macOS: the web's window (Shared foundation: Title bar and toolbar, Window frame): no window title, a toolbar
+    /// with no band of its own, and the canvas grey behind everything. The traffic lights and the sidebar toggle stay.
+    /// No-op on iOS.
+    @ViewBuilder func orbitWebWindowChrome() -> some View {
+        #if os(macOS)
+        self.background(WebWindowChrome())
+            .toolbarBackground(.hidden, for: .windowToolbar)
+            .modifier(WindowTitleRemoved())
+        #else
+        self
+        #endif
+    }
+
     /// Pin a `Menu`'s label to a neutral tint on iOS. Because `borderlessMenuStyle()` is a no-op there
     /// (iOS has no borderless menu style), the fallback tints the whole label with the accent color
     /// like a button — which turned the composer's footer pickers and the `+` into a patchwork of
@@ -266,7 +336,9 @@ extension View {
         #if os(iOS)
         self.borderlessMenuStyle().menuIndicator(.hidden).neutralMenuTint().layoutPriority(1)
         #else
-        self.borderlessMenuStyle().menuIndicator(.hidden).fixedSize()
+        // A plain menu (`macPlainMenu`): the label in its own greys, as the web's footer draws them, where a
+        // borderless one tinted the permission mode blue (board docs/mocks/macos-web-alignment, session row Composer).
+        self.macPlainMenu()
         #endif
     }
 
@@ -317,6 +389,110 @@ private struct TitlebarSeparatorRemover: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             window?.titlebarSeparatorStyle = .none
+        }
+    }
+}
+
+/// Reaches the hosting `NSWindow` to draw it as the web's: the title hidden (each page heads itself), the title
+/// bar see-through, and the window's own fill the canvas the sidebar and the panel sit on.
+private struct WebWindowChrome: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { HookView() }
+    // SwiftUI sets the window's title again as pages change; hide it again with them.
+    func updateNSView(_ nsView: NSView, context: Context) { (nsView as? HookView)?.apply() }
+
+    private final class HookView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+            // The split view is put in the window in the same pass; reach it once it is.
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+
+        func apply() {
+            guard let window else { return }
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+            window.backgroundColor = NSColor(OrbitTokens.Palette.canvas)
+            if let content = window.contentView, let split = Self.firstSplitView(in: content) {
+                SplitDividerHiding.apply(to: split)
+            }
+        }
+
+        /// The window's outermost split view: the shell's NavigationSplitView.
+        private static func firstSplitView(in view: NSView) -> NSSplitView? {
+            var queue = [view]
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let split = next as? NSSplitView { return split }
+                queue.append(contentsOf: next.subviews)
+            }
+            return nil
+        }
+    }
+}
+
+/// The shell's split view with no divider line (Shared foundation: Window frame): the web's rail meets its panel
+/// with nothing between them, and the canvas shows where the line was. SwiftUI's NavigationSplitView offers no
+/// divider style; on macOS 15 the line is AppKit's own `NSVibrantSplitDividerView` (a 1 pt vibrant strip and its
+/// shade, laid over both columns — the board harness's edge.txt), so that view is made fully transparent. It is
+/// still there, so dragging the divider still resizes the rail.
+enum SplitDividerHiding {
+    static func apply(to split: NSSplitView) {
+        for view in split.subviews where NSStringFromClass(type(of: view)).hasSuffix("SplitDividerView") {
+            if view.alphaValue != 0 { view.alphaValue = 0 }
+        }
+    }
+}
+
+/// The toolbar's title item, which SwiftUI draws from each page's `navigationTitle` whatever the window's own
+/// title visibility says (macOS 15 and later can remove it; macOS 14 keeps it).
+private struct WindowTitleRemoved: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.toolbar(removing: .title)
+        } else {
+            content
+        }
+    }
+}
+
+/// Turns off the selection highlight of the `NSTableView` behind a SwiftUI `List`, whose rows draw the web's
+/// selection themselves (`orbitListRow`). Hung behind the list, it looks for the nearest table among its
+/// ancestors' descendants once it is in a window.
+private struct TableHighlightRemover: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { HookView() }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        (nsView as? HookView)?.apply()
+    }
+
+    private final class HookView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // The list's own views are attached in the same pass; look once they are.
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+
+        func apply() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let table = Self.firstTable(in: view) {
+                    if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                    return
+                }
+                ancestor = view.superview
+            }
+        }
+
+        private static func firstTable(in view: NSView) -> NSTableView? {
+            var queue = [view]
+            while !queue.isEmpty {
+                let next = queue.removeFirst()
+                if let table = next as? NSTableView { return table }
+                queue.append(contentsOf: next.subviews)
+            }
+            return nil
         }
     }
 }

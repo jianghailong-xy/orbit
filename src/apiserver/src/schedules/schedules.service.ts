@@ -77,6 +77,7 @@ import { isSessionReplyTurn } from '../sessions/session-request';
 import { SCHEDULE_ACCESS_NOT_ENFORCEABLE, scheduleRunMode } from './schedule-access';
 import { scheduleRunsStarted, scheduleStartCheck } from './schedule-start-check';
 import { workspaceNames } from './schedule-views';
+import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import {
   SCHEDULE_NOTIFIER,
   closeScheduleItems,
@@ -1403,7 +1404,8 @@ export class SchedulesService {
 
   private async ownsWorkspace(tx: Tx, ownerId: string, workspaceId: unknown): Promise<boolean> {
     if (typeof workspaceId !== 'string') return false;
-    return (await tx.workspace.count({ where: { id: workspaceId, ownerId, deletedAt: null } })) > 0;
+    // Never the owner's Drive-chat workspace, which takes no session but a Drive chat (visible-workspace.ts).
+    return (await tx.workspace.count({ where: { id: workspaceId, ownerId, ...VISIBLE_WORKSPACE } })) > 0;
   }
 
   private async assertUnderLimit(tx: Tx, ownerId: string): Promise<void> {

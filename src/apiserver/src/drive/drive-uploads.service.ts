@@ -1,7 +1,9 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { DRIVE_CHUNK_MAX, DriveChunksService } from './drive-chunks.service';
+import { DriveQuotaService } from './drive-quota.service';
+import { flagDriveUsage } from './drive-usage-sql';
 import { assertDriveName, DriveService, OWNER_WRITER } from './drive.service';
 
 export const DRIVE_UPLOAD_INCOMPLETE = 'DRIVE_UPLOAD_INCOMPLETE';
@@ -30,6 +32,8 @@ export class DriveUploadsService {
     private readonly prisma: PrismaService,
     private readonly drive: DriveService,
     private readonly chunks: DriveChunksService,
+    // DriveModule provides it. A test harness without it limits no Drive.
+    @Optional() private readonly quota?: DriveQuotaService,
   ) {}
 
   /**
@@ -45,6 +49,8 @@ export class DriveUploadsService {
     if (!Number.isSafeInteger(input.size) || input.size < 0) {
       throw refusal(HttpStatus.BAD_REQUEST, DRIVE_UPLOAD_INVALID, 'The size of an upload is a whole number of bytes, 0 or more.');
     }
+    // Refused before any folder is made or any byte is sent; its chunks are checked again as they arrive.
+    await this.quota?.assertRoom(ownerId, input.size);
     let parentId = input.parentId ?? null;
     let dropRootId: string | null = null;
     if (input.relativePath) {
@@ -153,6 +159,7 @@ export class DriveUploadsService {
   async abandon(ownerId: string, id: string): Promise<{ deleted: true }> {
     await this.find(ownerId, id);
     await this.prisma.driveStaging.deleteMany({ where: { id, ownerId, source: 'OWNER_UPLOAD' } });
+    await flagDriveUsage(this.prisma, [ownerId]);
     return { deleted: true };
   }
 

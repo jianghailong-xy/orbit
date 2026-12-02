@@ -425,6 +425,10 @@ venv/
 // makes a baseline commit. Triggered only when the agent opted in (autoInitGit). Returns an
 // error if the repo isn't usable afterward — no baseline commit means no HEAD to fork from.
 func initGitRepo(dir string) error {
+	// No baseline under an identity git does not have, and nothing written before that is known.
+	if err := requireGitIdentity(dir); err != nil {
+		return err
+	}
 	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); os.IsNotExist(err) {
 		_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(defaultGitignore), 0o644)
 	}
@@ -439,7 +443,7 @@ func initGitRepo(dir string) error {
 	// Use the user's git identity; --no-verify keeps hooks from blocking the baseline,
 	// and --allow-empty gives even an empty dir a HEAD to fork.
 	_, err := git(dir, "commit", "--no-verify", "--allow-empty", "-m", "orbit: baseline")
-	return err
+	return classifyGitIdentity(dir, err)
 }
 
 // worktreesDir holds per-session checkouts, outside any repo so they're easy to GC and
@@ -692,7 +696,7 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
 			"the session has no branch to isolate on, and a pinned run may not run in the workDir itself")
 	}
-	repoRoot, err := git(baseDir, "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
 			fmt.Sprintf("workDir %q is not a git checkout", baseDir))
@@ -882,7 +886,7 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		logln(fmt.Sprintf("session %s — auto-initialized git repo at %q (autoInitGit)", job.SessionID, baseDir))
 		// Fall through: baseDir is now a git repo with a baseline commit.
 	}
-	repoRoot, err := git(baseDir, "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		job.IsolationStatus = isoSharedNoGit
 		return baseDir
@@ -1047,12 +1051,67 @@ func commitForFinalize(wt *Worktree, checkpoint bool) error {
 			// diff into a real message, never the raw session title/prompt.
 			msg = withOrbitSaved(generateCommitMessage(wt.Path, diffstatFallbackMessage(wt.Path, wt.Branch)), orbitSavedSessionEnd)
 		}
-		// Use the user's git identity; --no-verify keeps hooks from blocking finalization.
+		// Use the user's git identity, never an invented one; --no-verify keeps hooks from blocking finalization.
+		if err := requireGitIdentity(wt.Path); err != nil {
+			return err
+		}
 		if _, err := git(wt.Path, "commit", "--no-verify", "-m", msg); err != nil {
-			return fmt.Errorf("committing the work of session %s failed: %w", wt.Session, err)
+			return fmt.Errorf("committing the work of session %s failed: %w", wt.Session, classifyGitIdentity(wt.Path, err))
 		}
 	}
 	return nil
+}
+
+// saveReleasedWork WIP-commits the checkout of a session the control plane released for a replacement run
+// (detachExpectedForRelease, session-released-v1) onto the branch it has checked out. It runs as the released
+// supervisor returns, its engine stopped and its worktree fence still up, so nothing else is writing to the checkout.
+// It is not finalization: nothing is reported, no diff is computed and no LLM is asked for a message — the session is
+// already settled on the control plane, and a replacement run carries the task on in a checkout of its own. Its only
+// job is that the work done while the runner was unreachable is on the branch rather than left loose in a checkout a
+// later sweep may reclaim.
+//
+// The checkout is wt's when the supervisor had one, else the one this runner keys by the session's id. A session with
+// no checkout of its own (it ran in a shared directory), or one whose HEAD is detached, is left as it is: there is no
+// branch of the session's to put the work on. Returns the commit made, or "" when there was nothing to commit.
+func saveReleasedWork(sessionID string, wt *Worktree) (string, error) {
+	path := filepath.Join(worktreesDir(), sessionID)
+	if wt != nil && wt.Path != "" {
+		path = wt.Path
+	}
+	if !isGitRepo(path) {
+		return "", nil
+	}
+	branch, err := git(path, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if err != nil || branch == "" {
+		return "", fmt.Errorf("the checkout of session %s is on no branch; its work is left uncommitted", sessionID)
+	}
+	if err := stageForFinalize(path); err != nil {
+		return "", fmt.Errorf("staging the work of released session %s failed: %w", sessionID, err)
+	}
+	unstageHeldSecrets(path, nil, sessionID)
+	unstageSubagentPaths(path, sessionID)
+	if _, err := git(path, "diff", "--cached", "--quiet"); err == nil {
+		return "", nil
+	}
+	msg := withOrbitSaved("WIP: "+diffstatFallbackMessage(path, branch), orbitSavedReleased)
+	if err := requireGitIdentity(path); err != nil {
+		return "", err
+	}
+	if _, err := git(path, "commit", "--no-verify", "-m", msg); err != nil {
+		return "", fmt.Errorf("committing the work of released session %s failed: %w", sessionID, classifyGitIdentity(path, err))
+	}
+	return git(path, "rev-parse", "HEAD")
+}
+
+// saveReleasedWorkLogged is saveReleasedWork for a supervisor on its way out: what it did goes to the runner's log.
+func saveReleasedWorkLogged(sessionID string, wt *Worktree) {
+	sha, err := saveReleasedWork(sessionID, wt)
+	switch {
+	case err != nil:
+		logln("released session", sessionID+":", err)
+	case sha != "":
+		logln(fmt.Sprintf("released session %s — work in progress committed as %s before detaching", sessionID, shortSha(sha)))
+	}
 }
 
 // A named branch, remote-tracking branch or tag distinguishes a detached read of existing history
@@ -1116,6 +1175,9 @@ func finalizeWorktreeReport(req *RunFinalizeRequest, sessionID string, wt *Workt
 		// somewhere anybody looks, and it is the only thing that distinguishes a session that
 		// produced nothing from one whose entire output is still uncommitted in a checkout.
 		req.CaptureError = clip(captureErr.Error(), 1000)
+		if ie := asGitIdentityError(captureErr); ie != nil {
+			req.CaptureErrorCode, req.CaptureErrorRoot = gitIdentityMissingCode, ie.Root
+		}
 	}
 	// Pending files and saved detached commits both need further work to reach the branch.
 	req.WorktreeDirty = worktreeIsDirty(wt) || (captureErr != nil && req.WorktreeDetached)
@@ -1728,6 +1790,15 @@ type mergeOutcome struct {
 	LandVia       string
 	PushedAs      string
 	BypassedRules []string
+	// Code and Root: GIT_IDENTITY_MISSING and the repository git has no name or email for, on an
+	// "error" refused before anything was written.
+	Code string
+	Root string
+}
+
+// identityMergeOutcome is the "error" a merge that git has no identity for reports.
+func identityMergeOutcome(ie *gitIdentityError) mergeOutcome {
+	return mergeOutcome{Status: "error", Message: ie.Error(), Code: gitIdentityMissingCode, Root: ie.Root}
 }
 
 // mergeLanding is a merge's pull-request fallback (docs/design/protected-branch-landing.md §4.6): how the control
@@ -1846,7 +1917,7 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 		return recoverMerge(req)
 	}
 
-	repoRoot, err := git(expandTilde(req.WorkDir), "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(expandTilde(req.WorkDir), "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		return mergeOutcome{Status: "error", Message: "workDir is not a git repository"}
 	}
@@ -1941,6 +2012,13 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 		return mergeOutcome{Status: "error", SourceSha: sourceSha, TargetBranch: target, Message: fmt.Sprintf(
 			"BRANCH_TIP_MISMATCH: %s is at %s but the verified checkpoint is %s — the commits after it carry no test evidence",
 			req.Branch, shortSha(sourceSha), shortSha(req.RequiredSourceSha))}
+	}
+	// The replay below commits as the user (the original authors kept): with no identity for git, refuse
+	// before the network, the scratch or a ref is touched.
+	if ie := asGitIdentityError(requireGitIdentity(repoRoot)); ie != nil {
+		out := identityMergeOutcome(ie)
+		out.SourceSha, out.TargetBranch = sourceSha, target
+		return out
 	}
 
 	// Decide how we'll advance the target after the rebase. If the repo root has the target checked
@@ -2113,6 +2191,10 @@ func replayAnchor(repoRoot, sessionID, sourceSha, serverBase string) string {
 // whoever reads `git worktree list`; the digest of its root keeps two checkouts that share a
 // directory name apart.
 func rebaseScratchDir(repoRoot string) string {
+	// One name however the root is spelled: git prints it resolved, a caller may hold a short (8.3) or linked spelling.
+	if resolved, err := filepath.EvalSymlinks(repoRoot); err == nil {
+		repoRoot = resolved
+	}
 	sum := sha256.Sum256([]byte(repoRoot))
 	return filepath.Join(worktreesDir(), rebaseScratchPrefix+"scratch-"+filepath.Base(filepath.Clean(repoRoot))+"-"+hex.EncodeToString(sum[:3]))
 }
@@ -2129,9 +2211,16 @@ func worktreeRegistered(repoRoot, dir string) bool {
 		return false
 	}
 	want := filepath.Clean(dir)
+	// git lists the resolved path; dir may be spelled otherwise (a short 8.3 or linked parent).
+	resolved := want
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		resolved = r
+	}
 	for _, line := range strings.Split(out, "\n") {
-		if p, ok := strings.CutPrefix(line, "worktree "); ok && filepath.Clean(p) == want {
-			return true
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			if p := filepath.Clean(p); p == want || p == resolved {
+				return true
+			}
 		}
 	}
 	return false
@@ -2244,6 +2333,11 @@ func rebaseFastForward(repoRoot, source, sourceSha, target, sessionID string, ff
 			// different questions, and only the second one tells anybody where to start.
 			unmerged, _ := git(tmp, "diff", "--name-only", "--diff-filter=U")
 			_, _ = git(tmp, "rebase", "--abort")
+			if gitIdentityFailure(msg) {
+				out := identityMergeOutcome(&gitIdentityError{Root: gitIdentityRoot(repoRoot)})
+				out.SourceSha, out.TargetBranch = sourceSha, target
+				return out
+			}
 			return mergeOutcome{
 				Status:    "conflict",
 				Message:   clip(msg, 1000),
@@ -2506,7 +2600,7 @@ func branchWorktree(repoRoot, branch string) string {
 	path := ""
 	for _, line := range strings.Split(out, "\n") {
 		if p, ok := strings.CutPrefix(line, "worktree "); ok {
-			path = p
+			path, _ = gitPathOut(p, nil)
 		} else if ref, ok := strings.CutPrefix(line, "branch "); ok && ref == want {
 			return path
 		}
@@ -2677,6 +2771,15 @@ type commitOutcome struct {
 	Status  string
 	Message string
 	Summary string
+	// Code and Root: GIT_IDENTITY_MISSING and the repository git has no name or email for.
+	Code string
+	Root string
+}
+
+// identityCommitOutcome is the "error" a commit that git has no identity for reports.
+func identityCommitOutcome(ie *gitIdentityError) commitOutcome {
+	return commitOutcome{Status: "error", Message: ie.Error(), Summary: "Git has no name or email for this repository, so nothing was committed. Add them to continue.",
+		Code: gitIdentityMissingCode, Root: ie.Root}
 }
 
 // commitIndexLockWait is how long, all told, one commit waits for another process to let go of
@@ -2753,9 +2856,16 @@ func commitWorktree(req CommitCommand) commitOutcome {
 	// Summarize the staged diff into a real Conventional-Commits message (one-shot headless
 	// Claude); fall back to a diffstat subject, then the bare branch slug, so the history
 	// reads like hand-written commits instead of "orbit: commit <branch>".
+	// Use the user's git identity, never an invented one; --no-verify skips hooks, as in finalizeWorktree.
+	// Asked before the message is generated: without an identity there is nothing to write it for.
+	if err := requireGitIdentity(wtPath); err != nil {
+		return identityCommitOutcome(asGitIdentityError(err))
+	}
 	msg := withOrbitSaved(generateCommitMessage(wtPath, diffstatFallbackMessage(wtPath, req.Branch)), orbitSavedCommitButton)
-	// Use the user's git identity; --no-verify skips hooks, as in finalizeWorktree.
 	if err := gitIndex("commit", "--no-verify", "-m", msg); err != nil {
+		if ie := asGitIdentityError(classifyGitIdentity(wtPath, err)); ie != nil {
+			return identityCommitOutcome(ie)
+		}
 		return fail(err)
 	}
 	failedCommits.clear(req.SessionID)
@@ -2843,12 +2953,12 @@ func breakAbandonedIndexLock(dir string) lockDecision {
 
 func breakIndexLock(dir string, unlessOpen bool) lockDecision {
 	const retry = " Retry once it finishes, or hand it to the session."
-	gitDir, err := git(dir, "rev-parse", "--absolute-git-dir")
+	gitDir, err := gitPathOut(git(dir, "rev-parse", "--absolute-git-dir"))
 	if err != nil || gitDir == "" {
 		return lockDecision{Why: "a checkout whose git dir could not be resolved",
 			Summary: "Orbit could not find this worktree's git directory, so it left the index lock alone. Hand it to the session."}
 	}
-	common, err := git(dir, "rev-parse", "--git-common-dir")
+	common, err := gitPathOut(git(dir, "rev-parse", "--git-common-dir"))
 	if err != nil || common == "" {
 		return lockDecision{Why: "a checkout whose shared git dir could not be resolved",
 			Summary: "Orbit could not find this worktree's git directory, so it left the index lock alone. Hand it to the session."}
@@ -3001,7 +3111,7 @@ func (r *failedCommitRegistry) record(req CommitCommand, wtPath string, err erro
 	f := failedCommit{operationID: req.OperationID, worktree: wtPath, at: time.Now()}
 	f.head, _ = git(wtPath, "rev-parse", "HEAD")
 	if indexLockHeld(err) {
-		if gitDir, gitErr := git(wtPath, "rev-parse", "--absolute-git-dir"); gitErr == nil && gitDir != "" {
+		if gitDir, gitErr := gitPathOut(git(wtPath, "rev-parse", "--absolute-git-dir")); gitErr == nil && gitDir != "" {
 			f.lock = filepath.Join(gitDir, "index.lock")
 		}
 	}
@@ -3387,7 +3497,7 @@ func gcWorktrees(t *Transport, live map[string]bool, pressure worktreeGCPressure
 		path := filepath.Join(root, c.name)
 		// Resolve the main repo via the checkout's common git dir (<repo>/.git), so the checkout
 		// can be unregistered with `git worktree remove` and its base ref dropped with it.
-		if common, err := git(path, "rev-parse", "--git-common-dir"); err == nil && common != "" {
+		if common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir")); err == nil && common != "" {
 			if !filepath.IsAbs(common) {
 				common = filepath.Join(path, common)
 			}
@@ -3592,7 +3702,7 @@ func holdsRepository(dir string) bool {
 func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps bool) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), checkoutProbeTimeout)
 	defer cancel()
-	gitDir, err := gitCtx(ctx, path, "rev-parse", "--absolute-git-dir")
+	gitDir, err := gitPathOut(gitCtx(ctx, path, "rev-parse", "--absolute-git-dir"))
 	if err != nil || gitDir == "" {
 		return false
 	}
@@ -3665,69 +3775,6 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	}
 	unpushed, err := gitCtx(ctx, path, kept...)
 	return err == nil && unpushed == "0"
-}
-
-// procDir is Linux's process table. A variable only so a test can stand on a machine without one.
-var procDir = "/proc"
-
-// occupiedCheckouts names the directories under root that something else is in: a process, by its working
-// directory, its executable or a file it holds open, or a mount, which os.RemoveAll would go straight
-// through and empty whatever it shows. An error means this machine cannot say, as on any platform without
-// Linux's /proc, and the caller keeps every checkout. Another user's process is not readable to a runner
-// that is not root, and is not looked for: their processes have no business in a checkout this runner
-// owns (procHolder).
-func occupiedCheckouts(root string) (map[string]bool, error) {
-	if _, err := os.Readlink(filepath.Join(procDir, "self", "cwd")); err != nil {
-		return nil, err
-	}
-	procs, err := os.ReadDir(procDir)
-	if err != nil {
-		return nil, err
-	}
-	mounts, err := os.ReadFile(filepath.Join(procDir, "self", "mountinfo"))
-	if err != nil {
-		return nil, err
-	}
-	roots := []string{root}
-	if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
-		roots = append(roots, resolved)
-	}
-	occupied := map[string]bool{}
-	mark := func(target string) {
-		for _, r := range roots {
-			if rest, ok := strings.CutPrefix(target, r+string(filepath.Separator)); ok {
-				name, _, _ := strings.Cut(rest, string(filepath.Separator))
-				occupied[name] = true
-			}
-		}
-	}
-	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	for _, line := range strings.Split(string(mounts), "\n") {
-		if fields := strings.Fields(line); len(fields) > 4 {
-			mark(unescape.Replace(fields[4]))
-		}
-	}
-	note := func(link string) {
-		if target, err := os.Readlink(link); err == nil {
-			mark(strings.TrimSuffix(target, " (deleted)"))
-		}
-	}
-	for _, p := range procs {
-		if p.Name()[0] < '0' || p.Name()[0] > '9' {
-			continue
-		}
-		proc := filepath.Join(procDir, p.Name())
-		note(filepath.Join(proc, "cwd"))
-		note(filepath.Join(proc, "exe"))
-		fds, err := os.ReadDir(filepath.Join(proc, "fd"))
-		if err != nil {
-			continue // exited since the listing, or another user's
-		}
-		for _, fd := range fds {
-			note(filepath.Join(proc, "fd", fd.Name()))
-		}
-	}
-	return occupied, nil
 }
 
 // checkoutDriven reports whether anything of this session is at work in this process: a turn, a resident
@@ -3971,7 +4018,7 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 	repo := gitCommonDir(path)
 	aside := filepath.Join(root, reclaimingCheckoutPrefix+name)
 	removal := storage.removing(path)
-	if err := os.Rename(path, aside); err != nil {
+	if err := moveCheckoutAside(path, aside); err != nil {
 		_, _ = git(path, "update-ref", "-d", absentRefName(name))
 		logln("gc: keeping checkout", name+": moving it aside failed:", err)
 		return false, err

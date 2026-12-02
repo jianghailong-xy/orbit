@@ -299,6 +299,9 @@ describe('a session no runner has claimed yet', { timeout: 60_000 }, () => {
     const tag = el.querySelector<HTMLElement>('.chat-over-limit')!;
     expect(tag.parentElement?.textContent).toBe('Runningover limit · 17/16');
     expect(tag.closest('.chat-user-meta')?.previousElementSibling?.textContent).toContain(OPENING);
+    // One row under the message: the tag ends the bubble's own copy-and-time row, not a second row below it.
+    expect(tag.closest('.chat-user-meta')?.querySelector('.chat-copy')).not.toBeNull();
+    expect(tag.closest('.chat-user-meta')?.nextElementSibling?.classList.contains('chat-user-meta')).not.toBe(true);
     await act(async () => tag.focus());
     await drawn(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Started over HPC's limit by you"));
 

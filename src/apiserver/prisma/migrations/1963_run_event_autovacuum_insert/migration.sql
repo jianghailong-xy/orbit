@@ -1,0 +1,60 @@
+-- 1963: vacuum run_event after every 50,000 inserts, so its visibility map stays current and counting a session's
+-- calls stays an index-only scan (project 356v5h8LCV5f0GRibgpOd, "Remove the tool_call table").
+--
+-- WHY
+-- ---
+-- The attempt budget, coordinator convergence and project fuse are to count calls as
+-- `SELECT count(*) FROM run_event WHERE session_id = $1 AND type = 'tool_use'`, an Index Only Scan on
+-- run_event_session_type_idx (0420). It skips the heap only for pages the visibility map marks all-visible, and only
+-- VACUUM marks them. On production (read-only, 2026-12-01) the largest session's count did 4,596 heap fetches for
+-- 5,124 rows: 1.6 s cold against 3 ms warm. run_event had autovacuum_count 0 and 1.62M inserts since a vacuum; 41%
+-- of its 834,549 heap pages were all-visible. It is append-mostly, so only the insert trigger would vacuum it, and
+-- that waited for autovacuum_vacuum_insert_threshold + 0.2 * reltuples: 1000 + 0.2 * 18.85M = 3.77M inserts, 57 days
+-- at the rate below. 0417 left the vacuum side at its defaults because the table collects few dead tuples; the
+-- visibility map is what that did not cover.
+--
+-- THE VALUES
+-- ----------
+-- Production's inserts per full UTC day, 2026-11-24 to 11-30, by ingested_at: 85,297 / 71,029 / 79,164 / 66,445 /
+-- 46,913 / 58,118 / 55,465, a mean of 66,062.
+--   - autovacuum_vacuum_insert_threshold = 50000: a vacuum about every 18 hours at the mean, and one to two a day over
+--     that range. The rows a count may still have to fetch from the heap are those since the last one: at most about
+--     50,000 across all sessions, at 22.6 rows a page about 2,200 pages (17 MB), all of them just written.
+--   - autovacuum_vacuum_insert_scale_factor = 0: the trigger is that number of rows whatever the table grows to. A
+--     fraction of an 18.85M-row table that nothing prunes would stretch the interval as it grows: even 0.01 is
+--     188,000 rows today, three days.
+-- A later vacuum reads the heap pages not yet all-visible (those since the last one, and any an update or delete
+-- touched) and, whatever there is to remove, the whole of the GIN index run_event_text_trgm (0.64 GB), which is why
+-- the threshold is not set lower still. 0417's two analyze settings stay as they are.
+--
+-- run_event's TOAST table has no settings of its own, so autovacuum applies these two to it as well. Its inserts since
+-- its last vacuum (11-20) averaged about 49,000 a day, so it will be vacuumed about daily too; 99% of its pages are
+-- all-visible already, so each pass has little to read.
+--
+-- WHAT IT LOCKS
+-- -------------
+-- ALTER TABLE ... SET on autovacuum parameters takes SHARE UPDATE EXCLUSIVE and changes only the catalog: no row is
+-- read or rewritten, and reads and ingest go on. It conflicts with VACUUM, ANALYZE, CREATE INDEX CONCURRENTLY and
+-- other schema changes: it cancels an ordinary autovacuum worker in its way and waits for the others.
+--
+-- WHAT THE FIRST AUTOVACUUM AFTER IT COSTS ON PRODUCTION
+-- ------------------------------------------------------
+-- Both run_event (1.62M inserts since a vacuum) and its TOAST table (540,000) are past 50,000 already, so autovacuum
+-- starts on them within autovacuum_naptime (60 s) of the deploy, while the apiserver serves. On run_event it reads:
+--   - the heap: at least the 495,000 pages not all-visible (about 3.9 GB of 6.8 GB), and all 6.8 GB if the table's
+--     relfrozenxid age (124M on 12-01) has passed vacuum_freeze_table_age (150M), which makes the vacuum aggressive;
+--   - the indexes: 3.67 GB on 12-01, 1943's three included. There were 205,000 dead tuples to remove, so expect all
+--     of them to be read; the GIN index is read in any case.
+-- On the TOAST table it reads about 8,600 heap pages (70 MB), and its 107 MB index if it has dead tuples to remove.
+-- It writes too: it marks the heap pages it passes all-visible, up to several GB of them dirtied (data checksums are
+-- off, so marking a page does not put an image of it in the WAL). Autovacuum's cost delay (2 ms per 200) bounds it:
+-- expect minutes. It takes SHARE UPDATE EXCLUSIVE on run_event, which blocks no reader or writer.
+--
+-- NUMBERING
+-- ---------
+-- 1963: main, every project/* and every pushed orbit/* branch used up to 1943, and unlanded local work up to 1951
+-- (scanned 2026-12-01). Not a multiple of 10, and with headroom above both.
+ALTER TABLE "run_event" SET (
+  autovacuum_vacuum_insert_scale_factor = 0,
+  autovacuum_vacuum_insert_threshold = 50000
+);

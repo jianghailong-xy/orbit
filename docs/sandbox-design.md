@@ -1,0 +1,782 @@
+# Orbit Cloud sandboxes: design (v1)
+
+**Status:** **decided** (owner, 2026-12-01): S1 = A; S2–S7 as recommended; S8; after the first review, S9–S13; then
+S14 and S15; after the second review, S16–S18. Nothing built. No board yet.
+
+**Reviews.** Claude Fable 5.2 reviewed this design three times on 2026-12-01:
+- the first draft, against the code at `bf86ae839c` (findings F1–F15);
+- the Ceph and Kubernetes draft, at `a98caeb7e8` (findings N1–N9);
+- the result, at `0f388e0e78`: no blocking problems. Its seven notes are applied, or placed in the spike or the task
+  that meets them, and its build plan is §14.
+
+Every finding is folded in below.
+
+An agent in any session of an account, on its Orbit Cloud runner or on a machine the account registered itself, asks
+for a **sandbox**: a container on Orbit Cloud's cluster, of an image it chooses, where it is root. It opens a shell
+there with `orbit sandbox exec`, copies its checkout in, starts the services its tests need and runs them, and cites
+the result as it cites any `bg_run` job. When it is done, the sandbox stops. Its whole filesystem stays on its own Ceph
+RBD volume for 30 days, and any session of the account can wake it by its id, with the same files, packages and data.
+The owner sees the account's sandboxes on the session, can stop them, and can delete them.
+
+The problem it solves: on a self-hosted runner with Docker, an agent verifies its work with the machine's own Docker
+(a real Postgres, another distribution, `apt install`). On Orbit Cloud it cannot: the managed runner is locked down on
+purpose, and so "run the integration tests" ends at "I could not start the database". A registered machine may lack
+Docker, run another OS, or be one the owner does not want an agent to install things on. The same sandbox serves it.
+
+## Owner decisions (2026-12-01)
+
+| # | Question | Decision |
+| --- | --- | --- |
+| S1 | How much power inside a sandbox | **A**: root inside a container run under **gVisor** (`runsc`). No nested Docker in v1. A microVM with nested Docker is v2. A privileged container is ruled out. |
+| S2 | Lifetime | Started by a session (or by the owner, S17). **Stops** with that session, at its TTL (default 2 h, extendable to 8 h per run), or when idle (S12). A running sandbox keeps the runner awake. What happens to its storage is S13. |
+| S3 | Getting code in | `seed: checkout` at create, and `orbit sandbox cp` both ways. No shared mount. |
+| S4 | Quota and approval | No card inside the account's quota (2 running sandboxes; per-sandbox ceilings; within the sandboxes' share, §5). Refused in Plan and Don't Ask. Over quota is a refusal, not a queue. |
+| S5 | Images | Any public image up to a size ceiling, resolved and recorded by digest, plus a default `orbit-sandbox` image with common toolchains and services. |
+| S6 | Network | Public internet and DNS only. No private address, not the node (by any of its addresses), not Ceph, no other sandbox, no runner. |
+| S7 | Where | Sandboxes **run** only on Orbit Cloud's cluster, behind their own switch, off by default. Who may **use** them is S15 and S18. |
+| S8 | CLI | Every command is under `orbit sandbox`; there is no `orbit ssh`. A shell is `orbit sandbox exec`. |
+| S9 | Who can use a sandbox | **The account.** A session's calls carry its runner's token, which every session on that runner shares (on the managed runner, every Cloud session of the account), so a per-session boundary cannot be enforced. Any session of the account may exec, copy, wake, extend, stop or delete any of its sandboxes. The session id records who did it and which session a run belongs to. |
+| S10 | Commands across a deploy | An **in-sandbox supervisor** runs each command and records its pid, output and exit status. A client that loses its connection reattaches. `bg_kill` kills by command id. |
+| S11 | Owner surface in v1 | The session panel's **Sandboxes** row with **Stop** and **Delete**, on web, in v1. The terminal and the other clients come in v1.1. |
+| S12 | Idle | A sandbox is idle only when no command runs in it, no client is attached, **and** the session it runs for (if any) has no turn and no job. After 15 idle minutes it stops. |
+| S13 | Storage and wake | A stopped sandbox keeps its **whole filesystem** for **30 days** after its last stop. If no session wakes it in that time, it is deleted as it lies, without being started. **`sandbox_wake <id>`** starts it again on that filesystem. Processes do not survive a stop. `sandbox_delete` deletes at once. |
+| S14 | Where storage lives | **On Ceph RBD.** Each sandbox's filesystem is one Ceph-CSI PVC. So v1 is the **Kubernetes backend** (production on .3). The Docker backend gets no sandboxes for now (§4.6). |
+| S15 | Self-registered runners | Sessions on a machine the account registered itself (`orbit` on its own Mac, Linux or Windows machine) use sandboxes exactly as Cloud sessions do: same tools, CLI, `bg_run {sandbox}`, quota and account boundary. The sandbox still runs on Orbit Cloud's cluster. |
+| S16 | Filesystem layout | **The whole volume, chrooted.** The image is copied onto the PVC once. Every run mounts the PVC whole, and the supervisor chroots into it, so every file and directory the agent makes is kept. To mount `/proc`, `/sys` and `/dev` inside it, the run container gets **`CAP_SYS_ADMIN`**, inside gVisor's own kernel. The supervisor drops it from every command it runs. |
+| S17 | Calls with no session | **The owner's path.** A CLI call that names no session is the owner's own terminal, as it is for every other CLI write. It may create and wake sandboxes. Such a sandbox runs for no session: idle counts only its commands and attached clients, and the TTL still applies. |
+| S18 | Eligibility | **The managed runners' rule:** every enabled account, open sign-up included (`EVERY_ACCOUNT` within `enabledAccountsOnly`, `managed-runner-eligibility.ts`). The per-account caps and the sandboxes' budget bound what one account can take. |
+
+## 1. Today
+
+- **The runner cannot start a container.** uid 10001, read-only root, every capability dropped, `no-new-privileges`,
+  no Docker socket, no device, no host directory
+  ([self-hosting: Isolation and its limits](self-hosting.md#isolation-and-its-limits), `runner-pod.yaml.example`).
+  Nothing in that profile changes; this design adds Pods beside it.
+- **Production, on .3** ([deployment record](managed-runner-k3s-xfs-deployment.md)):
+  - single-node k3s v1.37;
+  - Ceph Tentacle with one monitor, one manager and two HDD OSDs, pool `kubernetes` at size 2 / min_size 1. They run
+    on **10.66.0.2** (LAN 192.168.1.12), not on .3: a probe on 2026-12-01 found no Ceph port open on .3, although the
+    deployment record says Ceph shares the runner node;
+  - no NetworkPolicy in any namespace, although kube-router's policy chains are loaded. From a runner Pod the probe
+    reached the Ceph monitor, the Kubernetes API, the kubelet, the registry at 10.66.0.1:5000, SSH on other hosts and
+    the LAN router. Runner egress is outside this design (Q9), but it is why §4.4 must hold from a sandbox's first
+    second;
+  - Ceph-CSI v3.18.2 with Orbit's XFS reflink patch, mounted with `rbd-nbd`;
+  - StorageClass `runner-data-xfs`, with `reclaimPolicy: Retain`;
+  - runners in namespace `orbit-cloud`, with 10 TiB usable and 1 TiB headroom budgeted for runner volumes;
+  - the admission webhook `orbit-cloud-runner-pods`: Pod CREATE and UPDATE in that namespace, `failurePolicy: Fail`,
+    served by the apiserver at its public URL (`deploy/managed-runner/admission/pod-admission-webhook.template.json`).
+- **What exists to build on:**
+  - The Kubernetes backend (`kubernetes-backend.ts`) makes PVCs and Pods in one namespace and checks
+    VolumeAttachments before a volume is used again. Its client is one kubeconfig context and namespace, and allows
+    "no exec" (`kube-client.ts:1-8`, `kube-http-client.ts:26-33`).
+  - Capacity and admission (`managed-runner-capacity.ts`, `managed-runner-admission.ts`) reserve CPU, memory,
+    ephemeral storage, Pods, attachments and active users per mapping (`managed-runner-capacity.ts:26-33`). Rows are
+    keyed per cluster and namespace and taken with conditional UPDATEs (`:157-175`).
+  - The sleep rule asks what work a runner holds before it sleeps (`ManagedRunnerWork`, `managed-runner-work.ts`).
+  - The browser's switch (`managed-runner-browser-gate.ts`) and its WebSocket viewer (`browser-viewer.ts`) are the
+    pattern for a Cloud-only feature with a live owner view.
+  - The `bg_run` gate (`src/runner-go/background_gate.go:79-99`) refuses jobs in Plan and Don't Ask, shows a card in
+    Default and Accept Edits, and starts them in Auto and Bypass.
+  - Sessions record the owner's chosen mode (`Session.permissionMode`) and the mode the engine reports
+    (`actualPermissionMode`) (`schema.prisma:2242-2248`).
+  - The runner's Go client already opens authenticated WebSockets (`link_client.go`).
+- **What does not exist:**
+  - No gVisor runtime on .3 or in the lab.
+  - No NetworkPolicy in this repository for managed-runner Pods, and the deployment record does not say whether k3s's
+    policy controller is on. The host firewall (`deploy/managed-runner/firewall/`) guards the Docker backend's
+    bridge, not Pods.
+  - No way into a container except a runner's link, whose streams go only from the gateway into a runner
+    (`StreamOpen`, `contracts/runner-link/v1/runner_link.proto`).
+  - The gateway's `/api/` location caps bodies at 30 MB and clears `Connection`, so it passes neither a WebSocket
+    nor a large upload (`gateway/nginx.conf:236`, `:265`).
+  - **The CLI's session is a header, not a proof.** It authenticates with the runner's token. The session it names
+    comes from `ORBIT_SESSION_ID`, and a process with no session sends none, which the control plane reads as the
+    owner's own terminal (`src/runner-go/transport.go:1656-1662`, `background_job.go:461-470`).
+
+## 2. Shape
+
+```
+agent on any runner of the account (managed, or registered by the account), or the owner's own terminal
+  ├─ sandbox_create / _wake / _stop / _delete / _extend / _list  ── MCP or CLI ──▶ apiserver
+  │                                                                          │ admission (sandbox share, quota)
+  │                                                                          ▼
+  │                       Kubernetes, namespace orbit-cloud-sandboxes ──▶ PVC (Ceph RBD) + Pod (gVisor, supervisor)
+  ├─ orbit sandbox exec <id> [-- cmd] ── WebSocket, gateway ──▶ apiserver ──▶ pods/exec ──▶ supervisor ──▶ chroot
+  ├─ orbit sandbox cp …               ── the same WebSocket ──▶ apiserver ──▶ pods/exec (tar) ──▶ supervisor
+  └─ bg_run {sandbox: <id>, …}        = a runner job whose process is `orbit sandbox exec <id> -- …`
+
+owner (web) ── session panel: Sandboxes ── Stop · Delete   (terminal: v1.1)
+```
+
+**Exec goes through Kubernetes, not through a link.** The apiserver opens `pods/exec` and relays its bytes. A daemon
+in the sandbox that dials Orbit was rejected:
+
+- with `pods/exec`, a sandbox needs no route to Orbit, so its egress is narrower than a runner's (S6);
+- no Orbit credential ever sits in a container where unknown code runs as root;
+- the link gains no new kind of peer.
+
+The cost: exec bytes pass through the Kubernetes API server. At 2 running sandboxes per account that is small.
+
+**Every command runs under the supervisor (S10).** `orbit-sandbox-init` is a small static binary and the sandbox's
+PID 1. An exec never runs the agent's command directly. It runs `/.orbit/init ctl run|attach|kill|status|tar-in|
+tar-out|df`, which asks PID 1 over a unix socket to act. So:
+- a command outlives the connection that started it;
+- its output is in a file a later attach replays from an offset;
+- its exit status can be read after a deploy;
+- a kill is a kill of its process group.
+
+**The filesystem is the PVC, not the container (S16).** Kubernetes cannot stop a container and keep its writable
+layer. So the image is copied onto the sandbox's PVC once, and every run mounts the PVC and chroots into it. A stop
+deletes the Pod; the PVC, and with it every file the agent installed or wrote anywhere, stays.
+
+## 3. The switch
+
+| Variable | Read as | Effect |
+| --- | --- | --- |
+| `ORBIT_MANAGED_RUNNERS_ENABLED` | existing gate (`managed-runner-gate.ts`) | no managed runners, no sandboxes |
+| `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED` | new, the browser switch's strict table: absent, empty or `false` = off; `true` = on; anything else = off and one warning in the apiserver's log | on only if the first is also on, **and** the managed-runner profile's backend is Kubernetes |
+
+- **Read once, like the browser gate.** Neither the install nor an upgrade writes it. With the switch off, or under
+  the Docker backend, no session is offered the sandbox tools and every sandbox route answers 404. Under the Docker
+  backend with the switch on, the apiserver logs one warning that sandboxes need the Kubernetes backend (S14).
+- **The sweep (§6) runs whenever managed runners are on,** switch on or off. With the switch off it stops every
+  running sandbox (`SWITCHED_OFF`), refuses wakes, and keeps purging stopped ones on their 30-day clock.
+- **Runtime readiness** is a live fact, and what it checks is behaviour, not only the objects being there.
+  - Every minute, the manager checks that the profile's `RuntimeClass` and the sandbox StorageClass exist.
+  - Every 10 minutes, and after every apiserver start, it runs a **canary Pod** in the sandbox namespace, under the
+    same runtime class and NetworkPolicy. The canary must be refused at every target in the profile's
+    `sandboxProbeTargets` (§4.4) and at the cluster's DNS service, and must reach a public address and the profile's
+    resolvers.
+
+  While any check fails, `sandbox_create` and `sandbox_wake` are refused with `SANDBOX_RUNTIME_MISSING`,
+  `SANDBOX_STORAGE_MISSING` or `SANDBOX_NETWORK_UNPROVEN`. The switch itself is unchanged.
+
+## 4. The sandbox
+
+### 4.1 Namespace, identity and admission
+
+- **Namespace `orbit-cloud-sandboxes`,** separate from the runners' `orbit-cloud`.
+- **Its own ServiceAccount and Role** for the manager. The Role allows, in that namespace only:
+  - Pods: get, list, watch, create, delete;
+  - PVCs: get, list, create, delete;
+  - `pods/exec`: the verb a WebSocket exec needs on this Kubernetes version (Q7).
+
+  The runners' Role is unchanged and has no exec, so the apiserver can never exec into a runner Pod.
+- **The admission webhook** (the existing `/api/managed-runner/admission`) gains two configurations.
+  - **Sandbox Pods: a whitelist driven by the `ManagedSandbox` row,** as the runner guard is driven by its mapping.
+    A Pod CREATE or UPDATE in `orbit-cloud-sandboxes` is allowed only from the manager's identity, only with a name a
+    row expects, and only in one of two exact shapes (§4.3).
+    - **An unpack Pod** has the row's digest, the unpack command, the row's claim and one `emptyDir`, and no added
+      capability.
+    - **A run Pod** has the base image, a read-only root filesystem, the row's claim, `CAP_SYS_ADMIN` as its only
+      added capability, and nothing else added.
+    - **Both** must have:
+      - the gVisor runtime class;
+      - `automountServiceAccountToken: false` and `enableServiceLinks: false`;
+      - `dnsPolicy: None` with the profile's resolvers;
+      - requests and limits.
+    - **Neither** may have a host path, a host namespace, a privileged container or ephemeral containers.
+
+    Everything else is refused, the canary of §3 included unless it matches its own fixed shape.
+  - **`pods/exec`:** CONNECT is refused outside `orbit-cloud-sandboxes`. The configuration's `matchConditions`
+    restrict it to the manager's identity, so an operator's own `kubectl exec` is never sent to Orbit and keeps
+    working when Orbit is down.
+- **Build list for the manager:** a second profile context (cluster, namespace and identity for sandboxes) and a
+  WebSocket transport in the Kubernetes client for `pods/exec`.
+
+### 4.2 Storage on Ceph RBD (S14)
+
+- **One PVC per sandbox,** `sandbox-<id>`, of `diskGiB` (default 10, ceiling 20), labelled with the sandbox and the
+  deployment. Its StorageClass, `sandbox-data-xfs`, is the runners' class but for two settings:
+  - same pool, Ceph-CSI build, XFS, `rbd-nbd` mounter and mount options;
+  - `reclaimPolicy: Delete`, so the purge removes the RBD image with the claim;
+  - `reflink` is not needed.
+- **The size is a hard limit.** A full sandbox gets "No space left on device", as a full disk does. It is not
+  stopped. `ctl df` reports the usage that `sandbox_list` and the panel show.
+- **What it holds:**
+
+  | Path on the PVC | Is | Holds |
+  | --- | --- | --- |
+  | `rootfs/` | the sandbox's `/` (S16) | the image as copied, then every change the agent makes anywhere: packages, new top-level directories, `/tmp`, `/work` |
+  | `orbit/` | the supervisor's state, outside the chroot | command records and output (§8) |
+
+- **The manager reads nothing from the PVC.** What it needs from the image (environment, working directory) comes from
+  the registry and is kept on the row (§4.5). A sandbox can rewrite anything on its own volume, and no decision
+  outside the sandbox ever depends on it.
+- **Durability is the runners' durability.** Ceph keeps two copies on two disks of one host (10.66.0.2). A disk can
+  fail without loss; that host cannot. A sandbox's storage is no safer than a runner's, and nothing backs it up.
+- **On a stop,** the Pod is deleted and the PVC kept. Before a wake creates the next Pod, the manager waits until the
+  volume's previous VolumeAttachment is gone, as it does for a runner's volume.
+
+### 4.3 Pods
+
+**First start: the unpack Pod.** A run of the requested image that copies the image onto the PVC and exits:
+- runtime class gVisor, `restartPolicy: Never`, no service-account token, `enableServiceLinks: false`;
+- an init container from `orbit-sandbox-base` copies `orbit-sandbox-init` into an `emptyDir`;
+- the main container is the requested image, by digest, with its command replaced by
+  `/orbit-bin/init unpack --to /target/rootfs`. The PVC is mounted at `/target`;
+- **what it copies:** all of `/` on the container's own root filesystem, one filesystem only. It skips:
+  - `/proc`, `/sys` and `/dev`;
+  - the `emptyDir` and the PVC;
+  - what the kubelet mounts: `/etc/hosts`, `/etc/resolv.conf`, `/etc/hostname`, `/dev/termination-log`.
+
+  It keeps owners, modes, hard links, symlinks, extended attributes and file capabilities, and top-level files as
+  well as directories;
+- its requests are within the sandbox's own reservation (§5).
+
+A static copier runs in any image, with or without a shell or `tar`. An image that does not fit in `diskGiB` fails here
+with `IMAGE_TOO_LARGE`.
+
+**Every run: the run Pod.**
+- runtime class gVisor, `restartPolicy: Never`, no service-account token, `enableServiceLinks: false`;
+- `dnsPolicy: None`, with the profile's public resolvers (§4.4);
+- image `orbit-sandbox-base`: `scratch` plus `orbit-sandbox-init` at `/.orbit/init`, shipped with each release and
+  never pulled from a user's registry;
+- the PVC mounted whole at `/.orbit/vol`;
+- `readOnlyRootFilesystem: true`, so a command that leaves the chroot cannot replace `/.orbit/init`, which the next
+  `pods/exec` would run with `CAP_SYS_ADMIN`;
+- user 0, the runtime's default capabilities plus `CAP_SYS_ADMIN` (S16). Kubernetes requires
+  `allowPrivilegeEscalation` to be true with that capability, and it applies inside gVisor's kernel;
+- `terminationGracePeriodSeconds: 30`;
+- requests and limits from the profile: CPU, memory, and a little ephemeral storage for the base root.
+
+**What the supervisor does at start:**
+1. It mounts, under `/.orbit/vol/rootfs`: `proc`; `sysfs`, read-only; `/dev`, bound from the container; a fresh
+   `tmpfs` on `/run`; and the container's `/etc/resolv.conf` and `/etc/hosts`, bound over the image's.
+2. **It proves its egress before it accepts any command.** A connection to every target in `sandboxProbeTargets`
+   must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
+   (6443) on the node's private and public addresses, the Ceph monitor (10.66.0.2:3300 and :6789) and the registry
+   (10.66.0.1:5000). A refusal at an address where nothing listens would prove
+   nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
+   sandbox's network is not yet confined". If they are not refused within 60 s, the supervisor exits, and the sandbox
+   fails with `NETWORK_UNCONFINED`. This closes the seconds before the policy controller programs a new Pod's rules.
+3. Then it serves commands. Each runs chrooted into `rootfs`, in its working directory, with the row's image
+   environment (sent by the manager in the `ctl run` call) and `HOME=/root`. Each has `no_new_privs`, and
+   `CAP_SYS_ADMIN` dropped from its bounding set. A `tty` command gets a pty the supervisor allocates inside the
+   sandbox.
+
+**What the supervisor does at stop:** on SIGTERM it signals every process group, waits 20 s, kills what is left, syncs
+the volume, and exits.
+
+**The chroot is not a boundary.** Root in a sandbox can leave the chroot for the container's own root. That holds only
+the supervisor and its state, which belong to the same sandbox. gVisor is the boundary (§11).
+
+The run Pod never needs the requested image again, so a wake works even if the image left its registry.
+
+### 4.4 Network
+
+- **A NetworkPolicy in `orbit-cloud-sandboxes`,** for every Pod there:
+  - no ingress;
+  - egress only to `0.0.0.0/0`, except:
+    - private (10/8, 172.16/12, 192.168/16), shared (100.64/10), link-local (169.254/16), loopback and reserved
+      ranges;
+    - every entry of the profile's **`sandboxBlockedCidrs`**: the node's public addresses, every other host of the
+      cluster and of Ceph by its public address, and the deployment's own public addresses when it is on the same
+      host;
+  - no IPv6.
+
+  That refuses the node by any address, the Ceph monitors and OSDs, the Kubernetes API, the kubelet, every runner Pod
+  and every other sandbox.
+- **Probe targets.** The profile's `sandboxProbeTargets` lists `host:port` pairs inside the refused ranges that are
+  known to listen (§3, §4.3). The operator keeps it beside `sandboxBlockedCidrs`.
+- **No cluster DNS.** Pods use `dnsPolicy: None` with the profile's public resolvers (`sandboxResolvers`), so a sandbox
+  cannot resolve or reach cluster names.
+- **Enforcement is proven, not assumed.** k3s's embedded policy controller (kube-router) must be on. The canary (§3)
+  and each run Pod's own probe (§4.3) prove the policy holds, and the spike proves it first (§12).
+- **A deployment's public hostname,** when it is not on the node, is a public address. A sandbox can reach it as anyone
+  on the internet can, but holds no credential to use there (§11).
+
+### 4.5 Images
+
+- **Any public image** by reference (`postgres:17`, `ubuntu:24.04`, `ghcr.io/org/img:tag`).
+  - The manager resolves it to a digest from the registry before the unpack Pod, and reads the image's configuration
+    from the registry: its `Env` and `WorkingDir`.
+  - `User`, `Entrypoint`, `Cmd` and `Volumes` are not used. Commands run as root, and a volume path is just a
+    directory on the PVC.
+  - The digest is what runs, and what the receipt and the panel show.
+- **Ceilings:**
+  - at most 4 GiB of compressed layers, read from the registry's manifest before any pull;
+  - a 5-minute pull, measured on the unpack Pod;
+  - and the PVC itself (`IMAGE_TOO_LARGE`, §4.3).
+
+  Private registries are not in v1.
+- **The default image, `orbit-sandbox`,** is built from `deploy/managed-runner/sandbox-image/Dockerfile` and shipped
+  with each release. It holds:
+  - Debian stable, `build-essential`, git, curl, `ca-certificates`;
+  - Python 3, Node LTS, Go;
+  - the PostgreSQL and Redis servers, so the usual test services run without nested Docker.
+- **Node image cache:** a requested image is needed only by its unpack Pod. The kubelet's image garbage collection
+  removes it in time. The operator sets the kubelet's image GC thresholds so that user images cannot fill the node's
+  disk (§12).
+
+### 4.6 The Docker backend
+
+It gets no sandboxes for now (S14). A Docker deployment has no Ceph, and S13's 30-day storage would sit on one
+unreplicated local disk. If Docker deployments want sandboxes later, the first review's Docker findings are where to
+start:
+- a separate sandbox channel process, so the runner channel keeps its "no Docker parameters through" invariant;
+- the firewall's move to a list of bridges;
+- named volumes for image `VOLUME`s;
+- refusing `orbit.*` image labels.
+
+## 5. Resources and admission
+
+- **The sandboxes' share.** The profile gains a sandbox budget, carved out of what the runners use. It covers every
+  dimension the pool counts (`managed-runner-capacity.ts:26-33`):
+  - CPU and memory requests;
+  - ephemeral storage;
+  - Pods;
+  - volume attachments;
+  - the Ceph bytes of all kept sandboxes, running and stopped.
+
+  On .3 it comes out of the runners' budget, which shrinks by the same amount, so a sandbox can never take room a
+  sleeping runner needs to wake. The numbers are Q8. The namespace's ResourceQuota repeats them (CPU, memory and
+  storage requests, Pods, PVCs) as Kubernetes' own lock. Every sandbox Pod, its init containers included, states
+  requests, so the quota admits it.
+- **Its own reservation.** Each `ManagedSandbox` carries its reservation, with the pool's conditional-UPDATE pattern:
+  - compute (CPU, memory, one Pod, one attachment) is reserved on create and on wake, and released in the transaction
+    that marks it `STOPPED` or `FAILED`. The unpack Pod runs within it;
+  - Ceph bytes (`diskGiB`) are reserved on create, and released in the transaction that purges it, or that deletes the
+    PVC of a sandbox that failed before it first ran (§6).
+- **The node.** Each running sandbox adds a gVisor sandbox process and an `rbd-nbd` daemon on the node. Their memory
+  counts against the node. The spike measures both (§12), and the profile's per-sandbox memory
+  request includes them.
+- **Per account:**
+  - at most **2 running** and **5 kept** (running plus stopped);
+  - a create or wake beyond 2 running is refused, and the refusal lists the running ones;
+  - a create beyond 5 kept is refused, and the refusal lists the stopped ones with their purge dates;
+  - creates, wakes, stops and deletes of one account are serialized under a per-account transaction advisory lock, so
+    concurrent calls never pass either cap.
+- **Refused, not queued.** A sandbox that does not fit is refused at once with the reason. No runner or other sandbox
+  is stopped to make room.
+- **No runner needed.** A sandbox runs on the cluster whatever runner the calling session is on (S15). It needs no
+  managed runner awake, and a self-registered machine going offline does not touch it beyond S12's idle rule.
+
+## 6. Lifetime
+
+```
+create: RESOLVING → PROVISIONING (PVC) → UNPACKING → STARTING → SEEDING? → RUNNING ⇄ STOPPING → STOPPED
+wake:                                                STOPPED → WAKING → RUNNING
+STOPPED ─(30 days, or delete)─▶ PURGED
+any state before RUNNING may go to FAILED
+```
+
+**Deadlines.** No state waits forever. A state past its deadline goes to `FAILED`, with the state and the deadline in
+the failure:
+
+| State | Deadline |
+| --- | --- |
+| `RESOLVING` | 1 min |
+| `PROVISIONING` | 5 min |
+| `UNPACKING` | 10 min (the 5-minute pull included) |
+| `STARTING` | 5 min (the egress proof included) |
+| `SEEDING` | 15 min, after which the seed fails as above |
+| `WAKING` | 10 min (the old attachment's release included) |
+| `STOPPING` | 5 min, after which the Pod is deleted with no grace |
+
+**Failures.**
+- **A sandbox that fails before it first ran** (`RESOLVING` to `STARTING`, until its supervisor has accepted its
+  first command) has its PVC deleted at once. A half-copied
+  image is never kept, never counts toward the 5 kept, and can never be woken.
+- **A sandbox that fails in `WAKING`** has run before, so its PVC is kept as for `STOPPED`, and it can be woken again.
+- **A seed that fails** does not fail the sandbox. It goes to `RUNNING` with `SEED_FAILED` recorded and the
+  session told, so the agent can retry with `cp` (§7.1).
+
+**Whom it runs for.** A sandbox runs **for** the session that created it or last woke it. One the owner made or woke
+from their own terminal (S17) runs for no session.
+
+| Stops when | Stop reason |
+| --- | --- |
+| A session or the owner calls `sandbox_stop` | `AGENT` / `OWNER` |
+| The owner presses Stop, or an administrator stops it | `OWNER` / `ADMIN` |
+| The session it runs for ends or is deleted | `SESSION_ENDED` |
+| Its TTL runs out: `ttlMinutes`, default 120, counted from this run's start; `sandbox_extend` adds time up to 8 h per run | `TTL` |
+| Idle for 15 minutes (S12) | `IDLE` |
+| The account is disabled | `ACCOUNT_DISABLED` |
+| The switch is turned off | `SWITCHED_OFF` |
+| Its Pod is gone or failed under it (a node restart among the causes) | `LOST` |
+
+| Purged when | Purge reason |
+| --- | --- |
+| 30 days after its last stop, unless woken before. The PVC is deleted without any Pod being started | `EXPIRED` |
+| A session or the owner calls `sandbox_delete`, or the owner presses Delete | `AGENT` / `OWNER` |
+| The account is deleted | `ACCOUNT_DELETED` |
+
+- **A stop keeps everything on the PVC (S13):** the whole root filesystem as the agent left it, and the supervisor's
+  records. Processes end. A wake starts a new run Pod, and the agent starts its services again.
+- **A wake** (`sandbox_wake <id>`) reserves compute again, waits for the volume's old attachment to go, starts a run
+  Pod on the same PVC, and starts a fresh TTL. It runs for the waking session, which may be any session of the account
+  (S9), or for none (S17). A wake past the purge is refused with "This sandbox was deleted on <date>."
+- **Ending a session never deletes storage.** Its sandboxes only stop.
+- **Idle (S12):**
+  - a sandbox is active while the supervisor runs any command or a client is attached;
+  - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
+  - the session it runs for, if any, also counts while it has a turn running or a job;
+  - a runner that failed, waits for room or went offline (a laptop closed) has no turns, so its sandboxes stop after
+    15 minutes rather than holding the pool for 8 hours.
+- **Notices.** Five minutes before a TTL or idle stop, the session is told, in the way a `bg_run` job reports. A
+  sandbox that becomes `RUNNING` or `FAILED` after `sandbox_create` or `sandbox_wake` wakes its session with the
+  result.
+- **A managed runner stays awake while a sandbox runs for one of its sessions.** `SANDBOX` is a new
+  `ManagedRunnerWork` reason for the sleep decision only, not `WAKING_WORK` (`managed-runner-work.ts:124`). A stopped
+  sandbox holds nothing awake. A sandbox running for a session on a self-registered machine, or for no session, holds
+  no managed runner awake.
+- **A runner restart** leaves the sandbox running; it is a separate Pod. A `bg_run` job in it lives or dies with the
+  runner as every job does: jobs are handed across a runner self-update (`background_job_handoff.go`). If the job's
+  client dies, §8's reattach window applies.
+- **A node restart** ends every run Pod (`LOST`). Every PVC stays; the sandboxes can be woken.
+- **The sweep,** every minute while managed runners are on, for this deployment's objects only (matched by its
+  deployment label on PVCs and Pods):
+  - it writes the row before it makes the PVC or a Pod;
+  - it enforces deadlines, idle, TTL and purge, and stops everything when the switch is off;
+  - it marks `LOST` a running row whose Pod is gone;
+  - **Pods no row knows** are deleted after a 10-minute grace;
+  - **PVCs no row knows are never deleted by the sweep.** After a database restore, or with a second deployment on
+    the cluster, such a PVC may be someone's 30-day data. The sweep reports each one in the apiserver's log and on
+    the administrator's list (v1.1), with its labels and age. Deleting one is an operator's act.
+
+## 7. What the agent gets
+
+### 7.1 Tools
+
+| Tool | Input | Returns |
+| --- | --- | --- |
+| `sandbox_create` | `image?` (default `orbit-sandbox`), `cpu?`, `memoryGiB?`, `diskGiB?`, `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
+| `sandbox_wake` | `id`, `ttlMinutes?` | a receipt at once, state `WAKING`; woken as for create |
+| `sandbox_list` | none | the account's sandboxes, running and stopped, this session's first, with state, disk used, purge date and the session each runs for |
+| `sandbox_extend` | `id`, `minutes` | the new stop time, or a refusal past 8 h for this run |
+| `sandbox_stop` | `id` | a receipt; storage kept until the purge date it names |
+| `sandbox_delete` | `id` | a receipt; stops it if running, then deletes its storage |
+
+- **Where they are offered:** to every session of an eligible account (S18) while the switch is on, on its managed
+  runner and on any machine it registered (S15), once that runner runs a release that has them. An older runner simply
+  lacks them. Against a deployment whose switch is off, a current runner refuses with "This Orbit server has no
+  sandboxes."
+- **The session a call names.** A call that names a session must name a live session of the account that is assigned
+  to the calling runner; otherwise it is refused. A call that names none is the owner's own terminal (S17).
+- **Gate:** `sandbox_create` and `sandbox_wake` are refused in Plan and Don't Ask, with what to do instead.
+  - The **apiserver** checks it from the named session's modes, taking the stricter of `permissionMode` and
+    `actualPermissionMode`, so `orbit sandbox create` and a direct call meet the same rule as the tool.
+  - **This check is best-effort.** A process can drop the session header and arrive on the owner's path (S17), as it
+    can for every other CLI write today (`transport.go:1656-1662`). The engine's own shell permission rules are what
+    decide whether an agent may run `orbit sandbox` at all.
+  - The calls need no card in any other mode (S4): making or waking a sandbox runs nothing. What runs in it is gated
+    where it runs: `orbit sandbox exec` under the engine's shell permission rules, and `bg_run {sandbox}` under its
+    gate (§7.3).
+- **Who can use a sandbox:** any session of the account, and the owner (S9, S17). Another account gets 404 on every
+  route.
+- **`seed: checkout`** is done by the runner once the sandbox is running, as the `SEEDING` step. From a registered
+  machine the bundle and tar go over that machine's own connection. It may fail on its own with `SEED_FAILED`, with
+  the sandbox kept running for a retry by `cp`. It writes into `/work`:
+  - a `git bundle` of the worktree's `HEAD`, cloned there, because a worktree's `.git` is a pointer file that would
+    dangle;
+  - then a tar of tracked changes and untracked files that are not ignored, and the deletions;
+  - at most 2 GiB.
+
+  The tool's description warns that whatever the checkout holds (a `.env` included) goes into the sandbox and stays
+  there up to 30 days after it stops. It also warns that a wake does not reseed: `/work` is as the sandbox left it, so
+  copy newer changes in with `cp`.
+
+### 7.2 CLI
+
+| Command | What it does |
+| --- | --- |
+| `orbit sandbox exec <id>` | An interactive shell (a pty) in the sandbox, in `/work` when it exists. |
+| `orbit sandbox exec <id> -- <cmd…>` | One command, no pty unless `-t`. stdin is forwarded; the exit code is the command's (§8 for a lost connection). `-w <dir>` sets the directory. |
+| `orbit sandbox cp <path> <id>:<path>` / `orbit sandbox cp <id>:<path> <path>` | Copy files or a directory in or out (a tar), at most 2 GiB. |
+| `orbit sandbox create` / `wake` / `list` / `extend` / `stop` / `delete` | As the tools in §7.1, with the same inputs as flags. |
+
+- **Credential:** the CLI calls with its runner's credential and names its session when it runs in one (S9:
+  attribution, not access). Run by the owner in their own shell, it names none (S17).
+- **Copying out:** the sandbox is untrusted, so the CLI extracts only regular files, directories and symlinks that
+  stay inside the destination. It refuses absolute paths, `..`, devices and links pointing out, and enforces the
+  byte and entry caps while it reads the stream, not after.
+  - On Windows it also refuses drive letters, `\`, reserved names (`CON`, `NUL`…) and names that differ only in case.
+  - On macOS it refuses names that differ only in case.
+
+### 7.3 `bg_run` in a sandbox
+
+`bg_run` gains `sandbox: <id>`. The job is an ordinary runner job whose process is `orbit sandbox exec <id> -- …`:
+
+- **No shell re-parse.** The runner builds that argv itself from the agent's command, which runs as `bash -lc
+  <command>` inside the sandbox (`sh -c` when the image has no bash). It never goes through a second shell string on
+  the runner.
+- **Card and rules.** The card shows the inner command, and where it runs is "sandbox `<id>`", not the runner.
+  "Always allow" rules are matched on the inner command, scoped to sandboxes. A rule for `orbit sandbox exec` itself
+  is never offered, because it would allow everything.
+- **Environment.** No runner environment variable is forwarded. The working directory is `/work`.
+- **Unchanged:** the output file, the exit status, `bg_output`, wakes and the TOOL_CALL citation.
+- **`bg_kill`** is done by the runner's job service itself, on every OS. It calls the sandbox's kill for the job's
+  command id, then ends the CLI process. On Windows that end is `taskkill /F` (`session_process_tree_windows.go`),
+  which gives the CLI no chance to act. A connection lost mid-job is §8's reattach.
+
+This is the verification path: the test run an agent cites happened in the sandbox and is recorded as every job is.
+
+### 7.4 Guidance
+
+A `guide` topic, `sandbox`, and one line in the agent instructions, for every session while the switch is on:
+
+> When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there with
+> `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was,
+> but you must start its services again. On your own machine, its Docker is usually faster when it has one.
+
+## 8. The exec path
+
+**Exec:** `GET /api/sandboxes/:id/exec` is a WebSocket. Its query holds:
+- the protocol version (`v=1`);
+- the command (absent: a login shell);
+- `tty` and the starting size;
+- to reattach, a command id and an output offset.
+
+A version the apiserver does not speak is refused with the release that does: "Update this runner to <version> to
+use sandboxes."
+- **Frames are Orbit's own.** The first byte says which: stdin, stdout, stderr, or a JSON control message (resize,
+  started with its command id, exit with its code, killed, error). The apiserver translates to and from `pods/exec`.
+- **A command outlives its connection.** The supervisor keeps the command running and its output in
+  `/.orbit/vol/orbit/exec/<id>/`, at most 256 MiB, deleted 24 hours after exit.
+  - The CLI reattaches with the command id and the last offset it wrote. It retries for up to 10 minutes, which
+    covers an apiserver handover in a deploy.
+  - If no client reattaches within 10 minutes, the supervisor kills the command.
+  - A CLI that reattaches to a command killed that way exits **255** and prints "the command was killed after 10
+    minutes without a client". This happens to a laptop that slept.
+  - A CLI that cannot reach the sandbox at all exits **255** and prints "connection to the sandbox lost; the
+    command's state is unknown".
+
+  Either way, `bg_run` shows a lost transport, not a test failure.
+- **Shared state.** Open execs, their attached clients and `lastExecAt` are rows (`ManagedSandboxExec`) with a
+  heartbeat, so every apiserver sees the same counts. At most 8 execs are attached per sandbox.
+
+**Copies** use the same WebSocket: `orbit sandbox cp` and the seed run `/.orbit/init ctl tar-in <path>` or `tar-out
+<path>` and stream the tar as stdin or stdout, at most 2 GiB. There is no archive route. A request body would meet
+every proxy's body limit between a registered machine and Orbit (Q5); a WebSocket stream does not.
+
+**Gateway:** `gateway/nginx.conf`, `gateway/several-apiservers/server/routes.conf` and the production ingress each
+gain one location, `/api/sandboxes/*/exec`:
+- upgrade passed through;
+- long read and send timeouts;
+- the apiserver pings every 30 s, so a quiet test is not cut at `proxy_read_timeout`.
+
+Whether a CDN or proxy on production's public path limits WebSocket duration or idle time is Q5.
+
+**Auth on these routes:**
+- the calling runner's credential, as every runner call carries it (`transport.go:510-514`; a managed runner adds
+  its managed-instance headers). With a session header, that session must be live, of the account, and assigned to
+  the calling runner (§7.1); without one, it is the owner's terminal (S17);
+- or the owner's web login, as the browser viewer takes it (`?access_token=` on the upgrade).
+
+Personal access tokens and terminal credentials are refused, as the viewer refuses them. Another account, and a
+purged sandbox, get 404.
+
+**Records:** no byte of an exec is logged or stored outside the sandbox. Each command's start and end is recorded:
+which session (or the owner), which sandbox, when, exit code. The command line is not recorded, since it may hold a
+secret.
+
+## 9. Owner surfaces
+
+- **The session panel** has a **Sandboxes** row per sandbox of the account (running first, then stopped). Each shows:
+  - its image and digest, its disk used of its size, its state, and the session it runs for, or "you";
+  - the time left (running) or the purge date (stopped);
+  - **Stop** (running);
+  - **Delete**, with a confirmation that names what is deleted.
+
+  Purged sandboxes stay in the history of the sessions they ran for, with their reasons.
+- **v1:** web, the row with Stop and Delete (S11).
+- **v1.1:**
+  - **Open terminal** (the exec WebSocket with xterm.js) on web;
+  - the row, Stop and Delete on iOS, Android and macOS;
+  - an administrator's list per account with Stop and Delete, and the sweep's unknown PVCs (§6).
+- All copy is English (CLAUDE.md §5).
+
+## 10. Data
+
+`ManagedSandbox`:
+
+- `id`, the public id;
+- `accountId`, `createdBySessionId?`, `runsForSessionId?` (null: the owner's, S17), `createdByRunnerId?`
+  (attribution only), `deploymentId`;
+- `imageRef`, `imageDigest`, `imageEnv`, `imageWorkingDir` (from the registry, §4.5);
+- `pvcName`, `podName`;
+- `cpu`, `memoryMiB`, `diskGiB`, and the reservation it holds: `reservedCpu`, `reservedMemoryMiB`,
+  `reservedEphemeralMiB`, `reservedPods`, `reservedAttachments`, `reservedDiskGiB`;
+- `state`, `stateDeadlineAt`, `stopReason`, `purgeReason`, `failure` (in English, as Kubernetes or the supervisor
+  reported it);
+- `hasRun` (set when its supervisor first accepts a command, at the end of `STARTING`; §6's failure rule reads it);
+- `seedFailure` (the reason a seed failed, if it did);
+- `diskUsedBytes`, `diskMeasuredAt`;
+- `createdAt`, `runStartedAt`, `stopsAt`, `stoppedAt`, `purgeAt`, `purgedAt`.
+
+`ManagedSandboxExec`:
+- `id`, `sandboxId`, `sessionId?`, `tty`;
+- `state` (`RUNNING`, `EXITED`, `KILLED`, `KILLED_UNATTACHED`, `LOST`);
+- `attachedCount`, `heartbeatAt`, `exitCode`, `startedAt`, `endedAt`.
+
+The per-account caps are enforced under a transaction advisory lock on the account (§5). PostgreSQL has no count
+constraint. Purged rows are kept 30 days, then deleted.
+
+## 11. Security
+
+- **The boundary is gVisor.** Root in a sandbox talks to gVisor's own kernel, not the host's.
+  - **What remains** is a flaw in gVisor itself, far smaller than the host kernel's surface but not zero. That is why
+    S1 rules out a privileged Pod, and why nested Docker waits for a microVM (v2).
+  - **`CAP_SYS_ADMIN` (S16)** is a capability of gVisor's emulated kernel, not of the host's. The supervisor uses it to
+    mount inside the sandbox and drops it from every command it runs. It is still more power next to a gVisor flaw
+    than a container without it, which is the cost S16 accepted for keeping the whole filesystem.
+  - **The chroot** is a convenience, not a boundary (§4.3).
+- **Ceph is one network hop away.** The Ceph daemons that hold every account's data run on 10.66.0.2, which .3's Pods
+  reach over the private network today (§1). A sandbox shares .3's kernel with the runners, through gVisor. That makes
+  gVisor and the NetworkPolicy (§4.4) the two locks between a hostile image and that data. The NetworkPolicy refuses
+  every private address, so 10.66.0.2 and 192.168.1.12 among them, and the node by every address. It is proven by the
+  canary and by each Pod's own probe before a command runs. Neither lock may be turned off for a sandbox.
+- **Who may use sandboxes (S18).** Every enabled account, open sign-up included, on any machine it registers (S15).
+  The per-account caps and the sandboxes' budget bound what one account can take.
+- **The account is the boundary between people (S9).** Any session of an account, and its owner, can use any of its
+  sandboxes. No one in another account can.
+- **No Orbit credential enters a sandbox,** and no private route leaves one (§4.4). A sandbox that is broken into holds
+  only what the agent put in it, kept up to 30 days after it stops (S13).
+- **Nothing outside the sandbox trusts its volume.** The manager reads nothing from the PVC (§4.2). The kubelet mounts
+  the PVC whole, with no `subPath` a sandbox could have turned into a link.
+- **What comes back is untrusted.** A command's output enters the agent's context, and a copied-out tar lands on the
+  runner. The extraction rules (§7.2) apply, and the guidance tells the agent to treat sandbox output as it treats
+  any web page.
+- **The manager's new power is limited to one namespace.** It can exec only in `orbit-cloud-sandboxes`. The webhook
+  refuses its exec anywhere else, and admits only Pods a row expects, in the two exact shapes of §4.3 (§4.1).
+- **Load** is bounded by the ceilings, §5's share and caps, and the namespace quota. **Egress abuse** (scanning,
+  mining, spam) leaves from the node's public address, as a runner's can today. The operator's existing policy for
+  runners applies.
+- **Untrusted images** run only inside gVisor, once, to be copied, and never again. The digest is recorded, so what
+  ran is known afterwards.
+
+## 12. Phases and acceptance
+
+**Spike, in the k3s lab with Ceph-CSI, before v1 is built.**
+- Install `runsc` and its containerd shim under k3s, with a `gvisor` RuntimeClass.
+- **Network.** Prove §4.4's policy is enforced under k3s's kube-router for a gVisor Pod. These must be refused: the
+  node by its private and its public address, a Ceph monitor's address, the Kubernetes API, the kubelet, a runner Pod,
+  a private address, and the cluster DNS service. DNS through the public resolvers and a public address must work.
+  Measure how long after a Pod starts its rules take effect.
+- **Copy.** Unpack `orbit-sandbox`, `postgres:17`, `ubuntu:24.04` and `alpine` onto an XFS PVC on `rbd-nbd`, through
+  gVisor's file proxy. Check that hard links, extended attributes and file capabilities survive, and whether
+  containerd mounts an image's `VOLUME` paths as separate filesystems, which "one filesystem only" would skip.
+- **Chroot.** Run them under the supervisor with `CAP_SYS_ADMIN` inside gVisor:
+  - mounting `proc`, `sysfs`, `/dev`, `/run` and the bound files works;
+  - a command cannot mount once the capability is dropped from its bounding set;
+  - a new top-level directory and a top-level file survive a stop and a wake.
+- **Suites.** Run the repo's own suites in the default image: apiserver pg specs against Postgres in the same sandbox,
+  `go test` for runner-go, web vitest. Compare their time with the same suites on a runner, since file I/O under
+  gVisor goes through its gofer to `rbd-nbd`.
+- **Memory.** Measure the memory of the gVisor sandbox process and of `rbd-nbd` per running sandbox.
+- **Wake.** Stop, wake, and check that the files and Postgres data are there.
+
+**v1 (Kubernetes backend, lab then .3):** §3–§8, §10, and §9's v1 row. Before .3: Q2 settled, k3s's policy controller
+confirmed on, `sandboxBlockedCidrs` and `sandboxProbeTargets` written, the kubelet's image GC thresholds set, and Q8's numbers in the profile.
+Accepted when:
+
+1. **Basic flow.** A Cloud session creates a sandbox with the default image and `seed: checkout`. It starts Postgres,
+   runs the apiserver's pg specs with `bg_run {sandbox}`, and the job is cited as a TOOL_CALL. A session on a
+   registered machine on another network (a Mac, and a Windows machine) does the same, including `cp` of 1 GiB both
+   ways. The owner, from their own shell with no session, creates, execs into and stops one (S17).
+2. **Exec.** `orbit sandbox exec <id> -- false` exits 1, and `orbit sandbox exec <id>` gives an interactive shell.
+3. **Wake.** After a stop, `sandbox_wake` from a **different** session of the account finds everything as it was:
+   - the same `/work`, the packages installed with `apt`, and the Postgres data;
+   - a new top-level directory, and a top-level file.
+
+   That holds for a `postgres:17` sandbox and for the default image, and also after a node restart. A wake after the
+   purge is refused.
+4. **Purge.** With the clock moved 30 days, the PVC and its RBD image are gone (`rbd ls` on the pool), and no Pod was
+   started to do it. `sandbox_delete` does the same at once.
+5. **Stops.** Each stop reason in §6's table is produced and recorded, Stop on the web panel among them, and none of
+   them deletes storage. A full disk gives ENOSPC and does not stop the sandbox.
+6. **Deadlines and failures.** A forced stall in each pre-running state ends in `FAILED` at its deadline, with its
+   reservation released. A failure before the first run leaves no PVC; a failure in `WAKING` keeps it.
+7. **Caps.** A third running sandbox, a sixth kept one, and one over a ceiling are refused with §5's reasons. Twenty
+   concurrent creates for one account never pass the caps.
+8. **A deploy mid-job.** An apiserver handover while a `bg_run {sandbox}` job runs, and the job ends with the test's
+   own exit code. With the client killed outright, the command is killed within 10 minutes, and a later reattach
+   reports so. `bg_kill` leaves no process in the sandbox, on Linux, macOS and Windows.
+9. **Isolation:**
+   - another account gets 404 on every route;
+   - a session header naming a session not on the calling runner is refused;
+   - the manager cannot exec into a Pod in `orbit-cloud`;
+   - with Orbit down, an operator's `kubectl exec` into a runner Pod still works;
+   - the webhook refuses a sandbox Pod that differs from §4.3's shapes in any way: another image, another claim, an
+     added capability, a host path, no runtime class, cluster DNS, a service-account token;
+   - create and wake are refused while the RuntimeClass or StorageClass is missing, or the canary fails;
+   - §4.4's egress results hold on .3, including the node's public address;
+   - a run Pod whose egress is not yet confined accepts no command.
+10. **Copy-out.** A hostile tar (`..`, an absolute path, a link pointing out, a device) is refused, on Linux, macOS
+    and Windows.
+11. **Plan mode.** Create from a Plan-mode session is refused through the tool, through `orbit sandbox create`, and
+    through a direct call that names the session.
+12. **Sweep.** A run Pod deleted by hand marks its sandbox `LOST`. A Pod made by hand with the sandbox labels is
+    deleted after the grace. A PVC made by hand is reported and not deleted.
+13. **Switch and backend.** With the switch off, and under the Docker backend, the tools are refused or absent as §3
+    and §7.1 say, on a managed runner and on a registered machine alike. An old runner is refused with the release it
+    needs.
+14. **Runner sleep.** A managed runner does not sleep under a sandbox running for one of its sessions. It sleeps under
+    a stopped one, under one running for a registered machine's session, and under one running for the owner.
+
+**v1.1:** §9's v1.1 surfaces.
+
+**v2:** microVM sandboxes (Kata or Firecracker) with nested Docker and `docker compose`; `orbit sandbox proxy <id>`
+as an SSH `ProxyCommand` for scp, rsync and VS Code Remote; private registries; a sandbox port previewed in the Cloud
+browser; a clone of a prepared PVC for the default image, so its first start skips the unpack.
+
+## 13. Open questions
+
+- **Q2.** Whether .3 can run the gVisor containerd shim under its k3s, and whether k3s's network policy controller is
+  on there. These are for the operator to settle before v1 goes to .3.
+- **Q3.** Whether the operator wants a narrower egress allowance for sandboxes (for example, package mirrors only).
+  S6 says all public addresses until asked otherwise.
+- **Q5.** Whether production's public path (which registered machines use) has a CDN or proxy that limits
+  WebSocket upgrades, duration or idle time.
+- **Q7.** Which RBAC verb a WebSocket `pods/exec` needs on k3s v1.37.
+- **Q8.** The sandbox budget on .3: how much of the 10 TiB usable goes to sandboxes, and the CPU, memory, Pods and
+  attachments all running sandboxes may hold. The node has 8 CPU and 62 GiB and runs up to 32 runners. A starting point for
+  the owner and operator to correct: 1 TiB of Ceph, 4 CPU and 16 GiB of requests, 8 Pods and 8 attachments. The canary (§3) counts in them, and
+  in the namespace's ResourceQuota.
+- **Q9.** Runner Pods on .3 have no NetworkPolicy in this repository (§1). That is outside this design. If the spike
+  finds that their egress is not limited some other way, it is reported as its own task.
+
+Closed questions:
+- Q1, Q4 and Q6 of earlier drafts were closed by S14: storage is the PVC, Kubernetes is the backend, and the Docker
+  channel topology no longer applies.
+- The `subPath` questions of the Kubernetes draft were closed by S16.
+
+## 14. Build plan (v1)
+
+Drafted by Claude Fable 5.2 in its third review. Sizes: S under a day, M 1–2 days, L 3–4 days, XL about a week.
+**CP** marks the critical path.
+
+| # | Task | Delivers | Depends | Acceptance | Size |
+| --- | --- | --- | --- | --- | --- |
+| T1 **CP** | Spike in the k3s lab | gVisor and RuntimeClass on lab k3s; every §12 spike bullet; Q7 answered; probe-target and rule-delay results | none | every spike bullet has a measured result or a recorded difference | L |
+| T2 | Operator and owner inputs | Q2, Q5, Q8, `sandboxBlockedCidrs`, `sandboxProbeTargets`, resolvers, kubelet image GC, written into the deployment record | none (T1 informs Q8) | each value recorded | S |
+| T3 | Schema, switch, profile | `ManagedSandbox`, `ManagedSandboxExec` and migration; the sandbox gate; profile fields; the claim field that offers the tools | none | gate and profile specs; switch half of §12.13 | M |
+| T4 **CP** | Supervisor A | `orbit-sandbox-init`: unpack, PID 1, mounts, egress proof, stop sequence | T1 | unit tests; in a lab Pod a top-level file and directory survive; an unconfined Pod accepts no command | L |
+| T5 **CP** | Supervisor B | `ctl run/attach/kill/status/tar-in/tar-out/df`, output offsets, unattached kill, pty, capability drop | T4 | reattach replays from offset; a kill leaves no process; a command cannot mount | L |
+| T6 | Images and release | `orbit-sandbox` and `orbit-sandbox-base` built and pushed with each release | T4 | both images by digest; Postgres, Node and Go present | M |
+| T7 | Kubernetes client | sandbox-namespace client; PVC and Pod calls; WebSocket `pods/exec` transport | T1, T3 | transport specs; a lab exec round trip | M |
+| T8 | Cluster manifests and admission | namespace, ServiceAccount, Role, NetworkPolicy, ResourceQuota, StorageClass; row-driven Pod whitelist; `pods/exec` CONNECT rule | T1, T3 | §12.9's webhook, manager-exec and Orbit-down bullets, in the lab | L |
+| T9 | Capacity and caps | sandbox pool row, per-sandbox reservation, account caps under the advisory lock | T3 | §12.7's twenty concurrent creates | M |
+| T10 **CP** | Manager lifecycle | registry digest, configuration and size; create, unpack, start, wake, stop, delete, purge; deadlines and failure rules | T3, T4, T7, T9 | §12.4, §12.6; §12.3 without a seed, in the lab | XL |
+| T11 | Sweep, readiness, idle | sweep, `LOST`, orphan Pods, PVC report, canary, TTL and idle, notices, `SANDBOX` work reason, switch-off stops | T10 | §12.5, §12.12, §12.14; the canary bullet of §12.9 | L |
+| T12 | Control routes and auth | create, wake, list, extend, stop and delete routes; the session rule; the mode gate; owner login; 404 for other accounts | T10 | §12.11; §12.9's first two bullets | M |
+| T13 **CP** | Exec relay and gateway | the exec WebSocket, `v=1` frames, exec rows and heartbeat, cap of 8, pings; nginx locations | T5, T7, T12 | §12.2 with a test client; a handover keeps the command alive | L |
+| T14 **CP** | CLI | `orbit sandbox` commands; exec client with reattach and exit 255; `cp` with the extraction rules on three OSes | T12, T13 | §12.2, §12.10 | L |
+| T15 | MCP tools and guidance | six tools, the `guide` topic, the instruction line, the catalog doc | T12 | tool contract tests; absent when the claim field is off | M |
+| T16 **CP** | `bg_run {sandbox}` and seed | argv build, card text and rules, kill by command id, the `SEEDING` step | T14 | §12.8; the seed half of §12.1 | L |
+| T17 | Web panel row | the Sandboxes row with Stop and Delete | T12 | the Stop bullet of §12.5, with payloads from a real apiserver | M |
+| T18 **CP** | Lab acceptance | all of §12.1–14 in the lab, with a registered Mac and Windows machine, and the fixes they need | T1–T17 | every criterion has evidence | L |
+| T19 **CP** | .3 rollout | gVisor on .3, manifests, profile, switch on; §12.1, §12.3 and §12.9 repeated on .3; the operator runbook and the self-hosting section | T18, T2 | §12.9's egress on .3, the node's public address included; the owner's sign-off | L |
+
+- **Critical path:** T1 → T4 → T5 → T10 → T13 → T14 → T16 → T18 → T19.
+- **Waves:**
+  - first: T1, T2 and T3;
+  - after T1 and T3: T4, T7, T8 and T9, then T6;
+  - after T10: T11 and T12, then T13, T15 and T17;
+  - last: T14, T16, T18 and T19, in that order.
+- **Needs the owner or the .3 operator:** all of T2; T1's answers on Q7 and on how long the policy takes to apply;
+  and T19's install, policy-controller check, kubelet GC and budget cut.
+- **Hold point:** if T1 finds that mounts or extended attributes do not work under gVisor as S16 assumes, T4 and T10
+  change shape. They wait for T1's report.

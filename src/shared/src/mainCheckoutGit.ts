@@ -23,6 +23,10 @@ export const MAIN_CHECKOUT_GIT_CAPABILITY = 'main-checkout-git/v1';
  *  Discard button. Go twin: mainCheckoutDiscardCapabilityV1. */
 export const MAIN_CHECKOUT_DISCARD_CAPABILITY = 'main-checkout-discard/v1';
 
+/** Runner capability for the set_identity action and the GIT_IDENTITY_MISSING refusal. Without it the apiserver refuses
+ *  set_identity with MAIN_CHECKOUT_UNSUPPORTED_CODE. Go twin: gitIdentityCapabilityV1. */
+export const MAIN_CHECKOUT_GIT_IDENTITY_CAPABILITY = 'git-identity/v1';
+
 /** The most files a snapshot lists, and counts. Past it the runner stops and sets `truncated`. */
 export const MAIN_CHECKOUT_FILE_LIMIT = 200;
 /** Files the card shows before folding the rest into "and N more". */
@@ -109,7 +113,9 @@ export interface MainCheckoutHeartbeatFields {
 
 export type MainCheckoutRepoHealth = RunnerRepoHealth & MainCheckoutHeartbeatFields;
 
-export const MAIN_CHECKOUT_ACTION_KINDS = ['move', 'commit', 'push', 'rescue', 'discard'] as const;
+/** set_identity answers a GIT_IDENTITY_MISSING refusal: it writes `name` and `email` to the checkout's own .git/config
+ *  (user.name, user.email) and nothing else, never the global config. */
+export const MAIN_CHECKOUT_ACTION_KINDS = ['move', 'commit', 'push', 'rescue', 'discard', 'set_identity'] as const;
 export type MainCheckoutActionKind = (typeof MAIN_CHECKOUT_ACTION_KINDS)[number];
 
 /** POST /workspaces/:id/main-checkout/actions. */
@@ -125,6 +131,9 @@ export interface MainCheckoutActionRequest {
   message?: string;
   /** move only: the session whose worktree receives the files. */
   targetSessionId?: string;
+  /** set_identity only: git's user.name and user.email for this repository, each one non-blank line. */
+  name?: string;
+  email?: string;
   /** Client-generated; a repeat with the same id returns the first request's outcome. */
   requestId: string;
 }
@@ -159,6 +168,7 @@ export const MAIN_CHECKOUT_REFUSAL_CODES = [
   'PUSH_FAILED',
   'RESCUE_FAILED',
   'ACTION_FAILED',
+  'GIT_IDENTITY_MISSING',
   'ACTION_IN_FLIGHT',
   'CHECKOUT_NOT_REPORTED',
   'RUNNER_OFFLINE',
@@ -209,10 +219,14 @@ export interface MainCheckoutActionResult {
   behind?: number;
   /** PUSH_*, RESCUE_FAILED, ACTION_FAILED: git's own reason, one line, with credentials and URLs' userinfo removed. */
   gitMessage?: string;
-  /** RUNNER_OFFLINE, TIMEOUT, CHECKOUT_NOT_REPORTED. */
+  /** RUNNER_OFFLINE, TIMEOUT, CHECKOUT_NOT_REPORTED, GIT_IDENTITY_MISSING, set_identity. */
   runnerName?: string;
   /** RUNNER_OFFLINE: minutes since the runner last checked in. TIMEOUT: minutes waited. */
   minutes?: number;
+  /** GIT_IDENTITY_MISSING: the user.name / user.email git already has for `root`, when it has one of them. The form
+   *  asking for the identity starts with these and nothing else. */
+  identityName?: string;
+  identityEmail?: string;
   finishedAt: string;
 }
 
@@ -307,6 +321,9 @@ export interface MainCheckoutResultNotice {
   /** mainCheckoutResultLine(result).text. */
   notice: string;
   result: MainCheckoutActionResult;
+  /** GIT_IDENTITY_MISSING only: the refused action as it was asked. Once set_identity is done a client sends it again
+   *  under a new requestId, and the runner checks its fingerprint as for any action. */
+  retry?: Omit<MainCheckoutActionRequest, 'requestId'>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -353,6 +370,8 @@ export const MAIN_CHECKOUT_COPY = {
   targetBusy: 'Working now — available when this turn ends',
   cleanUpCheckout: 'Clean up checkout',
   discard: 'Discard',
+  chooseFilesFirst: 'Choose files first',
+  moreActions: 'More actions',
 } as const;
 
 export function mainCheckoutCardTitle(fileCount: number, truncated: boolean): string {
@@ -403,6 +422,18 @@ export function mainCheckoutDefaultCommitMessage(files: ReadonlyArray<Pick<MainC
 
 export function mainCheckoutDiscardButton(chosen: number): string {
   return `Discard ${filesCount(chosen)}`;
+}
+
+/** The drawer's ⋯ menu: Move acts on the chosen files, so it says how many. */
+export function mainCheckoutMoveFiles(chosen: number): string {
+  return chosen > 0 ? `Move ${filesCount(chosen)} to a worktree` : MAIN_CHECKOUT_COPY.moveToAWorktree;
+}
+
+/** The drawer's ⋯ menu: Save acts on every uncommitted file, chosen or not, so it says "all" and the total. A count the
+ *  runner stopped at is a lower bound, so it is left out. */
+export function mainCheckoutSaveAllAndClean(total: number, truncated: boolean): string {
+  if (truncated || total < 1) return MAIN_CHECKOUT_COPY.saveAndClean;
+  return total === 1 ? 'Save 1 file to a rescue branch and clean' : `Save all ${total} files to a rescue branch and clean`;
 }
 
 export function mainCheckoutDiscardTitle(chosen: number): string {
@@ -473,6 +504,7 @@ const NOTHING: Record<MainCheckoutActionKind, string> = {
   push: 'Nothing pushed',
   rescue: 'Nothing saved',
   discard: 'Nothing discarded',
+  set_identity: 'Nothing set',
 };
 
 /** ACTION_FAILED: what git could not do. */
@@ -482,6 +514,7 @@ const GIT_VERB: Record<MainCheckoutActionKind, string> = {
   push: 'push',
   rescue: 'save',
   discard: 'discard',
+  set_identity: 'set the name and email',
 };
 
 const CANT: Record<MainCheckoutActionKind, string> = {
@@ -490,6 +523,17 @@ const CANT: Record<MainCheckoutActionKind, string> = {
   push: "Can't push right now",
   rescue: "Can't save right now",
   discard: "Can't discard right now",
+  set_identity: "Can't set the name and email right now",
+};
+
+/** GIT_IDENTITY_MISSING: the git write the action needed first. */
+const IDENTITY_NEEDED_FOR: Record<MainCheckoutActionKind, string> = {
+  move: 'save a rescue branch',
+  commit: 'commit',
+  push: 'commit',
+  rescue: 'save a rescue branch',
+  discard: 'save a rescue branch',
+  set_identity: 'commit',
 };
 
 function line(
@@ -578,6 +622,12 @@ export function mainCheckoutResultLine(
           : ' The main checkout is clean again.';
         return line('ok', `Discarded ${n} from the main checkout.`, `${after} A copy of what it held is on ${r.rescueBranch}.`);
       }
+      case 'set_identity':
+        return line(
+          'ok',
+          `Saved the git name and email for ${r.root}`,
+          ` on ${r.runnerName ?? 'the runner'} to that repository's .git/config only.`,
+        );
     }
   }
 
@@ -667,6 +717,13 @@ export function mainCheckoutResultLine(
         `${nothing}:`,
         ` git couldn't ${GIT_VERB[r.kind]}${quoted(r.gitMessage)}. The main checkout was left as it was.`,
       );
+    case 'GIT_IDENTITY_MISSING':
+      return line(
+        'refused',
+        `${nothing}:`,
+        ` git on ${r.runnerName ?? 'the runner'} has no name or email for ${r.root}, so Orbit couldn't ` +
+          `${IDENTITY_NEEDED_FOR[r.kind]}. Nothing was changed. Add a name and email to continue.`,
+      );
     case 'ACTION_IN_FLIGHT':
       return line(
         'refused',
@@ -699,6 +756,37 @@ export function mainCheckoutResultLine(
     default:
       return line('refused', `${nothing}.`, '');
   }
+}
+
+// The form under a GIT_IDENTITY_MISSING line: git's name and email for that repository, asked for, never guessed.
+
+export const MAIN_CHECKOUT_IDENTITY_COPY = {
+  name: 'Name',
+  email: 'Email',
+  submit: 'Save and try again',
+  saving: 'Saving…',
+} as const;
+
+/** Under the fields: what is written, and where. */
+export function mainCheckoutIdentityNote(root: string): string {
+  return `Saved as user.name and user.email in ${root}/.git/config only, not your global git config.`;
+}
+
+/** Why a value can't be git's user.name / user.email, or null when it can: non-blank, one line. The runner checks the
+ *  same and refuses with ACTION_FAILED. */
+export function mainCheckoutIdentityFieldError(field: 'name' | 'email', value: string): string | null {
+  if (!value.trim()) return field === 'name' ? 'Enter a name.' : 'Enter an email.';
+  if (/[\r\n\0]/.test(value)) return field === 'name' ? 'The name must be one line.' : 'The email must be one line.';
+  return null;
+}
+
+/** Whether a GIT_IDENTITY_MISSING line still asks for the identity: not once a later set_identity on the same checkout
+ *  is done. */
+export function mainCheckoutIdentityAnswered(
+  refusal: Pick<MainCheckoutActionResult, 'root'>,
+  laterResults: readonly MainCheckoutActionResult[],
+): boolean {
+  return laterResults.some((r) => r.kind === 'set_identity' && r.status === 'done' && r.root === refusal.root);
 }
 
 // Board 01 B, after the fact: a card whose changes were moved, saved or are gone keeps its text and loses its actions.

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RunnerEngineHealth, RunnerInstallState } from '@orbit/shared';
 import { EngineRows } from './RunnerEngines.test-rows';
@@ -53,6 +53,11 @@ const runner = (over: Partial<Runner> = {}): Runner => ({
 });
 
 let root: Root | null = null;
+let path = '';
+function LocationProbe() {
+  path = useLocation().pathname;
+  return null;
+}
 let host: HTMLDivElement | null = null;
 let sent: Array<{ method: string; path: string; body?: unknown }> = [];
 
@@ -94,6 +99,7 @@ function mount(box: Runner) {
       <MemoryRouter initialEntries={['/infrastructure']}>
         <QueryClientProvider client={qc}>
           <EngineRows />
+          <LocationProbe />
         </QueryClientProvider>
       </MemoryRouter>,
     ),
@@ -130,10 +136,18 @@ describe('DeepSeek Harness on a machine’s card', () => {
       status: 'Uses API keys',
       tone: 'orbit-badge-default',
       hint: null,
-      buttons: [],
+      buttons: ['Add key'],
     });
     // No quota of the machine's to show: its sessions spend DeepSeek keys.
     expect(text(harness(page).querySelector('.re-quota'))).toBe('—');
+  });
+
+  it('opens the DeepSeek key form from Add key, even on a machine that is offline', () => {
+    const page = mount(runner({ online: false }));
+    const add = harness(page).querySelector<HTMLButtonElement>('.re-add-key')!;
+    expect(add.disabled).toBe(false);
+    act(() => add.click());
+    expect(path).toBe('/settings/providers/new/deepseek');
   });
 
   it('is on a runner that predates DeepSeek Harness too, saying it updates itself', () => {
@@ -171,7 +185,7 @@ describe('DeepSeek Harness on a machine’s card', () => {
       meta: null,
       status: 'Not supported here',
       tone: 'orbit-badge-default',
-      hint: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only.',
+      hint: 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only.',
       buttons: [],
     });
   });

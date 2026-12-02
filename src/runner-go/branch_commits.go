@@ -18,6 +18,8 @@ const orbitSavedTrailer = "Orbit-Saved"
 const (
 	orbitSavedSessionEnd   = "session-end"
 	orbitSavedCommitButton = "commit-button"
+	// The work in progress of a session the control plane released for a replacement run (saveReleasedWork).
+	orbitSavedReleased = "released"
 )
 
 // branchCommitsMax is the most commits a report lists, newest first. A branch with more is a moved base rather than

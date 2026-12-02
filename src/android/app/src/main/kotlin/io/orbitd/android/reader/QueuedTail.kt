@@ -92,6 +92,18 @@ internal fun subagentQueuedWakes(queued: List<QueuedTurn>, cancelEnabled: Boolea
         }
     }
 
+/** Whether a message already sent still waits for its turn — the accepted head or the queue — with no echo in the window yet: the
+ * composer's suggestion steps aside for it (web `queuedTurnsOutsideTranscript` with the accepted rows). A receipt is not on its way, and
+ * the coordinator's handoff prompt is not the reader's. */
+internal fun turnsOnTheirWay(rows: List<JsonObject>, events: List<RunEvent>): Boolean {
+    val delivered = events.filter { it.type == "user" }.mapNotNull { it.turnId }
+    return rows.any { row ->
+        if (row.isReceipt() || row.isHandoffNotePrompt()) return@any false
+        val turnId = row.text("turnId")
+        turnId == null || delivered.none { ObjectId.same(it, turnId) }
+    }
+}
+
 /** The queue as the composer's list holds it: every row still waiting, in the listing's order, except one whose echo the window
  * already holds (delivered between the echo and the queue's own re-read) and a receipt or an accepted head. The transcript's tail
  * draws the ones the tray does not hold ([QueuedTurn.inTray]). */

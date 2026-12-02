@@ -191,7 +191,7 @@ export interface WikiMaintainJobDeps {
 
 /** The principal the run writes as: the space's maintenance, with no session and no user (the docs job's own). */
 export function wikiMaintainJobPrincipal(ownerId: string, jobId: string): WikiPrincipal {
-  return { origin: 'maintenance', ownerId, userId: null, sessionId: null, jobId, toolCallId: null, authorKind: 'system' };
+  return { origin: 'maintenance', ownerId, userId: null, sessionId: null, jobId, authorKind: 'system' };
 }
 
 /** The runner the worker's module registers for `maintain`. */

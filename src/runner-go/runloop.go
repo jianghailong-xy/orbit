@@ -784,6 +784,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		CodelessCheckout:   r.CodelessCheckout,
 		CodelessBranch:     r.CodelessBranch,
 		CreateWorkDir:      r.CreateWorkDir,
+		DriveChat:          r.DriveChat,
 		WorkSubdir:         r.WorkSubdir,
 		MergeTarget:        r.MergeTarget,
 		AgentID:            r.AgentID,
@@ -1679,25 +1680,35 @@ func (l *runnerAgentList) snapshot() []RunnerAgent {
 }
 
 // assetRoots is what the slash-asset scan reads: each agent's workDir, tagged with the agent. Never
-// the runner's own workDir (see RunnerConfig.WorkDir): this scan repeats every five minutes.
+// the runner's own workDir (see RunnerConfig.WorkDir): this scan repeats every five minutes. Nor the
+// drive (drive_chat_cwd.go, S7d): its commands and skills are nobody's configuration, and a walk of it
+// would go over the mount every time.
 func (l *runnerAgentList) assetRoots() []assetRoot {
 	var roots []assetRoot
 	for _, a := range l.snapshot() {
+		if onDrive(a.WorkDir) {
+			continue
+		}
 		roots = append(roots, assetRoot{base: a.WorkDir, agentID: a.ID})
 	}
 	return roots
 }
 
 // repoDirs is what the shared-checkout health scan reads: each agent's workDir, and for the reason
-// assetRoots gives, never the runner's own. This scan repeats every minute.
+// assetRoots gives, never the runner's own. This scan repeats every minute. Never the drive either
+// (drive_chat_cwd.go, S7d): a .git at its top level is no repository of the workspace's.
 func (l *runnerAgentList) repoDirs() []agentWorkDir {
 	var dirs []agentWorkDir
 	for _, a := range l.snapshot() {
-		dirs = append(dirs, agentWorkDir{AgentID: a.ID, Dir: a.WorkDir})
+		if !onDrive(a.WorkDir) {
+			dirs = append(dirs, agentWorkDir{AgentID: a.ID, Dir: a.WorkDir})
+		}
 	}
 	l.mu.Lock()
 	for _, d := range l.sessionDirs {
-		dirs = append(dirs, d.agentWorkDir)
+		if !onDrive(d.Dir) {
+			dirs = append(dirs, d.agentWorkDir)
+		}
 	}
 	l.mu.Unlock()
 	return dirs
@@ -1848,6 +1859,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	go runAbandonedCheckoutScans(loopCtx, t, pool)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	// On Windows nothing sends a background runner SIGTERM: `orbit unregister` asks over a pipe instead,
+	// and the request starts the same drain (stop_channel_windows.go).
+	defer listenForStopRequests(machineHome(), func() {
+		select {
+		case sig <- syscall.SIGTERM:
+		default:
+		}
+	})()
 	monitorCtx, stopMonitor := context.WithCancel(context.Background())
 	monitorDone := make(chan struct{})
 	var updateRequested atomic.Bool
@@ -1960,7 +1979,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		hbCommands, hbSkills = commands, skills
 		assetMu.Unlock()
 	}
+	// Which engines are installed and signed in here (started below). Made before the quota probes,
+	// since they read by it while idle, and before the startup work below that spawns engine CLIs of its
+	// own: that work waits for the first probe (awaitFirstEngineProbe).
+	engineHealth := &engineHealthProbe{}
+	firstProbe := engineHealth.probed()
 	go func() {
+		// After the first engine probe, as below: this spawns `claude`, and beside the probe that starts a second
+		// CLI on a Cloud runner's two CPUs for what the probe alone does in a second.
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		// Publish the disk scan first — it's local and instant, so the first heartbeat carries
 		// the machine's own commands/skills without waiting on a process spawn. The CLI's own
 		// registry (built-ins, plugin skills, namespaced commands) is invisible to that scan and
@@ -1983,9 +2010,6 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 
-	// Which engines are installed and signed in here (started below). Made before the quota probes,
-	// since they read by it while idle.
-	engineHealth := &engineHealthProbe{}
 	// Default sign-outs in flight, one per engine (default_sign_out.go).
 	var signOuts defaultSignOuts
 	// Set as default for Claude Code (claude_account_swap_relay.go): once a swap has ended either way the
@@ -2104,6 +2128,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		modelSnapshotMu.Unlock()
 	}
 	go func() {
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		refreshModelCatalog()
 		ticker := time.NewTicker(time.Duration(modelCatalogRefreshHeartbeatTicks) * heartbeatInterval)
 		defer ticker.Stop()
@@ -2117,6 +2142,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 	go func() {
+		awaitFirstEngineProbe(loopCtx, firstProbe)
 		refreshRuntimeDefaults()
 		ticker := time.NewTicker(time.Duration(runtimeDefaultRefreshHeartbeatTicks) * heartbeatInterval)
 		defer ticker.Stop()
@@ -2165,6 +2191,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		agentDirs.rescan()
 		beatNow()
 	})
+	clones.progressed = beatNow
 	// Condition probes (condition_probe.go): the heartbeat answer names them, each runs on its own interval, and
 	// what they read rides the next beat.
 	conditions := newConditionProber(loopCtx)
@@ -2398,13 +2425,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Process ownership loss first. A terminal row can appear in both lists;
 			// marking its exact advertised epoch detaching before a durable cancel
 			// makes that overlap take the no-finalize path.
-			for _, id := range resp.LeaseLostSessionIDs {
-				if snapshot, ok := supervisors[id]; ok {
-					if _, detached := pool.detachExpectedForTakeover(snapshot.supervisor); detached {
-						logln("detaching supervisor after lease ownership changed:", id)
-					}
-				}
-			}
+			applyLeaseLoss(pool, supervisors, resp)
 			// Before the cancel: a coordinator handing over may be heard of here before its inbox hands over the
 			// end turn that says the same (session_keep_work.go). Only a session this process supervises.
 			for _, id := range resp.KeepWorkSessionIDs {
@@ -2582,6 +2603,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					if err := t.mergeResult(req.SessionID, MergeResultRequest{
 						OperationID: req.OperationID, LeaseOwner: req.LeaseOwner,
 						Status: res.Status, MergedSha: res.MergedSha, SourceSha: res.SourceSha, Message: res.Message,
+						Code: res.Code, Root: res.Root,
 						TargetBranch: res.TargetBranch, TargetShaBefore: res.TargetShaBefore,
 						RebaseBaseSha: res.RebaseBase, Conflicts: res.Conflicts,
 						AlreadyMerged: res.AlreadyMerged,
@@ -2667,6 +2689,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					if err := t.commitResult(req.SessionID, CommitResultRequest{
 						OperationID: req.OperationID, LeaseOwner: req.LeaseOwner,
 						Status: res.Status, Message: res.Message, Summary: res.Summary,
+						Code: res.Code, Root: res.Root,
 					}); err != nil {
 						logln("commit-result POST failed for", req.SessionID+":", err)
 						if !isRetryableTransportError(err) {
@@ -2857,7 +2880,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				syncManagedVolume("a checkout cleanup", expandTilde(rc.Root))
 				if err := t.repoCleanupResult(RepoCleanupResultRequest{
 					Root: rc.Root, Status: out.Status, State: out.State,
-					RescueBranch: out.RescueBranch, Message: out.Message,
+					RescueBranch: out.RescueBranch, Message: out.Message, Code: out.Code,
 				}); err != nil {
 					logln("repo-cleanup-result POST failed:", err)
 				}
@@ -3064,6 +3087,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		if job.HelpAsk != nil {
 			// An Ask runs in no workspace and no repository: a scratch folder of help articles (help_ask.go).
 			execDir = prepareHelpAskDir(cfg.ServerURL, job)
+		} else if isDriveChat(job) {
+			// A Drive chat works in the mounted drive, which is never made, checked out or probed here; its uploads
+			// directory is made now, before any engine or job of it starts (drive_chat_cwd.go).
+			execDir = prepareDriveChatDir(job, sessionExecDir(job.WorkDir))
 		} else {
 			execDir = pool.setupSupervisorCheckout(job, sessionExecDir(job.WorkDir), initiallyActive)
 			settleSessionCheckout(job, execDir)
@@ -3101,6 +3128,11 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					return
 				}
 				if pool.isDetaching(live) {
+					// A cold supervisor of a released session ran no engine, but its checkout may hold what an earlier
+					// process left there: that is committed too, as runInteractiveSession does for an active one.
+					if pool.releasedOnDetach(live) {
+						saveReleasedWorkLogged(j.SessionID, j.WT)
+					}
 					return
 				}
 				// A real cancel of a never-activated cold supervisor still needs the
@@ -3786,4 +3818,35 @@ func logln(args ...interface{}) {
 
 func nowISO() string {
 	return time.Now().UTC().Format("2006-01-02T15:04:05.000Z07:00")
+}
+
+// applyLeaseLoss detaches, without finalizing, the supervisor of every session a heartbeat answer says this process
+// no longer holds the lease of: each exact epoch the beat advertised (supervisors), so a delayed answer cannot detach
+// a replacement. A session the answer also names released (releasedSessionIds, session-released-v1) was released by
+// the control plane for a replacement run rather than taken over by a newer process: its supervisor is detached for
+// release, and WIP-commits its checkout onto its branch before it returns. Every other lease loss is a takeover, which
+// commits nothing. A released id the answer does not also name lost is still a lease this process no longer holds.
+func applyLeaseLoss(pool *sessionPool, supervisors map[string]heartbeatSupervisorSnapshot, resp *HeartbeatResponse) {
+	released := make(map[string]bool, len(resp.ReleasedSessionIDs))
+	for _, id := range resp.ReleasedSessionIDs {
+		if released[id] {
+			continue
+		}
+		released[id] = true
+		if snapshot, ok := supervisors[id]; ok {
+			if _, detached := pool.detachExpectedForRelease(snapshot.supervisor); detached {
+				logln("detaching supervisor after its session was released for a replacement run:", id)
+			}
+		}
+	}
+	for _, id := range resp.LeaseLostSessionIDs {
+		if released[id] {
+			continue
+		}
+		if snapshot, ok := supervisors[id]; ok {
+			if _, detached := pool.detachExpectedForTakeover(snapshot.supervisor); detached {
+				logln("detaching supervisor after lease ownership changed:", id)
+			}
+		}
+	}
 }

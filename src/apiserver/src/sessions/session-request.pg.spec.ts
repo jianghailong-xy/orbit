@@ -2355,12 +2355,14 @@ test('a session asks another for a reply, and every request comes to exactly one
       },
     });
     await prisma.workspace.create({ data: { id: lostWorkspaceId, ownerId, runnerId: lostRunnerId, name: 'orbit-lost', enabled: true } });
-    const lostHeartbeat = (at = new Date()) =>
-      prisma.runner.update({ where: { id: lostRunnerId }, data: { lastHeartbeatAt: at } });
+    const lostHeartbeat = (at = new Date(), status: RunnerStatus = RunnerStatus.ONLINE) =>
+      prisma.runner.update({ where: { id: lostRunnerId }, data: { lastHeartbeatAt: at, status } });
     const reaper = new ReaperService(db, realtime as never);
     const reap = async () => {
-      // The machine stops answering; this file's own keeps beating, so only this machine's run is reaped.
-      await lostHeartbeat(new Date(Date.now() - 10 * 60_000));
+      // The machine signs off and stops answering; this file's own keeps beating, so only this machine's run is reaped.
+      // Signed off, not only quiet: a plain conversation whose runner only went quiet is kept rather than reaped
+      // (realtime/unreachable-conversation.ts, reap-then-reconnect.pg.spec.ts), and the reap is what this exercises.
+      await lostHeartbeat(new Date(Date.now() - 10 * 60_000), RunnerStatus.OFFLINE);
       await heartbeat();
       await (reaper as unknown as { sweep(): Promise<void> }).sweep();
     };

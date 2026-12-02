@@ -524,7 +524,11 @@ receipts. The one trap is `autoRunWhenReady`, which is **true by default**.
 ### 3.3 Which timer (since 1.11.0)
 
 The tool descriptions of `schedule_create`, `schedule_wakeup`, `task_create` and `watch_create` carry the same
-choice, by what the person wants:
+choice, by what the person wants. The first question is whose work the checking serves: checking that follows up
+this conversation's own work (verifying a change made or shipped here, watching its rollout land, anything over once
+the result is seen) is `schedule_wakeup` with `recurring: true`, even at a 30-minute interval for days and even when
+the person says "check every N and tell me". A scheduled task is standing work wanted whether or not this
+conversation goes on; each run starts in a new session that knows only its prompt.
 
 | The person wants | The timer |
 | --- | --- |

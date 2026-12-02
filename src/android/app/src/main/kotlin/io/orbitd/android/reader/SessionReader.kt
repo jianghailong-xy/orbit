@@ -163,7 +163,8 @@ import kotlinx.serialization.json.*
 @Composable
 fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRoute, api: DirectoryApi,
     data: DirectoryData, open: (OrbitRoute) -> Unit, leave: () -> Unit = {}, swap: (OrbitRoute) -> Unit = open,
-    /** Drawn inside a page's chat sheet (PageChat): no page bar of its own, the chat's cards with their turns, its composer's chips. */
+    /** Drawn inside a page's chat sheet (PageChat): no page bar of its own, the chat's cards with their turns, the session page's composer and the
+     *  chat's line under it. */
     chat: ReaderChat? = null) {
     // This page shows a conversation, and the store streams the one it shows: selecting it is the reader's own act, so a
     // landing session — which SessionDestination never sends here — is never subscribed to (§2.9 LS6). A reader leaving
@@ -1041,12 +1042,12 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         val head = turnHeads[row.event.seq]?.takeIf { row.event.type == "user" && row.steps.isEmpty() }
                         val held = runnerUpdatingGate?.takeIf { heldSeq != null && row.event.seq == heldSeq }
                         val drawRow: @Composable () -> Unit = {
-                            if (head == null && held == null && !(overflow != null && row.event.seq == overflowSeq)) TranscriptRowView(row, model, live, openLink, row.contains(targetSeq ?: -1), target = targetSeq)
+                            val over = overflow?.takeIf { row.event.seq == overflowSeq && row.steps.isEmpty() }
+                            if (head == null && held == null) TranscriptRowView(row, model, live, openLink, row.contains(targetSeq ?: -1), target = targetSeq, overLimit = over)
                             else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                TranscriptRowView(row, model, live, openLink, row.contains(targetSeq ?: -1), target = targetSeq)
+                                TranscriptRowView(row, model, live, openLink, row.contains(targetSeq ?: -1), target = targetSeq, overLimit = over)
                                 // Under the reader's own message, so it stands at the bubble's right edge, as on iOS and web.
                                 held?.let { RunnerUpdatingFoot(it, runnerUpdatingMachine, Modifier.align(Alignment.End), later = runnerUpdatingLater, runNow = runNow) }
-                                overflow?.takeIf { row.event.seq == overflowSeq && row.steps.isEmpty() }?.let { RunningOverLimitFoot(it, Modifier.align(Alignment.End)) }
                                 head?.let { TurnHeadLine(it, ticking = sessionLive && row.event.seq == newestHead) }
                             }
                         }
@@ -1088,15 +1089,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         items(accepted, key = { "accepted:${it.turnId}" }) { head ->
                             val gate = runnerUpdatingGate?.takeIf { heldHead != null && head.turnId == heldHead.turnId }
                             val over = overflow?.takeIf { head.turnId == accepted.last().turnId }
-                            if (gate == null && over == null) Box(Modifier.testTag("accepted:${head.turnId}")) { TranscriptRowView(TranscriptRow(head), model, live, openLink) }
+                            if (gate == null) Box(Modifier.testTag("accepted:${head.turnId}")) { TranscriptRowView(TranscriptRow(head), model, live, openLink, overLimit = over) }
                             else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Box(Modifier.testTag("accepted:${head.turnId}")) { TranscriptRowView(TranscriptRow(head), model, live, openLink) }
+                                Box(Modifier.testTag("accepted:${head.turnId}")) { TranscriptRowView(TranscriptRow(head), model, live, openLink, overLimit = over) }
                                 // ` · Cancel` beside the tag: the turn withdrawn as the tray's is, its words back in the composer.
                                 val withdraw = heldCancel?.takeIf { it.turnId == head.turnId }?.let { held ->
                                     { composer.withdraw(held.turnId, held.words, steer = false, engine = console.engine) }
                                 }
                                 gate?.let { RunnerUpdatingFoot(it, runnerUpdatingMachine, Modifier.align(Alignment.End), later = runnerUpdatingLater, cancel = withdraw, runNow = runNow) }
-                                over?.let { RunningOverLimitFoot(it, Modifier.align(Alignment.End)) }
                             }
                         }
                         // The reader's own message the server has not drawn yet (docs/mocks/composer-sending-bubble): taken, as the
@@ -1249,7 +1249,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     openTask = { open(OrbitRoute(Destination.TASK, it)) },
                     openRunner = { runner, engine -> open(OrbitRoute(Destination.RUNNER, runner, recordId = "engine:$engine")) },
                     openTranslationSettings = { open(OrbitRoute(Destination.SETTINGS, "sessions")) },
-                    placeholder = chat?.placeholder, chips = chat?.chips) }
+                    placeholder = chat?.placeholder) }
+                    chat?.scope?.invoke()
                 }
             }
         }

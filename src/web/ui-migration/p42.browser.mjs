@@ -713,7 +713,7 @@ test.describe('P4.2 runners', () => {
     await expect(machines.getByRole('heading', { name: 'Already pay for Claude, Codex or Kimi?', exact: true })).toBeVisible();
     await frames(page);
     trace.push(await observe(page, fixtures, 'no runners'));
-    await capture('p42-runners-empty', { register: button(machines, 'Register a machine') });
+    await capture('p42-runners-empty', { register: button(machines, 'Add a machine') });
     await attachTrace(testInfo, trace);
   });
 
@@ -726,7 +726,7 @@ test.describe('P4.2 runners', () => {
     trace.push(await observe(page, fixtures, 'open'));
     await capture('p42-register', { os: page.locator('.runner-os') });
     await page.locator('.runner-os').getByText('Windows', { exact: true }).click();
-    await expect(page.locator('.runner-cmd-text')).toContainText('install.ps1');
+    await expect(page.locator('.runner-cmd-text')).toContainText('install.sh');
     await frames(page);
     trace.push(await observe(page, fixtures, 'windows'));
     await capture('p42-register-windows', { os: page.locator('.runner-os') });

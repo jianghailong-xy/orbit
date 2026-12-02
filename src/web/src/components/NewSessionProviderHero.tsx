@@ -53,6 +53,12 @@ function hexAlpha(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+/** A machine's name inside a sentence: the line may wrap around it but never inside it, at a hyphen
+ *  of `windows-t4-walk`. */
+function MachineName({ name }: { name: string }) {
+  return <span className="np-machine">{name}</span>;
+}
+
 /** Where a new session will run: its workspace and, where the workspace has folders, its folder. */
 export interface NewSessionPlace {
   workspace: { id: string; name: string };
@@ -329,7 +335,7 @@ export function NewSessionProviderHero({
   // default is read, so the move is never silent. The reason's link is the one the blocked line had.
   const from = fellBackFrom?.provider?.unavailable ? fellBackFrom.provider : null;
   // Only a reason this machine has names it (OrbitKit's `fallbackLine` says the same).
-  const where = !from?.fixEngine ? '' : machine ? ` on ${machine}` : ' on this runner';
+  const where = !from?.fixEngine ? '' : machine ? <> on <MachineName name={machine} /></> : ' on this runner';
   const fallbackSummary = fellBackFrom && from && current.provider && (
     <div className="np-summary np-fallback">
       {fellBackFrom.slug === current.slug ? (
@@ -338,12 +344,24 @@ export function NewSessionProviderHero({
             Using <b>{providerNameOn(current.slug, current.provider)}</b>
           </span>
           <span className="np-dot">·</span>
-          {from.regionBlocked && machine
-            ? anthropicUnavailableOn(machine)
-            : `${providerNameOn(fellBackFrom.slug, from)}: ${from.unavailable}${where}`}
+          {from.regionBlocked && machine ? (
+            <span>
+              {anthropicUnavailableOn('')}
+              <MachineName name={machine} />
+            </span>
+          ) : (
+            <span>
+              {`${providerNameOn(fellBackFrom.slug, from)}: ${from.unavailable}`}
+              {where}
+            </span>
+          )}
         </>
       ) : (
-        <span>{`${fellBackFrom.label} can’t run${where}: ${from.unavailable}`}</span>
+        <span>
+          {`${fellBackFrom.label} can’t run`}
+          {where}
+          {`: ${from.unavailable}`}
+        </span>
       )}
       <span className="np-dot">·</span>
       <Link to={fixLink({ slug: fellBackFrom.slug, fixEngine: from.fixEngine, fixHref: from.fixHref })}>
@@ -354,7 +372,7 @@ export function NewSessionProviderHero({
   // Nothing here runs it (board ④): another provider's key is the way out on this machine.
   const cantRunNote = cantRun && (
     <div className="np-cant-run">
-      {machine ? `Nothing on ${machine} can run a session yet.` : 'Nothing on this runner can run a session yet.'}{' '}
+      {machine ? <>Nothing on <MachineName name={machine} /> can run a session yet.</> : 'Nothing on this runner can run a session yet.'}{' '}
       <Link to="/settings/providers">{CLAUDE_REGION_USE_ANOTHER_PROVIDER}</Link>
     </div>
   );

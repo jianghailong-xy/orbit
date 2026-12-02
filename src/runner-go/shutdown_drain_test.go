@@ -346,7 +346,8 @@ func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}
-	body := string(src)
+	// A Windows checkout has CRLF line endings.
+	body := strings.ReplaceAll(string(src), "\r\n", "\n")
 	body = body[strings.Index(body, "func runLoop("):]
 	body = body[:strings.Index(body, "\n}\n")]
 	sequence := strings.Index(body, "left := shutdownSequence{")

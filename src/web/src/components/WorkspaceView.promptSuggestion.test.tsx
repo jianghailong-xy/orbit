@@ -15,14 +15,14 @@ import type { Runner } from './TasksSidePanel';
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn() };
+  return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn(), listQueuedTurns: vi.fn() };
 });
 vi.mock('../lib/transcriptStore', () => ({
   loadTranscript: async () => null,
   saveTranscript: async () => {},
 }));
 
-const { api, getSessionEventPage } = await import('../api');
+const { api, getSessionEventPage, listQueuedTurns } = await import('../api');
 const apiMock = vi.mocked(api);
 const seedMock = vi.mocked(getSessionEventPage);
 const { WorkspaceView } = await import('./WorkspaceView');
@@ -62,6 +62,7 @@ const PARKED = {
 };
 let session: Record<string, unknown> = PARKED;
 let stored: Record<string, string> = {};
+let activeTurns: unknown[] = [];
 
 const SEED = [
   { seq: 10, type: 'user', payload: { text: 'fix the flaky socket test' }, turnId: 'turn-1', ts: '2026-10-08T03:04:00Z' },
@@ -137,6 +138,7 @@ beforeEach(() => {
   FakeEventSource.open = [];
   session = PARKED;
   stored = {};
+  activeTurns = [];
   vi.stubGlobal('localStorage', {
     getItem: (key: string) => stored[key] ?? null,
     setItem: (key: string, value: string) => {
@@ -150,6 +152,8 @@ beforeEach(() => {
   apiMock.mockReset();
   seedMock.mockReset();
   seedMock.mockImplementation(async () => ({ events: SEED, hasMore: false }));
+  vi.mocked(listQueuedTurns).mockReset();
+  vi.mocked(listQueuedTurns).mockImplementation(async () => activeTurns as never);
   apiMock.mockImplementation((path: string) => {
     const reply = (value: unknown) => Promise.resolve(value) as Promise<never>;
     if (path === '/users/me') {
@@ -355,11 +359,34 @@ describe('the composer offers the engine’s suggested next message', () => {
     expect(box().placeholder).not.toBe('');
   });
 
+  // A message held for a full runner is accepted but not yet echoed: no `user` event, the session
+  // still idle, and the bubble it draws takes it out of the queued tail.
+  it('goes once a message is sent, even while it waits for a free runner', async () => {
+    activeTurns = [{ turnId: 'turn-2', placement: 'accepted', content: 'ship it', createdAt: '2026-10-08T03:06:00Z' }];
+    await mount();
+    await waitForUi(() => expect(mounted().textContent).toContain('ship it'));
+    expect(offered()).toBeNull();
+  });
+
   it('offers nothing while a card waits on you', async () => {
     session = { ...PARKED, pendingApprovals: 1, waitingKind: 'OWNER_ITEM' };
     await mount();
     await waitForUi(() => expect(mounted().querySelector('.composer-box textarea')).toBeTruthy());
     // Long enough for the seed to have landed: the transcript shows the turn's reply.
+    await waitForUi(() => expect(mounted().textContent).toContain('the retry now waits for the socket'));
+    expect(offered()).toBeNull();
+  });
+
+  // A message sent into Completed brings the conversation back to Open, so the box still takes one.
+  it('offers it in a Completed session', async () => {
+    session = { ...PARKED, lifecycleState: 'COMPLETED', completedAt: '2026-10-08T03:06:00Z' };
+    await mount();
+    await waitForUi(() => expect(offered()).toBe(SUGGESTION));
+  });
+
+  it('offers nothing in the Trash', async () => {
+    session = { ...PARKED, lifecycleState: 'TRASH', deletedAt: '2026-10-08T03:06:00Z' };
+    await mount();
     await waitForUi(() => expect(mounted().textContent).toContain('the retry now waits for the socket'));
     expect(offered()).toBeNull();
   });

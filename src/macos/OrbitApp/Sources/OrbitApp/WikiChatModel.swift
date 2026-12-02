@@ -58,27 +58,20 @@ enum ChatOrigin: Equatable {
     struct Copy {
         let history: String
         let noHistory: String
-        let emptyHint: String
-        let emptyNote: String
+        /// A new chat's empty state; Drive's panel has none (its examples alone, board drive-chat 03 ②).
+        let emptyHint: String?
+        let emptyNote: String?
         let placeholder: String
-        let chooseWorkspace: String
-        /// Nothing to run a new chat in.
-        let noWorkspace: String
-        /// Under a new chat's empty state while its box is empty.
-        let examples: [String]
     }
 
     var copy: Copy {
         switch self {
         case .wiki:
             return Copy(history: WikiChatCopy.history, noHistory: WikiChatCopy.noHistory, emptyHint: WikiChatCopy.emptyHint,
-                        emptyNote: WikiChatCopy.emptyNote, placeholder: WikiChatCopy.placeholder,
-                        chooseWorkspace: WikiChatCopy.chooseWorkspace, noWorkspace: WikiChatCopy.noWorktree, examples: [])
+                        emptyNote: WikiChatCopy.emptyNote, placeholder: WikiChatCopy.placeholder)
         case .drive:
-            return Copy(history: DriveChatCopy.history, noHistory: DriveChatCopy.noHistory, emptyHint: DriveChatCopy.emptyHint,
-                        emptyNote: DriveChatCopy.emptyNote, placeholder: DriveChatCopy.placeholder,
-                        chooseWorkspace: DriveChatCopy.chooseWorkspace, noWorkspace: DriveChatCopy.noWorkspace,
-                        examples: DriveChatCopy.examples)
+            return Copy(history: DriveChatCopy.history, noHistory: DriveChatCopy.noHistory, emptyHint: nil,
+                        emptyNote: nil, placeholder: DriveChatCopy.placeholder)
         }
     }
 }
@@ -148,8 +141,6 @@ final class WikiChatModel {
     // change groups and overwrite questions, the green check, and the account the device keeps ✕ and the seen marks for.
     /// `GET /drive/chats`, as answered.
     private(set) var driveRead: DriveChatList?
-    /// The owner's workspaces, which Runs in offers beside the server's default (the host lists them).
-    private(set) var workspaceChoices: [WikiChatWorkspace] = []
     /// A chat's change groups, by the storage key of its session id.
     private(set) var driveGroups: [String: [DriveChatChangeGroup]] = [:]
     /// A chat's overwrite questions, by the storage key of its session id.
@@ -169,8 +160,8 @@ final class WikiChatModel {
     /// The cards on screen, by how many views show each: what a nudge re-reads beyond the open chat's.
     @ObservationIgnored private var cardsOnScreen: [String: Int] = [:]
 
-    init(baseURL: URL, tokenStore: TokenStore, origin: ChatOrigin = .wiki) {
-        api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+    init(baseURL: URL, tokenStore: TokenStore, origin: ChatOrigin = .wiki, session: URLSession = .orbitREST) {
+        api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
         self.origin = origin
     }
 
@@ -510,8 +501,7 @@ final class WikiChatModel {
         history?.loading = true
         let read: WikiChatList?
         if origin == .drive {
-            let choices = workspaceChoices
-            read = (try? await api.driveChats(q: asked, offset: offset)).map { DriveChatLogic.hostList($0, choices: choices) }
+            read = (try? await api.driveChats(q: asked, offset: offset)).map(DriveChatLogic.hostList)
         } else {
             read = try? await api.wikiChats(spaceID: spaceID, q: asked, offset: offset)
         }
@@ -617,10 +607,6 @@ final class WikiChatModel {
         attachments = WikiChatLogic.attach(attachments, .files(files))
     }
 
-    func crossFiles() {
-        attachments = WikiChatLogic.attach(attachments, .crossFiles)
-    }
-
     // MARK: a new chat (contract `chat.create`)
 
     /// Where the panel says a new chat will run, from the space's chats read.
@@ -631,7 +617,7 @@ final class WikiChatModel {
     /// Make the chat in `workspaceID` with the composer's first message — the owner's words, the page and the
     /// selection, the files and the toolbar's picks (`WikiChatLogic.createRequest`) — and show it. False when it was
     /// refused, which the panel says.
-    func create(spaceID: String, workspaceID: String, _ first: WikiChatLogic.FirstMessage) async -> Bool {
+    func create(spaceID: String, workspaceID: String?, _ first: WikiChatLogic.FirstMessage) async -> Bool {
         guard !creating else { return false }
         let turn = UUID().uuidString.lowercased()
         let made: String
@@ -640,11 +626,17 @@ final class WikiChatModel {
         do {
             if origin == .drive {
                 // What is not shown is not sent: no chip shown goes as `noFolder` (`createDriveChat`).
-                guard let request = DriveChatLogic.createRequest(first, workspaceId: workspaceID, context: driveContext,
+                guard let request = DriveChatLogic.createRequest(first, context: driveContext,
                                                                  clientTurnId: turn) else { return false }
-                made = try await api.createDriveChat(request).sessionId
+                let answer = try await api.createDriveChat(request)
+                made = answer.sessionId
+                if let read = driveRead, let row = answer.chat {
+                    storeDrive(DriveChatList(workspace: answer.workspace ?? read.workspace, cloud: read.cloud,
+                                             fab: read.fab, chats: [row] + read.chats.filter { $0.sessionId != made },
+                                             more: read.more))
+                }
             } else {
-                guard let request = WikiChatLogic.createRequest(first, workspaceId: workspaceID, context: context,
+                guard let workspaceID, let request = WikiChatLogic.createRequest(first, workspaceId: workspaceID, context: context,
                                                                 clientTurnId: turn) else { return false }
                 made = try await api.createWikiChat(spaceID: spaceID, request).sessionId
             }
@@ -654,6 +646,13 @@ final class WikiChatModel {
             chat = made
             await load(spaceID: spaceID)
             return true
+        } catch APIError.http(let status, _) where origin == .drive && status == 409 {
+            refusal = nil
+            await loadDrive()
+            if DriveChatLogic.composerSeed(driveRead?.cloud) != nil {
+                refusal = WikiChatCopy.sendFailed
+            }
+            return false
         } catch {
             refusal = WikiChatCopy.sendFailed
             return false
@@ -709,16 +708,9 @@ final class WikiChatModel {
 // MARK: - Drive (board drive-chat 02; the web's driveChat.ts, driveChanges.ts, useDriveChanges.ts)
 
 extension WikiChatModel {
-    /// Where a new chat may run besides the server's default: the owner's workspaces, as the host lists them.
-    func setWorkspaceChoices(_ choices: [WikiChatWorkspace]) {
-        guard origin == .drive, choices != workspaceChoices else { return }
-        workspaceChoices = choices
-        if let read = driveRead { storeDrive(read) }
-    }
-
     private func storeDrive(_ read: DriveChatList) {
         if driveRead != read { driveRead = read }
-        let host = DriveChatLogic.hostList(read, choices: workspaceChoices)
+        let host = DriveChatLogic.hostList(read)
         if lists[DriveChatLogic.scope] != host { lists[DriveChatLogic.scope] = host }
     }
 

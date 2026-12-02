@@ -105,8 +105,7 @@ final class TailPinningWiringTests: XCTestCase {
     /// On a phone the question shows only while the reader is off the live tail — scrolled up into
     /// the history, or reading a window opened at a record: at the tail they are following the answer
     /// to what they just asked (the owner, 2026-10-15). It reads the pin the jump-to-latest disc
-    /// reads, so the two can't disagree about where the tail is. The Mac keeps web's band, which
-    /// shows at the tail too.
+    /// reads, so the two can't disagree about where the tail is. The Mac draws no question at all.
     func testThePhonesQuestionShowsOnlyOffTheLiveTail() throws {
         let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         // The question is the nav capsule's fallback when nothing in this conversation waits out of
@@ -118,10 +117,14 @@ final class TailPinningWiringTests: XCTestCase {
         XCTAssertTrue(phone.contains("stickyQuestion(q, proxy: proxy)"), "this is the phone's question")
         XCTAssertTrue(phone.contains("!atBottom || console.detached"),
                       "the phone's question must wait for the reader to leave the live tail")
-        let mac = try section(source, from: ".safeAreaInset(edge: .top, spacing: 0) {\n            if #available(iOS 18, macOS 15, *)",
-                              to: "#endif")
-        XCTAssertTrue(mac.contains("stickyQuestion(q, proxy: proxy)"), "this is the Mac's band")
-        XCTAssertFalse(mac.contains("atBottom"), "the Mac's band shows at the tail too, as web's does")
+        // The Mac pins no question over its conversation: the web has none, and the owner dropped the Mac's band
+        // (docs/mocks/macos-web-alignment, ruling 3). The phone's capsule is the only caller of the sticky question.
+        XCTAssertEqual(source.components(separatedBy: "stickyQuestion(q, proxy: proxy)").count - 1, 1,
+                       "one sticky question, the phone's; the Mac draws none")
+        let chrome = try section(source, from: "private func chrome(_ content: some View, _ proxy: ScrollViewProxy)",
+                                 to: "private func recomputeStuck()")
+        XCTAssertFalse(chrome.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            if #available(iOS 18, macOS 15, *)"),
+                       "no band of the newest question over the Mac's transcript")
     }
 
     /// No scroll-edge effect at the top of the transcript. With the capsule in the bar the phone
@@ -199,9 +202,12 @@ final class TailPinningWiringTests: XCTestCase {
         let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let layout = try section(source, from: "private func transcriptAndBand(", to: "private func composerBand(")
         XCTAssertTrue(layout.contains("if #available(iOS 26.0, *) {\n"
-                                      + "            transcript.safeAreaBar(edge: .bottom, spacing: 0) {\n"
-                                      + "                AnyView(composerBand(console)"),
-                      "on iOS 26 the band floats over the transcript")
+                                      + "            transcript\n"),
+                      "on iOS 26 the transcript runs under the band")
+        XCTAssertTrue(layout.contains(".scrollEdgeEffectHidden(true, for: .bottom)\n"
+                                      + "                .safeAreaBar(edge: .bottom, spacing: 0) {\n"
+                                      + "                    AnyView(composerBand(console).environment(\\.floatsOverTranscript, true))"),
+                      "and the band floats over the transcript")
         let tracker = try section(source, from: "private struct ScrollTracker",
                                   to: "/// Publishes the id of the item currently under")
         XCTAssertTrue(tracker.contains("geo.contentSize.height + geo.contentInsets.bottom"),

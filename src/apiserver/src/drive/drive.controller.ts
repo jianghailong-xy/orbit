@@ -1,6 +1,6 @@
 import {
   Body, Controller, Delete, Get, Headers, HttpCode, HttpException, HttpStatus, Param, ParseIntPipe, Patch, Post, Put, Query, Req, Res,
-  StreamableFile, UseGuards,
+  Optional, StreamableFile, UseGuards,
 } from '@nestjs/common';
 import type { DriveActivityPage } from '@orbit/shared';
 import type { Request, Response } from 'express';
@@ -10,6 +10,7 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
 import { DRIVE_CHUNK_MAX, DRIVE_CHUNK_TOO_LARGE, DriveChunksService } from './drive-chunks.service';
 import { DriveContentService, type DriveContent } from './drive-content.service';
+import { DriveQuotaService } from './drive-quota.service';
 import { DriveUploadsService } from './drive-uploads.service';
 import { FilesService, type DriveUsage } from '../files/files.service';
 import { DriveActivity } from './drive-activity';
@@ -43,6 +44,8 @@ export class DriveController {
     private readonly files: FilesService,
     private readonly syncs: DriveSyncsService,
     private readonly activity: DriveActivity,
+    // DriveModule provides it. A test harness without it reads no Drive quota.
+    @Optional() private readonly quota?: DriveQuotaService,
   ) {}
 
   /** Agents' directory syncs for the upload tray: running ones, those ended in the last day and unhandled failures (S4). */
@@ -67,11 +70,12 @@ export class DriveController {
     return this.syncs.markHandled(user.userId, id);
   }
 
-  // What Files → Storage shows: the drive's share and the rest, each content once (§2.5).
+  // What Files → Storage shows: the drive's share and the rest, each content once (§2.5), and the Drive's quota when it has one.
   @DRIVE_PAT()
   @Get('usage')
-  usage(@CurrentUser() user: AuthUser): Promise<DriveUsage> {
-    return this.files.driveUsage(user.userId);
+  async usage(@CurrentUser() user: AuthUser): Promise<DriveUsage> {
+    const [usage, quotaBytes] = await Promise.all([this.files.driveUsage(user.userId), this.quota?.limitOf(user.userId) ?? null]);
+    return quotaBytes === null ? usage : { ...usage, quotaBytes };
   }
 
   @DRIVE_PAT()
@@ -246,7 +250,7 @@ export class DriveController {
         HttpStatus.PAYLOAD_TOO_LARGE,
       );
     }
-    return this.chunks.putChunk(user.userId, id, idx, (sha256 ?? '').toLowerCase(), req);
+    return this.chunks.putChunk(user.userId, id, idx, (sha256 ?? '').toLowerCase(), req, Number(req.headers['content-length'] ?? 0));
   }
 
   /** Create the file and commit it; sent again after it applied, it answers the same file. */
@@ -285,7 +289,7 @@ export class DriveController {
   @Post('entries/:id/download-link')
   @HttpCode(HttpStatus.OK)
   downloadLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: DriveDownloadLinkDto) {
-    return this.downloadLinks.mint(user.userId, id, dto.versionId);
+    return this.downloadLinks.mint(user.userId, id, dto.versionId, dto.play === true);
   }
 
   /** Download one version, current or replaced. */

@@ -92,7 +92,7 @@ internal object RunnerCopy {
     fun locationViaProxy(place: String) = "📍 $place (via proxy)"
     fun versionTag(version: String) = "v$version"
     fun runningOf(active: Int, max: Int) = "$active of $max running"
-    const val ADD = "Add Runner"
+    const val ADD = "Add a machine"
     const val ADD_FOOTER = "Run one command on the new machine — it installs Orbit, then asks you to confirm it’s yours."
     const val NEEDS_ATTENTION = "Needs Attention"
     const val CAPACITY = "Capacity"
@@ -142,6 +142,8 @@ internal object RunnerCopy {
     const val ENGINES_OFFLINE_FOOTER = "Signing in and updating need the runner online."
     /** DeepSeek Harness has no sign-in: its row, its page and the footer under it say what it runs on instead (board 1 ⑤⑥⑦). */
     const val USES_API_KEYS = "Uses API keys"
+    /** Under DeepSeek Harness's row where it is ready (web's Add key): the web's form for a DeepSeek key, the account's, so offline too. */
+    const val ADD_KEY = "Add key"
     const val DSH_READY = "Ready · each session uses the DeepSeek key it was started with"
     const val DSH_FOOTER = "Orbit keeps DeepSeek Harness updated every 30 min. It has no sign-in: every session runs on a DeepSeek key."
     const val DSH_MANAGED_FOOTER = "Orbit updates DeepSeek Harness with each Orbit release. It has no sign-in: every session runs on a DeepSeek key."
@@ -189,6 +191,11 @@ internal object RunnerCopy {
         "~/.orbit/config.json and it restarts."
     const val REMOVE = "Remove Runner"
     const val REMOVE_FOOTER = "Removes it and its workspaces from your account. Register the machine again to add it back."
+    /** The agent already on that machine does the setup (docs/mocks/add-runner-with-agent); its prompt and Copy prompt are WelcomeCopy's. */
+    const val ASK_AGENT = "Ask the agent on that machine"
+    const val ASK_AGENT_HELP =
+        "Paste this into Claude Code, Codex, or Kimi on the computer you want to add. It installs Orbit, starts it in the background, and opens your browser to confirm the machine belongs to you."
+    const val RUN_YOURSELF = "Or run the command yourself"
     const val ADD_LEAD = "Run this on the machine you want to add. It installs Orbit, then asks you to confirm the machine is yours."
     const val COPY = "Copy"
     const val SHARE = "Share"
@@ -214,7 +221,8 @@ internal object RunnerCopy {
     const val DEVICE_NAME_TAKEN_DETAIL = "Approving gives it a new credential and the old one stops working; its workspaces and history stay. " +
         "A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
-    fun installCommandWindows(origin: String) = "irm $origin/install.ps1 | iex"
+    /** Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL. */
+    const val WINDOWS_NOTE = "Windows isn’t supported yet. Use WSL, and run this Linux command inside it."
     const val REPAIR = "Repair"
     const val SET_A_RESERVE = "Set a Reserve…"
     const val COPY_COMMAND = "Copy Command"
@@ -1889,7 +1897,7 @@ internal object RunnerPage {
     }.getOrNull()?.takeIf { !it.contains("null") } ?: server.trimEnd('/')
 
     fun installCommand(platform: String, origin: String) =
-        if (platform == "Windows") RunnerCopy.installCommandWindows(origin) else RunnerCopy.installCommandUnix(origin)
+        RunnerCopy.installCommandUnix(origin) // Windows: the same command, for WSL (RunnerCopy.WINDOWS_NOTE)
 
     /** The first runner online now that wasn't when the wait began. */
     fun newlyOnline(runners: List<JsonObject>, baseline: Set<String>) = runners.firstOrNull { it.bool("online") == true && it.text("id") !in baseline }

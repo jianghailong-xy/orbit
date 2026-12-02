@@ -475,7 +475,7 @@ func (s *mcpServer) toolDescriptorsFor(subagent bool) []map[string]interface{} {
 	// workflow (subagent_workflow.go); delegate does not depend on that switch.
 	if !subagent {
 		cwd, _ := os.Getwd()
-		tools = append(tools, delegateToolDescriptor(schemaObject, sessionSubagentDefinitions(cwd)))
+		tools = append(tools, delegateToolDescriptor(schemaObject, sessionSubagentDefinitions(cwd)), subagentSendToolDescriptor(schemaObject))
 		if !s.workflowsOff {
 			tools = append(tools, workflowToolDescriptor(schemaObject))
 		}
@@ -789,7 +789,7 @@ func writeCLIFailure(prefix string, err error, mark transportMark, argv []string
 		_, _ = io.WriteString(errOut, text+"\n")
 		return
 	}
-	executable := orbitCLIExecutable()
+	executable := orbitCLIArgvExecutable(orbitCLIExecutable())
 	var capabilities []cliCapability
 	if executable != "" {
 		capabilities = buildCLICapabilities(executable).Capabilities

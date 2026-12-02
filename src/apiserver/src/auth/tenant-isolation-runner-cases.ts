@@ -453,6 +453,15 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
     as: RUNNER,
     request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { message: 'from the census' } }),
   },
+  // A turn id that names no turn of the session is answered DROPPED by the owner's runner; another account's runner
+  // is refused the session first.
+  'POST /runner/sessions/:id/reply-file-wake': {
+    as: RUNNER,
+    request: (of) => ({
+      params: { id: of.runner.machineSessionId },
+      body: { turnId: '00000000-0000-7000-8000-00000000c0de', message: 'from the census' },
+    }),
+  },
   'POST /runner/sessions/:id/scheduled-wakeup': {
     as: RUNNER,
     request: (of) => ({ params: { id: of.runner.machineSessionId }, body: { delaySeconds: 120, reason: 'the census' } }),
@@ -1157,6 +1166,14 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/sessions/:id/turn-complete body turnId': {
     as: RUNNER,
     request: (of, mine) => ({ params: { id: mine.runner.turnSessionId }, body: { turnId: of.runner.shellTurnId, status: 'SUCCEEDED' } }),
+  },
+  // Another account's turn names no turn of the caller's session: answered DROPPED, and nothing is queued.
+  'POST /runner/sessions/:id/reply-file-wake body turnId': {
+    as: RUNNER,
+    request: (of, mine) => ({
+      params: { id: mine.runner.machineSessionId },
+      body: { turnId: of.runner.shellTurnId, message: 'from the census' },
+    }),
   },
   'POST /runner/sessions/:id/events body events[].turnId': {
     as: RUNNER,
@@ -2220,7 +2237,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   // The same handler under /drive and its /documents alias (drive/drive-routes.ts).
   ...Object.fromEntries(underEveryDrivePrefix('GET /drive/dl/:token').map((route) => [route,
     'a download URL the owner\'s Files page minted (POST /drive/entries/:id/download-link, behind the owner\'s login): the '
-    + 'token is the credential, signed with a key of its own and expiring in five minutes, and it names its owner, file '
+    + 'token is the credential, signed with a key of its own and expiring in five minutes (six hours for a video\'s play '
+    + 'URL, which answers with the video\'s type), and it names its owner, file '
     + 'and version itself; the version is read WHERE id, owner and file are the token\'s, and a forged, expired or stale '
     + 'one is the one 404 — drive-download-links.ts:78, :84; nothing in the request but the token names an object — '
     + 'drive.controller.ts:279'])),
@@ -2279,6 +2297,9 @@ export const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
     'GitHub\'s return: the flow is taken by its state\'s hash with one DELETE … RETURNING and must match the browser '
     + 'cookie /integrations/github/start set; it writes only the connection of the account that started that flow. '
     + 'Without a state it only redirects — github-connection.service.ts:151',
+  'POST /auth/apple':
+    'it reaches only the account the Apple identity token names, and that token must be signed by Apple for this app '
+    + 'and carry the hash of the nonce sent with it — apple-login.service.ts:88',
   'POST /auth/google/exchange':
     'the ticket is found by its hash and must come with the code verifier of the flow that made it — '
     + 'google-login.service.ts:455',

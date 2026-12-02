@@ -1,0 +1,134 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9eaee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1f2329}
+.board{width:1760px;padding:40px;background:#f4f5f7}
+h1{font-size:30px;margin:0 0 6px}
+.sub{color:#646a73;font-size:16px;margin-bottom:28px;max-width:1300px;line-height:1.5}
+h2{font-size:21px;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+.n{display:inline-flex;width:28px;height:28px;border-radius:50%;background:#1f2329;color:#fff;font-size:15px;align-items:center;justify-content:center}
+.sec{background:#fff;border-radius:14px;padding:24px;margin-bottom:24px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.row{display:flex;gap:28px;align-items:flex-start}
+.notes{font-size:15px;line-height:1.55;color:#373c43}
+.notes li{margin-bottom:10px}
+.notes h4{margin:0 0 6px;font-size:15px}
+.mark{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#f54a45;color:#fff;font-size:13px;font-weight:600;align-items:center;justify-content:center;margin-right:6px}
+.pin{position:absolute;width:30px;height:30px;border-radius:50%;background:#f54a45;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 0 3px #fff}
+.ring{position:absolute;border:3px solid #f54a45;border-radius:10px}
+.shot{width:100%;border-radius:10px;border:1px solid #dcdfe3;display:block}
+.cap{font-size:13px;color:#646a73;margin:8px 2px 0;line-height:1.45}
+.cap b{color:#1f2329}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid #e6e8eb;padding:9px 10px;text-align:left;vertical-align:top;line-height:1.45}
+th{background:#f7f8fa;font-weight:600;color:#4e5359}
+td.p{font-weight:600;white-space:nowrap}
+.rec{background:#e8f7ee;color:#1a7f3c;font-size:12px;font-weight:600;border-radius:5px;padding:1px 7px;margin-left:6px;white-space:nowrap}
+.tag{font-size:12px;color:#8f959e}
+.callout{font-size:14px;line-height:1.5;background:#fff8e6;border:1px solid #f5d48a;border-radius:10px;padding:12px 14px;color:#5c4a12}
+code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:#f2f3f5;border-radius:4px;padding:0 4px}
+</style></head>
+<body><div class="board">
+<h1>Drive · opening a file full-window</h1>
+<div class="sub">Today only pictures open full-window (board <code>drive-image-preview</code> 01, Q2 A). A text, Markdown, PDF or web page appears only as a small box in the details pane, and a 5-byte <code>c.txt</code> reads like an empty field. You asked for files to open the way a picture does, with no details pane. Below: today, the proposal, where the details go, and three decisions for you. The frames are the real web console with the proposal drawn over the real viewer.</div>
+
+<!-- ① today -->
+<div class="sec"><h2><span class="n">1</span>Today</h2>
+<div class="row">
+  <div style="width:1100px;flex:none">
+    <div class="g2">
+      <div style="position:relative"><img class="shot" src="img/today-txt.jpg">
+        <div class="ring" style="left:405px;top:4px;width:126px;height:42px"></div><div class="pin" style="left:498px;top:52px">1</div></div>
+      <div style="position:relative"><img class="shot" src="img/today-log.jpg">
+        <div class="ring" style="left:405px;top:4px;width:126px;height:136px"></div><div class="pin" style="left:498px;top:146px">2</div></div>
+    </div>
+    <div class="cap"><b>c.txt</b> and <b>build.log</b> selected. Clicking the row selects it, and the content shows only inside the 336 px pane.</div>
+  </div>
+  <ul class="notes" style="list-style:none;padding:0;margin:0">
+    <li><span class="mark">1</span><b>A short file looks like an input.</b> <code>.files-preview-text</code> is a grey box at the top of the pane. Five bytes give one line, which reads as a search field (your screenshot).</li>
+    <li><span class="mark">2</span><b>A long file can't be read there.</b> The box is capped at 360 px high and 300 px wide. A log line is cut at about 40 characters, so you scroll both ways in a small window.</li>
+    <li>Markdown, PDF and HTML behave the same way: a small box in the pane. Nothing opens them bigger except Download.</li>
+    <li>Pictures already open full-window on a click (<code>DriveViewer</code> over <code>ui/ImagePreview</code>), with ←/→, Download and Share link…</li>
+  </ul>
+</div></div>
+
+<!-- ② proposal -->
+<div class="sec"><h2><span class="n">2</span>Proposal: every file with a preview opens full-window<span class="rec">recommended</span></h2>
+<div class="row">
+  <div style="width:1100px;flex:none">
+    <img class="shot" src="img/p-log.jpg">
+    <div class="cap"><b>build.log, one click on the row.</b> The same viewer as pictures, with the same dark backdrop, ✕, ←/→, counter, caption and pill. The stage is a page instead of a picture: monospaced, with line numbers, at reading width (up to 920 px), and it scrolls on its own. No details pane opens behind it.</div>
+  </div>
+  <div class="notes">
+    <h4>How it opens</h4>
+    <ul style="padding-left:18px;margin:0 0 14px">
+      <li>A click on any row with a preview (picture, text/code, Markdown, PDF, HTML) opens the viewer. Enter or Space does the same on the selected row, and so does <b>⋯ → Open</b>.</li>
+      <li>Rows without a preview (zip, docx, video…) work as today: a click selects the row and shows the details pane (④).</li>
+      <li>⌘/Ctrl-click and Shift-click still pick rows without opening them, so you can still attach files to Agents, move or delete them.</li>
+    </ul>
+    <h4>Inside the viewer</h4>
+    <ul style="padding-left:18px;margin:0">
+      <li><b>←/→ pages through every previewable file</b> in the folder in the list's order. The counter becomes "2 / 6" over pictures and documents together, and the zip is skipped.</li>
+      <li>The pill shows <b>Download, Share link… and ⓘ Details</b>. Zoom and rotate appear only on a picture.</li>
+      <li>Text can be selected and copied. ↑/↓ and the wheel scroll the page. Dragging selects text and never pans.</li>
+      <li>Esc, ✕ or a click on the dark area closes the viewer.</li>
+    </ul>
+  </div>
+</div>
+<div class="g3" style="margin-top:22px">
+  <div><img class="shot" src="img/p-md.jpg"><div class="cap"><b>plan.md</b>: rendered Markdown, the same renderer as the pane today, on an 820 px page with 15 px text.</div></div>
+  <div><img class="shot" src="img/p-pdf.jpg"><div class="cap"><b>spec.pdf</b>: the browser's own PDF viewer fills the stage, as the pane frame does today, with its own page scroll, zoom and find. <span class="tag">Drawn as page images here; headless Chromium has no PDF viewer.</span></div></div>
+  <div><img class="shot" src="img/p-html.jpg"><div class="cap"><b>report.html</b>: the page drawn in a sandboxed frame that runs none of its scripts, as today, but wide enough to lay out as a page (up to 1100 px).</div></div>
+  <div><img class="shot" src="img/p-txt.jpg"><div class="cap"><b>c.txt</b> (your file): the same page, so "gamma" is plainly the file's content. A short file doesn't shrink the page, so ←/→ doesn't make the page jump in size.</div></div>
+  <div><img class="shot" src="img/p-dark.jpg"><div class="cap"><b>Dark theme</b>: the page takes the dark surface. PDF and HTML stay as they are drawn.</div></div>
+  <div class="notes" style="font-size:14px">
+    <h4>Limits (unchanged numbers)</h4>
+    <ul style="padding-left:18px;margin:0">
+      <li>Text, code, Markdown and HTML read at most the first 1 MB (<code>TEXT_PREVIEW_BYTES</code>). Past that, a bar at the foot of the page says <i>"Showing the first 1 MB of 3.2 MB. Download it to read all of it."</i></li>
+      <li>A PDF or picture over 30 MB opens the viewer with <i>"Too large to preview (42 MB). Download it to open."</i> and the pill.</li>
+      <li>A read that fails says <i>"Couldn't load the preview."</i> on the page, and ←/→ still works.</li>
+      <li>The file before and after the one shown is read ahead, as pictures are now.</li>
+    </ul>
+  </div>
+</div>
+</div>
+
+<!-- ③ details -->
+<div class="sec"><h2><span class="n">3</span>Where a file's details go once the pane doesn't open (Q1)</h2>
+<div class="row">
+  <div style="width:1100px;flex:none;position:relative">
+    <img class="shot" src="img/p-info.jpg">
+    <div class="ring" style="left:572px;top:628px;width:38px;height:38px"></div>
+    <div class="cap"><b>ⓘ Details pressed</b>: a 340 px panel on the viewer's right with the facts the pane has today (size, last written, by, path, earlier versions, shared) and its ⋯ menu (Rename, Move, Delete…). Download and Share link… stay in the pill. The page moves left to make room, ⓘ stays lit, and paging with the panel open shows the next file's facts.</div>
+  </div>
+  <div class="notes">
+    <p style="margin-top:0">The pane today carries the path, earlier versions (restore) and the ⋯ actions. With the pane gone for these files, those things need another way in.</p>
+    <p><b>A (recommended): ⓘ inside the viewer</b>, as drawn here. Google Drive and OneDrive put a details toggle in their viewer the same way. You never leave the file to check its path or restore a version.</p>
+    <p><b>B: ⋯ → Details on the row</b> opens the pane alone, without the viewer. The viewer stays simpler, but you close the file to see its versions.</p>
+  </div>
+</div></div>
+
+<!-- ④ no preview -->
+<div class="sec"><h2><span class="n">4</span>Files with no preview: unchanged</h2>
+<div class="row">
+  <div style="width:700px;flex:none"><img class="shot" src="img/today-zip.jpg"><div class="cap"><b>archive.zip</b>: a click selects it and the details pane shows the facts, with no preview box. Folders open on a click as today.</div></div>
+  <div class="notes">
+    <p style="margin-top:0">With the proposal, the details pane serves only files the viewer can't show. Its <code>Preview</code> block (the small picture, text, Markdown, PDF and HTML boxes) moves into the viewer and leaves the pane.</p>
+    <div class="callout">This changes pictures too: today, closing the picture viewer leaves the row selected and the pane shows its details. Under the proposal (Q2 A), closing any viewer leaves the row highlighted with no pane, so pictures and documents behave the same.</div>
+  </div>
+</div></div>
+
+<!-- ⑤ decide -->
+<div class="sec"><h2><span class="n">5</span>For you to decide</h2>
+<table>
+<tr><th style="width:220px">Question</th><th>A</th><th>B</th></tr>
+<tr><td class="p">Q1 · A file's details</td><td>ⓘ Details in the viewer's pill opens a facts panel on its right (③) <span class="rec">recommended</span></td><td>⋯ → Details on the row opens the pane alone, without the viewer</td></tr>
+<tr><td class="p">Q2 · After closing the viewer</td><td>The row stays highlighted with no pane, for pictures too (④) <span class="rec">recommended</span></td><td>The pane opens for the row you ended on, as pictures do today</td></tr>
+<tr><td class="p">Q3 · Code files</td><td>Plain monospaced text with line numbers, as drawn <span class="rec">recommended</span></td><td>Syntax colouring by file type, which adds a highlighter library to the web bundle</td></tr>
+</table>
+<p class="notes" style="margin:16px 0 0"><b>Files touched (web):</b> <code>src/web/src/pages/DrivePage.tsx</code> (<code>DriveViewer</code> pages all previewable files, a document stage for text/Markdown/PDF/HTML, ⓘ panel, row click and Enter/Space widened from pictures, <code>Preview</code> leaves <code>DetailsPane</code>), <code>components/ui/ImagePreview.tsx</code> (a stage slot in place of the picture, with zoom and rotate hidden for it), <code>DrivePage.css</code>, plus tests in <code>DrivePage.test.tsx</code>. The shared-link page (<code>SharedDriveFilePage</code>) and the iOS, macOS and Android Drive screens follow in a second step after you OK the web version.</p>
+</div>
+
+</div></body></html>

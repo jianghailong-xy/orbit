@@ -45,6 +45,15 @@ final class QueuedCloneTests: XCTestCase {
         XCTAssertNil(QueuedClone.card(session: other, workspace: try workspace("CLONING"), heard: nil, storedAt: nil))
     }
 
+    func testTheStageOverTheBar() {
+        XCTAssertEqual(QueuedClone.stage(state: .pending, progress: nil), "Queued")
+        XCTAssertEqual(QueuedClone.stage(state: .cloning, progress: nil), "Preparing on GitHub…")
+        XCTAssertEqual(QueuedClone.stage(state: .cloning, progress: 0), "Downloading")
+        XCTAssertEqual(QueuedClone.stage(state: .cloning, progress: 89), "Downloading")
+        XCTAssertEqual(QueuedClone.stage(state: .cloning, progress: 90), "Unpacking")
+        XCTAssertEqual(QueuedClone.Card(state: .cloning, progress: 42, repository: "a/b").stage, "Downloading")
+    }
+
     func testTheSentenceSaysWhereAndWhen() {
         XCTAssertEqual(QueuedClone.sentence(machine: "HPC"), "On HPC. This session starts when the clone is done.")
         XCTAssertEqual(QueuedClone.sentence(machine: nil), "This session starts when the clone is done.")

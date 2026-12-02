@@ -108,6 +108,14 @@ public final class APIClient: @unchecked Sendable {
         return res
     }
 
+    /// Sign in with Apple (`POST /auth/apple`): the server verifies Apple's identity token and answers
+    /// what `login` answers, kept the same way.
+    public func signInWithApple(_ request: AppleSignInRequest) async throws -> LoginResponse {
+        let res: LoginResponse = try await post("auth/apple", body: request)
+        try keepSession(res)
+        return res
+    }
+
     /// Store a new session's tokens, then read them back: the store can drop a write without saying
     /// so (see `TokenNotStoredError`), and half a session — an access token with no refresh token —
     /// would fail later just as silently.
@@ -159,6 +167,9 @@ public final class APIClient: @unchecked Sendable {
     }
     /// Remove the account's profile photo (`DELETE /users/me/avatar`); answers with the account.
     public func removeAvatar() async throws -> User { try await delete("users/me/avatar") }
+    /// Delete the account signed in (`DELETE /users/me`): closed at once — signed out everywhere — and
+    /// its content erased by the answer's `purgeBy`. The caller signs out after.
+    public func deleteAccount() async throws -> AccountClosed { try await delete("users/me") }
     /// The account's profile photo, as its bytes (`GET /users/me/avatar`). Bearer-guarded, so the
     /// app fetches it and draws it itself.
     public func avatar() async throws -> Data {
@@ -517,6 +528,12 @@ public final class APIClient: @unchecked Sendable {
     /// Hard-delete a trashed session and all its data — irreversible (the Trash tab's "Delete
     /// Permanently"). Server: `DELETE /sessions/:id/purge`.
     public func purgeSession(_ id: String) async throws { try await deleteRaw("sessions/\(id)/purge") }
+    /// Empty Trash: permanently delete every session one workspace's Trash lists. Answers how many went.
+    public func emptySessionTrash(workspaceID: String) async throws -> Int {
+        struct Purged: Decodable { let purged: Int }
+        let answer: Purged = try await delete("sessions/trash", query: [URLQueryItem(name: "workspaceId", value: workspaceID)])
+        return answer.purged
+    }
     /// Pin/unpin: personal ordering that floats the session to the top of every list (POST to set,
     /// DELETE to clear). After either the caller refetches the list to pick up the new order.
     public func pinSession(_ id: String) async throws { _ = try await postRaw("sessions/\(id)/pin", body: Optional<Empty>.none) }
@@ -1113,6 +1130,15 @@ public final class APIClient: @unchecked Sendable {
         try await post("owner-requests/\(id)/apply", body: body)
     }
 
+    /// A GIT_IDENTITY card's Save and continue: the server saves the name and email to the repository's .git/config on its
+    /// runner, resumes the paused writes and settles the card DONE. 400 for a blank or multi-line value, nothing sent.
+    public func answerOwnerRequestGitIdentity(_ id: String, _ body: OwnerRequestGitIdentityBody) async throws -> OwnerRequest {
+        var request = try makeRequest("owner-requests/\(id)/git-identity", method: "POST", body: body)
+        // The server waits up to a minute for the runner to save it before answering, so this waits longer than that.
+        request.timeoutInterval = 75
+        return try decoder.decode(OwnerRequest.self, from: try await send(request))
+    }
+
     /// A SETTINGS_CHANGE card's Save changes (design §5.2): writes the proposed values and settles the card DONE. A value
     /// that moved since is refused 409 SETTINGS_STALE and nothing is written.
     public func applyOwnerRequestSettings(_ id: String) async throws -> OwnerRequest {
@@ -1148,6 +1174,43 @@ public final class APIClient: @unchecked Sendable {
     /// The owner's saved secrets, by label: no route returns a value.
     public func accountSecrets() async throws -> AccountSecretList {
         try await get("account-secrets")
+    }
+
+    // Settings → Secrets (the web's lib/accountSecrets.ts): the saved secrets with their dates and live copies, every
+    // copy on a machine, and the page's four writes. No answer carries a value.
+
+    /// The saved secrets as the Secrets page lists them: `GET /account-secrets`, read in full.
+    public func savedAccountSecrets() async throws -> [SavedAccountSecret] {
+        let list: SavedAccountSecretList = try await get("account-secrets")
+        return list.secrets
+    }
+
+    /// Every copy on a machine: live, and removed in the last 30 days (`removed=30d`, as the web asks).
+    public func secretGrants() async throws -> [SecretGrant] {
+        let list: SecretGrantList = try await get("account-secrets/grants",
+                                                  query: [URLQueryItem(name: "removed", value: "30d")])
+        return list.grants
+    }
+
+    /// Revoke one copy, as its card's Revoke would: a delivered one is removed, one not delivered yet is cancelled.
+    public func revokeSecretGrant(_ id: String) async throws {
+        try await postRaw("account-secrets/grants/\(id)/revoke", body: Optional<Empty>.none)
+    }
+
+    /// Add a saved secret. The answer is its label and dates, never the value.
+    public func createSavedSecret(label: String, value: String) async throws -> SavedAccountSecret {
+        try await post("account-secrets", body: CreateAccountSecretBody(label: label, value: value))
+    }
+
+    /// Replace a saved secret's value. Answered with no content.
+    public func replaceSavedSecret(_ id: String, value: String) async throws {
+        _ = try await send(makeRequest("account-secrets/\(id)", method: "PUT", body: ReplaceAccountSecretBody(value: value)))
+    }
+
+    /// Delete a saved secret; `revokeCopies` also revokes every live copy made from it.
+    public func deleteSavedSecret(_ id: String, revokeCopies: Bool) async throws {
+        let query = revokeCopies ? [URLQueryItem(name: "revokeCopies", value: "true")] : []
+        _ = try await send(makeRequest("account-secrets/\(id)", method: "DELETE", query: query, body: Optional<Empty>.none))
     }
 
     // MARK: a project's owner items — the merge to confirm, and the coordinator's question
@@ -1962,6 +2025,12 @@ public final class APIClient: @unchecked Sendable {
     /// Every provider with its models' SubAgent tiers and prices (GET /providers/subagent-tiers): the
     /// Providers page's Model tiers table and the SubAgents settings' provider list.
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
+    /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
+    /// page's runs beside each model's tier. Nil `since` is All time.
+    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
+        try await get("tasks/model-routing/report/subagents",
+                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.
     public func setModelTier(path: String, model: String, tier: String?) async throws {

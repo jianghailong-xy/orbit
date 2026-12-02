@@ -431,7 +431,7 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
               ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}, which predates DeepSeek Harness. The runner updates itself when no session is running on it.`
               : repair === 'notInstalled'
                 ? 'Install it from the Machines & models page, then send your message again.'
-                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux x64 runners with Node 26 only. Move this work to a runner that can.'}
+                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux and macOS runners with Node 26 only. Move this work to a runner that can.'}
       </div>
       <div className="chat-authfix-actions">
         {keyProblem && help.onEditDshKey && (
@@ -2250,7 +2250,6 @@ function NodeList({
   const items = useMemo(() => groupToolRuns(nodes, chat), [nodes, chat]);
   const exporting = useContext(ExportCtx) !== null;
   const wakeName = useContext(WatchWakeNamesCtx);
-  const turnFoot = useContext(TurnStatusFootCtx);
   const renderItem = (item: NodeListItem) => {
     const seqs = item.kind === 'node' ? [item.node.seq] : item.nodes.map((node) => node.seq);
     // The row a turn opens with, under its message and over everything the turn writes. A message
@@ -2268,9 +2267,6 @@ function NodeList({
         <DriveTransferItem key={item.key} transfer={item.transfer} nodes={item.nodes} live={!!live} />
       ) : (
         <NodeView key={item.node.seq} node={item.node} live={live} />
-      ),
-      turnFoot?.running && item.kind === 'node' && item.node.seq === turnFoot.seq && (
-        <div key="running-over-limit" className="chat-user-meta">{turnFoot.tag}</div>
       ),
       head,
       ...seqs
@@ -3683,7 +3679,9 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const putBack = useContext(UndeliveredCtx);
   const pendingSend = useContext(PendingSendCtx);
   const foot = useContext(TurnStatusFootCtx);
-  const held = foot && !foot.running && !queued && foot.seq === node.seq ? foot.tag : null;
+  // A queued turn's held tag, or a running turn's "Running · over limit": both end the bubble's own meta row,
+  // so the tag sits right under the message rather than on a second row below its (hover-only) copy and time.
+  const held = foot && !queued && foot.seq === node.seq ? foot.tag : null;
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -4838,47 +4836,34 @@ function TranslatedReply({ node }: { node: TextNode }) {
     () => (bilingual && translation?.text !== undefined ? bilingualPairs(translation.text, node.text) : null),
     [bilingual, translation?.text, node.text],
   );
+  // Both languages on: "Translated · Hide original" rides at the end of the reply's last line, which
+  // is the original's when there is one (docs/mocks/translation-bilingual-hover).
+  const bilingualFoot = bilingualOn ? (
+    <ReplyTranslationFoot
+      translation={translation}
+      seq={node.seq}
+      flipped={false}
+      onFlip={flip}
+      originalHidden={originalHidden}
+      onHideOriginal={toggleHidden}
+    />
+  ) : null;
+  const hasEnglish = bilingual && !pairs && !!bilingualEnglish(node.text);
   return (
     <div className={pending ? 'chat-translated-reply is-pending' : 'chat-translated-reply'}>
       {bilingual && pairs ? (
-        <>
-          <InterleavedReply pairs={pairs} seq={node.seq} />
-          <ReplyTranslationFoot
-            translation={translation}
-            pending={pending}
-            seq={node.seq}
-            flipped={flipped}
-            onFlip={flip}
-            onHideOriginal={toggleHidden}
-          />
-        </>
+        <InterleavedReply pairs={pairs} seq={node.seq} tail={bilingualFoot} />
       ) : bilingual ? (
         <>
-          <AssistantBubble text={translated} seq={node.seq} />
-          <div className="chat-bilingual-reply">
-            <BilingualEnglish text={node.text} collapsible />
-          </div>
-          <ReplyTranslationFoot
-            translation={translation}
-            pending={pending}
-            seq={node.seq}
-            flipped={flipped}
-            onFlip={flip}
-            onHideOriginal={toggleHidden}
-          />
+          <AssistantBubble text={translated} seq={node.seq} tail={hasEnglish ? undefined : bilingualFoot} />
+          {hasEnglish && (
+            <div className="chat-bilingual-reply">
+              <BilingualEnglish text={node.text} collapsible tail={bilingualFoot} />
+            </div>
+          )}
         </>
       ) : bilingualOn ? (
-        <>
-          <AssistantBubble text={translated} seq={node.seq} />
-          <ReplyTranslationFoot
-            translation={translation}
-            seq={node.seq}
-            flipped={false}
-            onFlip={flip}
-            originalHidden
-            onHideOriginal={toggleHidden}
-          />
-        </>
+        <AssistantBubble text={translated} seq={node.seq} tail={bilingualFoot} />
       ) : translation?.text !== undefined && !translation.failed ? (
         // Delivered: the flip rides at the end of the reply's last line.
         <AssistantBubble
@@ -4905,7 +4890,7 @@ function TranslatedReply({ node }: { node: TextNode }) {
 // on its own: an item that is only a card wears no bullet beside it, and two or more such blocks in a
 // row are one task list (docs/mocks/task-link-card/board.png, B), drawn once from the translation like
 // code and tables — the rows say the tasks as they are now, in no language of their own.
-function InterleavedReply({ pairs: blocks, seq }: { pairs: BilingualPair[]; seq?: number }) {
+function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]; seq?: number; tail?: ReactNode }) {
   const agentLanguage = useContext(TranslationCtx)?.agentLanguage ?? DEFAULT_AGENT_LANGUAGE;
   const cards = useContext(OrbitLinkCardsCtx);
   const exporting = useContext(ExportCtx) != null;
@@ -4927,45 +4912,48 @@ function InterleavedReply({ pairs: blocks, seq }: { pairs: BilingualPair[]; seq?
       i++;
     }
   }
-  const original = (pair: BilingualPair) =>
+  // The tail ends the last pair: its original's last line, or its own text's when it has no original.
+  const original = (pair: BilingualPair, tail?: ReactNode) =>
     pair.original ? (
       <div className={pair.kind === 'heading' ? 'chat-bilingual-original is-heading' : 'chat-bilingual-original'} lang={agentLanguage}>
-        <MD breaks>{pair.original}</MD>
+        <MD breaks tail={tail}>{pair.original}</MD>
       </div>
     ) : null;
   return (
     <div className="chat-msg chat-assistant chat-interleaved" data-seq={seq}>
       {pairs.map((pair, i) => {
         const indent = pair.depth > 0 ? { paddingLeft: `${pair.depth * 22}px` } : undefined;
+        const last = i === pairs.length - 1 ? tail : undefined;
+        const textTail = pair.original ? undefined : last;
         let body: ReactNode;
         if (pair.kind === 'item' && pair.taskCard) {
           body = (
             <>
-              <MD>{pair.text}</MD>
-              {original(pair)}
+              <MD tail={textTail}>{pair.text}</MD>
+              {original(pair, last)}
             </>
           );
         } else if (pair.kind === 'item') {
           const ordered = /^\d/.test(pair.marker ?? '');
           const item = (
             <li>
-              <MD>{pair.text}</MD>
-              {original(pair)}
+              <MD tail={textTail}>{pair.text}</MD>
+              {original(pair, last)}
             </li>
           );
           body = ordered ? <ol start={parseInt(pair.marker ?? '1', 10)}>{item}</ol> : <ul>{item}</ul>;
         } else if (pair.kind === 'quote') {
           body = (
             <blockquote>
-              <MD>{pair.text}</MD>
-              {original(pair)}
+              <MD tail={textTail}>{pair.text}</MD>
+              {original(pair, last)}
             </blockquote>
           );
         } else {
           body = (
             <>
-              <MD>{pair.text}</MD>
-              {original(pair)}
+              <MD tail={textTail}>{pair.text}</MD>
+              {original(pair, last)}
             </>
           );
         }
@@ -4983,7 +4971,9 @@ function InterleavedReply({ pairs: blocks, seq }: { pairs: BilingualPair[]; seq?
 // or wrote, under a dashed divider in smaller grey text — its prose only, a code block being drawn once
 // above. A reply's English that runs over BILINGUAL_COLLAPSE_LINES lines starts as a two-line faded
 // preview with "Show English · N lines", which opens it in place (frame 3); per message, not kept.
-function BilingualEnglish({ text, collapsible = false }: { text: string; collapsible?: boolean }) {
+// A tail (a reply's "Translated · Hide original") ends its last line; while collapsed, that line is out
+// of sight, so the tail follows "Show English · N lines" instead.
+function BilingualEnglish({ text, collapsible = false, tail }: { text: string; collapsible?: boolean; tail?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const agentLanguage = useContext(TranslationCtx)?.agentLanguage ?? DEFAULT_AGENT_LANGUAGE;
   const english = bilingualEnglish(text);
@@ -4993,12 +4983,15 @@ function BilingualEnglish({ text, collapsible = false }: { text: string; collaps
   return (
     <div className={collapsed ? 'chat-bilingual is-collapsed' : 'chat-bilingual'} lang={agentLanguage}>
       <div className="chat-bilingual-text">
-        <MD breaks>{english}</MD>
+        <MD breaks tail={collapsed ? undefined : tail}>{english}</MD>
       </div>
       {collapsed && (
-        <button type="button" className="chat-translate-action chat-bilingual-more" onClick={() => setOpen(true)}>
-          {showEnglishLabel(lines, agentLanguage)}
-        </button>
+        <div className="chat-bilingual-more">
+          <button type="button" className="chat-translate-action" onClick={() => setOpen(true)}>
+            {showEnglishLabel(lines, agentLanguage)}
+          </button>
+          {tail}
+        </div>
       )}
     </div>
   );

@@ -66,6 +66,7 @@ import '../test-support/dequeue-under-lease';
 import { landingFixWorkSession, settleDeliveredIdentityAfterFinish } from './project-integration-job';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { WORD_SELECT, wordOf } from '../test-support/session-word';
+import { seedToolCalls } from '../test-support/tool-call-events';
 
 /**
  * Exception items (docs/project-integration-line-contract.md §4): a task FAILED from any door opens
@@ -1034,7 +1035,8 @@ test('a run the reaper takes back from a runner that went offline opens one item
         lastHeartbeatAt: new Date(Date.now() - 10 * 60_000),
       },
     });
-    const a = await attempt(stack, w, 'runner-offline', { taskStatus: TaskStatus.IN_PROGRESS, runnerId: lostRunner });
+    const a = await attempt(stack, w, 'runner-offline',
+      { taskStatus: TaskStatus.IN_PROGRESS, runnerId: lostRunner, autoRun: false });
 
     await sweep(stack.reaper);
     assert.equal(await taskStatus(stack.db, a.taskId), TaskStatus.OPEN, 'the task is back in the pool');
@@ -1095,20 +1097,18 @@ test('the evidence judgment settles the task, and answers the failure item an ea
     const stack = await connect();
     try {
       const w = await world(stack, 'judgment-settles', 'PARKED');
-      const a = await strandedAttempt(stack, w, 'judgment-settles', 'EVIDENCE_JUDGMENT');
+      const a = await strandedAttempt(stack, w, 'judgment-settles', 'EVIDENCE_JUDGMENT', false);
       const criterionKey = await statedCriterion(stack, w, JUDGED_CRITERION);
       // Declared through the edit door: declaring the criterion, not being filed under the project,
       // is what holds the task to the wording its evidence quotes below.
       await stack.tasks.update(w.ownerId, a.taskId, { criterionKey });
-      await stack.db.toolCall.create({
-        data: {
+      await seedToolCalls(stack.db, {
           sessionId: a.sessionId,
           name: 'Bash',
           toolUseId: 'toolu_stranded_judgment',
           input: { command: 'npm test -w @orbit/apiserver', description: 'the suite' },
           isError: false,
-        },
-      });
+        });
       await stack.evidence.submit(
         w.ownerId,
         a.taskId,
@@ -1154,7 +1154,7 @@ test('the owner\'s own Confirm done settles the task, and answers the failure it
     const stack = await connect();
     try {
       const w = await world(stack, 'owner-settles', 'PARKED');
-      const a = await strandedAttempt(stack, w, 'owner-settles', 'OWNER_CONFIRMED');
+      const a = await strandedAttempt(stack, w, 'owner-settles', 'OWNER_CONFIRMED', false);
       assert.equal(
         (await onlyItemFor(stack.db, w, a.taskId, 'nothing has settled yet')).state,
         'OPEN',
@@ -1183,7 +1183,7 @@ test('settling one task answers its item and leaves another task\'s item OPEN',
     const stack = await connect();
     try {
       const w = await world(stack, 'settles-one', 'PARKED');
-      const settled = await strandedAttempt(stack, w, 'settles-one', 'OWNER_CONFIRMED');
+      const settled = await strandedAttempt(stack, w, 'settles-one', 'OWNER_CONFIRMED', false);
       // A second task in the same project, in the same state and with an item of its own: the
       // negative control for the fold. Resolving exceptions is keyed on the task that settled, and
       // a pass that answered every open item of the project — or answered one for the wrong task —

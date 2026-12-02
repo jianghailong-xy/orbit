@@ -259,7 +259,7 @@ describe('the Settings window', () => {
     expect(titles).toEqual(['Personal', 'Integrations', 'Machines', 'Providers', 'Workspaces']);
     expect(group('Personal').querySelector('.settings-nav-add')).toBeNull();
     expect(group('Integrations').querySelector('.settings-nav-add')).toBeNull();
-    expect(group('Machines').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Register a machine');
+    expect(group('Machines').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Add a machine');
     expect(group('Providers').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('Connect a provider');
     expect(group('Workspaces').querySelector('.settings-nav-add')?.getAttribute('aria-label')).toBe('New workspace');
   });
@@ -289,6 +289,7 @@ describe('the Settings window', () => {
       ['General', '/settings/general'],
       ['Notifications', '/settings/notifications'],
       ['Appearance', '/settings/appearance'],
+      ['Storage', '/settings/storage'],
       ['Profile', '/settings/profile'],
       ['Shared links', '/settings/shared-links'],
       ['Access tokens', '/settings/access-tokens'],
@@ -440,11 +441,11 @@ describe('the Settings window', () => {
     expect(page()).toBe('workspace:new');
   });
 
-  it('with no machine at all, Machines has a Register a machine row, and Workspaces’ + registers one first, in Settings', async () => {
+  it('with no machine at all, Machines has an Add a machine row, and Workspaces’ + registers one first, in Settings', async () => {
     runners = [];
     workspaces = [];
     await visit('/settings/general');
-    expect(rows('Machines').map((r) => [r.label, r.href])).toEqual([['Register a machine', '/settings/machines/new']]);
+    expect(rows('Machines').map((r) => [r.label, r.href])).toEqual([['Add a machine', '/settings/machines/new']]);
     await click(group('Workspaces').querySelector('.settings-nav-add'));
     expect(addressBar()).toBe('/settings/machines/new');
     expect(page()).toBe('register:settings');

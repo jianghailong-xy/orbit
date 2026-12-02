@@ -3,11 +3,9 @@ import Foundation
 /// The Drive chat's words on iOS and macOS: the web's (src/web/src/lib/driveChat.ts, driveChanges.ts; the shared
 /// `DRIVE_CHAT_COPY`), word for word — `DriveChatCopyParityTests` holds them to it.
 public enum DriveChatCopy {
-    // The panel (board drive-chat 02 ① ⑥).
-    public static let emptyHint = "Ask about your files, or say how to sort them."
-    public static let emptyNote = "Every change it makes shows here, and can be undone."
-    public static let placeholder = "Ask about your files, or say how to sort them"
-    /// Under a new chat's empty state while its box is empty; a press fills the box and sends nothing.
+    // The panel (board drive-chat 02 ① ⑥, 03 ②).
+    public static let placeholder = "Ask about your files"
+    /// A new chat's empty state, rows over the box while it is empty; a press fills the box and sends nothing.
     public static let examples = [
         "Sort these receipts into Receipts 2026 by month",
         "What’s taking up the most space?",
@@ -15,15 +13,25 @@ public enum DriveChatCopy {
     ]
     public static let history = "Drive chats"
     public static let noHistory = "No Drive chats yet"
-    public static let noWorkspace = "Add a machine or Orbit Cloud to chat about your files"
-    public static let chooseWorkspace = "Choose where Drive chats run"
+    public static let asleep = "Orbit Cloud is asleep. Sending wakes it."
+    public static let waking = "Waking Orbit Cloud…"
+    public static let queued = "Your message runs once it is up."
     /// The round button's green check (board ④).
     public static let updated = "Drive updated"
     /// The session header's origin tag.
     public static let fromDrive = "From Drive"
 
-    /// The folder chip: `Folder · Scans`, `Folder · Drive` at the top level.
+    /// The folder as the "Orbit attached:" line under a sent message names it: `Folder · Scans`, `Folder · Drive`.
     public static func folderLabel(_ name: String) -> String { "Folder · \(name)" }
+
+    /// The web's grey line under the box (board drive-chat 03 ② ④, `driveChatScope`): what a message carries, as
+    /// `In all of Drive`, `In Scans`, `In Scans · 3 files selected`; nil until the folder is read and nothing is selected.
+    public static func scope(folderName: String?, topLevel: Bool, selected n: Int) -> String? {
+        let picked = n == 0 ? nil : "\(n) \(n == 1 ? "file" : "files") selected"
+        guard let folderName else { return picked }
+        let place = topLevel ? "In all of Drive" : "In \(folderName)"
+        return picked.map { "\(place) · \($0)" } ?? place
+    }
 
     // The cards (board ② ③ ⑦ ⑧).
     public static let changesTitle = "Drive changes"
@@ -57,10 +65,6 @@ public enum DriveChatCopy {
     public static func more(_ n: Int) -> String { "and \(n) more" }
     /// `2 left as they are`.
     public static func skipped(_ n: Int) -> String { "\(n) left as \(n == 1 ? "it is" : "they are")" }
-    /// The chip of a selection: `12 files`; one name when there is one.
-    public static func selection(_ names: [String]) -> String {
-        names.count == 1 ? names[0] : plural(names.count, "file", "files")
-    }
 
     /// The marks a chat's changes leave on the list (board ② ⑤).
     public static let markNew = "New"
@@ -74,12 +78,9 @@ public enum DriveChatCopy {
 
     /// Every `DRIVE_*` string the web libs export, by its name.
     public static let web: [String: String] = [
-        "DRIVE_CHAT_EMPTY_HINT": emptyHint,
-        "DRIVE_CHAT_EMPTY_NOTE": emptyNote,
         "DRIVE_CHAT_PLACEHOLDER": placeholder,
         "DRIVE_CHAT_HISTORY": history,
         "DRIVE_CHAT_NO_HISTORY": noHistory,
-        "DRIVE_CHAT_NO_WORKSPACE": noWorkspace,
         "DRIVE_CHAT_UPDATED": updated,
         "DRIVE_CHANGES_TITLE": changesTitle,
         "DRIVE_CHANGES_NEEDS_YOU": needsYou,
@@ -99,7 +100,6 @@ public enum DriveChatCopy {
     public static let shared: [String: String] = [
         "fromDrive": fromDrive,
         "runsIn": WikiChatCopy.runsIn,
-        "chooseWorkspace": chooseWorkspace,
     ]
 }
 
@@ -120,22 +120,73 @@ public enum DriveChatLogic {
 
     // MARK: the chats read
 
-    /// `GET /drive/chats` as the chat host reads a chats list (the web's `driveChatHostList`): the server's default
-    /// workspace is the one a new chat runs in, and where else it may run is `choices` — the owner's workspaces, which the
-    /// Drive host lists itself, the default among them.
-    public static func hostList(_ list: DriveChatList, choices: [WikiChatWorkspace] = []) -> WikiChatList {
-        let workspace = list.workspace.map {
-            WikiChatWorkspace(id: $0.id, name: $0.name, runner: $0.runner, online: $0.online, eligible: true)
-        }
-        var all = choices
-        if let workspace, !all.contains(where: { PublicID.storageKey($0.id) == PublicID.storageKey(workspace.id) }) {
-            all.insert(WikiChatWorkspace(id: workspace.id, name: workspace.name, runner: workspace.runner,
-                                         online: workspace.online), at: 0)
-        }
-        return WikiChatList(
-            spaceId: scope, workspace: workspace, choices: workspace == nil && choices.isEmpty ? [] : all,
+    /// The shared history reads the Drive list without workspace choices.
+    public static func hostList(_ list: DriveChatList) -> WikiChatList {
+        WikiChatList(
+            spaceId: scope,
             fab: WikiChatFabCounts(needsYou: list.fab.needsYou, working: list.fab.working, updated: 0),
             chats: list.chats.map(hostRow), more: list.more)
+    }
+
+    public enum CloudAction: String, Equatable {
+        case openCloud = "Open Orbit Cloud"
+        case addModel = "Add a model"
+        case setUp = "Set up Orbit Cloud"
+    }
+
+    public enum CloudFrame: Equatable {
+        case ready, asleep
+        case blocked(title: String, detail: String? = nil, action: CloudAction? = nil)
+    }
+
+    /// The panel for a new chat. Existing chats keep their own session and engine.
+    public static func cloudFrame(_ cloud: DriveChatCloud?, managementState: String? = nil) -> CloudFrame {
+        switch cloud?.state {
+        case .ready: return .ready
+        case .asleep: return .asleep
+        case .off, nil:
+            return .blocked(title: "Drive chat is not available on this server")
+        case .unavailable where managementState == "DELETING":
+            return .blocked(title: "Orbit Cloud is being removed", detail: cloud?.reason?.message)
+        case .unavailable:
+            return .blocked(title: "Drive chat needs Orbit Cloud, which is not available for this account")
+        case .failed:
+            let reason = cloud?.reason?.message
+            if managementState == "DELETING" || reason?.contains("Orbit Cloud is DELETING") == true {
+                return .blocked(title: "Orbit Cloud is being removed", detail: reason)
+            }
+            if managementState == "FENCING" || reason?.contains("Orbit Cloud is FENCING") == true {
+                return .blocked(title: "Orbit Cloud is waiting for an operator", detail: reason, action: .openCloud)
+            }
+            return .blocked(title: "Orbit Cloud failed", detail: reason, action: .openCloud)
+        case .updating:
+            return .blocked(title: "Orbit Cloud is updating; try again in a few minutes")
+        case .noModel:
+            return .blocked(title: "Orbit Cloud needs a model",
+                            detail: "Sign in to an engine or add a model key to chat about your files.",
+                            action: .addModel)
+        case .notProvisioned:
+            return .blocked(title: "Drive chat runs on Orbit Cloud",
+                            detail: "Orbit runs a runner for you on this server.", action: .setUp)
+        }
+    }
+
+    /// The first chat has no workspace yet. The server supplies the same seed before and after it is made.
+    public static func composerSeed(_ cloud: DriveChatCloud?) -> DriveChatCloud.Seed? {
+        guard let cloud, cloud.state == .ready || cloud.state == .asleep, let seed = cloud.seed else { return nil }
+        // Match the server's fallback so an unsupported seed cannot supply a provider or model to the menu.
+        guard seed.engine == "claude" else {
+            return DriveChatCloud.Seed(engine: "claude", provider: "claude", providerBuiltin: true, model: nil, effort: nil)
+        }
+        return seed
+    }
+
+    /// Asleep Cloud can have an accepted first turn waiting for the runner to wake.
+    public static func isWaking(_ list: DriveChatList?, sessionID: String) -> Bool {
+        guard let list, list.cloud?.state == .asleep, let workspace = list.workspace else { return false }
+        return list.chats.contains {
+            $0.sessionId == sessionID && $0.workspaceId == workspace.id && $0.working
+        }
     }
 
     /// A Drive chat's row as the host's history and button read it: no cards, so no drafts.
@@ -165,6 +216,16 @@ public enum DriveChatLogic {
 
     /// The folder and the files a message carries (`driveChatContext`): what the composer's chips show; nil when it
     /// shows neither, which a new chat sends as `noFolder`.
+    /// The grey line under the box (board drive-chat 03 ② ④): the folder open, by its name, and the files selected, as
+    /// what the message carries — the web's `driveChatScope`.
+    public static func scopeLine(_ attachments: WikiChatLogic.Attachments) -> String? {
+        let selected = WikiChatLogic.shownFiles(attachments)?.ids.count ?? 0
+        guard case .folder(let folderId, let name)? = WikiChatLogic.shown(attachments).page else {
+            return DriveChatCopy.scope(folderName: nil, topLevel: false, selected: selected)
+        }
+        return DriveChatCopy.scope(folderName: name, topLevel: folderId == nil, selected: selected)
+    }
+
     public static func context(_ attachments: WikiChatLogic.Attachments) -> DriveChatContext? {
         let (page, _) = WikiChatLogic.shown(attachments)
         let files = WikiChatLogic.shownFiles(attachments)
@@ -175,12 +236,12 @@ public enum DriveChatLogic {
     }
 
     /// `POST /drive/chats`'s body from the composer's first message (`createDriveChat`).
-    public static func createRequest(_ first: WikiChatLogic.FirstMessage, workspaceId: String?,
+    public static func createRequest(_ first: WikiChatLogic.FirstMessage,
                                      context: DriveChatContext?, clientTurnId: String) -> DriveChatCreateRequest? {
         let words = first.words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return nil }
         return DriveChatCreateRequest(
-            text: words, clientTurnId: clientTurnId, workspaceId: workspaceId, context: context,
+            text: words, clientTurnId: clientTurnId, context: context,
             attachmentIds: first.attachmentIds.isEmpty ? nil : first.attachmentIds,
             model: first.model, permissionMode: first.permissionMode, effort: first.effort,
             fastMode: first.fastMode ? true : nil)

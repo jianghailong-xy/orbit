@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query';
-import { act } from 'react';
+import { act, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
@@ -12,10 +12,12 @@ import type {
   StartProjectRequestBody,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
-import { MOBILE_QUERY, START_REVIEW_WIDE_QUERY } from '../lib/useMediaQuery';
+import { MOBILE_QUERY } from '../lib/useMediaQuery';
+import { START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM } from '../lib/startCardSystem';
 import { meQuery } from '../lib/queries';
 import { TRANSLATION_COPY } from '../lib/translation';
 import { OWNER_LANG, ownerMe } from '../test/ownerCardTranslation';
+import { useDecisionCardKeys } from './CardHotkey';
 import { revealSettlementCard } from './DecisionRail';
 import type { StandardSetConfirmationStanding } from '../lib/acceptanceConfirmation';
 import {
@@ -27,6 +29,7 @@ import {
   RUN_AUTOMATIC_ON_CHECKED,
   RUN_AUTOMATIC_ON_MAIN,
   RUN_AUTOMATIC_ON_UNCHECKED,
+  RUN_LANDING_CHECK_NOT_USED,
   RUN_LINE_MAIN_HINT,
   RUN_LINE_PROJECT_BRANCH_HINT,
   RUN_MERGE_CHECK_HINT,
@@ -36,6 +39,7 @@ import {
   RUN_MERGE_CHECK_TIMEOUT_UNIT,
   START_CHAT_PLACEHOLDER,
   START_NOT_RECORDED,
+  START_OPEN_WHOLE_GRAPH,
   START_OPENS_COORDINATOR,
   START_PROJECT_ACTION,
   START_PROJECT_TITLE,
@@ -59,6 +63,7 @@ import {
   startPlanHead,
   startWithin,
 } from '../lib/projectStart';
+import { LANDING_CHECK_COPY } from '../lib/landingCheck';
 import {
   ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER,
   ACCEPTANCE_SHOW_LESS_LABEL,
@@ -76,6 +81,7 @@ import {
   startBody,
   startDraftOf,
   startPlanView,
+  startReviewLayout,
 } from './StartProjectCard';
 
 /**
@@ -93,24 +99,39 @@ vi.mock('../api', async (importOriginal) => {
   return { ...actual, api: vi.fn() };
 });
 
-/** The graph is React Flow, which jsdom cannot lay out: whether the plan fits is the arithmetic's
- *  (`startPlanGraphFits`, ProjectDependencyGraph.test.tsx), and what the card does with the answer
- *  is under test here — so the answer is the test's to give. */
+/** The canvas is React Flow, which jsdom cannot lay out: whether the plan fits is the arithmetic's
+ *  (`startPlanGraphFits`, ProjectDependencyGraph.test.tsx), so the answer is the test's to give.
+ *  What stands in the card for that answer (`StartPlanGraph`, and the card around it) is the real
+ *  code; `loads: false` is its chunk failing to arrive. */
 const planGraph = vi.hoisted(() => ({ fits: false, loads: true }));
-vi.mock('./StartPlanGraph', async () => {
-  const { createElement, Fragment, useEffect } = await import('react');
+vi.mock('./StartPlanGraph', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./StartPlanGraph')>();
+  const { createElement } = await import('react');
   return {
-    default: function StubPlanGraph({ fallback, onDrawn }: { fallback: ReactNode; onDrawn: (drawn: boolean) => void }) {
+    ...actual,
+    default: function PlanGraphChunk(props: Parameters<typeof actual.default>[0]) {
       if (!planGraph.loads) throw new TypeError('Failed to fetch dynamically imported module');
-      useEffect(() => {
-        onDrawn(planGraph.fits);
-      }, [onDrawn]);
-      return planGraph.fits
-        ? createElement('div', { 'data-testid': 'start-plan-graph' })
-        : createElement(Fragment, null, fallback);
+      return createElement(actual.default, props);
     },
-    StartTaskGraph: function StubTaskGraph({ onClose }: { onClose: () => void }) {
-      return createElement('button', { type: 'button', 'data-testid': 'start-task-graph', onClick: onClose }, 'close');
+  };
+});
+vi.mock('./ProjectDependencyGraph', async () => {
+  const { createElement } = await import('react');
+  return {
+    START_STRIP_CEILING: Number.POSITIVE_INFINITY,
+    startPlanGraphFits: () => planGraph.fits,
+    ProjectDependencyGraph: function StubCanvas({ embedded, preview, fullScreenOnly, onClose }: {
+      embedded?: boolean;
+      preview?: boolean;
+      fullScreenOnly?: boolean;
+      onClose?: () => void;
+    }) {
+      return fullScreenOnly
+        ? createElement('button', { type: 'button', 'data-testid': 'start-task-graph', onClick: onClose }, 'close')
+        : createElement('div', {
+            'data-testid': 'start-plan-graph',
+            'data-reading': embedded ? 'fitted' : preview ? 'preview' : 'pannable',
+          });
     },
   };
 });
@@ -274,7 +295,10 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let client: QueryClient | null = null;
 let narrow = false;
-let wide = false;
+// The width the review surface is laid out at (0: not measured), and whether the window answers every
+// min-width query: the layout must follow the first and never the second.
+let surfaceWidth = 0;
+let windowWide = false;
 
 function answer<T>(value: Answer<T>): Promise<T> {
   return value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
@@ -282,7 +306,8 @@ function answer<T>(value: Answer<T>): Promise<T> {
 
 beforeEach(() => {
   narrow = false;
-  wide = false;
+  surfaceWidth = 0;
+  windowWide = false;
   startedCalls = 0;
   planGraph.fits = false;
   planGraph.loads = true;
@@ -301,14 +326,25 @@ beforeEach(() => {
   bodies.length = 0;
   armed.length = 0;
   reports.length = 0;
-  // The merge check's box grows with its command (the Textarea's autoSize), which watches its own size.
+  // The merge check's box grows with its command (the Textarea's autoSize), which watches its own size;
+  // the review surface (`StartReviewSurface`) is told its own width, as a browser lays it out.
   vi.stubGlobal('ResizeObserver', class {
-    observe(): void {}
+    private readonly told: ResizeObserverCallback;
+    constructor(told: ResizeObserverCallback) {
+      this.told = told;
+    }
+    observe(target: Element): void {
+      if (!target.classList.contains('start-review') || surfaceWidth <= 0) return;
+      this.told([{ target, contentRect: { width: surfaceWidth } } as unknown as ResizeObserverEntry],
+        this as unknown as ResizeObserver);
+    }
     unobserve(): void {}
     disconnect(): void {}
   });
+  // The width `StartPlanGraph` measures its plan area at; jsdom lays nothing out.
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(650);
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: (narrow && query === MOBILE_QUERY) || (wide && query === START_REVIEW_WIDE_QUERY), media: query, onchange: null,
+    matches: (narrow && query === MOBILE_QUERY) || (windowWide && query.includes('min-width')), media: query, onchange: null,
     addListener: () => {}, removeListener: () => {},
     addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false,
   }));
@@ -340,6 +376,7 @@ afterEach(async () => {
   client?.clear();
   client = null;
   vi.mocked(api).mockReset();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
@@ -455,6 +492,26 @@ const settingRow = (card: HTMLElement, label: string): HTMLElement => {
   if (!row) throw new Error(`no "${label}" row`);
   return row;
 };
+/** The value a setting's row shows beside its name. */
+const valueOf = (card: HTMLElement, label: string): string =>
+  settingRow(card, label).querySelector('.start-card-row-value > span:first-child')?.textContent ?? '';
+
+/** Presses a setting's row: the editor opens under it, or closes. */
+async function press(card: HTMLElement, label: string): Promise<void> {
+  await act(async () => {
+    settingRow(card, label).querySelector<HTMLButtonElement>('.start-card-row-button')!.click();
+  });
+}
+
+/** The row's editor, pressed open when it is not. */
+async function editorOf(card: HTMLElement, label: string): Promise<HTMLElement> {
+  if (!settingRow(card, label).querySelector('.start-card-editor')) await press(card, label);
+  return settingRow(card, label).querySelector<HTMLElement>('.start-card-editor')!;
+}
+
+const atMostBox = async (card: HTMLElement): Promise<HTMLInputElement> =>
+  (await editorOf(card, 'At most')).querySelector<HTMLInputElement>('input')!;
+
 const comesToYou = (card: HTMLElement): string[] =>
   [...card.querySelectorAll('.start-card-comes li')].map((li) => li.textContent ?? '');
 const levelsOf = (card: HTMLElement): string[] =>
@@ -471,13 +528,7 @@ async function type(input: HTMLInputElement | HTMLTextAreaElement, value: string
 
 /** The merge check, opened from its row: the command's own box. */
 async function mergeCheckBox(card: HTMLElement): Promise<HTMLTextAreaElement> {
-  const row = settingRow(card, 'Merge check');
-  if (!row.querySelector('textarea')) {
-    await act(async () => {
-      row.querySelector<HTMLButtonElement>('.start-card-row-button')!.click();
-    });
-  }
-  return settingRow(card, 'Merge check').querySelector<HTMLTextAreaElement>('textarea')!;
+  return (await editorOf(card, 'Merge check')).querySelector<HTMLTextAreaElement>('textarea')!;
 }
 
 /** The budget under the merge check's command, in the row the command lives in. */
@@ -762,23 +813,14 @@ describe('when the card is drawn', () => {
     // Nothing of the form is drawn in the conversation itself.
     expect(node.querySelector('.start-card')).toBeNull();
     await act(async () => preview.click());
-    await until(() => document.querySelector('.review-card-dialog[data-open] .start-card') !== null, 'the whole card');
-    // The review lays the decision and the plan side by side on a wide screen (`.start-review-dialog`).
-    const review = document.querySelector('.review-card-dialog[data-open]')!;
-    expect(review.classList.contains('start-review-dialog')).toBe(true);
+    // The one start dialog every way in opens (`StartDialog`), which lays the decision and the plan
+    // side by side on a wide screen.
+    await until(() => document.querySelector('.start-card-dialog[data-open] .start-card') !== null, 'the whole card');
+    const review = document.querySelector('.start-card-dialog[data-open]')!;
     expect(review.querySelector('.start-card-main .settlement-card-criteria')).not.toBeNull();
     expect(review.querySelector('.start-card-side .start-card-plan')).not.toBeNull();
     // The project's name and who asks are a row of their own, which the wide review lays across the top.
     expect(review.querySelector('.start-card-head .start-card-project')?.textContent).toBe(TITLE);
-    // Not wide: Start first, as on every other card.
-    expect(actionsOf(review as HTMLElement).map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
-  });
-
-  it('puts Chat about this before Start in a wide review, where the presses sit at the right', async () => {
-    wide = true;
-    const { card } = await delivered();
-    expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
-    expect(action(card(), START_PROJECT_ACTION).querySelector('.approval-kbd')?.textContent).toBe(ENTER_HINT);
   });
 
   it('draws nothing for a plan nobody asked to start, however ready it looks, and the card once asked', async () => {
@@ -806,7 +848,7 @@ describe('when the card is drawn', () => {
     const { node } = await mount({ router: true });
     await until(() => cardIn(node) !== null, 'the card');
     await until(() => reports.includes('START'), 'the router to report the start question');
-    expect(document.querySelectorAll('.settlement-card'), 'another settlement card was drawn beside it').toHaveLength(1);
+    expect(document.querySelectorAll('.settlement-card, .start-card'), 'another settlement card was drawn beside it').toHaveLength(1);
   });
 });
 
@@ -843,9 +885,16 @@ describe('the project branch the card names', () => {
 
 describe('what the card says', () => {
   it('asks in order: who asks, what done is, how it runs and what comes to the owner, the plan, and Start', async () => {
+    // With the graph's chunk out of reach the plan is its list, whose every word is asserted here.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    planGraph.loads = false;
     const { card } = await delivered();
-    expect(card().querySelector('.settlement-card-heading')?.textContent).toBe(START_PROJECT_TITLE);
-    expect(card().querySelector('.criteria-provenance')?.textContent).toBe(PROVENANCE_LABEL);
+    await until(() => levelsOf(card()).length > 0, 'the levels');
+    // The question is the review's own title, with Orbit's mark beside it; the card asks it no second time.
+    const title = card().closest('.start-card-dialog')!.querySelector('.orbit-overlay-title')!;
+    expect(title.querySelector('.start-review-heading')?.textContent).toBe(START_PROJECT_TITLE);
+    expect(title.querySelector('.criteria-provenance')?.textContent).toBe(PROVENANCE_LABEL);
+    expect(card().querySelector('.criteria-provenance')).toBeNull();
     // Who is asking, and in their own words.
     expect(card().querySelector('.start-card-project')?.textContent).toBe(TITLE);
     expect(card().querySelector('.settlement-card-meta')?.textContent).toBe(startAskedLine('just now'));
@@ -871,12 +920,10 @@ describe('what the card says', () => {
       'Any change to the criteria',
       'Problems it can’t resolve within 2 h',
     ]);
-    // The three settings that can change later, one row each.
-    expect(settingRow(card(), 'Tasks land on').querySelector('[role="combobox"]')?.textContent)
-      .toBe('A project branch');
-    expect(settingRow(card(), 'Merge check').querySelector('.start-card-row-value')?.textContent).toBe('Set ›');
-    expect(settingRow(card(), 'At most').querySelector<HTMLInputElement>('input')?.value).toBe('3');
-    expect(settingRow(card(), 'At most').textContent).toContain('tasks at a time');
+    // The settings that can change later, one row each.
+    expect(valueOf(card(), 'Tasks land on')).toBe('A project branch');
+    expect(valueOf(card(), 'Merge check')).toBe('Set');
+    expect(valueOf(card(), 'At most')).toBe('3 tasks at a time');
     expect(card().querySelectorAll('.start-card-note')[1]?.textContent).toBe(startHowItRunsNote(true, false));
     // The plan by level: what starts now, what runs side by side, and who confirms the last one.
     expect(levelsOf(card())).toEqual([
@@ -889,7 +936,7 @@ describe('what the card says', () => {
     expect(card().querySelector('.start-card-warn')).toBeNull();
     expect(card().querySelector('.start-card-checked')).toBeNull();
     // Start, and the line saying what it does.
-    expect(actionsOf(card()).map(labelOf)).toEqual([START_PROJECT_ACTION, OWNER_SEND_BACK_ACTION]);
+    expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
     expect(card().querySelector('.start-card-caption')?.textContent)
       .toBe(`Starts A now · confirms these 4 criteria · seal ${shortSeal(SEAL)}`);
     // The primary action shows Enter; Chat about this has no shortcut.
@@ -929,11 +976,11 @@ describe('what the card says', () => {
       settingRow(card(), 'Automatic').querySelector<HTMLButtonElement>('[role="switch"]')!.click();
     });
     await type(await mergeCheckBox(card()), '');
-    await act(async () => {
-      settingRow(card(), 'Merge check').querySelector<HTMLButtonElement>('.start-card-row-button')!.click();
-    });
-    expect(settingRow(card(), 'Merge check').querySelector('.start-card-row-value')?.textContent).toBe('None ›');
+    // What an empty check means is the editor's to say; closed, the row says None and nothing more.
     expect(settingRow(card(), 'Merge check').textContent).toContain(RUN_MERGE_CHECK_NONE_SAYS);
+    await press(card(), 'Merge check');
+    expect(valueOf(card(), 'Merge check')).toBe('None');
+    expect(settingRow(card(), 'Merge check').textContent).not.toContain(RUN_MERGE_CHECK_NONE_SAYS);
     expect(settingRow(card(), 'Automatic').textContent).toContain(RUN_AUTOMATIC_ON_UNCHECKED);
     expect(card().querySelector('.is-warn, .start-card-warn')).toBeNull();
   });
@@ -954,9 +1001,10 @@ describe('what the card says', () => {
     const link = card().querySelector<HTMLAnchorElement>('a.start-card-link');
     expect(link?.textContent).toBe(START_VIEW_TASKS);
     expect(new URL(link!.href, window.location.href).pathname).toBe(`/projects/${PROJECT}`);
-    // The plan's one press that is not a link is the task graph's.
-    expect([...card().querySelectorAll('.start-card-plan button.start-card-link')].map((b) => b.textContent))
-      .toEqual([`${START_TASK_GRAPH} ⤢`]);
+    // The plan's one press that is not a link is the preview of the graph.
+    await until(() => card().querySelector('.start-card-graph-open') !== null, 'the preview');
+    expect([...card().querySelectorAll('.start-card-plan button')].map((b) => b.className))
+      .toEqual(['start-card-graph-open']);
   });
 
   it('offers More and Read all only while the clamp hides words, and keeps them once opened', async () => {
@@ -988,6 +1036,7 @@ describe('what the card says', () => {
     // The graph's rows are its layout's, not levels: the head says how many tasks and no more.
     expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
     expect(card().querySelector('.start-card-graph-link')).toBeNull();
+    expect(card().querySelector<HTMLElement>('[data-testid="start-plan-graph"]')?.dataset.reading).toBe('fitted');
   });
 
   it('keeps the plan by level when the graph’s chunk never arrives: a tab older than the last deploy', async () => {
@@ -1002,19 +1051,48 @@ describe('what the card says', () => {
     vi.restoreAllMocks();
   });
 
-  it('lists the plan by level when the graph does not fit, with the graph full screen a press away', async () => {
-    const { card } = await delivered();
-    await until(() => card().querySelector('.start-card-graph-link') !== null, 'the task graph link');
-    expect(levelsOf(card())).toHaveLength(4);
-    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks in 4 levels');
+  const openFullScreenAndClose = async (press: Element): Promise<void> => {
     await act(async () => {
-      card().querySelector<HTMLButtonElement>('.start-card-graph-link')!.click();
+      (press as HTMLButtonElement).click();
     });
     await until(() => document.querySelector('[data-testid="start-task-graph"]') !== null, 'the full-screen graph');
     await act(async () => {
       document.querySelector<HTMLButtonElement>('[data-testid="start-task-graph"]')!.click();
     });
     expect(document.querySelector('[data-testid="start-task-graph"]')).toBeNull();
+  };
+  const reading = (card: HTMLElement): string | undefined =>
+    card.querySelector<HTMLElement>('[data-testid="start-plan-graph"]')?.dataset.reading;
+
+  it('previews a plan too big for one column, and a press on it opens the graph full screen', async () => {
+    const { card } = await delivered();
+    await until(() => card().querySelector('.start-card-graph-open') !== null, 'the preview');
+    expect(reading(card())).toBe('preview');
+    expect(card().querySelector('.start-card-graph-open')?.textContent).toBe(START_OPEN_WHOLE_GRAPH);
+    expect(card().querySelector('.start-card-levels')).toBeNull();
+    expect(card().querySelector('.start-card-graph-link')).toBeNull();
+    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
+    expect(card().querySelector('.start-card-plan')?.textContent).toContain(START_VIEW_TASKS);
+    await openFullScreenAndClose(card().querySelector('.start-card-graph-open')!);
+  });
+
+  it('draws a plan too big for the wide review’s column to pan and zoom, not as the preview', async () => {
+    surfaceWidth = START_REVIEW_WIDE_FROM;
+    const { card } = await delivered();
+    await until(() => reading(card()) === 'pannable', 'the pannable graph');
+    expect(card().querySelector('.start-card-graph-open')).toBeNull();
+    expect(card().querySelector('.start-card-levels')).toBeNull();
+    expect(sections(card()).at(-1)).toBe('Plan · 5 tasks');
+  });
+
+  it('lists the plan by level when there is no graph to draw, keeping the Task graph press', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    planGraph.loads = false;
+    const { card } = await delivered();
+    await until(() => levelsOf(card()).length > 0, 'the levels');
+    const link = card().querySelector('.start-card-graph-link')!;
+    expect(levelsOf(card())).toHaveLength(4);
+    expect(link.textContent).toBe(`${START_TASK_GRAPH} ⤢`);
   });
 });
 
@@ -1069,11 +1147,174 @@ describe('the card answered over the project’s sessions page', () => {
   });
 });
 
+describe('the review surface', () => {
+  /** The one review open on screen, a dialog or (on a phone) a sheet. */
+  const surface = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('.start-card-dialog[data-open], .start-card-sheet[data-open]');
+  /** Open the review the way `entry` does: the conversation's preview is pressed; the project panel's
+   *  Review and start and the project page's Start… mount `ProjectStartDialog` open. */
+  async function openFrom(entry: 'conversation' | 'panel' | 'page'): Promise<HTMLElement> {
+    // Nobody asked on the page's own Start…, which is set from the project's integration view.
+    if (entry === 'page') {
+      server.row = null;
+      server.integration = integrationOf();
+    }
+    const { node } = await mount(entry === 'panel' ? { dialog: true } : entry === 'page' ? { own: true } : {});
+    if (entry === 'conversation') {
+      await until(() => node.querySelector('.review-card-preview') !== null, 'the preview');
+      await act(async () => node.querySelector<HTMLButtonElement>('.review-card-preview')!.click());
+    }
+    await until(() => surface()?.querySelector('.start-card .start-card-plan') !== null, `the review from the ${entry}`);
+    return surface()!;
+  }
+
+  it('chooses the layout at its own width: compact below 720, regular to 1100, wide from it', () => {
+    expect([START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM]).toEqual([720, 1100]);
+    expect([0, 390, 719, 720, 900, 1099, 1100, 1320].map(startReviewLayout))
+      .toEqual(['compact', 'compact', 'compact', 'regular', 'regular', 'regular', 'wide', 'wide']);
+  });
+
+  // The window says the opposite of the surface each time: a 1440px window whose dialog is 640 wide
+  // is compact, and a window that answers no min-width query is still wide when the surface is.
+  it.each([
+    [390, true, false, 'compact'],
+    [640, false, true, 'compact'],
+    [900, false, true, 'regular'],
+    [1320, false, false, 'wide'],
+  ] as const)('lays the review out by the surface\u2019s measured width, not the window (%ipx), and keeps one order of presses', async (width, phone, wideWindow, layout) => {
+    surfaceWidth = width;
+    narrow = phone;
+    windowWide = wideWindow;
+    const review = await openFrom('conversation');
+    expect(review.classList.contains(phone ? 'start-card-sheet' : 'start-card-dialog')).toBe(true);
+    expect(review.querySelector('.start-review')?.getAttribute('data-layout')).toBe(layout);
+    // The footer is outside the scrolling document, and reads Chat about this then Start, in DOM order.
+    expect(review.querySelector('.start-card > .approval-body .settlement-card-actions')).toBeNull();
+    expect(review.querySelector('.start-card > .start-card-bar .settlement-card-actions')).not.toBeNull();
+    expect(actionsOf(review).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
+  });
+
+  it('is the same surface from the conversation, the project panel and the project page', async () => {
+    const shapes: string[] = [];
+    for (const entry of ['conversation', 'panel', 'page'] as const) {
+      surfaceWidth = 1320;
+      const review = await openFrom(entry);
+      expect(document.querySelectorAll('.start-card-dialog[data-open], .start-card-sheet[data-open]'), entry).toHaveLength(1);
+      // The dialog's body holds the measured surface, and the card straight inside it.
+      expect(review.querySelector(':scope > .orbit-overlay-body > .start-review[data-layout="wide"] > .start-card'), entry)
+        .not.toBeNull();
+      expect(review.querySelector('.orbit-overlay-title .start-review-heading')?.textContent, entry).toBe(START_PROJECT_TITLE);
+      shapes.push([review.className.split(' ').filter((name) => name.startsWith('start-card-')).join(' '),
+        ...[...review.querySelectorAll('.start-card-head, .start-card-main, .start-card-side, .start-card-bar')]
+          .map((zone) => zone.className)].join('|'));
+      await act(async () => root?.unmount());
+      root = null;
+      container?.remove();
+      container = null;
+    }
+    expect(new Set(shapes).size, shapes.join('\n')).toBe(1);
+  });
+
+  it.each([false, true])('holds no framed card and asks its question once (phone: %s)', async (phone) => {
+    narrow = phone;
+    const review = await openFrom('conversation');
+    expect(review.classList.contains(phone ? 'start-card-sheet' : 'start-card-dialog')).toBe(true);
+    // No card inside the surface: no card frame, no card head, no second heading.
+    expect(review.querySelectorAll('.approval-card, .settlement-card, .approval-head, .settlement-card-head, .settlement-card-heading'))
+      .toHaveLength(0);
+    expect(review.querySelectorAll('h1, h2, h3, h4, h5, h6, [role="heading"]')).toHaveLength(1);
+    const asked = [...review.querySelectorAll('*')].filter((el) => el.childElementCount === 0 && el.textContent === START_PROJECT_TITLE);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.closest('.orbit-overlay-title')).not.toBeNull();
+    // Orbit's mark sits beside it, in the same title row, and nowhere else.
+    expect(review.querySelectorAll('.criteria-provenance')).toHaveLength(1);
+    expect(review.querySelector('.orbit-overlay-title .start-review-title > .criteria-provenance')?.textContent).toBe(PROVENANCE_LABEL);
+  });
+});
+
+describe('the footer and its states', () => {
+  /** Another card asking for Enter, drawn above everything else on the page. */
+  async function cardBehind(onConfirm: () => void): Promise<() => Promise<void>> {
+    const node = document.createElement('div');
+    document.body.prepend(node);
+    function Behind() {
+      const anchor = useRef<HTMLDivElement>(null);
+      const keys = useDecisionCardKeys({ confirmEnabled: true, onConfirm, anchor });
+      return <div ref={anchor}>{keys ? 'keys' : 'waits'}</div>;
+    }
+    const tree = createRoot(node);
+    await act(async () => tree.render(<Behind />));
+    return async () => {
+      await act(async () => tree.unmount());
+      node.remove();
+    };
+  }
+
+  it('starts on Enter only while the review is open, and the cards behind it wait', async () => {
+    const behind = vi.fn();
+    const remove = await cardBehind(behind);
+    try {
+      const { node } = await mount();
+      await until(() => node.querySelector('.review-card-preview') !== null, 'the preview');
+      // Closed: the preview holds no key, so the card above it keeps Enter.
+      await key();
+      expect(bodies).toEqual([]);
+      expect(behind).toHaveBeenCalledTimes(1);
+
+      await act(async () => node.querySelector<HTMLButtonElement>('.review-card-preview')!.click());
+      await until(() => cardIn(node)?.querySelector('.approval-kbd') !== null, 'the review to take the keys');
+      await key();
+      await until(() => bodies.length === 1, 'Enter to start');
+      expect(behind).toHaveBeenCalledTimes(1);
+    } finally {
+      await remove();
+    }
+  });
+
+  it.each([
+    [true, 'Nobody asked yet'],
+    [false, 'Nobody asked yet · no coordinator yet'],
+  ])('draws the owner’s own Start… with no Chat about this, and says nobody asked (coordinator: %s)', async (hasCoordinator, line) => {
+    server.row = null;
+    server.integration = integrationOf();
+    if (!hasCoordinator) server.document = { ...documentOf(), coordinatorSessionId: null };
+    await mount({ own: true });
+    await until(() => document.querySelector('.start-card-dialog .start-card .approval-kbd') !== null, 'the owner’s own card');
+    const card = document.querySelector<HTMLElement>('.start-card')!;
+    expect(actionsOf(card).map(labelOf)).toEqual([START_PROJECT_ACTION]);
+    expect(card.querySelector('.settlement-card-meta')?.textContent).toBe(line);
+    expect(card.querySelector('.start-card-quote')).toBeNull();
+    // Its review is a review: Enter starts it, and the press answers no request.
+    await key();
+    await until(() => bodies.length === 1, 'Enter to start');
+    expect(bodies[0]?.requestId).toBeNull();
+  });
+
+  it('draws why a stale request is dead above the footer’s presses, with Start disabled and everything readable', async () => {
+    server.standing = standingOf(MOVED);
+    const { card } = await delivered();
+    await until(() => card().querySelector('.settlement-card-stale') !== null, 'the reason');
+    const reason = card().querySelector('.settlement-card-stale')!;
+    expect(reason.textContent).toBe(START_REQUEST_GONE);
+    const footer = card().querySelector('.start-card-bar .settlement-card-actions')!;
+    expect(footer.firstElementChild).toBe(reason);
+    expect(card().querySelector('.approval-body .settlement-card-stale')).toBeNull();
+    expect(actionsOf(card()).map(labelOf)).toEqual([OWNER_SEND_BACK_ACTION, START_PROJECT_ACTION]);
+    expect(action(card(), START_PROJECT_ACTION).disabled).toBe(true);
+    expect(action(card(), OWNER_SEND_BACK_ACTION).disabled).toBe(false);
+    // The review is still all there to read.
+    expect(card().querySelectorAll('.settlement-card-criteria li')).toHaveLength(CRITERIA.length);
+    expect(card().querySelector('.start-card-plan')).not.toBeNull();
+    await key();
+    expect(bodies).toEqual([]);
+  });
+});
+
 describe('the press', () => {
   it('starts the project with the settings on the card and the request it answers, and goes', async () => {
     const { node, card } = await delivered();
     // The owner changes two settings from the suggestion before pressing.
-    await type(settingRow(card(), 'At most').querySelector<HTMLInputElement>('input')!, '5');
+    await type(await atMostBox(card()), '5');
     await act(async () => {
       settingRow(card(), 'Automatic').querySelector<HTMLButtonElement>('[role="switch"]')!.click();
     });
@@ -1099,11 +1340,11 @@ describe('the press', () => {
 
   it('keeps Start dead while the number of tasks is not one the door would take', async () => {
     const { card } = await delivered();
-    await type(settingRow(card(), 'At most').querySelector<HTMLInputElement>('input')!, '');
+    await type(await atMostBox(card()), '');
     expect(action(card(), START_PROJECT_ACTION).disabled).toBe(true);
     await key();
     expect(bodies, 'the key started a project with no number of tasks').toEqual([]);
-    await type(settingRow(card(), 'At most').querySelector<HTMLInputElement>('input')!, '2');
+    await type(await atMostBox(card()), '2');
     expect(action(card(), START_PROJECT_ACTION).disabled).toBe(false);
   });
 
@@ -1113,7 +1354,7 @@ describe('the press', () => {
     await key({ ctrlKey: true });
     expect(armed).toEqual([]);
     expect(bodies, 'the chord reached the door').toEqual([]);
-    expect(card().querySelectorAll('textarea:not([aria-label="Landing check"])'), 'a reply box grew inside the card').toHaveLength(0);
+    expect(card().querySelectorAll('textarea'), 'a reply box grew inside the card').toHaveLength(0);
 
     await key();
     await until(() => bodies.length === 1, 'the bare key to press Start');
@@ -1161,15 +1402,15 @@ describe('the press', () => {
 
   it('takes a new request with its own suggestions, whatever was edited on the old one', async () => {
     const { qc, card } = await delivered();
-    await type(settingRow(card(), 'At most').querySelector<HTMLInputElement>('input')!, '9');
+    await type(await atMostBox(card()), '9');
     server.row = rowOf('item-2', requestOf({
       settings: { line: 'MAIN', automatic: true, maxConcurrentTasks: 2, mergeCheckCommand: null },
       why: 'a single fix',
     }));
     await reread(qc);
-    await until(() => settingRow(card(), 'At most').querySelector<HTMLInputElement>('input')?.value === '2',
+    await until(() => valueOf(card(), 'At most') === '2 tasks at a time',
       'the new suggestion to replace the edit');
-    expect(settingRow(card(), 'Tasks land on').querySelector('[role="combobox"]')?.textContent)
+    expect(valueOf(card(), 'Tasks land on'))
       .toBe('Directly into main');
     expect(card().querySelector('.start-card-quote-text')?.textContent).toBe('a single fix');
     await act(async () => {
@@ -1192,10 +1433,10 @@ describe('the compact project preview', () => {
     expect(bodies).toEqual([]);
     await act(async () => { expect(revealSettlementCard()).toBe(true); });
     expect(preview.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'instant' });
-    expect(document.querySelector('.review-card-dialog[data-open]')).not.toBeNull();
+    expect(document.querySelector('.start-card-sheet[data-open]')).not.toBeNull();
     expect(bodies).toEqual([]);
     await type(await mergeCheckBox(cardIn(node)!), 'npm run my-check');
-    await act(async () => { document.querySelector<HTMLButtonElement>('.review-card-dialog [aria-label="Close"]')!.click(); });
+    await act(async () => { document.querySelector<HTMLButtonElement>('.start-card-sheet [aria-label="Close"]')!.click(); });
     await key();
     expect(bodies).toEqual([]);
     await act(async () => { node.querySelector<HTMLButtonElement>('.review-card-preview')!.click(); });
@@ -1252,11 +1493,11 @@ const rowNames = (card: HTMLElement): string[] =>
   [...card.querySelectorAll('.start-card-row-head > span:first-child')].map((span) => span.textContent ?? '');
 const mainBranchField = (card: HTMLElement): HTMLInputElement =>
   settingRow(card, 'Main branch').querySelector<HTMLInputElement>('input[role="combobox"]')!;
-const mainBranchShown = (card: HTMLElement): string =>
-  settingRow(card, 'Main branch').querySelector('.orbit-combobox-value')?.textContent ?? '';
+const mainBranchShown = (card: HTMLElement): string => valueOf(card, 'Main branch');
 const menuOptions = (): HTMLElement[] => [...document.body.querySelectorAll<HTMLElement>('[role="listbox"] [role="option"]')];
 
 async function openMainBranch(card: HTMLElement): Promise<HTMLElement[]> {
+  await editorOf(card, 'Main branch');
   await pointerPress(mainBranchField(card), 'the Main branch field');
   await until(() => menuOptions().length > 0, 'the Main branch menu');
   return menuOptions();
@@ -1269,7 +1510,8 @@ describe('the main branch on the card', () => {
     const { card } = await delivered();
     expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Main branch', 'Landing check', 'Merge check', 'At most']);
     expect(mainBranchShown(card())).toBe('master');
-    // Nobody chose it before: nothing to say under it.
+    // Nobody chose it before: nothing to say about it, in the editor either.
+    await editorOf(card(), 'Main branch');
     expect(settingRow(card(), 'Main branch').querySelector('.start-card-hint')).toBeNull();
     // Where work goes is master, in the sentence under Automatic and in what comes to the owner.
     expect(settingRow(card(), 'Automatic').textContent).toContain(
@@ -1306,6 +1548,9 @@ describe('the main branch on the card', () => {
     server.row = rowOf('item-1', suggestingMaster());
     const { card } = await delivered();
     expect(mainBranchShown(card())).toBe('develop');
+    // Where it came from is said in the editor, not under the row.
+    expect(settingRow(card(), 'Main branch').querySelector('.start-card-hint')).toBeNull();
+    await editorOf(card(), 'Main branch');
     expect(settingRow(card(), 'Main branch').querySelector('.start-card-hint')?.textContent)
       .toBe('Your last choice for acme/payments-api');
     const options = await openMainBranch(card());
@@ -1414,6 +1659,7 @@ describe('the main branch on the card', () => {
   it('is read-only once the request no longer stands', async () => {
     server.integration = integrationOf();
     const { qc, card } = await delivered();
+    await editorOf(card(), 'Main branch');
     expect(mainBranchField(card()).disabled).toBe(false);
     server.standing = standingOf(MOVED);
     await reread(qc);
@@ -1431,7 +1677,7 @@ describe('the main branch on the card', () => {
       && document.querySelector('.start-card-plan span') !== null, 'the card over the page');
     const card = document.querySelector<HTMLElement>('.start-card')!;
     expect(mainBranchShown(card)).toBe('master');
-    expect(settingRow(card, 'Tasks land on').querySelector('[role="combobox"]')?.textContent).toBe('Directly into master');
+    expect(valueOf(card, 'Tasks land on')).toBe('Directly into master');
     await act(async () => {
       action(card, START_PROJECT_ACTION).click();
     });
@@ -1516,9 +1762,6 @@ const suggestingMain = (): ProjectStartRequest =>
 
 const deliveryField = (card: HTMLElement): HTMLElement =>
   settingRow(card, 'Delivery').querySelector<HTMLElement>('[role="combobox"]')!;
-/** Whether the menu is the dead one: the house Select marks its own wrapper. */
-const deliveryLocked = (card: HTMLElement): boolean =>
-  settingRow(card, 'Delivery').querySelector('.orbit-select')?.getAttribute('data-disabled') === 'true';
 
 /** Opens the menu of the row named and presses the option whose bold label is `label`, in that
  *  trigger's own list (`<trigger id>-list`) — a list that closed stays mounted in jsdom, so another
@@ -1541,27 +1784,28 @@ describe('the delivery mode on the card', () => {
     const { card } = await delivered();
     // Delivery straight under the line it belongs to, before Main branch (owner decision 2026-11-10).
     expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Delivery', 'Main branch', 'Landing check', 'Merge check', 'At most']);
-    expect(deliveryField(card()).textContent).toBe('Orbit lands it');
+    expect(valueOf(card(), 'Delivery')).toBe('Orbit lands it');
     await mergeCheckBox(card());
     expect(settingRow(card(), 'Merge check').textContent).toContain(
       'Runs before merging into main.');
-    expect(deliveryLocked(card())).toBe(false);
-    expect(settingRow(card(), 'Delivery').querySelector(':scope > .start-card-hint')?.textContent)
-      .toBe('The agent doesn’t push to main: Orbit lands its branch once the work is accepted.');
+    // Nothing stands under the row: what each way means is said in its menu.
+    expect(settingRow(card(), 'Delivery').querySelector('.start-card-hint')).toBeNull();
     expect(comesToYou(card())).toContain('Each merge into main');
 
     await pointerPress(deliveryField(card()), 'the delivery menu');
     await until(() => menuOptions().length === 2, 'the delivery menu');
     expect(menuOptions().map((option) => option.querySelector('b')?.textContent)).toEqual([
       'Orbit lands it', 'The agent pushes it']);
+    expect(menuOptions()[0]!.textContent).toContain(
+      'The agent doesn’t push to main: Orbit lands its branch once the work is accepted.');
     expect(menuOptions()[1]!.textContent).toContain(
       'No merge card. The agent pushes to main itself, and Orbit records each commit once it sees it there.');
     await pointerPress(menuOptions()[1], 'The agent pushes it');
 
-    expect(deliveryField(card()).textContent).toBe('The agent pushes it');
-    expect(settingRow(card(), 'Delivery').querySelector(':scope > .start-card-hint')?.textContent)
-      .toBe('No merge card. The agent pushes to main itself, and Orbit records each commit once it sees it there.');
-    // The merge check is the agent's to run now.
+    expect(valueOf(card(), 'Delivery')).toBe('The agent pushes it');
+    // The merge check is the agent's to run now. The delivery menu closed the editor; press it again.
+    expect(settingRow(card(), 'Merge check').querySelector('.start-card-editor')).toBeNull();
+    await mergeCheckBox(card());
     expect(settingRow(card(), 'Merge check').textContent).toContain(
       'Run by the agent before it pushes, on its work rebased onto main. Orbit doesn’t run it.');
     expect(settingRow(card(), 'Merge check').textContent).not.toContain('again before main');
@@ -1589,16 +1833,10 @@ describe('the delivery mode on the card', () => {
     expect(bodies[0]).toMatchObject({ line: 'MAIN', deliveryMode: 'PLATFORM' });
   });
 
-  it('keeps Orbit’s on a project branch, says why the agent cannot push there, and sends no mode', async () => {
+  it('draws no Delivery on a project branch, and sends no mode', async () => {
     server.integration = integrationOf({ deliveryMode: 'PLATFORM', deliveryModeChosenAt: null });
     const { card } = await delivered();
-    expect(deliveryField(card()).textContent).toBe('Orbit lands it');
-    expect(deliveryLocked(card())).toBe(true);
-    expect(settingRow(card(), 'Delivery').querySelector(':scope > .start-card-hint')?.textContent)
-      .toBe('The agent can push only on a project that lands directly into main. On a project branch, Orbit lands the work.');
-    // A press opens nothing: the agent pushing is not on offer here.
-    await pointerPress(deliveryField(card()), 'the dead delivery menu');
-    expect(menuOptions()).toEqual([]);
+    expect(rowNames(card())).toEqual(['Automatic', 'Tasks land on', 'Main branch', 'Landing check', 'Merge check', 'At most']);
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });
@@ -1612,12 +1850,10 @@ describe('the delivery mode on the card', () => {
     server.row = rowOf('item-1', suggestingMain());
     const { card } = await delivered();
     await choose(card(), 'Delivery', 'The agent pushes it');
-    expect(deliveryField(card()).textContent).toBe('The agent pushes it');
+    expect(valueOf(card(), 'Delivery')).toBe('The agent pushes it');
 
     await choose(card(), 'Tasks land on', 'A project branch');
-    expect(deliveryField(card()).textContent).toBe('Orbit lands it');
-    expect(deliveryLocked(card())).toBe(true);
-    // The draft itself went back, not only what the menu shows: the press sends no mode at all.
+    expect(rowNames(card())).not.toContain('Delivery');
     await act(async () => {
       action(card(), START_PROJECT_ACTION).click();
     });
@@ -1690,5 +1926,97 @@ describe('Start this project? in the owner’s language (board 04-owner-cards.ht
     const card = await drawn(translation, me);
     expect(card().textContent).toContain(WHY);
     expect(card().textContent).not.toContain(TRANSLATION_COPY.showOriginal);
+  });
+});
+
+// ── one row per setting (docs/design/start-card-system.md §5) ───────────────────────────────────
+
+describe('the settings, one row each', () => {
+  /** The rows whose editor is open. */
+  const openRows = (card: HTMLElement): string[] =>
+    [...card.querySelectorAll('.start-card-editor')]
+      .map((editor) => editor.parentElement!.querySelector('.start-card-row-head > span:first-child')!.textContent ?? '');
+  /** What stands in the settings box beside Automatic: the rows as drawn, with nothing pressed. */
+  const drawn = (card: HTMLElement): string[] =>
+    [...card.querySelectorAll('.start-card-settings > .start-card-row')].slice(1).map((row) => row.textContent ?? '');
+
+  it('names each setting with its value and a chevron, and writes nothing under any row', async () => {
+    server.integration = integrationOf({ lastMainBranch: LAST_CHOSEN, deliveryMode: 'PLATFORM' });
+    const { card } = await delivered();
+    expect(drawn(card())).toEqual([
+      'Tasks land onA project branch›',
+      `Main branch${LAST_CHOSEN.branch}›`,
+      'Landing checkUses merge check›',
+      'Merge checkSet›',
+      'At most3 tasks at a time›',
+    ]);
+    expect(card().querySelectorAll('.start-card-settings > .start-card-row:not(:first-child) :is(.start-card-editor, .start-card-hint)'))
+      .toHaveLength(0);
+    // Automatic keeps its switch, its sentence and Comes to you under it.
+    const automatic = settingRow(card(), 'Automatic');
+    expect(automatic.querySelector('[role="switch"]')).not.toBeNull();
+    expect(automatic.querySelector('.start-card-hint')?.textContent)
+      .toBe(runAutomaticSays(true, 'PROJECT_BRANCH', true, LAST_CHOSEN.branch));
+    expect(automatic.querySelector('.start-card-comes')).not.toBeNull();
+  });
+
+  it('opens one editor at a time under its own row, and closes it on a second press', async () => {
+    server.integration = integrationOf();
+    const { card } = await delivered();
+    for (const label of ['Main branch', 'Landing check', 'Merge check', 'At most']) {
+      await press(card(), label);
+      expect(openRows(card()), label).toEqual([label]);
+      expect(settingRow(card(), label).querySelector('.start-card-row-button')?.getAttribute('aria-expanded')).toBe('true');
+      expect(settingRow(card(), label).querySelector('.start-card-row-value')?.textContent).toContain('⌄');
+    }
+    await press(card(), 'At most');
+    expect(openRows(card())).toEqual([]);
+    // A menu's row closes the editor standing open.
+    await press(card(), 'Merge check');
+    await pointerPress(settingRow(card(), 'Tasks land on').querySelector('[role="combobox"]'), 'the line menu');
+    await until(() => menuOptions().length === 2, 'the line menu');
+    expect(openRows(card())).toEqual([]);
+  });
+
+  it('edits the landing check’s command and budget in place, and the rows and the press carry them', async () => {
+    const { card } = await delivered();
+    const editor = await editorOf(card(), 'Landing check');
+    expect(editor.textContent).toContain(LANDING_CHECK_COPY.HINT);
+    expect(editor.textContent).toContain(LANDING_CHECK_COPY.TIMEOUT_HINT);
+    await type(editor.querySelector('textarea')!, 'npm run build');
+    await type(editor.querySelector('input')!, '120');
+    expect(valueOf(card(), 'Landing check')).toBe('Set');
+    await type(await atMostBox(card()), '1');
+    expect(valueOf(card(), 'At most')).toBe('1 task at a time');
+    await act(async () => {
+      action(card(), START_PROJECT_ACTION).click();
+    });
+    await until(() => bodies.length === 1, 'the press');
+    expect(bodies[0]).toMatchObject({
+      landingCheckCommand: 'npm run build', landingCheckTimeoutSeconds: 120, maxConcurrentTasks: 1,
+    });
+  });
+
+  it('says on a main line that the landing check is not used, in the editor and with no box', async () => {
+    server.row = rowOf('item-1', suggestingMain());
+    const { card } = await delivered();
+    expect(valueOf(card(), 'Landing check')).toBe(RUN_LANDING_CHECK_NOT_USED);
+    expect(settingRow(card(), 'Landing check').textContent).not.toContain(LANDING_CHECK_COPY.MAIN);
+    const editor = await editorOf(card(), 'Landing check');
+    expect(editor.textContent).toBe(LANDING_CHECK_COPY.MAIN);
+    expect(editor.querySelector('textarea, input')).toBeNull();
+  });
+
+  it('draws one line, and no line, landing or delivery row, for a request that named none', async () => {
+    server.integration = integrationOf({ deliveryMode: 'PLATFORM' });
+    server.row = rowOf('item-1', requestOf({
+      settings: { automatic: true, maxConcurrentTasks: 3, mergeCheckCommand: null },
+    }));
+    const { card } = await delivered();
+    expect(drawn(card())).toEqual([
+      'Lands on the project’s branch when a task commits',
+      'Merge checkNone›',
+      'At most3 tasks at a time›',
+    ]);
   });
 });

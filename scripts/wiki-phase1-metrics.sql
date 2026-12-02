@@ -10,7 +10,7 @@
 --   2. Per-op acceptance: of the ops the owner answered, the share kept — accepted as proposed, or
 --      accepted with the owner's edit (the bar is 50%).
 --   3. Harm, before against after: task runs' test execution rate, EXECUTABLE reruns, and
---      acceptance-command rewrites, counted from tool_call. After the launch must not be more than
+--      acceptance-command rewrites, counted from the tool_use events of run_event. After the launch must not be more than
 --      10% worse than before it.
 --   4. Usage, for context: what was pushed, searched and read, and what was proposed.
 --
@@ -42,7 +42,7 @@
 --   test, vitest, node --test, go test, swift test, run-pg-spec.sh, pytest, cargo test, jest,
 --   playwright test, xcodebuild test) — see the pattern in section 3.
 --   An EXECUTABLE rerun is every acceptance run past the first: the platform's own runs of the task's
---   acceptance command, which reach tool_call as `shell-<turn>` rows whose turn is a
+--   acceptance command, which reach run_event as tool_use events whose id is `shell-<turn>` whose turn is a
 --   `system:task-acceptance:` turn.
 --
 -- Read-only: one READ ONLY transaction, rolled back; no locks beyond an ordinary MVCC snapshot.
@@ -244,30 +244,30 @@ WITH runs AS (
        OR (s."created_at" >= :'p_launch_at'::timestamptz AND s."created_at" < :'w_post_settled_hi'::timestamptz))
 ), per_run AS (
   SELECT r.*,
-         (SELECT count(*) FROM "tool_call" tc
-           WHERE tc."session_id" = r."id"
-             AND tc."name" IN ('Bash', 'Monitor', 'mcp__orbit__bg_run', 'orbit__bg_run')
-             AND coalesce(tc."tool_use_id", '') NOT LIKE 'shell-%'
+         (SELECT count(*) FROM "run_event" tc
+           WHERE tc."session_id" = r."id" AND tc."type" = 'tool_use'
+             AND tc."payload"->>'name' IN ('Bash', 'Monitor', 'mcp__orbit__bg_run', 'orbit__bg_run')
+             AND coalesce(tc."payload"->>'id', '') NOT LIKE 'shell-%'
              -- A test runner in COMMAND position: the command is cut at newlines, `;`, `&`, `&&`, `|`,
              -- `||`, `$(` and backticks, and a piece counts when, past env assignments, `timeout N`,
              -- `env -u X` and the like, it starts with one (a path in front of it is fine). A grep for
              -- `vitest` or a heredoc that edits a spec is not a run.
              AND EXISTS (
-               SELECT 1 FROM regexp_split_to_table(tc."input"->>'command', '\n|;|&&?|\|\|?|\$\(|`') AS piece
+               SELECT 1 FROM regexp_split_to_table(tc."payload"->'input'->>'command', '\n|;|&&?|\|\|?|\$\(|`') AS piece
                 WHERE piece ~* ('^\s*[({]?\s*((\w+=\S*|timeout(\s+-\S+)*\s+\S+|time|env(\s+(-u\s+\S+|-\S+|\$\S+|\w+=\S*))*|exec|nohup|setsid(\s+--wait)?)\s+)*'
                                 || '(npx\s+)?(\S*/)?((npm|pnpm|yarn)\s+(run\s+)?test\y|vitest\y|node\s.*--test\y|go\s+test\y|swift\s+test\y'
                                 || '|(bash\s+)?\S*run-pg-spec\.sh|pytest\y|cargo\s+test\y|jest\y|playwright\s+test\y|xcodebuild\y.*\ytest\y)')
              )) AS test_commands,
-         (SELECT count(*) FROM "tool_call" tc
+         (SELECT count(*) FROM "run_event" tc
             JOIN "conversation_turn" ct ON ct."session_id" = tc."session_id"
-                                       AND ct."id"::text = substr(tc."tool_use_id", 7)
-           WHERE tc."session_id" = r."id"
-             AND tc."tool_use_id" LIKE 'shell-%'
+                                       AND ct."id"::text = substr(tc."payload"->>'id', 7)
+           WHERE tc."session_id" = r."id" AND tc."type" = 'tool_use'
+             AND tc."payload"->>'id' LIKE 'shell-%'
              AND ct."client_turn_id" LIKE 'system:task-acceptance:%') AS acceptance_runs,
-         (SELECT count(*) FROM "tool_call" tc
-           WHERE tc."session_id" = r."id"
-             AND ((tc."name" IN ('mcp__orbit__task_update', 'orbit__task_update') AND tc."input" ? 'acceptanceCommand')
-               OR (tc."name" = 'Bash' AND tc."input"->>'command' ~* 'orbit\s+task\s+update[^\n]*--acceptance'))) AS rewrites
+         (SELECT count(*) FROM "run_event" tc
+           WHERE tc."session_id" = r."id" AND tc."type" = 'tool_use'
+             AND ((tc."payload"->>'name' IN ('mcp__orbit__task_update', 'orbit__task_update') AND tc."payload"->'input' ? 'acceptanceCommand')
+               OR (tc."payload"->>'name' = 'Bash' AND tc."payload"->'input'->>'command' ~* 'orbit\s+task\s+update[^\n]*--acceptance'))) AS rewrites
     FROM runs r
 ), populations AS (
   SELECT d.population, d.ord, p.*

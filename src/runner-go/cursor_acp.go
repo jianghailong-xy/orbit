@@ -40,7 +40,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -644,7 +643,7 @@ func (a *cursorACPClient) prompt(ctx context.Context, sessionID string, blocks [
 // turn (§3.2).
 func (a *cursorACPClient) dispose() {
 	a.fail(errors.New("the Cursor CLI process was stopped"))
-	_ = a.cmd.Process.Signal(syscall.SIGTERM)
+	_ = askProcessToStop(a.cmd)
 	select {
 	case <-a.readDone:
 	case <-time.After(cursorStopGrace):
@@ -781,6 +780,7 @@ func prepareCursorPrompt(ctx context.Context, t *Transport, job *ClaimedSession,
 	if len(shellContext) > 0 {
 		text = strings.Join(shellContext, "\n") + "\n\n" + text
 	}
+	text = leadWithReplyFileCorrection(job.SessionID, resp, text)
 	if len(paths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(paths), strings.Join(paths, ", "))

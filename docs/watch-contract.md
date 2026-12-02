@@ -210,6 +210,7 @@ turn 从队列里收掉，交付随之 `DELIVERED → DEAD_LETTER`，不再报�
 | 观察者的 run 结束：当前 turn 失败、runner 掉线被 reaper 终结、runner finalize、被请求结束 | 随队列一起排空，置 `ANSWERED` | `OBSERVER_SESSION_ENDED:` |
 | 观察者被打断（`SessionsService.interrupt`），会话本身还活着 | 与排在被停下的 turn 后面的全部后续消息一起删除 | `OBSERVER_TURN_INTERRUPTED:` |
 | owner 撤回这条排队的唤醒（`SessionsService.cancelQueuedTurn`） | 只删这一个 turn，同一观察者的其他唤醒照旧 | `WAKE_WITHDRAWN:` |
+| 观察者的 runner 在排队等的那 5 分钟里一直不可达（`ReaperService.bounceQueuedTurns`） | 这个排队的 turn 连同其中的唤醒被退回，消息按未送达答掉 | `OBSERVER_RUNNER_UNREACHABLE:` |
 
 不重投的理由：唤醒不复活已结束的会话，被排空的 turn 也无法用同一个 `clientTurnId` 再投一次；打断的语义是
 stop，唤醒若留在队列里或被重投，刚被叫停的观察者马上又会被唤醒；撤回是 owner 亲手收回这条唤醒。打断和撤回删掉

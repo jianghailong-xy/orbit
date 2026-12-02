@@ -201,9 +201,6 @@ export interface PermissionSemantics {
    * newer Claude model.
    */
   shortNote?: string;
-  /** `off` when the runtime's command sandbox is not running for this session: commands run
-   *  unconfined. Absent everywhere else, which says nothing either way. */
-  sandbox?: 'off';
 }
 
 /**
@@ -1746,6 +1743,12 @@ export interface RunnerHeartbeatResponse {
    *  Kept separate from durable user cancellation: a cold supervisor detaches
    *  without finalizing, while active/warm engines observe their endpoint fence. */
   leaseLostSessionIds?: string[];
+  /** Those of leaseLostSessionIds the control plane released because a replacement run took their place (an auto-run
+   *  task's run held for its lost runner, released by its replacement: apiserver sessions/lost-runner-run.ts), not a
+   *  takeover by a newer process. The runner WIP-commits each one's checkout onto its branch, then detaches, still
+   *  without finalizing; every other lost lease is a takeover, which commits nothing. Sent only to a runner that
+   *  declares SESSION_RELEASED_V1, and absent when there are none. */
+  releasedSessionIds?: string[];
   /** Open sessions of the runner a supervisor is needed for (sessionNeededSql: a Merge, a Commit or an end to run, a
    *  turn in flight, …) that this process does not supervise, at most 200, RUNNING ones first
    *  (docs/design/runner-sync-at-scale.md §5.3): attach each with GET /runner/sessions/reclaim?ids=. Level-triggered:
@@ -3695,6 +3698,12 @@ export interface ClaimedSession {
    *  (`mkdir -p`, 0755) before the engine starts when it is missing — only when the resolved path lies
    *  inside its own resolved reposRoot. Absent otherwise, never false. */
   createWorkDir?: boolean;
+  /** Present, and true, only for a session of the owner's Drive-chat workspace (Workspace.systemPurpose DRIVE_CHAT,
+   *  docs/drive-chat-runs-on-cloud.md S7a-S7d), whose workDir is the mounted drive: the runner never makes it, refuses
+   *  the turn while the drive is not mounted, makes the session's uploads directory before anything starts, starts the
+   *  engine fresh after a remount, loads no engine project config from the drive and probes no git or disk there. Only
+   *  a runner declaring `drive-chat-cwd/v1` is handed one. Absent otherwise, never false. */
+  driveChat?: boolean;
   /** The folder below workDir a session with no worktree runs in (POST /sessions `workSubdir`): relative,
    *  `/`-separated, normalized, no `..`. The runner starts the engine in workDir/workSubdir and refuses to
    *  start when that folder, symlinks followed, is missing or lies outside workDir. Absent: workDir itself. */
@@ -4257,6 +4266,8 @@ export interface ReclaimSession {
   autoInitGit?: boolean;
   /** Make a missing workDir inside reposRoot first, cf. ClaimedSession.createWorkDir. */
   createWorkDir?: boolean;
+  /** A session of the owner's Drive-chat workspace, cf. ClaimedSession.driveChat. */
+  driveChat?: boolean;
   /** The folder below workDir it runs in, cf. ClaimedSession.workSubdir. */
   workSubdir?: string;
   /** Branch this session merges into, cf. ClaimedSession.mergeTarget. */
@@ -4330,6 +4341,14 @@ export const RECLAIM_COLD_CONFIG_ON_CLAIM_V1 = 'reclaim-cold-config-on-claim/v1'
  * GET /runner/sessions/reclaim?ids=. A runner without it is answered no list.
  */
 export const SESSION_ATTACH_V1 = 'session-attach/v1';
+
+/**
+ * Runner capability (X-Orbit-Runner-Capabilities, read on each request): the runner tells a session released for a
+ * replacement run from one taken over by a newer process (src/runner-go/transport.go sessionReleasedV1). A full
+ * heartbeat answers it `releasedSessionIds`, the lost leases that are releases, and it WIP-commits each one's checkout
+ * before detaching. A runner without it is answered no list and detaches every lost lease as a takeover, as before.
+ */
+export const SESSION_RELEASED_V1 = 'session-released-v1';
 
 /**
  * One EXECUTABLE acceptance round: what the runner's turn-complete reported for a server-queued acceptance shell turn
@@ -4626,6 +4645,10 @@ export interface RunFinalizeRequest {
    *  `changedFiles`. Without this the difference lived only in the runner's own log, which is how a
    *  task reaches DONE on a passing acceptance command with not one commit on its branch. */
   captureError?: string;
+  /** GIT_IDENTITY_MISSING when the work was not committed because git has no name or email for `captureErrorRoot`, the
+   *  repository whose .git/config the answer is saved to: the control plane pauses the commit and asks the owner. */
+  captureErrorCode?: string;
+  captureErrorRoot?: string;
   /** The checkout's measured `git status` once finalization is done with it, rather than the
    *  assumption that finalizing made it clean. True means the checkout still holds the only copy of
    *  something and the ended session's Commit action is the way to get it onto the branch. Absent
@@ -4754,6 +4777,10 @@ export interface SessionMergeResultRequest {
   conflicts?: string[];
   message?: string;
   recovery?: import('./mergeRecovery').MergeRecovery;
+  /** With `error`: GIT_IDENTITY_MISSING when git has no name or email for `root`, the repository whose .git/config the
+   *  answer is saved to. Nothing was written; the control plane pauses the merge and asks the owner for one. */
+  code?: string;
+  root?: string;
 }
 
 /**
@@ -4774,6 +4801,10 @@ export interface SessionCommitResultRequest {
   /** For `error`: the runner's own plain-language sentence about why the commit failed and what
    *  to do about it, beside git's words in `message`. Absent when it has nothing better to say. */
   summary?: string;
+  /** With `error`: GIT_IDENTITY_MISSING when git has no name or email for `root`, the repository whose .git/config the
+   *  answer is saved to. Nothing was committed; the control plane pauses the commit and asks the owner for one. */
+  code?: string;
+  root?: string;
 }
 
 /**

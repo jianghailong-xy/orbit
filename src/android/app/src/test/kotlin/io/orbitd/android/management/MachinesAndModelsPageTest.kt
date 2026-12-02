@@ -162,7 +162,7 @@ class MachinesAndModelsPageTest {
         compose.onNode(hasText("1 of 1 online")).assertExists()
         compose.waitUntil(60_000) { compose.onAllNodes(hasText(SETTINGS_PROVIDERS) and hasText("1 needs you")).fetchSemanticsNodes().isNotEmpty() }
         listOf("Runners", MachinesAndModels.TITLE, "Preferences", "Account").forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
-        assertEquals("Add machine", MachinesAndModels.ADD_MACHINE)
+        assertEquals("Add a machine", MachinesAndModels.ADD_MACHINE)
         // Open-only rows (owner, 2026-11-30): no drag handle and no ⋯ menu in Settings, so the machine's lines keep the width.
         compose.onAllNodesWithTag("runner-handle:${fixture.RUNNER}").assertCountEquals(0)
         compose.onAllNodesWithContentDescription("More for Old alias").assertCountEquals(0)

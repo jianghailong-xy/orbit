@@ -1,0 +1,192 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9eaee;font-family:-apple-system,Inter,'Noto Sans SC',sans-serif;color:#1f2329}
+.board{width:1760px;padding:40px;background:#f4f5f7}
+h1{font-size:30px;margin:0 0 6px}
+.sub{color:#646a73;font-size:16px;margin-bottom:28px;max-width:1300px;line-height:1.5}
+h2{font-size:21px;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+.n{display:inline-flex;width:28px;height:28px;border-radius:50%;background:#1f2329;color:#fff;font-size:15px;align-items:center;justify-content:center}
+.sec{background:#fff;border-radius:14px;padding:24px;margin-bottom:24px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.row{display:flex;gap:28px;align-items:flex-start}
+.notes{font-size:15px;line-height:1.55;color:#373c43}
+.notes li{margin-bottom:10px}
+.mark{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#f54a45;color:#fff;font-size:13px;font-weight:600;align-items:center;justify-content:center;margin-right:6px}
+.pin{position:absolute;width:30px;height:30px;border-radius:50%;background:#f54a45;color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 0 3px #fff}
+.ring{position:absolute;border:3px solid #f54a45;border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid #e6e8eb;padding:9px 10px;text-align:left;vertical-align:top;line-height:1.45}
+th{background:#f7f8fa;font-weight:600;color:#4e5359}
+td.p{font-weight:600;white-space:nowrap}
+.rec{background:#e8f7ee;color:#1a7f3c;font-size:12px;font-weight:600;border-radius:5px;padding:1px 7px;margin-left:6px;white-space:nowrap}
+.tag{font-size:12px;color:#8f959e}
+/* --- drawn Drive window --- */
+.win{position:relative;border-radius:12px;overflow:hidden;border:1px solid #dcdfe3;background:#fff;font-size:13px}
+.win .head{height:52px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid #eceef1;gap:8px}
+.crumb{font-size:16px;font-weight:600;color:#8f959e;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb b{color:#1f2329}
+.btn{border:1px solid #dcdfe3;border-radius:7px;padding:5px 10px;font-size:13px;background:#fff;white-space:nowrap}
+.btn.pri{background:#3370ff;border-color:#3370ff;color:#fff}
+.seg{display:inline-flex;border:1px solid #dcdfe3;border-radius:7px;overflow:hidden}
+.seg span{padding:5px 9px;font-size:12px}.seg span.on{background:#eaf1ff;color:#245ae0;font-weight:600}
+.cols{display:flex;height:calc(100% - 52px)}
+.tree{width:150px;border-right:1px solid #eceef1;padding:10px 12px;color:#373c43;line-height:2.1;font-size:12.5px}
+.list{flex:1;padding:6px 14px}
+.lrow{display:flex;align-items:center;height:38px;border-bottom:1px solid #f0f1f3;gap:10px;padding:0 8px}
+.lrow.sel{background:#eaf1ff;border-radius:6px}
+.lrow .nm{flex:1}.lrow .sz{width:60px;text-align:right;color:#8f959e}.lrow .md{width:50px;text-align:right;color:#8f959e}
+.ico{width:14px;height:17px;border:1.6px solid #2ea121;border-radius:2px}
+.th{width:22px;height:30px;border-radius:3px;object-fit:cover;object-position:top;border:1px solid #e6e8eb}
+.pane{width:300px;border-left:1px solid #eceef1;padding:14px}
+.pv{position:relative;border-radius:10px;background:#f2f3f5;display:flex;justify-content:center;padding:10px;margin-bottom:12px}
+.pv img{height:360px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.pv .exp{position:absolute;right:10px;top:10px;background:rgba(0,0,0,.55);color:#fff;border-radius:6px;padding:3px 8px;font-size:12px}
+.facts{display:grid;grid-template-columns:90px 1fr;gap:6px 8px;font-size:12.5px;color:#373c43}.facts dt{color:#8f959e}.facts dd{margin:0}
+/* viewer */
+.viewer{position:relative;height:760px;border-radius:12px;overflow:hidden;background:#3d3f44}
+.viewer .ghost{position:absolute;inset:0;opacity:.35;filter:blur(1px)}
+.viewer .mask{position:absolute;inset:0;background:rgba(0,0,0,.72)}
+.viewer .pic{position:absolute;left:50%;top:40px;transform:translateX(-50%);height:540px;border-radius:6px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.vb{position:absolute;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}
+.cap{position:absolute;left:0;right:0;top:596px;text-align:center;color:rgba(255,255,255,.65);font-size:13px;line-height:1.6}
+.cap b{color:#fff;font-size:14px}
+.pill{position:absolute;left:50%;transform:translateX(-50%);top:668px;display:flex;gap:2px;background:rgba(0,0,0,.55);border-radius:24px;padding:4px 10px}
+.pill span{color:#fff;font-size:13px;padding:8px 10px;white-space:nowrap}
+.pill .sep{width:1px;background:rgba(255,255,255,.25);padding:0;margin:8px 4px}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;padding:14px}
+.tile{border:1px solid #eceef1;border-radius:10px;overflow:hidden;background:#fff}
+.tile.sel{outline:2px solid #3370ff}
+.tile .t{height:190px;background:#f2f3f5;display:flex;justify-content:center;padding-top:10px;overflow:hidden}
+.tile .t img{width:72%;border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.tile .c{padding:7px 9px;font-size:12px;display:flex;gap:6px;align-items:center}
+.callout{font-size:14px;line-height:1.5;background:#fff8e6;border:1px solid #f5d48a;border-radius:10px;padding:12px 14px;color:#5c4a12}
+code{font-family:'JetBrains Mono',monospace;font-size:12.5px;background:#f2f3f5;border-radius:4px;padding:0 4px}
+</style></head>
+<body><div class="board">
+<h1>Drive · seeing a picture</h1>
+<div class="sub">A Drive full of screenshots and photos can't be <i>looked at</i> today: the picture only appears as a 260 px thumbnail in the details pane, and nothing opens it bigger. Below: what the page does now, what other drives do, and a proposal with three decisions for you.</div>
+
+<!-- ① today -->
+<div class="sec"><h2><span class="n">1</span>Today (your screenshot)</h2>
+<div class="row">
+  <div style="position:relative;width:1000px;flex:none">
+    <img src="img/today.jpg" style="width:1000px;border-radius:10px;border:1px solid #dcdfe3;display:block">
+    <div class="ring" style="left:820px;top:10px;width:100px;height:200px"></div><div class="pin" style="left:928px;top:20px">1</div>
+    <div class="ring" style="left:178px;top:86px;width:550px;height:178px"></div><div class="pin" style="left:736px;top:94px">2</div>
+    <div class="ring" style="left:182px;top:90px;width:30px;height:170px;border-color:#ff8800"></div><div class="pin" style="left:150px;top:160px;background:#ff8800">3</div>
+  </div>
+  <ul class="notes" style="list-style:none;padding:0;margin:0">
+    <li><span class="mark">1</span><b>The picture is a stamp.</b> <code>.files-preview-picture</code> is capped at 260 px high in a 336 px pane. A 1320×2868 phone screenshot comes out 120 px wide, so its text can't be read.</li>
+    <li><span class="mark">2</span><b>Nothing opens it.</b> Clicking the thumbnail does nothing. A double-click on a file row does nothing either: <code>onDoubleClick</code> only opens folders. Space and Enter do nothing. The only way to see the picture full size is <i>Download</i>, then open it in another app. The Drive board (<code>drive/02-web</code>) said “double-click opens the file full-window”. That was never built.</li>
+    <li><span class="mark" style="background:#ff8800">3</span><b>All five look alike.</b> Every picture gets the same green icon. To find “the login one” you read names or click each row in turn.</li>
+    <li style="margin-top:18px;color:#646a73">What already exists: the transcript's full-screen viewer <code>ui/ImagePreview.tsx</code> handles zoom, drag, pinch, rotate, ←/→ paging, a caption line and extra pill buttons. Drive just never uses it.</li>
+  </ul>
+</div></div>
+
+<!-- ② research -->
+<div class="sec"><h2><span class="n">2</span>What other drives do</h2>
+<table>
+<tr><th style="width:150px">Product</th><th>How you open a picture</th><th>What opens</th><th>Moving to the next one</th><th>The side panel</th><th>Seeing many pictures</th></tr>
+<tr><td class="p">Google Drive</td><td>Double-click, Enter, or <b>P</b> (preview)</td><td>A full-window dark viewer, with name, Download, Share and ⋮ on top</td><td>← / → through the folder</td><td>Details (<b>i</b>) lists facts only, no picture</td><td>Grid view with thumbnails</td></tr>
+<tr><td class="p">Dropbox</td><td>Click the name</td><td>A full-page preview, or “quick view” on the right</td><td>Arrows (users complain they are small and placed at the top)</td><td>Comments and activity beside the preview</td><td>Grid view with thumbnails</td></tr>
+<tr><td class="p">OneDrive</td><td>Click</td><td>A full-window photo viewer</td><td>← / →</td><td>Info: sharing, camera details, location</td><td>Tiles view and a Photos section</td></tr>
+<tr><td class="p">macOS Finder</td><td><b>Space</b> (Quick Look)</td><td>A full-size floating preview</td><td>← / → (or ↑/↓) in the list</td><td>The preview pane, a medium-size picture plus facts</td><td>Gallery view: a large picture over a strip of thumbnails</td></tr>
+</table>
+<div class="callout" style="margin-top:16px"><b>The common pattern.</b> Every one of them separates <i>facts about a file</i> (a side panel, a small picture at most) from <i>looking at the file</i> (a full-window viewer). They all open the viewer with the gesture you'd expect (double-click, Enter or Space) and page through the folder with ←/→. Every one of them also has a thumbnail view for folders of pictures. Orbit has the side panel and stops there.</div>
+<div class="tag" style="margin-top:8px">Sources: Google Drive keyboard shortcuts help; Dropbox help “Preview files” and the Dropbox forum on nav arrows; Microsoft “Change views on the OneDrive website”; Apple Mac help on Quick Look and Gallery view.</div>
+</div>
+
+<!-- ③ proposal A -->
+<div class="sec"><h2><span class="n">3</span>Proposal: open a picture into the full-window viewer <span class="rec">recommended</span></h2>
+<div class="row">
+  <div style="width:1060px;flex:none">
+    <div class="viewer">
+      <img class="pic" src="img/1-home.jpg">
+      <div class="vb" style="right:14px;top:14px">✕</div>
+      <div class="vb" style="left:18px;top:290px">‹</div>
+      <div class="vb" style="right:18px;top:290px">›</div>
+      <div class="cap"><b>1-home.png</b><br>1 / 5 · 286 KB · Agent in iOS 上架前审查 · 09:51</div>
+      <div class="pill"><span>↔</span><span>⟲</span><span>⟳</span><span>－</span><span>＋</span><span>1:1</span><span class="sep"></span><span>⤓ Download</span><span>🔗 Share link…</span><span>ⓘ Details</span></div>
+    </div>
+    <div class="tag" style="margin-top:6px">The transcript's viewer (<code>ui/ImagePreview</code>), unchanged except for the caption and three pill buttons. Drawn at 1060 px; in a real window the picture fills up to the caption.</div>
+  </div>
+  <div class="notes" style="flex:1">
+    <b>How it opens</b>
+    <ul style="padding-left:18px;margin:6px 0 14px">
+      <li>Double-click a picture row, or press <b>Enter</b> / <b>Space</b> on the selected row.</li>
+      <li>Click the picture in the details pane. It shows a zoom-in cursor and an “⤢ Open” chip on hover.</li>
+      <li>The row's ⋯ menu gets <b>Open</b> as its first item.</li>
+    </ul>
+    <b>What it does</b>
+    <ul style="padding-left:18px;margin:6px 0 14px">
+      <li><b>← / →</b> pages through the <i>pictures</i> in the current folder, in the list's sort order. Closing it leaves the row you ended on selected, so the details pane follows (this is how Finder and Google Drive behave).</li>
+      <li>The caption gives the name, then n / total, size, who wrote it and when: the same facts as the pane.</li>
+      <li>The pill keeps the existing zoom and rotate buttons and adds Download and Share link…, which open the same dialogs as the pane. <b>Details</b> closes the viewer.</li>
+      <li>Esc, ✕ or a click on the dark area closes it.</li>
+      <li>Bytes are read the way the pane reads them today (<code>useFileUrl</code>). The next and previous pictures are read ahead, so paging doesn't stop on a blank frame.</li>
+      <li>Pictures over 30 MB (<code>PICTURE_PREVIEW_BYTES</code>) open with “Too large to preview. Download it to open.”</li>
+    </ul>
+    <b>The pane picture also grows</b>
+    <ul style="padding-left:18px;margin:6px 0 0">
+      <li>It takes the pane's full width, up to 45% of the window's height (instead of a fixed 260 px), on a light grey stage with a checkerboard behind transparent PNGs (frame below).</li>
+    </ul>
+  </div>
+</div>
+<div class="row" style="margin-top:22px">
+  <div class="win" style="width:1060px;height:500px;flex:none">
+    <div class="head"><div class="crumb">Drive / App Store / … / <b>iPhone 6.9</b></div><span class="btn">⌕</span><span class="btn">New folder</span><span class="btn">Upload</span><span class="btn pri">Agents</span></div>
+    <div class="cols">
+      <div class="tree">▾ Drive<br>&nbsp;&nbsp;› App Store<br>&nbsp;&nbsp;› Apple signing<br>&nbsp;&nbsp;› Books<br>&nbsp;&nbsp;› Lab evidence<br>&nbsp;&nbsp;› Scratch</div>
+      <div class="list">
+        <div class="lrow" style="color:#8f959e;border:0"><span class="nm">Name</span><span class="sz">Size</span><span class="md">Modified</span></div>
+        <div class="lrow sel"><span class="ico"></span><span class="nm">1-home.png</span><span class="sz">286 KB</span><span class="md">09:51</span></div>
+        <div class="lrow"><span class="ico"></span><span class="nm">2-session-code.png</span><span class="sz">653 KB</span><span class="md">09:51</span></div>
+        <div class="lrow"><span class="ico"></span><span class="nm">3-task.png</span><span class="sz">441 KB</span><span class="md">09:51</span></div>
+        <div class="lrow"><span class="ico"></span><span class="nm">4-session-answer.png</span><span class="sz">816 KB</span><span class="md">09:51</span></div>
+        <div class="lrow"><span class="ico"></span><span class="nm">5-login.png</span><span class="sz">953 KB</span><span class="md">09:51</span></div>
+      </div>
+      <div class="pane">
+        <div class="pv" style="cursor:zoom-in"><img src="img/1-home.jpg" style="height:250px"><span class="exp">⤢ Open</span></div>
+        <div style="font-weight:600;font-size:15px">1-home.png</div><div style="color:#8f959e;font-size:12px;margin-bottom:8px">286 KB · 1320 × 2868</div>
+        <dl class="facts"><dt>Last written</dt><dd>09:51</dd><dt>By</dt><dd style="color:#3370ff">Agent in iOS 上架前审查</dd></dl>
+      </div>
+    </div>
+  </div>
+  <div class="notes" style="flex:1">
+    <b>The pane, hovered.</b> The picture fills the pane's width up to 45 vh. The chip and the zoom-in cursor show that a click opens it. The size line adds the pixel dimensions, read off the loaded image at no extra cost.<br><br>
+    <span class="tag">The pane is drawn at 300 px here. In the real one (336 px) a phone screenshot comes out about 150 px wide, still small, but now it's a way into the viewer rather than the only view there is.</span>
+  </div>
+</div>
+</div>
+
+<!-- ④ grid -->
+<div class="sec"><h2><span class="n">4</span>Optional: a Grid view for folders of pictures <span class="tag" style="font-weight:400">(Q3)</span></h2>
+<div class="row">
+  <div class="win" style="width:1060px;height:330px;flex:none">
+    <div class="head"><div class="crumb">Drive / App Store / … / <b>iPhone 6.9</b></div><span class="seg"><span>☰ List</span><span class="on">▦ Grid</span></span><span class="btn">⌕</span><span class="btn">Upload</span></div>
+    <div class="grid">
+      <div class="tile sel"><div class="t"><img src="img/1-home.jpg"></div><div class="c">1-home.png</div></div>
+      <div class="tile"><div class="t"><img src="img/2-session-code.jpg"></div><div class="c">2-session-code.png</div></div>
+      <div class="tile"><div class="t"><img src="img/3-task.jpg"></div><div class="c">3-task.png</div></div>
+      <div class="tile"><div class="t"><img src="img/4-session-answer.jpg"></div><div class="c">4-session-answer.png</div></div>
+      <div class="tile"><div class="t"><img src="img/5-login.jpg"></div><div class="c">5-login.png</div></div>
+    </div>
+  </div>
+  <div class="notes" style="flex:1">
+    A List / Grid switch in the head, remembered per folder. Tiles show a thumbnail for pictures and the type icon for everything else. Click selects, double-click opens the viewer, the ⋯ menu stays the same.<br><br>
+    <b>What it costs:</b> the server makes no thumbnails today (no image library in apiserver). Drawing tiles from the whole files would mean reading 5 × ~600 KB here, and hundreds of MB in a photo folder. A proper version needs a thumbnail route (resize on first read, cached per version) and the same route for native clients. That's a separate piece of work, so I'd file it as its own task rather than ship it with ③.
+  </div>
+</div></div>
+
+<!-- decisions -->
+<div class="sec"><h2><span class="n">5</span>For you to decide</h2>
+<table>
+<tr><th style="width:60px"></th><th style="width:330px">Question</th><th>A</th><th>B</th><th>C</th></tr>
+<tr><td class="p">Q1</td><td>What opens the viewer</td><td>Double-click, Enter or Space on a row, a click on the pane picture, and ⋯ → Open <span class="rec">recommended</span></td><td>Only a click on the pane picture</td><td></td></tr>
+<tr><td class="p">Q2</td><td>What the viewer shows</td><td>Pictures only. ←/→ skips other files. Double-clicking a PDF, Markdown or text file still does nothing for now. <span class="rec">recommended</span></td><td>Every file that has a preview opens full-window (PDF, Markdown, web page, text) in one viewer that pages ←/→ across all of them, like Google Drive. That fulfils the old board's “opens the file full-window” but is about twice the work.</td><td></td></tr>
+<tr><td class="p">Q3</td><td>Thumbnails (④)</td><td>Later, as its own task with a server thumbnail route <span class="rec">recommended</span></td><td>Now, on the web, drawn from the whole files (only for folders under ~20 MB of pictures)</td><td>Not wanted</td></tr>
+</table>
+<div class="notes" style="margin-top:14px"><b>Files touched for ③ (web):</b> <code>src/web/src/pages/DrivePage.tsx</code> (a <code>DriveViewer</code> over <code>ui/ImagePreview</code>, row double-click/Enter/Space, the pane picture as a button, ⋯ → Open), <code>DrivePage.css</code> (pane picture size and stage), tests in <code>DrivePage.test.tsx</code>. The iOS, macOS and Android Drive screens follow in a second step once you OK the web version.</div>
+</div>
+</div></body></html>

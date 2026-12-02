@@ -1,0 +1,455 @@
+/**
+ * The stored Drive usage (docs/drive-usage-snapshot-change-plan.md §B1.8): drive_usage, the writers' flag and
+ * DriveUsageWorker, over a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty:
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/drive/drive-usage-stored.pg.spec.ts
+ *
+ *   T-B1.1 each kind of write leaves the account's row stale; one pass() settles it to what FilesService.driveUsage
+ *          answers, and clears stale;
+ *   T-B1.2 a write committed between the claim and the settle leaves the row stale with the old figure; the next pass()
+ *          settles the live one;
+ *   T-B1.3 a flag against a claim's held row lock waits, then sets stale (D6);
+ *   T-B1.4 an account's first flag makes its row, stale and never computed; pass() computes it;
+ *   T-B1.5 a flag for an account already purged writes nothing and throws nothing; a purge takes the account's row;
+ *   T-B1.6 two pass() calls at once compute each flagged account once, and settle every account right;
+ *   T-B1.7 a computation that throws leaves the row stale;
+ *   T-B1.8 a row computed more than 6 hours ago, not stale, is claimed; one computed 5 hours ago is not.
+ *
+ * Every worker here is built with loop: false and driven by pass(). Not destructive: every row belongs to users this
+ * run creates (a pass also settles any other due row it finds, as production's does).
+ */
+import assert from 'node:assert/strict';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { test } from 'node:test';
+
+import type { PrismaClient } from '@prisma/client';
+import { Client } from 'pg';
+
+import { FileRetentionSweep } from '../files/file-retention-sweep';
+import { FilesService } from '../files/files.service';
+import { prismaClientFor } from '../prisma/prisma-client';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { DriveChunksService } from './drive-chunks.service';
+import { DriveUploadsService } from './drive-uploads.service';
+import { flagDriveUsage } from './drive-usage-sql';
+import { DriveUsageWorker, type DriveUsageWorkerOptions } from './drive-usage.service';
+import { DRIVE_TRASH_BATCH, DriveService } from './drive.service';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const RUN = randomUUID().slice(0, 8);
+const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const AGENT = { kind: 'AGENT' } as const;
+
+interface Row {
+  drive_bytes: string;
+  trash_bytes: string;
+  computed_at: Date | null;
+  stale: boolean;
+}
+
+test('Drive usage: the stored figure, flagged by every writer and kept by the worker', { skip: !URL, concurrency: 1, timeout: 600_000 }, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  await verifyCoordinatorPgIdentity(sql);
+  const db: PrismaClient = prismaClientFor(url);
+  const dir = mkdtempSync(path.join(tmpdir(), 'orbit-drive-usage-stored-'));
+  t.after(async () => {
+    await db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const files = new FilesService(db as never, { dir, storage: 'local' });
+  const chunks = new DriveChunksService(db as never, files);
+  const drive = new DriveService(db as never);
+  const uploads = new DriveUploadsService(db as never, drive, chunks);
+  const sweep = new FileRetentionSweep(db as never, files);
+  const workerWith = (options: Omit<DriveUsageWorkerOptions, 'loop'> = {}) => new DriveUsageWorker(db as never, { loop: false, ...options });
+  const worker = workerWith();
+
+  const account = async (name: string) => {
+    const id = randomUUID();
+    await db.user.create({ data: { id, email: `${name}-${RUN}@orbit-drive.invalid`, name, passwordHash: 'x' } });
+    return id;
+  };
+  let made = 0;
+  const bytesOf = (label: string, size = 100) => Buffer.from(`${label}-${RUN}-${(made += 1)}-`.padEnd(size, 'x'));
+  const rowOf = async (owner: string): Promise<Row | undefined> =>
+    (await sql.query<Row>('SELECT drive_bytes::text, trash_bytes::text, computed_at, stale FROM drive_usage WHERE owner_id = $1', [owner])).rows[0];
+  /** The row as the worker settles it, against the live figure. */
+  const assertSettled = async (owner: string, label: string) => {
+    const row = await rowOf(owner);
+    const live = await files.driveUsage(owner);
+    assert.ok(row, `${label}: no row`);
+    assert.deepEqual(
+      { drive: Number(row.drive_bytes), trash: Number(row.trash_bytes), stale: row.stale, computed: row.computed_at !== null },
+      { drive: live.driveBytes, trash: live.trashBytes, stale: false, computed: true },
+      `${label}: the stored figure is the live one`,
+    );
+  };
+
+  /** Bytes put into a new staging of the account, as a writer sends them. */
+  const staged = async (owner: string, parts: Buffer[]) => {
+    const staging = await chunks.openStaging(owner, { source: 'TOOL' });
+    for (const [idx, part] of parts.entries()) await chunks.putChunk(owner, staging.id, idx, sha256(part), Readable.from([part]));
+    return staging.id;
+  };
+  /** A file with these bytes, as a writer makes it. */
+  const fileWith = async (owner: string, name: string, parts: Buffer[], parentId?: string) => {
+    const handleId = randomUUID();
+    const entry = await drive.createFile(owner, { name, handleId, parentId, writer: AGENT });
+    const stagingId = await staged(owner, parts);
+    await drive.commit(owner, {
+      commitId: randomUUID(), entryId: entry.id, handleId, mode: 'CONTINUE', baseVersionId: entry.currentVersionId,
+      chunks: parts.map((part, idx) => ({ idx, sha256: sha256(part), size: part.length })), stagingId, writer: AGENT,
+    });
+    return entry.id;
+  };
+  const overwrite = async (owner: string, entryId: string, part: Buffer) => {
+    const stagingId = await staged(owner, [part]);
+    return drive.commit(owner, {
+      commitId: randomUUID(), entryId, mode: 'OVERWRITE', chunks: [{ idx: 0, sha256: sha256(part), size: part.length }], stagingId, writer: AGENT,
+    });
+  };
+
+  // ── T-B1.1 ────────────────────────────────────────────────────────────────────────────────
+  const owner = await account('stored-owner');
+  /**
+   * One kind of write: what it needs made first (and settled), then the write alone, which must leave the row stale;
+   * then one pass, which must settle it to the live figure.
+   */
+  const kind = async <T>(label: string, prepare: () => Promise<T>, write: (prepared: T) => Promise<unknown>, who = owner) => {
+    await t.test(`T-B1.1 ${label}: the row is stale, and one pass() settles it`, async () => {
+      const prepared = await prepare();
+      await worker.pass();
+      await assertSettled(who, `${label}, before`);
+      await write(prepared);
+      assert.equal((await rowOf(who))?.stale, true, `${label}: the write flagged the row`);
+      await worker.pass();
+      await assertSettled(who, `${label}, after`);
+    });
+  };
+
+  let fileId = '';
+  await kind('commit of a new file', async () => {
+    const handleId = randomUUID();
+    const entry = await drive.createFile(owner, { name: 'new.bin', handleId, writer: AGENT });
+    const part = bytesOf('new');
+    return { entry, handleId, part, stagingId: await staged(owner, [part]) };
+  }, async ({ entry, handleId, part, stagingId }) => {
+    fileId = entry.id;
+    await drive.commit(owner, {
+      commitId: randomUUID(), entryId: entry.id, handleId, mode: 'CONTINUE', baseVersionId: entry.currentVersionId,
+      chunks: [{ idx: 0, sha256: sha256(part), size: part.length }], stagingId, writer: AGENT,
+    });
+  });
+
+  let replacedVersionId = '';
+  await kind('commit OVERWRITE', async () => {
+    const part = bytesOf('overwrite');
+    return { part, stagingId: await staged(owner, [part]) };
+  }, async ({ part, stagingId }) => {
+    const result = await drive.commit(owner, {
+      commitId: randomUUID(), entryId: fileId, mode: 'OVERWRITE', chunks: [{ idx: 0, sha256: sha256(part), size: part.length }], stagingId, writer: AGENT,
+    });
+    replacedVersionId = result.replacedVersionId!;
+    assert.ok(replacedVersionId, 'the overwrite replaced a version');
+  });
+
+  await kind('commit APPEND with replaceTail', async () => {
+    const current = (await db.driveEntry.findUniqueOrThrow({ where: { id: fileId } })).currentVersionId!;
+    const tail = await db.driveVersionChunk.findFirstOrThrow({ where: { versionId: current }, orderBy: { idx: 'desc' } });
+    const part = bytesOf('append', 150);
+    return { current, tail, part, stagingId: await staged(owner, [part]) };
+  }, async ({ current, tail, part, stagingId }) => {
+    await drive.commit(owner, {
+      commitId: randomUUID(), entryId: fileId, mode: 'APPEND', baseVersionId: current,
+      replaceTail: { idx: tail.idx, oldSha256: tail.sha256 }, chunks: [{ idx: tail.idx, sha256: sha256(part), size: part.length }],
+      stagingId, writer: AGENT,
+    });
+  });
+
+  await kind('a replacing rename (renameOnto)', async () => ({
+    source: await fileWith(owner, 'source.bin', [bytesOf('source')]),
+    target: await fileWith(owner, 'target.bin', [bytesOf('target')]),
+  }), async ({ source }) => {
+    await drive.rename(owner, source, { name: 'target.bin', replace: true });
+  });
+
+  let fileGroupId = '';
+  await kind('a file to Trash', async () => fileWith(owner, 'trashed.bin', [bytesOf('trashed')]), async (id) => {
+    fileGroupId = (await drive.moveToTrash(owner, id)).trashGroupId;
+  });
+
+  await kind(`a folder of more than ${DRIVE_TRASH_BATCH} entries to Trash`, async () => {
+    const folder = await drive.createFolder(owner, { name: 'big' });
+    const blob = bytesOf('big-folder', 64);
+    await sql.query(`INSERT INTO file_blob (sha256, size_bytes, storage) VALUES ($1, $2, 'local') ON CONFLICT DO NOTHING`, [sha256(blob), blob.length]);
+    await sql.query('BEGIN');
+    await sql.query(
+      `INSERT INTO drive_entry (id, owner_id, parent_id, kind, name, current_version_id, size_bytes, last_writer_kind)
+       SELECT gen_random_uuid(), $1, $2, 'FILE', 'f' || i || '.bin', gen_random_uuid(), $3, 'OWNER' FROM generate_series(1, $4) i`,
+      [owner, folder.id, blob.length, DRIVE_TRASH_BATCH + 50],
+    );
+    await sql.query(
+      `INSERT INTO drive_version (id, owner_id, entry_id, size_bytes, chunk_count, writer_kind)
+       SELECT current_version_id, owner_id, id, size_bytes, 1, 'OWNER' FROM drive_entry WHERE owner_id = $1 AND parent_id = $2`,
+      [owner, folder.id],
+    );
+    await sql.query(
+      `INSERT INTO drive_version_chunk (version_id, idx, owner_id, "offset", size_bytes, sha256)
+       SELECT current_version_id, 0, owner_id, 0, size_bytes, $3 FROM drive_entry WHERE owner_id = $1 AND parent_id = $2`,
+      [owner, folder.id, sha256(blob)],
+    );
+    await sql.query('COMMIT');
+    // Seeded rows flag nothing: a writer's flag is what this asks of the trash.
+    await flagDriveUsage(db as never, [owner]);
+    return folder.id;
+  }, async (folderId) => {
+    await drive.moveToTrash(owner, folderId);
+    const left = await db.driveEntry.count({ where: { ownerId: owner, parentId: folderId, trashedAt: null } });
+    assert.equal(left, 0, 'the whole folder went to Trash, past one batch');
+  });
+
+  await kind('restore of a group', async () => fileGroupId, async (groupId) => {
+    await drive.restoreGroup(owner, groupId);
+  });
+
+  await kind('restore of one item', async () => {
+    const folder = await drive.createFolder(owner, { name: 'two' });
+    const one = await fileWith(owner, 'one.bin', [bytesOf('one')], folder.id);
+    await fileWith(owner, 'other.bin', [bytesOf('other')], folder.id);
+    const { trashGroupId } = await drive.moveToTrash(owner, folder.id);
+    return { trashGroupId, one };
+  }, async ({ trashGroupId, one }) => {
+    await drive.restoreItem(owner, trashGroupId, one);
+  });
+
+  await kind('restore of a version as CURRENT', async () => replacedVersionId, async (versionId) => {
+    await drive.restoreVersion(owner, versionId, 'CURRENT');
+  });
+
+  await kind('restore of a version as COPY', async () => {
+    const id = await fileWith(owner, 'copied.bin', [bytesOf('copied-1')]);
+    return (await overwrite(owner, id, bytesOf('copied-2'))).replacedVersionId!;
+  }, async (versionId) => {
+    await drive.restoreVersion(owner, versionId, 'COPY');
+  });
+
+  await kind('delete of a version', async () => {
+    const id = await fileWith(owner, 'versioned.bin', [bytesOf('versioned-1')]);
+    return (await overwrite(owner, id, bytesOf('versioned-2'))).replacedVersionId!;
+  }, async (versionId) => {
+    await drive.deleteVersion(owner, versionId);
+  });
+
+  await kind('delete of a group', async () => (await drive.moveToTrash(owner, await fileWith(owner, 'gone.bin', [bytesOf('gone')]))).trashGroupId,
+    async (groupId) => {
+      await drive.deleteGroup(owner, groupId);
+    });
+
+  await kind('Empty Trash', async () => {
+    await drive.moveToTrash(owner, await fileWith(owner, 'emptied.bin', [bytesOf('emptied')]));
+  }, async () => {
+    await drive.emptyTrash(owner);
+    assert.equal((await files.driveUsage(owner)).trashBytes, 0, 'Trash is empty');
+  });
+
+  await kind('a chunk put', async () => chunks.openStaging(owner, { source: 'TOOL' }), async (staging) => {
+    const part = bytesOf('chunk');
+    await chunks.putChunk(owner, staging.id, 0, sha256(part), Readable.from([part]));
+  });
+
+  await kind('an upload abandoned', async () => {
+    const part = bytesOf('abandoned');
+    const upload = await uploads.open(owner, { name: 'abandoned.bin', size: part.length });
+    await chunks.putChunk(owner, upload.id, 0, sha256(part), Readable.from([part]));
+    return upload.id;
+  }, async (id) => {
+    await uploads.abandon(owner, id);
+  });
+
+  await kind('the retention sweep removing an idle staging', async () => {
+    const stagingId = await staged(owner, [bytesOf('idle')]);
+    await sql.query(`UPDATE drive_staging SET touched_at = now() - interval '8 days' WHERE id = $1`, [stagingId]);
+    return stagingId;
+  }, async (stagingId) => {
+    const done = await sweep.sweep();
+    assert.ok(done.stagingsRemoved >= 1, `removed ${done.stagingsRemoved}`);
+    assert.equal(await db.driveStaging.count({ where: { id: stagingId } }), 0);
+  });
+
+  await t.test('T-B1.1 a plain rename moves no byte and flags nothing', async () => {
+    const id = await fileWith(owner, 'plain.bin', [bytesOf('plain')]);
+    await worker.pass();
+    await drive.rename(owner, id, { name: 'plainer.bin' });
+    assert.equal((await rowOf(owner))?.stale, false);
+  });
+
+  // ── T-B1.2 ────────────────────────────────────────────────────────────────────────────────
+  await t.test('T-B1.2 a write committed during a recompute leaves the row stale; the next pass() settles it', async () => {
+    const who = await account('stored-during');
+    await fileWith(who, 'first.bin', [bytesOf('during-first')]);
+    const before = await files.driveUsage(who);
+    let wrote = false;
+    const held = workerWith({
+      afterCompute: async (ownerId) => {
+        if (ownerId !== who || wrote) return;
+        wrote = true;
+        await fileWith(who, 'second.bin', [bytesOf('during-second', 300)]);
+      },
+    });
+    await held.pass();
+    assert.ok(wrote, 'the write ran between the computation and the settle');
+    const row = await rowOf(who);
+    assert.deepEqual(
+      { drive: Number(row?.drive_bytes), trash: Number(row?.trash_bytes), stale: row?.stale },
+      { drive: before.driveBytes, trash: before.trashBytes, stale: true },
+      'the old snapshot\'s figure, flagged',
+    );
+    await worker.pass();
+    await assertSettled(who, 'after the next pass');
+    assert.equal(Number((await rowOf(who))?.drive_bytes), before.driveBytes + 300);
+  });
+
+  // ── T-B1.3 ────────────────────────────────────────────────────────────────────────────────
+  await t.test('T-B1.3 a flag against a claim\'s held row lock waits, then sets stale', async () => {
+    const who = await account('stored-held');
+    await fileWith(who, 'held.bin', [bytesOf('held')]);
+    await worker.pass();
+    await flagDriveUsage(db as never, [who]);
+    assert.equal((await rowOf(who))?.stale, true);
+    const claim = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+    await claim.connect();
+    try {
+      // The claim's own statement, held open: the row locked and stale cleared, not yet committed.
+      await claim.query('BEGIN');
+      const claimed = await claim.query(
+        `WITH due AS (SELECT owner_id FROM drive_usage WHERE owner_id = $1 AND stale FOR UPDATE SKIP LOCKED)
+         UPDATE drive_usage u SET stale = false FROM due WHERE u.owner_id = due.owner_id RETURNING u.owner_id`,
+        [who],
+      );
+      assert.equal(claimed.rowCount, 1);
+      let settled = false;
+      const flag = flagDriveUsage(db as never, [who]).then(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      assert.equal(settled, false, 'the flag waits on the claim\'s row lock');
+      const waiting = await sql.query(
+        `SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO "drive_usage"%'`,
+      );
+      assert.equal(waiting.rowCount, 1, 'the flag is waiting for a lock');
+      await claim.query('COMMIT');
+      await flag;
+      assert.equal((await rowOf(who))?.stale, true, 'it re-checked the row after the claim committed, and set stale');
+    } finally {
+      await claim.query('ROLLBACK').catch(() => undefined);
+      await claim.end();
+    }
+  });
+
+  // ── T-B1.4 ────────────────────────────────────────────────────────────────────────────────
+  await t.test('T-B1.4 an account\'s first flag makes its row, stale and never computed; pass() computes it', async () => {
+    const who = await account('stored-first');
+    assert.equal(await rowOf(who), undefined);
+    await fileWith(who, 'first.bin', [bytesOf('first', 250)]);
+    const row = await rowOf(who);
+    assert.ok(row, 'the first write made the row');
+    await sql.query('UPDATE drive_usage SET stale = true, computed_at = NULL, drive_bytes = 0 WHERE owner_id = $1', [who]);
+    const fresh = await account('stored-first-flag');
+    await flagDriveUsage(db as never, [fresh]);
+    assert.deepEqual(
+      { ...(await rowOf(fresh)) },
+      { drive_bytes: '0', trash_bytes: '0', computed_at: null, stale: true },
+    );
+    await worker.pass();
+    await assertSettled(who, 'a row never computed');
+    await assertSettled(fresh, 'an account with an empty Drive');
+    assert.equal(Number((await rowOf(who))?.drive_bytes), 250);
+  });
+
+  // ── T-B1.5 ────────────────────────────────────────────────────────────────────────────────
+  await t.test('T-B1.5 a flag for a purged account writes nothing and throws nothing; a purge takes the row', async () => {
+    const gone = randomUUID();
+    await flagDriveUsage(db as never, [gone]);
+    assert.equal(await rowOf(gone), undefined);
+    const who = await account('stored-purged');
+    await fileWith(who, 'purged.bin', [bytesOf('purged')]);
+    await worker.pass();
+    assert.ok(await rowOf(who));
+    await sql.query('DELETE FROM "user" WHERE id = $1', [who]);
+    assert.equal(await rowOf(who), undefined, 'the row went with its account');
+    await flagDriveUsage(db as never, [who]);
+    assert.equal(await rowOf(who), undefined);
+  });
+
+  // ── T-B1.6 ────────────────────────────────────────────────────────────────────────────────
+  await t.test('T-B1.6 two passes at once compute each flagged account once', async () => {
+    const accounts: string[] = [];
+    for (let i = 0; i < 45; i += 1) {
+      const who = await account(`stored-two-${i}`);
+      await fileWith(who, 'two.bin', [bytesOf(`two-${i}`)]);
+      accounts.push(who);
+    }
+    await worker.pass();
+    for (const who of accounts) await fileWith(who, 'more.bin', [bytesOf('more')]);
+    const computed = new Map<string, number>();
+    const counting = () => workerWith({
+      afterCompute: async (ownerId) => {
+        computed.set(ownerId, (computed.get(ownerId) ?? 0) + 1);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      },
+    });
+    const [first, second] = await Promise.all([counting().pass(), counting().pass()]);
+    t.diagnostic(`settled ${first} and ${second}`);
+    assert.ok(first > 0 && second > 0, 'both passes took a share');
+    assert.deepEqual(accounts.filter((who) => computed.get(who) !== 1), [], 'each flagged account computed exactly once');
+    for (const who of accounts) await assertSettled(who, 'after two passes');
+
+    // Rows never computed are still due after a claim, so both may take one; whichever settles second flags it, and
+    // every figure ends right.
+    for (const who of accounts) await sql.query('UPDATE drive_usage SET stale = true, computed_at = NULL, drive_bytes = 0 WHERE owner_id = $1', [who]);
+    await Promise.all([workerWith().pass(), workerWith().pass()]);
+    await worker.pass();
+    for (const who of accounts) await assertSettled(who, 'never computed, after two passes and one more');
+  });
+
+  // ── T-B1.7 ────────────────────────────────────────────────────────────────────────────────
+  await t.test('T-B1.7 a computation that throws leaves the row stale', async () => {
+    const who = await account('stored-failed');
+    await fileWith(who, 'failed.bin', [bytesOf('failed')]);
+    await worker.pass();
+    await fileWith(who, 'failed-2.bin', [bytesOf('failed-2')]);
+    const failing = workerWith({
+      afterCompute: async (ownerId) => {
+        if (ownerId === who) throw new Error('the computation failed');
+      },
+    });
+    await failing.pass();
+    assert.equal((await rowOf(who))?.stale, true, 'flagged again');
+    await worker.pass();
+    await assertSettled(who, 'after a pass that does not fail');
+  });
+
+  // ── T-B1.8 ────────────────────────────────────────────────────────────────────────────────
+  await t.test('T-B1.8 a row computed more than 6 hours ago is claimed, and one computed 5 hours ago is not', async () => {
+    const old = await account('stored-old');
+    const recent = await account('stored-recent');
+    await fileWith(old, 'old.bin', [bytesOf('old')]);
+    await fileWith(recent, 'recent.bin', [bytesOf('recent')]);
+    await worker.pass();
+    await sql.query(`UPDATE drive_usage SET computed_at = now() - interval '7 hours', drive_bytes = 1 WHERE owner_id = $1`, [old]);
+    await sql.query(`UPDATE drive_usage SET computed_at = now() - interval '5 hours', drive_bytes = 1 WHERE owner_id = $1`, [recent]);
+    await worker.pass();
+    await assertSettled(old, 'refreshed');
+    const row = await rowOf(recent);
+    assert.equal(Number(row?.drive_bytes), 1, 'not due yet');
+    assert.ok(row?.computed_at && Date.now() - row.computed_at.getTime() > 4 * 60 * 60 * 1000);
+  });
+});

@@ -104,9 +104,15 @@ class DriveChatDeviceTest {
         SystemClock.sleep(600)
         capture("10a-title-menu")
         compose.onNodeWithTag("chat-new").performClick()
-        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 && exists("drive-chat-folder-chip") }
-        await { exists("drive-chat-runs-in") }
-        compose.onNodeWithText("Folder · Scans").assertExists()
+        // Board drive-chat 03: only the examples over the session page's whole composer, the scope line under it, no → in the head, ✕ kept.
+        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 && exists("drive-chat-scope") }
+        compose.onNodeWithText("In Scans").assertExists()
+        compose.onAllNodesWithTag("drive-chat-runs-on").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-folder-chip").assertCountEquals(0)
+        compose.onAllNodesWithTag("chat-open-session").assertCountEquals(0)
+        compose.onNodeWithTag("chat-close").assertExists()
+        compose.onNodeWithTag("composer-mode").assertExists()
+        compose.onNodeWithTag("composer-model").assertExists()
         SystemClock.sleep(1200)
         capture("10-new-chat-half")
         // Frame 11: back to the chat, full height: the turn, its note, and its change card with Undo.
@@ -150,6 +156,48 @@ class DriveChatDeviceTest {
         compose.onNodeWithTag("drive-replace:ANSWERED").performScrollTo()
         SystemClock.sleep(800)
         capture("12b-kept-both")
+    }
+
+    /** Board 02-runs-on-cloud on Android: (a) the empty chat, c1 asleep, c2 sent while asleep, and one frame per refusal b1–b6 (+ fencing, deleting). */
+    @Test fun cloudFrames() = journey("drive-chat-cloud") {
+        login("""{"driveChats":[],"driveCloud":{"state":"READY"}}""")
+        openDrive()
+        compose.onNodeWithTag("chat-fab").performClick()
+        await { compose.onAllNodesWithTag("chat-example").fetchSemanticsNodes().size == 3 }
+        compose.onAllNodesWithText("Runs in").assertCountEquals(0)
+        compose.onAllNodesWithTag("drive-chat-runs-on").assertCountEquals(0)
+        SystemClock.sleep(1200)
+        capture("a-empty-chat")
+        control("""{"driveCloud":{"state":"ASLEEP","online":false}}""")
+        await(45_000) { exists("drive-chat-asleep") }
+        compose.onNodeWithText("Orbit Cloud is asleep. Sending wakes it.").assertExists()
+        SystemClock.sleep(800)
+        capture("c1-asleep")
+        val refusals = listOf(
+            Triple("b1-off", """{"state":"OFF","runnerId":null,"seed":null}""", "Drive chat is not available on this server"),
+            Triple("b2-unavailable", """{"state":"UNAVAILABLE","runnerId":null,"seed":null}""", "Drive chat needs Orbit Cloud, which is not available for this account"),
+            Triple("b3-failed", """{"state":"FAILED","reason":{"code":"DRIVE_CHAT_CLOUD_FAILED","message":"Orbit Cloud did not report in before its startup deadline. It can be retried."}}""", "Orbit Cloud failed"),
+            Triple("b3-fencing", """{"state":"FAILED","reason":{"code":"DRIVE_CHAT_CLOUD_FAILED","message":"Orbit Cloud is FENCING. Its machine page says why."}}""", "Orbit Cloud is waiting for an operator"),
+            Triple("b3-deleting", """{"state":"FAILED","reason":{"code":"DRIVE_CHAT_CLOUD_FAILED","message":"Orbit Cloud is DELETING."}}""", "Orbit Cloud is being removed"),
+            Triple("b4-updating", """{"state":"UPDATING","reason":{"code":"DRIVE_CHAT_CLOUD_UPDATING","message":"Orbit Cloud is updating; try again in a few minutes"}}""", "Orbit Cloud is updating; try again in a few minutes"),
+            Triple("b5-no-model", """{"state":"NO_MODEL","reason":{"code":"MODEL_UNAVAILABLE","message":"x"}}""", "Orbit Cloud needs a model"),
+            Triple("b6-not-provisioned", """{"state":"NOT_PROVISIONED","reason":{"code":"DRIVE_CHAT_CLOUD_NOT_PROVISIONED","message":"x"}}""", "Drive chat runs on Orbit Cloud"),
+        )
+        for ((name, cloud, title) in refusals) {
+            control("""{"driveCloud":$cloud}""")
+            await(45_000) { compose.onAllNodes(hasTestTag("drive-chat-blocked-title") and hasText(title)).fetchSemanticsNodes().isNotEmpty() }
+            SystemClock.sleep(600)
+            capture(name)
+        }
+        // c2: a chat made while Orbit Cloud sleeps shows what it waits for.
+        control("""{"driveCloud":{"state":"ASLEEP","online":false},"driveChats":[${chat.replace("\"working\":false", "\"working\":true")}]}""")
+        await(45_000) { exists("chat-title") }
+        compose.onNodeWithTag("chat-title").performClick()
+        await { exists("chat-history-row") }
+        compose.onNodeWithTag("chat-history-row").performClick()
+        await(45_000) { exists("drive-chat-waking") }
+        SystemClock.sleep(800)
+        capture("c2-waking")
     }
 
     private fun exists(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

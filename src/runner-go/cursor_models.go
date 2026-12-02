@@ -26,7 +26,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 )
@@ -208,7 +207,7 @@ func fetchCursorModelCatalog(ctx context.Context) ([]ModelInfo, error) {
 // its version directory while it runs (<version>/.running/<pid>, measured on the pinned build) — and
 // after a grace period cancel, which kills it and everything it started.
 func stopCursorProcess(cmd *exec.Cmd, cancel context.CancelFunc) {
-	_ = cmd.Process.Signal(syscall.SIGTERM)
+	_ = askProcessToStop(cmd)
 	exited := make(chan struct{})
 	go func() {
 		_ = waitSessionProcessTree(cmd)

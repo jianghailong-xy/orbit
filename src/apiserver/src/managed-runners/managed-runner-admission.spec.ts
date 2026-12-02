@@ -33,7 +33,7 @@ import {
   type PodAdmissionMapping,
   type PodAdmissionRequest,
 } from './managed-runner-admission';
-import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard } from './managed-runner-admission.controller';
+import { ManagedRunnerAdmissionController, ManagedRunnerAdmissionGuard, reviewPodAdmission } from './managed-runner-admission.controller';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { buildManagedPod, managedPodName, managedPvcName, managedSecretName } from './managed-runner-resources';
 
@@ -180,6 +180,34 @@ test('the manager itself is refused for anything but the reserved generation’s
   tampered((pod) => void pod.spec.volumes!.push({ name: 'host', hostPath: { path: '/' } }), 'a host path');
   tampered((pod) => void pod.spec.volumes!.push({ name: 'other', secret: { secretName: managedSecretName(OTHER_RUNNER) } }), 'another runner’s Secret');
   tampered((pod) => void (pod.spec.ephemeralContainers = [{ name: 'debug', image: profile.runner.image }]), 'an ephemeral container');
+});
+
+test('a Pod wholly on runner.image or wholly on runner.previousImage is admitted, and nothing else', async () => {
+  const previous = `registry.invalid/orbit-cloud-runner@sha256:${'b'.repeat(64)}`;
+  const third = `registry.invalid/orbit-cloud-runner@sha256:${'c'.repeat(64)}`;
+  const rolled = structuredClone(profile);
+  Object.assign(rolled.runner, { previousImage: previous });
+  const prisma = { managedRunner: { findMany: async () => [reserved()] } } as never;
+  /** The manager's Pod with every container on `image`, then the runner container on `runner`. */
+  const podOn = (image: string, runner = image) => {
+    const pod = authorizedPod();
+    for (const c of [...(pod.spec.initContainers as Array<{ image: string }>), ...(pod.spec.containers as Array<{ image: string }>)]) c.image = image;
+    (pod.spec.containers as Array<{ image: string }>)[0].image = runner;
+    return pod;
+  };
+  const review = (pod: Pod, using = rolled) => reviewPodAdmission(prisma, using, create(pod));
+  const current = profile.runner.image;
+
+  assert.deepEqual(await review(podOn(current)), { allowed: true, reason: 'AUTHORIZED' });
+  assert.deepEqual(await review(podOn(previous)), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(await review(podOn(third)), 'NOT_THE_TEMPLATE', 'a third image');
+  assert.ok((authorizedPod().spec.initContainers as unknown[]).length > 0, 'the template has a container to mix with');
+  refusedWith(await review(podOn(current, previous)), 'NOT_THE_TEMPLATE', 'runner on the previous image, init on the current');
+  refusedWith(await review(podOn(previous, current)), 'NOT_THE_TEMPLATE', 'runner on the current image, init on the previous');
+
+  // Without previousImage, only runner.image.
+  assert.deepEqual(await review(podOn(current), profile), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(await review(podOn(previous), profile), 'NOT_THE_TEMPLATE', 'no previousImage');
 });
 
 test('the Drive is the one addition: exactly its CSI volume, mounted only by the runner as designed', () => {
@@ -408,8 +436,16 @@ test('the webhook fails closed: a malformed review is 400, a database that fails
     namespace: NS,
     pvcName: { in: [managedPvcName(RUNNER)] },
   }, 'ownership is looked up by the claim, in this cluster and namespace');
+  const said: string[][] = [];
+  controller.log = { log: (line: string) => said.push(['log', line]), warn: (line: string) => said.push(['warn', line]) } as never;
   const refused = await controller.review(review(create(podUsingTheVolume('other'), 'system:serviceaccount:orbit-cloud-test:default')) as never);
   assert.equal(refused.response.allowed, false);
+  assert.equal(said.length, 1, 'a refusal is said once; the admission above was not');
+  assert.equal(said[0][0], 'warn');
+  assert.match(said[0][1], /^refused CREATE of Pod [^/]+\/other by system:serviceaccount:[^:]+:default: NOT_THE_MANAGER: .* \(images .+; pinned .+\)$/);
+  await controller.review(review({ ...create(podUsingTheVolume('probe')), dryRun: true }) as never);
+  assert.deepEqual(said[1]?.[0], 'log', "the manager's dry-run probe is refused quietly");
+  assert.match(said[1][1], /^refused CREATE \(dry run\) of Pod /);
 
   const failing = new ManagedRunnerAdmissionController({ managedRunner: { findMany: async () => { throw new Error('database down'); } } } as never, available);
   await assert.rejects(failing.review(review(create(authorizedPod())) as never), /database down/);
