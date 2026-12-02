@@ -46,6 +46,7 @@ import { configureProjectIntegration, readInFlightJobs } from './project-integra
 import { readLandingTimeline } from './landing-timeline';
 import { InFlightLandingSkipped, ProjectOpenItemService } from './project-open-item.service';
 import { ProjectIntegrationRetryController } from './project-integration-retry.controller';
+import { uuidToBase62 } from '@orbit/shared';
 import { INTEGRATION_SKIP_CHECK_TOOL_NAME } from './project-integration-skip-check';
 import { ProjectPromotionService } from './project-promotion.service';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
@@ -460,7 +461,8 @@ async function approvedCard(
       id,
       sessionId: w.coordinatorSessionId,
       toolName: INTEGRATION_SKIP_CHECK_TOOL_NAME,
-      input: { projectId: w.projectId, projectTitle: 'skip project', taskId, reason: REASON },
+      // The ids as the MCP tool writes them: the public base62 form the agent passed, not the row uuids.
+      input: { projectId: uuidToBase62(w.projectId), projectTitle: 'skip project', taskId: uuidToBase62(taskId), reason: REASON },
       status,
       decidedAt: status === 'PENDING' ? null : new Date(),
       decidedById: status === 'PENDING' ? null : w.ownerId,
