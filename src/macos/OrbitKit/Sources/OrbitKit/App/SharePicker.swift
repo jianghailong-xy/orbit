@@ -1,6 +1,7 @@
 import Foundation
 
-// Share to Orbit, the picker's rules (docs/share-to-orbit-design.md §3.1, board 1). The Share
+// Share to Orbit, the picker's rules (docs/share-to-orbit-design.md §3.1; the workspace-first sheet is
+// docs/mocks/share-to-orbit-new-session-first/01-board.html, panels A, C and D). The Share
 // Extension draws them and the app reads the same link and toast words back, so they live here
 // where they are unit-tested, not in either target.
 
@@ -8,12 +9,15 @@ import Foundation
 public enum ShareCopy {
     public static let title = "Add to Orbit"
     public static let cancel = "Cancel"
-    public static let add = "Add"
-    public static let searchPlaceholder = "Search sessions"
+    public static let back = "Back"
     public static let newSession = "New session"
+    public static let workspace = "Workspace"
     public static let recent = "Recent"
-    public static let notePlaceholder = "Add a note (optional)"
+    public static let allWorkspaces = "All workspaces"
+    public static let offline = "Offline"
     public static let noMatches = "No sessions match"
+    public static let noWorkspacesMatch = "No workspaces match"
+    public static let noWorkspaces = "Add a workspace in Orbit first."
     public static let signInFirst = "Sign in to Orbit first"
     public static let signInDetail = "Open Orbit and sign in, then share again."
     public static let unsupported = "Not supported"
@@ -39,6 +43,18 @@ public enum ShareCopy {
         let lead = count == 0 ? "Your text is ready" : "\(files(count)) ready"
         return "\(lead) in “\(title)” — tap to finish"
     }
+
+    /// The heading over what can be done in the chosen workspace.
+    public static func inWorkspace(_ name: String) -> String { "In \(name)" }
+
+    /// The row that opens every session of the chosen workspace.
+    public static func allSessions(in name: String) -> String { "All sessions in \(name)" }
+
+    /// The search field over one workspace's sessions.
+    public static func searchSessions(in name: String) -> String { "Search sessions in \(name)" }
+
+    /// The search field over the workspace list.
+    public static func searchWorkspaces(_ count: Int) -> String { "Search \(count) workspaces" }
 
     /// What a new-session target is called where a session's title would be.
     public static func newSession(in workspace: String) -> String { "New session in \(workspace)" }
@@ -110,21 +126,51 @@ public enum SharePicker {
     /// The extension's activation rule takes at most this many items.
     public static let maxItems = 10
 
-    /// The rows under Recent: the snapshot's sessions, newest first, narrowed by a search that
-    /// matches the title or the workspace name.
-    public static func rows(_ snapshot: RecentSessionsSnapshot, query: String) -> [RecentSessionsSnapshot.Row] {
+    /// How many of a workspace's sessions the sheet lists under New session; the rest are a tap away.
+    public static let inlineSessions = 3
+    /// How many workspaces the workspace page lists under Recent.
+    public static let recentWorkspaces = 3
+    /// From this many workspaces up, the workspace page has a search field.
+    public static let workspaceSearchFrom = 6
+
+    /// One workspace's sessions, newest first, narrowed by a search on the title.
+    public static func rows(_ snapshot: RecentSessionsSnapshot, workspaceId: String,
+                            query: String = "") -> [RecentSessionsSnapshot.Row] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sorted = snapshot.sessions.sorted { $0.updatedAt > $1.updatedAt }
-        guard !q.isEmpty else { return sorted }
-        return sorted.filter {
-            $0.title.localizedCaseInsensitiveContains(q) || $0.workspaceName.localizedCaseInsensitiveContains(q)
-        }
+        return snapshot.sessions
+            .filter { $0.workspaceId == workspaceId }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .filter { q.isEmpty || $0.title.localizedCaseInsensitiveContains(q) }
     }
 
-    /// The text the entry carries for the composer: the short shared texts and links, then the note.
-    /// Long text is not here — it travels as a `shared-text.txt` item (§3.4).
-    public static func composerText(sharedTexts: [String], note: String) -> String? {
-        let parts = (sharedTexts + [note])
+    /// The workspace page's two groups. Recent: the chosen workspace, then the ones whose sessions
+    /// moved last, up to `recentWorkspaces`. All workspaces: the rest by name ("ws2" before "ws10"),
+    /// each listed once. A search lists every match by name under All workspaces alone.
+    public static func workspaceGroups(_ snapshot: RecentSessionsSnapshot, chosen: String?, query: String = "")
+        -> (recent: [RecentSessionsSnapshot.Workspace], all: [RecentSessionsSnapshot.Workspace]) {
+        let byName: ([RecentSessionsSnapshot.Workspace]) -> [RecentSessionsSnapshot.Workspace] = {
+            $0.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty {
+            return ([], byName(snapshot.choices.filter { $0.name.localizedCaseInsensitiveContains(q) }))
+        }
+        var lastMoved: [String: Date] = [:]
+        for row in snapshot.sessions { lastMoved[row.workspaceId] = max(lastMoved[row.workspaceId] ?? .distantPast, row.updatedAt) }
+        let others = snapshot.choices
+            .filter { $0.id != chosen && lastMoved[$0.id] != nil }
+            .sorted { lastMoved[$0.id]! > lastMoved[$1.id]! }
+        let first = snapshot.choices.filter { $0.id == chosen }
+        let recent = Array((first + others).prefix(recentWorkspaces))
+        let recentIDs = Set(recent.map(\.id))
+        return (recent, byName(snapshot.choices.filter { !recentIDs.contains($0.id) }))
+    }
+
+    /// The text the entry carries for the composer: the short shared texts and links. Long text is
+    /// not here — it travels as a `shared-text.txt` item (§3.4). The sheet has no note of its own:
+    /// the person writes in the composer the app opens on.
+    public static func composerText(sharedTexts: [String]) -> String? {
+        let parts = sharedTexts
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
