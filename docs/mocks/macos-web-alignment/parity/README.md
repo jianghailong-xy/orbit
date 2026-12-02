@@ -25,6 +25,18 @@ On a Mac with Xcode, Homebrew `postgresql@16` and `xcodegen`, and sudo for the c
 have: `node parity/compare.mjs --shots <dir> --out <dir>`. Exit codes: 0 no new difference, 1 new differences,
 2 incomplete (a shot is missing or the harness failed).
 
+## When a web change lands
+
+A push to `main` or to the project line that changes `src/web/src/**` runs the check by itself (the workflow's
+`web-change` job decides; probe branches always run). When that run reports new differences, `file-task.mjs` files
+one Orbit task under the project for an agent to align the Mac. The task carries the report, the drifted pages'
+pictures (web | Mac now, accepted | now) as attachments, the push's web commits and files, each page's Swift files
+(`swift` in `../harness/pages.mjs`, beside `SHARED_SWIFT`) and the steps to finish: align, re-run on a probe branch,
+accept the new shots, and re-run clean. A page an open parity task already covers (label `parity:<page>`) is left to
+that task. The workflow's `env` names the project and the workspace; the repository secret `ORBIT_PARITY_TOKEN` is a
+personal access token with `tasks:read` and `tasks:write`. To see the task a report would file without filing it:
+`node parity/file-task.mjs --report <report dir> --dry-run`.
+
 ## What it compares
 
 Each page, size and client is compared with its own accepted shot. Web and Mac pictures differ by design, and the
