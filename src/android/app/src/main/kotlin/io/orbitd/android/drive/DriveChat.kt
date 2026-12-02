@@ -2,7 +2,6 @@ package io.orbitd.android.drive
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -46,10 +45,9 @@ import kotlinx.serialization.json.JsonObject
 
 /** The Drive chat's words for the page chat (web DriveChatHost's `origin.copy`). */
 val DRIVE_CHAT_ORIGIN = ChatOrigin(newChat = DriveChatCopy.NEW_CHAT, history = DriveChatCopy.HISTORY, noHistory = DriveChatCopy.NO_HISTORY,
-    emptyHint = DriveChatCopy.EMPTY_HINT, emptyNote = DriveChatCopy.EMPTY_NOTE, placeholder = DriveChatCopy.PLACEHOLDER,
-    examples = DriveChatCopy.EXAMPLES, runsIn = DriveChatCopy.RUNS_ON_CLOUD, openSession = DriveChatCopy.OPEN_SESSION, close = DriveChatCopy.CLOSE)
+    placeholder = DriveChatCopy.PLACEHOLDER, examples = DriveChatCopy.EXAMPLES, openSession = null, close = DriveChatCopy.CLOSE)
 
-/** Where the owner is in Drive, as the composer's chips name it: the folder open (null id: the top level) and the file open, if one is. */
+/** Where the owner is in Drive, as the line under the composer names it: the folder open (null id: the top level) and the file open, if one is. */
 data class DriveChatHere(val folderId: String?, val folderName: String, val fileId: String? = null, val fileName: String? = null)
 
 /**
@@ -73,9 +71,6 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
     var updated by mutableStateOf(false)
         private set
     var here by mutableStateOf<DriveChatHere?>(null)
-    /** The chips crossed out, by what they named: what is not shown is not sent. Opening another folder or file shows its chip again. */
-    var crossedFolder by mutableStateOf<String?>(null)
-    var crossedFile by mutableStateOf<String?>(null)
     /** Presses whose answer is still out, by group or question id; and the last refusal a card shows. */
     val pressing = mutableStateMapOf<String, Boolean>()
     val failures = mutableStateMapOf<String, String>()
@@ -111,14 +106,11 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
 
     fun newChat() { current = null }
 
-    /** The folder and selection the chips show, as a message carries them; null when the folder chip is crossed out. */
-    fun context(): DriveChatContext? {
-        val at = here ?: return null
-        val folderShown = crossedFolder != (at.folderId ?: ROOT)
-        val file = at.fileId?.takeIf { crossedFile != it }
-        if (!folderShown && file == null) return null
-        return DriveChatContext(if (folderShown) at.folderId else null, listOfNotNull(file))
-    }
+    /** The folder open and the file open, as a message carries them; null before Drive has said where the owner is. */
+    fun context(): DriveChatContext? = here?.let { DriveChatContext(it.folderId, listOfNotNull(it.fileId)) }
+
+    /** The line under the composer: `In all of Drive`, `In Scans · 1 file selected`; null before Drive has said where the owner is. */
+    fun scope(): String? = here?.let { DriveChatCopy.scope(it.folderName, topLevel = it.folderId == null, selected = listOfNotNull(it.fileId).size) }
 
     /** The mark a row carries, until it is opened. */
     fun markOf(entryId: String): DriveMark? {
@@ -148,11 +140,6 @@ class DriveChats internal constructor(private val app: OrbitApplication, private
             catch (e: Exception) { failures[id] = directoryError(e) }
             finally { pressing.remove(id); refresh() }
         }
-    }
-
-    companion object {
-        /** The top level's key among the crossed-out chips. */
-        const val ROOT = "root"
     }
 }
 
@@ -192,15 +179,15 @@ private fun ColumnScope.DriveChatSheetBody(store: DriveStore, api: DirectoryApi,
     ChatSheetHeader(DRIVE_CHAT_ORIGIN, title = if (current == null) DriveChatCopy.NEW_CHAT else row?.title?.ifBlank { null } ?: DriveChatCopy.NEW_CHAT,
         history = rows.map { ChatHistoryRow(it.sessionId, it.title.ifBlank { DriveChatCopy.NEW_CHAT }, chatDetail(it)) }, current = current,
         newChat = chats::newChat, pick = { chats.current = it },
-        openSession = current?.let { id -> { chats.close(); open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK)) } }, close = chats::close)
-    val chips: @Composable () -> Unit = { DriveChatChips(chats) }
+        openSession = null, close = chats::close)
+    val scope: @Composable () -> Unit = { DriveChatScope(chats) }
     val door = remember(chats) {
         ChatDoor(listOf("drive", "chats"), createBody = { text, turnId, config, attachments ->
             DriveChatLogic.createBody(text, turnId, chats.context(), config, attachments)
         }, turnExtra = { DriveChatLogic.turnContext(chats.context()) })
     }
     Box(Modifier.weight(1f).fillMaxWidth()) {
-        if (current == null) DriveNewChat(store, door, chips, open)
+        if (current == null) DriveNewChat(store, door, scope, open)
         else {
             val composer = remember(app, handle, current) { app.composer(handle, current) }
             DisposableEffect(composer) { composer.door = door; onDispose { if (composer.door === door) composer.door = null } }
@@ -210,7 +197,7 @@ private fun ColumnScope.DriveChatSheetBody(store: DriveStore, api: DirectoryApi,
                     // A link to a Drive file or folder leaves the sheet up at half height over it (board ③ note: the chat stays open).
                     if (next.isDrive) chats.expanded = false
                     open(next)
-                }, chat = ReaderChat(DriveChatCopy.PLACEHOLDER, chips, cards))
+                }, chat = ReaderChat(DriveChatCopy.PLACEHOLDER, scope, cards))
             }
         }
     }
@@ -224,35 +211,21 @@ private fun chatDetail(row: DriveChatRow): String? = when {
     else -> null
 }
 
-/** The composer's chips (board frame 10 ①): the folder open — `Folder · Drive` at the top level — then the file open, each with ✕. */
+/** The grey line under the composer (board drive-chat 03 ② ④): the folder and the file a message carries, in place of chips. */
 @Composable
-private fun DriveChatChips(chats: DriveChats) {
-    val at = chats.here ?: return
-    val folderKey = at.folderId ?: DriveChats.ROOT
-    val folderShown = chats.crossedFolder != folderKey
-    val file = at.fileId?.takeIf { chats.crossedFile != it }
-    if (!folderShown && file == null) return
-    LazyRow(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp).testTag("drive-chat-chips"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (folderShown) item("folder") {
-            val label = DriveChatCopy.folder(at.folderName)
-            ChatChip(label, R.drawable.ic_folder, DriveChatCopy.remove(label), { chats.crossedFolder = folderKey }, Modifier.testTag("drive-chat-folder-chip"))
-        }
-        if (file != null) item("file") {
-            val name = at.fileName.orEmpty()
-            ChatChip(name, R.drawable.ic_doc, DriveChatCopy.remove(name), { chats.crossedFile = file }, Modifier.testTag("drive-chat-file-chip"))
-        }
-    }
+private fun DriveChatScope(chats: DriveChats) {
+    val text = chats.scope() ?: return
+    ChatScopeLine(text, R.drawable.ic_folder, Modifier.testTag("drive-chat-scope"))
 }
 
 /**
- * A new chat (board 02-runs-on-cloud): drawn from `cloud.state`. Where Orbit Cloud takes the chat — the read-only line "Runs on Orbit Cloud",
- * the empty state with its examples, and the composer, which starts from `cloud.seed` and whose first message opens the chat through
- * `POST /api/drive/chats` — and where it asleep, the line that says sending wakes it. Otherwise one frame per refusal, with a button only
+ * A new chat (board 02-runs-on-cloud, 03 ②): drawn from `cloud.state`. Where Orbit Cloud takes the chat — only the examples, over the
+ * composer, which starts from `cloud.seed` and whose first message opens the chat through `POST /api/drive/chats` — and where it is
+ * asleep, the line that says sending wakes it. Otherwise one frame per refusal, with a button only
  * where it can fix the problem. There is nothing to pick: every Drive chat runs on Orbit Cloud.
  */
 @Composable
-private fun DriveNewChat(store: DriveStore, door: ChatDoor, chips: @Composable () -> Unit, open: (OrbitRoute) -> Unit) {
+private fun DriveNewChat(store: DriveStore, door: ChatDoor, scope: @Composable () -> Unit, open: (OrbitRoute) -> Unit) {
     val chats = store.chat
     val app = store.app
     val handle = store.handle
@@ -268,7 +241,7 @@ private fun DriveNewChat(store: DriveStore, door: ChatDoor, chips: @Composable (
             chats.close()
             open(OrbitRoute(Destination.RUNNER, id = if (action == DriveChatAction.OPEN_CLOUD) list.cloud.runnerId else null))
         }
-        is DriveChatFrame.Open -> DriveNewChatOpen(store, door, chips, frame.asleep)
+        is DriveChatFrame.Open -> DriveNewChatOpen(store, door, scope, frame.asleep)
     }
 }
 
@@ -288,7 +261,7 @@ private fun DriveChatBlocked(frame: DriveChatFrame.Blocked, go: (DriveChatAction
 }
 
 @Composable
-private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, chips: @Composable () -> Unit, asleep: Boolean) {
+private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, scope: @Composable () -> Unit, asleep: Boolean) {
     val chats = store.chat
     val app = store.app
     val handle = store.handle
@@ -308,17 +281,18 @@ private fun DriveNewChatOpen(store: DriveStore, door: ChatDoor, chips: @Composab
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            ChatEmptyState(DRIVE_CHAT_ORIGIN, runsIn = {
-                Text(DriveChatCopy.RUNS_ON_CLOUD, Modifier.testTag("drive-chat-runs-on"), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-            }, showExamples = state.draft.text.isEmpty(), useExample = { model.edit(it, it.length, it.length) })
+        // The examples stand at the foot of the body, just over the box (board drive-chat 03 ②).
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+            if (state.draft.text.isEmpty()) ChatExamples(DRIVE_CHAT_ORIGIN, useExample = { model.edit(it, it.length, it.length) },
+                Modifier.verticalScroll(rememberScrollState()))
         }
         if (asleep) Text(DriveChatCopy.CLOUD_ASLEEP, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).testTag("drive-chat-asleep"),
             fontSize = 14.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val session = remember(detailOf) { SessionState(target.key, snapshot = SessionSnapshot(detailOf, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = true) }
         Box(Modifier.heightIn(max = 320.dp)) {
-            SessionComposer(app, handle, target.key, session, target, placeholder = DriveChatCopy.PLACEHOLDER, chips = chips)
+            SessionComposer(app, handle, target.key, session, target, placeholder = DriveChatCopy.PLACEHOLDER, bare = true)
         }
+        scope()
     }
 }
 

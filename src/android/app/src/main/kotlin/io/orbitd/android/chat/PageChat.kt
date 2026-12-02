@@ -25,7 +25,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,12 +41,10 @@ data class ChatOrigin(
     val newChat: String,
     val history: String,
     val noHistory: String,
-    val emptyHint: String,
-    val emptyNote: String,
     val placeholder: String,
     val examples: List<String>,
-    val runsIn: String,
-    val openSession: String,
+    /** The head's → to the full session page; null where the sheet has none (Drive, board drive-chat 03 ①). */
+    val openSession: String?,
     val close: String,
 )
 
@@ -56,9 +53,10 @@ class ReaderChatCard(val key: String, val turnId: String, val content: @Composab
 
 /**
  * The session reader drawn inside a page's chat sheet: no page bar of its own, the chat's cards placed with their turns ([cards];
- * those whose turn is not among the rows read go under the conversation), and the composer's placeholder and chips.
+ * those whose turn is not among the rows read go under the conversation), the composer's placeholder, and the line under the
+ * composer ([scope]: what a message carries).
  */
-class ReaderChat(val placeholder: String, val chips: @Composable () -> Unit, val cards: List<ReaderChatCard>)
+class ReaderChat(val placeholder: String, val scope: @Composable () -> Unit, val cards: List<ReaderChatCard>)
 
 /** The board's metrics: the button 56 dp, 16 from the edges; the sheet's half detent a little over half the page. */
 object ChatMetrics {
@@ -97,7 +95,7 @@ fun ChatFab(state: ChatFabState, label: String, count: Int, onClick: () -> Unit,
 fun chatSheetColor(): Color = if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFFF3F4F8) else Color(0xFF1B1C1F)
 
 /**
- * The chat's sheet (board frames 10–12): non-modal — no scrim, so the page behind still scrolls and opens folders, and the chips follow
+ * The chat's sheet (board frames 10–12): non-modal — no scrim, so the page behind still scrolls and opens folders, and the scope line follows
  * it — at half or full height, dragged between the two by its handle; the system back closes it. [expanded] is the full detent, for
  * which the page folds its bar away.
  */
@@ -139,7 +137,7 @@ data class ChatHistoryRow(val id: String, val title: String, val detail: String?
 
 /**
  * The sheet's head: the chat's title, which opens a menu of New chat and the history (no separate +, board frame 6 ①), → to the full
- * session page, and ✕.
+ * session page where [ChatOrigin.openSession] names one, and ✕.
  */
 @Composable
 fun ChatSheetHeader(origin: ChatOrigin, title: String, history: List<ChatHistoryRow>, current: String?, newChat: () -> Unit,
@@ -171,47 +169,38 @@ fun ChatSheetHeader(origin: ChatOrigin, title: String, history: List<ChatHistory
                 }
             }
         }
-        IconButton(onClick = { openSession?.invoke() }, enabled = openSession != null, modifier = Modifier.testTag("chat-open-session")) {
-            Icon(painterResource(R.drawable.ic_arrow_forward), origin.openSession)
+        origin.openSession?.let { label ->
+            IconButton(onClick = { openSession?.invoke() }, enabled = openSession != null, modifier = Modifier.testTag("chat-open-session")) {
+                Icon(painterResource(R.drawable.ic_arrow_forward), label)
+            }
         }
         IconButton(onClick = close, Modifier.testTag("chat-close")) { Icon(painterResource(R.drawable.ic_close), origin.close) }
     }
 }
 
-/** A chip of the composer's row (board `Folder · Scans ✕`): what goes with the message, crossed out by its ✕. */
+/**
+ * A new chat's examples (board drive-chat 03 ②): full-width rows stacked over the box, shown while it is empty; each fills the box and
+ * sends nothing.
+ */
 @Composable
-fun ChatChip(label: String, icon: Int, remove: String, onRemove: () -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.secondaryContainer)
-        .padding(start = 10.dp, end = 4.dp).height(32.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(painterResource(icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 220.dp))
-        Box(Modifier.size(28.dp).clip(CircleShape).clickable(onClickLabel = remove, onClick = onRemove).semantics { contentDescription = remove },
-            contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_close), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+fun ChatExamples(origin: ChatOrigin, useExample: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        origin.examples.forEach { example ->
+            Text(example, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surface).clickable { useExample(example) }.padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("chat-example"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
 
-/**
- * A new chat's empty state (board frame 10): where it runs, the two lines that say what it is for, and the examples — each fills the box
- * and sends nothing. [runsIn] is the workspace's row with its menu, drawn by the page.
- */
+/** The grey line under a page chat's composer (board drive-chat 03 ② ④): [icon] and what a message carries, in the meta tone. */
 @Composable
-fun ChatEmptyState(origin: ChatOrigin, runsIn: @Composable () -> Unit, showExamples: Boolean, useExample: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        runsIn()
-        Spacer(Modifier.height(4.dp))
-        Text("${origin.emptyHint}\n${origin.emptyNote}", Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, lineHeight = 21.sp)
-        if (showExamples) origin.examples.forEach { example ->
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(example, Modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-                    .clickable { useExample(example) }.padding(horizontal = 14.dp, vertical = 8.dp).testTag("chat-example"),
-                    fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
-            }
-        }
+fun ChatScopeLine(text: String, icon: Int, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(painterResource(icon), null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
     }
 }
 

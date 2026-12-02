@@ -89,8 +89,9 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     openTranslationSettings: (() -> Unit)? = null,
     /** The page's own placeholder, over the composer's: a new account's welcome card (WelcomeCopy.WELCOME_PLACEHOLDER). */
     placeholder: String? = null,
-    /** A page chat's chips over the text, ahead of the staged files: `Folder · Scans ✕` (PageChat). */
-    chips: (@Composable () -> Unit)? = null) {
+    /** Drive's chat sheet (web SessionComposer `bare`, board drive-chat 03 ②): `+` and Send only. The mode, the model, the account,
+     *  the gauges and Optimize are not drawn (the account's defaults apply), and the translation tag only while translation fails. */
+    bare: Boolean = false) {
     val model = remember(app, handle, sessionId) { app.composer(handle, sessionId, target) }
     val state by model.state.collectAsState()
     val context = LocalContext.current
@@ -356,7 +357,6 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             Column(Modifier.weight(1f, fill = false).fillMaxWidth().composerCardLift().clip(ComposerCardShape).background(composerCardColor())
                 .border(1.dp, composerCardBorder(focused), ComposerCardShape).testTag("composer-card")) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    chips?.invoke()
                     // Decided 2026-11-19: inside the card, above the text, as iOS draws them.
                     AttachmentStrip(draft.attachments, state.uploads, bytes = { model.attachmentBytes(it) },
                         open = { preview = it }, remove = { model.removeAttachment(it.id) })
@@ -364,7 +364,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                     // and the tag opens Settings › Sessions, where the switch and the language are. Like the placeholder, it
                     // shows only while the box is empty, so typed text gets the whole width. A suggestion on offer takes the line
                     // instead (docs/mocks/prompt-suggestion-room), unless the tag is warning that translation is unavailable.
-                    val tag = translation.takeIf { it.on && field.text.isEmpty() && (suggestion == null || translationUnavailable) }
+                    val tag = translation.takeIf { it.on && field.text.isEmpty() && (suggestion == null || translationUnavailable) && (!bare || translationUnavailable) }
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (tag != null) 10.dp else 16.dp, top = 14.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.Top) {
                         Box(Modifier.weight(1f)) {
@@ -462,7 +462,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                     onClick = { menu = false; model.control("auto-retry", HttpMethod.DELETE) })
                             }
                         }
-                        Box {
+                        if (!bare) Box {
                             ToolbarMode(capsule, enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null) {
                                 modeMenu = true; model.loadCatalog()
                             }
@@ -471,7 +471,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                 PermissionModeItems(model, state, effective, usable, startsNext, capsule.gap != null) { modeMenu = false }
                             }
                         }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        if (bare) Spacer(Modifier.weight(1f))
+                        else Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                             ModelChip(chipName, effortLabel(effective.text("effort")), smart != null,
                                 enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null,
                                 shownEffort = chipEffort?.takeIf { fit.showsEffort },
@@ -481,9 +482,9 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                 models = true; model.loadCatalog()
                             }
                         }
-                        ComposerUsage(model, state, effective, session, planRow)
+                        if (!bare) ComposerUsage(model, state, effective, session, planRow)
                         // Frame 2's ✦ Optimize beside Send; frame 3's busy "Optimizing…", which cancels when pressed.
-                        if (showsOptimize) PromptOptimizeButton(busy = optimizer.isOptimizing, enabled = state.loaded, compact = fit.compactOptimize, press = model::optimize)
+                        if (showsOptimize && !bare) PromptOptimizeButton(busy = optimizer.isOptimizing, enabled = state.loaded, compact = fit.compactOptimize, press = model::optimize)
                         var queueMenu by remember { mutableStateOf(false) }
                         LaunchedEffect(queueOffered) { if (!queueOffered) queueMenu = false }
                         Box {
