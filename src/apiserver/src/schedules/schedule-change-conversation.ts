@@ -137,8 +137,8 @@ export async function appendScheduleChangeNote(
     `What it does: ${now.does}`,
     `What was asked when it was created: ${schedule.intent}`,
     `Change it with mcp__orbit__schedule_update (scheduleId "${id}"), or pause, resume or end it with the schedule tools. `
-      + 'A change inside what the person allowed applies at once and can be undone; one that needs more runs, longer '
-      + 'runs, more access or another workspace becomes a card the person allows. Change only this schedule, and ask '
+      + 'A change inside what the person allowed applies at once and can be undone; one that needs more runs, '
+      + 'more access or another workspace becomes a card the person allows. Change only this schedule, and ask '
       + 'back only for what only the person can decide.',
     '</orbit_schedule_change>',
   ].join('\n');
