@@ -1,0 +1,153 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Runner full popover: what it says, in what order</title><style>
+/* Board-local classes carry a b- prefix so nothing collides with the shipped index.css.
+   Colours are the web console's light tokens (src/web/src/index.css :root). */
+:root{--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;--border:#dee0e3;--brand:#3370ff;--warning:#c2710c;--fill:#f2f3f5}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:15px/1.6 Inter,"Noto Sans SC",sans-serif;background:#f2f2f4;color:#1c1c1e;width:1500px;padding:24px 0}
+.b-part{font:15px/1.6 Inter,"Noto Sans SC",sans-serif;padding:12px 36px}
+h1{font-size:26px;margin-bottom:6px}
+.b-lead{font-size:15px;color:#555;line-height:1.55;max-width:1380px}
+.b-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.b-panel{background:#fff;border:1px solid #dee0e3;border-radius:12px;padding:18px 20px 16px}
+.b-panel h2{font-size:16px;margin-bottom:12px;display:flex;gap:8px;align-items:center}
+.b-n{display:inline-block;background:#1c1c1e;color:#fff;border-radius:11px;width:22px;height:22px;text-align:center;line-height:22px;font-size:12px;flex:none}
+.b-rec{font-size:11px;background:#e8f5e9;color:#2e7d32;border-radius:5px;padding:2px 7px;font-weight:600}
+.b-alt{font-size:11px;background:#f1f1f3;color:#666;border-radius:5px;padding:2px 7px;font-weight:600}
+.b-stage{background:#fafbfc;border:1px solid #eceef1;border-radius:10px;padding:16px 16px 20px;min-height:330px;position:relative}
+.b-bub{margin-left:auto;width:72%;background:#f0edff;border-radius:14px;padding:10px 13px;font-size:14px;line-height:1.45;color:#333}
+.b-foot{font-size:12px;color:var(--text-3);margin-top:6px;display:flex;gap:4px;justify-content:flex-end;align-items:center}
+.b-why{text-decoration:underline dotted;text-underline-offset:3px;color:var(--text-2)}
+.b-link{color:var(--brand)}
+/* The popover: Popover's panel (white, 12px radius, shadow, 16/18 padding, 15px semibold title). */
+.b-pop{position:relative;margin:14px 0 0 auto;width:440px;background:#fff;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.14),0 0 0 1px rgba(0,0,0,.04);padding:16px 18px;font-size:13px;line-height:1.6;color:var(--text-2)}
+.b-pop .b-t{display:block;color:var(--text-1);font-size:15px;font-weight:600;margin-bottom:6px}
+.b-btn{display:inline-flex;align-items:center;height:28px;border-radius:6px;padding:0 12px;font-size:13px;font-weight:500;background:var(--brand);color:#fff;white-space:nowrap}
+.b-btn.b-dis{opacity:.45}
+.b-cap{font-size:13.5px;line-height:1.55;color:#333;margin-top:12px}
+.b-cap ol{margin:6px 0 0 20px}
+.b-cap li{margin:3px 0}
+/* Today's layout, as shipped (.runner-updating-pop / .queued-run-now-action / .queued-run-now-note). */
+.b-today-act{display:flex;justify-content:flex-end;margin-top:12px}
+.b-today-note{margin-top:8px;font-size:12px}
+/* Proposed layout. */
+.b-head{color:var(--text-1);font-size:14px;font-weight:500}
+.b-split{color:var(--text-2)}
+.b-split i{font-style:normal;color:var(--text-3);padding:0 4px}
+.b-when{margin-top:8px}
+.b-rule{height:1px;background:#eceef1;margin:12px -18px 12px}
+.b-act{display:flex;align-items:center;gap:14px}
+.b-act .b-note{flex:1;font-size:12px;line-height:1.5;color:var(--text-3)}
+.b-act .b-note.b-warn{color:var(--warning)}
+/* Alternative: a slot meter. */
+.b-meter{display:flex;gap:3px;margin:8px 0 6px}
+.b-meter span{flex:1;height:8px;border-radius:2px;background:var(--brand)}
+.b-meter span.b-job{background:repeating-linear-gradient(135deg,#a9c1ff 0 3px,#d6e2ff 3px 6px)}
+.b-key{font-size:12px;color:var(--text-2);display:flex;gap:14px}
+.b-key b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--brand)}
+.b-key b.b-job{background:repeating-linear-gradient(135deg,#a9c1ff 0 3px,#d6e2ff 3px 6px)}
+/* Numbered marks: a dashed ring plus a numbered badge to its left. */
+.b-ring{position:relative;outline:2px dashed #ff9f0a;outline-offset:3px;border-radius:5px}
+.b-m{position:absolute;left:-34px;top:0;width:20px;height:20px;border-radius:10px;background:#ff9f0a;color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center}
+.b-m.b-r{left:auto;right:-34px}
+.b-mi{display:inline-block;width:18px;height:18px;border-radius:9px;background:#ff9f0a;color:#fff;font-size:10.5px;font-weight:700;line-height:18px;text-align:center;margin-right:4px;vertical-align:1px}
+.b-dec{background:#fff;border:1px solid #dee0e3;border-radius:12px;padding:18px 22px}
+.b-dec h2{font-size:17px;margin-bottom:10px}
+.b-dec table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.5}
+.b-dec td,.b-dec th{border-top:1px solid #eceef1;padding:8px 10px;vertical-align:top;text-align:left}
+.b-dec th{color:#666;font-weight:600;border-top:none}
+.b-dec td:first-child{font-weight:600;width:190px}
+.b-dec td.b-good{color:#2e7d32}
+.b-dec ol{margin-left:20px;font-size:13.5px;line-height:1.7}
+code{font:12.5px "JetBrains Mono",monospace;background:#f1f1f3;border-radius:4px;padding:0 4px}
+</style></head><body>
+
+<section class="b-part">
+<h1>Runner full popover: what it says, in what order</h1>
+<p class="b-lead">The popover behind <b>Queued · runner full</b> carries four facts (12 of 12 slots, 8 turns, 4 background jobs, how long it has waited), one action (Run now) and what that action costs (13th of 12, this turn only). Today all of it is two paragraphs of the same grey plus a button floating on its own. The proposal keeps every word the server already sends and every existing component; it only splits the sentence, puts the wait with the wait, and puts the cost beside the button it explains. Sample text; light theme.</p>
+</section>
+
+<section class="b-part"><div class="b-grid">
+
+<div class="b-panel"><h2><span class="b-n">1</span>Today</h2>
+<div class="b-stage">
+ <div class="b-bub">Android: draw the session page the way iOS does…</div>
+ <div class="b-foot">Queued · <span class="b-why">runner full</span> · <span class="b-link">Cancel</span></div>
+ <div class="b-pop"><b class="b-t">Runner full</b>
+  <p><span class="b-ring"><span class="b-m">1</span>HPC is using all 12 slots: 8 sessions are running a turn and 4 hold a slot with a background job.</span> This message is sent as soon as one frees up.<br><span class="b-ring"><span class="b-m">2</span>Waiting less than a minute.</span></p>
+  <div class="b-today-act"><span class="b-btn b-ring">Run now<span class="b-m b-r">3</span></span></div>
+  <p class="b-today-note"><span class="b-ring"><span class="b-m">4</span>Starts it as the 13th session on HPC. This turn only; the limit stays 12.</span></p>
+ </div>
+</div>
+<div class="b-cap"><ol>
+ <li><b>The answer is buried.</b> "Is it really full, and with what?" is the reason the popover was opened; it is the middle of a 30-word sentence.</li>
+ <li><b>The wait is a second paragraph</b> of the same weight, glued to a sentence about the future.</li>
+ <li><b>The button floats alone</b> on the right with nothing next to it, so the eye jumps there before reading why.</li>
+ <li><b>The cost reads as fine print.</b> The one line that says what Run now does sits under the button, the full width, like a disclaimer.</li>
+</ol></div></div>
+
+<div class="b-panel"><h2><span class="b-n">2</span>Proposed: the count first, the cost beside its button <span class="b-alt">Not chosen</span></h2>
+<div class="b-stage">
+ <div class="b-bub">Android: draw the session page the way iOS does…</div>
+ <div class="b-foot">Queued · <span class="b-why">runner full</span> · <span class="b-link">Cancel</span></div>
+ <div class="b-pop"><b class="b-t">Runner full</b>
+  <div class="b-ring"><span class="b-m">1</span><div class="b-head">HPC is using all 12 slots</div>
+  <div class="b-split">8 running a turn<i>·</i>4 held by a background job</div></div>
+  <p class="b-when b-ring"><span class="b-m">2</span>Sent as soon as one frees up. Waiting less than a minute.</p>
+  <div class="b-rule"></div>
+  <div class="b-act b-ring"><span class="b-m">3</span><span class="b-note">Starts it as the 13th session on HPC. This turn only; the limit stays 12.</span><span class="b-btn">Run now</span></div>
+ </div>
+</div>
+<div class="b-cap"><ol>
+ <li><b>The count is the headline</b> (14 px, text-1), the split under it in the body grey. No sentence to parse.</li>
+ <li><b>The future and the wait share one line</b>: when it will send, and how long it has waited so far.</li>
+ <li><b>Cost and button are one row</b> under a hairline: read left to right, "13th of 12, this turn only → Run now". Same size button as today (Button small), no new colours.</li>
+</ol></div></div>
+
+<div class="b-panel"><h2><span class="b-n">3</span>Proposed, the other two states</h2>
+<div class="b-stage" style="min-height:0">
+ <div class="b-pop" style="margin-top:0"><b class="b-t">Runner full</b>
+  <div class="b-head">HPC is running 12 of 12 sessions</div>
+  <p class="b-when">Sent as soon as one finishes. Waiting 5 min.</p>
+  <div class="b-rule"></div>
+  <div class="b-act"><span class="b-note">Starts it as the 13th session on HPC. This turn only; the limit stays 12.</span><span class="b-btn">Run now</span></div>
+ </div>
+ <div class="b-pop"><b class="b-t">Runner full</b>
+  <div class="b-head">HPC is using all 12 slots</div>
+  <div class="b-split">10 running a turn<i>·</i>2 held by a background job</div>
+  <p class="b-when">Sent as soon as one frees up. Waiting 12 min.</p>
+  <div class="b-rule"></div>
+  <div class="b-act"><span class="b-note b-warn">HPC is already 2 over its limit, the most it can take. Wait, or stop another session.</span><span class="b-btn b-dis">Run now</span></div>
+ </div>
+</div>
+<div class="b-cap">Top: no background jobs (or an older runner that does not report them) — the split line is left out, nothing else moves. Bottom: Run now refused at the +2 cap — the refusal takes the note's place beside the disabled button, in the warning colour, so it reads as the reason the button is grey. Run full and Batch full use the same layout with their own headline.</div></div>
+
+<div class="b-panel"><h2><span class="b-n">4</span>Alternative: a slot meter <span class="b-rec">Chosen by the owner, 2026-12-02</span></h2>
+<div class="b-stage" style="min-height:0">
+ <div class="b-pop" style="margin-top:0"><b class="b-t">Runner full</b>
+  <div class="b-head">HPC is using all 12 slots</div>
+  <div class="b-meter"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span class="b-job"></span><span class="b-job"></span><span class="b-job"></span><span class="b-job"></span></div>
+  <div class="b-key"><span><b></b>8 running a turn</span><span><b class="b-job"></b>4 background jobs</span></div>
+  <p class="b-when">Sent as soon as one frees up. Waiting less than a minute.</p>
+  <div class="b-rule"></div>
+  <div class="b-act"><span class="b-note">Starts it as the 13th session on HPC. This turn only; the limit stays 12.</span><span class="b-btn">Run now</span></div>
+ </div>
+</div>
+<div class="b-cap">Shows the split at a glance, but it is a new component (no slot meter exists anywhere in the clients), it needs a legend to be read, and with limits of 20–32 the segments get thin. Two numbers in words say the same thing in one line.</div></div>
+
+</div></section>
+
+<section class="b-part"><div class="b-dec"><h2>Decided 2026-12-02: the owner picked ④, the slot meter (A). B and C follow ④ as drawn; D is not part of it.</h2><table>
+<tr><th>Decision</th><th>Recommended</th><th>Other options</th></tr>
+<tr><td>A. How the counts are shown</td><td class="b-good">A headline plus one grey split line (②).</td><td>A slot meter with a legend (④). Today's single sentence (①).</td></tr>
+<tr><td>B. Where the wait goes</td><td class="b-good">On the "Sent as soon as…" line: both are about when.</td><td>Right side of the title row, as "&lt; 1 min": shortest, but a bare clock next to "Runner full" reads as an ETA.</td></tr>
+<tr><td>C. Where the cost of Run now goes</td><td class="b-good">Beside the button, in one row under a hairline.</td><td>Under the button, as today.</td></tr>
+<tr><td>D. "4 held by a background job" clickable, listing those sessions</td><td class="b-good">Not now. It is the one lever besides Run now, but it is a feature, not layout; file it separately if wanted.</td><td>Make it a link that opens the runner's session list filtered to those four.</td></tr>
+</table>
+<h2 style="margin-top:18px">Landing (cheapest first)</h2>
+<ol>
+ <li>Web: <code>queuedCapacity.ts</code> returns the sentence as parts (headline, split, when) instead of one string; <code>CapacityHeldTag</code> lays them out and moves the note into the action row. A few CSS rules beside <code>.queued-run-now-action</code>. Tests in <code>queuedCapacity.test.ts</code> / <code>WorkspaceView.capacityHeld.test.tsx</code> follow the new words.</li>
+ <li>The list row's tooltip (<code>capacityHeldHint</code>) joins the same parts, so the row and the popover keep saying the same thing.</li>
+ <li>iOS/macOS (OrbitKit <code>QueuedCapacity</code>) and Android (<code>QueuedCapacity.kt</code>): the same parts, held by their copy parity tests; their sheets get the same order.</li>
+</ol></div></section>
+
+</body></html>

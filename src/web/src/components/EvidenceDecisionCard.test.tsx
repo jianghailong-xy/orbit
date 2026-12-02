@@ -288,6 +288,14 @@ async function click(button: HTMLButtonElement): Promise<void> {
 }
 
 describe('the card is drawn from the row the pending read published', () => {
+  it('ends the meta line on when the revision was submitted', () => {
+    const submittedAt = '2026-11-25T09:31:00.000Z';
+    const live = row({ submittedAt });
+    const html = card(evidenceDecisionStanding(queue([live]), PROJECT_ID, live));
+
+    expect(html).toContain(escaped(`${live.criterion!.key} · ${decisionReceiptTime(submittedAt)}`));
+  });
+
   it('shows the row’s title, claim, version, criterion and gaps, and counts the gaps it folded', () => {
     const live = row();
     const html = card(evidenceDecisionStanding(queue([live]), PROJECT_ID, live));
@@ -297,6 +305,8 @@ describe('the card is drawn from the row the pending read published', () => {
     expect(html).toContain(escaped(live.claim));
     expect(html).toContain(escaped(`${live.taskId} · rev ${live.evidenceRevision} · `));
     expect(html).toContain(live.criterion!.key);
+    // No submitted time on the row, no time on the line.
+    expect(html).not.toContain(escaped(`${live.criterion!.key} · `));
     for (const gap of GAPS.slice(0, 3)) expect(html).toContain(escaped(gap));
     // The fourth is folded and COUNTED, not dropped.
     expect(html).not.toContain(escaped(GAPS[3]));

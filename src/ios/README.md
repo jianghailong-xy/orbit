@@ -93,6 +93,9 @@ TestFlight signs two targets, each with its own App Store profile:
    Sign in with Apple: enable **Sign in with Apple** on the `io.orbitd.app` App ID as well, then
    regenerate the app's profile and update `IOS_PROVISION_PROFILE_BASE64`; the server side is
    `APPLE_SIGN_IN_*` (docs/configuration.md, "Sign in with Apple").
+   Universal links: enable **Associated Domains** on the `io.orbitd.app` App ID, then regenerate the
+   app's profile and update `IOS_PROVISION_PROFILE_BASE64`. Until then the job warns and builds
+   without `applinks:orbitd.io`, so an orbitd.io link opens Safari instead of the app.
 3. The `testflight` job refuses to run when either profile is missing or lacks the group (or, for the app, Sign in with Apple), and
    passes each profile to its own target (`ORBIT_APP_PROFILE` / `ORBIT_SHARE_PROFILE` in
    `project.yml`).

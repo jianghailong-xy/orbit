@@ -1,0 +1,120 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:NotoSC;src:url(/var/tmp/landing-mock-render/fonts/NotoSansSC.ttf)}
+@font-face{font-family:JBM;src:url(/var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf)}
+/* Tokens copied from src/web/src/index.css (light :root). */
+:root{--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;--line:#e5e6eb}
+*{box-sizing:border-box}
+body{margin:0;padding:32px 40px 40px;width:1500px;background:#f2f3f5;font-family:Inter,NotoSC,sans-serif;color:var(--text-1)}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--text-2);font-size:14px;margin:0 0 24px;max-width:1320px;line-height:1.5}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:24px}
+.frame{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 8px 12px;position:relative}
+.tag{position:absolute;top:-11px;left:14px;background:#1f2329;color:#fff;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px}
+.tag.rec{background:#1a7f37}
+.cap{font-size:13px;color:var(--text-2);line-height:1.5;margin:12px 12px 0;padding-top:10px;border-top:1px dashed var(--line)}
+.cap b{color:var(--text-1)}
+.note{font-size:12px;color:#9a6b00}
+/* Real class names from the console. */
+.work{padding:0 12px;margin:6px 0;font-size:14px;line-height:1.55;color:var(--text-3)}
+.chat-assistant{padding:0 12px;margin:6px 0;font-size:14px;line-height:1.55}
+.chat-interleaved-pair + .chat-interleaved-pair{margin-top:8px}
+.chat-interleaved-pair p{margin:0}
+.chat-bilingual-original{margin-top:2px;color:var(--text-3)}
+pre{margin:6px 0 0;padding:10px 12px;background:#f7f8fa;border-radius:8px;font:12.5px/1.5 JBM,monospace;color:var(--text-1)}
+.chat-translate-foot{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:1.4;color:var(--text-3);white-space:nowrap}
+.chat-translate-foot.is-reply{display:flex;margin:2px 0 6px;padding:0 12px}
+.chat-translate-action{color:var(--text-2);text-decoration:underline;cursor:pointer}
+/* Proposed: the same tail single-language replies already use (.is-tail), now for both languages. */
+.chat-translate-foot.is-reply.is-tail{display:inline-flex;margin:0 0 0 8px;padding:0;vertical-align:baseline;opacity:0;transition:opacity .12s ease}
+.chat-translated-reply:hover .chat-translate-foot.is-tail,
+.chat-translate-foot.is-tail.is-shown,
+.chat-translate-foot.is-tail.is-kept{opacity:1}
+.chat-translate-foot.is-tail.is-reserved{opacity:1;outline:1.5px dashed #c9a227;outline-offset:2px;color:transparent}
+.chat-translate-foot.is-tail.is-reserved .chat-translate-action{color:transparent}
+.tail-block{padding:0 12px;margin-top:2px}
+.tail-block .chat-translate-foot.is-tail{margin:0}
+.chat-translate-foot.is-tail.is-touch{display:flex;margin:2px 0 0;opacity:1}
+.hovered{background:rgba(0,0,0,.025);border-radius:6px}
+.cursor{position:absolute;width:14px;height:20px}
+</style></head><body>
+<h1>Show both languages: "Translated · Hide original" at the end of the last line, on hover</h1>
+<p class="sub">Hand-drawn board using the console's tokens and class names (<code>.chat-interleaved-pair</code>, <code>.chat-bilingual-original</code>, <code>.chat-translate-foot</code>). Copy is from the screenshot. Single-language replies already do this with <code>.is-tail</code> (docs/mocks/translation-reply-hover); this applies the same tail to the two-language foot. Scope: web/macOS with a mouse. Open this file in a browser and hover the replies in B to try it.</p>
+
+<div class="row">
+ <div class="frame"><span class="tag">A · Today</span>
+  <div class="work">Working for 25s</div>
+  <div class="chat-assistant chat-translated-reply">
+   <div class="chat-interleaved-pair"><p>我会在动密钥之前先检查描述文件：确认它是正确的 App ID、包含 Sign in with Apple、保留 CI 签名所用的名称，并且尚未过期。</p>
+    <p class="chat-bilingual-original">I'll check the profile before touching the secret: that it's the right App ID, carries Sign in with Apple, keeps the name CI signs with, and hasn't expired.</p></div>
+  </div>
+  <div class="chat-translate-foot is-reply"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span></div>
+  <div class="work">Ran 2 shell commands</div>
+  <div class="chat-assistant chat-translated-reply">
+   <div class="chat-interleaved-pair"><p>描述文件没问题，已在 3 月 2 日之前有效。</p>
+    <p class="chat-bilingual-original">The profile is fine and valid until March 2.</p></div>
+  </div>
+  <div class="chat-translate-foot is-reply"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span></div>
+  <div class="work">Edited 1 file</div>
+  <div class="cap"><b>Three rows per reply.</b> The foot is always there, on a line of its own, under every reply.</div>
+ </div>
+ <div class="frame"><span class="tag rec">B · Proposed, at rest (hover me)</span>
+  <div class="work">Working for 25s</div>
+  <div class="chat-assistant chat-translated-reply">
+   <div class="chat-interleaved-pair"><p>我会在动密钥之前先检查描述文件：确认它是正确的 App ID、包含 Sign in with Apple、保留 CI 签名所用的名称，并且尚未过期。</p>
+    <p class="chat-bilingual-original">I'll check the profile before touching the secret: that it's the right App ID, carries Sign in with Apple, keeps the name CI signs with, and hasn't expired.<span class="chat-translate-foot is-reply is-tail is-reserved"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span></span></p></div>
+  </div>
+  <div class="work">Ran 2 shell commands</div>
+  <div class="chat-assistant chat-translated-reply">
+   <div class="chat-interleaved-pair"><p>描述文件没问题，已在 3 月 2 日之前有效。</p>
+    <p class="chat-bilingual-original">The profile is fine and valid until March 2.<span class="chat-translate-foot is-reply is-tail"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span></span></p></div>
+  </div>
+  <div class="work">Edited 1 file</div>
+  <div class="cap"><b>Two rows per reply.</b> The foot goes at the end of the reply's <b>last line</b>, which here is the grey original. It is still in the line but invisible (opacity 0), so a hover never re-wraps the text. <span class="note">The dashed box shows the space it reserves and is drawn only on the first reply. When the last line is nearly full, the label wraps to a line of its own, which leaves a blank-looking gap at rest. The text never jumps, though.</span></div>
+ </div>
+</div>
+
+<div class="row">
+ <div class="frame"><span class="tag rec">C · Hover a reply</span>
+  <div class="work">Working for 25s</div>
+  <div class="chat-assistant chat-translated-reply hovered" style="position:relative">
+   <div class="chat-interleaved-pair"><p>我会在动密钥之前先检查描述文件：确认它是正确的 App ID、包含 Sign in with Apple、保留 CI 签名所用的名称，并且尚未过期。</p>
+    <p class="chat-bilingual-original">I'll check the profile before touching the secret: that it's the right App ID, carries Sign in with Apple, keeps the name CI signs with, and hasn't expired.<span class="chat-translate-foot is-reply is-tail is-shown"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span></span></p></div>
+   <svg class="cursor" style="left:300px;top:20px" viewBox="0 0 14 20"><path d="M1 1 L1 16 L5 12 L8 19 L10.5 18 L7.5 11 L13 11 Z" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>
+  </div>
+  <div class="work">Ran 2 shell commands</div>
+  <div class="cap"><b>Hovering anywhere on the reply</b> fades in <code>Translated · Hide original</code> at the end of its last line (120 ms). Only the reply under the cursor shows it. Keyboard focus shows it too.</div>
+ </div>
+ <div class="frame"><span class="tag rec">D · After Hide original</span>
+  <div class="work">Working for 25s</div>
+  <div class="chat-assistant chat-translated-reply">
+   <div class="chat-interleaved-pair"><p>我会在动密钥之前先检查描述文件：确认它是正确的 App ID、包含 Sign in with Apple、保留 CI 签名所用的名称，并且尚未过期。<span class="chat-translate-foot is-reply is-tail is-kept"><span>Translated</span><span>·</span><span class="chat-translate-action">Show both</span></span></p></div>
+  </div>
+  <div class="work">Ran 2 shell commands</div>
+  <div class="cap"><b>With the original hidden, the label moves to the end of the translation's last line and stays visible without hover.</b> This matches a single-language reply flipped to its original (<code>.is-flipped</code>): it's the unusual state, so it shows how to get back.</div>
+ </div>
+</div>
+
+<div class="row">
+ <div class="frame"><span class="tag">E · Reply ends in a code block</span>
+  <div class="chat-assistant chat-translated-reply">
+   <div class="chat-interleaved-pair"><p>描述文件的到期时间：</p>
+    <p class="chat-bilingual-original">The profile's expiry:</p></div>
+   <pre>ExpirationDate  2027-03-02T08:14:55Z</pre>
+  </div>
+  <div class="tail-block"><span class="chat-translate-foot is-reply is-tail is-shown"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span></span></div>
+  <div class="work">Edited 1 file</div>
+  <div class="cap"><b>No line end to sit on.</b> When the last block is code, a table, or an image, the label goes on its own line below (drawn hovered). It is still shown only on hover, as single-language replies already do (<code>.md-tail-block</code>).</div>
+ </div>
+ <div class="frame"><span class="tag">F · Touch screen</span>
+  <div class="chat-assistant chat-translated-reply">
+   <div class="chat-interleaved-pair"><p>描述文件没问题，已在 3 月 2 日之前有效。</p>
+    <p class="chat-bilingual-original">The profile is fine and valid until March 2.</p></div>
+  </div>
+  <div class="chat-translate-foot is-reply"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span></div>
+  <div class="cap"><b>Unchanged without hover</b> (<code>@media (hover: none)</code>): the label keeps its own always-visible line, since there is nothing to hover. iOS and Android draw their own line and aren't part of this change. The pending chip and the failure line also stay visible.</div>
+ </div>
+</div>
+</body></html>

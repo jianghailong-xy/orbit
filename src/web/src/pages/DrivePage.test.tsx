@@ -386,6 +386,13 @@ describe('the folder tree and the list', () => {
     expect(location).toBe('/drive?folder=f-data');
   });
 
+  it('opens a folder row on a single click', async () => {
+    await visit('/drive?folder=f-ui');
+    await until(() => expect(row('screens')).toBeTruthy());
+    await click(row('screens'));
+    expect(location).toBe('/drive?folder=f-screens');
+  });
+
   it('previews a Markdown file rendered, and a picture drawn from its bytes', async () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:picture', revokeObjectURL: () => {} }));
     await visit('/drive?folder=f-ui&file=notes');
@@ -393,6 +400,81 @@ describe('the folder tree and the list', () => {
     expect(calls.some((c) => c.path === '/drive/entries/notes')).toBe(true);
     await click(row('sign-in-v3.png'));
     await until(() => expect(document.querySelector<HTMLImageElement>('.files-preview-picture')?.getAttribute('src')).toBe('blob:picture'));
+  });
+
+  describe('the full-window picture viewer (board drive-image-preview 01 ③)', () => {
+    const viewer = () => document.querySelector<HTMLElement>('.orbit-image-preview');
+    const shown = () => viewer()?.querySelector<HTMLImageElement>('.orbit-image-preview-img');
+    const caption = () => viewer()?.querySelector('.files-viewer-caption')?.textContent ?? '';
+    beforeEach(() => {
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => `blob:${b.size}`, revokeObjectURL: () => {} }));
+      entries.push(
+        { id: 'home', parentId: 'f-ui', kind: 'FILE', name: 'home.png', sizeBytes: 4, bytes: 'home' },
+        { id: 'huge', parentId: 'f-ui', kind: 'FILE', name: 'zz-huge.jpg', sizeBytes: 40_000_000, bytes: 'huge-bytes' },
+      );
+    });
+
+    it('opens a picture row on a single click and pages the folder’s pictures, leaving the last one selected', async () => {
+      await visit('/drive?folder=f-ui');
+      await click(row('migration-notes.md'));
+      expect(viewer()).toBeNull();
+      await click(row('home.png'));
+      await until(() => expect(shown()?.getAttribute('src')).toBe('blob:4'));
+      expect(location).toBe('/drive?folder=f-ui&file=home');
+      expect(viewer()!.querySelector('.orbit-image-preview-progress')?.textContent).toBe('1 / 3');
+      expect(caption()).toContain('home.png');
+      expect(caption()).toContain('4 B · You ·');
+      // The next picture was read ahead; the one after it was not, nor any file that is not a picture.
+      const reads = () => vi.mocked(authedFetch).mock.calls.map(([input]) => String(input));
+      await until(() => expect(reads()).toContain('/api/drive/entries/sign-in/content'));
+      expect(reads()).not.toContain('/api/drive/entries/huge/content');
+
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('sign-in-v3.png');
+      expect(location).toBe('/drive?folder=f-ui&file=sign-in');
+      await key(document.body, 'ArrowRight');
+      expect(caption()).toContain('Too large to preview (40 MB). Download it to open.');
+      expect(reads()).not.toContain('/api/drive/entries/huge/content');
+
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(location).toBe('/drive?folder=f-ui&file=huge');
+    });
+
+    it('opens the selected picture on Enter or Space, but not from a field', async () => {
+      await visit('/drive?folder=f-ui&file=home');
+      await until(() => expect(document.querySelector('.files-preview-picture')).not.toBeNull());
+      await key(document.querySelector('.files-search-box input')!, 'Enter');
+      expect(viewer()).toBeNull();
+      await key(document.body, ' ');
+      await until(() => expect(viewer()).not.toBeNull());
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      await key(document.body, 'Enter');
+      await until(() => expect(viewer()).not.toBeNull());
+
+      // A file that is not a picture opens nothing.
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await click(row('migration-notes.md'));
+      await key(document.body, 'Enter');
+      expect(viewer()).toBeNull();
+    });
+
+    it('opens from the pane’s picture and from the row menu, and shares from the viewer', async () => {
+      await visit('/drive?folder=f-ui&file=home');
+      await until(() => expect(document.querySelector('.files-preview-picture')).not.toBeNull());
+      await click(document.querySelector('button[aria-label="Open home.png"]')!);
+      await until(() => expect(caption()).toContain('home.png'));
+      await click(viewer()!.querySelector('[aria-label="Close"]')!);
+      await until(() => expect(viewer()).toBeNull());
+
+      await menu('sign-in-v3.png', 'Open');
+      await until(() => expect(caption()).toContain('sign-in-v3.png'));
+      expect(location).toBe('/drive?folder=f-ui&file=sign-in');
+      await click(viewer()!.querySelector('[aria-label="Share link…"]')!);
+      await until(() => expect(viewer()).toBeNull());
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('sign-in-v3.png');
+    });
   });
 
   it('previews text and code as written, a page in a frame that runs nothing, and a PDF in a frame of its own', async () => {
@@ -443,24 +525,23 @@ describe('the folder tree and the list', () => {
 
 describe('the header', () => {
   // Project acceptance: these controls in this order, and none of what they replaced.
-  it('holds Search Drive, New folder, Upload, an icon-only Settings and a primary Agents, and nothing it replaced', async () => {
+  it('holds Search Drive, New folder, Upload, the narrow-only Trash icon and a primary Agents; no Settings gear', async () => {
     await visit('/drive?folder=f-ui');
     await until(() => expect(row('sign-in-v3.png')).toBeTruthy());
     const controls = [
       ...document.querySelectorAll<HTMLElement>('.files-head-actions input:not([type="file"]), .files-head-actions button'),
     ];
     const names = controls.map((c) => c.getAttribute('aria-label') ?? c.textContent!.trim());
-    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Settings', 'Agents']);
-    const [search, , , settings, agents] = controls;
+    expect(names).toEqual(['Search Drive', 'New folder', 'Upload', 'Trash', 'Agents']);
+    const [search, , , trash, agents] = controls;
     expect(search.getAttribute('placeholder')).toBe('Search Drive');
-    expect(settings.textContent).toBe('');
-    expect(settings.querySelector('.anticon-setting')).toBeTruthy();
+    expect(trash.classList.contains('drive-trash-icon')).toBe(true);
     expect(controls.filter((c) => c.classList.contains('orbit-button-primary'))).toEqual([agents]);
 
-    const replaced = [...document.querySelectorAll('button, a')].filter((el) =>
-      /^(Trash|Storage)\b/.test((el.getAttribute('aria-label') ?? el.textContent ?? '').trim()),
-    );
-    expect(replaced.map((el) => el.outerHTML)).toEqual([]);
+    // Storage is Settings' (docs/mocks/drive-settings-to-settings); Trash is the tree's last row.
+    expect(document.querySelector('[aria-label="Settings"], .anticon-setting')).toBeNull();
+    expect(document.querySelector('.files-side > .drive-trash-row')).toBeTruthy();
+    expect([...document.querySelectorAll('button, a')].filter((el) => /^Storage\b/.test((el.textContent ?? '').trim()))).toEqual([]);
     expect(document.querySelector('.files-crumbs')).toBeNull();
     expect(document.querySelector('.files-tray')).toBeNull();
     expect(document.querySelector('.wk-chat-fab')).toBeNull();

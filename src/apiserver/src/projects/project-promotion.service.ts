@@ -2342,18 +2342,28 @@ type UpstreamReceiptPromotion = {
 async function upstreamReceiptWork(tx: Prisma.TransactionClient, promotion: UpstreamReceiptPromotion) {
   const onItsOwnBranch = promotion.sourceKind === 'TASK_BRANCH';
   const frozenAt = onItsOwnBranch ? null : await sourceFrozenAt(tx, promotion);
+  // ALREADY_LANDED counts too: such a task's work was found on the line already (it committed
+  // nothing, or its commit arrived with another task's), so the job moved nothing and left no
+  // `landed_sha` — its `source_sha` is the commit its line receipt names. Reading LANDED alone left
+  // that task without a main receipt, its criterion unlanded after the merge, and the project's
+  // coordinator with no fact to wake on (project 356pdN9lE8BrVO0QzL5lK, 2026-12-01). Its cutoff is
+  // the candidate's own creation, not `frozenAt`: it moved nothing, and every line move before the
+  // candidate was made is at or behind the tip the candidate froze — so a check that finishes after
+  // the last landing, the usual order, is still carried.
   const landings = onItsOwnBranch ? [] : await tx.projectIntegrationJob.findMany({
     where: {
       projectId: promotion.projectId,
       kind: 'LAND_TASK',
-      state: 'LANDED',
       taskId: { in: promotion.includedTaskIds },
-      finishedAt: { lte: frozenAt! },
+      OR: [
+        { state: 'LANDED', finishedAt: { lte: frozenAt! } },
+        { state: 'ALREADY_LANDED', finishedAt: { lte: promotion.createdAt } },
+      ],
     },
     orderBy: { finishedAt: 'asc' },
-    select: { taskId: true, sessionId: true, landedSha: true },
+    select: { taskId: true, sessionId: true, landedSha: true, sourceSha: true },
   });
-  const byTask = new Map(landings.map((row) => [row.taskId, row]));
+  const byTask = new Map(landings.map((row) => [row.taskId, { ...row, landedSha: row.landedSha ?? row.sourceSha }]));
   const sessionFor = (taskId: string) =>
     byTask.get(taskId)?.sessionId ?? (onItsOwnBranch ? promotion.sessionId : null);
   const sessionIds = [...new Set(promotion.includedTaskIds.flatMap((taskId) => sessionFor(taskId) ?? []))];

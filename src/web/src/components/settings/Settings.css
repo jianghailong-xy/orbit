@@ -668,6 +668,26 @@
 .storage-drive[data-level='red'] .storage-drive-note {
   color: var(--error);
 }
+.storage-drive-trash {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  margin: 6px 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--brand);
+  cursor: pointer;
+}
+.storage-drive-trash:hover {
+  text-decoration: underline;
+}
+.storage-drive-trash .anticon {
+  font-size: 10px;
+}
 .settings-card + .settings-section {
   margin-top: 28px;
 }

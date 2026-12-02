@@ -250,7 +250,7 @@ describe('the existing composer control inventory', () => {
     // arrive unnamed.
     const source = readFileSync(resolve(process.cwd(), 'src/components/WorkspaceView.tsx'), 'utf8');
     const start = source.indexOf('<div className="composer-toolbar">');
-    const end = source.indexOf('{shownPlanUsage &&', start);
+    const end = source.indexOf('{!bare && shownPlanUsage &&', start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const toolbar = source.slice(start, end);

@@ -142,6 +142,8 @@ internal object RunnerCopy {
     const val ENGINES_OFFLINE_FOOTER = "Signing in and updating need the runner online."
     /** DeepSeek Harness has no sign-in: its row, its page and the footer under it say what it runs on instead (board 1 ⑤⑥⑦). */
     const val USES_API_KEYS = "Uses API keys"
+    /** Under DeepSeek Harness's row where it is ready (web's Add key): the web's form for a DeepSeek key, the account's, so offline too. */
+    const val ADD_KEY = "Add key"
     const val DSH_READY = "Ready · each session uses the DeepSeek key it was started with"
     const val DSH_FOOTER = "Orbit keeps DeepSeek Harness updated every 30 min. It has no sign-in: every session runs on a DeepSeek key."
     const val DSH_MANAGED_FOOTER = "Orbit updates DeepSeek Harness with each Orbit release. It has no sign-in: every session runs on a DeepSeek key."
@@ -219,7 +221,8 @@ internal object RunnerCopy {
     const val DEVICE_NAME_TAKEN_DETAIL = "Approving gives it a new credential and the old one stops working; its workspaces and history stay. " +
         "A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
-    fun installCommandWindows(origin: String) = "irm $origin/install.ps1 | iex"
+    /** Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL. */
+    const val WINDOWS_NOTE = "Windows isn’t supported yet. Use WSL, and run this Linux command inside it."
     const val REPAIR = "Repair"
     const val SET_A_RESERVE = "Set a Reserve…"
     const val COPY_COMMAND = "Copy Command"
@@ -1894,7 +1897,7 @@ internal object RunnerPage {
     }.getOrNull()?.takeIf { !it.contains("null") } ?: server.trimEnd('/')
 
     fun installCommand(platform: String, origin: String) =
-        if (platform == "Windows") RunnerCopy.installCommandWindows(origin) else RunnerCopy.installCommandUnix(origin)
+        RunnerCopy.installCommandUnix(origin) // Windows: the same command, for WSL (RunnerCopy.WINDOWS_NOTE)
 
     /** The first runner online now that wasn't when the wait began. */
     fun newlyOnline(runners: List<JsonObject>, baseline: Set<String>) = runners.firstOrNull { it.bool("online") == true && it.text("id") !in baseline }

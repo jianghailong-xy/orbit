@@ -3310,6 +3310,7 @@ button.toast--pill:focus-visible {
   background: var(--brand-tint);
   color: var(--text-1);
   font-size: 14px;
+  container: picked-bar / inline-size;
 }
 .session-picked-count {
   flex: 1;
@@ -3319,6 +3320,17 @@ button.toast--pill:focus-visible {
 }
 .session-picked-bar .orbit-button {
   flex: none;
+}
+/* Two actions and the × leave a narrow column room for the number alone; the word stays for a screen reader. */
+@container picked-bar (max-width: 331px) {
+  .session-picked-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 /* Trash's own line: what it holds, and Empty Trash… */
 .session-trash-line {
@@ -9816,15 +9828,65 @@ button.chat-jump-start:hover {
   justify-content: center;
   margin-top: 12px;
 }
+/* Runner full, as the owner picked it (docs/mocks/runner-full-popover ④): the count, a meter of its slots
+   with a legend, when the message goes, then the cost of Run now beside the button under a hairline. */
+.runner-updating-pop .capacity-held-headline {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+.capacity-meter {
+  display: flex;
+  gap: 3px;
+  margin: 8px 0 6px;
+}
+.capacity-meter span {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--brand);
+}
+.capacity-meter .is-job,
+.capacity-held-legend .is-job {
+  background: repeating-linear-gradient(135deg, var(--brand-border) 0 3px, var(--brand-tint) 3px 6px);
+}
+.capacity-meter .is-free {
+  background: var(--fill-muted);
+}
+.capacity-meter .is-over {
+  background: var(--warning-solid);
+}
+.runner-updating-pop .capacity-held-legend {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+}
+.capacity-held-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: -1px;
+  background: var(--brand);
+}
+.runner-updating-pop .capacity-held-when {
+  margin-top: 8px;
+}
 .queued-run-now-action {
   display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
+  align-items: center;
+  gap: 14px;
+  margin: 12px -12px 0;
+  padding: 12px 12px 0;
+  border-top: 1px solid var(--border-subtle);
 }
 .runner-updating-pop .queued-run-now-note {
-  margin-top: 8px;
+  flex: 1;
   font-size: 12px;
-  color: var(--text-2);
+  line-height: 1.5;
+  color: var(--text-3);
 }
 /* A step smaller than "Running" and nearly flat, as on the board (docs/mocks/queued-run-now, frame 2). */
 .chat-over-limit {
@@ -22441,13 +22503,12 @@ button.chat-jump-start:hover {
 .np-card.open .np-chev {
   color: var(--brand-strong);
 }
-/* One line for the two things a switch changes: which model, and whose money. */
+/* One line for the two things a switch changes: which model, and whose money. It flows as one
+   sentence: a flex row squeezed each part into its own wrapping column on a phone. */
 .np-summary {
   margin-top: 14px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--text-3);
 }
 .np-summary b {
@@ -22455,11 +22516,13 @@ button.chat-jump-start:hover {
   font-weight: 600;
 }
 .np-summary .np-dot {
+  margin: 0 8px;
   color: var(--text-4);
 }
 .np-summary a {
   color: var(--brand);
   text-decoration: none;
+  white-space: nowrap;
 }
 .np-summary a:hover {
   color: var(--brand-strong);
@@ -22467,6 +22530,10 @@ button.chat-jump-start:hover {
 /* The draft moved off what its workspace last ran on (board new-session-usable-default ② ③). */
 .np-summary.np-fallback {
   color: var(--warning);
+}
+/* A machine's name in a sentence never breaks at its hyphens (windows-t4-walk). */
+.np-machine {
+  white-space: nowrap;
 }
 /* Nothing on the machine runs the draft (board ④): the way out, under the reason. */
 .np-cant-run {
@@ -31150,6 +31217,8 @@ button.agent-progress-agent:hover {
 .wk-chat-ib { flex: none; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
               border-radius: 6px; background: none; color: var(--text-2); font-size: 15px; cursor: pointer; }
 .wk-chat-ib:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-1); }
+/* Drive's quiet panel draws its + as the session header draws ⋯ and Share (SessionHeaderIcons). */
+.wk-chat-ib.is-header { width: 30px; height: 30px; color: var(--text-1); font-size: 18px; }
 .wk-chat-ib:disabled { color: var(--text-4); cursor: default; }
 /* The history the title opens over the whole panel (board 45 ④). */
 .wk-chat-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -31221,6 +31290,18 @@ button.agent-progress-agent:hover {
 .wk-chat-examples li { margin: 4px 0; }
 .wk-chat-example { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .wk-chat-example:hover { color: var(--brand); }
+/* Drive's quiet panel (board drive-chat 03 ②): the examples alone, as rows over the composer; the count beside the title
+   (what waits on the owner, Activity being the history's first row); and the grey line under the box. */
+.wk-chat-examples.is-rows { margin: auto 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.wk-chat-examples.is-rows li { margin: 0; }
+.wk-chat-examples.is-rows .wk-chat-example { width: 100%; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px;
+                                             background: var(--bg-raised); font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.wk-chat-examples.is-rows .wk-chat-example:hover { background: var(--bg-hover); color: var(--text-1); }
+.wk-chat-count { flex: none; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--warning-solid);
+                 color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.wk-chat-scope { display: flex; align-items: center; gap: 5px; margin: 6px 4px 0; font-size: 11.5px; color: var(--text-3);
+                 overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wk-chat-scope .ic { flex: none; font-size: 11px; }
 /* The panel's composer is the session page's (board 43): its box 12px in from the panel's edges, as the short one it
    replaced was — 374 wide in the default panel, where its toolbar keeps one line as it is. Dragged narrower (to 320),
    the toolbar does what the session page's does on a phone (the 600px block of .composer-toolbar): tighter gaps, the
@@ -33157,7 +33238,7 @@ td > .routing-report-tier + .model-routing-flag {
     border: 1px solid var(--border-subtle);
     border-radius: var(--panel-radius) var(--panel-radius) 0 0;
   }
-  .app-shell .files-page:has(.files-pane:not(.is-over)) .files-tree {
+  .app-shell .files-page:has(.files-pane:not(.is-over)) .files-side {
     background: var(--bg-base);
     border-left: 1px solid var(--border-subtle);
     border-bottom: 1px solid var(--border-subtle);
@@ -33211,11 +33292,7 @@ td > .routing-report-tier + .model-routing-flag {
 .files-pending-actions button { padding: 0; border: 0; background: none; font: inherit; color: var(--brand); cursor: pointer; }
 .files-pending-actions button:hover { text-decoration: underline; }
 
-/* The activity icon in the Drive chat panel's header and its view (board drive-web 01 ④⑤). */
-.files-activity { position: relative; }
-.files-activity.is-open { background: var(--brand-bg, var(--bg-hover)); color: var(--brand); }
-.files-activity-count { position: absolute; top: -3px; right: -4px; min-width: 15px; height: 15px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
-                        background: var(--warning-solid); color: #fff; font-size: 10px; font-weight: 700; line-height: 15px; text-align: center; }
+/* Drive's activity view, opened from the first row of the chat panel's history (board drive-web 01 ⑤, drive-chat 03 ②). */
 .wk-chat-title.is-static { cursor: default; }
 .wk-chat-view { flex: 1; min-height: 0; overflow-y: auto; }
 .drive-act { padding: 4px 14px 16px; font-size: 12.5px; }

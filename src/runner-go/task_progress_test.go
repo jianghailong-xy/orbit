@@ -333,7 +333,7 @@ func TestTaskProgressAgentTextSaysWhatProgressIs(t *testing.T) {
 		}
 	}
 
-	const exe = "/usr/local/bin/orbit"
+	exe := orbitCLIPermissionExecutable(testOrbitExe) // the form the rules name
 	inside := orbitCLIInstructions(exe, true, true, true, true)
 	for _, phrase := range []string{
 		"report it with task_progress_report",

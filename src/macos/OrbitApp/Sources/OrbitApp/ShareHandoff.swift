@@ -22,13 +22,17 @@ extension AppModel {
     // MARK: the picker's snapshot
 
     /// Writes the extension's snapshot of the Open list, if it changed. Called whenever the server
-    /// answers the list.
+    /// answers the list, and when the person opens another workspace. The workspace they last opened
+    /// (`selectedAgentID`, remembered across launches and while another section is in front) goes
+    /// first: it is where the share sheet's New session starts. Each workspace says whether its
+    /// machine is known to be offline.
     func writeShareSnapshot() {
         guard let root = shareContainer else { return }
         let ordered = orderedAgents
-        let first = currentAgentID
+        let first = ordered.contains(where: { $0.id == selectedAgentID }) ? selectedAgentID : currentAgentID
         let workspaces = (ordered.filter { $0.id == first } + ordered.filter { $0.id != first })
-            .map { RecentSessionsSnapshot.Workspace(id: $0.id, name: $0.name) }
+            .map { RecentSessionsSnapshot.Workspace(id: $0.id, name: $0.name,
+                                                    offline: agents?.runnerIsOffline($0.runnerId) ?? false) }
         let snapshot = RecentSessionsSnapshot.from(sessions: sessions, workspaces: workspaces)
         guard snapshot != lastShareSnapshot else { return }
         lastShareSnapshot = snapshot
