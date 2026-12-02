@@ -206,7 +206,10 @@ test('owner_last_sent_at moves on the owner\'s own message and on nobody else\'s
   });
 
   await t.test('the backfill fills it from the turns already written', async () => {
-    const at = (minutesAgo: number) => new Date(Math.floor(Date.now() / 1000) * 1000 - minutesAgo * 60_000);
+    // One clock reading for the whole case: the assertions call at() again after the migration ran, and a
+    // second boundary crossed in between made at(40) one second later than the turn it wrote (main CI 12-02).
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000);
     const turn = (sessionId: string, seq: number, createdAt: Date, extra: Record<string, unknown> = {}) =>
       db.conversationTurn.create({
         data: { sessionId, seq, clientTurnId: randomUUID(), kind: 'message', content: 'x', status: 'ANSWERED', createdAt, ...extra },
