@@ -10,9 +10,9 @@ import type { GuestSessionSummary } from '@orbit/shared';
  * Shared with me, the sidebar's last group (docs/session-guests-design.md §4; boards
  * docs/mocks/share-links/10-session-guests-3 and 15-shared-with-me-tidy): the sessions GET /guest-sessions lists, one
  * line each (title and when, who shared it and how it stands in the tooltip and the row's name), opening it at
- * `/sessions/<id>` (board 11, D8) with the open one highlighted. The completed ones fold under one "N completed" line;
- * the head counts the open ones. Each row's menu opens it, copies its address, or leaves it after asking. No group at
- * all while nothing is shared with you.
+ * `/sessions/<id>` (board 11, D8) with the open one highlighted. Every shared session is listed, whatever its owner
+ * filed it as, and no row says Completed: that is the owner's state, not the guest's. Each row's menu opens it, copies
+ * its address, or leaves it after asking. No group at all while nothing is shared with you.
  */
 
 vi.mock('../api', async (importOriginal) => ({
@@ -67,7 +67,6 @@ const click = async (el: Element) => {
 };
 const text = (el: Element | null | undefined) => el?.textContent?.trim() ?? null;
 const rowTitles = () => [...container.querySelectorAll('.tp-guest-session .tp-label')].map(text);
-const fold = () => container.querySelector<HTMLElement>('.tp-shared-completed');
 const rowNamed = (title: string) =>
   [...container.querySelectorAll<HTMLElement>('.tp-guest-session')].find((r) => text(r.querySelector('.tp-label')) === title)!;
 const menuItem = (label: string) =>
@@ -99,7 +98,6 @@ describe('Shared with me', () => {
   it('lists each shared session on one line: title and when, with who shared it and how it stands in its name', async () => {
     vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [RUNNING, COMPLETED] });
     await mount();
-    await click(fold()!);
     expect(container.querySelector('.tp-group-name')?.textContent).toBe('Shared with me');
     const rows = [...container.querySelectorAll<HTMLElement>('.tp-guest-session')].map((row) => ({
       title: text(row.querySelector('.tp-label')),
@@ -109,37 +107,17 @@ describe('Shared with me', () => {
     }));
     expect(rows).toEqual([
       { title: 'Retry budget for flaky pg specs', when: '2m', name: 'Retry budget for flaky pg specs, Lin Wei · Running', lines: 0 },
-      { title: 'Android cold start trace', when: '2d', name: 'Android cold start trace, Ravi Kumar · Completed', lines: 0 },
+      { title: 'Android cold start trace', when: '2d', name: 'Android cold start trace, Ravi Kumar · Finished', lines: 0 },
     ]);
   });
 
-  it('folds the completed ones under one line, shut until pressed, and counts the open ones', async () => {
-    const done2 = { ...COMPLETED, id: '0196f8a2-7c1e-7b3a-9d4e-5f6a7b8c9d10', title: 'Push time on cards' };
-    vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [COMPLETED, RUNNING, done2] });
+  it('lists every shared session, whatever its owner filed it as, and counts them all', async () => {
+    vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [COMPLETED, RUNNING] });
     await mount();
-    expect(container.querySelector('.tp-count')?.textContent).toBe('1');
-    expect(rowTitles()).toEqual(['Retry budget for flaky pg specs']);
-    expect(text(fold())).toBe('2 completed');
-    expect(fold()!.getAttribute('aria-expanded')).toBe('false');
-    await click(fold()!);
-    expect(fold()!.getAttribute('aria-expanded')).toBe('true');
-    expect(rowTitles()).toEqual(['Retry budget for flaky pg specs', 'Android cold start trace', 'Push time on cards']);
-    await click(fold()!);
-    expect(rowTitles()).toEqual(['Retry budget for flaky pg specs']);
-  });
-
-  it('keeps the group, counting none, when every shared session is completed', async () => {
-    vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [COMPLETED] });
-    await mount();
-    expect(container.querySelector('.tp-count')?.textContent).toBe('0');
-    expect(rowTitles()).toEqual([]);
-    expect(text(fold())).toBe('1 completed');
-  });
-
-  it('has no completed line while none is completed', async () => {
-    vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [RUNNING] });
-    await mount();
-    expect(fold()).toBeNull();
+    expect(container.querySelector('.tp-count')?.textContent).toBe('2');
+    expect(rowTitles()).toEqual(['Android cold start trace', 'Retry budget for flaky pg specs']);
+    expect(container.textContent).not.toContain('ompleted');
+    expect(container.innerHTML).not.toContain('Completed');
   });
 
   it("a row's menu opens it, copies its address, and leaves it", async () => {
@@ -169,8 +147,8 @@ describe('Shared with me', () => {
     await click(menuItem('Leave…'));
     await click(button('Leave', dialog()!));
     expect(vi.mocked(leaveGuestSession).mock.calls).toEqual([[RUNNING.id]]);
-    expect(rowTitles()).toEqual([]);
-    expect(text(fold())).toBe('1 completed');
+    expect(rowTitles()).toEqual([COMPLETED.title]);
+    expect(container.querySelector('.tp-count')?.textContent).toBe('1');
     expect(onOpen).not.toHaveBeenCalled();
   });
 
@@ -210,7 +188,6 @@ describe('Shared with me', () => {
   it('highlights the row of the shared session open now, and only that one', async () => {
     vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [RUNNING, COMPLETED] });
     await mount(`/sessions/${encodeId(RUNNING.id)}`);
-    await click(fold()!);
     const rows = [...container.querySelectorAll<HTMLElement>('.tp-guest-session')];
     expect(rows.map((r) => r.classList.contains('active'))).toEqual([true, false]);
     expect(rows[0].getAttribute('aria-current')).toBe('page');

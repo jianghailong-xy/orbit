@@ -845,33 +845,6 @@ button.toast--pill:focus-visible {
 .tp-item.tp-guest-session.menu-open .tp-guest-session-time {
   display: none;
 }
-/* The completed ones fold under this one line, in the rows' grey voice: no frame, no colour. */
-.tp-shared-completed {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-3);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.tp-shared-completed .anticon {
-  font-size: 10px;
-}
-.tp-shared-completed:hover {
-  background: var(--bg-hover);
-  color: var(--text-2);
-}
-.tp-shared-completed:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: -2px;
-}
 /* Workspace identity and its runner now share one compact line. The runner is secondary metadata:
    it absorbs truncation first, while the workspace name keeps as much room as possible. */
 .tp-workspace-label {

@@ -1,4 +1,4 @@
-import { CaretDownOutlined, CaretRightOutlined, ExportOutlined, LinkOutlined, LogoutOutlined, MoreOutlined } from '@ant-design/icons';
+import { CaretDownOutlined, ExportOutlined, LinkOutlined, LogoutOutlined, MoreOutlined } from '@ant-design/icons';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useMatch } from 'react-router-dom';
@@ -7,7 +7,7 @@ import { leaveGuestSession, listGuestSessions } from '../api';
 import { copyText } from '../lib/clipboard';
 import { encodeId, routeId } from '../lib/idCodec';
 import { useToast } from '../lib/toast';
-import { sessionLifecycleLabel, sessionLifecycleStateOf, sessionStateWord } from '../lib/sessionState';
+import { sessionStateWord } from '../lib/sessionState';
 import { sessionDisplayText } from '../lib/sessionDisplay';
 import type { SessionReach } from '../lib/sessionReach';
 import { titleFirstLine } from '../lib/title';
@@ -49,13 +49,11 @@ function ago(at: string | null, now = Date.now()): string {
  * Shared with me: the sidebar's last group, the sessions other people invited you to reply in (§4; boards
  * docs/mocks/share-links/10-session-guests-3 and 15-shared-with-me-tidy). Each row is one line, the session's title
  * and when, with who shared it and how it stands in its tooltip; a press opens it, and the row of the one open now is
- * highlighted. The rail lists what is still open, as Projects does: the completed ones fold under one "N completed"
- * line, shut until pressed, and the head counts the open ones. Each row's menu opens it, copies its address or leaves
- * it. Nothing of the owner's workspaces or projects is listed. No group while there is none.
+ * highlighted. Every shared session is listed, whatever its owner has filed it as: Completed is the owner's state,
+ * not the guest's. Each row's menu opens it, copies its address or leaves it, which is how a guest clears the list. Nothing of the owner's workspaces or projects is listed. No group while there is none.
  */
 export function SharedWithMeGroup({ onOpen }: { onOpen: (path: string) => void }) {
   const [open, setOpen] = useState(true);
-  const [completedOpen, setCompletedOpen] = useState(false);
   const q = useQuery(guestSessionsQuery());
   const qc = useQueryClient();
   const message = useToast();
@@ -64,8 +62,6 @@ export function SharedWithMeGroup({ onOpen }: { onOpen: (path: string) => void }
   const openId = routeId(useMatch('/sessions/:id')?.params.id ?? '');
   if (sessions.length === 0) return null;
   const isOpenNow = (s: GuestSessionSummary) => openId != null && routeId(s.id) === openId;
-  const live = sessions.filter((s) => sessionLifecycleStateOf(s) !== 'COMPLETED');
-  const completed = sessions.filter((s) => sessionLifecycleStateOf(s) === 'COMPLETED');
   const menu = (s: GuestSessionSummary): MenuItem[] => [
     { key: 'open', icon: <ExportOutlined />, label: 'Open', onSelect: () => onOpen(guestSessionPath(s.id)) },
     {
@@ -106,24 +102,10 @@ export function SharedWithMeGroup({ onOpen }: { onOpen: (path: string) => void }
       <div className="tp-group tp-group-shared-with-me">
       <div className="tp-group-head" onClick={() => setOpen((o) => !o)}>
         <span className="tp-group-name">Shared with me</span>
-        <span className="tp-count">{live.length}</span>
+        <span className="tp-count">{sessions.length}</span>
         <CaretDownOutlined className={`tp-caret ${open ? '' : 'collapsed'}`} />
       </div>
-      {open && live.map(row)}
-      {open && completed.length > 0 && (
-        <>
-          <button
-            type="button"
-            className="tp-shared-completed"
-            aria-expanded={completedOpen}
-            onClick={() => setCompletedOpen((o) => !o)}
-          >
-            {completedOpen ? <CaretDownOutlined aria-hidden /> : <CaretRightOutlined aria-hidden />}
-            {completed.length} completed
-          </button>
-          {completedOpen && completed.map(row)}
-        </>
-      )}
+      {open && sessions.map(row)}
       {confirmation}
       </div>
     </>
@@ -186,10 +168,8 @@ function GuestSessionRow({
   );
 }
 
-/** A guest row's state: from a server that sends the facts, the state word and its marks, then Completed for a filed
- *  session (lib/sessionDisplay); from an older one, the shared header's word as before. */
+/** A guest row's state: from a server that sends the facts, the state word and its marks (lib/sessionDisplay); from
+ *  an older one, the shared header's word as before. Never the owner's filing: Completed is theirs, not the guest's. */
 function sharedWithMeStateText(s: Parameters<typeof sessionStateWord>[0]): string {
-  const shown = sessionDisplayText(s);
-  if (!shown) return sessionStateWord(s);
-  return sessionLifecycleStateOf(s) === 'COMPLETED' ? `${shown} · ${sessionLifecycleLabel('COMPLETED')}` : shown;
+  return sessionDisplayText(s) || sessionStateWord({ ...s, lifecycleState: 'OPEN' });
 }
