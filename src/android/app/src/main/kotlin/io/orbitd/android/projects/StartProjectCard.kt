@@ -328,6 +328,12 @@ private fun StartSettings(projectId: String, request: StartProjectCopy.Request, 
                                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
                                 Hint(if (draft.agentPushes) RunSettings.mergeCheckHintAgentPush(main) else RunSettings.mergeCheckHint(main))
                                 if (!draft.hasMergeCheck) Hint(RunSettings.mergeCheckNoneSays)
+                                OutlinedTextField(draft.mergeCheckTimeoutSeconds?.toString().orEmpty(),
+                                    { if (it.isEmpty() || (it.toIntOrNull() ?: 0) > 0) onDraft(draft.copy(mergeCheckTimeoutSeconds = it.toIntOrNull())) },
+                                    Modifier.fillMaxWidth().testTag("$tag-merge-check-timeout"), enabled = editable,
+                                    placeholder = { Text(RunSettings.mergeCheckTimeoutPlaceholder) }, label = { Text(RunSettings.mergeCheckTimeout) }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                Hint(RunSettings.mergeCheckTimeoutHint)
                             }
                             StartProjectCopy.SettingRow.AT_MOST -> Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}", Modifier.weight(1f), color = muted)

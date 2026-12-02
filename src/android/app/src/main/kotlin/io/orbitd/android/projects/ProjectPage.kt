@@ -1331,7 +1331,7 @@ object StartProjectCopy {
     data class Draft(val line: String?, val automatic: Boolean, val maxConcurrentTasks: Int, val mergeCheckCommand: String = "",
         val upstream: String? = null, val deliveryMode: String? = null, val landingCheckCommand: String = "",
         val landingCheckTimeoutSeconds: Int? = null, val mergeCheckTimeoutSeconds: Int? = null) {
-        val complete get() = (line == null || line == "MAIN" || line == "PROJECT_BRANCH") && maxConcurrentTasks in 1..StartProjectCopy.maxConcurrentTasks && (landingCheckTimeoutSeconds == null || landingCheckTimeoutSeconds > 0)
+        val complete get() = (line == null || line == "MAIN" || line == "PROJECT_BRANCH") && maxConcurrentTasks in 1..StartProjectCopy.maxConcurrentTasks && (landingCheckTimeoutSeconds == null || landingCheckTimeoutSeconds > 0) && (mergeCheckTimeoutSeconds == null || mergeCheckTimeoutSeconds > 0)
         val hasMergeCheck get() = mergeCheckCommand.isNotBlank()
         /** The branch every sentence about where work goes names: the one on the card, or main for a project with none. */
         val main get() = upstream ?: RunSettings.defaultMainBranch
@@ -1499,6 +1499,10 @@ object RunSettings {
     fun mergeCheckHint(main: String) = "Runs before merging into $main."
     /** …while the agent pushes its own work: the check is the agent's, on its work rebased onto main, and Orbit runs none. */
     fun mergeCheckHintAgentPush(main: String) = "Run by the agent before it pushes, on its work rebased onto $main. Orbit doesn’t run it."
+    /** The check's budget, under its command: seconds it may run before the landing is stopped; empty is the one-hour default (web `RUN_MERGE_CHECK_TIMEOUT`). */
+    const val mergeCheckTimeout = "Times out after (seconds)"
+    const val mergeCheckTimeoutPlaceholder = "3600"
+    const val mergeCheckTimeoutHint = "How long the check may run on the combined tree before the landing is stopped. One hour unless set — leave the box empty for that."
     const val mergeCheckPlaceholder = "No check — work lands once it rebases cleanly"
     const val noMergeCheckWarning = "No merge check: with Automatic on, the branch merges into main with nothing run on the combined tree."
     fun noMergeCheckWarning(main: String) = "No merge check: with Automatic on, the branch merges into $main with nothing run on the combined tree."
