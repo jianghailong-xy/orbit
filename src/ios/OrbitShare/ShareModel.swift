@@ -89,6 +89,12 @@ final class ShareModel {
         return SharePicker.rows(snapshot, workspaceId: workspace.id, query: query)
     }
 
+    /// The all-sessions page's groups: You sent recently, then Other open sessions.
+    func sessionGroups(query: String = "") -> (sent: [RecentSessionsSnapshot.Row], others: [RecentSessionsSnapshot.Row]) {
+        guard let snapshot, let workspace else { return ([], []) }
+        return SharePicker.sessionGroups(snapshot, workspaceId: workspace.id, query: query)
+    }
+
     var workspaceGroups: (recent: [RecentSessionsSnapshot.Workspace], all: [RecentSessionsSnapshot.Workspace]) {
         guard let snapshot else { return ([], []) }
         return SharePicker.workspaceGroups(snapshot, chosen: workspace?.id, query: workspaceQuery)

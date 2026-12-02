@@ -199,8 +199,7 @@ struct ShareView: View {
 
     private func sessionRow(_ row: RecentSessionsSnapshot.Row) -> some View {
         let destination = ShareModel.Destination.session(row)
-        let iso = ISO8601DateFormatter().string(from: row.updatedAt)
-        return DestinationRow(title: row.title, subtitle: RelativeTime.format(iso), isNew: false,
+        return DestinationRow(title: row.title, subtitle: ShareCopy.sessionSubtitle(row), isNew: false,
                               busy: model.adding == destination) { go(destination) }
             .disabled(!model.canGo)
     }
@@ -257,16 +256,25 @@ struct ShareView: View {
     // MARK: one workspace's sessions (board panel D)
 
     private var sessionsPage: some View {
-        let rows = model.sessions(query: model.sessionQuery)
+        let groups = model.sessionGroups(query: model.sessionQuery)
         return List {
             Section {
                 SearchField(prompt: ShareCopy.searchSessions(in: model.workspace?.name ?? ""), text: $model.sessionQuery)
             }
-            Section {
-                if rows.isEmpty {
+            if groups.sent.isEmpty && groups.others.isEmpty {
+                Section {
                     Text(ShareCopy.noMatches).foregroundStyle(.secondary)
                 }
-                ForEach(rows, id: \.id) { sessionRow($0) }
+            }
+            if !groups.sent.isEmpty {
+                Section(ShareCopy.youSentRecently) {
+                    ForEach(groups.sent, id: \.id) { sessionRow($0) }
+                }
+            }
+            if !groups.others.isEmpty {
+                Section(ShareCopy.otherOpenSessions) {
+                    ForEach(groups.others, id: \.id) { sessionRow($0) }
+                }
             }
         }
     }
