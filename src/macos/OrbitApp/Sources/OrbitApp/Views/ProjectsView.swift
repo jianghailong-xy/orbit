@@ -2869,22 +2869,28 @@ struct OwnerStartProjectSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                card
-                    .padding()
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
-            }
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-            }
+            // The one review surface the conversation's card opens (docs/design/start-card-system.md,
+            // 1.2): the card draws its own heading, pinned header and footer; until it can be drawn,
+            // the sheet's own bar closes it.
+            card
+                .environment(\.inApprovalReview, true)
+                .environment(\.dismissApprovalReview, { dismiss() })
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ApprovalReviewCloseButton { dismiss() } }
+                #else
+                // A desktop sheet's one header holds the Close once the card is drawn (Esc closes
+                // it), so the sheet's own bar is only for the wait before (section 6, One header).
+                .toolbar { if !cardDrawn { ApprovalReviewCloseButton { dismiss() } } }
+                #endif
         }
         .task { await store.loadStartCard() }
+        .startReviewSheetSizing()
+    }
+
+    /// Whether the three reads the card is set from have answered, so the card is on screen.
+    private var cardDrawn: Bool {
+        store.document != nil && store.confirmation != nil && store.integration != nil
     }
 
     /// Drawn once the three reads it is set from have answered — the document, the seal, and the
@@ -2892,7 +2898,7 @@ struct OwnerStartProjectSheet: View {
     /// was read would suggest one over it.
     @ViewBuilder
     private var card: some View {
-        if let document = store.document, let standing = store.confirmation, store.integration != nil {
+        if cardDrawn, let document = store.document, let standing = store.confirmation {
             let settings = StartProject.defaultSettings(view: store.integration,
                                                         maxConcurrentTasks: document.maxConcurrentTasks,
                                                         graph: store.graph)
@@ -2929,9 +2935,9 @@ struct OwnerStartProjectSheet: View {
             Text(AcceptanceConfirmations.staleExplanation(nil) ?? "")
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).padding()
         } else {
-            ProgressView().frame(maxWidth: .infinity)
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 

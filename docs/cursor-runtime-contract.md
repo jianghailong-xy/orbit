@@ -1847,7 +1847,7 @@ P0b（无需凭据，8/8）与 P0b 跟进（有效 key，12/12 场景通过）�
 
 - **固定版本**（`cursor_install.go` 的 `cursorArtifacts`）：darwin/arm64 用 `https://downloads.cursor.com/lab/2026.10.14-941492e/darwin/arm64/agent-cli-package.tar.gz`，
   178,006,204 字节，SHA-256 `c6d9e2ea…cc77`（P0b 的 `install-and-version`；2026-10-25 在 HPC 重新下载核对，大小和哈希一致）。
-  Linux arm64 没测过，照旧报 `CURSOR_PLATFORM_UNSUPPORTED`，不声明 `provider:cursor`。
+  Linux arm64 于 2026-12-02 准入：固定同一版本的 `linux/arm64` 包（sha256 `cbba40d9…62b0d0`，181758368 字节，与 linux/x64 包同源，后者仍与固定值一致）。在 GitHub Actions 的 `ubuntu-24.04-arm` 真机（aarch64，glibc 2.39）上实测：包与固定值一致，自带 node 和 rg 为 aarch64，`--version` 为 2026.10.14-941492e，未登录时 ACP `initialize` 正常应答；runner 的 Cursor 单元测试全部通过。需要 API key 的真 CLI 测试没有在 Linux arm64 上跑。
   Intel Mac（darwin/amd64）于 2026-12-02 准入：固定同一版本的 `darwin/x64` 包（sha256 `10fbd5d2…f723`，185427841 字节，与 darwin/arm64 包同源，后者仍与固定值一致）。在 GitHub Actions 的 `macos-15-intel` 真机（macOS 15.7 x86_64，非 Rosetta）上实测：包与固定值一致，自带 node 和 rg 为 x86_64，`--version` 为 2026.10.14-941492e，未登录时 ACP `initialize` 正常应答；runner 的 Cursor 与 dsh 单元测试全部通过。需要 API key 的真 CLI 测试没有在 Intel Mac 上跑。
   用例 `TestCursorPinnedBuildPerPlatform`、`TestCursorMacRunnerDeclaresCursor`。
 - **解包**（`unpackCursorTarball`，与 Linux 同一段）：2026-10-25 列出官方 darwin tarball，`dist-package/` 下 452 个普通文件、125 个目录，没有链接和其他类型，

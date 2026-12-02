@@ -1,0 +1,77 @@
+# TEMPORARY (probe branch probe/background-hang, never merged). Replaces .github/workflows/client.yml on that
+# branch only. Runs .bh-probe/run.sh on macos-26 on two trees: `fix`, this commit's parent (the composers read
+# the clipboard from ClipboardImageWatch), and `base`, the commit before that fix. Each keeps its stall log,
+# sample(1) profiles and pictures as the artifact bh-<tree>.
+name: Background hang probe (iPhone)
+
+on:
+  push:
+    branches: ["probe/background-hang"]
+
+concurrency:
+  group: client-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BASE_SHA: a6753b56bb
+
+jobs:
+  probe:
+    name: Background hang probe (${{ matrix.tree }})
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [base, fix]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Toolchain
+        run: swift --version && xcodebuild -version && xcodegen --version && sw_vers && sysctl -n machdep.cpu.brand_string hw.ncpu
+      - name: The tree under test
+        run: |
+          if [ "${{ matrix.tree }}" = base ]; then
+            git worktree add "$RUNNER_TEMP/tree" "$BASE_SHA"
+          else
+            git worktree add "$RUNNER_TEMP/tree" HEAD^
+          fi
+          cp -R .bh-probe "$RUNNER_TEMP/tree/"
+          echo "TREE=$RUNNER_TEMP/tree" >> "$GITHUB_ENV"
+          grep -n "hasImages\|ClipboardImageWatch.shared" "$RUNNER_TEMP/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ComposerView.swift"
+      - name: Build, drive and sample
+        id: capture
+        continue-on-error: true
+        run: |
+          bash "$TREE/.bh-probe/run.sh" 2>&1 | tee run-output.log
+          exit "${PIPESTATUS[0]}"
+      - name: Keep the logs beside the samples
+        if: always()
+        run: |
+          S="$TREE/.bh-probe/shots"
+          mkdir -p "$S"
+          cp run-output.log "$S/run-output.log" 2>/dev/null || true
+          grep -E "error:|Test Case|Executed|\*\* TEST|\*\* BUILD" "$TREE/.bh-probe/build-ios.log" | head -400 > "$S/summary-build-ios.txt" || true
+          tail -300 "$TREE/.bh-probe/build-ios.log" > "$S/tail-build-ios.txt" || true
+          find "$S" -name 'xcodebuild-*.log' -size +20M -exec gzip -9 {} \;
+          python3 - "$S" <<'PY'
+          import os, re, sys
+          for root, dirs, files in os.walk(sys.argv[1], topdown=False):
+              for name in files + dirs:
+                  safe = re.sub(r'[\"\\:<>|*?\r\n]', '_', name)
+                  if safe != name:
+                      os.rename(os.path.join(root, name), os.path.join(root, safe))
+          PY
+          echo "capture=${{ steps.capture.outcome }} tree=${{ matrix.tree }} sha=$(git -C "$TREE" rev-parse HEAD)" > "$S/outcomes.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bh-${{ matrix.tree }}
+          path: ${{ env.TREE }}/.bh-probe/shots
