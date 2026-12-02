@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -32,6 +31,8 @@ func platformKey() string {
 		osName = "linux"
 	case "darwin":
 		osName = "darwin"
+	case "windows":
+		osName = "windows"
 	default:
 		return ""
 	}
@@ -632,6 +633,19 @@ func publishedManifest(ctx context.Context, server string) (Manifest, error) {
 	return m, nil
 }
 
+// releaseOrigin, when a test build sets it (-ldflags "-X main.releaseOrigin=<url>"), is where the runner
+// reads /dl — the release manifests and the binaries beside them — in place of its control plane: a walk
+// of the self-update against a release the control plane does not publish. A release build never sets it.
+var releaseOrigin = ""
+
+// releaseBase is the origin whose /dl publishes the releases of server.
+func releaseBase(server string) string {
+	if releaseOrigin != "" {
+		return strings.TrimRight(releaseOrigin, "/")
+	}
+	return server
+}
+
 // errNotPublished is fetchManifest finding no manifest at all: /dl/previous/ before any release
 // has replaced another.
 var errNotPublished = errors.New("not published")
@@ -639,7 +653,7 @@ var errNotPublished = errors.New("not published")
 // fetchManifest reads <server>/dl/<dir>version.json, the manifest of the release whose assets sit
 // beside it.
 func fetchManifest(ctx context.Context, server, dir string) (Manifest, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, server+"/dl/"+dir+"version.json", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, releaseBase(server)+"/dl/"+dir+"version.json", nil)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -890,7 +904,14 @@ func downloadAndSwap(server, key string, manifest Manifest, logf func(string)) b
 type releaseProbe func(path string, args ...string) ([]byte, error)
 
 func probeAsThisProcess(path string, args ...string) ([]byte, error) {
-	return exec.Command(path, args...).Output()
+	var out []byte
+	// A file just written may be held by a virus scanner for a moment (selfupdate_restart_windows.go).
+	err := retryWhileFileBusy(func() error {
+		var err error
+		out, err = exec.Command(path, args...).Output()
+		return err
+	})
+	return out, err
 }
 
 // installRelease is downloadAndSwap's check and swap of the release into exe, with the probe that
@@ -906,7 +927,7 @@ func installRelease(server, key string, manifest Manifest, exe string, runProbe 
 
 	asset := "orbit-" + key + ".gz"
 	client := &http.Client{Timeout: 300 * time.Second}
-	resp, err := client.Get(server + "/dl/" + manifest.dir + asset)
+	resp, err := client.Get(releaseBase(server) + "/dl/" + manifest.dir + asset)
 	if err != nil {
 		logf("download failed: " + err.Error() + "\n")
 		return false
@@ -946,7 +967,7 @@ func installRelease(server, key string, manifest Manifest, exe string, runProbe 
 		return false
 	}
 
-	tmp := fmt.Sprintf("%s.new-%d", exe, os.Getpid())
+	tmp := stagedReleasePath(exe)
 	if err := os.WriteFile(tmp, data, 0o755); err != nil {
 		logf("write failed: " + err.Error() + "\n")
 		return false
@@ -967,7 +988,7 @@ func installRelease(server, key string, manifest Manifest, exe string, runProbe 
 		logf("downloaded update reports a different runner write contract; keeping current version\n")
 		return false
 	}
-	if err := os.Rename(tmp, exe); err != nil {
+	if err := replaceExecutable(tmp, exe); err != nil {
 		_ = os.Remove(tmp)
 		logf("replace failed: " + err.Error() + "\n")
 		return false
@@ -988,17 +1009,6 @@ func giveToDirOwner(path, dir string) {
 	if st, ok := unixStatOf(fi); ok {
 		_ = os.Lchown(path, int(st.uid), int(st.gid))
 	}
-}
-
-// execCurrentProcess starts a clean runner process image. In particular, it is
-// used after a live-update attempt returns so a partially stopped runLoop is
-// never reused in-process.
-func execCurrentProcess() error {
-	exe, err := resolvedExecutable()
-	if err != nil {
-		return err
-	}
-	return syscall.Exec(exe, os.Args, os.Environ())
 }
 
 // restartIntoUpdate starts the binary selfUpdate just installed. A package var so tests can

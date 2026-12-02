@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// readFileString is built on every platform: tests in files with and without a build constraint use it.
+// readFileString is path's content, or the test's end.
 func readFileString(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
