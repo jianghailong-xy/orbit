@@ -119,7 +119,7 @@ test('the runner presence alert over 40,000 live runners reads only the silent o
     // ── (2) the load test's cell ─────────────────────────────────────────────────────────────────────────────────────
     await t.test(`(2) ${RUNNERS} runners beating, ${SILENT} silent, one back: completes and pushes exactly those`, async () => {
       const seededAt = Date.now();
-      await runners(RUNNERS - seeded, 0);
+      await runners(RUNNERS, 0);
       const silent = await runners(SILENT, SILENT_AGO);
       const [back] = await runners(1, 0, alertedLongAgo);
       await sql.query('ANALYZE runner; ANALYZE runner_presence');
