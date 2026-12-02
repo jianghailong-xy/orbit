@@ -118,6 +118,11 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 	if err := os.MkdirAll(filepath.Dir(socketPath), 0o755); err != nil {
 		return nil, err
 	}
+	// Windows ignores the modes below: the directory's access list is what keeps another user of this machine
+	// from connecting or reading the token.
+	if err := protectOwnerOnlyDir(filepath.Dir(socketPath)); err != nil {
+		return nil, err
+	}
 	// A previous run of this same session left its socket file behind; that run is
 	// over (its supervisor is this process's predecessor and has been drained), so
 	// the file is stale by construction rather than by guess.

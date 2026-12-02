@@ -209,9 +209,21 @@ extension AppModel {
     /// Everything outside a conversation — a URL, a notification — leaves both false and routes.
     @discardableResult
     func openOrbitLink(_ url: URL, overConsole: Bool = false, overPage: Bool = false) -> Bool {
+        if openEnrollLink(url) { return true }
         guard let ref = orbitRef(for: url) else { return false }
         openOrbitLink(ref, overConsole: overConsole, overPage: overPage)
         followRecord(in: url)
+        return true
+    }
+
+    /// An `/enroll?code=…` page URL of this deployment — the link `orbit register` prints — raises the
+    /// approve sheet on its code, and answers whether it was one.
+    @discardableResult
+    func openEnrollLink(_ url: URL) -> Bool {
+        guard let baseURL,
+              let code = OrbitLinkParser.enrollCode(forPageURL: url.absoluteString, host: baseURL.absoluteString)
+        else { return false }
+        enrollCode = code
         return true
     }
 

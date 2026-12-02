@@ -439,7 +439,7 @@ func (b *bgTailer) prepareJob(spec bgJobSpec) (*bgPreparedJob, error) {
 	// A child of the tailer's context (the session), never the engine's — and its
 	// own child at that, so one job can be killed without touching the others.
 	jobCtx, cancel := context.WithCancel(b.ctx)
-	name, args := "bash", []string{"-lc", spec.Command}
+	name, args := agentBash(), []string{"-lc", spec.Command}
 	if spec.Sandbox != "" {
 		exe := sandboxJobExecutable()
 		if exe == "" {
@@ -532,7 +532,7 @@ func (b *bgTailer) launchJob(p *bgPreparedJob) (bgJobStatus, error) {
 	job, cmd, f, cancel, spec := p.job, p.cmd, p.output, p.cancel, p.spec
 	jobID, outputPath := job.id, job.outputPath
 	checkOOM := watchMemoryTool(p.ctx, spec.SessionID)
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		cancel()
 		f.Close()
 		return bgJobStatus{}, err

@@ -3729,7 +3729,20 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2074 adds managed_sandbox_exec.command_id with a unique index on (sandbox_id, command_id), and
       // managed_sandbox.last_exec_at. The sandbox tables only: no task, preserved relation, trigger, function or DONE
       // fence changes, and no row is rewritten.
-      '2074_managed_sandbox_exec_relay'],
+      '2074_managed_sandbox_exec_relay',
+      // 2083 widens `project_coordinator_wake_event_chk` by `PROJECT_MERGED_INTO_UPSTREAM` and changes nothing else: no
+      // row is written, and no `task`, `session`, ledger table or preserved trigger/function is named, so it is not
+      // another writer of the DONE fence.
+      '2083_project_merged_into_upstream_wake',
+      // 2090 and 2100 build one index each, CONCURRENTLY, on the Drive chunk tables (owner_id, sha256) for Drive usage's
+      // reads; no row is written and no `task`, `session`, ledger table or preserved trigger/function is named.
+      '2090_drive_version_chunk_owner_sha256_idx',
+      '2100_drive_staging_chunk_owner_sha256_idx',
+      // 2101 adds the nullable session.owner_last_sent_at (catalog only, no default) and fills it from conversation_turn's
+      // owner-sent rows and the session's own opening columns. It writes that one `session` column and nothing else: no
+      // task, preserved relation, trigger, function or DONE fence is named, read or changed. Written as 2097, renumbered
+      // above main's 2100.
+      '2101_session_owner_last_sent_at'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

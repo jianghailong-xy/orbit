@@ -3,6 +3,7 @@ import {
   ownerRequestRowWord,
   managedSetupState,
   firstSessionProvider,
+  TRASH_RETENTION_DAYS,
   type CoordinatorHandoffSuccessor,
   type LinkPreview,
   type LinkPreviewsResponse,
@@ -577,12 +578,14 @@ import { accountsOf } from './AccountSelect';
 import { PlanUsageIndicator } from './PlanUsageIndicator';
 import { RenameField } from './RenameField';
 import { Button } from './ui/Button';
+import { Checkbox } from './ui/Checkbox';
 import { ProjectSessionsSheet } from './ProjectSessionsSheet';
 import { useConfirm } from './ui/ConfirmDialog';
 import { Image } from './ui/Image';
 import { Menu, type MenuItem } from './ui/Menu';
 import {
   SessionListRow,
+  setTitleDragImage,
   type SessionRowController,
   type SessionRowPress,
   type SessionRowSwipe,
@@ -769,8 +772,8 @@ import {
 import {
   CAPACITY_HELD_LINE,
   capacityHeldHint,
-  capacityHeldMessageText,
   capacityHeldTag,
+  capacityHeldPop,
   capacityHeldTitle,
   capacityHeldWaited,
   isCapacityHeld,
@@ -781,6 +784,7 @@ import {
   runningOverLimitTag,
   type CapacityGate,
   type RunningOverLimit,
+  type SlotMeter,
   slotWaitGate,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
@@ -1172,18 +1176,34 @@ function ContextWindowIndicator({
 
 /** Copy for rows picked with Shift/⌘-click and for emptying Trash (docs/mocks/session-multi-select-trash). */
 const PICKED_COPY = {
-  count: (n: number) => `${n} selected`,
   sessions: (n: number) => (n === 1 ? '1 session' : `${n} sessions`),
-  menu: (action: 'delete' | 'restore' | 'purge', n: number) =>
-    action === 'delete' ? `Move ${n} to Trash` : action === 'restore' ? `Move ${n} to Open` : `Delete ${n} Permanently…`,
+  menu: (action: PickedAction, n: number) =>
+    action === 'complete' ? `Complete ${n}`
+      : action === 'delete' ? `Move ${n} to Trash` : action === 'restore' ? `Move ${n} to Open` : `Delete ${n} Permanently…`,
+  clear: 'Clear selection',
+  filed: (n: number, folder: string | null) =>
+    `${n === 1 ? '1 session' : `${n} sessions`} ${folder ? `moved to “${folder}”` : 'moved out of their folders'}`,
+  selectAll: 'Select all',
   purgeTitle: (n: number) => `Delete ${n === 1 ? '1 session' : `${n} sessions`} permanently?`,
   purgeBody: (n: number) =>
     `${n === 1 ? 'This session and its' : `These ${n} sessions and their`} full transcripts will be permanently deleted. This cannot be undone.`,
+  questionsTitle: (sessions: number) =>
+    `${sessions === 1 ? 'One of them has' : `${sessions} of them have`} questions waiting on you`,
+  questionsBody: 'Completing them withdraws those questions unanswered, and each session goes ahead as if nobody answered.',
+  cannotComplete: (n: number) => `${n === 1 ? '1 session' : `${n} sessions`} can't be completed right now`,
   emptyTitle: 'Empty Trash?',
-  emptyBody: (workspace: string | null) =>
-    `Every session in ${workspace ? `${workspace}'s` : 'this'} Trash and its full transcript will be permanently deleted. They cannot be recovered.`,
-  inTrash: (n: number | null) => (n == null ? 'In Trash' : `${n === 1 ? '1 session' : `${n} sessions`} in Trash`),
+  // The count when the whole Trash is loaded, as Gmail's "This action will affect all N conversations".
+  emptyBody: (workspace: string | null, n: number | null) => {
+    const where = `${workspace ? `${workspace}'s` : 'this'} Trash`;
+    if (n == null) return `Every session in ${where} and its full transcript will be permanently deleted. They cannot be recovered.`;
+    if (n === 1) return `The 1 session in ${where} and its full transcript will be permanently deleted. It cannot be recovered.`;
+    return `All ${n} sessions in ${where} and their full transcripts will be permanently deleted. They cannot be recovered.`;
+  },
+  // What the reaper does on its own (apiserver reaper.service.ts), said where the Trash is listed.
+  retention: `Auto-deletes after ${TRASH_RETENTION_DAYS} days`,
 } as const;
+
+type PickedAction = 'complete' | 'delete' | 'restore' | 'purge';
 
 // The slices of the session list, in menu order. Open is the overwhelmingly common
 // one, so the other two live in the header's scope menu rather than a permanent tab row.
@@ -2007,7 +2027,7 @@ interface SessionListActions {
   /** A plain click on a row of the workspace's list: lets go of the picked rows, and starts the next run there. */
   unpick: (id: string) => void;
   /** The picked rows' action from a picked row's menu: to Trash, back to Open, or deleted for good. */
-  picked: (action: 'delete' | 'restore' | 'purge') => void;
+  picked: (action: PickedAction) => void;
   projectSessions: (projectId: string, openId?: string | null) => void;
   openProject: (projectId: string) => void;
   /** A project row's menu's Open Session: the session its line is about. */
@@ -2164,10 +2184,10 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // sits with the other … items. A trashed session's title isn't edited (the header's
   // isn't either). Built only when a menu opens (SessionListRow).
   // A picked row's menu acts on every picked row: the actions that make sense for several at once.
-  const pickedItem = (action: 'delete' | 'restore' | 'purge', close: () => void): MenuItem => ({
+  const pickedItem = (action: PickedAction, close: () => void): MenuItem => ({
     key: `picked-${action}`,
     icon: swipeButtons[action].icon,
-    danger: action !== 'restore',
+    danger: action === 'delete' || action === 'purge',
     label: PICKED_COPY.menu(action, picked),
     onSelect: () => {
       close();
@@ -2178,7 +2198,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
     picked > 1
       ? memberView === 'trash'
         ? [pickedItem('restore', close), { key: 'divider', type: 'separator' }, pickedItem('purge', close)]
-        : [pickedItem('delete', close)]
+        : [pickedItem(memberView === 'completed' ? 'restore' : 'complete', close), { key: 'divider', type: 'separator' }, pickedItem('delete', close)]
       : memberView === 'trash'
       ? [menuItem('restore', close), { key: 'divider', type: 'separator' }, menuItem('purge', close, kebab)]
       : [
@@ -2291,6 +2311,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   pressAt,
   swipeAt,
   dragging,
+  picked,
   rows,
   actions,
 }: {
@@ -2303,6 +2324,8 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   pressAt: SessionRowPress | null;
   swipeAt: SessionRowSwipeState | null;
   dragging: boolean;
+  /** How many rows are picked when its coordinator is one of them, else 0. */
+  picked: number;
   rows: SessionRowController;
   actions: RefObject<SessionListActions>;
 }) {
@@ -2311,7 +2334,19 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
   const runStateAction = (): void => {
     if (stateAction) actions.current.projectState(s, stateAction);
   };
-  const projectMenu = (close: () => void): MenuItem[] => [
+  // Picked with other rows, the project's row acts on its coordinator with them (as a session row's menu does).
+  const pickedMenu = (close: () => void): MenuItem[] => {
+    const item = (action: PickedAction, icon: ReactNode): MenuItem => ({
+      key: `picked-${action}`, icon, danger: action === 'delete' || action === 'purge',
+      label: PICKED_COPY.menu(action, picked),
+      onSelect: () => { close(); actions.current.picked(action); },
+    });
+    return view === 'trash'
+      ? [item('restore', <UndoOutlined />), { key: 'divider', type: 'separator' }, item('purge', <DeleteOutlined />)]
+      : [item(view === 'completed' ? 'restore' : 'complete', view === 'completed' ? <UndoOutlined /> : <CheckOutlined />),
+          { key: 'divider', type: 'separator' }, item('delete', <DeleteOutlined />)];
+  };
+  const projectMenu = (close: () => void): MenuItem[] => picked > 1 ? pickedMenu(close) : [
     // A finished project's row can leave Open: Complete moves its coordinator and
     // the members still open to Completed (§4.3; board 2026-11-07, part ④).
     ...(view === 'open' && (s.status === 'DONE' || s.status === 'CANCELLED') ? [
@@ -2394,7 +2429,12 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
       pressAt={pressAt}
       swipeAt={swipeAt}
       dragging={dragging}
-      onOpen={() => actions.current.openProjectRow(s, coordinator.id)}
+      picked={picked > 0}
+      onPick={page || rows.touch ? undefined : (range) => actions.current.pick(coordinator.id, range)}
+      onOpen={() => {
+        if (!page) actions.current.unpick(coordinator.id);
+        actions.current.openProjectRow(s, coordinator.id);
+      }}
     >
       <SessionProjectRowContent project={s} />
     </SessionListRow>
@@ -2869,6 +2909,7 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRu
   const waited = capacityHeldWaited(gate, now);
   const note = onRunNow ? runNowNote(gate, machine, runnerActive, runnerLimit) : null;
   if (!isCapacityHeld(gate)) return null;
+  const pop = capacityHeldPop(gate, machine);
   return (
     <span className="chat-runner-updating">
       Queued
@@ -2886,29 +2927,46 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRu
         }
       >
         <div className="runner-updating-pop">
-          <p>
-            {capacityHeldMessageText(gate, machine)}
-            {waited && (
-              <>
-                <br />
-                {waited}.
-              </>
-            )}
+          <p className="capacity-held-headline">{pop.headline}</p>
+          {pop.meter && <CapacityMeter meter={pop.meter} />}
+          {pop.legend.length > 0 && (
+            <p className="capacity-held-legend">
+              <span><i className="is-turn" />{pop.legend[0]}</span>
+              <span><i className="is-job" />{pop.legend[1]}</span>
+            </p>
+          )}
+          <p className="capacity-held-when">
+            {pop.when}
+            {waited && ` ${waited}.`}
           </p>
           {note && (
-            <>
-              <div className="queued-run-now-action">
-                <Button variant="primary" size="small" loading={pending}
-                  disabled={gate.runNowAvailable !== true || !!gate.runNowRefusal} onClick={onRunNow}>
-                  {RUN_NOW}
-                </Button>
-              </div>
+            <div className="queued-run-now-action">
               <p className="queued-run-now-note">{note}</p>
-            </>
+              <Button variant="primary" size="small" loading={pending}
+                disabled={gate.runNowAvailable !== true || !!gate.runNowRefusal} onClick={onRunNow}>
+                {RUN_NOW}
+              </Button>
+            </div>
           )}
         </div>
       </Popover>
     </span>
+  );
+}
+
+/**
+ * The popover's slot meter (board runner-full-popover ④): one segment a slot — turns, then slots background jobs
+ * hold, then any free — and a session over the limit adds a segment past it, in the warning colour. The legend
+ * under it says the counts in words, so the meter itself is hidden from screen readers.
+ */
+function CapacityMeter({ meter }: { meter: SlotMeter }) {
+  const used = meter.turns + meter.jobs;
+  const segments = Array.from({ length: Math.max(used, meter.limit) }, (_, i) =>
+    i >= meter.limit ? 'is-over' : i < meter.turns ? 'is-turn' : i < used ? 'is-job' : 'is-free');
+  return (
+    <div className="capacity-meter" aria-hidden="true">
+      {segments.map((kind, i) => <span key={i} className={kind} />)}
+    </div>
   );
 }
 
@@ -4903,7 +4961,9 @@ export function WorkspaceView({
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const pickAnchor = useRef<string | null>(null);
   const pickableIds = useMemo(
-    () => listProjectId ? [] : sections.flatMap((sec) => sec.sessions.flatMap((e) => (e.kind === 'project' ? [] : [e.id]))),
+    () => listProjectId ? [] : sections.flatMap((sec) => sec.sessions.flatMap((e) => (
+      // A project's row picks its coordinator, the session behind it; one with none has nothing to pick.
+      e.kind === 'project' ? (e.coordinator ? [e.coordinator.id] : []) : [e.id]))),
     [sections, listProjectId],
   );
   const pickedIds = useMemo(() => pickableIds.filter((id) => picked.has(id)), [pickableIds, picked]);
@@ -8444,6 +8504,47 @@ export function WorkspaceView({
       onConfirm: () => void go(),
     });
   };
+  // Complete, Gmail's Archive: the everyday way to clear several rows, with one Undo for them all. A row that
+  // can't be completed stays picked out of it; questions still waiting on the owner are said once, as for one row.
+  const completePicked = (): void => {
+    const all = pickedRows();
+    const rows = all.filter((s) => sessionCapabilityOf(s.id === selectedSession?.id ? selectedSession : s, 'canComplete', true));
+    if (all.length > rows.length) message.info(PICKED_COPY.cannotComplete(all.length - rows.length));
+    if (!rows.length) return;
+    const requests = qc.getQueryData(ownerRequestsQuery('open').queryKey)?.requests ?? [];
+    const asking = new Set(rows.filter((s) => questionsCompleteEnds(requests, s.id, Date.now()).length > 0).map((s) => s.id));
+    const go = async (): Promise<void> => {
+      leavePicked(rows.map((s) => s.id));
+      const { done, failed, error } = await settlePicked(rows, (id) =>
+        completeSession(id, asking.has(id) ? { withdrawPendingQuestions: true } : {}));
+      if (failed) message.error(`Couldn't complete ${failed} of ${rows.length}`, error);
+      if (!done.length) return;
+      message.sessionsNotice({
+        event: 'complete',
+        headline: `${PICKED_COPY.sessions(done.length)} completed`,
+        tone: 'success',
+        icon: 'check',
+        action: {
+          label: 'Undo',
+          ariaLabel: `Undo completing ${PICKED_COPY.sessions(done.length)}`,
+          onClick: () => {
+            void Promise.allSettled(done.map((s) => restoreSession(s.id))).then(() => refreshSessionLists());
+          },
+        },
+      });
+    };
+    if (!asking.size) {
+      void go();
+      return;
+    }
+    void confirm({
+      title: PICKED_COPY.questionsTitle(asking.size),
+      description: PICKED_COPY.questionsBody,
+      confirmText: COMPLETE_WITH_QUESTIONS_COPY.confirm,
+      cancelText: 'Cancel',
+      onConfirm: () => void go(),
+    });
+  };
   const restorePicked = async (): Promise<void> => {
     const rows = pickedRows();
     if (!rows.length) return;
@@ -8469,9 +8570,10 @@ export function WorkspaceView({
       },
     });
   };
-  const runPicked = (action: 'delete' | 'restore' | 'purge'): void => {
+  const runPicked = (action: PickedAction): void => {
     setMenuOpenId(null);
-    if (action === 'delete') trashPicked();
+    if (action === 'complete') completePicked();
+    else if (action === 'delete') trashPicked();
     else if (action === 'restore') void restorePicked();
     else purgePicked();
   };
@@ -8483,7 +8585,7 @@ export function WorkspaceView({
     const workspace = workspacesForRunner.find((a) => a.id === workspaceId);
     void confirm({
       title: PICKED_COPY.emptyTitle,
-      description: PICKED_COPY.emptyBody(workspace?.name ?? null),
+      description: PICKED_COPY.emptyBody(workspace?.name ?? null, hasMoreSessions ? null : listedSessions.length),
       confirmText: 'Empty Trash',
       danger: true,
       cancelText: 'Cancel',
@@ -10598,7 +10700,8 @@ export function WorkspaceView({
   const dropTargetsShown = !listProjectId && !onScheduledRuns && !!scopeWorkspaceId &&
     (!!openFolder || (folderListing?.folders.length ?? 0) > 0);
   const { fileInFolder } = useSessionFolderFiling();
-  const [draggedSession, setDraggedSession] = useState<DraggedSession | null>(null);
+  // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
+  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[] }) | null>(null);
   // The target under the pointer that would take the drop: a folder's id, or null for No Folder.
   const [dropHover, setDropHover] = useState<string | null | undefined>(undefined);
   const knownFolderIds = useMemo(() => new Set(workspaceFolders.map((f) => f.id)), [workspaceFolders]);
@@ -10610,8 +10713,15 @@ export function WorkspaceView({
     e.dataTransfer.effectAllowed = 'move';
     setSwipeOpen(null);
     setMenuOpenId(null);
-    setDraggedSession({ id: s.id, title: s.title, workspaceId, folderId: s.folderId ?? null,
-      projectId: s.projectMembership?.projectId });
+    const dragged = (row: any): DraggedSession => ({ id: row.id, title: row.title,
+      workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId, folderId: row.folderId ?? null,
+      projectId: row.projectMembership?.projectId });
+    // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
+    const group = pickedSet.has(s.id) && pickedIds.length > 1
+      ? pickedRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
+      : [];
+    if (group.length > 1) setTitleDragImage(e.dataTransfer, PICKED_COPY.sessions(group.length));
+    setDraggedSession({ ...dragged(s), ...(group.length > 1 ? { with: group } : {}) });
   };
   const endSessionDrag = (): void => {
     setDraggedSession(null);
@@ -10621,9 +10731,12 @@ export function WorkspaceView({
   // would move (not its own folder, not another workspace's), and only that one lights up.
   const folderDropProps = (folder: SessionFolder | null) => {
     const folderId = folder?.id ?? null;
+    // The rows a drop here would file: each of the dragged ones not already in it.
+    const moving = (): DraggedSession[] => !draggedSession || !scopeWorkspaceId ? []
+      : (draggedSession.with ?? [draggedSession]).filter((d) =>
+        folderDropVerdict(d, { workspaceId: scopeWorkspaceId, folderId }, knownFolderIds) === 'move');
     const takes = (e: ReactDragEvent): boolean =>
-      !!draggedSession && !!scopeWorkspaceId && dragCarriesSession(e.dataTransfer?.types) &&
-      folderDropVerdict(draggedSession, { workspaceId: scopeWorkspaceId, folderId }, knownFolderIds) === 'move';
+      dragCarriesSession(e.dataTransfer?.types) && moving().length > 0;
     return {
       onDragEnter: (e: ReactDragEvent) => {
         if (!takes(e)) return;
@@ -10643,10 +10756,19 @@ export function WorkspaceView({
       onDrop: (e: ReactDragEvent) => {
         const dragged = draggedSession;
         if (!dragged || !takes(e)) return;
+        const files = moving();
         e.preventDefault();
         endSessionDrag();
-        const origin = workspaceFolders.find((f) => f.id === dragged.folderId) ?? null;
-        void fileInFolder(dragged, folder, origin);
+        if (files.length === 1) {
+          const origin = workspaceFolders.find((f) => f.id === files[0].folderId) ?? null;
+          void fileInFolder(files[0], folder, origin);
+          return;
+        }
+        clearPicked();
+        void Promise.all(files.map((d) => fileInFolder(d, folder, null, true))).then((done) => {
+          const n = done.filter(Boolean).length;
+          if (n) message.success(PICKED_COPY.filed(n, folder?.name ?? null));
+        });
       },
     };
   };
@@ -12043,6 +12165,7 @@ export function WorkspaceView({
           pressAt={pressMenu?.id === s.id ? pressMenu : null}
           swipeAt={swipeStates.get(s.id) ?? null}
           dragging={!!s.coordinator && draggedSession?.id === s.coordinator.id}
+          picked={!pageProjectId && !!s.coordinator && pickedSet.has(s.coordinator.id) ? pickedIds.length : 0}
           rows={rowController}
           actions={listActions}
         />
@@ -12317,7 +12440,21 @@ export function WorkspaceView({
         {/* Rows picked with Shift/⌘-click: the field gives way to what can be done to them all. */}
         {!listProjectId && pickedIds.length > 0 && (
           <div className="session-picked-bar" role="toolbar" aria-label="Selected sessions">
-            <span className="session-picked-count">{PICKED_COPY.count(pickedIds.length)}</span>
+            {/* Gmail's select-all: "—" while some loaded rows are picked, a tick once all are; a press
+                picks all, or lets go of all. */}
+            <Checkbox
+              className="session-picked-all"
+              checked={pickedIds.length === pickableIds.length}
+              indeterminate={pickedIds.length < pickableIds.length}
+              aria-label={pickedIds.length === pickableIds.length ? PICKED_COPY.clear : PICKED_COPY.selectAll}
+              onCheckedChange={() => {
+                if (pickedIds.length === pickableIds.length) clearPicked();
+                else setPicked(new Set(pickableIds));
+              }}
+            />
+            <span className="session-picked-count">
+              {pickedIds.length}<span className="session-picked-word"> selected</span>
+            </span>
             {effectiveView === 'trash' ? (
               <>
                 <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
@@ -12325,10 +12462,15 @@ export function WorkspaceView({
               </>
             ) : (
               <>
+                {effectiveView === 'completed'
+                  ? <Button size="small" onClick={() => runPicked('restore')}>Move to Open</Button>
+                  : <Button size="small" onClick={() => runPicked('complete')}>Complete</Button>}
                 <Button size="small" variant="primary" danger onClick={() => runPicked('delete')}>Move to Trash</Button>
-                <Button size="small" onClick={clearPicked}>Done</Button>
               </>
             )}
+            <Tooltip content={PICKED_COPY.clear} side="bottom" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <Button size="small" variant="text" icon={<CloseOutlined />} aria-label={PICKED_COPY.clear} onClick={clearPicked} />
+            </Tooltip>
           </div>
         )}
         {!listProjectId && pickedIds.length === 0 && <div
@@ -12350,7 +12492,7 @@ export function WorkspaceView({
         {/* Trash says what it holds and offers to empty it, behind a confirmation. */}
         {!listProjectId && effectiveView === 'trash' && !listEmpty && !loadingSessions && (
           <div className="session-trash-line">
-            <span>{PICKED_COPY.inTrash(hasMoreSessions ? null : listedSessions.length)}</span>
+            <span>{PICKED_COPY.retention}</span>
             <button type="button" className="session-trash-empty" onClick={emptyTrash}>Empty Trash…</button>
           </div>
         )}

@@ -696,7 +696,7 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
 			"the session has no branch to isolate on, and a pinned run may not run in the workDir itself")
 	}
-	repoRoot, err := git(baseDir, "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
 			fmt.Sprintf("workDir %q is not a git checkout", baseDir))
@@ -886,7 +886,7 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		logln(fmt.Sprintf("session %s — auto-initialized git repo at %q (autoInitGit)", job.SessionID, baseDir))
 		// Fall through: baseDir is now a git repo with a baseline commit.
 	}
-	repoRoot, err := git(baseDir, "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(baseDir, "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		job.IsolationStatus = isoSharedNoGit
 		return baseDir
@@ -1917,7 +1917,7 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 		return recoverMerge(req)
 	}
 
-	repoRoot, err := git(expandTilde(req.WorkDir), "rev-parse", "--show-toplevel")
+	repoRoot, err := gitPathOut(git(expandTilde(req.WorkDir), "rev-parse", "--show-toplevel"))
 	if err != nil || repoRoot == "" {
 		return mergeOutcome{Status: "error", Message: "workDir is not a git repository"}
 	}
@@ -2191,6 +2191,10 @@ func replayAnchor(repoRoot, sessionID, sourceSha, serverBase string) string {
 // whoever reads `git worktree list`; the digest of its root keeps two checkouts that share a
 // directory name apart.
 func rebaseScratchDir(repoRoot string) string {
+	// One name however the root is spelled: git prints it resolved, a caller may hold a short (8.3) or linked spelling.
+	if resolved, err := filepath.EvalSymlinks(repoRoot); err == nil {
+		repoRoot = resolved
+	}
 	sum := sha256.Sum256([]byte(repoRoot))
 	return filepath.Join(worktreesDir(), rebaseScratchPrefix+"scratch-"+filepath.Base(filepath.Clean(repoRoot))+"-"+hex.EncodeToString(sum[:3]))
 }
@@ -2207,9 +2211,16 @@ func worktreeRegistered(repoRoot, dir string) bool {
 		return false
 	}
 	want := filepath.Clean(dir)
+	// git lists the resolved path; dir may be spelled otherwise (a short 8.3 or linked parent).
+	resolved := want
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		resolved = r
+	}
 	for _, line := range strings.Split(out, "\n") {
-		if p, ok := strings.CutPrefix(line, "worktree "); ok && filepath.Clean(p) == want {
-			return true
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			if p := filepath.Clean(p); p == want || p == resolved {
+				return true
+			}
 		}
 	}
 	return false
@@ -2589,7 +2600,7 @@ func branchWorktree(repoRoot, branch string) string {
 	path := ""
 	for _, line := range strings.Split(out, "\n") {
 		if p, ok := strings.CutPrefix(line, "worktree "); ok {
-			path = p
+			path, _ = gitPathOut(p, nil)
 		} else if ref, ok := strings.CutPrefix(line, "branch "); ok && ref == want {
 			return path
 		}
@@ -2942,12 +2953,12 @@ func breakAbandonedIndexLock(dir string) lockDecision {
 
 func breakIndexLock(dir string, unlessOpen bool) lockDecision {
 	const retry = " Retry once it finishes, or hand it to the session."
-	gitDir, err := git(dir, "rev-parse", "--absolute-git-dir")
+	gitDir, err := gitPathOut(git(dir, "rev-parse", "--absolute-git-dir"))
 	if err != nil || gitDir == "" {
 		return lockDecision{Why: "a checkout whose git dir could not be resolved",
 			Summary: "Orbit could not find this worktree's git directory, so it left the index lock alone. Hand it to the session."}
 	}
-	common, err := git(dir, "rev-parse", "--git-common-dir")
+	common, err := gitPathOut(git(dir, "rev-parse", "--git-common-dir"))
 	if err != nil || common == "" {
 		return lockDecision{Why: "a checkout whose shared git dir could not be resolved",
 			Summary: "Orbit could not find this worktree's git directory, so it left the index lock alone. Hand it to the session."}
@@ -3100,7 +3111,7 @@ func (r *failedCommitRegistry) record(req CommitCommand, wtPath string, err erro
 	f := failedCommit{operationID: req.OperationID, worktree: wtPath, at: time.Now()}
 	f.head, _ = git(wtPath, "rev-parse", "HEAD")
 	if indexLockHeld(err) {
-		if gitDir, gitErr := git(wtPath, "rev-parse", "--absolute-git-dir"); gitErr == nil && gitDir != "" {
+		if gitDir, gitErr := gitPathOut(git(wtPath, "rev-parse", "--absolute-git-dir")); gitErr == nil && gitDir != "" {
 			f.lock = filepath.Join(gitDir, "index.lock")
 		}
 	}
@@ -3486,7 +3497,7 @@ func gcWorktrees(t *Transport, live map[string]bool, pressure worktreeGCPressure
 		path := filepath.Join(root, c.name)
 		// Resolve the main repo via the checkout's common git dir (<repo>/.git), so the checkout
 		// can be unregistered with `git worktree remove` and its base ref dropped with it.
-		if common, err := git(path, "rev-parse", "--git-common-dir"); err == nil && common != "" {
+		if common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir")); err == nil && common != "" {
 			if !filepath.IsAbs(common) {
 				common = filepath.Join(path, common)
 			}
@@ -3691,7 +3702,7 @@ func holdsRepository(dir string) bool {
 func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps bool) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), checkoutProbeTimeout)
 	defer cancel()
-	gitDir, err := gitCtx(ctx, path, "rev-parse", "--absolute-git-dir")
+	gitDir, err := gitPathOut(gitCtx(ctx, path, "rev-parse", "--absolute-git-dir"))
 	if err != nil || gitDir == "" {
 		return false
 	}
@@ -3764,69 +3775,6 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	}
 	unpushed, err := gitCtx(ctx, path, kept...)
 	return err == nil && unpushed == "0"
-}
-
-// procDir is Linux's process table. A variable only so a test can stand on a machine without one.
-var procDir = "/proc"
-
-// occupiedCheckouts names the directories under root that something else is in: a process, by its working
-// directory, its executable or a file it holds open, or a mount, which os.RemoveAll would go straight
-// through and empty whatever it shows. An error means this machine cannot say, as on any platform without
-// Linux's /proc, and the caller keeps every checkout. Another user's process is not readable to a runner
-// that is not root, and is not looked for: their processes have no business in a checkout this runner
-// owns (procHolder).
-func occupiedCheckouts(root string) (map[string]bool, error) {
-	if _, err := os.Readlink(filepath.Join(procDir, "self", "cwd")); err != nil {
-		return nil, err
-	}
-	procs, err := os.ReadDir(procDir)
-	if err != nil {
-		return nil, err
-	}
-	mounts, err := os.ReadFile(filepath.Join(procDir, "self", "mountinfo"))
-	if err != nil {
-		return nil, err
-	}
-	roots := []string{root}
-	if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
-		roots = append(roots, resolved)
-	}
-	occupied := map[string]bool{}
-	mark := func(target string) {
-		for _, r := range roots {
-			if rest, ok := strings.CutPrefix(target, r+string(filepath.Separator)); ok {
-				name, _, _ := strings.Cut(rest, string(filepath.Separator))
-				occupied[name] = true
-			}
-		}
-	}
-	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	for _, line := range strings.Split(string(mounts), "\n") {
-		if fields := strings.Fields(line); len(fields) > 4 {
-			mark(unescape.Replace(fields[4]))
-		}
-	}
-	note := func(link string) {
-		if target, err := os.Readlink(link); err == nil {
-			mark(strings.TrimSuffix(target, " (deleted)"))
-		}
-	}
-	for _, p := range procs {
-		if p.Name()[0] < '0' || p.Name()[0] > '9' {
-			continue
-		}
-		proc := filepath.Join(procDir, p.Name())
-		note(filepath.Join(proc, "cwd"))
-		note(filepath.Join(proc, "exe"))
-		fds, err := os.ReadDir(filepath.Join(proc, "fd"))
-		if err != nil {
-			continue // exited since the listing, or another user's
-		}
-		for _, fd := range fds {
-			note(filepath.Join(proc, "fd", fd.Name()))
-		}
-	}
-	return occupied, nil
 }
 
 // checkoutDriven reports whether anything of this session is at work in this process: a turn, a resident
@@ -4070,7 +4018,7 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 	repo := gitCommonDir(path)
 	aside := filepath.Join(root, reclaimingCheckoutPrefix+name)
 	removal := storage.removing(path)
-	if err := os.Rename(path, aside); err != nil {
+	if err := moveCheckoutAside(path, aside); err != nil {
 		_, _ = git(path, "update-ref", "-d", absentRefName(name))
 		logln("gc: keeping checkout", name+": moving it aside failed:", err)
 		return false, err

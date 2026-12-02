@@ -697,13 +697,13 @@ func (b *bgTailer) startUserShell(execDir, command, toolUseID, shellID, outputPa
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(b.ctx, "bash", "-lc", command)
+	cmd := exec.CommandContext(b.ctx, agentBash(), "-lc", command)
 	configureSessionProcessTree(cmd)
 	cmd.Dir = execDir
 	cmd.Env = envWithAgent(env)
 	cmd.Stdout = f
 	cmd.Stderr = f
-	if err := cmd.Start(); err != nil {
+	if err := startSessionProcessTree(cmd); err != nil {
 		f.Close()
 		return err
 	}
@@ -783,7 +783,7 @@ func readEngineOutput(root, rel string) (string, int64) {
 // control plane. Nothing else stands in for it: a link is not followed, and a named pipe fails at once rather than holding
 // the caller, and with it the session's stop, until a writer comes.
 func openRegularFile(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

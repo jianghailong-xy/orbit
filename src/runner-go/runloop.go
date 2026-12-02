@@ -1860,6 +1860,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	go runAbandonedCheckoutScans(loopCtx, t, pool)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	// On Windows nothing sends a background runner SIGTERM: `orbit unregister` asks over a pipe instead,
+	// and the request starts the same drain (stop_channel_windows.go).
+	defer listenForStopRequests(machineHome(), func() {
+		select {
+		case sig <- syscall.SIGTERM:
+		default:
+		}
+	})()
 	monitorCtx, stopMonitor := context.WithCancel(context.Background())
 	monitorDone := make(chan struct{})
 	var updateRequested atomic.Bool

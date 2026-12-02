@@ -92,7 +92,7 @@ func TestBgGuardRefusesScheduleWakeup(t *testing.T) {
 			if !matcher.MatchString(tool) {
 				continue
 			}
-			if len(entry.Hooks) != 1 || entry.Hooks[0].Command != "/usr/local/bin/orbit hook bg-guard" {
+			if len(entry.Hooks) != 1 || entry.Hooks[0].Command != orbitHookCommandWord("/usr/local/bin/orbit")+" hook bg-guard" {
 				t.Fatalf("the matcher reaching %s runs %#v, want the bg-guard hook", tool, entry.Hooks)
 			}
 			covered = true

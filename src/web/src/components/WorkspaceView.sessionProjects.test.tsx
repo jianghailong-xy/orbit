@@ -456,6 +456,20 @@ describe('project entries in the session list', { timeout: 60_000 }, () => {
     expect(projectRows()).toHaveLength(1);
   });
 
+  it('a project’s row is picked as its coordinator, and the bar acts on it with the other picked rows', async () => {
+    await mount();
+    const loose = [...mounted().querySelectorAll<HTMLElement>('.session-row')].find((el) => el.textContent?.includes(LOOSE.title))!;
+    await act(async () => { projectRow().dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
+    await act(async () => { loose.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
+    await until(() => expect(projectRow().classList.contains('picked')).toBe(true));
+    expect(mounted().querySelector('.session-picked-bar')?.textContent).toContain('2 selected');
+    expect(mounted().querySelector('.session-project-column')).toBeNull();
+    const complete = [...mounted().querySelectorAll<HTMLElement>('.session-picked-bar button')].find((b) => b.textContent === 'Complete');
+    await click(complete!, 'Complete on the bar');
+    await until(() => expect(vi.mocked(apiModule.completeSession).mock.calls.map(([id]) => id).sort())
+      .toEqual([COORDINATOR.id, LOOSE.id].sort()));
+  });
+
   it('files all project members under the coordinator folder, including members filed elsewhere', async () => {
     const elsewhere = { ...FOLDER, id: pid(806), name: 'Other work' };
     folders = [FOLDER, elsewhere];

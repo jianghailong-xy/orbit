@@ -1,5 +1,10 @@
 package io.orbitd.android.reader
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import io.orbitd.android.core.drive.DriveChatLogic
 
 import androidx.compose.foundation.background
@@ -58,7 +63,9 @@ import io.orbitd.android.translation.InterleavedReply
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.translation.ReplyTranslationFoot
 import io.orbitd.android.translation.ShownOriginals
+import io.orbitd.android.translation.TranslationCopy
 import io.orbitd.android.translation.TranslationShown
+import io.orbitd.android.translation.replyTail
 import io.orbitd.android.translation.UserTranslationFoot
 import io.orbitd.android.management.RunnerUpdateNow
 import io.orbitd.android.text.*
@@ -179,6 +186,10 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     val hiddenKey = ShownOriginals.hidden(translationKey)
     val originalHidden = bilingual && shownOriginals?.has(hiddenKey) == true
     val showsBoth = bilingual && !originalHidden
+    // Both languages on, a delivered reply's "Translated · Hide original" ends its last line and shows once the reply is tapped
+    // (docs/mocks/translation-bilingual-hover); per row, never kept.
+    var tailRevealed by remember(row.key) { mutableStateOf(false) }
+    val hasReplyTail = bilingual && shownOriginals != null && replyTranslation?.text != null && replyTranslation.failed != true
     fun shownWords(source: RunEvent): String = when {
         source.type == "user" -> TranslationShown.userWords(source.personWords(), Translation.turn(source.fields["translation"]), flipped)
         source.type == "assistant" && source.parent().isNullOrEmpty() -> TranslationShown.replyWords(source.body(), Translation.shownReply(source.fields["translation"], source.body()), flipped)
@@ -460,7 +471,10 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         } else if (event.type == "interrupt") {
             // The title is the whole row, as on web and iOS: the payload is the runner's bookkeeping (the request a Stop answered, the
             // restart's reason), which the body below would print as raw JSON.
-        } else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        } else Column(Modifier.onTap(hasReplyTail) { tailRevealed = !tailRevealed }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val hide = shownOriginals?.let { { it.toggle(hiddenKey) } }
+            val replyTail = if (hasReplyTail && hide != null) replyTail(TranslationCopy.TRANSLATED,
+                if (originalHidden) TranslationCopy.SHOW_BOTH else TranslationCopy.HIDE_ORIGINAL, shown = tailRevealed || originalHidden, onPress = hide) else null
             val atts = (shown.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             val attachmentOnly = shown.type == "user" && shown.body().isBlank() && atts.isNotEmpty()
             // Delivery's appended note stays out of the person's words and is never rendered separately.
@@ -472,18 +486,17 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             if (cards.isEmpty() && !attachmentOnly) { if (shown.fields.string("controlPlaneNote").isNullOrBlank() || words.isNotBlank()) {
                 // Both languages, block by block, when the reply pairs with its translation (03-interleaved.png).
                 val pairs = if (event.type == "assistant") BilingualShown.replyPairs(shown.body(), replyTranslation, showsBoth) else null
-                if (pairs != null) InterleavedReply(pairs, open)
+                // The English the agent read or wrote, below its dashed divider; a long reply's collapsed (frame 3).
+                val english = if (event.type == "user") BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth)
+                    else if (event.type == "assistant") BilingualShown.replyEnglish(shown.body(), replyTranslation, showsBoth) else null
+                if (pairs != null) InterleavedReply(pairs, open, tail = replyTail)
                 else if (pendingReply) CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
                     MarkdownText(words.ifBlank { shown.payload.toString() }, open = open)
-                } else MarkdownText(words.ifBlank { shown.payload.toString() }, open = open)
-                // The English the agent read or wrote, below its dashed divider; a long reply's collapsed (frame 3).
-                (if (event.type == "user") BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth)
-                    else if (event.type == "assistant") BilingualShown.replyEnglish(shown.body(), replyTranslation, showsBoth) else null)
-                    ?.let { BilingualEnglish(it, collapsible = event.type == "assistant") }
+                } else MarkdownText(words.ifBlank { shown.payload.toString() }, open = open, tail = replyTail.takeIf { english == null })
+                english?.let { BilingualEnglish(it, collapsible = event.type == "assistant", tail = replyTail) }
             } }
             val doors = console?.composer
             val toggle = { shownOriginals?.toggle(translationKey) ?: Unit }
-            val hide = shownOriginals?.let { { it.toggle(hiddenKey) } }
             turnTranslation?.let { turn ->
                 val turnId = event.turnId
                 UserTranslationFoot(turn, flipped, toggle,
@@ -491,7 +504,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                     sendAsWritten = if (doors != null && turnId != null) ({ doors.translationAction("turns/$turnId/translation/send-as-written") }) else null,
                     bilingual = bilingual, originalHidden = originalHidden, onHideOriginal = hide, cancel = cancelHeldMessage(doors, shown))
             }
-            if (event.type == "assistant") ReplyTranslationFoot(replyTranslation, pendingReply, flipped, toggle,
+            if (event.type == "assistant" && replyTail == null) ReplyTranslationFoot(replyTranslation, pendingReply, flipped, toggle,
                 retry = if (doors != null && event.seq > 0) ({ doors.translationAction("events/${event.seq}/translation/retry") }) else null,
                 bilingual = bilingual, originalHidden = originalHidden, onHideOriginal = hide)
             atts.forEach { attachment -> attachment.string("id")?.let { id ->
@@ -657,3 +670,12 @@ private fun ToolFailureCard(message: String, summary: ToolFailureSummary) {
     }
 }
 
+/** A tap anywhere on the row, seen before its text does, so selecting the words and pressing their links still work: a press let go
+ *  within the long-press time and the touch slop (a scroll moves farther). */
+private fun Modifier.onTap(enabled: Boolean, onTap: () -> Unit): Modifier = if (!enabled) this else pointerInput(onTap) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(PointerEventPass.Initial) }
+        if (up != null && (up.position - down.position).getDistance() < viewConfiguration.touchSlop) onTap()
+    }
+}

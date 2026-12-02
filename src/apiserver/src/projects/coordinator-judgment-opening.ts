@@ -238,6 +238,17 @@ export function describeWakeFact(fact: WakeFact): string {
         + 'along to rediscover them.'
       );
     }
+    case 'PROJECT_MERGED_INTO_UPSTREAM': {
+      const branch = String(detail.upstreamRef ?? 'main').replace(/^refs\/heads\//, '');
+      const count = Number(detail.taskCount ?? 0);
+      return (
+        `This project’s integration line was merged into ${branch} as ${String(detail.mergedSha ?? '').slice(0, 10)}, `
+        + `carrying ${count === 1 ? '1 task' : `${count} tasks`}. `
+        + (detail.automatic === true
+          ? 'Nobody pressed Merge: the project’s Automatic setting confirmed it.'
+          : 'The account owner confirmed it.')
+      );
+    }
     default:
       return `${fact.event} happened; its subject is ${fact.subjectType} ${fact.subjectId}.`;
   }
@@ -813,6 +824,25 @@ export function buildCoordinatorDeliveryMessage(
       + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
       + 'you are reading it only after that turn ended, so go by the state you have just read from the '
       + 'database yourself — the run may already have moved on.'
+    );
+  }
+  if (fact.event === 'PROJECT_MERGED_INTO_UPSTREAM') {
+    const upstreamRef = (fact.detail as { upstreamRef?: unknown } | undefined)?.upstreamRef;
+    const branch = String(upstreamRef ?? 'main').replace(/^refs\/heads\//, '');
+    return (
+      `From Orbit · project “${projectTitle}” was merged into ${branch}\n\n`
+      + `${describeWakeFact(fact)}\n\n`
+      + 'Read what this merge did to the project with project_get: whether every acceptance criterion is now '
+      + `satisfied and on ${branch}, and whether the project is recorded DONE. If it is, tell the account owner the `
+      + `work is on ${branch}. If a criterion still reads unlanded, find out why from its tasks with task_list and `
+      + 'task_get — a task this merge did not carry, or work that never reached the integration line — and act '
+      + 'on it; do not wait for another message, because nothing else is coming for this merge.\n\n'
+      + 'Read the full state yourself; apart from the fact above, this message carries none of the project’s '
+      + `state: project_get (projectId: ${projectId}) reads the goal and acceptance criteria, and `
+      + `task_list (projectId: ${projectId}) reads each task’s status and dependencies.\n\n`
+      + 'This is a notification, not an interruption: the turn you were running is not interrupted by it, and '
+      + 'you are reading it only after that turn ended, so go by the state you have just read from the '
+      + 'database yourself.'
     );
   }
   if (fact.event === 'PROJECT_SETTLED_UNMERGED') {

@@ -792,7 +792,7 @@ func writeCLIFailure(prefix string, err error, mark transportMark, argv []string
 		_, _ = io.WriteString(errOut, text+"\n")
 		return
 	}
-	executable := orbitCLIExecutable()
+	executable := orbitCLIArgvExecutable(orbitCLIExecutable())
 	var capabilities []cliCapability
 	if executable != "" {
 		capabilities = buildCLICapabilities(executable).Capabilities

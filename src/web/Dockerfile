@@ -91,6 +91,8 @@ FROM nginx:alpine AS runtime
 ARG PUBLIC_ORIGIN
 COPY src/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/src/web/dist /usr/share/nginx/html
+# The App Link and Associated Domains files (nginx.conf `/.well-known/`), copied as they are.
+COPY src/web/well-known /usr/share/nginx/html/.well-known
 COPY --from=binbuild /app/dist-bin /usr/share/nginx/html/dl
 # The release the replaced image published, kept at /dl/previous/ beside this one's: the release the
 # control plane holds runners at during a staged rollout and rolls them back to

@@ -341,11 +341,14 @@ export function apply(ctx, config) {
 //
 // This plugin wraps the sandbox seam itself (ctx.sandbox.confine) and adds the root to the
 // profile the selected platform runner already built, just before the command: a `--bind` mount
-// beside bwrap's workspace bind, a `--rw` grant beside the Landlock launcher's. Read-only mode is
+// beside bwrap's workspace bind, a `--rw` grant beside the Landlock launcher's, and on macOS a
+// `(allow file-write* (subpath …))` form after the Seatbelt profile's own, by each root's real path,
+// which is the one Seatbelt matches (/tmp and /var/folders are links into /private). Read-only mode is
 // left exactly as it was, and a profile this does not recognize is left as it was too — the
 // command then meets the same denial, and the same escalation, it met before: never a wider
 // sandbox, and never a command that fails differently.
 const dshSandboxCacheRootPlugin = `// Orbit: the runner's shared toolchain cache is a writable root of the session's own sandbox.
+import { realpathSync } from 'node:fs';
 export const name = 'orbit-sandbox-cache-root';
 export const inject = ['sandbox'];
 export function apply(ctx, config) {
@@ -362,6 +365,14 @@ export function apply(ctx, config) {
     const head = wrapped.argv.slice(0, separator);
     const extra = head.includes('--ro-bind') ? roots.flatMap((root) => ['--bind', root, root])
       : head.includes('--rw') ? roots.flatMap((root) => ['--rw', root]) : undefined;
+    const profile = head.indexOf('-p') + 1;
+    if (extra === undefined && profile > 0 && typeof head[profile] === 'string' && head[profile].includes('(deny file-write*)')) {
+      const real = (root) => { try { return realpathSync(root); } catch { return root; } };
+      const quoted = roots.map((root) => '(subpath "' + real(root).replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '")');
+      const seatbelt = [...head];
+      seatbelt[profile] += ' (allow file-write* ' + quoted.join(' ') + ')';
+      return { ...wrapped, argv: [...seatbelt, ...wrapped.argv.slice(separator)] };
+    }
     if (extra === undefined) {
       if (!told) {
         told = true;
@@ -501,7 +512,7 @@ func privateDshDir(dir string) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("invalid session directory")
 	}
-	return os.Chmod(dir, machineHomePerm)
+	return chmodPrivate(dir, machineHomePerm)
 }
 
 func writeDshConfigFile(path string, data []byte) error {

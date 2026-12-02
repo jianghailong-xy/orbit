@@ -235,6 +235,13 @@ describe('Add a machine, as it opens', () => {
     );
     expect(said(ways[1].querySelector('.runner-cmd-text'))).toBe('$curl -fsSL http://localhost:2086/install.sh | bash');
     expect(ways[1].querySelector('.runner-os')).not.toBeNull();
+    // Windows: a visible note outside the command box; the box keeps the Linux command, never an irm one.
+    await click([...ways[1].querySelectorAll('.runner-os .orbit-segmented-item')].find((b) => b.textContent === 'Windows') as HTMLElement);
+    expect(said(ways[1].querySelector('.runner-os + .runner-way-help'))).toBe(
+      "Windows isn’t supported yet. Use WSL, and run this Linux command inside it.",
+    );
+    expect(said(ways[1].querySelector('.runner-cmd-text'))).toBe('$curl -fsSL http://localhost:2086/install.sh | bash');
+    expect(ways[1].querySelector('.runner-cmd')?.textContent).not.toContain('WSL');
 
     expect(said(page.querySelector('.runner-step[data-step="2"] .runner-step-sub'))).toBe(
       'Confirm it in the browser tab that opens.',

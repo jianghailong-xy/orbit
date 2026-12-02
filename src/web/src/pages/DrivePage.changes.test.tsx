@@ -453,7 +453,7 @@ describe('file links and the details rule (board ④ note 2)', () => {
     expect(head.contains(pane())).toBe(false);
     expect([...head.querySelectorAll('button')].map((b) => text(b))).toEqual(expect.arrayContaining(['Upload']));
     expect([...head.querySelectorAll('button')].map((b) => text(b))).not.toEqual(expect.arrayContaining(['Trash']));
-    expect(head.querySelector('button[aria-label="Settings"]')).toBeTruthy();
+    expect(head.querySelector('button.drive-trash-icon[aria-label="Trash"]')).toBeTruthy();
     expect(document.querySelector('.files-tree'), 'the tree is untouched').toBeTruthy();
     await press(byLabel('Close details'));
     expect(pane()).toBeNull();

@@ -40,7 +40,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -644,7 +643,7 @@ func (a *cursorACPClient) prompt(ctx context.Context, sessionID string, blocks [
 // turn (§3.2).
 func (a *cursorACPClient) dispose() {
 	a.fail(errors.New("the Cursor CLI process was stopped"))
-	_ = a.cmd.Process.Signal(syscall.SIGTERM)
+	_ = askProcessToStop(a.cmd)
 	select {
 	case <-a.readDone:
 	case <-time.After(cursorStopGrace):

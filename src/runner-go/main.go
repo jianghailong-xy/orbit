@@ -619,8 +619,11 @@ func cmdRegister(flags map[string]string, bools map[string]bool) {
 	// re-issues its credential, so confirm before clobbering the config.
 	if existing := loadConfig(); existing != nil && !bools["force"] {
 		osUser := "Linux user"
-		if runtime.GOOS == "darwin" {
+		switch runtime.GOOS {
+		case "darwin":
 			osUser = "macOS user"
+		case "windows":
+			osUser = "Windows user"
 		}
 		ok := confirm(fmt.Sprintf(
 			"This %s is already registered as %q (%s).\nRegister again (re-issues its credential)? [Y/n] ",
@@ -860,6 +863,10 @@ func startService(cfg *RunnerConfig, proxyVars []envVar) registerOutcome {
 		restarts := systemdRestarts(svc.unit, svc.userUnit)
 		state = func() (serviceState, bool) { return systemdState(svc.unit, svc.userUnit, restarts) }
 	}
+	if svc.task != "" {
+		// What schtasks says of a task is in the machine's language; the beat and the log say enough.
+		state = func() (serviceState, bool) { return serviceState{}, false }
+	}
 	server := strings.TrimRight(cfg.ServerURL, "/")
 	fmt.Printf("    Waiting for the runner to reach %s (up to %s)…\n", server, onlineWait)
 	watch := onlineWatch{server: server, me: me, state: state, sleep: time.Sleep, now: time.Now, wait: onlineWait, poll: onlinePoll}
@@ -1004,6 +1011,8 @@ func cmdRun() {
 	// Before anything reads HOME, ORBIT_HOME or PATH — loadConfig below is already one
 	// such reader — settle what this process's environment actually is.
 	resolveRunnerEnv()
+	// Every git this runner and its sessions start reads paths longer than MAX_PATH (git_long_paths_windows.go).
+	enableGitLongPaths()
 	// Runner startup is a trusted path (unlike an agent-invoked read-only CLI
 	// command), so migrate the legacy 0755/0644 credential storage before use.
 	if err := hardenConfigStorage(); err != nil && !os.IsNotExist(err) {
