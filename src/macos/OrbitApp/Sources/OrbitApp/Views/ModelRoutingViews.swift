@@ -550,7 +550,7 @@ private extension View {
     /// right. The iPhone's footers are already on the left.
     @ViewBuilder func routingHint() -> some View {
         #if os(macOS)
-        frame(maxWidth: .infinity, alignment: .leading)
+        multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
         #else
         self
         #endif

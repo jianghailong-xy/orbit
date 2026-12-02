@@ -716,7 +716,7 @@ struct SettingsMacSecretsPage: View {
             } else if let error = store.savedError, saved.isEmpty {
                 retry(error, store)
             } else {
-                SettingsMacTable(heads: [("Label", nil), ("Saved", 90), ("Last used", 110), ("Live copies", 200), ("", 140)],
+                SettingsMacTable(heads: [("Label", nil), ("Saved", 90), ("Last used", 110), ("Live copies", 170), ("", 130)],
                                  empty: saved.isEmpty ? "No saved secrets. Add one, or save a key from a request." : nil) {
                     ForEach(saved) { secret in
                         let mine = store.grants.filter { $0.savedSecretId == secret.id && SecretsWords.isLive($0) }
@@ -733,14 +733,14 @@ struct SettingsMacSecretsPage: View {
                                     Text("\(copies.count) · \(copies.runnerNames.joined(separator: ", "))\(waiting ? " (waiting)" : "")")
                                 }
                             }
-                            .settingsMacColumn(200)
+                            .settingsMacColumn(170)
                             HStack(spacing: 6) {
                                 Button("Replace") { replacing = secret }
                                     .buttonStyle(MacWebButtonStyle(small: true))
                                 Button("Delete") { deleting = secret }
                                     .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
                             }
-                            .settingsMacColumn(140)
+                            .settingsMacColumn(130)
                         }
                         .font(.orbitTableCell)
                         .foregroundStyle(OrbitTokens.Palette.text1)
