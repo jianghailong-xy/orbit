@@ -194,7 +194,7 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 <tr><td>Telegram (complaint)</td><td>Its share list is ordered by last message, so "big noisy chats are always on top". Users ask for "last shared to" instead.</td>
 <td><span class="avoid">Avoid:</span> ordering by last activity. Orbit sessions are updated by agents all the time, so busy sessions would crowd out the one you work in. Order by <b>when you last sent in it</b>.</td></tr>
 <tr><td>Slack (in-app share)</td><td>Choose where, then "add an optional note".</td>
-<td><span class="take">Take:</span> the note is optional and secondary. Keep it short in the sheet; the full composer is one step away.</td></tr>
+<td>Orbit goes further: <b>no note in the sheet at all</b>. The app's composer, one step away, is the better place to write.</td></tr>
 <tr><td>Gemini (Android)</td><td>The share target attaches files straight to a new prompt in the app.</td>
 <td>Same lesson as ChatGPT: attach and go.</td></tr>
 </table>
@@ -236,9 +236,8 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
     <div class="sb"><span>12:55</span><span>▂▄▆ 5G 71</span></div>
     <div class="sheet">
       <div class="nav"><span class="gl">Cancel</span><span class="t">New session</span><span style="width:86px"></span></div>
-      <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">3</span>
+      <div class="card ring" style="position:relative;padding-bottom:12px"><span class="pin" style="right:-12px;top:-12px">3</span>
         <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
-        <div class="msg short">Message (optional)</div>
       </div>
       <div class="lbl">Or add to a session</div>
       <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">4</span>
@@ -246,13 +245,16 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
         <div class="row"><div class="tx"><div class="tt">Task: Windows register/unregister with a lo…</div><div class="sub">orbit-ws01 · you sent 2h ago</div></div><span class="go">›</span></div>
         <div class="row"><span style="color:#0a84ff">⌕ All sessions</span><span class="r"><span class="chev">›</span></span></div>
       </div>
+      <div class="lbl">New session starts in</div>
+      <div class="card ring" style="position:relative"><span class="pin" style="right:-12px;top:-12px">5</span>
+        <div class="row">Workspace<span class="r">orbit-ws01 <span class="chev">⌃⌄</span></span></div>
+      </div>
       <div class="bbar">
-        <span class="wpill ring" style="position:relative"><span class="pin" style="right:-10px;top:-12px">5</span><span><span class="k">Workspace</span>orbit-ws01</span><span class="chev">⌃⌄</span></span>
         <span class="big">＋ Start session</span>
       </div>
     </div>
   </div>
-  <div class="b-cap"><strong>A · From the Orbit icon.</strong> The title says what happens: <b>New session</b>. The big button starts it in one tap (no selection, no Add). A fallback for the rare existing session sits below, ordered by when you last sent, not by agent activity.</div>
+  <div class="b-cap"><strong>A · From the Orbit icon.</strong> The title says what happens: <b>New session</b>. No message box: you write in Orbit's composer. The big button starts the session in one tap. A fallback for the rare existing session sits below, ordered by when you last sent, not by agent activity.</div>
   </div>
 
   <!-- B existing via suggestion -->
@@ -264,9 +266,8 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
       <div class="card ring" style="position:relative;margin-bottom:14px"><span class="pin" style="right:-12px;top:-12px">6</span>
         <div class="dest"><div class="av" style="background:#5856d6">RS<span class="badge"></span></div><div class="tx" style="min-width:0"><div class="tt" style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Task: Runner shells, process control, sockets</div><div style="font-size:13px;color:#8e8e93">orbit-ws01 · you sent 40m ago</div></div></div>
       </div>
-      <div class="card">
+      <div class="card" style="padding-bottom:12px">
         <div class="att"><div class="tile"><span class="fi">IPS</span><div style="min-width:0"><div class="nm">Orbit-2026-12-02-005326.ips</div><div class="sz">26 KB</div></div></div></div>
-        <div class="msg short">Message (optional)</div>
       </div>
       <div class="bbar" style="flex-direction:column;align-items:stretch;gap:4px">
         <span class="big" style="flex:none">Add to session</span>
@@ -305,9 +306,9 @@ code{font-family:Mono,monospace;font-size:.86em;background:#f2f3f5;padding:0 5px
 <div class="b-notes">
 <span class="b-n">1</span><b>Orbit icon = new session.</b> It's the ChatGPT default, but with a way out (4). The workspace is the one you're using in Orbit.<br>
 <span class="b-n">2</span><b>Session suggestions in iOS's row.</b> The app donates an <code>INSendMessageIntent</code> (conversation id = session id, name = title) when <i>you</i> send a message in a session, and deletes it when the session ends. The extension declares <code>IntentsSupported</code> and reads <code>extensionContext.intent</code> to open as B. Agent-only sessions are never donated, so they can't crowd the row.<br>
-<span class="b-n">3</span>File plus a <b>short</b> optional message (2–3 lines). Real writing happens in the app's composer, which opens right after with model and mode.<br>
+<span class="b-n">3</span>Only what was shared, as tiles. <b>No message box</b> on any share screen: you type in Orbit's composer, which opens right after with the files attached and model and mode at hand.<br>
 <span class="b-n">4</span>The fallback list is two rows plus All sessions. It's ordered by your last send (the Telegram lesson), and the subtitle says "you sent 40m ago" so the order makes sense.<br>
-<span class="b-n">5</span>The workspace pill is a separate control that only changes where Start goes. It's hidden with one workspace.<br>
+<span class="b-n">5</span><b>Workspace</b> is its own row under the session list, labelled "New session starts in". It opens a menu and only changes where Start goes. It defaults to the workspace you're using in Orbit and is hidden with one workspace.<br>
 <span class="b-n">6</span>The destination is shown as an identity card, like a contact in Messages, so you can see where things are going before you tap.<br>
 <span class="b-n">7</span>A wrong suggestion costs one tap. Every button then does the same hand-off as today: write the inbox entry, open Orbit on the staged composer, and send nothing.
 </div>
