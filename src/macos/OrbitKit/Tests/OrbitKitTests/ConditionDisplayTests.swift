@@ -273,6 +273,41 @@ final class ConditionDisplayTests: XCTestCase {
         XCTAssertEqual(ScheduleDisplay.widenedParts(before: before, after: after), ["PROBE_COMMAND"])
     }
 
+    func testTheWidenCardForNewDiagnosticCommands() throws {
+        let rule = try decode(ScheduleRule.self, Self.guardRule.replacingOccurrences(
+            of: "\"condition\":", with: "\"diagnosticCommands\":[\"ceph -s\",\"ceph osd df\"],\"condition\":"))
+        let before = ScheduleEnvelope(workspaceId: "w", accessLevel: "CHECK_ONLY", runsPerWeek: 3, diagnosticCommands: [])
+        let after = ScheduleEnvelope(workspaceId: "w", accessLevel: "CHECK_ONLY", runsPerWeek: 3,
+                                     diagnosticCommands: ["ceph -s"])
+        let widens = ScheduleDisplay.widenedParts(before: before, after: after)
+        XCTAssertEqual(widens, ["DIAGNOSTIC_COMMANDS"])
+        XCTAssertEqual(ScheduleDisplay.widenedParts(before: after, after: before), [])
+        let sides = ScheduleDisplay.envelopeSides(widens: widens, now: before, asked: after, ruleNow: nil, ruleAsked: rule)
+        XCTAssertEqual(sides.now?.text, "No diagnostic commands")
+        XCTAssertEqual(sides.asked.text, "ceph -s; ceph osd df")
+        XCTAssertEqual(ScheduleDisplay.envelopeTitle("Ceph capacity guard", widens: widens),
+                       "Let Ceph capacity guard run new diagnostic commands?")
+        XCTAssertEqual(ScheduleDisplay.keepLabel(widens: widens, now: before), "Keep the approved commands")
+        XCTAssertEqual(ScheduleDisplay.envelopeNote(widens: widens), ScheduleConditionCopy.diagnosticsNote)
+    }
+
+    func testTheCreateCardAndTheRunRecordCarryTheCommands() throws {
+        let lines = try decode(ScheduleWhenLines.self, """
+        {"text":"Raw used above 90%","detail":"","command":"ceph df",
+         "diagnostics":{"label":"Its runs may run","commands":["ceph -s"]}}
+        """)
+        XCTAssertEqual(lines.diagnostics, ScheduleDiagnosticsLine(label: "Its runs may run", commands: ["ceph -s"]))
+        let none = try decode(ScheduleWhenLines.self, #"{"text":"t","detail":"","command":"c","diagnostics":null}"#)
+        XCTAssertNil(none.diagnostics)
+        let run = try decode(ScheduleRunView.self, """
+        {"id":"r","scheduleId":"s","plannedAt":"2026-11-21T03:12:00.000Z","state":"CHANGED",
+         "refusedCommands":["ceph osd purge 3","rm -rf /x"]}
+        """)
+        XCTAssertEqual(ConditionDisplay.refusedText(run), "Refused: ceph osd purge 3; rm -rf /x")
+        let clean = try decode(ScheduleRunView.self, #"{"id":"r","scheduleId":"s","plannedAt":"2026-11-21T03:12:00.000Z","state":"CHANGED"}"#)
+        XCTAssertNil(ConditionDisplay.refusedText(clean))
+    }
+
     // MARK: Waiting on you (board ⑥ ①) and Tasks
 
     func testTheConditionItemsAreReadBesideTheRequests() throws {
