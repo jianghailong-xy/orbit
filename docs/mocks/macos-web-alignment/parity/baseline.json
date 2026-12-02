@@ -13,7 +13,7 @@
   "masks": {
     "*-*-mac": [
       [
-        244,
+        228,
         516,
         28,
         30
@@ -28,7 +28,7 @@
       ]
     ]
   },
-  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2. *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift).",
+  "masksNote": "Rectangles [x, y, w, h] in points, keyed <page>-<size>-<side> (* for any page or size): what changes from run to run on its own. *-*-mac: the sidebar's progress spinner beside the project Checkout v2 (x 228 since the sidebar became 264 pt wide, 23741d522b). *-*-web: the sidebar's pulsing status dot of that project. Times need no rectangle: words that read as a time (\"2m ago\", \"8:19 AM\") are masked from the layout boxes, the web's DOM and the Mac's text lines (ocr.swift).",
   "accepted": [
     {
       "page": "shell",
