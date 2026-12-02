@@ -390,7 +390,7 @@ describe('a new chat (board ②, drive-chat 02)', () => {
     expect(document.querySelector('.wk-chat-run'), 'no Runs on line').toBeNull();
     expect(document.querySelector('.wk-chat-choose, .wk-chat-pick'), 'no workspace picker').toBeNull();
     expect(document.querySelector('.wk-chat-empty'), 'no empty-state words').toBeNull();
-    expect(field().getAttribute('placeholder')).toBe('Ask about your files, or say how to sort them');
+    expect(field().getAttribute('placeholder')).toBe('Ask about your files');
     // The composer is the session page's whole composer: the mode and the model stay (owner 12-02).
     const toolbar = document.querySelector('.wk-chat-composer .composer-toolbar')!;
     expect(toolbar.querySelector('.composer-model-chip')).toBeTruthy();

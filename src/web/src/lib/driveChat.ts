@@ -34,7 +34,7 @@ import {
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-export const DRIVE_CHAT_PLACEHOLDER = 'Ask about your files, or say how to sort them';
+export const DRIVE_CHAT_PLACEHOLDER = 'Ask about your files';
 /** Shown under the empty state of a new chat while its box is empty; a press fills the box and sends nothing (board ②). */
 export const DRIVE_CHAT_EXAMPLES = [
   'Sort these receipts into Receipts 2026 by month',
