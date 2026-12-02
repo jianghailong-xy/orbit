@@ -21,6 +21,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const { PAGES, SETTINGS_PAGES, SHARED_SWIFT } = await import(pathToFileURL(join(HERE, '../harness/pages.mjs')).href);
 const SWIFT_ROOT = 'src/macos/OrbitApp/Sources/OrbitApp';
 const MAX_PICTURES = 24;
+// The task's description names at most this many regions per page, size and side, and elements per region, and past
+// MAX_DETAIL characters a page keeps only its verdicts and Swift files: report.md, attached, has everything.
+const MAX_REGIONS = 3;
+const MAX_ELEMENTS = 3;
+const MAX_DETAIL = 20000;
 
 const argv = process.argv.slice(2);
 const opt = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
@@ -121,14 +126,18 @@ const lines = [
 for (const p of pages) {
   const page = byKey[p.key];
   lines.push(`## ${p.title} (\`${p.key}\`)`, '');
+  const detail = lines.join('\n').length < MAX_DETAIL;
   for (const e of p.sizes.filter((s) => s.drift)) {
-    lines.push(`${e.size}: **${e.verdict}**`, '');
+    lines.push(`${e.size}: **${e.verdict}**${detail ? '' : ' (details in report.md)'}`, '');
+    if (!detail) continue;
     for (const [side, s] of Object.entries(e.sides)) {
       for (const f of s.findings) lines.push(`- ${f}`);
-      for (const r of s.regions.slice(0, 6)) {
-        lines.push(`- ${side === 'web' ? 'Web' : 'Mac'}, ${r.zone}, x ${r.x}–${r.x + r.w} y ${r.y}–${r.y + r.h} pt${r.elements.length ? `: ${r.elements.join('; ')}` : ''}`);
+      for (const r of s.regions.slice(0, MAX_REGIONS)) {
+        const more = r.elements.length - MAX_ELEMENTS + (r.moreElements ?? 0);
+        const els = [...r.elements.slice(0, MAX_ELEMENTS), ...(more > 0 ? [`and ${more} more`] : [])];
+        lines.push(`- ${side === 'web' ? 'Web' : 'Mac'}, ${r.zone}, x ${r.x}–${r.x + r.w} y ${r.y}–${r.y + r.h} pt${els.length ? `: ${els.join('; ')}` : ''}`);
       }
-      if (s.regions.length > 6) lines.push(`- and ${s.regions.length - 6} more ${side === 'web' ? 'web' : 'Mac'} regions (report.md)`);
+      if (s.regions.length > MAX_REGIONS) lines.push(`- and ${s.regions.length - MAX_REGIONS} more ${side === 'web' ? 'web' : 'Mac'} regions (report.md)`);
     }
     lines.push('');
   }
