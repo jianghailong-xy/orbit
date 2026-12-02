@@ -234,12 +234,15 @@ final class Shooter {
 
         // The size the sheet opens at over this window, and the layout that width takes
         // (docs/design/start-card-system.md, sections 3 and 8): 1320 wide, two columns, over 1440 x 900;
-        // 820, one column, over 900 x 800. And the owner can still resize it.
+        // 820, one column, over 900 x 800; no taller than 820, nor than the window leaves. And the owner can still resize it.
         if let parent = window?.frame.size,
            let size = StartProject.reviewSheetSize(windowWidth: Double(parent.width), windowHeight: Double(parent.height)) {
             let layout = StartProject.reviewLayout(width: Double(sheet.frame.width))
             check("the sheet opened \(Int(size.width)) wide over its \(Int(parent.width)) x \(Int(parent.height)) window",
                   abs(Double(sheet.frame.width) - size.width) <= 1, "\(sheet.frame.size)")
+            let tallest = min(size.height, StartProject.reviewSheetMaxHeight)
+            check("the sheet is at most \(Int(tallest)) tall, within its window", Double(sheet.frame.height) <= tallest + 1,
+                  "\(sheet.frame.size)")
             check("its layout is \(StartProject.reviewLayout(width: size.width))",
                   layout == StartProject.reviewLayout(width: size.width), "\(layout)")
             check("the sheet is resizable", sheet.styleMask.contains(.resizable), "styleMask \(sheet.styleMask.rawValue)")

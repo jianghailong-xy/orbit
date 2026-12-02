@@ -344,6 +344,8 @@ final class StartProjectWiringTests: XCTestCase {
         XCTAssertTrue(mac.contains(".presentationSizing(.fitted)"), "the macOS sheet's opening size and resizing")
         XCTAssertTrue(mac.contains("@State private var parent: CGSize = (NSApp.keyWindow ?? NSApp.mainWindow"),
                       "the parent window read before the sheet's first layout")
+        XCTAssertTrue(mac.contains(".background(SheetHeightLimit(height: parent == .zero ? 0 : height))"),
+                      "no taller than its window allows once the loading bar is gone")
         for path in ["src/macos/OrbitApp/Sources/OrbitApp/Views/SessionProjectPage.swift",
                      "src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift"] {
             XCTAssertTrue(try source(path).contains(".task { await store.loadStartCard() }\n        .startReviewSheetSizing()"),
