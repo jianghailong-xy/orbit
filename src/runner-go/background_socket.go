@@ -183,7 +183,7 @@ func startBgJobService(ctx context.Context, svc *bgJobService, socketPath, token
 
 // serveConn runs one exchange: read a request, answer it, close.
 func (s *bgJobService) serveConn(conn net.Conn) {
-	defer conn.Close()
+	defer closeBgConn(conn)
 	_ = conn.SetDeadline(time.Now().Add(bgSocketTimeout))
 	var req bgSocketRequest
 	if err := json.NewDecoder(io.LimitReader(conn, bgSocketRequestCap)).Decode(&req); err != nil {
@@ -212,6 +212,18 @@ func (s *bgJobService) serveConn(conn net.Conn) {
 		return
 	}
 	writeBgResponse(conn, s.handle(req))
+}
+
+// closeBgConn ends an exchange in order: this side's stream ends after the answer, and whatever the caller still
+// sent is read off before the socket closes. Windows resets a socket closed with bytes it has not read, and the
+// reset can discard the answer before the caller reads it ("An existing connection was forcibly closed").
+func closeBgConn(conn net.Conn) {
+	if unix, ok := conn.(*net.UnixConn); ok {
+		_ = unix.CloseWrite()
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		_, _ = io.Copy(io.Discard, io.LimitReader(conn, bgSocketRequestCap))
+	}
+	_ = conn.Close()
 }
 
 func writeBgResponse(conn net.Conn, resp bgSocketResponse) {
