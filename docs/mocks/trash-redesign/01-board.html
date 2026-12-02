@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drive · Trash, rethought</title>
+<style>
+  :root {
+    --accent: #3356d6; --accent-bg: #edf1fd; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --border: #dee0e3; --border-subtle: #eceef1; --canvas: #f2f3f5; --hover: #f5f6f8; --sel: #eef2fd;
+    --error: #d83931; --error-bg: #fdecec; --folder: #3a6ff2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9eaee; font: 14px/1.45 -apple-system, BlinkMacSystemFont, Inter, 'Noto Sans SC', sans-serif; color: var(--text-1); }
+  code { font: 12px 'JetBrains Mono', monospace; background: var(--canvas); padding: 1px 5px; border-radius: 4px; }
+  .board { width: 2480px; padding: 48px; background: #fafafb; }
+  h1.b-title { font-size: 34px; margin: 0 0 6px; }
+  .b-sub { color: var(--text-2); font-size: 17px; margin-bottom: 32px; max-width: 1700px; }
+  .row { display: flex; gap: 36px; align-items: flex-start; margin-bottom: 40px; }
+  .frame { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.04); }
+  .f-label { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; }
+  .f-label .n { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--text-1); color: #fff; align-items: center; justify-content: center; font-size: 14px; flex: none; }
+  .f-label.new .n { background: var(--accent); }
+  .f-cap { color: var(--text-2); font-size: 13px; margin-top: 12px; max-width: 760px; }
+  .f-cap b { color: var(--text-1); }
+  .mk { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; background: #e5484d; color: #fff; font-size: 12px; font-weight: 700; align-items: center; justify-content: center; position: absolute; box-shadow: 0 0 0 2px #fff; z-index: 5; }
+  .mk.b { background: var(--accent); }
+
+  /* today */
+  .shot { position: relative; width: 1100px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .shot img { display: block; width: 1100px; }
+  .probs { width: 1100px; margin-top: 16px; columns: 2; column-gap: 28px; }
+  .probs ol { margin: 0; padding: 0; list-style: none; }
+  .probs li { display: flex; gap: 10px; margin-bottom: 12px; font-size: 13.5px; break-inside: avoid; }
+  .probs li .mk { position: static; flex: none; margin-top: 1px; }
+  .probs li b { display: block; margin-bottom: 1px; }
+  .probs li span.t { color: var(--text-2); }
+
+  /* app page */
+  .page { position: relative; background: #fff; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .ph { display: flex; align-items: center; gap: 12px; padding: 20px 24px 6px; }
+  .crumb { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+  .crumb a { color: var(--text-2); }
+  .ph h2 { font-size: 22px; margin: 0; font-weight: 650; }
+  .ph .cnt { color: var(--text-2); font-size: 14px; }
+  .ph .sp { flex: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 7px; background: #fff; font-size: 13px; color: var(--text-1); white-space: nowrap; }
+  .btn.sm { height: 26px; padding: 0 10px; font-size: 12.5px; }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: var(--error); border-color: #f1b8b4; }
+  .btn.dangerfill { background: var(--error); border-color: var(--error); color: #fff; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+  .lede { padding: 0 24px 14px; color: var(--text-3); font-size: 12.5px; }
+  table.tl { width: 100%; border-collapse: collapse; font-size: 13.5px; table-layout: fixed; }
+  table.tl th { text-align: left; font-weight: 500; color: var(--text-3); font-size: 12.5px; padding: 6px 10px; border-bottom: 1px solid var(--border-subtle); background: #fff; }
+  table.tl td { padding: 0 10px; height: 40px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+  table.tl td.nm { color: var(--text-1); }
+  table.tl tr.day td { height: 34px; font-size: 12.5px; font-weight: 600; color: var(--text-2); background: #fafbfc; border-bottom: 1px solid var(--border-subtle); }
+  table.tl tr.hov td { background: var(--hover); }
+  table.tl tr.sel td { background: var(--sel); }
+  table.tl tr.child td { height: 36px; }
+  table.tl tr.child td.nm { padding-left: 46px; }
+  table.tl td.num, table.tl th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .first { padding-left: 24px !important; }
+  .last { padding-right: 18px !important; }
+  .nc { display: inline-flex; align-items: center; gap: 9px; max-width: 100%; }
+  .nc .n { overflow: hidden; text-overflow: ellipsis; }
+  .ic { width: 16px; height: 16px; flex: none; }
+  .chev { width: 12px; height: 12px; flex: none; color: var(--text-3); margin-left: -2px; }
+  .chev.sp { visibility: hidden; }
+  .tag { font-size: 11.5px; color: var(--text-2); background: var(--canvas); border-radius: 4px; padding: 1px 6px; font-weight: 500; flex: none; }
+  .who { color: var(--accent); }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+  .more { width: 26px; height: 26px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); }
+  .more.on { background: var(--canvas); color: var(--text-1); }
+  .menu { position: absolute; z-index: 6; background: #fff; border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 10px 28px rgba(0,0,0,.14); padding: 5px; font-size: 13px; min-width: 230px; }
+  .menu div { padding: 7px 10px; border-radius: 6px; }
+  .menu div.h { background: var(--hover); }
+  .menu div small { display: block; color: var(--text-3); font-size: 11.5px; }
+  .menu hr { border: 0; border-top: 1px solid var(--border-subtle); margin: 4px 2px; }
+  .menu .d { color: var(--error); }
+  .foot { padding: 14px 24px 18px; color: var(--text-3); font-size: 12.5px; }
+
+  /* pane */
+  .split { display: flex; }
+  .split .lst { flex: 1; min-width: 0; }
+  .pane { width: 330px; border-left: 1px solid var(--border-subtle); padding: 18px 20px; flex: none; }
+  .pane .pt { display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+  .pane .ps { color: var(--text-2); font-size: 12.5px; margin-bottom: 16px; }
+  .pane .pb { display: flex; gap: 8px; margin-bottom: 18px; }
+  .facts { display: grid; grid-template-columns: 96px 1fr; gap: 9px 10px; font-size: 13px; }
+  .facts dt { color: var(--text-3); }
+  .facts dd { margin: 0; }
+  .pane .pd { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+  .pane .pd a { color: var(--error); font-size: 13px; }
+
+  /* dialog, toast, empty, narrow */
+  .dlg { width: 440px; border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; box-shadow: 0 16px 40px rgba(0,0,0,.14); background: #fff; }
+  .dlg h4 { margin: 0 0 8px; font-size: 16px; }
+  .dlg p { margin: 0 0 6px; color: var(--text-2); font-size: 13.5px; }
+  .dlg .bt { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .toast { display: flex; gap: 12px; align-items: center; width: 440px; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 28px rgba(0,0,0,.12); font-size: 13.5px; background: #fff; }
+  .toast .ok { width: 18px; height: 18px; border-radius: 50%; background: #2f9e6a; flex: none; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 11px; }
+  .toast small { display: block; color: var(--text-2); font-size: 12.5px; }
+  .toast .lk { color: var(--accent); margin-left: auto; white-space: nowrap; }
+  .empty { text-align: center; padding: 70px 20px 80px; color: var(--text-2); }
+  .empty .big { font-size: 15px; color: var(--text-1); font-weight: 600; margin: 12px 0 4px; }
+  .narrow { width: 393px; border: 1px solid var(--border); border-radius: 28px; overflow: hidden; background: #fff; }
+  .nrow { display: flex; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--border-subtle); }
+  .nrow .tx { flex: 1; min-width: 0; }
+  .nrow .tx div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nrow .tx small { display: block; color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* side tables */
+  .side { width: 1150px; }
+  h3.t2 { font-size: 19px; margin: 0 0 12px; }
+  table.r { width: 100%; border-collapse: collapse; font-size: 13.5px; margin-bottom: 30px; background: #fff; }
+  table.r th { text-align: left; background: var(--canvas); color: var(--text-2); font-weight: 600; padding: 9px 12px; }
+  table.r td { padding: 9px 12px; border-top: 1px solid var(--border-subtle); vertical-align: top; }
+  .q { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .q h4 { margin: 0 0 8px; font-size: 15px; }
+  .q div { margin: 4px 0; font-size: 13.5px; }
+  .q .rec { color: var(--accent); }
+  .q div span.g { color: var(--text-2); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="file" viewBox="0 0 16 16"><path d="M4 1.5h5.2L12.5 4.8V14a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V2a.5.5 0 0 1 .5-.5z" fill="none" stroke="#8f959e" stroke-width="1.1"/><path d="M9 1.6V5h3.4" fill="none" stroke="#8f959e" stroke-width="1.1"/></symbol>
+  <symbol id="folder" viewBox="0 0 16 16"><path d="M1.5 3.5a1 1 0 0 1 1-1h3.6l1.5 1.6h5.9a1 1 0 0 1 1 1v7.4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="#3a6ff2"/></symbol>
+  <symbol id="ver" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#8f959e" stroke-width="1.2"/><path d="M8 4.6V8l2.4 1.5" fill="none" stroke="#8f959e" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="chev" viewBox="0 0 12 12"><path d="M4.5 2.5 8 6l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="chevd" viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="dots" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="12.5" cy="8" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="bin" viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+</svg>
+<div class="board">
+  <h1 class="b-title">Trash, rethought</h1>
+  <div class="b-sub">Trash answers one question: <b>"what did I or an agent take away, and can I have it back?"</b> Today it is a stack of cards with eight buttons always showing. The proposal makes it the Drive's own list, newest first, one row per deletion, with the facts that don't fit a row moved to the same details pane the Drive uses. Nothing about what Trash keeps, who sees it, or how restoring works changes; only the page.</div>
+
+  <!-- ① today -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Today (your screenshot, sidebar cropped)</div>
+      <div class="shot">
+        <img src="00-today-crop.png" alt="">
+        <span class="mk" style="left:250px;top:58px">1</span>
+        <span class="mk" style="left:399px;top:84px">2</span>
+        <span class="mk" style="left:866px;top:84px">3</span>
+        <span class="mk" style="left:265px;top:117px">4</span>
+        <span class="mk" style="left:250px;top:236px">5</span>
+        <span class="mk" style="left:890px;top:18px">6</span>
+        <span class="mk" style="left:1000px;top:236px">7</span>
+        <span class="mk" style="left:620px;top:286px">8</span>
+      </div>
+      <div class="probs"><ol>
+        <li><span class="mk">1</span><span><b>A card for every deletion, even of one file</b><span class="t">Three of the four cards hold one row, so half the page is card headers repeating what the row says.</span></span></li>
+        <li><span class="mk">2</span><span><b>Sentences instead of columns</b><span class="t">"earlier version, written Yesterday by … · replaced by …" runs across the row; when, who and where sit in different places on every card.</span></span></li>
+        <li><span class="mk">3</span><span><b>Eight buttons always on</b><span class="t">Restore all, Restore, Restore as current, Restore as a copy on every row. The page reads as a form, and "as current" overwrites the file with one click.</span></span></li>
+        <li><span class="mk">4</span><span><b>"3 items · 38 MB" above one row with no size</b><span class="t">The count includes what is inside the folder, but the folder row shows neither its size nor that it holds anything.</span></span></li>
+        <li><span class="mk">5</span><span><b>"From scratch" and "From Scratch"</b><span class="t">Only the folder's last name is shown, so two different folders look like a typo, and you can't tell where a restore will land.</span></span></li>
+        <li><span class="mk">6</span><span><b>Back button on the right, red button beside it</b><span class="t">"‹ Storage" sits where actions go; Empty Trash is the loudest thing on the page although it is the rarest action.</span></span></li>
+        <li><span class="mk">7</span><span><b>Sizes don't line up</b><span class="t">13 KB, 38 MB and 14 KB each sit at a different x, pushed by the buttons beside them, so the list can't be scanned for what is big.</span></span></li>
+        <li><span class="mk">8</span><span><b>The rules are a footnote</b><span class="t">"Only you see Trash…" sits under the last card, read after everything else.</span></span></li>
+      </ol></div>
+    </div>
+
+    <!-- ② proposal -->
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Proposal: the Drive's list, newest first, one row per deletion</div>
+      <div class="page" style="width:1150px">
+        <div class="ph">
+          <div>
+            <div class="crumb"><a>Settings</a> › <a>Storage</a> › Trash</div>
+            <div style="display:flex;align-items:baseline;gap:10px;margin-top:4px"><h2>Trash</h2><span class="cnt">6 items · 77 MB</span></div>
+          </div>
+          <span class="sp"></span>
+          <span class="btn ghost"><svg class="ic" style="width:14px;height:14px"><use href="#bin"/></svg>Empty Trash…</span>
+        </div>
+        <div class="lede">Only you see Trash; agents can't. It counts toward Storage until you empty it.</div>
+        <table class="tl">
+          <colgroup><col style="width:36%"><col style="width:17%"><col style="width:22%"><col style="width:9%"><col style="width:16%"></colgroup>
+          <thead><tr><th class="first">Name</th><th>Was in</th><th>By</th><th class="num">Size</th><th class="last" style="text-align:right">Deleted</th></tr></thead>
+          <tbody>
+            <tr class="day"><td class="first" colspan="5">Today</td></tr>
+            <tr><td class="nm first"><span class="nc"><svg class="chev sp"><use href="#chev"/></svg><svg class="ic"><use href="#file"/></svg><span class="n">Orbit_App_Store.mobileprovision</span><span class="tag">Earlier version</span></span></td><td>Apple signing</td><td><span class="who">Agent in orbitd 链接跳转 App 渲染</span></td><td class="num">13 KB</td><td class="num last">10:52</td></tr>
+            <tr class="day"><td class="first" colspan="5">Nov 30</td></tr>
+            <tr class="hov"><td class="nm first"><span class="nc"><svg class="chev sp"><use href="#chev"/></svg><svg class="ic"><use href="#folder"/></svg><span class="n">orbit-status-test</span><span class="tag">3 items</span></span></td><td>scratch</td><td><span class="who">Agent in orbit status</span></td><td class="num">38 MB</td><td class="last"><div class="acts"><span class="btn sm">Restore</span><span class="more"><svg class="ic"><use href="#dots"/></svg></span></div></td></tr>
+            <tr><td class="nm first"><span class="nc"><svg class="chev sp"><use href="#chev"/></svg><svg class="ic"><use href="#file"/></svg><span class="n">orbit-darwin-arm64</span><span class="tag">Earlier version</span></span></td><td>scratch/orbit-status-test</td><td><span class="who">Agent in orbit status</span></td><td class="num">38 MB</td><td class="num last">Nov 30</td></tr>
+            <tr class="day"><td class="first" colspan="5">Nov 28</td></tr>
+            <tr><td class="nm first"><span class="nc"><svg class="chev sp"><use href="#chev"/></svg><svg class="ic"><use href="#file"/></svg><span class="n">apple-pr-line.patch</span></span></td><td>Scratch</td><td><span class="who">Agent in 会话合并失败原因排查</span></td><td class="num">14 KB</td><td class="num last">Nov 28</td></tr>
+          </tbody>
+        </table>
+        <div class="foot">A restore whose name is taken gets a suffix; the toast says the name it got.</div>
+        <span class="mk b" style="left:300px;top:20px">a</span>
+        <span class="mk b" style="left:1110px;top:20px">b</span>
+        <span class="mk b" style="left:200px;top:150px">c</span>
+        <span class="mk b" style="left:420px;top:150px">d</span>
+        <span class="mk b" style="left:878px;top:256px">e</span>
+      </div>
+      <div class="f-cap" style="max-width:1150px;line-height:1.6">
+        <b>a</b> Where you came from is a breadcrumb on the left; the count and size stay beside the title.
+        <b>b</b> Empty Trash is a quiet button; the confirmation (④) is still red.
+        <b>c</b> Same columns as the Drive list (Name · where · who · Size · when), under day headings like the Drive's Activity. Sizes and times line up on the right.
+        <b>d</b> "Was in" is the folder's path under Drive (<code>scratch</code> vs <code>Scratch</code> now read as two folders; long paths cut from the left). A replaced file says <b>Earlier version</b>; its "By" is who replaced it, its "Deleted" is when.
+        <b>e</b> Restore and ⋯ show on hover or selection only. A deleted folder is one row with its item count and the size of everything in it.
+      </div>
+    </div>
+  </div>
+
+  <!-- ③ states -->
+  <div class="row">
+    <div class="frame">
+      <div class="f-label new"><span class="n">3</span>One click selects a row and opens the details pane; ⋯ on an earlier version</div>
+      <div class="page" style="width:1150px">
+        <div class="split">
+          <div class="lst">
+            <table class="tl">
+              <colgroup><col style="width:46%"><col style="width:30%"><col style="width:10%"><col style="width:14%"></colgroup>
+              <thead><tr><th class="first">Name</th><th>Was in</th><th class="num">Size</th><th class="last" style="text-align:right">Deleted</th></tr></thead>
+              <tbody>
+                <tr class="day"><td class="first" colspan="4">Today</td></tr>
+                <tr class="sel"><td class="nm first"><span class="nc"><svg class="chev sp"><use href="#chev"/></svg><svg class="ic"><use href="#file"/></svg><span class="n">Orbit_App_Store.mobileprovision</span><span class="tag">Earlier version</span></span></td><td>Apple signing</td><td class="num">13 KB</td><td class="last"><div class="acts"><span class="btn sm">Restore</span><span class="more on"><svg class="ic"><use href="#dots"/></svg></span></div></td></tr>
+                <tr class="day"><td class="first" colspan="4">Dec 1</td></tr>
+                <tr><td class="nm first"><span class="nc"><svg class="chev"><use href="#chevd"/></svg><svg class="ic"><use href="#file"/></svg><span class="n">5 items</span></span></td><td>Scratch/build</td><td class="num">212 MB</td><td class="num last">Dec 1</td></tr>
+                <tr class="child"><td class="nm"><span class="nc"><svg class="ic"><use href="#folder"/></svg><span class="n">dist</span><span class="tag">41 items</span></span></td><td></td><td class="num">198 MB</td><td class="num last"></td></tr>
+                <tr class="child hov"><td class="nm"><span class="nc"><svg class="ic"><use href="#file"/></svg><span class="n">bundle.js.map</span></span></td><td></td><td class="num">11 MB</td><td class="last"><div class="acts"><span class="btn sm">Restore</span></div></td></tr>
+                <tr class="child"><td class="nm"><span class="nc"><svg class="ic"><use href="#file"/></svg><span class="n">build.log</span></span></td><td></td><td class="num">3 MB</td><td class="num last"></td></tr>
+                <tr class="child"><td class="nm" style="color:var(--text-3)">2 more</td><td></td><td></td><td></td></tr>
+                <tr class="day"><td class="first" colspan="4">Nov 30</td></tr>
+                <tr><td class="nm first"><span class="nc"><svg class="chev sp"><use href="#chev"/></svg><svg class="ic"><use href="#folder"/></svg><span class="n">orbit-status-test</span><span class="tag">3 items</span></span></td><td>scratch</td><td class="num">38 MB</td><td class="num last">Nov 30</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pane">
+            <div class="pt"><svg class="ic"><use href="#file"/></svg>Orbit_App_Store.mobileprovision</div>
+            <div class="ps">Earlier version · 13 KB</div>
+            <div class="pb"><span class="btn pri sm">Make it current</span><span class="btn sm">Restore as a copy</span></div>
+            <dl class="facts">
+              <dt>Was in</dt><dd>Drive/Apple signing</dd>
+              <dt>Written</dt><dd>Yesterday 18:20 by <span class="who">Agent in iOS 上架前审查</span></dd>
+              <dt>Replaced</dt><dd>Today 10:52 by <span class="who">Agent in orbitd 链接跳转 App 渲染</span></dd>
+              <dt>The file now</dt><dd>14 KB, still in Apple signing</dd>
+            </dl>
+            <div class="pd"><a>Delete for good…</a></div>
+          </div>
+        </div>
+        <div class="menu" style="left:520px;top:104px">
+          <div class="h">Make it the current version<small>The file's current version goes to Trash</small></div>
+          <div>Restore as a copy<small>Next to the file, with a suffix</small></div>
+          <div>Show the file in Drive</div>
+          <hr>
+          <div class="d">Delete for good…</div>
+        </div>
+        <span class="mk b" style="left:490px;top:58px">f</span>
+        <span class="mk b" style="left:150px;top:146px">g</span>
+        <span class="mk b" style="left:815px;top:10px">h</span>
+      </div>
+      <div class="f-cap" style="max-width:1150px;line-height:1.6">
+        <b>f</b> An earlier version's Restore opens this menu rather than overwriting on one click; a deleted item's Restore just restores. ⋯ has the same choices plus Delete for good.
+        <b>g</b> What one <code>rm -rf</code> took is one row ("5 items" from <code>Scratch/build</code>); its chevron lists the top items, each with its own Restore on hover, and the row's Restore brings all of them back. A deletion of one item has no chevron.
+        <b>h</b> The pane is where the long facts went: written by, replaced by, and what the file is now. With the pane open the "By" column hides, as in the Drive list.
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:36px">
+      <div class="frame">
+        <div class="f-label new"><span class="n">4</span>Empty Trash and Delete for good; after a restore</div>
+        <div style="display:flex;flex-direction:column;gap:18px">
+          <div class="dlg">
+            <h4>Empty Trash?</h4>
+            <p>6 items (77 MB) are deleted for good. This can't be undone.</p>
+            <p style="color:var(--error)">This ends a share link.</p>
+            <div class="bt"><span class="btn">Cancel</span><span class="btn dangerfill">Empty Trash</span></div>
+          </div>
+          <div class="toast"><span class="ok">✓</span><span>Restored orbit-status-test<small>To Drive/scratch</small></span><span class="lk">Show in Drive</span></div>
+          <div class="toast"><span class="ok">✓</span><span>Restored as plan (1).md<small>plan.md was taken in Drive/Scratch</small></span><span class="lk">Show in Drive</span></div>
+        </div>
+        <div class="f-cap" style="max-width:440px">Today's confirmation copy, unchanged. The toast gains <b>Show in Drive</b>, and says the new name when a suffix was added.</div>
+      </div>
+      <div class="frame">
+        <div class="f-label new"><span class="n">5</span>Empty</div>
+        <div class="page" style="width:440px">
+          <div class="ph" style="padding-bottom:0"><div><div class="crumb">Settings › Storage › Trash</div><h2 style="margin-top:4px">Trash</h2></div></div>
+          <div class="empty">
+            <svg style="width:34px;height:34px;color:var(--text-3)"><use href="#bin"/></svg>
+            <div class="big">Trash is empty</div>
+            <div style="font-size:13px">Deleted and overwritten Drive files land here.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">6</span>Narrow window (≤ 600 px)</div>
+      <div class="narrow">
+        <div style="padding:16px 16px 8px">
+          <div class="crumb">‹ Storage</div>
+          <div style="display:flex;align-items:baseline;gap:8px;margin-top:6px"><h2 style="margin:0;font-size:24px">Trash</h2><span style="color:var(--text-2);font-size:13px">6 items · 77 MB</span><span style="flex:1"></span><span class="more"><svg class="ic"><use href="#dots"/></svg></span></div>
+          <div style="color:var(--text-3);font-size:12px;margin-top:4px">Only you see Trash; agents can't.</div>
+        </div>
+        <div class="nrow" style="background:#fafbfc;font-size:12px;font-weight:600;color:var(--text-2);padding:7px 16px">Today</div>
+        <div class="nrow"><svg class="ic"><use href="#file"/></svg><div class="tx"><div>Orbit_App_Store.mobileprovision</div><small>Earlier version · Apple signing · 13 KB</small></div><span class="more"><svg class="ic"><use href="#dots"/></svg></span></div>
+        <div class="nrow" style="background:#fafbfc;font-size:12px;font-weight:600;color:var(--text-2);padding:7px 16px">Nov 30</div>
+        <div class="nrow"><svg class="ic"><use href="#folder"/></svg><div class="tx"><div>orbit-status-test</div><small>3 items · scratch · 38 MB</small></div><span class="more"><svg class="ic"><use href="#dots"/></svg></span></div>
+        <div class="nrow"><svg class="ic"><use href="#file"/></svg><div class="tx"><div>orbit-darwin-arm64</div><small>Earlier version · scratch/orbit-status-test · 38 MB</small></div><span class="more"><svg class="ic"><use href="#dots"/></svg></span></div>
+        <div class="nrow" style="background:#fafbfc;font-size:12px;font-weight:600;color:var(--text-2);padding:7px 16px">Nov 28</div>
+        <div class="nrow" style="border-bottom:0"><svg class="ic"><use href="#file"/></svg><div class="tx"><div>apple-pr-line.patch</div><small>Scratch · 14 KB</small></div><span class="more"><svg class="ic"><use href="#dots"/></svg></span></div>
+        <div style="height:40px"></div>
+      </div>
+      <div class="f-cap" style="max-width:393px">Two-line rows; Restore and Delete for good move into ⋯ (no hover on touch). A tap opens the details as a sheet. Empty Trash is in the header's ⋯.</div>
+    </div>
+  </div>
+
+  <!-- rules, files, decisions -->
+  <div class="row">
+    <div class="side">
+      <h3 class="t2">Rules</h3>
+      <table class="r">
+        <tr><th style="width:30%">Case</th><th>What the page shows</th></tr>
+        <tr><td>Order</td><td>Newest deletion first, under day headings (Today, Yesterday, then dates), as the server already sends groups.</td></tr>
+        <tr><td>A deletion of one item</td><td>One row: that item, its size (a folder's is everything inside it, with "N items").</td></tr>
+        <tr><td>A deletion of several top items</td><td>One row named "N items", a chevron to list them; Restore on the row restores the group, on a child restores that item (today's endpoints).</td></tr>
+        <tr><td>An earlier version</td><td>The file's name with "Earlier version"; Restore opens Make it current / Restore as a copy.</td></tr>
+        <tr><td>Was in</td><td>The group's <code>folderPath</code> under Drive, "Drive" for the top; cut from the left when long, whole in a tooltip and in the pane.</td></tr>
+        <tr><td>By</td><td>Who deleted or replaced it, as <code>DriveWriterName</code> renders it today (a session link, or "you").</td></tr>
+        <tr><td>Delete for good, Empty Trash</td><td>Today's confirmations, including "This ends a share link."</td></tr>
+        <tr><td>Not proposed</td><td>Multi-select, search, sort, or a countdown to automatic emptying (Trash keeps everything until you empty it, per the Drive design).</td></tr>
+      </table>
+      <h3 class="t2">Files it would touch</h3>
+      <table class="r">
+        <tr><th style="width:44%">File</th><th>Change</th></tr>
+        <tr><td><code>web/src/components/drive/DriveTrash.tsx</code></td><td>Table with day headings, expandable multi-item rows, hover actions, the version Restore menu, the details pane</td></tr>
+        <tr><td><code>web/src/pages/DrivePage.test.tsx</code></td><td>Trash tests follow the new rows and menu</td></tr>
+        <tr><td><code>web/src/index.css</code></td><td><code>.files-trash-*</code> rules replaced; reuses <code>.files-list</code> and the Drive pane styles</td></tr>
+      </table>
+    </div>
+    <div class="side" style="width:1050px">
+      <h3 class="t2">Decisions for you</h3>
+      <div class="q"><h4>Q1 · The page's shape</h4>
+        <div><b>A · The Drive's list: one row per deletion, newest first, actions on hover</b> <span class="rec">(recommended)</span> <span class="g">② ③: reads like the Drive itself; sizes and times line up</span></div>
+        <div><b>B · Keep the cards, tightened</b> <span class="g">a deletion of one item becomes a single line with no header; buttons show on hover; full folder paths</span></div>
+      </div>
+      <div class="q"><h4>Q2 · Earlier versions of overwritten files</h4>
+        <div><b>A · In the same list, marked "Earlier version"</b> <span class="rec">(recommended)</span> <span class="g">one place to look for "what did the agent take away", deleted or written over</span></div>
+        <div><b>B · Their own section under the deletions</b> <span class="g">"Earlier versions" heading; keeps deletions uncluttered when an agent rewrites one file many times</span></div>
+      </div>
+      <div class="q"><h4>Q3 · Restoring an earlier version</h4>
+        <div><b>A · One Restore that asks: Make it current, or Restore as a copy</b> <span class="rec">(recommended)</span> <span class="g">③ f: nothing is overwritten on one click</span></div>
+        <div><b>B · Two buttons on hover, as today</b> <span class="g">one click less, and twice the buttons</span></div>
+      </div>
+      <div class="q"><h4>Q4 · Which clients</h4>
+        <div><b>A · Web first</b> <span class="rec">(recommended)</span> <span class="g">iOS, Mac and Android each get their own board for Trash after the web version is approved</span></div>
+        <div><b>B · All four together</b></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

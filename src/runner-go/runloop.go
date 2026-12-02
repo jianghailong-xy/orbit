@@ -794,6 +794,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		WikiDisabled:       r.WikiDisabled,
 		DocumentsDisabled:  r.DocumentsDisabled,
 		BrowserEnabled:     r.BrowserEnabled,
+		SandboxEnabled:     r.SandboxEnabled,
 		WorkflowsDisabled:  r.WorkflowsDisabled,
 		ScheduleRun:        r.ScheduleRun,
 		OrchestrationToken: r.OrchestrationToken,
