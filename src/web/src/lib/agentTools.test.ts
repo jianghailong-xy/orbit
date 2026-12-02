@@ -90,7 +90,7 @@ describe('families', () => {
   it('every family the guide declares has a label', () => {
     expect(AGENT_TOOLS_GUIDE.families.map((f) => f.id)).toEqual([
       'tasks', 'projects', 'task-lists', 'schedules', 'waits', 'files', 'subagents', 'background', 'owner', 'wiki', 'browser',
-      'providers', 'merge-receipts', 'guide', 'orchestration',
+      'sandboxes', 'providers', 'merge-receipts', 'guide', 'orchestration',
     ]);
   });
 });

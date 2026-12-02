@@ -127,3 +127,120 @@ test('the loader reads only the explicit path, and refuses none, a relative one,
   assert.equal(loadManagedRunnerProfile('/etc/orbit/profile.json', reader).ok, true);
   assert.deepEqual(read, ['/etc/orbit/missing.json', '/etc/orbit/profile.json']);
 });
+
+// The sandbox section (docs/sandbox-design.md §3-§5): optional, and when present every field is checked.
+
+test('the sandbox section is optional, and a complete one is accepted as it is', () => {
+  const profile = testManagedRunnerProfile({ sandbox: true });
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(profile)), { ok: true, profile });
+  // Its deadlines are optional too, whole or in part: what is absent is §6's default where it is read.
+  const { deadlines: _all, ...noDeadlines } = profile.sandbox!;
+  const withoutDeadlines = { ...profile, sandbox: noDeadlines };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(withoutDeadlines)), { ok: true, profile: withoutDeadlines });
+  const someDeadlines = { ...profile, sandbox: { ...noDeadlines, deadlines: { unpacking: { megabytesPerSecond: 34.8 } } } };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(someDeadlines)), { ok: true, profile: someDeadlines });
+  // So are its sizes: absent, today's figures apply (sandbox-sizes.ts); a part is accepted as written.
+  const { sizes: _sizes, ...noSizes } = noDeadlines;
+  const withoutSizes = { ...profile, sandbox: noSizes };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(withoutSizes)), { ok: true, profile: withoutSizes });
+  const someSizes = { ...profile, sandbox: { ...noSizes, sizes: { memoryMiB: { default: 2048 } } } };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(someSizes)), { ok: true, profile: someSizes });
+  const without = parseManagedRunnerProfile(structuredClone(testManagedRunnerProfile()));
+  assert.ok(without.ok && without.profile.backend !== 'docker' && without.profile.sandbox === undefined, 'absent: no sandboxes');
+});
+
+test('the sandbox section holds no total: no budget, and a ceiling is not held to one', () => {
+  // The sandboxes' totals are the namespace's ResourceQuota, which the operator sets and Orbit never reads (§5).
+  const profile = testManagedRunnerProfile({ sandbox: true });
+  assert.equal('budget' in profile.sandbox!, false, 'the section has no budget');
+  const parsed = parseManagedRunnerProfile(structuredClone(profile));
+  assert.ok(parsed.ok && parsed.profile.backend !== 'docker' && parsed.profile.sandbox && !('budget' in parsed.profile.sandbox), 'and none is read');
+  // A ceiling as large as the operator writes it is accepted: no total of Orbit's caps it.
+  const large = { ...profile, sandbox: { ...profile.sandbox!, sizes: { memoryMiB: { ceiling: 1024 * 1024 }, cpuMillis: { ceiling: 1_000_000 }, diskGiB: { ceiling: 100_000 }, ephemeralMiB: 1024 * 1024 } } };
+  assert.deepEqual(parseManagedRunnerProfile(structuredClone(large)), { ok: true, profile: large });
+});
+
+test('every sandbox field is checked, and a malformed value is refused', () => {
+  const withSandbox = (change: (sandbox: Record<string, any>, profile: Record<string, any>) => void) => {
+    const profile = structuredClone(testManagedRunnerProfile({ sandbox: true })) as unknown as Record<string, any>;
+    change(profile.sandbox, profile);
+    return parseManagedRunnerProfile(profile);
+  };
+  const cases: Array<[string, (s: Record<string, any>, p: Record<string, any>) => void, RegExp]> = [
+    ['not an object', (_s, p) => (p.sandbox = 'on'), /sandbox\.context\.kubeconfig must be a non-empty string/],
+    ['a relative kubeconfig', (s) => (s.context.kubeconfig = 'kube.json'), /sandbox\.context\.kubeconfig must be an absolute path/],
+    ['no context', (s) => delete s.context.context, /sandbox\.context\.context must be a non-empty string/],
+    ['a plain-http API server', (s) => (s.context.apiServer = 'http://kube.invalid'), /sandbox\.context\.apiServer must be an https URL/],
+    ['another namespace', (s) => (s.context.namespace = 'sandboxes'), /sandbox\.context\.namespace must be orbit-cloud-sandboxes/],
+    ['the runners\' namespace', (_s, p) => (p.kubernetes.namespace = 'orbit-cloud-sandboxes'), /must not be kubernetes\.namespace/],
+    ['no identity', (s) => (s.context.username = ''), /sandbox\.context\.username must be a non-empty string/],
+    ['the runner manager\'s identity', (s, p) => (s.context.username = p.admission.managerUsername), /must not be admission\.managerUsername/],
+    ['no runtime class', (s) => delete s.runtimeClass, /sandbox\.runtimeClass must be a non-empty string/],
+    ['a runtime class that is no DNS subdomain', (s) => (s.runtimeClass = 'G Visor'), /sandbox\.runtimeClass must be a DNS subdomain/],
+    ['no base image', (s) => delete s.baseImage, /sandbox\.baseImage must be a non-empty string/],
+    ['a base image by tag', (s) => (s.baseImage = 'registry.invalid/orbit-sandbox-base:latest'), /sandbox\.baseImage must be pinned by digest/],
+    ['another StorageClass', (s) => (s.storageClass = 'runner-data'), /sandbox\.storageClass must be sandbox-data-xfs/],
+    ['a placeholder', (s) => (s.runtimeClass = 'REPLACE_ME'), /sandbox\.runtimeClass is still a placeholder/],
+    // The sandboxes' totals are the namespace's ResourceQuota (§5): a budget left in the profile is refused, not read.
+    ['a budget left in the profile', (s) => (s.budget = { cpu: '16', memory: '24Gi', ephemeralStorage: '100Gi', pods: 8, attachments: 8, storage: '2Ti' }), /sandbox\.budget is not read: the sandboxes' totals are the ResourceQuota sandbox-budget in orbit-cloud-sandboxes/],
+    ['an empty budget', (s) => (s.budget = {}), /sandbox\.budget is not read/],
+    ['no blocked CIDRs', (s) => (s.sandboxBlockedCidrs = []), /sandbox\.sandboxBlockedCidrs must be a list of 1 to 256 entries/],
+    ['a CIDR without a prefix', (s) => (s.sandboxBlockedCidrs = ['203.0.113.10']), /sandboxBlockedCidrs\[0\] is not an IPv4 CIDR/],
+    ['a CIDR with a prefix past 32', (s) => (s.sandboxBlockedCidrs = ['10.0.0.0/33']), /sandboxBlockedCidrs\[0\] is not an IPv4 CIDR/],
+    ['an IPv6 CIDR', (s) => (s.sandboxBlockedCidrs = ['fd00::/8']), /sandboxBlockedCidrs\[0\] is not an IPv4 CIDR/],
+    ['a repeated CIDR', (s) => (s.sandboxBlockedCidrs = ['203.0.113.10/32', '203.0.113.10/32']), /sandboxBlockedCidrs must not repeat/],
+    ['a CIDR that is not a string', (s) => (s.sandboxBlockedCidrs = [7]), /sandboxBlockedCidrs\[0\] must be a non-empty string/],
+    ['no probe targets', (s) => delete s.sandboxProbeTargets, /sandbox\.sandboxProbeTargets must be a list/],
+    ['a probe target without a port', (s) => (s.sandboxProbeTargets = ['10.0.0.1']), /sandboxProbeTargets\[0\] is not host:port/],
+    ['a probe target with a port of 0', (s) => (s.sandboxProbeTargets = ['10.0.0.1:0']), /sandboxProbeTargets\[0\] is not host:port/],
+    ['a probe target with a port past 65535', (s) => (s.sandboxProbeTargets = ['10.0.0.1:65536']), /sandboxProbeTargets\[0\] is not host:port/],
+    ['a public probe target', (s) => (s.sandboxProbeTargets = ['8.8.8.8:53']), /sandboxProbeTargets\[0\] must name a private/],
+    ['no resolvers', (s) => (s.sandboxResolvers = []), /sandbox\.sandboxResolvers must be a list of 1 to 3 entries/],
+    ['four resolvers', (s) => (s.sandboxResolvers = ['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4']), /sandbox\.sandboxResolvers must be a list of 1 to 3 entries/],
+    ['a private resolver', (s) => (s.sandboxResolvers = ['10.0.0.2']), /sandboxResolvers\[0\] is not a public IPv4 address/],
+    ['a resolver by name', (s) => (s.sandboxResolvers = ['dns.google']), /sandboxResolvers\[0\] is not a public IPv4 address/],
+    ['no default image', (s) => delete s.defaultImage, /sandbox\.defaultImage must be an object/],
+    ['a default image by tag', (s) => (s.defaultImage.image = 'registry.invalid/orbit-sandbox:latest'), /sandbox\.defaultImage\.image must be pinned by digest/],
+    ['a default image Env that is no list', (s) => (s.defaultImage.env = 'PATH=/bin'), /sandbox\.defaultImage\.env must be a list of NAME=value/],
+    ['a default image Env entry without a value', (s) => (s.defaultImage.env = ['PATH']), /sandbox\.defaultImage\.env must be a list of NAME=value/],
+    ['a relative default WorkingDir', (s) => (s.defaultImage.workingDir = 'work'), /sandbox\.defaultImage\.workingDir must be an absolute path/],
+    ['a default image over the 4 GiB ceiling', (s) => (s.defaultImage.sizeBytes = 4 * 2 ** 30 + 1), /sandbox\.defaultImage\.sizeBytes must be/],
+    ['a default image of no size', (s) => (s.defaultImage.sizeBytes = 0), /sandbox\.defaultImage\.sizeBytes must be/],
+    ['deadlines that are no object', (s) => (s.deadlines = 600), /sandbox\.deadlines must be an object/],
+    ['an unknown deadline', (s) => (s.deadlines.runningSeconds = 60), /sandbox\.deadlines\.runningSeconds is not a sandbox deadline/],
+    ['a deadline of no time', (s) => (s.deadlines.startingSeconds = 0), /sandbox\.deadlines\.startingSeconds must be a whole number of seconds/],
+    ['a fractional deadline', (s) => (s.deadlines.wakingSeconds = 1.5), /sandbox\.deadlines\.wakingSeconds must be a whole number of seconds/],
+    ['a deadline past a day', (s) => (s.deadlines.seeding.capSeconds = 86_401), /sandbox\.deadlines\.seeding\.capSeconds must be a whole number/],
+    ['an unpack rate of zero', (s) => (s.deadlines.unpacking.megabytesPerSecond = 0), /sandbox\.deadlines\.unpacking\.megabytesPerSecond must be a positive number/],
+    ['an unknown unpack field', (s) => (s.deadlines.unpacking.copySeconds = 60), /sandbox\.deadlines\.unpacking\.copySeconds is not one of/],
+    ['sizes that are no object', (s) => (s.sizes = 4), /sandbox\.sizes must be an object/],
+    ['an unknown size', (s) => (s.sizes.gpus = 1), /sandbox\.sizes\.gpus is not a sandbox size/],
+    ['a memory default above its ceiling', (s) => (s.sizes.memoryMiB.default = 9000), /sandbox\.sizes\.memoryMiB\.default must not exceed its ceiling \(8192\)/],
+    ['a default above the ceiling it leaves in place', (s) => { delete s.sizes.cpuMillis.ceiling; s.sizes.cpuMillis.default = 2500; }, /sandbox\.sizes\.cpuMillis\.default must not exceed its ceiling \(2000\)/],
+    ['a ceiling below the default it leaves in place', (s) => { delete s.sizes.diskGiB.default; s.sizes.diskGiB.ceiling = 5; }, /sandbox\.sizes\.diskGiB\.ceiling must not be below its default \(10\)/],
+    ['a zero memory default', (s) => (s.sizes.memoryMiB.default = 0), /sandbox\.sizes\.memoryMiB\.default must be a positive whole number/],
+    ['a negative CPU ceiling', (s) => (s.sizes.cpuMillis.ceiling = -1), /sandbox\.sizes\.cpuMillis\.ceiling must be a positive whole number/],
+    ['a fractional disk default', (s) => (s.sizes.diskGiB.default = 1.5), /sandbox\.sizes\.diskGiB\.default must be a positive whole number/],
+    ['a zero ephemeral figure', (s) => (s.sizes.ephemeralMiB = 0), /sandbox\.sizes\.ephemeralMiB must be a positive whole number/],
+    ['a CPU limit factor of zero', (s) => (s.sizes.cpuLimitFactor = 0), /sandbox\.sizes\.cpuLimitFactor must be a number of at least 1/],
+    ['a size that is no object', (s) => (s.sizes.memoryMiB = 4096), /sandbox\.sizes\.memoryMiB must be an object/],
+    ['a seeding that is no object', (s) => (s.deadlines.seeding = 120), /sandbox\.deadlines\.seeding must be an object/],
+  ];
+  for (const [what, change, expected] of cases) {
+    const result = withSandbox(change);
+    assert.equal(result.ok, false, what);
+    assert.ok(!result.ok && result.problems.some((p) => expected.test(p)), `${what}: ${JSON.stringify(!result.ok && result.problems)}`);
+  }
+});
+
+test('the optional sandbox example is the section\'s shape, and is refused as it stands', () => {
+  const example = JSON.parse(readFileSync(path.resolve(__dirname, '../../../../deploy/managed-runner/manager-profile-sandbox.example.json'), 'utf8'));
+  const keys = (value: unknown, prefix = ''): string[] =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.entries(value).flatMap(([k, v]) => keys(v, `${prefix}${k}.`))
+      : [prefix.slice(0, -1)];
+  assert.deepEqual(keys(example).sort(), keys(testManagedRunnerProfile({ sandbox: true }).sandbox).sort());
+  const refused = withChange((p) => (p.sandbox = example));
+  assert.equal(refused.ok, false);
+  assert.ok(!refused.ok && refused.problems.some((p) => /sandbox\.runtimeClass is still a placeholder/.test(p)));
+});

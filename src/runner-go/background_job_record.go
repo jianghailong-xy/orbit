@@ -13,7 +13,10 @@ import (
 // process's child — and the new image adopts it. All the new image knows about the job is what the
 // old one wrote down when it spawned it: this record. Ownership comes from here and from nowhere
 // else. Nothing is inferred from /proc, and a pid this process does not parent is never signalled on
-// a record's say-so (background_job_adopt_unix.go).
+// a record's say-so (background_job_adopt_unix.go). On Windows the restart is a new process, and a
+// job runs under a keeper that leaves its exit code beside this record; the record names the keeper
+// by its pid and the moment it started, and a runner that finds the job still running there, or its
+// exit code left behind, adopts it after any restart (background_job_adopt_windows.go).
 
 // bgJobRecordVersion is the record format this image writes and the only one it adopts. A record of
 // any other version is a promise about a process this image cannot read, and is taken as a job with
@@ -50,10 +53,23 @@ type bgJobRecord struct {
 	WakeOnStallSeconds int       `json:"wakeOnStallSeconds,omitempty"`
 	StallWakes         int       `json:"stallWakes,omitempty"`
 	StallWokenFor      time.Time `json:"stallWokenFor"`
+	// ProcessCreated is when PID started, as Windows reads it (windowsProcessStart). A restarted runner on
+	// Windows is a new process, so PID is nobody's child there and could by then name another process: it
+	// is taken for the job's only if the process there started at this moment. Unix leaves it out.
+	ProcessCreated int64 `json:"processCreated,omitempty"`
+	// Sandbox is the sandbox a bg_run {sandbox} job's command runs in, so the next image's kill of it reaches the
+	// sandbox too (killSandboxCommand). An image that predates it reads none, and ends only the CLI.
+	Sandbox string `json:"sandbox,omitempty"`
 }
 
 func bgJobRecordPath(sessionID, jobID string) string {
 	return filepath.Join(runDir(sessionID), "bg-jobs", jobID+".json")
+}
+
+// bgJobExitPath is where a job's keeper writes the exit code it ended with, beside its record
+// (background_job_keeper_windows.go): what a runner that was not running when the job ended reads it by.
+func bgJobExitPath(sessionID, jobID string) string {
+	return filepath.Join(runDir(sessionID), "bg-jobs", jobID+".exit")
 }
 
 // writeBgJobRecord replaces the record atomically, so a runner stopped mid-write leaves the old
@@ -77,6 +93,9 @@ func writeBgJobRecord(rec bgJobRecord) error {
 func removeBgJobRecord(sessionID, jobID string) {
 	if err := os.Remove(bgJobRecordPath(sessionID, jobID)); err != nil && !os.IsNotExist(err) {
 		logln("could not remove the record of background job", jobID+":", err)
+	}
+	if err := os.Remove(bgJobExitPath(sessionID, jobID)); err != nil && !os.IsNotExist(err) {
+		logln("could not remove the exit code of background job", jobID+":", err)
 	}
 }
 

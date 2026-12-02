@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -155,6 +154,9 @@ type bgTailer struct {
 	holds  worktreeHoldRegistry // nil only where no checkout is at stake (parsing tests)
 	mu     sync.Mutex
 	wg     sync.WaitGroup
+	// sandboxCalls is the credential and session a bg_run {sandbox} job's kill calls the sandbox with
+	// (killSandboxCommand). Set once, before any job starts (sandboxCallsVia); nil makes no call.
+	sandboxCalls *sandboxCaller
 	// stopping is protected by mu and closes the WaitGroup registration gate.
 	// stopAll sets it before Wait, so no goroutine can Add concurrently with Wait.
 	stopping bool
@@ -278,6 +280,14 @@ func newBgTailer(ctx context.Context, emit emitFn, holds worktreeHoldRegistry) *
 // Called once, before any job can be started, so the field stays immutable for the tailer's life.
 func (b *bgTailer) wakeSessionVia(wake func(bgWake) error) {
 	b.wake = wake
+}
+
+// sandboxCallsVia installs the credential and session a sandbox job's kill calls with. Called once, before any job
+// can be started or adopted, so the field stays immutable for the tailer's life.
+func (b *bgTailer) sandboxCallsVia(t *Transport, sessionID string) {
+	if t != nil {
+		b.sandboxCalls = &sandboxCaller{t: t, session: publicID(sessionID)}
+	}
 }
 
 // holdFor / releaseHold declare this tailer's shells to whoever keeps the
@@ -772,7 +782,7 @@ func readEngineOutput(root, rel string) (string, int64) {
 // control plane. Nothing else stands in for it: a link is not followed, and a named pipe fails at once rather than holding
 // the caller, and with it the session's stop, until a writer comes.
 func openRegularFile(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow|syscall.O_NONBLOCK, 0)
+	f, err := openReadNoFollow(path)
 	if err != nil {
 		return nil, err
 	}
@@ -1019,7 +1029,6 @@ func stopBackgroundWorkForTurn(bg *bgTailer, resp *RunInboxResponse) {
 	}
 	bg.stopBackgroundWork()
 }
-
 
 // stopAll ends and joins every tail, transcript watcher, and runner-owned
 // background shell. Returning is the supervisor handoff barrier: no old epoch

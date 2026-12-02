@@ -4,7 +4,7 @@ import Foundation
 /// `DRIVE_CHAT_COPY`), word for word — `DriveChatCopyParityTests` holds them to it.
 public enum DriveChatCopy {
     // The panel (board drive-chat 02 ① ⑥, 03 ②).
-    public static let placeholder = "Ask about your files, or say how to sort them"
+    public static let placeholder = "Ask about your files"
     /// A new chat's empty state, rows over the box while it is empty; a press fills the box and sends nothing.
     public static let examples = [
         "Sort these receipts into Receipts 2026 by month",

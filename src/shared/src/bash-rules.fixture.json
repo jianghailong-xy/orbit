@@ -651,6 +651,11 @@
       "name": "an interpreter named with .exe is that interpreter",
       "command": "Node.exe server.js",
       "rules": []
+    },
+    {
+      "name": "orbit sandbox is never remembered: its rule would cover orbit sandbox exec, which runs anything in a sandbox",
+      "command": "orbit sandbox exec sbx-1 -- rm -rf /work; orbit sandbox create --seed checkout; /usr/local/bin/orbit sandbox list; orbit task list",
+      "rules": ["orbit task"]
     }
   ]
 }

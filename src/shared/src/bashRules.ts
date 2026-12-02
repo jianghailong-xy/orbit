@@ -428,13 +428,18 @@ const NEVER_REMEMBERED = new Set([
 /** `python`, `python3`, `python3.12`: interpreters, like the ones in `NEVER_REMEMBERED`. */
 const PYTHON = /^python[0-9.]*$/;
 
-/** Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program. */
+/**
+ * Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program.
+ * `orbit sandbox` is one: its rule, the only one it could have, would cover `orbit sandbox exec`, which runs
+ * anything in a sandbox (docs/sandbox-design.md §7.3).
+ */
 const RUNS_GIVEN_CODE: Record<string, string[]> = {
   bun: ['run', 'x', 'exec', 'repl'],
   deno: ['run', 'eval', 'repl', 'x'],
   npm: ['exec'],
   pnpm: ['exec', 'dlx'],
   yarn: ['exec', 'dlx'],
+  orbit: ['sandbox'],
 };
 
 /**

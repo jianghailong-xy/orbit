@@ -2799,6 +2799,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'No request waits on it: the worker logs the exhausted conflict and its next pass admits again.',
   },
   {
+    at: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount',
+    shape: 'TX_RETRIED',
+    locks: 'pg_advisory_xact_lock(4002020, hash of the account id) — the per-account sandbox serializer, a key rather than a row, which nothing else takes — then whatever its closure writes: managed_sandbox rows of that account (a create\'s INSERT, whose foreign keys take the user, session and runner rows FOR KEY SHARE; a wake\'s, a lifecycle state change\'s and a release\'s UPDATE by id), then, when a stop or a delete ends them, that sandbox\'s running managed_sandbox_exec rows. Always account, sandbox row, command rows. No pool row: the sandboxes\' totals are the namespace\'s ResourceQuota, never a row of Orbit\'s (migration 2111).',
+    identity: 'The account and the closure its caller passes: createSandbox, wakeSandbox, and the manager\'s state changes with the releases. A create\'s row is written once by the attempt that commits; a wake and a release match only a row still in the state and holding the share they read.',
+    isolation: '',
+    attempts: 4,
+    replay: 'A rolled-back attempt reserved, released and wrote nothing. The re-run takes the account lock again and re-reads the caps and the row; a refusal is thrown inside the closure and rolls the whole of it back.',
+    effects: 'None inside. Kubernetes objects are made and deleted by the manager outside this transaction.',
+    answer: 'Typed 503 after retry exhaustion; nothing was admitted, woken or released.',
+  },
+  {
     at: 'managed-runners/managed-runner-manager.ts#fallAsleep',
     shape: 'TX_RETRIED',
     locks: 'managed_runner by id (a compare-and-set on revision, lease holder, generation, the recorded Pod UID and DRAINING: generation + 1, SLEEPING, compute share cleared), then runner by id (its credential hash replaced), then managed_runner_capacity by id (the compute share given back). The order of advance, with the pool row last, as in admitted and commitReleasingCompute.',
@@ -3752,6 +3763,23 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // transaction that records or clears the mapping's share.
   { at: 'managed-runners/managed-runner-capacity.ts#reserveCapacity', under: 'managed-runners/managed-runner-manager.ts#admitted' },
   { at: 'managed-runners/managed-runner-capacity.ts#releaseCapacity', under: 'managed-runners/managed-runner-manager.ts#fallAsleep, #commitReleasingCompute and #commitSwitch' },
+  // Sandbox admission (docs/sandbox-design.md §5): the rows' own reservations, each written only inside the account's
+  // unit; no pool row (the totals are the namespace's ResourceQuota).
+  { at: 'managed-runners/managed-sandbox-capacity.ts#createSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#wakeSandbox', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxCompute', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/managed-sandbox-capacity.ts#releaseSandboxDisk', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  // The sandbox lifecycle (docs/sandbox-design.md §6, task T10): every change of a sandbox row is one conditional
+  // UPDATE by its id and the state it was read in, run only inside the account's unit, so a step, a stop and a delete
+  // of one account never interleave; a re-run re-reads the state and matches nothing once another moved it. A stop's
+  // commands still recorded as running end in the same unit, by one UPDATE of that sandbox's managed_sandbox_exec rows.
+  { at: 'managed-runners/sandbox-lifecycle.ts#move', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  { at: 'managed-runners/sandbox-lifecycle.ts#endExecs', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
+  // The exec relay (docs/sandbox-design.md §8, task T13): an attachment is taken in the account's unit, so the cap of 8
+  // is read and taken by one apiserver at a time: the sandbox read, the live attachments summed, then one INSERT of a
+  // command's row (its FKs take the sandbox and session FOR KEY SHARE) or one UPDATE of the command's row by id, then
+  // one UPDATE of the sandbox's last_exec_at by id. Account, sandbox row, exec rows: the lifecycle's order.
+  { at: 'managed-runners/sandbox-exec-records.ts#takeAttachment', under: 'managed-runners/managed-sandbox-capacity.ts#inSandboxAccount' },
   { at: 'wiki-worker/wiki-repo-ops.ts#settleRead', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult' },
   { at: 'wiki-worker/wiki-repo-ops.ts#notifyRepoOpSettled', under: 'wiki-worker/wiki-repo-ops.ts#applyWikiRepoOpResult and #failWikiRepoOp' },
   // What waits on a job that ended for good — its calls, its repository operations, its run or plan job — settled
@@ -4225,6 +4253,12 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
+  { at: 'managed-runners/sandbox-exec-records.ts#nameExec', class: 'ONE_ROW_CAS', statements: 1, note: "The supervisor's `started` for a new command (docs/sandbox-design.md §8): one UPDATE of its managed_sandbox_exec row by id while command_id is NULL." },
+  { at: 'managed-runners/sandbox-exec-records.ts#beatExec', class: 'ONE_ROW_CAS', statements: 2, note: "An attached relay's beat every 30 s: one UPDATE of its exec row's heartbeat_at by id while it holds an attachment, then one UPDATE of the sandbox's last_exec_at by id. Not atomic with each other, and need not be: each is a time that only moves forward." },
+  { at: 'managed-runners/sandbox-exec-records.ts#detachExec', class: 'ONE_ROW_CAS', statements: 2, note: "A client gone or a relay ended: one UPDATE decrementing its exec row's attached_count by id while it is above 0, then one UPDATE of the sandbox's last_exec_at by id." },
+  { at: 'managed-runners/sandbox-exec-records.ts#endExec', class: 'ONE_ROW_CAS', statements: 1, note: "How a command or copy ended: one UPDATE of its exec row by id while still RUNNING, so the first end recorded (the relay's, the settle pass's or a stop's) stands." },
+  { at: 'managed-runners/sandbox-exec-records.ts#dropExec', class: 'ONE_ROW_CAS', statements: 1, note: "A run the supervisor refused to start: one DELETE of its exec row by id while RUNNING with no command id (nothing ran)." },
+  { at: 'managed-runners/sandbox-exec-records.ts#settleExec', class: 'ONE_ROW_CAS', statements: 1, note: "The settle pass, per row no live relay holds: one UPDATE of the exec row by id while RUNNING and still unheld (no attachment with a heartbeat in the last 90 s), recording the end ctl status reports, clearing a dead relay's attachment count, or LOST. A client that reattached meanwhile makes it match nothing." },
   { at: 'owner-requests/git-identity-requests.service.ts#saveOnRunner', class: 'INSERT', statements: 2, note: "The owner's answer to a GIT_IDENTITY request, sent to its runner: one main_checkout_request INSERT of the set_identity action (op action, a fresh request id), whose workspace foreign key takes the workspace FOR KEY SHARE; main_checkout_request_in_flight_key refuses it while another action on that checkout is in flight, answered 409 with nothing written. Then, only if the runner has not answered by its deadline, one UPDATE of that row by id while not finished, ending it TIMEOUT as the main-checkout sweep would." },
   { at: 'runner-api/runner-api.controller.ts#announceGitIdentityRequest', class: 'ONE_ROW_BY_KEY', statements: 1, note: "After the commit, merge or finalize result that paused a write on a missing git identity committed: one UPDATE of the session the request shows in by id, moving listed_at, as every filing's asking session moves. A display fact; writing it twice writes the same kind of value." },
   { at: 'github/pull-request-door.service.ts#announceReview', class: 'ONE_ROW_CAS', statements: 1, note: "§4.5 \"Review required\": the first read that finds the pull request waiting for a review, outside any transaction, one UPDATE of the github_pull_request row by id, state OPEN and review_announced_at NULL, writing review_announced_at (1547). Only the read that wrote it tells the owner; every other matches nothing." },
@@ -5100,6 +5134,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   {
     path: 'test-support/dequeue-under-lease.ts',
     why: 'A PostgreSQL-spec fixture helper for the specs that drive the inbox without a supervisor in front of it. It writes the session\'s lease generation a takeover and an activation would have written, in a transaction that declares what the database asks of a lease write. It is not reachable from an application path.',
+  },
+  {
+    path: 'test-support/sandbox-world.ts',
+    why: 'A PostgreSQL-spec fixture helper for the sandbox sweep spec. It seeds the accounts, runners, workspaces and parked sessions the sandboxes of a spec run for, in that spec\'s own database, and is imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
     path: 'test-support/managed-runner-world.ts',

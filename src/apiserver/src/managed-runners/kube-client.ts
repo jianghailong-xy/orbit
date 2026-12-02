@@ -11,6 +11,10 @@
  * explicit context and namespace are configured; and the test fake in
  * `test-support/fake-kube-client.ts`. KubernetesBackend is written against this interface alone, and
  * the manager against the run backend's (managed-runner-backend.ts).
+ *
+ * Orbit Cloud sandboxes have a client of their own, `SandboxKubeClient` below, bound to the profile's
+ * sandbox context and namespace (docs/sandbox-design.md §4.1). It is the only one with exec, so the
+ * runners' client above cannot exec into a runner Pod.
  */
 
 export interface KubeObjectMeta {
@@ -69,9 +73,11 @@ export interface Secret {
 export interface PodContainerStatus {
   name: string;
   state?: {
-    waiting?: { reason?: string };
+    /** `message` is the kubelet's, as for an image it cannot pull. */
+    waiting?: { reason?: string; message?: string };
     running?: { startedAt?: string };
-    terminated?: { exitCode?: number; reason?: string; finishedAt?: string };
+    /** `message` is the container's termination message (what it wrote to /dev/termination-log). */
+    terminated?: { exitCode?: number; reason?: string; message?: string; startedAt?: string; finishedAt?: string };
   };
 }
 
@@ -190,6 +196,96 @@ export interface ManagedKubeClient {
   getPersistentVolume(name: string): Promise<PersistentVolume | null>;
   /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */
   listVolumeAttachments(): Promise<VolumeAttachment[]>;
+}
+
+/** One exec in a Pod (`pods/exec`). */
+export interface KubeExecOptions {
+  command: string[];
+  /** The container, when the Pod has more than one. */
+  container?: string;
+  /** Open a stdin stream; `write` and `closeStdin` need it. */
+  stdin?: boolean;
+  /** Allocate a pty: stderr is then merged into stdout, and `resize` has something to resize. */
+  tty?: boolean;
+  onStdout?: (chunk: Buffer) => void;
+  onStderr?: (chunk: Buffer) => void;
+}
+
+/** An open exec. */
+export interface KubeExec {
+  /** Resolves once the bytes have left for the API server: awaiting it is the backpressure. */
+  write(data: Buffer): Promise<void>;
+  /** End of input: the command reads EOF, and its output keeps coming. */
+  closeStdin(): void;
+  resize(columns: number, rows: number): void;
+  /** Stop and restart reading from the API server, for a consumer that cannot keep up. */
+  pause(): void;
+  resume(): void;
+  /** Drop the connection. What becomes of the command is up to what runs it (the sandbox's supervisor keeps it). */
+  close(): void;
+  /**
+   * The command's exit code, as the API server reports it. Rejects `KubeApiError` when the API reports
+   * that the command could not be run, and `KubeAmbiguousError` when the connection ends with no status:
+   * the command may still be running.
+   */
+  readonly done: Promise<{ exitCode: number }>;
+}
+
+/**
+ * The surface the sandbox manager uses, in the sandbox namespace alone: PVCs (create, get, list,
+ * delete), Pods (create, get, list, watch, delete) and `pods/exec`. Its Role needs `pods/exec` with
+ * both `get` and `create` for a WebSocket exec (docs/sandbox-design.md §14 T1, Q7). Beside them one
+ * cluster-scoped reads its ClusterRole grants (deploy/managed-runner/sandbox/manager-rbac.json): the
+ * VolumeAttachments, which a wake waits on until the volume's previous attachment is gone (§4.2), and
+ * the profile's RuntimeClass and StorageClass by name, which the readiness check reads every minute (§3).
+ */
+export interface SandboxKubeClient {
+  readonly namespace: string;
+  readonly persistentVolumeClaims: Pick<KubeResource<PersistentVolumeClaim>, 'create' | 'get' | 'list' | 'delete'>;
+  readonly pods: Pick<KubeResource<Pod>, 'create' | 'get' | 'list' | 'watch' | 'delete'>;
+  /** Resolves once the stream is open. Rejects as `KubeApiError` when the API refuses it (403, 404, a Pod not running). */
+  exec(pod: string, options: KubeExecOptions): Promise<KubeExec>;
+  /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */
+  listVolumeAttachments(): Promise<VolumeAttachment[]>;
+  /** Read-only and cluster-scoped: whether the RuntimeClass of that name exists. */
+  runtimeClassExists(name: string): Promise<boolean>;
+  /** Read-only and cluster-scoped: whether the StorageClass of that name exists. */
+  storageClassExists(name: string): Promise<boolean>;
+}
+
+/**
+ * What a sandbox's run Pod says about itself, for LOST detection (docs/sandbox-design.md §6: "its Pod
+ * is gone or failed under it"). `GONE`: no Pod, or a successor under the same name. `ENDED`: its
+ * containers stopped for good. `TERMINATING`: someone is deleting it. `UNKNOWN`: the node does not
+ * report, which is no proof that it is lost.
+ */
+export type SandboxPodState =
+  | { state: 'GONE' }
+  | { state: 'ENDED'; phase: 'Succeeded' | 'Failed'; reason?: string; message?: string; exitCode?: number }
+  | { state: 'TERMINATING' }
+  | { state: 'PENDING' }
+  | { state: 'RUNNING' }
+  | { state: 'UNKNOWN' };
+
+/** `pod` is what `pods.get` or a watch answered (null: not there, or DELETED); `uid` the Pod the row expects. */
+export function sandboxPodState(pod: Pod | null, uid?: string): SandboxPodState {
+  if (!pod || (uid !== undefined && pod.metadata.uid !== uid)) return { state: 'GONE' };
+  const phase = pod.status?.phase;
+  if (phase === 'Succeeded' || phase === 'Failed') {
+    const terminated = pod.status?.containerStatuses?.find((c) => c.state?.terminated)?.state?.terminated;
+    const reason = pod.status?.reason ?? terminated?.reason;
+    return {
+      state: 'ENDED',
+      phase,
+      ...(reason ? { reason } : {}),
+      ...(pod.status?.message ? { message: pod.status.message } : {}),
+      ...(terminated?.exitCode !== undefined ? { exitCode: terminated.exitCode } : {}),
+    };
+  }
+  if (pod.metadata.deletionTimestamp) return { state: 'TERMINATING' };
+  if (phase === 'Running') return { state: 'RUNNING' };
+  if (phase === 'Unknown') return { state: 'UNKNOWN' };
+  return { state: 'PENDING' };
 }
 
 /**

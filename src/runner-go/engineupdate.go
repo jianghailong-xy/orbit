@@ -615,6 +615,12 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 	case latest != "":
 		step = "fetching " + latest + ": "
 	}
+	// Read before the updater rewrites it: which npm install this is, and the version that works.
+	inst, isNpm := npmGlobalInstallOf(binPath)
+	prev := ""
+	if isNpm {
+		prev = inst.version()
+	}
 	cmdCtx, cancel := context.WithTimeout(ctx, engineUpdateTimeout)
 	defer cancel()
 	cmd := installerCommand(cmdCtx, cmdStr)
@@ -653,6 +659,11 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 				progress += ` Last output: "` + last + `".`
 			}
 			logln("engine-update:", spec.name, "timed out after", ran, "—", progress)
+			// Stopped halfway through rewriting the install can leave it unable to start.
+			if before != "" && !engineRunnableAt(binPath) {
+				return repairAfterUpdate(ctx, spec, binPath, servicePath, env, inst, isNpm, prev, before, step,
+					"`"+cmdStr+"` was still running after "+ran.String()+", was stopped, and left "+binPath+" unable to start", facts)
+			}
 			rec := recordEngineUpdate(spec.bin, updateFailed,
 				step+"`"+cmdStr+"` was still running after "+ran.String()+" and was stopped — "+progress, facts)
 			return rec, spec.name + " — update timed out after " + ran.String()
@@ -670,6 +681,12 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 			// reinstalls it. Say which of the two this is, since that is the whole question
 			// whoever reads the row is trying to answer.
 			logln("engine-update:", spec.name, "is not runnable:", detail)
+			if isNpm {
+				// Broken by this updater or by an earlier one: an npm install is repairable either way.
+				return repairAfterUpdate(ctx, spec, binPath, servicePath, env, inst, isNpm, prev, before, step,
+					detail+" — the installed "+spec.name+" does not run at all", facts)
+			}
+			facts.broken = true
 			rec := recordEngineUpdate(spec.bin, updateFailed,
 				step+detail+" — the installed "+spec.name+" does not run at all (it is present and cannot be exec'd).", facts)
 			return rec, spec.name + " — installed but does not run: " + detail
@@ -695,12 +712,12 @@ func updateEngine(ctx context.Context, spec engineSpec, servicePath string, prox
 	// starts. Live on 2026-10-05 18:36Z: `codex update` rewrote the npm package to 0.160.1
 	// without its @openai/codex-linux-x64 binary, this branch logged "already up to date
 	// (codex-cli 0.160.0)", and every Codex session and real-codex test on the machine died on
-	// the first read until someone reinstalled it by hand.
-	if before != "" && after == "" {
-		detail := "`" + cmdStr + "` exited 0 but " + binPath + " no longer answers --version — reinstall it with `" + spec.installCmd + "`"
-		logln("engine-update:", spec.name, "failed:", detail)
-		rec := recordEngineUpdate(spec.bin, updateFailed, step+detail, facts)
-		return rec, spec.name + " — update failed: " + detail
+	// the first read until someone reinstalled it by hand. It is repaired now (repairAfterUpdate):
+	// on 2026-12-02 the same break stood for 70 minutes after this branch had named it.
+	if before != "" && after == "" && !engineRunnableAt(binPath) {
+		logln("engine-update:", spec.name, "`"+cmdStr+"` exited 0 but", binPath, "no longer answers --version")
+		return repairAfterUpdate(ctx, spec, binPath, servicePath, env, inst, isNpm, prev, before, step,
+			"`"+cmdStr+"` exited 0 but "+binPath+" no longer answers --version", facts)
 	}
 	// Exited 0 and moved nothing. Recorded as `checked` either way — but when the feed said there
 	// was something to fetch, BehindSince keeps running, and a week of that is the alarm. That is
@@ -904,6 +921,8 @@ const (
 type engineUpdateFacts struct {
 	installed string
 	latest    string
+	// The pass ended with the engine unable to start, and nothing it tried repaired it.
+	broken bool
 }
 
 // engineUpdateLog is the per-engine update record, kept next to the runner's config.
@@ -953,6 +972,7 @@ func recordEngineUpdate(bin, status, message string, facts engineUpdateFacts) En
 		// would quietly retire the drift this record exists to show.
 		Latest:  firstNonEmpty(facts.latest, prev.Latest),
 		Message: message,
+		Broken:  facts.broken,
 	}
 	if status == updateUpdated || status == updateChecked {
 		rec.OkAt = now

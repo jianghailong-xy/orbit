@@ -622,10 +622,12 @@ public enum Approvals {
         return name.hasSuffix(".exe") ? String(name.dropLast(4)) : name
     }
     /// Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per
-    /// program. A port of `RUNS_GIVEN_CODE` in `@orbit/shared`.
+    /// program. A port of `RUNS_GIVEN_CODE` in `@orbit/shared`: `orbit sandbox`'s rule would cover
+    /// `orbit sandbox exec`, which runs anything in a sandbox.
     private static let runsGivenCode: [String: Set<String>] = [
         "bun": ["run", "x", "exec", "repl"], "deno": ["run", "eval", "repl", "x"],
         "npm": ["exec"], "pnpm": ["exec", "dlx"], "yarn": ["exec", "dlx"],
+        "orbit": ["sandbox"],
     ]
 
     /// `python`, `python3`, `python3.12`: interpreters too. A port of `PYTHON` in `@orbit/shared`.

@@ -61,12 +61,14 @@ var (
 	// `python`, `python3`, `python3.12`: interpreters too.
 	bashPython = regexp.MustCompile(`^python[0-9.]*$`)
 	// Sub-commands that run any code or package they are given (`bun run x.ts`, `npm exec`), per program.
+	// `orbit sandbox`'s rule would cover `orbit sandbox exec`, which runs anything in a sandbox.
 	bashRunsGivenCode = map[string]map[string]bool{
-		"bun":  bashWordSet("run", "x", "exec", "repl"),
-		"deno": bashWordSet("run", "eval", "repl", "x"),
-		"npm":  bashWordSet("exec"),
-		"pnpm": bashWordSet("exec", "dlx"),
-		"yarn": bashWordSet("exec", "dlx"),
+		"bun":   bashWordSet("run", "x", "exec", "repl"),
+		"deno":  bashWordSet("run", "eval", "repl", "x"),
+		"npm":   bashWordSet("exec"),
+		"pnpm":  bashWordSet("exec", "dlx"),
+		"yarn":  bashWordSet("exec", "dlx"),
+		"orbit": bashWordSet("sandbox"),
 	}
 )
 

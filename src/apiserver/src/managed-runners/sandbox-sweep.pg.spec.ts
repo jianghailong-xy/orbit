@@ -1,0 +1,539 @@
+/**
+ * The sandbox sweep, readiness and runner sleep (sandbox-sweep.ts, sandbox-readiness.ts, managed-runner-work.ts;
+ * docs/sandbox-design.md §3, §6 and acceptance §12.5, §12.9's canary bullet, §12.12, §12.14) over a real PostgreSQL
+ * that `scripts/run-pg-spec.sh` migrates from empty, a fake sandbox namespace whose API server sends every Pod (the
+ * canary's included) through the real sandbox admission, the supervisor's `ctl status` played per run Pod, and a clock
+ * the test moves:
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/sandbox-sweep.pg.spec.ts
+ *
+ *   (1) readiness: a create and a wake are refused SANDBOX_RUNTIME_MISSING, SANDBOX_STORAGE_MISSING and
+ *       SANDBOX_NETWORK_UNPROVEN while the RuntimeClass or StorageClass is missing, before the first canary and while
+ *       the canary fails, with the canary's own words; accepted once it passes; the canary runs again 10 minutes on;
+ *   (2) every stop reason of §6, each recorded on its row with the volume kept (PVC bound, Ceph bytes held, purge date
+ *       30 days on), and a stopped sandbox woken again: AGENT, OWNER, ADMIN, SESSION_ENDED, TTL, IDLE,
+ *       ACCOUNT_DISABLED, SWITCHED_OFF, LOST, OUT_OF_MEMORY and NETWORK_UNCONFINED;
+ *   (3) a re-probe breach: the sandbox stops NETWORK_UNCONFINED with its volume kept, the operator's log says so,
+ *       and creates and wakes are refused SANDBOX_NETWORK_UNPROVEN, on this apiserver and on another of the same
+ *       deployment whose canary passed before, until each one's canary passes again;
+ *   (4) TTL and idle: notices five minutes before; sandbox_extend up to 8 hours and refused past it; idle counts
+ *       commands, attached clients and the session's turn and jobs (S12), and only commands for the owner's (S17);
+ *   (5) the lifecycle's events told to the session: RUNNING, FAILED, OUT_OF_MEMORY with T1b's words;
+ *   (6) orphans: a Pod no row knows is deleted after 10 minutes, and only one of this deployment; a PVC no row holds
+ *       is reported once, with its labels and age, and never deleted, 31 days on included;
+ *   (7) the switch off: creates and wakes refused, everything running or on its way stopped SWITCHED_OFF (one that
+ *       never ran FAILED without a volume), stopped ones still purged on their date, and no readiness call made;
+ *   (8) runner sleep: a managed runner stays awake under a sandbox running for one of its sessions, and sleeps under
+ *       a stopped one, one running for a registered machine's session, and the owner's; SANDBOX never wakes one.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+
+import type { ManagedSandboxStopReason, PrismaClient } from '@prisma/client';
+import { Client } from 'pg';
+
+import { prismaClientFor } from '../prisma/prisma-client';
+import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
+import { turnStateOfWord } from '../sessions/session-turn-state';
+import { managedRunnerWorld } from '../test-support/managed-runner-world';
+import { parkedSandboxSession, sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
+import type { PersistentVolumeClaim, Pod } from './kube-client';
+import { SANDBOX_DEPLOYMENT_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
+import { managedRunnerWaitingWork, managedRunnerWork, sleepingRunnersWithDemand } from './managed-runner-work';
+import { SANDBOX_KEEP_DAYS, SANDBOX_TTL_OVER_MAX, SANDBOXES_OFF } from './sandbox-lifecycle';
+import { SANDBOX_NETWORK_UNPROVEN, SANDBOX_RUNTIME_MISSING, SANDBOX_STORAGE_MISSING } from './sandbox-readiness';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+/** The refusal `work` ends with: its HTTP status and its code. */
+async function refused(work: Promise<unknown>, status: number, code: string, says?: RegExp): Promise<void> {
+  await assert.rejects(work, (error: { getStatus?: () => number; getResponse?: () => unknown }) => {
+    assert.equal(error.getStatus?.(), status);
+    const body = error.getResponse?.() as { code?: string; message?: string };
+    assert.equal(body.code, code);
+    if (says) assert.match(body.message ?? '', says);
+    return true;
+  });
+}
+
+test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency: 1, timeout: 900_000 }, async (t) => {
+  const url = URL!;
+  assertCoordinatorPgUrlIsIsolated(url);
+  const sql = new Client({ connectionString: url, connectionTimeoutMillis: 5_000 });
+  await sql.connect();
+  const db: PrismaClient = prismaClientFor(url);
+  t.after(async () => {
+    await db.$disconnect().catch(() => undefined);
+    await sql.end().catch(() => undefined);
+  });
+  await verifyCoordinatorPgIdentity(sql);
+
+  /** A world whose readiness has passed: classes there, the canary passed. */
+  const readyWorld = async (options: Parameters<typeof sandboxWorld>[1] = {}) => {
+    const w = await sandboxWorld(db, options);
+    await w.sweepNow();
+    assert.equal(await w.readiness?.refusal(), null, 'ready');
+    return w;
+  };
+  /** The sandbox is STOPPED for `reason`, and nothing of its storage went (§6, §12.5). */
+  const stoppedKeepingStorage = async (w: SandboxWorld, id: string, reason: ManagedSandboxStopReason) => {
+    const stopped = await w.drive(id, 'STOPPED');
+    assert.equal(stopped.stopReason, reason);
+    assert.equal(w.runPodOf(id), undefined, 'its run Pod is gone');
+    const claim = w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', stopped.pvcName);
+    assert.ok(claim && !claim.metadata.deletionTimestamp, `${reason}: its volume is kept`);
+    assert.equal(stopped.reservedPods, 0, `${reason}: its compute is given back`);
+    assert.ok(stopped.reservedDiskGiB > 0, `${reason}: its Ceph bytes are still held`);
+    assert.equal(stopped.purgeAt?.getTime(), stopped.stoppedAt!.getTime() + SANDBOX_KEEP_DAYS * DAY, `${reason}: purged 30 days on`);
+    return stopped;
+  };
+
+  await t.test('(1) readiness: the RuntimeClass, the StorageClass and the canary refuse creates and wakes until they pass', async () => {
+    const w = await sandboxWorld(db);
+    const accountId = await w.account();
+    const create = () => w.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null, diskGiB: 1 });
+
+    await refused(create(), 503, SANDBOX_RUNTIME_MISSING, /not been checked/);
+
+    w.cluster.runtimeClasses.delete('gvisor');
+    w.canary.outcome = 'CANARY_FAILED: probe targets still connect after 1m0s: 10.0.0.1:6443';
+    await w.sweepNow();
+    await refused(create(), 503, SANDBOX_RUNTIME_MISSING, /RuntimeClass gvisor is not in the cluster/);
+
+    w.cluster.runtimeClasses.add('gvisor');
+    w.cluster.storageClasses.delete('sandbox-data-xfs');
+    w.later(MINUTE);
+    await w.sweepNow();
+    await refused(create(), 503, SANDBOX_STORAGE_MISSING, /StorageClass sandbox-data-xfs is not in the cluster/);
+
+    // Both classes there; the canary, admitted by the real webhook in its own shape, failed: the network is unproven.
+    w.cluster.storageClasses.add('sandbox-data-xfs');
+    w.later(MINUTE);
+    await w.sweepNow();
+    assert.ok(w.canary.pods.length >= 1, 'the canary ran');
+    await refused(create(), 503, SANDBOX_NETWORK_UNPROVEN, /probe targets still connect after 1m0s: 10\.0\.0\.1:6443/);
+    assert.ok(w.logs.some((l) => l.level === 'warn' && l.message.includes('SANDBOX_NETWORK_UNPROVEN: CANARY_FAILED')), 'the operator reads why');
+    for (const name of w.canary.pods) assert.equal(w.cluster.object('pods', name), undefined, 'a canary Pod is deleted once it has ended');
+
+    // A failed canary runs again at the next sweep; once it passes, sandboxes start.
+    w.canary.outcome = 'pass';
+    w.later(MINUTE);
+    await w.sweepNow();
+    assert.equal(await w.readiness!.refusal(), null);
+    const made = await create();
+    assert.equal(made.state, 'RESOLVING');
+
+    // It runs every 10 minutes, not every sweep.
+    const runs = w.canary.pods.length;
+    w.later(5 * MINUTE);
+    await w.sweepNow();
+    assert.equal(w.canary.pods.length, runs, 'not due 5 minutes on');
+    w.later(5 * MINUTE);
+    await w.sweepNow();
+    assert.equal(w.canary.pods.length, runs + 1, 'due 10 minutes after the last began');
+
+    // A wake is refused the same way: a canary that fails again.
+    const sessionId = await w.session(accountId);
+    const sandbox = await w.running(accountId, sessionId);
+    await w.lifecycle.stop(accountId, sandbox.id, 'AGENT');
+    await w.drive(sandbox.id, 'STOPPED');
+    w.canary.outcome = 'CANARY_FAILED: resolver 1.1.1.1:53 did not answer for one.one.one.one: i/o timeout';
+    w.later(10 * MINUTE);
+    await w.sweepNow();
+    await refused(w.lifecycle.wake({ accountId, sandboxId: sandbox.id, runsForSessionId: sessionId }), 503, SANDBOX_NETWORK_UNPROVEN, /resolver 1\.1\.1\.1:53 did not answer/);
+    w.canary.outcome = 'pass';
+    w.later(MINUTE);
+    await w.sweepNow();
+    assert.equal((await w.lifecycle.wake({ accountId, sandboxId: sandbox.id, runsForSessionId: sessionId })).state, 'WAKING');
+  });
+
+  await t.test("disk used: the sweep writes the supervisor's used bytes and the time while it runs, and a stop keeps them", async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const sandbox = await w.running(accountId, sessionId);
+    const pod = sandboxRunPodName(sandbox.id);
+    assert.equal((await db.managedSandbox.findUniqueOrThrow({ where: { id: sandbox.id } })).diskUsedBytes, null);
+
+    w.supervisors.set(pod, { commandsRunning: 1, disk: { usedBytes: 1_234_567_890, totalBytes: 3_000_000_000 } });
+    await w.sweepNow();
+    let row = await db.managedSandbox.findUniqueOrThrow({ where: { id: sandbox.id } });
+    assert.equal(row.diskUsedBytes, 1_234_567_890n);
+    assert.deepEqual(row.diskMeasuredAt, w.clock.now);
+
+    // A supervisor that does not report disk leaves the last value; a stop keeps it too.
+    w.supervisors.set(pod, { commandsRunning: 1 });
+    w.later(MINUTE);
+    await w.sweepNow();
+    await w.lifecycle.stop(accountId, sandbox.id, 'AGENT');
+    row = await db.managedSandbox.findUniqueOrThrow({ where: { id: sandbox.id } });
+    assert.equal(row.diskUsedBytes, 1_234_567_890n);
+    assert.ok(row.diskMeasuredAt && row.diskMeasuredAt < w.clock.now);
+  });
+
+  await t.test('(2) every stop reason is recorded with the volume kept, and a stopped sandbox wakes again', async () => {
+    const w = await readyWorld();
+    const off = await sandboxWorld(db, { sameDeploymentAs: w, enabled: false });
+    const made: Record<string, { accountId: string; sessionId: string; id: string }> = {};
+    const fresh = async (reason: string) => {
+      const accountId = await w.account();
+      const sessionId = await w.session(accountId);
+      const sandbox = await w.running(accountId, sessionId);
+      made[reason] = { accountId, sessionId, id: sandbox.id };
+      return made[reason];
+    };
+    const reasons: ManagedSandboxStopReason[] = [];
+    const check = async (reason: ManagedSandboxStopReason) => {
+      await stoppedKeepingStorage(w, made[reason].id, reason);
+      reasons.push(reason);
+    };
+
+    for (const reason of ['AGENT', 'OWNER', 'ADMIN'] as const) {
+      const s = await fresh(reason);
+      await w.lifecycle.stop(s.accountId, s.id, reason);
+      await check(reason);
+    }
+
+    let s = await fresh('SESSION_ENDED');
+    await db.session.update({ where: { id: s.sessionId }, data: { completedAt: new Date() } });
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: s.id, reason: 'SESSION_ENDED' }]);
+    await check('SESSION_ENDED');
+
+    s = await fresh('TTL');
+    w.supervisors.set(sandboxRunPodName(s.id), { commandsRunning: 1 });
+    w.later(120 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: s.id, reason: 'TTL' }]);
+    await check('TTL');
+
+    s = await fresh('IDLE');
+    w.later(15 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: s.id, reason: 'IDLE' }]);
+    await check('IDLE');
+
+    s = await fresh('ACCOUNT_DISABLED');
+    await db.user.update({ where: { id: s.accountId }, data: { disabledAt: new Date() } });
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: s.id, reason: 'ACCOUNT_DISABLED' }]);
+    await check('ACCOUNT_DISABLED');
+
+    // The switch turned off: another apiserver of the deployment, built with it off, sweeps.
+    s = await fresh('SWITCHED_OFF');
+    assert.deepEqual((await off.sweepNow()).stopped, [{ id: s.id, reason: 'SWITCHED_OFF' }]);
+    await check('SWITCHED_OFF');
+
+    // §12.12: a run Pod deleted by hand.
+    s = await fresh('LOST');
+    await w.cluster.deletePod(sandboxRunPodName(s.id));
+    await w.lifecycle.advance(s.id);
+    await check('LOST');
+
+    // T1b: killed at its memory limit.
+    s = await fresh('OUT_OF_MEMORY');
+    w.cluster.stopPod(sandboxRunPodName(s.id), 137, 'OOMKilled');
+    await w.lifecycle.advance(s.id);
+    await check('OUT_OF_MEMORY');
+
+    s = await fresh('NETWORK_UNCONFINED');
+    w.supervisors.set(sandboxRunPodName(s.id), { breaches: [{ target: '10.0.0.1:6443', at: w.clock.now.toISOString() }] });
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: s.id, reason: 'NETWORK_UNCONFINED' }]);
+    await check('NETWORK_UNCONFINED');
+
+    assert.deepEqual([...reasons].sort(), [
+      'ACCOUNT_DISABLED', 'ADMIN', 'AGENT', 'IDLE', 'LOST', 'NETWORK_UNCONFINED', 'OUT_OF_MEMORY', 'OWNER', 'SESSION_ENDED', 'SWITCHED_OFF', 'TTL',
+    ], "every stop reason of §6's table");
+    const stopReasons = (await sql.query<{ r: string }>(`SELECT unnest(enum_range(NULL::managed_sandbox_stop_reason))::text AS r`)).rows.map((r) => r.r).sort();
+    // NO_CAPACITY is not a sweep's stop: the namespace's quota refusing a wake leaves the sandbox STOPPED with it
+    // (sandbox-lifecycle.pg.spec.ts (9)).
+    assert.deepEqual(stopReasons, [...reasons, 'NO_CAPACITY'].sort(), 'and every reason the database knows');
+
+    // A stopped sandbox is woken with its volume: one stopped for being idle, from another session of its account.
+    w.canary.outcome = 'pass';
+    w.later(10 * MINUTE);
+    await w.sweepNow();
+    const idle = made.IDLE;
+    const other = await w.session(idle.accountId);
+    await w.lifecycle.wake({ accountId: idle.accountId, sandboxId: idle.id, runsForSessionId: other });
+    const woken = await w.drive(idle.id, 'RUNNING');
+    assert.equal(woken.runsForSessionId, other);
+    assert.equal(woken.pvcName, `sandbox-${idle.id}`);
+  });
+
+  await t.test('(3) a re-probe breach stops the sandbox and blocks creates and wakes on every apiserver until the canary passes again', async () => {
+    const w = await readyWorld();
+    const second = await readyWorld({ sameDeploymentAs: w });
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const breached = await w.running(accountId, sessionId);
+    const kept = await w.running(accountId, sessionId);
+    await w.lifecycle.stop(accountId, kept.id, 'AGENT');
+    await w.drive(kept.id, 'STOPPED');
+
+    w.supervisors.set(sandboxRunPodName(breached.id), { breaches: [{ target: '10.0.0.1:6443', at: w.clock.now.toISOString() }, { target: '192.168.1.5:22', at: w.clock.now.toISOString() }] });
+    w.canary.outcome = 'CANARY_FAILED: probe targets still connect after 1m0s: 10.0.0.1:6443';
+    w.later(MINUTE);
+    const report = await w.sweepNow();
+    assert.deepEqual(report.stopped, [{ id: breached.id, reason: 'NETWORK_UNCONFINED' }]);
+    const row = await w.row(breached.id);
+    assert.equal(row.networkBreachAt?.toISOString(), w.clock.now.toISOString());
+    assert.ok(w.logs.some((l) => l.level === 'error' && l.message.startsWith(`NETWORK_UNCONFINED: sandbox ${breached.id}`) && l.message.includes('10.0.0.1:6443, 192.168.1.5:22')), 'the operator\'s log names the sandbox and the targets');
+    await stoppedKeepingStorage(w, breached.id, 'NETWORK_UNCONFINED');
+
+    const create = (lifecycle: SandboxWorld['lifecycle']) => lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, diskGiB: 1 });
+    const wake = (lifecycle: SandboxWorld['lifecycle']) => lifecycle.wake({ accountId, sandboxId: kept.id, runsForSessionId: sessionId });
+    // This apiserver: its own breach, and its canary (which fails while the policy is gone).
+    await refused(create(w.lifecycle), 503, SANDBOX_NETWORK_UNPROVEN);
+    await refused(wake(w.lifecycle), 503, SANDBOX_NETWORK_UNPROVEN);
+    // The other apiserver passed its canary before the breach: the row's breach refuses there too.
+    await refused(create(second.lifecycle), 503, SANDBOX_NETWORK_UNPROVEN, new RegExp(`sandbox ${breached.id} reached a blocked address`));
+    await refused(wake(second.lifecycle), 503, SANDBOX_NETWORK_UNPROVEN);
+
+    // The policy back: each apiserver's next canary passes, and sandboxes start again.
+    w.canary.outcome = 'pass';
+    w.later(MINUTE);
+    await w.sweepNow();
+    assert.equal(await w.readiness!.refusal(), null);
+    await refused(create(second.lifecycle), 503, SANDBOX_NETWORK_UNPROVEN, /reached a blocked address/);
+    w.later(10 * MINUTE);
+    await second.sweepNow();
+    assert.equal(await second.readiness!.refusal(), null);
+    assert.equal((await wake(second.lifecycle)).state, 'WAKING');
+    assert.equal((await create(w.lifecycle)).state, 'RESOLVING');
+  });
+
+  await t.test('(4) TTL and idle: notices five minutes before, the 8-hour cap, and what counts as active', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+
+    // TTL: told 5 minutes before; extended within 8 hours, refused past it.
+    const ttl = await w.running(accountId, sessionId, { ttlMinutes: 60 });
+    w.supervisors.set(sandboxRunPodName(ttl.id), { commandsRunning: 1 });
+    w.later(54 * MINUTE);
+    await w.sweepNow();
+    assert.equal(w.told.length, 1, 'only the RUNNING notice so far');
+    w.later(MINUTE);
+    await w.sweepNow();
+    const ttlNotice = w.told.find((n) => n.key === `sandbox:${ttl.id}:ttl:${ttl.stopsAt!.getTime()}`);
+    assert.ok(ttlNotice, 'told five minutes before its TTL');
+    assert.equal(ttlNotice.sessionId, sessionId);
+    assert.match(ttlNotice.text, /stops at .*, in 5 minutes, when its TTL runs out\. Its files are kept\. Call sandbox_extend/);
+    await w.sweepNow();
+    assert.equal(w.told.filter((n) => n.key === ttlNotice.key).length, 1, 'once');
+    const extended = await w.lifecycle.extend(accountId, ttl.id, 360);
+    assert.equal(extended.stopsAt!.getTime(), ttl.runStartedAt!.getTime() + 420 * MINUTE);
+    await refused(w.lifecycle.extend(accountId, ttl.id, 61), 409, SANDBOX_TTL_OVER_MAX, /at most 8 hours from its start/);
+    const capped = await w.lifecycle.extend(accountId, ttl.id, 60);
+    assert.equal(capped.stopsAt!.getTime(), ttl.runStartedAt!.getTime() + 480 * MINUTE, 'up to 8 hours exactly');
+    w.later(420 * MINUTE);
+    await w.sweepNow();
+    assert.ok(w.told.some((n) => n.key === `sandbox:${ttl.id}:ttl:${capped.stopsAt!.getTime()}` && n.text.includes('It has had the 8 hours')), 'told again for the new stop time');
+    assert.equal((await w.row(ttl.id)).state, 'RUNNING');
+    w.later(5 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: ttl.id, reason: 'TTL' }]);
+    await stoppedKeepingStorage(w, ttl.id, 'TTL');
+
+    // Idle (S12): every kind of activity holds it; idle 15 minutes, it stops, told at 10.
+    const idle = await w.running(accountId, sessionId);
+    const pod = sandboxRunPodName(idle.id);
+    const holds = async (what: string, set: () => Promise<void>, unset: () => Promise<void>) => {
+      await set();
+      w.later(20 * MINUTE);
+      assert.deepEqual((await w.sweepNow()).stopped, [], `${what} keeps it running`);
+      assert.equal((await w.row(idle.id)).lastActiveAt?.toISOString(), w.clock.now.toISOString(), `${what}: active now`);
+      await unset();
+    };
+    await holds('a command running', async () => void w.supervisors.set(pod, { commandsRunning: 1 }), async () => void w.supervisors.delete(pod));
+    await holds('a client attached', async () => void w.supervisors.set(pod, { commands: [{ id: 'c1', state: 'ended', attached: 1 }] }), async () => void w.supervisors.delete(pod));
+    await holds('a turn of its session', async () => void (await db.session.update({ where: { id: sessionId }, data: { turnState: turnStateOfWord('RUNNING') } })),
+      async () => void (await db.session.update({ where: { id: sessionId }, data: { turnState: turnStateOfWord('AWAITING_INPUT') } })));
+    await holds('a job of its session', async () => void (await db.session.update({ where: { id: sessionId }, data: { runningBgJobs: ['bgj_tests'] } })),
+      async () => void (await db.session.update({ where: { id: sessionId }, data: { runningBgJobs: [] } })));
+    await holds('a supervisor that does not answer', async () => void w.supervisors.set(pod, { exitCode: 1 }),
+      async () => void w.supervisors.delete(pod));
+    const activeAt = (await w.row(idle.id)).lastActiveAt!;
+    w.later(9 * MINUTE);
+    await w.sweepNow();
+    assert.ok(!w.told.some((n) => n.key === `sandbox:${idle.id}:idle:${activeAt.getTime()}`), 'not told at 9 minutes');
+    w.later(MINUTE);
+    await w.sweepNow();
+    const idleNotice = w.told.find((n) => n.key === `sandbox:${idle.id}:idle:${activeAt.getTime()}`);
+    assert.ok(idleNotice, 'told at 10 idle minutes');
+    assert.match(idleNotice.text, /has been idle since .*It stops at .*, in 5 minutes, unless something runs in it\. Its files are kept/);
+    w.later(5 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: idle.id, reason: 'IDLE' }]);
+    await stoppedKeepingStorage(w, idle.id, 'IDLE');
+
+    // The owner's sandbox (S17): only its commands count, and nobody is told.
+    const owners = await w.running(accountId, null);
+    await db.session.update({ where: { id: sessionId }, data: { runningBgJobs: ['bgj_unrelated'] } });
+    const toldBefore = w.told.length;
+    w.later(15 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: owners.id, reason: 'IDLE' }]);
+    assert.equal(w.told.length, toldBefore, 'no session to tell');
+  });
+
+  await t.test('(5) the session is told when its sandbox runs, fails or runs out of memory', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const sandbox = await w.running(accountId, sessionId, { memoryMiB: 2048 });
+    await new Promise((resolve) => setImmediate(resolve));
+    const runningNotice = w.told.find((n) => n.key === `sandbox:${sandbox.id}:running:${sandbox.runStartedAt!.getTime()}`);
+    assert.ok(runningNotice);
+    assert.equal(runningNotice.sessionId, sessionId);
+    assert.match(runningNotice.text, new RegExp(`Sandbox ${sandbox.id} is running, postgres:17 \\(sha256:d{64}\\), until `));
+
+    w.cluster.stopPod(sandboxRunPodName(sandbox.id), 137, 'OOMKilled');
+    await w.lifecycle.advance(sandbox.id);
+    await new Promise((resolve) => setImmediate(resolve));
+    const oom = w.told.find((n) => n.key.startsWith(`sandbox:${sandbox.id}:oom:`));
+    assert.equal(oom?.text, `Sandbox ${sandbox.id} ran out of memory at 2 GiB and stopped; its files are kept. Wake it with more memory (sandbox_wake memoryGiB, up to 8 GiB).`);
+
+    // A create that fails at its deadline: the session is told why.
+    const stalled = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    await w.drive(stalled.id, 'UNPACKING');
+    w.later(30 * MINUTE);
+    await w.lifecycle.advance(stalled.id);
+    await new Promise((resolve) => setImmediate(resolve));
+    const failed = w.told.find((n) => n.key.startsWith(`sandbox:${stalled.id}:failed:`));
+    assert.match(failed?.text ?? '', new RegExp(`^Sandbox ${stalled.id} failed: UNPACKING did not finish within its deadline`));
+  });
+
+  await t.test('(6) orphans: a Pod no row knows is deleted after 10 minutes; a PVC no row holds is reported and kept', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const stopped = await w.running(accountId, null);
+    await w.lifecycle.stop(accountId, stopped.id, 'AGENT');
+    await w.drive(stopped.id, 'STOPPED');
+    const live = await w.running(accountId, null);
+    w.supervisors.set(sandboxRunPodName(live.id), { commandsRunning: 1 });
+
+    // Objects made by hand, past the webhook (as on a cluster where it was off): labelled as this deployment's sandboxes.
+    const admission = w.cluster.admission;
+    w.cluster.admission = undefined;
+    const labels = (deployment: string, id: string) => ({ 'app.kubernetes.io/name': 'orbit-sandbox', [SANDBOX_DEPLOYMENT_LABEL]: deployment, 'orbit.dev/sandbox': id, 'orbit.dev/sandbox-pod': 'run' });
+    const handPod = (name: string, deployment: string, id: string): Pod => ({
+      apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace: w.sandbox.context.namespace, labels: labels(deployment, id) }, spec: { containers: [{ name: 'x', image: 'busybox' }] },
+    });
+    const nobody = randomUUID();
+    await w.cluster.submitPod(handPod(sandboxRunPodName(nobody), w.profile.environmentId, nobody), { username: 'operator' });
+    await w.cluster.submitPod(handPod(sandboxRunPodName(stopped.id), w.profile.environmentId, stopped.id), { username: 'operator' });
+    await w.cluster.submitPod(handPod('sandbox-hand-made', w.profile.environmentId, nobody), { username: 'operator' });
+    const elsewhere = randomUUID();
+    await w.cluster.submitPod(handPod(sandboxRunPodName(elsewhere), 'another-deployment', elsewhere), { username: 'operator' });
+    const handClaim = (name: string, deployment: string): PersistentVolumeClaim => ({
+      apiVersion: 'v1', kind: 'PersistentVolumeClaim',
+      metadata: { name, namespace: w.sandbox.context.namespace, labels: { 'app.kubernetes.io/name': 'orbit-sandbox', [SANDBOX_DEPLOYMENT_LABEL]: deployment, 'orbit.dev/sandbox': nobody } },
+      spec: { accessModes: ['ReadWriteOnce'], storageClassName: 'sandbox-data-xfs', resources: { requests: { storage: '1Gi' } } },
+    });
+    await w.kube.persistentVolumeClaims.create(handClaim(`sandbox-${nobody}`, w.profile.environmentId));
+    await w.kube.persistentVolumeClaims.create(handClaim(`sandbox-${elsewhere}`, 'another-deployment'));
+    w.cluster.admission = admission;
+    const orphans = [sandboxRunPodName(nobody), sandboxRunPodName(stopped.id), 'sandbox-hand-made'];
+
+    const first = await w.sweepNow();
+    assert.deepEqual(first.orphanPodsDeleted, [], 'not at first sight');
+    assert.deepEqual(first.orphanPvcsReported, [`sandbox-${nobody}`]);
+    w.later(9 * MINUTE + 59_000);
+    assert.deepEqual((await w.sweepNow()).orphanPodsDeleted, [], 'not within the grace');
+    w.later(1_000);
+    assert.deepEqual((await w.sweepNow()).orphanPodsDeleted.sort(), [...orphans].sort(), 'after 10 minutes');
+    for (const name of orphans) assert.equal(w.cluster.object('pods', name), undefined, `${name} is gone`);
+    assert.ok(w.cluster.object('pods', sandboxRunPodName(elsewhere)), "another deployment's Pod is not this sweep's");
+    assert.ok(w.runPodOf(live.id), "a running sandbox's own Pod is known");
+    assert.ok(w.cluster.object('persistentvolumeclaims', `sandbox-${stopped.id}`), "the stopped sandbox's volume is untouched");
+
+    // The PVC: reported once, with its labels and age, and never deleted; 31 days on, purges and all, still there.
+    w.later(31 * DAY);
+    await w.lifecycle.purgeExpired();
+    await w.sweepNow();
+    await w.sweepNow();
+    assert.ok(w.cluster.object('persistentvolumeclaims', `sandbox-${nobody}`), 'the orphan PVC is never deleted');
+    assert.ok(w.cluster.object('persistentvolumeclaims', `sandbox-${elsewhere}`), "another deployment's PVC is not this sweep's");
+    assert.equal(w.cluster.calls.filter((c) => c.op === 'delete' && c.kind === 'persistentvolumeclaims' && c.name === `sandbox-${nobody}`).length, 0);
+    const reports = w.logs.filter((l) => l.message.includes(`PVC sandbox-${nobody} carries this deployment's label but no sandbox holds it`));
+    assert.equal(reports.length, 1, 'reported once');
+    assert.match(reports[0].message, new RegExp(`labels app\\.kubernetes\\.io/name=orbit-sandbox, orbit\\.dev/deployment=${w.profile.environmentId}, orbit\\.dev/sandbox=${nobody}; \\d+ minutes old\\)\\. It is left in place`));
+    assert.equal((await w.row(stopped.id)).state, 'PURGED', 'the stopped sandbox was purged on its date, its own volume with it');
+  });
+
+  await t.test('(7) the switch off: nothing starts, everything running stops, and the purge goes on', async () => {
+    const on = await readyWorld();
+    const accountId = await on.account();
+    const sessionId = await on.session(accountId);
+    const running = await on.running(accountId, sessionId);
+    const stopped = await on.running(accountId, sessionId);
+    await on.lifecycle.stop(accountId, stopped.id, 'AGENT');
+    await on.drive(stopped.id, 'STOPPED');
+    const starting = await on.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', diskGiB: 1 });
+    await on.drive(starting.id, 'UNPACKING');
+
+    const off = await sandboxWorld(db, { sameDeploymentAs: on, enabled: false });
+    const callsBefore = on.cluster.calls.length;
+    const canariesBefore = on.canary.pods.length;
+    await refused(off.lifecycle.create({ accountId, createdBySessionId: null, runsForSessionId: null, createdByRunnerId: null }), 404, SANDBOXES_OFF, /This Orbit server has no sandboxes\./);
+    await refused(off.lifecycle.wake({ accountId, sandboxId: stopped.id, runsForSessionId: sessionId }), 404, SANDBOXES_OFF);
+    const report = await off.sweepNow();
+    assert.deepEqual(report.stopped.map((s) => s.id).sort(), [running.id, starting.id].sort());
+    assert.ok(report.stopped.every((s) => s.reason === 'SWITCHED_OFF'));
+    assert.equal(on.cluster.calls.slice(callsBefore).filter((c) => c.op === 'getClusterClass').length, 0, 'no readiness read while off');
+    assert.equal(on.canary.pods.length, canariesBefore, 'no canary while off');
+    await stoppedKeepingStorage(off, running.id, 'SWITCHED_OFF');
+    const failed = await off.drive(starting.id, 'FAILED');
+    assert.match(failed.failure ?? '', /stopped \(SWITCHED_OFF\) before it first ran/);
+    for (let i = 0; i < 3; i += 1) await off.lifecycle.advance(starting.id);
+    assert.equal(off.cluster.object('persistentvolumeclaims', `sandbox-${starting.id}`), undefined, 'one that never ran keeps no volume');
+    off.later(SANDBOX_KEEP_DAYS * DAY + MINUTE);
+    assert.ok((await off.lifecycle.purgeExpired()).includes(stopped.id), 'purged on its date with the switch off');
+  });
+
+  await t.test('(8) runner sleep: SANDBOX holds a managed runner awake only while it runs for one of its sessions', async () => {
+    const insertSandbox = async (accountId: string, runsForSessionId: string | null, state: 'RUNNING' | 'STOPPED') => {
+      const id = randomUUID();
+      const holds = state === 'RUNNING' ? 1 : 0;
+      await db.managedSandbox.create({
+        data: {
+          id, accountId, runsForSessionId, deploymentId: 'sleep-spec', imageRef: 'postgres:17', pvcName: `sandbox-${id}`, cpu: 1000, memoryMiB: 4096, diskGiB: 10,
+          state, reservedCpu: 1000 * holds, reservedMemoryMiB: 4096 * holds, reservedEphemeralMiB: 1024 * holds, reservedPods: holds, reservedAttachments: holds, reservedDiskGiB: 10,
+        },
+      });
+      return id;
+    };
+    const parkedSession = (ownerId: string, runnerId: string) => parkedSandboxSession(db, ownerId, runnerId);
+    const w = managedRunnerWorld(db);
+
+    // Running for one of its sessions: awake.
+    const busy = await w.readyRunner('sbx-running');
+    const busySession = await parkedSession(busy.ownerId, busy.mapping.runnerId);
+    const runningId = await insertSandbox(busy.ownerId, busySession, 'RUNNING');
+    assert.deepEqual(await managedRunnerWork(w.prisma, busy.mapping.runnerId), ['SANDBOX']);
+    w.advance(w.profile.lifecycle.idleSeconds * 1000 + 1_000);
+    await w.heartbeat(busy.mapping.runnerId, { idleSeconds: w.profile.lifecycle.idleSeconds + 1 });
+    assert.equal(await w.primary.reconcile(busy.mapping.id), 'READY', 'a sandbox running for its session keeps it awake');
+    // Stopped: it sleeps.
+    await db.managedSandbox.update({ where: { id: runningId }, data: { state: 'STOPPED', reservedCpu: 0, reservedMemoryMiB: 0, reservedEphemeralMiB: 0, reservedPods: 0, reservedAttachments: 0 } });
+    assert.deepEqual(await managedRunnerWork(w.prisma, busy.mapping.runnerId), []);
+    assert.equal((await w.putToSleep(busy.ownerId)).managementState, 'SLEEPING', 'a stopped sandbox holds nothing awake');
+
+    // Running for a registered machine's session of the same account: the managed runner sleeps.
+    const machine = await w.readyRunner('sbx-machine');
+    await insertSandbox(machine.ownerId, await parkedSandboxSession(db, machine.ownerId), 'RUNNING');
+    assert.deepEqual(await managedRunnerWork(w.prisma, machine.mapping.runnerId), []);
+    assert.equal((await w.putToSleep(machine.ownerId)).managementState, 'SLEEPING', "a registered machine's sandbox holds no managed runner");
+
+    // Running for the owner, with no session (S17): it sleeps.
+    const owner = await w.readyRunner('sbx-owner');
+    await parkedSession(owner.ownerId, owner.mapping.runnerId);
+    await insertSandbox(owner.ownerId, null, 'RUNNING');
+    assert.deepEqual(await managedRunnerWork(w.prisma, owner.mapping.runnerId), []);
+    assert.equal((await w.putToSleep(owner.ownerId)).managementState, 'SLEEPING', "the owner's sandbox holds no managed runner");
+
+    // Never waking work: a sleeping runner with a sandbox running for its session is not woken for it.
+    await insertSandbox(busy.ownerId, busySession, 'RUNNING');
+    assert.deepEqual(await managedRunnerWork(w.prisma, busy.mapping.runnerId), ['SANDBOX']);
+    assert.deepEqual(await managedRunnerWaitingWork(w.prisma, busy.mapping.runnerId), [], 'not WAKING_WORK');
+    assert.ok(!(await sleepingRunnersWithDemand(w.prisma, 1000)).includes(busy.mapping.runnerId), 'the sweep does not wake it');
+  });
+});

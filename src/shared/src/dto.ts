@@ -2910,6 +2910,10 @@ export interface RunnerEngineUpdate {
    *  pass for being busy, or exits 0 while writing to a copy nothing execs. */
   behindSince?: string;
   message?: string;
+  /** The last update left this engine unable to start, and the runner could not reinstall it or put
+   *  the previous version back (src/runner-go/engine_repair.go). Every session on it fails until it
+   *  is reinstalled; the runner stops sending it once the engine starts again. */
+  broken?: boolean;
 }
 
 /**
@@ -3761,6 +3765,11 @@ export interface ClaimedSession {
    *  (ORBIT_MANAGED_RUNNER_BROWSER_ENABLED with managed runners on, managed-runner-browser-gate.ts). Injected as
    *  ORBIT_BROWSER=on so `orbit mcp` and the CLI offer the browser tools; absent, they are not there at all. */
   browserEnabled?: boolean;
+  /** Present, and true, only while Orbit Cloud sandboxes are switched on on this server
+   *  (ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend,
+   *  managed-runner-sandbox-gate.ts). Injected as ORBIT_SANDBOX=on so `orbit mcp` and the CLI offer the sandbox tools;
+   *  absent, they are not there at all. */
+  sandboxEnabled?: boolean;
   /** Present, and true, only when this session's Agent may not start a workflow: its Workflows switch is off, or its
    *  SubAgents are (docs/subagent-workflow-design.md §9 D2). Injected as ORBIT_WORKFLOWS=off so `orbit mcp` leaves out
    *  the `workflow` tool; `delegate` is not affected. Absent means on. */
@@ -4284,6 +4293,8 @@ export interface ReclaimSession {
   wikiDisabled?: boolean;
   /** The Orbit Cloud browser switched on, cf. ClaimedSession.browserEnabled. */
   browserEnabled?: boolean;
+  /** The Orbit Cloud sandboxes switched on, cf. ClaimedSession.sandboxEnabled. */
+  sandboxEnabled?: boolean;
   /** Workflows not on for the session's Agent, cf. ClaimedSession.workflowsDisabled. */
   workflowsDisabled?: boolean;
   /** A scheduled task's run, cf. ClaimedSession.scheduleRun. */
@@ -5334,4 +5345,43 @@ export interface IntegrationJobResultResponse {
   receiptIds: string[];
   /** The exception item a failure opened, when it opened one. */
   openItemId: string | null;
+}
+
+/** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
+export type SandboxState =
+  | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
+  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED';
+
+/** Why a sandbox stopped (§6); the stop always keeps the storage. */
+export type SandboxStopReason =
+  | 'AGENT' | 'OWNER' | 'ADMIN' | 'SESSION_ENDED' | 'TTL' | 'IDLE' | 'ACCOUNT_DISABLED' | 'SWITCHED_OFF' | 'LOST'
+  | 'OUT_OF_MEMORY' | 'NETWORK_UNCONFINED'
+  /** A wake the cluster had no room for (SANDBOX_NO_CAPACITY): stopped again, its storage kept. */
+  | 'NO_CAPACITY';
+
+/**
+ * One sandbox of the account as `GET /sandboxes` (the owner's door) and `GET /runner/sandboxes` answer it
+ * (apiserver managed-runners/sandbox-control.ts `SandboxView`, ids public). `diskUsedBytes` is a decimal string
+ * (a BigInt on the server) and null until the supervisor has measured the disk; `runsForSessionId` is null for a
+ * sandbox the owner made or woke from their own terminal (S17); `stopsAt` is set while it runs, `purgeAt` once it
+ * has stopped.
+ */
+export interface SandboxView {
+  id: string;
+  state: SandboxState;
+  imageRef: string;
+  imageDigest: string | null;
+  cpuMillis: number;
+  memoryMiB: number;
+  diskGiB: number;
+  runsForSessionId: string | null;
+  createdBySessionId: string | null;
+  ttlMinutes: number;
+  stopsAt: string | null;
+  stopReason: SandboxStopReason | null;
+  purgeAt: string | null;
+  diskUsedBytes: string | null;
+  failure: string | null;
+  seedFailure: string | null;
+  createdAt: string;
 }

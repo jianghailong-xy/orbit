@@ -346,6 +346,10 @@ type EngineUpdateReport struct {
 	// of them tells you the CLI is three versions behind the models it is being handed.
 	BehindSince string `json:"behindSince,omitempty"`
 	Message     string `json:"message,omitempty"`
+	// The last update left this engine unable to start and the runner could not repair it
+	// (engine_repair.go): every session on the engine fails until somebody reinstalls it, which is a
+	// warning for the machine page, not an update the next pass will quietly retry.
+	Broken bool `json:"broken,omitempty"`
 }
 
 // SessionLiveState is one running session's live worktree state, reported each heartbeat
@@ -1704,6 +1708,10 @@ type ClaimedSession struct {
 	// ORBIT_MANAGED_RUNNER_BROWSER_ENABLED with managed runners on); injected as ORBIT_BROWSER=on, which is what puts the
 	// browser tools in the MCP server and `orbit browser` in the CLI (browser_tools.go). Absent means off: absent tools.
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
+	// SandboxEnabled is set while Orbit Cloud sandboxes are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend); the tools that act on it
+	// come with the sandbox tasks. Absent means off: absent tools.
+	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
 	// WorkflowsDisabled is set when the session's Agent may not start a workflow: its Workflows switch is off, or its
 	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
 	// (subagent_workflow.go); delegate is not affected. Absent means on.
@@ -1973,6 +1981,8 @@ type ReclaimSession struct {
 	DocumentsDisabled bool `json:"documentsDisabled,omitempty"`
 	// BrowserEnabled, cf. ClaimedSession.BrowserEnabled, said on reclaim for the same reason.
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
+	// SandboxEnabled, cf. ClaimedSession.SandboxEnabled, said on reclaim for the same reason.
+	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// ScheduleRun, cf. ClaimedSession.ScheduleRun.
