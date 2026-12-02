@@ -4,8 +4,9 @@
 # the report come back as the `macos-web-parity` artifact; the report is also the run's summary.
 # docs/mocks/macos-web-alignment/parity/README.md says how to read it and how to accept a new baseline.
 #
-# A web UI change (src/web/src/**) landing on main or on the project line runs it too, and when that run reports new
-# drift, parity/file-task.mjs files an Orbit task for an agent to align the Mac side (the report, the pictures and the
+# A change to the web UI (src/web/src/**), the Mac app's sources or the accepted baseline landing on main or on the
+# project line runs it too (a Mac or baseline change gives the report after an alignment lands), and when that run
+# reports new drift, parity/file-task.mjs files an Orbit task for an agent to align the Mac side (the report, the pictures and the
 # Swift files each page uses). It authenticates with the repository secret ORBIT_PARITY_TOKEN, a personal access token
 # with tasks:read and tasks:write only. Probe-branch runs never file a task.
 name: macOS vs web parity
@@ -17,7 +18,7 @@ on:
         description: "Comma-separated page keys (harness/pages.mjs); empty for every page"
         default: ""
   # Until this file is on the default branch, workflow_dispatch cannot start it; a push to a probe branch can.
-  # On main and the project line only a push that changes src/web/src/** goes on to the Mac (job `web-change`).
+  # On main and the project line only a push that changes the paths `web-change` lists goes on to the Mac.
   push:
     branches: ["probe/macos-web-parity-*", "main", "project/macos-client-matches-the-web-354BGRo4"]
 
@@ -36,7 +37,7 @@ env:
 
 jobs:
   web-change:
-    name: Did the push change the web UI?
+    name: Did the push change the web UI, the Mac app or the baseline?
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.diff.outputs.run }}
@@ -53,7 +54,7 @@ jobs:
           esac
           # A push whose earlier tip can't be read (a new or rewritten branch) runs the check rather than guessing.
           if ! git fetch --depth=1 origin "$BEFORE" 2>/dev/null; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- src/web/src)
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- src/web/src src/macos/OrbitApp/Sources docs/mocks/macos-web-alignment/parity/baseline)
           echo "$changed"
           [ -n "$changed" ] && echo "run=true" >> "$GITHUB_OUTPUT" || echo "run=false" >> "$GITHUB_OUTPUT"
 
