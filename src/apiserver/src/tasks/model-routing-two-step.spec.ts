@@ -18,6 +18,7 @@ import {
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
+import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 22, 8, 0);
@@ -60,7 +61,7 @@ function input(optimizeFor: ModelRoutingOptimizeFor, providers: SubagentProvider
     parent: { engine: 'claude', provider: 'claude', model: OPUS, effort: 'high' },
     providers, blockedProviders: [],
     engines: { claude: { installed: true }, codex: { installed: true }, kimi: { installed: true } },
-    modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, now: NOW,
+    modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, modelTiers: STARTING_MODEL_TIERS, now: NOW,
     ...over,
   };
 }

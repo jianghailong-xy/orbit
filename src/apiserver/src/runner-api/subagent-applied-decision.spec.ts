@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { routeSubagent, type SubagentProvider, type SubagentRoutingInput } from '../tasks/model-routing';
 import { appliedDecision, fallbackCandidates } from './subagent-run';
+import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
 
 const pool: SubagentProvider = {
   slug: 'codex-pool', billing: 'subscription', inScope: true, credential: { kind: 'pool', engine: 'codex' },
@@ -23,6 +24,7 @@ function route(providers: SubagentProvider[]) {
     parent: { engine: 'codex', provider: 'codex-pool', model: '', effort: null },
     providers, blockedProviders: [], engines: { claude: { installed: true }, codex: { installed: true } },
     modelCatalog: { codex: [{ value: 'gpt-6.2-sol', label: 'GPT' }] }, runtimeDefaultModels: { codex: 'gpt-6.2-sol' },
+    modelTiers: STARTING_MODEL_TIERS,
   };
   return routeSubagent(input);
 }

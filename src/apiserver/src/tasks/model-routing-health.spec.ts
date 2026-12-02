@@ -16,6 +16,7 @@ import {
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
+import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -55,7 +56,7 @@ function input(providers: SubagentProvider[], over: Partial<SubagentRoutingInput
     parent: { engine: 'claude', provider: 'claude', model: OPUS, effort: 'high' },
     providers, blockedProviders: [],
     engines: { claude: { installed: true }, codex: { installed: true } },
-    modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, now: NOW,
+    modelCatalog: CATALOG, runtimeDefaultModels: { codex: SOL }, modelTiers: STARTING_MODEL_TIERS, now: NOW,
     ...over,
   };
 }

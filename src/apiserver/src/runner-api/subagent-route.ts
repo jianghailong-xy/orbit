@@ -28,8 +28,9 @@ import { followsRuntimeCatalog, withPreset } from '../providers/preset-overlay';
 import { COMPATIBILITY_GUARD_SLUGS } from '../providers/providers.service';
 import {
   familyNewest,
-  familyTier,
+  lowestTier,
   MODEL_ROUTING_LEVELS,
+  modelTierRowOf,
   type BuiltinModelTiers,
   type ModelRoutingLevel,
   routeSubagent,
@@ -45,6 +46,7 @@ import {
   type RoutingHealthEntry,
 } from '../tasks/model-routing';
 import { subjectKey } from '../providers/account-health';
+import { modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
 import { engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
 import { readModelIdentities, type ModelSighting } from './model-identity';
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
@@ -80,19 +82,25 @@ interface KeyModelRow extends SubagentModelRow {
 }
 
 /** One model of a key's own list as a tier row: the tier its preset ships for it, else the one the owner set
- *  (model_provider.model_tiers), else its family's (familyTier), and its price. */
-function keyModelRow(model: ProviderPresetModel, shipped: readonly ProviderPresetModel[], ownerTiers: unknown): KeyModelRow {
+ *  (model_provider.model_tiers), else the lowest tier of its row of the model tier table (modelTierRowOf), and its
+ *  price. */
+function keyModelRow(
+  model: ProviderPresetModel,
+  shipped: readonly ProviderPresetModel[],
+  ownerTiers: unknown,
+  table: readonly ModelTierRow[],
+): KeyModelRow {
   const preset = shipped.find((entry) => entry.value === model.value);
   const set = ownerTiers && typeof ownerTiers === 'object' ? (ownerTiers as Record<string, unknown>)[model.value] : undefined;
   const owner = MODEL_TIERS.find((tier) => tier === set) ?? null;
-  const family = preset?.tier || owner ? null : familyTier(model.value);
+  const tabled = preset?.tier || owner ? null : lowestTier(modelTierRowOf(model.value, table));
   return {
     model: model.value,
     effort: null,
-    level: preset?.tier ?? owner ?? family,
+    level: preset?.tier ?? owner ?? tabled,
     outputPricePerMTok: model.outputPricePerMTok ?? preset?.outputPricePerMTok ?? null,
-    // A family's tier reads as the catalogue's, and stays the owner's to change.
-    source: preset?.tier || family ? 'catalogue' : owner ? 'owner' : null,
+    // The model tier table's tier reads as the catalogue's, and stays the owner's to change.
+    source: preset?.tier || tabled ? 'catalogue' : owner ? 'owner' : null,
     // The catalogue's word stands; a model it does not tier is the owner's to tier (docs/subagent-design.md §7).
     editable: !preset?.tier,
   };
@@ -207,8 +215,9 @@ export async function subagentRouteInput(
   }));
 
   const catalog = (runner?.modelCatalog ?? null) as RunnerModelCatalog | null;
+  const modelTiers = await modelTierTableOf(db as unknown as ModelTierDb).rows();
   const configured = await readConfiguredProviders(db, ownerId, {
-    catalog, planUsage: args.planUsage ?? null, now: reads.now, health: healthIndex,
+    catalog, modelTiers, planUsage: args.planUsage ?? null, now: reads.now, health: healthIndex,
   });
 
   const optimizeFor: ModelRoutingOptimizeFor = optimizeForOf(owner);
@@ -227,6 +236,7 @@ export async function subagentRouteInput(
     engines,
     modelCatalog: catalog,
     runtimeDefaultModels: sanitizeRuntimeDefaultModels(runner?.runtimeDefaultModels),
+    modelTiers,
     now: reads.now.getTime(),
     ...(Object.keys(ownerTiers).length > 0 ? { builtinModelTiers: ownerTiers } : {}),
     ...(args.runnerLabel ? { runnerLabel: args.runnerLabel } : {}),
@@ -251,8 +261,8 @@ interface ConfiguredProvider {
 async function readConfiguredProviders(
   db: Prisma.TransactionClient,
   ownerId: string,
-  { catalog, planUsage, now, health }: {
-    catalog: RunnerModelCatalog | null; planUsage: SubagentPlanUsageReader | null; now: Date;
+  { catalog, modelTiers, planUsage, now, health }: {
+    catalog: RunnerModelCatalog | null; modelTiers: readonly ModelTierRow[]; planUsage: SubagentPlanUsageReader | null; now: Date;
     /** Live account health by subject key; absent, every account reads healthy (the Tier column's view). */
     health?: ReadonlyMap<string, RoutingHealthEntry[]>;
   },
@@ -303,7 +313,7 @@ async function readConfiguredProviders(
           ? { engine, prices: catalogPrices(shipped, catalog, engine) }
           : {
             engine,
-            models: (Array.isArray(own) ? own : []).map((model) => keyModelRow(model, presetModels, row.modelTiers)),
+            models: (Array.isArray(own) ? own : []).map((model) => keyModelRow(model, presetModels, row.modelTiers, modelTiers)),
             defaultModel: overlaid.defaultModel,
           }
       )),
@@ -411,8 +421,11 @@ export async function subagentTierView(
     modelCatalog: (runner?.modelCatalog ?? null) as RunnerModelCatalog | null,
     runtimeDefaultModels: sanitizeRuntimeDefaultModels(runner?.runtimeDefaultModels),
     builtinModelTiers: ownerTiers,
+    modelTiers: await modelTierTableOf(db as unknown as ModelTierDb).rows(),
   };
-  const configured = await readConfiguredProviders(db, ownerId, { catalog: catalogInput.modelCatalog, planUsage: null, now });
+  const configured = await readConfiguredProviders(db, ownerId, {
+    catalog: catalogInput.modelCatalog, modelTiers: catalogInput.modelTiers, planUsage: null, now,
+  });
   // Display only (docs/subagent-design.md §7.1): read beside the tiers, never handed to routeSubagent.
   const tallies = await readModelQuality(db, ownerId, now);
   const labels = modelLabels([], catalogInput.modelCatalog);

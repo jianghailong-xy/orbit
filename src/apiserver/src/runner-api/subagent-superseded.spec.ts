@@ -5,6 +5,7 @@ import type { ModelQuality, ProviderModelTier, RunnerModelInfo } from '@orbit/sh
 
 import { subagentEngineRows } from '../tasks/model-routing';
 import { markSuperseded } from './subagent-route';
+import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
 
 const info = (...values: string[]): RunnerModelInfo[] =>
   values.map((value) => ({ value, label: value, reasoningLevels: ['low', 'medium', 'high', 'xhigh', 'max'] }));
@@ -20,7 +21,7 @@ const CURSOR = info('claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'grok
 /** The Tier column's models the way subagentTierView builds them: owner tiers applied to the engine rows. */
 function view(catalog: RunnerModelInfo[], owned: Record<string, 'S' | 'M' | 'L' | 'XL'> = {}): ProviderModelTier[] {
   const rows = subagentEngineRows({ engine: 'cursor' }, {
-    modelCatalog: { cursor: catalog } as never, runtimeDefaultModels: {}, builtinModelTiers: { cursor: owned },
+    modelCatalog: { cursor: catalog } as never, runtimeDefaultModels: {}, builtinModelTiers: { cursor: owned }, modelTiers: STARTING_MODEL_TIERS,
   });
   const models = new Map<string, ProviderModelTier>();
   for (const row of rows) {
@@ -55,7 +56,7 @@ test('an owner tier on an older model wins: it is tiered, not superseded', () =>
 });
 
 test('marking does not change the routing rows', () => {
-  const input = { modelCatalog: { cursor: CURSOR } as never, runtimeDefaultModels: {}, builtinModelTiers: {} };
+  const input = { modelCatalog: { cursor: CURSOR } as never, runtimeDefaultModels: {}, builtinModelTiers: {}, modelTiers: STARTING_MODEL_TIERS };
   const before = JSON.stringify(subagentEngineRows({ engine: 'cursor' }, input));
   const models = view(CURSOR);
   markSuperseded(models, CURSOR);

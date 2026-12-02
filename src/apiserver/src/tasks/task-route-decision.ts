@@ -574,7 +574,7 @@ export async function planTaskRunRoute(
   const skipped = history.findIndex((run) => !run.notCounted);
   const last = skipped < 0 ? undefined : history[skipped];
   const passedOver = skipped < 0 ? history : history.slice(0, skipped);
-  const lastLevel = last ? priorLevel(last, env.runtime) : null;
+  const lastLevel = last ? priorLevel(last, env.runtime, pool.modelTiers) : null;
   const escalatedFrom = decision.level && lastLevel && last?.outcome !== 'OK'
     && MODEL_ROUTING_LEVELS.indexOf(decision.level) > MODEL_ROUTING_LEVELS.indexOf(lastLevel)
     ? lastLevel

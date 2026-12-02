@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   ENGINE_QUOTA_LIMIT,
   MODEL_ROUTING_POLICY_VERSION,
+  priorLevel,
   routeTaskRun,
   type ModelRoutingDecision,
   type ModelRoutingEngineState,
@@ -13,6 +14,7 @@ import {
   type SubagentProvider,
   type SubagentRoutingInput,
 } from './model-routing';
+import { STARTING_MODEL_TIERS } from '../test-support/starting-model-tiers';
 
 const SONNET = 'claude-sonnet-5-5';
 const OPUS = 'claude-opus-5-5';
@@ -69,6 +71,7 @@ function poolOf(value: ModelRoutingInput): SubagentRoutingInput {
     parent: { engine: own, provider: value.baseline.provider, model: '', effort: null },
     providers, blockedProviders: [], engines: null,
     modelCatalog: catalog, runtimeDefaultModels: value.environment.runtimeDefaultModels ?? null,
+    modelTiers: STARTING_MODEL_TIERS,
   };
 }
 
@@ -258,8 +261,10 @@ test('prior decision tier takes precedence over the actual model, including shad
   assert.equal(route(value).level, 'M');
 });
 
-for (const [model, expected] of [[SONNET, 'L'], [OPUS, 'XL'], ['sonnet', 'L'], ['opus', 'XL']] as const) {
-  test(`without a decision tier the actual ${model} family determines escalation`, () => {
+// The lowest tier of the model's row of the table (docs/model-tier-table-design.md §5): Sonnet 5.5 serves S and M, so
+// its run counts as S; a Cursor variant is its model's row.
+for (const [model, expected] of [[SONNET, 'M'], [OPUS, 'XL'], ['claude-opus-5-5[context=1m]', 'XL'], ['kimi-code/k3', 'M']] as const) {
+  test(`without a decision tier the table row of ${model} determines escalation`, () => {
     const value = input();
     value.history = [{ ordinal: 1, status: 'FAILED', outcome: 'FAILED', level: null, model }];
     const result = route(value);
@@ -268,6 +273,19 @@ for (const [model, expected] of [[SONNET, 'L'], [OPUS, 'XL'], ['sonnet', 'L'], [
     assert.ok(result.reasons.some((reason) => reason.startsWith(`[escalate] Run 1 used ${label}, which counts as tier`)));
   });
 }
+
+test('priorLevel reads the table: a row\'s lowest tier, an Antigravity level dropped, no row no tier', () => {
+  const run = (model: string, runtime?: string): ModelRoutingRun => ({ ordinal: 1, status: 'FAILED', level: null, model, runtime });
+  assert.equal(priorLevel(run(SONNET), 'claude', STARTING_MODEL_TIERS), 'S');
+  assert.equal(priorLevel(run('claude-fable-5-2'), 'claude', STARTING_MODEL_TIERS), 'L');
+  assert.equal(priorLevel(run('kimi-k3.1-pro'), 'cursor', STARTING_MODEL_TIERS), 'L');
+  assert.equal(priorLevel(run('gemini-4-neon-high', 'antigravity'), 'claude', STARTING_MODEL_TIERS), 'L');
+  // A retired alias and a version the table has no row for are no tier, whatever their name starts with.
+  assert.equal(priorLevel(run('opus'), 'claude', STARTING_MODEL_TIERS), null);
+  assert.equal(priorLevel(run('claude-opus-5-6'), 'claude', STARTING_MODEL_TIERS), null);
+  // The table is what decides: with no row, the same Sonnet run has no tier.
+  assert.equal(priorLevel(run(SONNET), 'claude', []), null);
+});
 
 for (const [effort, expected] of [['low', 'M'], ['medium', 'L'], ['high', 'XL'], ['xhigh', 'XL']] as const) {
   test(`Codex actual effort ${effort} determines its prior tier`, () => {

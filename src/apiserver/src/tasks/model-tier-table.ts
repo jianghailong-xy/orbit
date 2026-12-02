@@ -129,3 +129,17 @@ function toRow(row: Awaited<ReturnType<ModelTierDb['modelTier']['findMany']>>[nu
     updatedAt: row.updatedAt,
   };
 }
+
+/** One table per client: the apiserver's one PrismaService keeps one copy for the process; a transaction's client,
+ *  which lives for that transaction only, reads the table once for it. */
+const TABLES = new WeakMap<ModelTierDb, ModelTierTable>();
+
+/** The copy of the table read through `db`, shared by every caller that reads through the same client. */
+export function modelTierTableOf(db: ModelTierDb): ModelTierTable {
+  let table = TABLES.get(db);
+  if (!table) {
+    table = new ModelTierTable(db);
+    TABLES.set(db, table);
+  }
+  return table;
+}
