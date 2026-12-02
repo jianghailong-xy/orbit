@@ -123,10 +123,12 @@ const lines = [
   ...(webFiles.length ? ['', 'Web files it touched:', '', ...webFiles.map((f) => `- \`${f}\``)] : []),
   '',
 ];
+let leftOut = 0;
 for (const p of pages) {
   const page = byKey[p.key];
   lines.push(`## ${p.title} (\`${p.key}\`)`, '');
   const detail = lines.join('\n').length < MAX_DETAIL;
+  if (!detail) leftOut++;
   for (const e of p.sizes.filter((s) => s.drift)) {
     lines.push(`${e.size}: **${e.verdict}**${detail ? '' : ' (details in report.md)'}`, '');
     if (!detail) continue;
@@ -143,6 +145,7 @@ for (const p of pages) {
   }
   lines.push(`Swift files that draw it (under \`${SWIFT_ROOT}/\`): ${(page?.swift ?? []).map((f) => `\`${f}\``).join(', ') || '(none listed)'}; shared by every page: ${SHARED_SWIFT.map((f) => `\`${f}\``).join(', ')}.`, '');
 }
+if (leftOut) lines.push(`**${leftOut} of ${pages.length} pages are listed without their regions, to keep this description short: the attached \`report.md\` has every page's regions in full.**`, '');
 lines.push(
   '## How to do it',
   '',
