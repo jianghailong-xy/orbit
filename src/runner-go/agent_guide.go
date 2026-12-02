@@ -338,6 +338,7 @@ var guideTopics = []guideTopic{
 			sandboxMemoryAdvice,
 			"Run services as root or on high ports: file capabilities are not kept. On your own machine, its Docker is usually faster when it has one.",
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
+			"When Orbit Cloud has no room, the sandbox says SANDBOX_NO_CAPACITY and nothing was stopped to make room: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Try again later.",
 		},
 		Done:    "bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.",
 		Related: []string{"finish-task"},

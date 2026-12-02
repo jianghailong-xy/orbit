@@ -15,14 +15,6 @@
     "sizeBytes": null
   },
   "storageClass": "sandbox-data-xfs",
-  "budget": {
-    "cpu": "REPLACE_ME",
-    "memory": "REPLACE_ME",
-    "ephemeralStorage": "REPLACE_ME",
-    "pods": null,
-    "attachments": null,
-    "storage": "REPLACE_ME"
-  },
   "sandboxBlockedCidrs": ["REPLACE_ME"],
   "sandboxProbeTargets": ["REPLACE_ME"],
   "sandboxResolvers": ["REPLACE_ME"],

@@ -61,7 +61,7 @@ export const SANDBOX_RESOLVERS_ENV = 'ORBIT_SANDBOX_RESOLVERS';
 
 /** The run Pod's grace (§4.3): the supervisor's 20 s wait and the volume's sync. */
 export const SANDBOX_TERMINATION_GRACE_SECONDS = 30;
-/** The canary's fixed amounts, which the sandboxes' budget and quota hold room for (Q8). */
+/** The canary's fixed amounts, which the operator leaves room for in the namespace's ResourceQuota (Q8). */
 export const SANDBOX_CANARY_RESOURCES = Object.freeze({ cpu: '100m', memory: '128Mi', 'ephemeral-storage': '64Mi' });
 /** The canary never lingers: it probes and exits, and the kubelet ends it at this deadline. */
 export const SANDBOX_CANARY_DEADLINE_SECONDS = 120;

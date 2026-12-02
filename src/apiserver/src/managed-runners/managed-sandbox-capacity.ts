@@ -2,38 +2,27 @@ import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ManagedSandbox } from '@prisma/client';
 
 import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
-import {
-  quantityUnits,
-  readCapacityPool,
-  releaseCapacity,
-  reserveCapacity,
-  shortDimensions,
-  syncCapacityPool,
-  type CapacityBudget,
-  type CapacityDimension,
-  type ComputeAmounts,
-  type StorageAmounts,
-} from './managed-runner-capacity';
-import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_CEILINGS, SANDBOX_SIZE_DEFAULTS, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
 
 /**
- * Orbit Cloud sandbox capacity (docs/sandbox-design.md §5): the sandboxes' share of the environment, what each
- * sandbox holds of it, and the per-account caps.
+ * Orbit Cloud sandbox admission (docs/sandbox-design.md §5): what each sandbox holds, and the per-account caps.
  *
- * The share is a row of the same table as the runners' (`managed_runner_capacity`), keyed by the sandbox
- * namespace, with every dimension the pool counts but active users, and the Ceph bytes of all kept sandboxes as
- * its storage. It is taken and given back by the runners' conditional UPDATEs (managed-runner-capacity.ts).
+ * Orbit keeps no total for the sandboxes. How much CPU, memory, storage, Pods and volumes all of them may hold
+ * together is the namespace's ResourceQuota `sandbox-budget`, which the cluster operator sets and Orbit neither
+ * writes nor reads; a Pod or a volume it refuses ends a create, or a wake, as SANDBOX_NO_CAPACITY
+ * (sandbox-lifecycle.ts). What one namespace's quota cannot say lives here: the caps per account and the size of
+ * each sandbox, under its ceilings.
  *
- * A sandbox records its own share in its `reserved_*` columns, in two halves:
+ * A sandbox records what it holds in its `reserved_*` columns, in two halves:
  *   compute (CPU, memory, ephemeral, one Pod, one attachment): taken on create and on wake, given back in the
  *   transaction that marks it STOPPED or FAILED;
- *   disk (its volume's Ceph bytes): taken on create, given back in the transaction that purges it, or that deletes
- *   the volume of a sandbox that failed before it first ran.
- * So a row holding compute is a running sandbox and a row holding disk is a kept one: the caps count those columns.
+ *   disk (its volume's size): taken on create, given back in the transaction that purges it, or that deletes the
+ *   volume of a sandbox that failed before it first ran.
+ * So a row holding compute is a running sandbox and a row holding disk is a kept one: the caps count those columns,
+ * and a sandbox's Pods are sized from them (managed-sandbox-pods.ts).
  *
  * Every create, wake, stop and delete of one account runs in `inSandboxAccount`, which takes a transaction advisory
- * lock on the account first. That order (account, then the sandbox row, then the pool row) is the only one.
+ * lock on the account first. That order (account, then the sandbox row) is the only one.
  */
 
 /** At most this many sandboxes of one account hold compute at once. */
@@ -46,15 +35,13 @@ export type { SandboxSize, SandboxSizes };
 
 const logger = new Logger('Sandboxes');
 
-const MIB = 2 ** 20;
-const GIB = 2 ** 30;
-
 /** pg_advisory_xact_lock namespace for the per-account sandbox serializer. */
 export const SANDBOX_LOCK_NAMESPACE = 4002020;
 
 export const SANDBOX_RUNNING_LIMIT = 'SANDBOX_RUNNING_LIMIT';
 export const SANDBOX_KEPT_LIMIT = 'SANDBOX_KEPT_LIMIT';
 export const SANDBOX_SIZE_OVER_CEILING = 'SANDBOX_SIZE_OVER_CEILING';
+/** The namespace's ResourceQuota refused a sandbox's Pod or volume (sandbox-lifecycle.ts). */
 export const SANDBOX_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
 export const SANDBOX_NOT_WAKEABLE = 'SANDBOX_NOT_WAKEABLE';
 
@@ -65,32 +52,6 @@ export interface ListedSandbox {
   state: ManagedSandbox['state'];
   /** When its storage is deleted; null while it has not stopped. */
   purgeAt: string | null;
-}
-
-/** The budget the sandbox profile states, as pool totals. Sandboxes count no active users and keep no headroom. */
-export function sandboxCapacityBudget(profile: Pick<ManagedRunnerProfile, 'sandbox'>): CapacityBudget {
-  const { budget } = profile.sandbox!;
-  const units = (quantity: string, scale: 'unit' | 'milli' = 'unit') => {
-    const value = quantityUnits(quantity, scale);
-    if (value === null) throw new Error(`not a countable quantity: ${JSON.stringify(quantity)}`);
-    return value;
-  };
-  return {
-    cpuMillis: units(budget.cpu, 'milli'),
-    memoryBytes: units(budget.memory),
-    ephemeralBytes: units(budget.ephemeralStorage),
-    pods: budget.pods,
-    attachments: budget.attachments,
-    activeUsers: 0,
-    storageUsableBytes: units(budget.storage),
-    storageHeadroomBytes: 0,
-  };
-}
-
-/** The sandbox pool row of this profile, created on first use and brought to its totals: its id. */
-export async function sandboxPool(db: Prisma.TransactionClient, profile: Pick<ManagedRunnerProfile, 'clusterKey' | 'sandbox'>): Promise<string> {
-  const location = { clusterKey: profile.clusterKey, namespace: profile.sandbox!.context.namespace };
-  return (await syncCapacityPool(db, location, sandboxCapacityBudget(profile))).id;
 }
 
 /** Run `work` as the only create, wake, stop or delete of this account's sandboxes. */
@@ -122,21 +83,6 @@ function computeOfSize(size: Pick<SandboxSize, 'cpuMillis' | 'memoryMiB'>, ephem
 
 const NO_COMPUTE = { reservedCpu: 0, reservedMemoryMiB: 0, reservedEphemeralMiB: 0, reservedPods: 0, reservedAttachments: 0 };
 
-function poolCompute(held: ReturnType<typeof computeOfSize>): ComputeAmounts {
-  return {
-    cpuMillis: held.reservedCpu,
-    memoryBytes: held.reservedMemoryMiB * MIB,
-    ephemeralBytes: held.reservedEphemeralMiB * MIB,
-    pods: held.reservedPods,
-    attachments: held.reservedAttachments,
-    activeUsers: 0,
-  };
-}
-
-function poolDisk(diskGiB: number): StorageAmounts {
-  return { durableBytes: diskGiB * GIB };
-}
-
 /** Refused, with §5's reason and, for a cap, the sandboxes holding it. Nothing was reserved or written. */
 function refuse(code: string, message: string, more: Record<string, unknown> = {}): never {
   throw new ConflictException({ code, message, ...more });
@@ -159,25 +105,6 @@ async function refuseAtRunningCap(tx: Prisma.TransactionClient, accountId: strin
     `An account runs at most ${SANDBOX_RUNNING_CAP} sandboxes at once, and ${running.length} are running. Stop one first.`,
     { sandboxes: running },
   );
-}
-
-const SHORT_NAMES: Record<CapacityDimension, string> = {
-  cpu: 'CPU',
-  memory: 'memory',
-  ephemeralStorage: 'temporary storage',
-  pods: 'Pods',
-  attachments: 'volume attachments',
-  activeUsers: 'active users',
-  storage: 'storage space',
-};
-
-/** Take both halves from the pool, or refuse naming what is short: a sandbox that does not fit is not queued. */
-async function takeFromPool(tx: Prisma.TransactionClient, poolId: string, compute: ComputeAmounts, disk: StorageAmounts | null): Promise<void> {
-  if (await reserveCapacity(tx, poolId, compute, disk)) return;
-  const pool = await readCapacityPool(tx, poolId);
-  const short = pool ? shortDimensions(pool, compute, disk) : [];
-  const what = short.length ? ` (${short.map((d) => SHORT_NAMES[d]).join(', ')})` : '';
-  refuse(SANDBOX_NO_CAPACITY, `Orbit Cloud has no room for this sandbox right now${what}. Nothing was stopped to make room.`, { short });
 }
 
 function checkCeilings(size: SandboxSize, ceilings: SandboxSize): void {
@@ -205,12 +132,12 @@ export type NewSandbox = Pick<
 > & Partial<SandboxSize>;
 
 /**
- * Admit a new sandbox: refuse one over a ceiling, a third running or a sixth kept, or one the pool has no room for;
- * otherwise write its row, RESOLVING, holding compute and disk. `poolId` is `sandboxPool`'s.
+ * Admit a new sandbox: refuse one over a ceiling, a third running or a sixth kept; otherwise write its row,
+ * RESOLVING, holding compute and disk. Whether the cluster has room is Kubernetes' to say, when the volume and the
+ * Pods are made.
  */
 export async function createSandbox(
   prisma: TransactionRunner<Prisma.TransactionClient>,
-  poolId: string,
   input: NewSandbox,
   sizes: SandboxSizes = sandboxSizes(undefined),
 ): Promise<ManagedSandbox> {
@@ -235,7 +162,6 @@ export async function createSandbox(
       );
     }
     const compute = computeOfSize(size, sizes.ephemeralMiB);
-    await takeFromPool(tx, poolId, poolCompute(compute), poolDisk(size.diskGiB));
     return tx.managedSandbox.create({
       data: { ...row, cpu: size.cpuMillis, memoryMiB: size.memoryMiB, diskGiB: size.diskGiB, ...compute, reservedDiskGiB: size.diskGiB },
     });
@@ -263,7 +189,6 @@ export interface SandboxWake {
  */
 export async function wakeSandbox(
   prisma: TransactionRunner<Prisma.TransactionClient>,
-  poolId: string,
   wake: SandboxWake,
   sizes: SandboxSizes = sandboxSizes(undefined),
 ): Promise<ManagedSandbox> {
@@ -279,7 +204,6 @@ export async function wakeSandbox(
     checkCeilings(size, sizes.ceilings);
     await refuseAtRunningCap(tx, wake.accountId);
     const compute = computeOfSize(size, sizes.ephemeralMiB);
-    await takeFromPool(tx, poolId, poolCompute(compute), null);
     return tx.managedSandbox.update({
       where: { id: found.id },
       data: {
@@ -307,30 +231,26 @@ export async function wakeSandbox(
  * True when it was given back now; false, with nothing changed, when it holds none or is in another state, so a
  * second release of the same compute does nothing.
  */
-export async function releaseSandboxCompute(tx: Prisma.TransactionClient, poolId: string, sandboxId: string): Promise<boolean> {
+export async function releaseSandboxCompute(tx: Prisma.TransactionClient, sandboxId: string): Promise<boolean> {
   const held = await tx.managedSandbox.findFirst({
     where: { id: sandboxId, reservedPods: { gt: 0 }, state: { in: ['STOPPED', 'FAILED', 'PURGED'] } },
   });
   if (!held) return false;
   // Compare-and-set on what was read: of two releases at once, one matches the row.
   const { count } = await tx.managedSandbox.updateMany({ where: { id: sandboxId, reservedPods: held.reservedPods }, data: NO_COMPUTE });
-  if (count === 0) return false;
-  await releaseCapacity(tx, poolId, poolCompute(held), null);
-  return true;
+  return count === 1;
 }
 
 /**
- * Give back a sandbox's Ceph bytes, in the transaction (`inSandboxAccount`'s) that purges it, or that deletes the
+ * Give back a sandbox's disk, in the transaction (`inSandboxAccount`'s) that purges it, or that deletes the
  * volume of one that FAILED before it first ran. A sandbox that has run and stopped or failed keeps them. True when
  * given back now; false, with nothing changed, otherwise.
  */
-export async function releaseSandboxDisk(tx: Prisma.TransactionClient, poolId: string, sandboxId: string): Promise<boolean> {
+export async function releaseSandboxDisk(tx: Prisma.TransactionClient, sandboxId: string): Promise<boolean> {
   const held = await tx.managedSandbox.findFirst({
     where: { id: sandboxId, reservedDiskGiB: { gt: 0 }, OR: [{ state: 'PURGED' }, { state: 'FAILED', hasRun: false }] },
   });
   if (!held) return false;
   const { count } = await tx.managedSandbox.updateMany({ where: { id: sandboxId, reservedDiskGiB: held.reservedDiskGiB }, data: { reservedDiskGiB: 0 } });
-  if (count === 0) return false;
-  await releaseCapacity(tx, poolId, null, poolDisk(held.reservedDiskGiB));
-  return true;
+  return count === 1;
 }

@@ -14,7 +14,7 @@ import type {
 import { KubeApiError, sandboxPodState, type KubeExec, type KubeObjectMeta, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerProfile, ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { sandboxSizes } from './sandbox-sizes';
-import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, sandboxPool, wakeSandbox } from './managed-sandbox-capacity';
+import { createSandbox, inSandboxAccount, releaseSandboxCompute, releaseSandboxDisk, SANDBOX_NO_CAPACITY, wakeSandbox } from './managed-sandbox-capacity';
 import {
   buildSandboxRunPod,
   buildSandboxUnpackPod,
@@ -59,7 +59,7 @@ import type { SandboxRefusal } from './sandbox-readiness';
  *   STOPPING      the run Pod deleted with its 30 s grace; past STOPPING's deadline, with none
  *   STOPPED       the volume kept, its compute given back, its purge date 30 days on
  *   WAKING        compute taken again (managed-sandbox-capacity.ts), the volume's old VolumeAttachment waited out, a
- *                 new run Pod on the same volume
+ *                 new run Pod on the same volume; one the namespace's ResourceQuota refuses is STOPPED again, as it was
  *   PURGED        the PVC deleted, and with it the RBD image (reclaimPolicy Delete); no Pod is ever started for it
  *
  * The rules every step keeps:
@@ -67,11 +67,14 @@ import type { SandboxRefusal } from './sandbox-readiness';
  *     object is made, and the admission webhook admits a Pod only while its row is in the state that makes it;
  *   - each state has a deadline (sandbox-deadlines.ts, profile values); past it the sandbox is FAILED with the state
  *     and the deadline in `failure`, except SEEDING (the seed fails, the sandbox runs) and STOPPING (no grace);
- *   - a failure before the first run deletes the volume and gives back its Ceph bytes; a failure in WAKING keeps it,
- *     to be woken again or purged on its date;
- *   - compute is given back in the transaction that marks a sandbox STOPPED, FAILED or PURGED, and Ceph bytes in the
+ *   - a failure before the first run deletes the volume and gives back its disk; a failure in WAKING keeps it, to be
+ *     woken again or purged on its date;
+ *   - the namespace's ResourceQuota refusing its volume or a Pod (403, "exceeded quota") is SANDBOX_NO_CAPACITY at once,
+ *     never a wait to its deadline and never LOST: a create is FAILED before its first run, so its volume goes; a wake
+ *     is STOPPED again with its volume kept (§5). Orbit keeps no total of its own to check first;
+ *   - compute is given back in the transaction that marks a sandbox STOPPED, FAILED or PURGED, and its disk in the
  *     account's transaction that records its volume's deletion, right after the API server accepted it: Kubernetes is
- *     never called inside a transaction (managed-sandbox-capacity.ts), so a row still holding its bytes in PURGED, or
+ *     never called inside a transaction (managed-sandbox-capacity.ts), so a row still holding its disk in PURGED, or
  *     FAILED before it ran, is one whose volume the next step deletes;
  *   - every write is a compare-and-set on the state it was read in, under the account's lock, so two apiservers, or a
  *     step and a stop, never both move a sandbox; every Kubernetes step is idempotent and is simply taken again.
@@ -136,8 +139,20 @@ export interface SandboxWakeRequest {
 
 type DeadlineState = 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'WAKING' | 'STOPPING';
 
-/** What a session is told without asking (§6): its sandbox is RUNNING or FAILED after a create or a wake, or it ran out of memory. */
-export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY';
+/**
+ * What a session is told without asking (§6): its sandbox is RUNNING or FAILED after a create or a wake, it ran out of
+ * memory, or the cluster had no room to wake it (NO_CAPACITY: STOPPED again, its storage kept).
+ */
+export type SandboxEvent = 'RUNNING' | 'FAILED' | 'OUT_OF_MEMORY' | 'NO_CAPACITY';
+
+/** What a sandbox the namespace's ResourceQuota refused says, in `failure`: no figure, and nothing was stopped (§5). */
+export const SANDBOX_NO_CAPACITY_FAILURE =
+  `${SANDBOX_NO_CAPACITY}: Orbit Cloud has no room for this sandbox right now. Nothing was stopped to make room.`;
+
+/** The namespace's ResourceQuota refused the object: 403 Forbidden, "exceeded quota: …" (Kubernetes' quota admission). */
+export function quotaRefused(error: unknown): error is KubeApiError {
+  return error instanceof KubeApiError && error.status === 403 && /exceeded quota/.test(error.message);
+}
 
 /** What the supervisor's `ctl status` says (T4, serve.go): its state, and every probe target a re-probe reached. */
 export interface SupervisorStatus {
@@ -157,7 +172,6 @@ export class SandboxLifecycle {
   readonly sandbox: ManagedRunnerSandboxProfile;
   private readonly now: () => Date;
   private readonly log: Pick<Logger, 'log' | 'warn' | 'error'>;
-  private pool?: Promise<string>;
   /** What each sandbox last waited on, said in its failure if its deadline passes. In memory: a hint, never a fact. */
   private readonly waiting = new Map<string, string>();
   /** Told when a sandbox wants a step now: a create, a wake, a stop. The worker sets it. */
@@ -193,15 +207,6 @@ export class SandboxLifecycle {
     this.readiness = options.readiness;
   }
 
-  /** The sandboxes' pool row of this environment (managed-sandbox-capacity.ts), made on first use. */
-  poolId(): Promise<string> {
-    this.pool ??= sandboxPool(this.prisma, this.profile).catch((error: unknown) => {
-      this.pool = undefined;
-      throw error;
-    });
-    return this.pool;
-  }
-
   // ---- the calls -------------------------------------------------------------------------------------------------
 
   /**
@@ -219,7 +224,7 @@ export class SandboxLifecycle {
     }
     const ttlMinutes = checkedTtl(request.ttlMinutes);
     const id = randomUUID();
-    const row = await createSandbox(this.prisma, await this.poolId(), {
+    const row = await createSandbox(this.prisma, {
       id,
       accountId: request.accountId,
       createdBySessionId: request.createdBySessionId,
@@ -242,7 +247,7 @@ export class SandboxLifecycle {
   /** sandbox_wake: compute again, at the size it asks for, and WAKING; the worker starts the run Pod. */
   async wake(request: SandboxWakeRequest): Promise<ManagedSandbox> {
     await this.mayStart();
-    const row = await wakeSandbox(this.prisma, await this.poolId(), {
+    const row = await wakeSandbox(this.prisma, {
       accountId: request.accountId,
       sandboxId: request.sandboxId,
       runsForSessionId: request.runsForSessionId,
@@ -260,7 +265,6 @@ export class SandboxLifecycle {
    * One that never ran is FAILED instead: a half-made sandbox is never kept (§6). Anything else is left as it is.
    */
   async stop(accountId: string, sandboxId: string, reason: ManagedSandboxStopReason): Promise<ManagedSandbox> {
-    const poolId = await this.poolId();
     const now = this.now();
     const row = await inSandboxAccount(this.prisma, accountId, async (tx) => {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
@@ -268,7 +272,7 @@ export class SandboxLifecycle {
       if (WITH_RUN_POD.includes(found.state)) {
         await this.move(tx, found, { state: 'STOPPING', stopReason: reason, stateDeadlineAt: deadlineOf(this.deadlines, 'STOPPING', now) });
       } else if (BEFORE_RUN.includes(found.state)) {
-        await this.failIn(tx, found, `${found.state}: stopped (${reason}) before it first ran.`, now, poolId);
+        await this.failIn(tx, found, `${found.state}: stopped (${reason}) before it first ran.`, now);
       }
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
     });
@@ -460,6 +464,10 @@ export class SandboxLifecycle {
       try {
         claim = await this.kube.persistentVolumeClaims.create(this.claimOf(row));
       } catch (error) {
+        if (quotaRefused(error)) {
+          await this.noCapacity(row, `its volume ${row.pvcName}`, error);
+          return true;
+        }
         if (!(error instanceof KubeApiError && error.status === 409)) throw error;
         claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
       }
@@ -611,7 +619,6 @@ export class SandboxLifecycle {
       this.waiting.set(row.id, late ? 'waiting for its run Pod to go after a delete with no grace' : 'waiting for its run Pod to stop');
       return true;
     }
-    const poolId = await this.poolId();
     const stopped = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
       const moved = await this.move(tx, row, {
         state: 'STOPPED',
@@ -621,7 +628,7 @@ export class SandboxLifecycle {
         stateDeadlineAt: null,
       });
       if (!moved) return false;
-      await releaseSandboxCompute(tx, poolId, row.id);
+      await releaseSandboxCompute(tx, row.id);
       await this.endExecs(tx, row.id, execEndOf(row.stopReason), now);
       return true;
     });
@@ -653,7 +660,6 @@ export class SandboxLifecycle {
 
   /** A purge (EXPIRED) or a delete: PURGED, compute given back if it held some, then its Pods and volume deleted. */
   private async purge(accountId: string, sandboxId: string, reason: ManagedSandboxPurgeReason, now: Date): Promise<ManagedSandbox> {
-    const poolId = await this.poolId();
     const row = await inSandboxAccount(this.prisma, accountId, async (tx) => {
       const found = await tx.managedSandbox.findFirst({ where: { id: sandboxId, accountId, deploymentId: this.deploymentId } });
       if (!found) throw new NotFoundException('sandbox not found');
@@ -670,7 +676,7 @@ export class SandboxLifecycle {
         ...(running && found.hasRun ? { stopReason: stopReasonOfPurge(reason), stoppedAt: now } : {}),
       });
       if (moved && running) {
-        await releaseSandboxCompute(tx, poolId, found.id);
+        await releaseSandboxCompute(tx, found.id);
         await this.endExecs(tx, found.id, 'KILLED', now);
       }
       return tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
@@ -686,9 +692,8 @@ export class SandboxLifecycle {
 
   /** FAILED, with `failure`, outside any transaction of the caller's; `settle` then takes what the failure leaves. */
   private async fail(row: ManagedSandbox, failure: string): Promise<void> {
-    const poolId = await this.poolId();
     const now = this.now();
-    const failed = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.failIn(tx, row, failure, now, poolId));
+    const failed = await inSandboxAccount(this.prisma, row.accountId, (tx) => this.failIn(tx, row, failure, now));
     if (!failed) return;
     this.waiting.delete(row.id);
     this.log.warn(`sandbox ${row.id} failed: ${failure}`);
@@ -699,15 +704,46 @@ export class SandboxLifecycle {
    * FAILED, in the account's transaction, with its compute given back there. One that has run (a wake that failed) is
    * kept as a stopped one is, from now; one that never ran keeps nothing, and its volume goes next (§6).
    */
-  private async failIn(tx: Prisma.TransactionClient, row: ManagedSandbox, failure: string, now: Date, poolId: string): Promise<boolean> {
+  private async failIn(tx: Prisma.TransactionClient, row: ManagedSandbox, failure: string, now: Date): Promise<boolean> {
     const moved = await this.move(tx, row, {
       state: 'FAILED',
       failure: failure.slice(0, 4000),
       stateDeadlineAt: null,
       ...(row.hasRun ? { stoppedAt: now, purgeAt: new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS) } : {}),
     });
-    if (moved) await releaseSandboxCompute(tx, poolId, row.id);
+    if (moved) await releaseSandboxCompute(tx, row.id);
     return moved;
+  }
+
+  /**
+   * The namespace's ResourceQuota refused the sandbox's volume or a Pod: there is no room for it now, and Orbit stops
+   * nothing to make some (§5). One being created has not run, so it is FAILED and its volume goes (§6); one waking is
+   * STOPPED again with its volume kept and a new purge date, as any stop leaves it, to be woken once there is room.
+   * Kubernetes' own words, which carry the quota's figures, go to the operator's log only.
+   */
+  private async noCapacity(row: ManagedSandbox, what: string, error: KubeApiError): Promise<void> {
+    this.log.warn(`sandbox ${row.id}: the namespace's ResourceQuota refused ${what} (${row.state}): ${error.message}`);
+    if (row.state !== 'WAKING') {
+      await this.fail(row, SANDBOX_NO_CAPACITY_FAILURE);
+      return;
+    }
+    const now = this.now();
+    const stopped = await inSandboxAccount(this.prisma, row.accountId, async (tx) => {
+      const moved = await this.move(tx, row, {
+        state: 'STOPPED',
+        stopReason: 'NO_CAPACITY',
+        failure: SANDBOX_NO_CAPACITY_FAILURE,
+        stoppedAt: now,
+        purgeAt: new Date(now.getTime() + SANDBOX_KEEP_DAYS * DAY_MS),
+        podName: null,
+        stateDeadlineAt: null,
+      });
+      if (moved) await releaseSandboxCompute(tx, row.id);
+      return moved;
+    });
+    if (!stopped) return;
+    this.waiting.delete(row.id);
+    await this.tell(row.id, 'NO_CAPACITY');
   }
 
   /** SEEDING ends: RUNNING, and the seed's failure, if any, recorded where the session reads it (§6). */
@@ -776,12 +812,19 @@ export class SandboxLifecycle {
     return meta.labels?.[SANDBOX_ID_LABEL] === row.id && meta.labels?.[SANDBOX_DEPLOYMENT_LABEL] === this.deploymentId;
   }
 
-  /** Create a Pod the row expects; one already there is read back. Refused, the refusal is what the state waits on. */
+  /**
+   * Create a Pod the row expects; one already there is read back. Refused by the namespace's ResourceQuota, the
+   * sandbox is SANDBOX_NO_CAPACITY at once (`noCapacity`); refused otherwise, the refusal is what the state waits on.
+   */
   private async createPod(row: ManagedSandbox, pod: Pod): Promise<Pod | null> {
     try {
       return await this.kube.pods.create(pod);
     } catch (error) {
       if (error instanceof KubeApiError && error.status === 409) return this.kube.pods.get(pod.metadata.name);
+      if (quotaRefused(error)) {
+        await this.noCapacity(row, `its ${pod.metadata.name} Pod`, error);
+        return null;
+      }
       if (error instanceof KubeApiError && error.status < 500 && error.status !== 429) {
         this.waiting.set(row.id, `Kubernetes refused its ${pod.metadata.name} Pod (${error.message})`);
         return null;
@@ -800,7 +843,7 @@ export class SandboxLifecycle {
   }
 
   /**
-   * Delete the volume, and give back its Ceph bytes in the account's transaction that records it, once the API server
+   * Delete the volume, and give back its disk in the account's transaction that records it, once the API server
    * has accepted the deletion; the claim's StorageClass deletes the RBD image with it (§4.2). A claim under the name
    * that is not this sandbox's is left alone and reported: it may be someone's data (§6).
    */
@@ -811,8 +854,7 @@ export class SandboxLifecycle {
     } else if (claim) {
       this.log.error(`sandbox ${row.id}: the volume named ${row.pvcName} is not this sandbox's; it is left in place`);
     }
-    const poolId = await this.poolId();
-    await inSandboxAccount(this.prisma, row.accountId, (tx) => releaseSandboxDisk(tx, poolId, row.id));
+    await inSandboxAccount(this.prisma, row.accountId, (tx) => releaseSandboxDisk(tx, row.id));
   }
 
   /** The VolumeAttachments of the sandbox's volume; null when it has no volume of its own any more. */

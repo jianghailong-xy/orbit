@@ -180,16 +180,6 @@ export interface ManagedRunnerSandboxProfile {
   defaultImage: SandboxDefaultImage;
   /** Always `sandbox-data-xfs`. */
   storageClass: string;
-  /** The sandboxes' share, carved out of the runners' (§5): every dimension the pool counts, and the Ceph bytes kept. */
-  budget: {
-    cpu: string;
-    memory: string;
-    ephemeralStorage: string;
-    pods: number;
-    attachments: number;
-    /** The Ceph bytes of all kept sandboxes, running and stopped. */
-    storage: string;
-  };
   /** IPv4 CIDRs the NetworkPolicy refuses besides the private ranges: the node's public addresses, the cluster's and Ceph's hosts (§4.4). */
   sandboxBlockedCidrs: string[];
   /** `host:port` pairs inside the refused ranges that are known to listen, which the canary must be refused at (§3, §4.4). */
@@ -422,7 +412,7 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
       capacity: text('storage.capacity', QUANTITY, 'is not a quantity'),
     },
     ...(at('files') === undefined ? {} : { files: { namespace: text('files.namespace', DNS_LABEL, 'must be a DNS label') } }),
-    ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, count, https, at, problems) }),
+    ...(at('sandbox') === undefined ? {} : { sandbox: sandboxOf(text, https, at, problems) }),
     runner: {
       image: text('runner.image', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
       ...(at('runner.previousImage') !== undefined
@@ -488,7 +478,6 @@ function publicIpv4(address: string): boolean {
 /** The profile's sandbox section (ManagedRunnerSandboxProfile). Every problem is reported, not just the first. */
 function sandboxOf(
   text: (path: string, shape?: RegExp, why?: string) => string,
-  count: (path: string, min: number, max?: number) => number,
   https: (path: string, allowLoopbackHttp: boolean) => string,
   at: (path: string) => unknown,
   problems: string[],
@@ -524,14 +513,6 @@ function sandboxOf(
     baseImage: text('sandbox.baseImage', PINNED_IMAGE, 'must be pinned by digest (<repository>@sha256:<64 hex>)'),
     defaultImage: parseSandboxDefaultImage(at('sandbox.defaultImage'), problems),
     storageClass: text('sandbox.storageClass', new RegExp(`^${SANDBOX_STORAGE_CLASS}$`), `must be ${SANDBOX_STORAGE_CLASS}`),
-    budget: {
-      cpu: text('sandbox.budget.cpu', QUANTITY, 'is not a quantity'),
-      memory: text('sandbox.budget.memory', QUANTITY, 'is not a quantity'),
-      ephemeralStorage: text('sandbox.budget.ephemeralStorage', QUANTITY, 'is not a quantity'),
-      pods: count('sandbox.budget.pods', 1, 100_000),
-      attachments: count('sandbox.budget.attachments', 1, 100_000),
-      storage: text('sandbox.budget.storage', QUANTITY, 'is not a quantity'),
-    },
     sandboxBlockedCidrs: list('sandbox.sandboxBlockedCidrs', 1, 256, (entry) => (IPV4_CIDR.test(entry) ? null : 'is not an IPv4 CIDR (a.b.c.d/n)')),
     sandboxProbeTargets: list('sandbox.sandboxProbeTargets', 1, 64, (entry) => {
       const colon = entry.lastIndexOf(':');
@@ -553,7 +534,12 @@ function sandboxOf(
     }
   }
   const deadlines = parseSandboxDeadlines(at('sandbox.deadlines'), problems);
-  const sizes = parseSandboxSizes(at('sandbox.sizes'), sandbox.budget, problems);
+  // The sandboxes' totals are the namespace's ResourceQuota, which the operator sets and Orbit never reads (§5): a
+  // budget left in the profile would look like a limit Orbit keeps, and it keeps none.
+  if (at('sandbox.budget') !== undefined) {
+    problems.push("sandbox.budget is not read: the sandboxes' totals are the ResourceQuota sandbox-budget in orbit-cloud-sandboxes, which the operator sets (deploy/managed-runner/sandbox/README.md); remove it");
+  }
+  const sizes = parseSandboxSizes(at('sandbox.sizes'), problems);
   return { ...sandbox, ...(deadlines === undefined ? {} : { deadlines }), ...(sizes === undefined ? {} : { sizes }) };
 }
 

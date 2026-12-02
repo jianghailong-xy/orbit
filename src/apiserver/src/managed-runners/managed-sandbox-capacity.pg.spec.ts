@@ -1,22 +1,25 @@
 /**
- * Sandbox capacity, reservations and account caps (docs/sandbox-design.md §5, §6, §12.7;
+ * Sandbox admission, reservations and account caps (docs/sandbox-design.md §5, §6, §12.7;
  * managed-sandbox-capacity.ts), over a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty:
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/managed-runners/managed-sandbox-capacity.pg.spec.ts
  *
- *   (1) the sandbox pool is a row of its own, keyed by the sandbox namespace, with every dimension and the Ceph bytes;
+ *   (1) a sandbox holds its own size, and Orbit keeps no pool for the sandboxes: no capacity row is written, and the
+ *       one migration 2111 deleted is not made again;
  *   (2) a third running sandbox is refused with the running ones listed, a create or a wake;
  *   (3) a sixth kept one is refused with the stopped ones and their purge dates listed;
- *   (4) one over a ceiling, and one the pool has no room for, are refused, and nothing is written;
+ *   (4) one over a ceiling is refused, nothing is written, and the refusal names no total;
  *   (5) twenty concurrent creates for one account never pass either cap, nor do creates, wakes and stops at once;
- *   (7) a profile's own defaults, ceilings and ephemeral figure are what create and wake reserve and refuse by;
- *   (6) each half of a reservation is released exactly once on each path, and the pool is the sum of the rows.
+ *   (6) each half of a reservation is released exactly once on each path;
+ *   (7) a profile's own defaults, ceilings and ephemeral figure are what create and wake reserve and refuse by.
  *
- * No Kubernetes is involved: the states the lifecycle would set are set by the test. Each case has a pool of its own
- * (its own cluster key) and accounts of its own.
+ * No Kubernetes is involved: the states the lifecycle would set are set by the test. Whether the cluster has room is
+ * the namespace's ResourceQuota's to say (sandbox-lifecycle.pg.spec.ts (9)). Each case has accounts of its own.
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import type { ManagedSandboxState, PrismaClient } from '@prisma/client';
@@ -35,7 +38,6 @@ import {
   SANDBOX_RUNNING_CAP,
   SANDBOX_SIZE_CEILINGS,
   SANDBOX_SIZE_DEFAULTS,
-  sandboxPool,
   sandboxSizes,
   wakeSandbox,
   type NewSandbox,
@@ -47,7 +49,6 @@ interface Refusal {
   code: string;
   message: string;
   sandboxes?: { id: string; state: string; purgeAt: string | null }[];
-  short?: string[];
   dimension?: string;
 }
 
@@ -63,7 +64,7 @@ async function refusal(work: Promise<unknown>): Promise<Refusal> {
   throw new Error('expected a refusal');
 }
 
-test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the account caps', {
+test('sandbox admission: per-sandbox reservations and the account caps, with no pool', {
   skip: !URL, concurrency: 1, timeout: 600_000,
 }, async (t) => {
   const url = URL!;
@@ -77,11 +78,13 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
   });
   await verifyCoordinatorPgIdentity(sql);
 
-  /** An environment of this case's own: its profile and its pool. */
-  const environment = async (budget: Partial<NonNullable<ReturnType<typeof testManagedRunnerProfile>['sandbox']>['budget']> = {}) => {
+  /** The rows of managed_runner_capacity for the sandbox namespace: none, ever (§5, migration 2111). */
+  const sandboxPoolRows = async () =>
+    Number((await sql.query(`SELECT count(*) AS n FROM managed_runner_capacity WHERE namespace = 'orbit-cloud-sandboxes'`)).rows[0].n);
+
+  /** An environment of this case's own: its profile and its accounts. */
+  const environment = async () => {
     const profile = testManagedRunnerProfile({ clusterKey: `sandbox-capacity-${randomUUID()}`, sandbox: true });
-    Object.assign(profile.sandbox!.budget, budget);
-    const poolId = await sandboxPool(db, profile);
 
     const account = async () =>
       (await db.user.create({ data: { email: `sandbox-${randomUUID()}@example.invalid`, name: 'sandbox' } })).id;
@@ -89,37 +92,30 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
       accountId, deploymentId: 'deploy-a', imageRef: 'orbit-sandbox:latest', pvcName: `sandbox-${randomUUID()}`,
       stateDeadlineAt: new Date(Date.now() + 60_000), ...over,
     });
-    const create = (accountId: string, over: Partial<NewSandbox> = {}) => createSandbox(db, poolId, input(accountId, over));
+    const create = (accountId: string, over: Partial<NewSandbox> = {}) => createSandbox(db, input(accountId, over));
     const wake = (accountId: string, sandboxId: string) =>
-      wakeSandbox(db, poolId, { accountId, sandboxId, runsForSessionId: null, stateDeadlineAt: new Date(Date.now() + 60_000) });
+      wakeSandbox(db, { accountId, sandboxId, runsForSessionId: null, stateDeadlineAt: new Date(Date.now() + 60_000) });
     const row = (id: string) => db.managedSandbox.findUniqueOrThrow({ where: { id } });
 
     /** The lifecycle's part, as the manager will do it: the state and both releases in one account transaction. */
     const move = async (accountId: string, id: string, state: ManagedSandboxState, over: Record<string, unknown> = {}) =>
       inSandboxAccount(db, accountId, async (tx) => {
         await tx.managedSandbox.update({ where: { id }, data: { state, ...over } });
-        return { compute: await releaseSandboxCompute(tx, poolId, id), disk: await releaseSandboxDisk(tx, poolId, id) };
+        return { compute: await releaseSandboxCompute(tx, id), disk: await releaseSandboxDisk(tx, id) };
       });
     const stop = (accountId: string, id: string, purgeAt = new Date(Date.now() + 30 * 86_400_000)) =>
       move(accountId, id, 'STOPPED', { hasRun: true, stoppedAt: new Date(), purgeAt, stopReason: 'AGENT' });
 
-    /** What the pool says is reserved, and the sum of the rows' own columns, in the pool's units. */
-    const ledger = async (accounts: string[]) => {
-      const [p] = (await sql.query(`SELECT * FROM managed_runner_capacity WHERE id = $1`, [poolId])).rows;
+    /** The sum of the accounts' rows' own columns: what their sandboxes hold. */
+    const held = async (accounts: string[]) => {
       const [s] = (await sql.query(
         `SELECT coalesce(sum(reserved_cpu), 0) AS cpu, coalesce(sum(reserved_memory_mib), 0) AS memory,
                 coalesce(sum(reserved_ephemeral_mib), 0) AS ephemeral, coalesce(sum(reserved_pods), 0) AS pods,
                 coalesce(sum(reserved_attachments), 0) AS attachments, coalesce(sum(reserved_disk_gib), 0) AS disk
            FROM managed_sandbox WHERE account_id = ANY($1::uuid[])`, [accounts])).rows;
       return {
-        pool: {
-          cpu: Number(p.cpu_millis_reserved), memory: Number(p.memory_bytes_reserved), ephemeral: Number(p.ephemeral_bytes_reserved),
-          pods: p.pods_reserved, attachments: p.attachments_reserved, users: p.active_users_reserved, disk: Number(p.durable_bytes_reserved),
-        },
-        rows: {
-          cpu: Number(s.cpu), memory: Number(s.memory) * 2 ** 20, ephemeral: Number(s.ephemeral) * 2 ** 20,
-          pods: Number(s.pods), attachments: Number(s.attachments), users: 0, disk: Number(s.disk) * 2 ** 30,
-        },
+        cpu: Number(s.cpu), memoryMiB: Number(s.memory), ephemeralMiB: Number(s.ephemeral),
+        pods: Number(s.pods), attachments: Number(s.attachments), diskGiB: Number(s.disk),
       };
     };
     const counts = async (accountId: string) => ({
@@ -128,19 +124,13 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
       rows: await db.managedSandbox.count({ where: { accountId } }),
     });
 
-    return { profile, poolId, account, create, wake, row, move, stop, ledger, counts };
+    return { profile, account, create, wake, row, move, stop, held, counts };
   };
 
-  await t.test('(1) the sandbox pool is a row keyed by the sandbox namespace, with every dimension and the Ceph bytes', async () => {
-    const w = await environment({ cpu: '4', memory: '16Gi', ephemeralStorage: '8Gi', pods: 8, attachments: 8, storage: '1Ti' });
-    const [p] = (await sql.query(`SELECT * FROM managed_runner_capacity WHERE id = $1`, [w.poolId])).rows;
-    assert.equal(p.cluster_key, w.profile.clusterKey);
-    assert.equal(p.namespace, 'orbit-cloud-sandboxes');
-    assert.deepEqual(
-      [Number(p.cpu_millis), Number(p.memory_bytes), Number(p.ephemeral_bytes), p.pods, p.attachments, p.active_users, Number(p.storage_usable_bytes), Number(p.storage_headroom_bytes)],
-      [4000, 16 * 2 ** 30, 8 * 2 ** 30, 8, 8, 0, 2 ** 40, 0],
-    );
-    assert.equal(await sandboxPool(db, w.profile), w.poolId, 'one row per environment');
+  await t.test('(1) a sandbox holds its own size, and no capacity row exists for the sandboxes', async () => {
+    const w = await environment();
+    const before = await sandboxPoolRows();
+    assert.equal(before, 0, 'migration 2111 left no sandbox pool row');
 
     const accountId = await w.account();
     const made = await w.create(accountId);
@@ -149,10 +139,28 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
       [made.cpu, made.memoryMiB, made.diskGiB, made.reservedCpu, made.reservedMemoryMiB, made.reservedEphemeralMiB, made.reservedPods, made.reservedAttachments, made.reservedDiskGiB],
       [1000, 4096, 10, 1000, 4096, SANDBOX_EPHEMERAL_MIB, 1, 1, SANDBOX_SIZE_DEFAULTS.diskGiB],
     );
-    const { pool, rows } = await w.ledger([accountId]);
-    assert.deepEqual(pool, rows);
-    assert.equal(pool.pods, 1);
-    assert.equal(pool.disk, 10 * 2 ** 30);
+    await w.stop(accountId, made.id);
+    await w.wake(accountId, made.id);
+    await w.move(accountId, made.id, 'PURGED', { purgeReason: 'AGENT', purgedAt: new Date() });
+    assert.equal(await sandboxPoolRows(), 0, 'a create, a stop, a wake and a purge write no capacity row');
+    assert.deepEqual(await w.held([accountId]), { cpu: 0, memoryMiB: 0, ephemeralMiB: 0, pods: 0, attachments: 0, diskGiB: 0 });
+
+    // A pool row made for the sandboxes by an earlier release, as migration 2111 found one: deleted by it, and
+    // never read or written again (the runners' rows are another namespace's).
+    const migration = readFileSync(path.resolve(__dirname, '../../prisma/migrations/2111_sandbox_capacity_is_the_quota/migration.sql'), 'utf8');
+    await sql.query(
+      `INSERT INTO managed_runner_capacity (id, cluster_key, namespace, cpu_millis, memory_bytes, ephemeral_bytes, pods, attachments, active_users, storage_usable_bytes, storage_headroom_bytes, durable_bytes_reserved)
+       VALUES ($1, $2, 'orbit-cloud-sandboxes', 16000, 25769803776, 107374182400, 8, 8, 0, 2199023255552, 0, 10737418240),
+              ($3, $2, 'orbit-cloud', 16000, 17179869184, 107374182400, 8, 8, 8, 10995116277760, 1099511627776, 0)`,
+      [randomUUID(), w.profile.clusterKey, randomUUID()]);
+    await sql.query(migration);
+    await sql.query(migration);
+    assert.equal(await sandboxPoolRows(), 0, 'the sandboxes\' row is gone, and the migration runs twice');
+    assert.equal(Number((await sql.query(`SELECT count(*) AS n FROM managed_runner_capacity WHERE cluster_key = $1 AND namespace = 'orbit-cloud'`, [w.profile.clusterKey])).rows[0].n), 1, 'the runners\' row is untouched');
+    await sql.query(`DELETE FROM managed_runner_capacity WHERE cluster_key = $1`, [w.profile.clusterKey]);
+    const again = await w.create(accountId);
+    assert.equal(again.reservedPods, 1);
+    assert.equal(await sandboxPoolRows(), 0);
   });
 
   await t.test('(2) a third running sandbox is refused with the running ones listed', async () => {
@@ -218,12 +226,12 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
     const failing = await w.create(other);
     await inSandboxAccount(db, other, async (tx) => {
       await tx.managedSandbox.update({ where: { id: failing.id }, data: { state: 'FAILED' } });
-      await releaseSandboxCompute(tx, w.poolId, failing.id);
+      await releaseSandboxCompute(tx, failing.id);
     });
     await w.create(other);
   });
 
-  await t.test('(4) one over a ceiling, or with no room in the pool, is refused and nothing is written', async () => {
+  await t.test('(4) one over a ceiling is refused, nothing is written, and no refusal names a total', async () => {
     const w = await environment();
     const accountId = await w.account();
     for (const [key, ceiling] of Object.entries(SANDBOX_SIZE_CEILINGS)) {
@@ -232,44 +240,21 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
         assert.equal(refused.code, 'SANDBOX_SIZE_OVER_CEILING', `${key} = ${asked}`);
         assert.equal(refused.dimension, key);
         assert.match(refused.message, new RegExp(`from 1 to ${ceiling};`));
+        assert.deepEqual(Object.keys(refused).sort(), ['ceiling', 'code', 'dimension', 'message'], 'the sandbox\'s own ceiling, and no cluster figure');
       }
     }
     assert.deepEqual(await w.counts(accountId), { running: 0, kept: 0, rows: 0 });
-    assert.equal((await w.ledger([accountId])).pool.pods, 0);
     const atCeiling = await w.create(accountId, { ...SANDBOX_SIZE_CEILINGS });
     assert.equal(atCeiling.reservedDiskGiB, 20);
 
-    for (const [budget, over, short] of [
-      [{ cpu: '1500m' }, {}, 'cpu'],
-      [{ memory: '6Gi' }, {}, 'memory'],
-      [{ ephemeralStorage: '1Gi' }, {}, 'ephemeralStorage'],
-      [{ pods: 1 }, {}, 'pods'],
-      [{ attachments: 1 }, {}, 'attachments'],
-      [{ storage: '25Gi' }, { diskGiB: 20 }, 'storage'],
-    ] as const) {
-      const small = await environment(budget);
-      const first = await small.account();
-      const second = await small.account();
-      await small.create(first, over);
-      const refused = await refusal(small.create(second, over));
-      assert.equal(refused.code, 'SANDBOX_NO_CAPACITY', short);
-      assert.ok(refused.short!.includes(short), `${short} in ${refused.short}`);
-      assert.deepEqual(await small.counts(second), { running: 0, kept: 0, rows: 0 });
-      const { pool, rows } = await small.ledger([first, second]);
-      assert.deepEqual(pool, rows, 'a refusal takes nothing, not even the dimensions that fit');
+    // Many accounts at their ceilings: Orbit refuses none of them for a total; the namespace's quota is the only one.
+    const many = await Promise.all(Array.from({ length: 12 }, () => w.account()));
+    for (const other of many) {
+      await w.create(other, { ...SANDBOX_SIZE_CEILINGS });
+      await w.create(other, { ...SANDBOX_SIZE_CEILINGS });
     }
-
-    // A wake with no room is refused too, and the sandbox keeps its disk.
-    const one = await environment({ pods: 1 });
-    const owner = await one.account();
-    const asleep = await one.create(owner);
-    await one.stop(owner, asleep.id);
-    await one.create(await one.account());
-    const refused = await refusal(one.wake(owner, asleep.id));
-    assert.equal(refused.code, 'SANDBOX_NO_CAPACITY');
-    assert.deepEqual(refused.short, ['pods']);
-    assert.equal((await one.row(asleep.id)).state, 'STOPPED');
-    assert.equal((await one.row(asleep.id)).reservedDiskGiB, 10);
+    assert.equal((await w.held(many)).pods, 24, 'twenty-four sandboxes at 8 GiB: 192 GiB, more than any one quota, admitted by Orbit');
+    assert.equal(await sandboxPoolRows(), 0);
   });
 
   await t.test('(5) twenty concurrent creates never pass either cap', async () => {
@@ -289,11 +274,9 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
       assert.equal(made, SANDBOX_RUNNING_CAP);
       assert.deepEqual(codes, Array(18).fill('SANDBOX_RUNNING_LIMIT'));
       assert.deepEqual(await w.counts(accountId), { running: 2, kept: 2, rows: 2 });
-      const { pool, rows } = await w.ledger([accountId]);
-      assert.equal(rows.pods, 2);
-      assert.deepEqual(pool, rows, 'the eighteen refused took nothing');
+      assert.equal((await w.held([accountId])).pods, 2, 'the eighteen refused wrote nothing');
       for (const s of await db.managedSandbox.findMany({ where: { accountId } })) await w.move(accountId, s.id, 'PURGED');
-      assert.equal((await w.ledger([accountId])).pool.pods, 0);
+      assert.equal((await w.held([accountId])).pods, 0);
     }
 
     // With four kept and stopped: the kept cap is the one met, and one create gets the last place.
@@ -330,24 +313,19 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
     await watching;
     seen.push(await w.counts(accountId));
     assert.ok(seen.every((c) => c.running <= 2 && c.kept <= 5), JSON.stringify(seen.filter((c) => c.running > 2 || c.kept > 5)));
-    const { pool, rows } = await w.ledger([accountId]);
-    assert.deepEqual(pool, rows);
+    assert.equal(await sandboxPoolRows(), 0);
   });
 
   await t.test('(6) each half of a reservation is released exactly once on each path', async () => {
     const w = await environment();
     const accountId = await w.account();
-    const settled = async () => {
-      const { pool, rows } = await w.ledger([accountId]);
-      assert.deepEqual(pool, rows);
-      return pool;
-    };
+    const settled = () => w.held([accountId]);
     /** Twenty releases of both halves at once, then once more: how many of each gave something back. */
     const releaseOften = async (id: string) => {
       const releases = await Promise.all(Array.from({ length: 20 }, () =>
         inSandboxAccount(db, accountId, async (tx) => ({
-          compute: await releaseSandboxCompute(tx, w.poolId, id),
-          disk: await releaseSandboxDisk(tx, w.poolId, id),
+          compute: await releaseSandboxCompute(tx, id),
+          disk: await releaseSandboxDisk(tx, id),
         }))));
       return { compute: releases.filter((r) => r.compute).length, disk: releases.filter((r) => r.disk).length };
     };
@@ -365,14 +343,14 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
     await setState(busy.id, 'STOPPED', true);
     assert.deepEqual(await releaseOften(busy.id), { compute: 1, disk: 0 });
     assert.deepEqual(await releaseOften(busy.id), { compute: 0, disk: 0 });
-    assert.deepEqual(await settled(), { cpu: 0, memory: 0, ephemeral: 0, pods: 0, attachments: 0, users: 0, disk: 10 * 2 ** 30 });
+    assert.deepEqual(await settled(), { cpu: 0, memoryMiB: 0, ephemeralMiB: 0, pods: 0, attachments: 0, diskGiB: 10 });
 
     // A wake takes compute again; its failure (WAKING) gives compute back once and keeps the disk, and it can be woken again.
     assert.equal((await w.wake(accountId, busy.id)).state, 'WAKING');
     assert.equal((await settled()).pods, 1);
     await setState(busy.id, 'FAILED', true);
     assert.deepEqual(await releaseOften(busy.id), { compute: 1, disk: 0 });
-    assert.equal((await settled()).disk, 10 * 2 ** 30);
+    assert.equal((await settled()).diskGiB, 10);
     assert.equal((await w.wake(accountId, busy.id)).state, 'WAKING');
     await setState(busy.id, 'STOPPED', true);
     assert.deepEqual(await releaseOften(busy.id), { compute: 1, disk: 0 });
@@ -381,7 +359,7 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
     await setState(busy.id, 'PURGED', true);
     assert.deepEqual(await releaseOften(busy.id), { compute: 0, disk: 1 });
     assert.deepEqual(await releaseOften(busy.id), { compute: 0, disk: 0 });
-    assert.equal((await settled()).disk, 0);
+    assert.equal((await settled()).diskGiB, 0);
     const gone = await refusal(w.wake(accountId, busy.id));
     assert.equal(gone.code, 'SANDBOX_NOT_WAKEABLE');
 
@@ -400,13 +378,13 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
       assert.equal((await w.row(failing.id)).reservedDiskGiB, 0);
       assert.equal((await refusal(w.wake(accountId, failing.id))).code, 'SANDBOX_NOT_WAKEABLE', 'never woken');
     }
-    assert.deepEqual(await settled(), { cpu: 0, memory: 0, ephemeral: 0, pods: 0, attachments: 0, users: 0, disk: 0 });
+    assert.deepEqual(await settled(), { cpu: 0, memoryMiB: 0, ephemeralMiB: 0, pods: 0, attachments: 0, diskGiB: 0 });
 
     // A release that is rolled back releases nothing, and is taken again by the retry.
     const rolled = await w.create(accountId);
     await setState(rolled.id, 'STOPPED', true);
     await assert.rejects(inSandboxAccount(db, accountId, async (tx) => {
-      assert.equal(await releaseSandboxCompute(tx, w.poolId, rolled.id), true);
+      assert.equal(await releaseSandboxCompute(tx, rolled.id), true);
       throw new Error('after the release');
     }), /after the release/);
     assert.equal((await settled()).pods, 1);
@@ -424,7 +402,7 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
     });
     const accountId = await w.account();
     const create = (over: Partial<NewSandbox> = {}) =>
-      createSandbox(db, w.poolId, {
+      createSandbox(db, {
         accountId, deploymentId: 'deploy-a', imageRef: 'orbit-sandbox:latest', pvcName: `sandbox-${randomUUID()}`,
         stateDeadlineAt: new Date(Date.now() + 60_000), ...over,
       }, sizes);
@@ -441,11 +419,9 @@ test('sandbox capacity: the sandboxes\' pool, per-sandbox reservations and the a
     // A wake reserves the profile's ephemeral figure and refuses by its ceiling too.
     await w.stop(accountId, made.id);
     const wakeWith = (over: { memoryMiB?: number }) =>
-      wakeSandbox(db, w.poolId, { accountId, sandboxId: made.id, runsForSessionId: null, stateDeadlineAt: new Date(Date.now() + 60_000), ...over }, sizes);
+      wakeSandbox(db, { accountId, sandboxId: made.id, runsForSessionId: null, stateDeadlineAt: new Date(Date.now() + 60_000), ...over }, sizes);
     assert.equal((await refusal(wakeWith({ memoryMiB: 3073 }))).code, 'SANDBOX_SIZE_OVER_CEILING');
     const woken = await wakeWith({ memoryMiB: 3072 });
     assert.deepEqual([woken.reservedMemoryMiB, woken.reservedEphemeralMiB], [3072, 512]);
-    const { pool, rows } = await w.ledger([accountId]);
-    assert.deepEqual(pool, rows, 'the pool holds what the rows do');
   });
 });

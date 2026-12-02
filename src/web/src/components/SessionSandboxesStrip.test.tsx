@@ -102,6 +102,23 @@ describe('the Sandboxes row', () => {
     expect(last.textContent).toMatch(/Deleted on [A-Z][a-z]{2} \d+, \d{4}/);
   });
 
+  it('a wake the cluster had no room for reads as stopped, with the sandbox\'s own size and no cluster figure', async () => {
+    // The captured stopped sandbox, as the apiserver answers it after the namespace's quota refused its wake
+    // (sandbox-lifecycle.ts `noCapacity`): STOPPED, stop reason NO_CAPACITY, its failure the refusal's words.
+    const refused: SandboxView = {
+      ...stopped,
+      stopReason: 'NO_CAPACITY',
+      failure: 'SANDBOX_NO_CAPACITY: Orbit Cloud has no room for this sandbox right now. Nothing was stopped to make room.',
+    };
+    vi.mocked(listSandboxes).mockResolvedValue([refused]);
+    await mount();
+    await open();
+    const [row] = rows();
+    expect(row.textContent).toContain('Stopped: no room to wake it right now');
+    expect(row.textContent).toContain('4 GB of 20 GB');
+    expect(row.textContent).not.toMatch(/quota|budget|pool|remaining|available|cluster/i);
+  });
+
   it('says "you" for a sandbox the owner made from their own terminal and "this session" for the open one', async () => {
     await mount(sessionId);
     await open();
