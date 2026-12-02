@@ -1,4 +1,3 @@
-//go:build linux || darwin
 
 package main
 
@@ -142,7 +141,7 @@ func (f *providerBgFixture) startJobThroughEngineTransport(t *testing.T, command
 // only that nothing was evicted at all.
 func (f *providerBgFixture) engineOwnedShell(t *testing.T, toolUseID string) int {
 	t.Helper()
-	cmd := exec.CommandContext(f.engineCtx, "bash", "-lc", "sleep 30")
+	cmd := exec.CommandContext(f.engineCtx, agentBash(), "-lc", "sleep 30")
 	configureSessionProcessTree(cmd)
 	cmd.Dir = f.dir
 	if err := cmd.Start(); err != nil {
