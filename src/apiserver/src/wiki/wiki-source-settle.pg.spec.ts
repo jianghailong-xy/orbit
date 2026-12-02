@@ -173,17 +173,16 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     { decisions: [{ opId: pub(opId), action: 'accept' }] });
   /**
    * A call the runner delivered, as ingestion stores one: its tool_use and tool_result events (uuid(7) rows of the
-   * session's), and the tool_call row it copies from them. `id` is its tool_use id, what a `tool_call` source names;
-   * `rowId` the tool_call row's, which names no call any more.
+   * session's). `id` is its tool_use id, what a `tool_call` source names.
    */
   const storeCall = async (sessionId: string, toolUseId: string, output: string, command = 'cat src/runner/enroll.ts') => {
     const call = await recordToolCall(sql, { sessionId, name: 'Bash', toolUseId, input: { command }, output });
-    return { id: toolUseId, rowId: call.id!, sessionId };
+    return { id: toolUseId, sessionId };
   };
   /** A call whose tool_use the runner delivered and whose tool_result it has not yet: the event, the row with no output. */
   const startCall = async (sessionId: string, toolUseId: string, command = 'cat lease.conf') => {
     const call = await recordToolCall(sql, { sessionId, name: 'Bash', toolUseId, input: { command }, result: false });
-    return { id: toolUseId, rowId: call.id!, sessionId };
+    return { id: toolUseId, sessionId };
   };
   /**
    * The run_event a `tool_call` source of this call is stored as: its latest result, or its tool_use when it was stored
@@ -488,12 +487,11 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     const decide = (changesetId: string, decision: Record<string, unknown>) =>
       api('POST', `/api/wiki/changesets/${pub(changesetId)}/decide`, ownerToken, { decisions: [decision] });
     const FABRICATED = 'lease_seconds = 999';
-    /** What the ingestion's first batch left: a uuid(7) row with the call's input, and no result. */
+    /** What the ingestion's first batch left: a tool_use event with the call's input, and no result. */
     const started = async (sessionId: string, ref: string) => {
       const row = await startCall(sessionId, ref);
-      assert.match(row.rowId, /^[0-9a-f]{8}-[0-9a-f]{4}-7/u, 'a uuid(7) id, as the ingestion writes one');
-      const stored = (await sql.query(`SELECT "output", "finished_at" FROM "tool_call" WHERE "id" = $1::uuid`, [row.rowId])).rows[0];
-      assert.deepEqual(stored, { output: null, finished_at: null }, 'no result stored yet');
+      assert.ok(await storedAs(row, 'use'), 'its tool_use event is stored');
+      assert.equal((await sql.query(`SELECT 1 FROM "run_event" WHERE "session_id" = $1 AND "type" = 'tool_result' AND "payload"->>'toolUseId' = $2`, [sessionId, ref])).rowCount, 0, 'no result stored yet');
       return row;
     };
 
@@ -649,9 +647,6 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
     await started(other, `toolu_result_elsewhere_${RUN}`);
     refusedAtOnce(await propose(plain, cite('Leases, as another session read them', `toolu_result_elsewhere_${RUN}`, LEASE_QUOTE), 'result-elsewhere'),
       'WIKI_QUOTE_NOT_FOUND', "another session's call without its result");
-    const byRow = await started(plain, `toolu_result_by_row_${RUN}`);
-    refusedAtOnce(await propose(plain, cite('Leases, by the row', byRow.rowId, LEASE_QUOTE), 'result-by-row'),
-      'WIKI_SOURCE_UNRESOLVED', 'its own call named by its tool_call row id, which names no call');
     for (const [sessionId, what] of [[await newChat(true), 'chat'], [await ordinarySession(ownerToken, wsPlain, true), 'plain']] as const) {
       await started(sessionId, `toolu_result_idle_${what}_${RUN}`);
       refusedAtOnce(await propose(sessionId, cite(`Leases, idle ${what}`, `toolu_result_idle_${what}_${RUN}`, LEASE_QUOTE), `result-idle-${what}`),
@@ -660,7 +655,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
   });
 
   // ── 6 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-  await t.test('6. a call that reads the wiki is no source: as a tool_call, as its tool_use or tool_result event, or a Bash `orbit wiki read`; any other call resolves', async () => {
+  await t.test('6. a call that reads the wiki is no source: by its tool_use id, as its tool_use or tool_result event, or a Bash `orbit wiki read`; any other call resolves', async () => {
     await setMode('manual');
     const plain = await ordinarySession();
     const READ_WORDS = 'the wiki says leases last 90 seconds';
@@ -670,8 +665,7 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
       const seq = Number((await sql.query(`SELECT COALESCE(MAX("seq"), 0)::int + 1 AS n FROM "run_event" WHERE "session_id" = $1::uuid`, [plain])).rows[0].n);
       const use = await prisma.runEvent.create({ data: { sessionId: plain, seq, type: 'tool_use', payload: { id: toolUseId, name, input } }, select: { id: true } });
       const result = await prisma.runEvent.create({ data: { sessionId: plain, seq: seq + 1, type: 'tool_result', payload: { toolUseId, content: READ_WORDS, isError: false } }, select: { id: true } });
-      const callRow = await prisma.toolCall.create({ data: { sessionId: plain, name, toolUseId, input, output: READ_WORDS, isError: false, finishedAt: new Date() }, select: { id: true } });
-      return { toolUseId, use: use.id, result: result.id, row: callRow.id };
+      return { toolUseId, use: use.id, result: result.id };
     };
     const before = await writes();
     for (const [name, input, id] of [
@@ -683,7 +677,6 @@ test('a source is settled where its op is: a redacted quote applies, a call not 
       const call = await stored(name, input, id);
       for (const [what, source] of [
         ['tool_call by its tool_use_id', { kind: 'tool_call', ref: call.toolUseId, quote: READ_WORDS }],
-        ['tool_call by its row', { kind: 'tool_call', ref: call.row, quote: READ_WORDS }],
         ['its tool_use event', { kind: 'event', ref: call.use }],
         ['its tool_result event', { kind: 'event', ref: call.result }],
       ] as const) {

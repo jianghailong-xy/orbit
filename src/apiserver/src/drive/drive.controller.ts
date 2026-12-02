@@ -289,7 +289,7 @@ export class DriveController {
   @Post('entries/:id/download-link')
   @HttpCode(HttpStatus.OK)
   downloadLink(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: DriveDownloadLinkDto) {
-    return this.downloadLinks.mint(user.userId, id, dto.versionId);
+    return this.downloadLinks.mint(user.userId, id, dto.versionId, dto.play === true);
   }
 
   /** Download one version, current or replaced. */

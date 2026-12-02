@@ -1,5 +1,8 @@
 import SwiftUI
 import OrbitKit
+#if os(iOS)
+import UIKit
+#endif
 
 /// Stores an address, so the review continues to read live state after its transcript row moves.
 enum ApprovalReviewTarget: Identifiable {
@@ -350,7 +353,13 @@ struct ApprovalReviewSheet: View {
             .onChange(of: console.statusMessageRevision) { _, _ in
                 reviewStatusMessage = console.statusMessage
             }
+            #if os(macOS)
+            // A desktop start review's one header holds its Close (`StartProjectCard`), so its
+            // sheet draws no bar of its own under the footer; every other review keeps this one.
+            .toolbar { if !isStartReview { ApprovalReviewCloseButton { dismiss() } } }
+            #else
             .toolbar { ApprovalReviewCloseButton { dismiss() } }
+            #endif
         }
         .task {
             await console.refreshRulerQuestions(force: true)
@@ -372,8 +381,194 @@ struct ApprovalReviewSheet: View {
         #else
         .frame(minWidth: 520, minHeight: 560)
         #endif
+        .startReviewSheetSizing(isStartReview)
+    }
+
+    /// Whether the sheet holds "Start this project?", whose layout its width chooses.
+    private var isStartReview: Bool {
+        if case .delivered(let card) = target, case .startProject = card.kind { return true }
+        return false
     }
 }
+
+extension View {
+    /// iPadOS: the start review's sheet sized over the window it is presented in
+    /// (`StartProject.reviewSheetSize`) — page-style where that reaches the wide layout, an iPad in
+    /// landscape; form-style otherwise — so that the layout the review takes is its own measured
+    /// width's to say (docs/design/start-card-system.md, sections 3 and 8). A window without regular
+    /// room both ways (a phone, a narrow split) keeps the system's sheet. macOS: the sheet opens at
+    /// that same size over its parent window (up to 1320 x 820), and stays resizable.
+    @ViewBuilder
+    func startReviewSheetSizing(_ applies: Bool = true) -> some View {
+        #if os(iOS)
+        if applies { modifier(StartReviewSheetSizing()) } else { self }
+        #else
+        if applies { modifier(StartReviewSheetSizingMac()) } else { self }
+        #endif
+    }
+}
+
+#if os(macOS)
+/// A SwiftUI sheet on macOS sizes its window itself on every layout: by default to the content's
+/// minimum width (here 520, the compact layout), not resizable, and undoing any size set on the
+/// window. `.presentationSizing(.fitted)` (macOS 15) opens it at the content's ideal size instead
+/// and leaves it resizable down to that minimum, but reads that ideal only at its first layout —
+/// so the parent window is read as the sheet is built, not once it is on screen.
+private struct StartReviewSheetSizingMac: ViewModifier {
+    /// The window the sheet opens over: the key one, or with none key (the app not frontmost) the
+    /// frontmost ordinary window.
+    @State private var parent: CGSize = (NSApp.keyWindow ?? NSApp.mainWindow
+        ?? NSApp.orderedWindows.first { $0.isVisible && $0.sheetParent == nil })?.frame.size ?? .zero
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let size = StartProject.reviewSheetSize(windowWidth: Double(parent.width),
+                                                windowHeight: Double(parent.height))
+        let width = size.map { CGFloat($0.width) } ?? max(520, parent.width - 2 * CGFloat(StartProject.reviewSheetMargin))
+        let height = size.map { CGFloat(min($0.height, StartProject.reviewSheetMaxHeight)) }
+            ?? max(560, parent.height - 2 * CGFloat(StartProject.reviewSheetMargin))
+        if #available(macOS 15.0, *) {
+            content
+                .frame(minWidth: 520, idealWidth: parent == .zero ? nil : width, maxWidth: .infinity,
+                       minHeight: 560, idealHeight: parent == .zero ? nil : height, maxHeight: .infinity)
+                .background(SheetHeightLimit(height: parent == .zero ? 0 : height))
+                .presentationSizing(.fitted)
+        } else {
+            // macOS 14 has no fitted sizing: the sheet takes its minimum, so that is its opening size.
+            content
+                .frame(minWidth: parent == .zero ? 520 : width, maxWidth: .infinity,
+                       minHeight: parent == .zero ? 560 : height, maxHeight: .infinity)
+        }
+    }
+}
+
+/// The sheet's own window bar — its Close while the card loads — is measured into the fitted height,
+/// and the window keeps that height once the card's one header hides the bar: then, with the bar
+/// gone, the sheet is brought back to the height its window allows. Once, and never after the owner
+/// has resized it by hand, so a sheet stays as they leave it.
+private struct SheetHeightLimit: NSViewRepresentable {
+    let height: CGFloat
+
+    final class Keeper: NSView {
+        var height: CGFloat = 0
+        private var settled = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            settle()
+        }
+
+        override func setFrameSize(_ size: NSSize) {
+            super.setFrameSize(size)
+            settle()
+        }
+
+        func settle() {
+            guard !settled, height > 0, let window, window.sheetParent != nil else { return }
+            if window.inLiveResize { settled = true; return }
+            guard window.toolbar?.isVisible != true, window.frame.height > height + 0.5 else { return }
+            settled = true
+            var frame = window.frame
+            frame.origin.y += frame.height - height
+            frame.size.height = height
+            DispatchQueue.main.async { window.setFrame(frame, display: true) }
+        }
+    }
+
+    func makeNSView(context: Context) -> Keeper { Keeper() }
+    func updateNSView(_ view: Keeper, context: Context) {
+        view.height = height
+        view.settle()
+    }
+}
+#endif
+
+#if os(iOS)
+private struct StartReviewSheetSizing: ViewModifier {
+    /// The window as the sheet last saw it; until then, the key window's.
+    @State private var window: WindowRoom?
+
+    func body(content: Content) -> some View {
+        let room = window ?? WindowRoom.key
+        sized(content, room)
+            .background(WindowRoomReader { window = $0 })
+    }
+
+    @ViewBuilder
+    private func sized(_ content: Content, _ room: WindowRoom) -> some View {
+        if #available(iOS 18.0, *), room.regular,
+           let size = StartProject.reviewSheetSize(windowWidth: Double(room.size.width),
+                                                   windowHeight: Double(room.size.height)) {
+            // Its ideal size, which a fitted sheet takes and the review then fills.
+            content
+                .frame(idealWidth: CGFloat(size.width), idealHeight: CGFloat(size.height))
+                .presentationSizing(.fitted)
+        } else {
+            content
+        }
+    }
+}
+
+/// A window's size, and whether it is regular both ways (an iPad's, or a wide enough split of one).
+private struct WindowRoom: Equatable {
+    var size: CGSize
+    var regular: Bool
+
+    init(_ window: UIWindow?) {
+        size = window?.bounds.size ?? .zero
+        regular = window?.traitCollection.horizontalSizeClass == .regular
+            && window?.traitCollection.verticalSizeClass == .regular
+    }
+
+    @MainActor static var key: WindowRoom {
+        WindowRoom(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow))
+    }
+}
+
+/// Says the window the sheet is in each time it lays out, which a turn of the device or a resized
+/// window makes it do.
+private struct WindowRoomReader: UIViewRepresentable {
+    let onChange: (WindowRoom) -> Void
+
+    func makeUIView(context: Context) -> Reader {
+        let view = Reader()
+        view.isUserInteractionEnabled = false
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ view: Reader, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class Reader: UIView {
+        var onChange: ((WindowRoom) -> Void)?
+        private var last: WindowRoom?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            report()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            report()
+        }
+
+        private func report() {
+            guard let window else { return }
+            let room = WindowRoom(window)
+            guard room != last else { return }
+            last = room
+            let onChange = onChange
+            DispatchQueue.main.async { onChange?(room) }
+        }
+    }
+}
+#endif
 
 extension ConsoleModel.AnsweredApproval {
     /// The record the review draws this approval as: the sheet's title, and the line where its

@@ -386,27 +386,20 @@ internal fun OwnerStartSheet(api: ProjectApi, id: String, state: ProjectPageStat
         confirmation = StartSheetLoad.read { api.confirmation(id) }
         unread = confirmation == null
     }
-    Dialog(onDismissRequest = { if (!starting) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).testTag("project-start-sheet"), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val cancel: @Composable () -> Unit = { TextButton(onClick = close, enabled = !starting, modifier = Modifier.testTag("project-start-cancel")) { Text("Cancel") } }
-                val doc = state.document
-                val digest = confirmation?.obj("currentVersion")?.text("digest")
-                // Drawn once the document, the seal and the line the project may already be on have answered: a card set before
-                // the line was read would suggest one over it.
-                if (doc != null && digest != null && state.integration != null) OwnerStartCard(doc, digest, state, enabled, starting, { starting = it },
-                    viewTasks, start, close, cancel)
-                else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("▶ ${StartProjectCopy.title}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary)
-                        cancel()
-                    }
-                    when {
-                        doc == null && failure != null -> StatusMessage(StartSheetLoad.couldNotLoad, failure, retry)
-                        unread || state.integrationReadFailed -> Note(StartProjectCopy.unreadSeal)
-                        else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    }
+    StartReviewSheet("project-start-sheet", dismissible = !starting, close = close) {
+        val doc = state.document
+        val digest = confirmation?.obj("currentVersion")?.text("digest")
+        // Drawn once the document, the seal and the line the project may already be on have answered: a card set before
+        // the line was read would suggest one over it.
+        if (doc != null && digest != null && state.integration != null) OwnerStartCard(doc, digest, state, enabled, starting, { starting = it },
+            viewTasks, start, close)
+        else {
+            StartReviewTitleBar(close, "project-start-cancel", closeEnabled = !starting)
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when {
+                    doc == null && failure != null -> StatusMessage(StartSheetLoad.couldNotLoad, failure, retry)
+                    unread || state.integrationReadFailed -> Note(StartProjectCopy.unreadSeal)
+                    else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                 }
             }
         }
@@ -415,7 +408,7 @@ internal fun OwnerStartSheet(api: ProjectApi, id: String, state: ProjectPageStat
 
 @Composable
 private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageState, enabled: Boolean, starting: Boolean, setStarting: (Boolean) -> Unit,
-    viewTasks: () -> Unit, start: suspend (JsonObject) -> String?, close: () -> Unit, cancel: @Composable () -> Unit) {
+    viewTasks: () -> Unit, start: suspend (JsonObject) -> String?, close: () -> Unit) {
     val graph = state.graph?.let(DependencyGraph::of)
     val settings = StartProjectCopy.defaultSettings(state.integration, doc.number("maxConcurrentTasks"), graph)
     val request = StartProjectCopy.ownerRequest(settings, digest, state.integration?.text("defaultProjectBranch")?.let { "refs/heads/$it" })
@@ -443,7 +436,7 @@ private fun OwnerStartCard(doc: JsonObject, digest: String, state: ProjectPageSt
                 }
             }
         }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(state.integration), lastChoice = ProjectMainBranch.lastChoice(state.integration),
-        graph = graph, trailing = cancel)
+        graph = graph, close = close, closeTag = "project-start-cancel")
 }
 
 /** "Review and start" — the coordinator's request to start, over the project's sessions page (`RequestedStartProjectSheet`, A05-7):
@@ -490,55 +483,46 @@ internal fun RequestedStartSheet(api: ProjectApi, id: String, enabled: Boolean, 
             if (document == null || openItems == null || confirmation == null) delay(4_000)
         }
     }
-    Dialog(onDismissRequest = { if (!starting) close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).testTag("project-start-request-sheet"), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.heightIn(max = 720.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val cancel: @Composable () -> Unit = { TextButton(onClick = close, enabled = !starting, modifier = Modifier.testTag("project-start-request-cancel")) { Text("Cancel") } }
-                val doc = document
-                val row = doc?.let { StartProjectCopy.live(openItems, ProjectDoc.started(it)) } ?: held
-                val owner = LocalTranslation.current.cardLanguage
-                val translated = row?.let { OwnerCardTranslation.openItem(it, owner) }
-                val request = StartProjectCopy.request(if (translated != null && !showOriginal) translated else row)
-                if (doc != null && confirmation != null && row != null && request != null && integrationAnswered) {
-                    LaunchedEffect(row) { if (held == null) held = row }
-                    val draft = edited ?: StartProjectCopy.Draft.of(request.settings, integration)
-                    val itemId = row.text("itemId").orEmpty()
-                    val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
-                        .map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
-                    val parsed = graph?.let(DependencyGraph::of)
-                    StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now()),
-                        request = request, criteria = criteria, plan = StartProjectCopy.planView(parsed, ProjectDoc.taskCount(doc)),
-                        hasCoordinator = true, escalationSeconds = doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
-                        draft = draft, onDraft = { edited = it },
-                        standing = if (starting) StartProjectCopy.Standing.LIVE else StartProjectCopy.standing(itemId, request, openItems, confirmation, ProjectDoc.started(doc)),
-                        enabled = enabled, starting = starting, error = error, tag = "project-start-request", startTag = "project-start-request-confirm",
-                        onStart = {
-                            if (draft.complete && !starting) {
-                                starting = true; error = null
-                                scope.launch {
-                                    try { val failure = start(StartProjectCopy.body(request, draft, requestId = itemId)); if (failure == null) close() else error = failure }
-                                    finally { starting = false }
-                                }
-                            }
-                        }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration),
-                        graph = parsed, trailing = cancel, translationFoot = if (translated != null) ({
-                            CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
-                        }) else null)
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("▶ ${StartProjectCopy.title}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary)
-                        cancel()
+    StartReviewSheet("project-start-request-sheet", dismissible = !starting, close = close) {
+        val doc = document
+        val row = doc?.let { StartProjectCopy.live(openItems, ProjectDoc.started(it)) } ?: held
+        val owner = LocalTranslation.current.cardLanguage
+        val translated = row?.let { OwnerCardTranslation.openItem(it, owner) }
+        val request = StartProjectCopy.request(if (translated != null && !showOriginal) translated else row)
+        if (doc != null && confirmation != null && row != null && request != null && integrationAnswered) {
+            LaunchedEffect(row) { if (held == null) held = row }
+            val draft = edited ?: StartProjectCopy.Draft.of(request.settings, integration)
+            val itemId = row.text("itemId").orEmpty()
+            val criteria = doc.objects("acceptanceCriteriaItems").sortedBy { it.number("ordinal") ?: 0 }
+                .map { StartCriterion(it.number("ordinal") ?: 0, it.text("text").orEmpty()) }
+            val parsed = graph?.let(DependencyGraph::of)
+            StartProjectCard(id, doc.text("title").orEmpty(), asked = true, askedAgo = ProjectTime.ago(row.text("waitingSince"), Instant.now()),
+                request = request, criteria = criteria, plan = StartProjectCopy.planView(parsed, ProjectDoc.taskCount(doc)),
+                hasCoordinator = true, escalationSeconds = doc.obj("integration")?.number("escalationSeconds") ?: StartProjectCopy.defaultEscalationSeconds,
+                draft = draft, onDraft = { edited = it },
+                standing = if (starting) StartProjectCopy.Standing.LIVE else StartProjectCopy.standing(itemId, request, openItems, confirmation, ProjectDoc.started(doc)),
+                enabled = enabled, starting = starting, error = error, tag = "project-start-request", startTag = "project-start-request-confirm",
+                onStart = {
+                    if (draft.complete && !starting) {
+                        starting = true; error = null
+                        scope.launch {
+                            try { val failure = start(StartProjectCopy.body(request, draft, requestId = itemId)); if (failure == null) close() else error = failure }
+                            finally { starting = false }
+                        }
                     }
-                    val failed = failure
-                    when {
-                        doc != null && confirmation != null && openItems != null && integrationAnswered -> Note(StartProjectCopy.requestGone)
-                        failed != null -> StatusMessage(StartSheetLoad.couldNotLoad, failed) { retries++ }
-                        unread -> Note(StartProjectCopy.unreadSeal)
-                        else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    }
-                }
-            }
+                }, onViewTasks = viewTasks, branches = ProjectMainBranch.branches(integration), lastChoice = ProjectMainBranch.lastChoice(integration),
+                graph = parsed, close = close, closeTag = "project-start-request-cancel", translationFoot = if (translated != null) ({
+                    CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
+                }) else null)
+        } else {
+            StartReviewTitleBar(close, "project-start-request-cancel", closeEnabled = !starting)
+            val failed = failure
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { when {
+                doc != null && confirmation != null && openItems != null && integrationAnswered -> Note(StartProjectCopy.requestGone)
+                failed != null -> StatusMessage(StartSheetLoad.couldNotLoad, failed) { retries++ }
+                unread -> Note(StartProjectCopy.unreadSeal)
+                else -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            } }
         }
     }
 }

@@ -203,9 +203,9 @@ export interface ChatOrigin {
   cards?: boolean;
   /**
    * Drive's quiet panel (board drive-chat 03 ②, owner 12-02 Q1–Q3 A): no ↗, and no ✕ where it docks (the page's Agents
-   * button opens and closes it); no Runs on line; a new chat's examples alone, over the composer; the composer `+` and
-   * Send only (`SessionComposer` `bare`), with no chips. What a message carries is said instead in one grey line under
-   * the box, `scope` of the attachments: `In all of Drive`, `In Scans · 3 files selected`.
+   * button opens and closes it); no Runs on line; a new chat's examples alone, over the composer; the session page's
+   * whole composer (owner 12-02: the mode and the model stay), with no chips. What a message carries is said instead in
+   * one grey line under the box, `scope` of the attachments: `In all of Drive`, `In Scans · 3 files selected`.
    */
   quiet?: { scope: (attachments: WikiChatAttachments) => string | null };
 }
@@ -1224,7 +1224,6 @@ function WikiChatNew({
             selectedId={null}
             canAttach={cloud ? open : !!workspace && online}
             attachmentsBefore={origin.quiet ? null : wikiChatChips(attachments, dispatch)}
-            bare={!!origin.quiet}
             composerPlaceholder={origin.copy.placeholder}
             offeredSuggestion={null}
             acceptSuggestion={() => undefined}
@@ -1848,7 +1847,6 @@ function WikiChatSession({
             selectedId={sessionId}
             canAttach={live && online}
             attachmentsBefore={origin.quiet ? null : wikiChatChips(attachments, dispatch)}
-            bare={!!origin.quiet}
             composerPlaceholder={draftOpen ? (origin.copy.placeholderDraft ?? origin.copy.placeholder) : origin.copy.placeholder}
             offeredSuggestion={offeredSuggestion}
             acceptSuggestion={acceptSuggestion}

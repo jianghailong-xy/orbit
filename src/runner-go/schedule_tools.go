@@ -46,7 +46,13 @@ var scheduleToolNames = map[string]bool{
 }
 
 // scheduleTimerChoice is design §1's table, in the words schedule_create and schedule_wakeup both carry.
-const scheduleTimerChoice = "Pick the timer by what the person wants. \"Keep checking while we work on this\": " +
+const scheduleTimerChoice = "Pick the timer by what the person wants, and first ask whose work the checking serves. " +
+	"Checking that follows up this conversation's own work (verifying a change made or shipped here, watching its " +
+	"rollout or migration land, waiting for its fix to show, anything that is over once the result is seen) is " +
+	"schedule_wakeup with recurring: true, even every 30 minutes for days and even when the person says \"check every " +
+	"N and tell me\": the ticks keep this conversation's context, can act on what they find, and stop (stop: true) " +
+	"once it is seen. A scheduled task is standing work the person wants whether or not this conversation goes on: " +
+	"every run starts a new session that knows only its prompt, and runs until ended. \"Keep checking while we work on this\": " +
 	"schedule_wakeup with recurring: true, which belongs to this conversation and ends with it. \"Tell me when that " +
 	"task or session gets there\": task_await, session_await or watch_create, which wait for a state, not a time. " +
 	"\"Start this task on Friday\": the task's runAt, because the work is a deliverable with evidence and a landing. " +
