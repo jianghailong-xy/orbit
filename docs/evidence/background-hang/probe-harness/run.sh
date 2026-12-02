@@ -53,9 +53,15 @@ watch_marks &
 WATCH_PID=$!
 
 STATUS=0
+# OrbitiOSApp holds transcript publishes in the background on a tree whose registry can (setInBackground).
+FLAGS='$(inherited)'
+if grep -q "func setInBackground" ../src/macos/OrbitApp/Sources/OrbitApp/ConsoleRegistry.swift; then
+  FLAGS='$(inherited) -DHOLDS_PUBLISHES'
+fi
+echo "==> OTHER_SWIFT_FLAGS=$FLAGS" | tee "$OUT/ios/flags.txt"
 SHOTS_DIR="$OUT/ios" TEST_RUNNER_SHOTS_DIR="$OUT/ios" xcodebuild test -project BhProbe.xcodeproj -scheme BhProbe \
   -destination "id=$IPHONE_UDID" -derivedDataPath .dd-ios -resultBundlePath results/ios.xcresult \
-  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- > build-ios.log 2>&1 || STATUS=1
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- OTHER_SWIFT_FLAGS="$FLAGS" > build-ios.log 2>&1 || STATUS=1
 grep -E "Test Case|Executed|error:|\*\* TEST" build-ios.log | tail -80 || true
 cp build-ios.log "$OUT/ios/xcodebuild-ios.log"
 mkdir -p "$OUT/ios/attachments"

@@ -26,6 +26,11 @@ struct BhProbeApp: App {
                 // As OrbitiOSApp does on a real trip to the background.
                 .onChange(of: scenePhase) { _, phase in
                     MainStallWatch.mark("phase-\(phase)")
+                    #if HOLDS_PUBLISHES
+                    // OrbitiOSApp's own calls, on a tree that has them (run.sh sets the flag).
+                    if phase == .background { model.consoleRegistry?.setInBackground(true) }
+                    if phase == .active { model.consoleRegistry?.setInBackground(false) }
+                    #endif
                     if phase == .background {
                         let t = Date()
                         model.consoleRegistry?.persistAll()
