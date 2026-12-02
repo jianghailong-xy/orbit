@@ -42,7 +42,11 @@ align the Mac. The task carries:
 - each page's Swift files (`swift` in `../harness/pages.mjs`, beside `SHARED_SWIFT`);
 - the steps to finish: align, re-run on a probe branch, accept the new shots, re-run clean.
 
-A page an open parity task already covers (label `parity:<page>`) is left to that task. The workflow's `env` names
+Only drift where the web side changed is filed ("web changed, Mac did not follow" or "both changed"). A page whose
+Mac alone changed is listed in the job summary and in `report.md`, and nobody is filed for it: that is what a landed
+Mac alignment leaves behind, so **a Mac alignment task re-accepts the Mac shots for the pages it touched**
+(`compare.mjs --accept`, then commit `parity/baseline/`), and the baseline stays current. A page an open parity
+task already covers (label `parity:<page>`) is left to that task. The workflow's `env` names
 the project and the workspace. The repository secret `ORBIT_PARITY_TOKEN` is a personal access token with
 `tasks:read` and `tasks:write` for all workspaces. A token confined to one workspace is refused on the attachment,
 task-list and project-task routes.
