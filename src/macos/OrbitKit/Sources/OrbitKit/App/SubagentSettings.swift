@@ -16,8 +16,9 @@ public struct ProviderModelTier: Codable, Equatable, Sendable, Identifiable {
     public let editable: Bool
     /// USD per million output tokens, when known.
     public let outputPricePerMTok: Double?
-    /// Set on a built-in engine's older family model: the newest model of its family, which routing uses instead.
-    public let supersededBy: String?
+    /// The model tier table row whose tiers this model takes as a later version, by name: its tiers are unmeasured.
+    /// Absent on every other model, and on an older server.
+    public let inheritedFrom: String?
     /// How well this model completed work, for display only (docs/subagent-design.md §7.1). Absent on an older
     /// server: read as no runs. Pooled over every row of the same `identity`, on any provider or engine.
     public let quality: ModelQuality
@@ -27,20 +28,20 @@ public struct ProviderModelTier: Codable, Equatable, Sendable, Identifiable {
     public var id: String { model }
 
     public init(model: String, levels: [String], source: String? = nil, editable: Bool = false,
-                outputPricePerMTok: Double? = nil, supersededBy: String? = nil, quality: ModelQuality = .none,
+                outputPricePerMTok: Double? = nil, inheritedFrom: String? = nil, quality: ModelQuality = .none,
                 identity: ModelIdentity? = nil) {
         self.model = model
         self.levels = levels
         self.source = source
         self.editable = editable
         self.outputPricePerMTok = outputPricePerMTok
-        self.supersededBy = supersededBy
+        self.inheritedFrom = inheritedFrom
         self.quality = quality
         self.identity = identity
     }
 
     private enum CodingKeys: String, CodingKey {
-        case model, levels, source, editable, outputPricePerMTok, supersededBy, quality, identity
+        case model, levels, source, editable, outputPricePerMTok, inheritedFrom, quality, identity
     }
 
     public init(from decoder: Decoder) throws {
@@ -50,7 +51,7 @@ public struct ProviderModelTier: Codable, Equatable, Sendable, Identifiable {
         source = try c.decodeIfPresent(String.self, forKey: .source)
         editable = try c.decodeIfPresent(Bool.self, forKey: .editable) ?? false
         outputPricePerMTok = try c.decodeIfPresent(Double.self, forKey: .outputPricePerMTok)
-        supersededBy = try c.decodeIfPresent(String.self, forKey: .supersededBy)
+        inheritedFrom = try c.decodeIfPresent(String.self, forKey: .inheritedFrom)
         quality = (try? c.decodeIfPresent(ModelQuality.self, forKey: .quality)) ?? .none
         identity = try? c.decodeIfPresent(ModelIdentity.self, forKey: .identity)
     }
@@ -317,17 +318,19 @@ public enum SubagentSettings {
         return levels.joined(separator: " · ")
     }
 
-    /// A model's Tier cell: `tierText`, but an older family member reads "Older · uses <newest>" in place of Not set.
+    /// A model's Tier cell: `tierText`, and for a later version that inherits its row's tiers
+    /// "<tiers> · Inherits <row> · Unmeasured" (docs/model-tier-table-design.md §6).
     public static func modelTierText(_ model: ProviderModelTier) -> String {
-        if model.levels.isEmpty, let newest = model.supersededBy { return "Older · uses \(newest)" }
-        return tierText(model.levels)
+        let text = tierText(model.levels)
+        if tierIsInherited(model), let row = model.inheritedFrom { return "\(text) · Inherits \(row) · Unmeasured" }
+        return text
     }
 
     /// Whether the Tier cell warns: a model with no tier ranks after every tiered one.
     public static func tierIsUnset(_ levels: [String]) -> Bool { levels.isEmpty }
 
-    /// Whether the Tier cell reads Older (grey, not a warning): no tier of its own, a newer family member routed instead.
-    public static func tierIsOlder(_ model: ProviderModelTier) -> Bool { model.levels.isEmpty && model.supersededBy != nil }
+    /// Whether the Tier cell reads Inherits (a warning): tiers taken from a model tier table row, unmeasured for this model.
+    public static func tierIsInherited(_ model: ProviderModelTier) -> Bool { !model.levels.isEmpty && model.inheritedFrom != nil }
 
     /// A model's Price / M out cell.
     public static func priceText(_ model: ProviderModelTier, billing: String) -> String {

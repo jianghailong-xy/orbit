@@ -210,8 +210,9 @@ struct ModelRoutingPage: View {
 /// The Models list's column widths, the old Model tiers table's.
 private enum ModelRoutingColumns {
     #if os(macOS)
-    /// Wide enough for "Older · uses claude-opus-5-5": a Mac pop-up button title cannot wrap, so it would be cut.
-    static let tier: CGFloat = 230
+    /// Wide enough for "S–XL by effort · Inherits GPT-5.6 Terra · Unmeasured": a Mac pop-up button title cannot wrap,
+    /// so it would be cut.
+    static let tier: CGFloat = 340
     #else
     /// A phone wraps a longer value inside this width.
     static let tier: CGFloat = 110
@@ -507,9 +508,9 @@ struct ModelTierCell: View {
 
     @ViewBuilder private var control: some View {
         let text = Text(SubagentSettings.modelTierText(model))
-            .foregroundStyle(SubagentSettings.tierIsOlder(model) ? Color.secondary
-                : SubagentSettings.tierIsUnset(model.levels) ? Color.orange : Color.primary)
-            // "Older · uses <model>" is longer than a phone's Tier column: it wraps there.
+            .foregroundStyle(SubagentSettings.tierIsInherited(model) || SubagentSettings.tierIsUnset(model.levels)
+                ? Color.orange : Color.primary)
+            // "<tiers> · Inherits <row> · Unmeasured" is longer than a phone's Tier column: it wraps there.
             .multilineTextAlignment(.leading)
         if let path = SubagentSettings.tierPath(provider, model) {
             Menu {
