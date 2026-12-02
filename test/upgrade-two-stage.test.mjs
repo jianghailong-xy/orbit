@@ -84,7 +84,7 @@ if [ "$1" = compose ]; then
 fi
 case "$side $*" in
   "build compose version"|"target compose version") echo "Docker Compose version v5.0.0" ;;
-  "build manifest inspect --insecure "*)
+  "build manifest inspect --insecure "*|"target manifest inspect --insecure "*)
     grep -qxF "$4" "$FAKE_REGISTRY" 2>/dev/null && exit 0
     echo "no such manifest: $4" >&2; exit 1 ;;
   # The digest the registry serves an image under: here, the sha256 of its name.
@@ -1153,6 +1153,49 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
     assert.deepEqual(runnerOf(), { image: digestOf(image('0.1.0')), imageRevision: c1, imageVersion: '0.1.0', maxConcurrent: 2 }, text);
     assert.deepEqual(renamed(), [profile()], 'in one rename');
     assert.match(run.stdout, new RegExp(` {4}previousImage +none: ${escaped(unpinned)} is not pinned by digest\n`));
+  }
+
+  // A profile with a sandbox section has a second "image", sandbox.defaultImage.image, and its baseImage: the deploy still
+  // moves runner.image alone, and says that both sandbox images are in the registry.
+  const BASE = `${REGISTRY}/orbit-sandbox-base@sha256:${'b'.repeat(64)}`;
+  const DEFAULT = `${REGISTRY}/orbit-sandbox@sha256:${'c'.repeat(64)}`;
+  const sandbox = (base, image) => ({ baseImage: base, defaultImage: { image, env: ['PATH=/usr/bin'], workingDir: null, sizeBytes: 1 } });
+  appendFileSync(fixture.registry, `${BASE}\n${DEFAULT}\n`);
+  for (const [layout, text] of [
+    ['pretty', (runner, box) => `${JSON.stringify({ backend: 'kubernetes', sandbox: box, runner }, null, 2)}\n`],
+    ['one line', (runner, box) => `${JSON.stringify({ backend: 'kubernetes', runner, sandbox: box })}\n`],
+  ]) {
+    writeFileSync(profilePath, text({ image: digestOf(image('0.1.0')), maxConcurrent: 2 }, sandbox(BASE, DEFAULT)));
+    run = fixture.run(upgrade, ['--deploy', c3]);
+    assert.equal(run.status, 0, `${layout}: ${run.output}`);
+    assert.deepEqual(JSON.parse(profile()), {
+      backend: 'kubernetes',
+      runner: { image: digestOf(image('0.2.0')), imageRevision: c3, imageVersion: '0.2.0', previousImage: digestOf(image('0.1.0')), maxConcurrent: 2 },
+      sandbox: sandbox(BASE, DEFAULT),
+    }, layout);
+    assert.match(run.stdout, new RegExp(` {4}sandbox\\.baseImage +${escaped(BASE)}: in the registry\n {4}sandbox\\.defaultImage\\.image +${escaped(DEFAULT)}: in the registry\n`));
+  }
+
+  // One the registry does not serve, or one not pinned by digest, stops a deploy and a plan before anything changes, with
+  // the runners' image unchanged too.
+  const missing = `${REGISTRY}/orbit-sandbox@sha256:${'d'.repeat(64)}`;
+  for (const [box, why] of [
+    [sandbox(BASE, missing), new RegExp(`sandbox\\.defaultImage\\.image, ${escaped(missing)}, is not in its registry`)],
+    [sandbox(missing, DEFAULT), new RegExp(`sandbox\\.baseImage, ${escaped(missing)}, is not in its registry`)],
+    [sandbox(`${REGISTRY}/orbit-sandbox-base:0.2.0`, DEFAULT), /sandbox\.baseImage is \S+:0\.2\.0, not an image pinned by digest/],
+    [{ defaultImage: sandbox(BASE, DEFAULT).defaultImage }, /sandbox\.baseImage is missing, not an image pinned by digest/],
+  ]) {
+    const text = `${JSON.stringify({ backend: 'kubernetes', runner: { image: digestOf(image('0.1.0')) }, sandbox: box }, null, 2)}\n`;
+    writeFileSync(profilePath, text);
+    const targetBefore = snapshot(fixture.target);
+    for (const args of [['--plan', c3], ['--deploy', c3]]) {
+      run = fixture.run(upgrade, args);
+      assert.notEqual(run.status, 0, run.output);
+      assert.match(run.output, why);
+      assert.equal(profile(), text, `${args[0]}: the profile is as it was`);
+      assert.deepEqual(snapshot(fixture.target), targetBefore, `${args[0]}: nothing changed`);
+      assert.ok(!run.target.some((call) => /^compose (pull|up) /.test(call.args)), `${args[0]}: nothing pulled or brought up`);
+    }
   }
 });
 
