@@ -415,7 +415,7 @@ func TestTheAllowlistIsTheCapabilitySpecInEverySessionShape(t *testing.T) {
 						}
 					}
 					got := map[string]bool{}
-					for _, rule := range orbitCLIAllowedTools(capabilityTestExe, orchestration, browser) {
+					for _, rule := range orbitCLIAllowedTools(capabilityTestExe, orchestration, browser, sandboxToolsEnabledFromEnv()) {
 						if !strings.HasPrefix(rule, "Bash('") {
 							got[rule] = true
 						}
@@ -471,11 +471,13 @@ func orbitTopLevelCommands(t *testing.T) []string {
 
 // Every `orbit` command is pre-approved for an orchestrating session or excluded with a reason: the
 // catalogue's agent commands have their rules; its human-only commands carry their catalogue reason;
-// every other first word is in orbitCLIAllowlistExclusions, and none of those has a rule.
+// every other first word is in orbitCLIAllowlistExclusions, and none of those has a rule. The browser's and the
+// sandboxes' commands are read with their switches on; TestSandboxCommandsArePreApprovedOnlyWhileTheSwitchIsOn holds
+// the sandbox switch both ways.
 func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
 	// On the Orbit Cloud runner, the one place browser_request_sign_in is offered and pre-approved.
 	t.Setenv(envManagedRunnerGeneration, "3")
-	rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true), "\n")
+	rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, true), "\n")
 	catalogWords := map[string]bool{}
 	for _, op := range operationCatalog().Ops {
 		if op.CLI == nil {
@@ -535,6 +537,38 @@ func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
 	}
 }
 
+// The sandboxes' six control commands (docs/sandbox-design.md §7.2) are pre-approved only while their switch is on,
+// each as its own rule. Nothing ever pre-approves `orbit sandbox exec` or `cp`, or the whole of `orbit sandbox`: they
+// run, or plant, whatever they are given in a sandbox, and a command run in one is answered by the owner on its card
+// or by a SandboxBash rule (§7.3), never by a rule for the CLI that carries it.
+func TestSandboxCommandsArePreApprovedOnlyWhileTheSwitchIsOn(t *testing.T) {
+	var control []string
+	for _, cli := range orbitCLICommands() {
+		if cli.sandbox {
+			control = append(control, cli.words)
+		}
+	}
+	if len(control) != 6 {
+		t.Fatalf("the catalogue's sandbox commands = %q, want the six control commands", control)
+	}
+	for _, on := range []bool{true, false} {
+		rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, on), "\n")
+		for _, words := range control {
+			if !strings.HasPrefix(words, "sandbox ") {
+				t.Errorf("%q is a sandbox command outside `orbit sandbox`", words)
+			}
+			if got := strings.Contains(rules, "Bash("+capabilityTestExe+" "+words+" *)"); got != on {
+				t.Errorf("switch on=%v: `orbit %s` pre-approved=%v", on, words, got)
+			}
+		}
+		for _, never := range []string{" sandbox exec", " sandbox cp", " sandbox *)", " sandbox)"} {
+			if strings.Contains(rules, never) {
+				t.Errorf("switch on=%v: a rule pre-approves%s", on, never)
+			}
+		}
+	}
+}
+
 // A recovery step that tells the caller to run something names a command this process can run: the
 // CLI surface reads only what the document marks available, so a credential the document now
 // refuses (an invalid or expired token) takes its readers out of every recovery with it, and in a
@@ -546,7 +580,7 @@ func TestRecoveryInvokesNameOnlyRunnableCapabilities(t *testing.T) {
 			r := readCapabilities(t)
 			inSession := os.Getenv("ORBIT_SESSION_ID") != ""
 			rules := map[string]bool{}
-			for _, rule := range orbitCLIAllowedTools(capabilityTestExe, mcpOrchestrationEnabled(), false) {
+			for _, rule := range orbitCLIAllowedTools(capabilityTestExe, mcpOrchestrationEnabled(), false, sandboxToolsEnabledFromEnv()) {
 				rules[rule] = true
 			}
 			surface := cliRecoverySurface{executable: capabilityTestExe, capabilities: r.doc.Capabilities, replayStdin: true}

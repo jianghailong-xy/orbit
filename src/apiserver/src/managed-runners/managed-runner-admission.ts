@@ -1,6 +1,7 @@
-import type { ManagedRunnerManagementState } from '@prisma/client';
+import type { ManagedRunnerManagementState, ManagedSandboxState } from '@prisma/client';
 
 import type { Pod } from './kube-client';
+import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import {
   DRIVE_CSI_DRIVER,
   DRIVE_MOUNT,
@@ -13,6 +14,15 @@ import {
   managedSecretName,
   runnerIdOfManagedPvc,
 } from './managed-runner-resources';
+import {
+  buildSandboxCanaryPod,
+  buildSandboxRunPod,
+  buildSandboxUnpackPod,
+  sandboxPodDifference,
+  sandboxPodOfName,
+  sandboxPvcName,
+  type SandboxPodRow,
+} from './managed-sandbox-pods';
 
 /**
  * The single-Pod admission guard (docs/managed-runner-design.md, "Single Pod and single writer
@@ -306,4 +316,153 @@ export function admissionReviewResponse(uid: string, decision: PodAdmissionDecis
         status: { code: 403, reason: 'Forbidden', message: `${MANAGED_ADMISSION_DENIAL_MARKER}: ${decision.code}: ${decision.message}` },
       },
   };
+}
+
+// ---- Orbit Cloud sandboxes (docs/sandbox-design.md §4.1) ------------------------------------------------------
+
+/**
+ * The sandbox namespace's guard: the second configuration of the same webhook
+ * (deploy/managed-runner/admission/sandbox-pod-admission-webhook.template.json), selected by the namespace
+ * `orbit-cloud-sandboxes`, `failurePolicy: Fail`. A row-driven whitelist, as the runner guard is driven by its
+ * mapping: a Pod CREATE there is admitted only from the sandbox manager's identity, only under a name a
+ * `ManagedSandbox` row of this deployment expects (or the canary's), only in the state that row's lifecycle creates
+ * that Pod in, and only as exactly the Pod `managed-sandbox-pods.ts` builds from the row and the profile. Any other
+ * image, claim, command, capability, volume, runtime class, DNS policy, token, service link, host path or namespace,
+ * privileged container, ephemeral container, resource amount, label or annotation is a difference and is refused.
+ * An UPDATE may not change the spec, the labels or the annotations; `pods/ephemeralcontainers` and `pods/resize` are
+ * refused outright.
+ */
+
+/** What the sandbox decision reads of the row a Pod's name points at. */
+export interface SandboxAdmissionRow extends SandboxPodRow {
+  state: ManagedSandboxState;
+  pvcName: string;
+  reservedPods: number;
+}
+
+export interface SandboxAdmissionPolicy {
+  sandbox: ManagedRunnerSandboxProfile;
+  /** This deployment: the profile's environment, which every row and object of it carries. */
+  deploymentId: string;
+  /** The sandbox switch (managed-runner-sandbox-gate.ts). Off, no sandbox Pod is created. */
+  enabled: boolean;
+}
+
+/** The states in which the manager's lifecycle creates each Pod of a row (§6). */
+const CREATED_IN: Readonly<Record<'unpack' | 'run', readonly ManagedSandboxState[]>> = {
+  unpack: ['UNPACKING'],
+  run: ['STARTING', 'WAKING'],
+};
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+/**
+ * The decision for one Pod request in the sandbox namespace. `row` is the `ManagedSandbox` whose id the Pod's name
+ * carries, read from the database, or null where none does (and for the canary, whose name carries no row).
+ */
+export function decideSandboxPodAdmission(
+  request: PodAdmissionRequest,
+  row: SandboxAdmissionRow | null,
+  policy: SandboxAdmissionPolicy,
+): PodAdmissionDecision {
+  if (request.resource?.resource !== undefined && request.resource.resource !== 'pods') {
+    return deny('UNEXPECTED_RESOURCE', `this guard reviews Pods, not ${request.resource.resource}`);
+  }
+  if (request.namespace !== policy.sandbox.context.namespace) {
+    return deny('NOT_THE_SANDBOX_NAMESPACE', `the sandbox guard reviews only ${policy.sandbox.context.namespace}`);
+  }
+  if (request.subResource === 'ephemeralcontainers') return deny('EPHEMERAL_CONTAINER', 'no container may be added to a sandbox Pod');
+  if (request.subResource === 'resize') return deny('RESIZE', "a sandbox Pod's resources are its reservation and are never resized");
+  if (request.operation === 'UPDATE' && !request.subResource) {
+    const before = request.oldObject;
+    const after = request.object;
+    if (!before || !after) return deny('MALFORMED_REQUEST', 'an update needs the Pod before and after');
+    if (!sameJson(before.spec, after.spec)) return deny('IMMUTABLE_SHAPE', 'an update may not change a sandbox Pod\'s spec');
+    if (!sameJson(before.metadata?.labels, after.metadata?.labels)) return deny('IMMUTABLE_SHAPE', 'an update may not change a sandbox Pod\'s labels');
+    if (!sameJson(before.metadata?.annotations, after.metadata?.annotations)) return deny('IMMUTABLE_SHAPE', 'an update may not change a sandbox Pod\'s annotations');
+    return { allowed: true, reason: 'UNCHANGED' };
+  }
+  if (request.operation !== 'CREATE' || request.subResource) {
+    return deny('UNEXPECTED_OPERATION', `${request.operation}${request.subResource ? ` ${request.subResource}` : ''} on a sandbox Pod`);
+  }
+
+  const pod = request.object;
+  if (!pod?.metadata || !pod.spec) return deny('MALFORMED_REQUEST', 'a create needs the Pod');
+  if (request.userInfo?.username !== policy.sandbox.context.username) {
+    return deny('NOT_THE_MANAGER', 'only the sandbox manager may create a Pod in the sandbox namespace');
+  }
+  if (!policy.enabled) return deny('SANDBOXES_OFF', 'sandboxes are switched off on this deployment');
+  const name = pod.metadata.name ?? request.name;
+  const named = sandboxPodOfName(name);
+  if (!named) return deny('NOT_A_SANDBOX_POD_NAME', `${JSON.stringify(name ?? '')} is not the name of a sandbox Pod`);
+
+  let expected: Pod;
+  if (named.kind === 'canary') {
+    expected = buildSandboxCanaryPod(named.id, policy.deploymentId, policy.sandbox);
+  } else {
+    if (!row || row.id !== named.id) return deny('NO_SUCH_SANDBOX', `no sandbox ${named.id} expects this Pod`);
+    if (row.deploymentId !== policy.deploymentId) return deny('NOT_THIS_DEPLOYMENT', `sandbox ${row.id} belongs to another deployment`);
+    if (row.pvcName !== sandboxPvcName(row.id)) return deny('NOT_THE_VOLUME', `sandbox ${row.id} has no volume of the sandbox shape`);
+    if (!CREATED_IN[named.kind].includes(row.state)) {
+      return deny('NOT_EXPECTED_NOW', `sandbox ${row.id} is ${row.state}: its ${named.kind} Pod is created only while ${CREATED_IN[named.kind].join(' or ')}`);
+    }
+    if (row.reservedPods !== 1) return deny('NOT_RESERVED', `sandbox ${row.id} holds no compute reservation`);
+    if (named.kind === 'unpack' && !row.imageDigest) return deny('NO_DIGEST', `sandbox ${row.id} has no resolved image digest`);
+    expected = named.kind === 'unpack' ? buildSandboxUnpackPod(row, policy.sandbox) : buildSandboxRunPod(row, policy.sandbox);
+  }
+  const problem = sandboxShapeProblem(pod, expected);
+  return problem ? deny('NOT_THE_SANDBOX_SHAPE', `the Pod is not the sandbox ${named.kind} Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
+}
+
+/**
+ * Why `pod` is not `expected`: first the §4.1 refusals by name, so a refusal says which rule it broke, then any
+ * other difference from the exact shape.
+ */
+function sandboxShapeProblem(pod: Pod, expected: Pod): string | null {
+  const spec = pod.spec as Record<string, unknown>;
+  const all = [...containersOf(pod, 'initContainers'), ...containersOf(pod, 'containers')];
+  if (spec.hostNetwork === true || spec.hostPID === true || spec.hostIPC === true || spec.hostUsers === true) return 'it uses a host namespace';
+  if (volumesOf(pod).some((v) => v.hostPath !== undefined)) return 'it has a host path';
+  if (all.some((c) => (c.securityContext as Record<string, unknown> | undefined)?.privileged === true)) return 'a container is privileged';
+  if (containersOf(pod, 'ephemeralContainers').length > 0) return 'it has ephemeral containers';
+  if (spec.runtimeClassName !== expected.spec.runtimeClassName) return `it does not run under the RuntimeClass ${String(expected.spec.runtimeClassName)}`;
+  if (spec.automountServiceAccountToken !== false) return 'it mounts a service account token';
+  if (spec.enableServiceLinks !== false) return 'it has service links';
+  if (spec.dnsPolicy !== 'None') return 'it uses the cluster\'s DNS';
+  const expectedAll = [...containersOf(expected, 'initContainers'), ...containersOf(expected, 'containers')];
+  if (all.length !== expectedAll.length || all.some((c, i) => c.image !== expectedAll[i].image)) return 'a container runs another image';
+  if (!sameJson(claimNamesOf(pod), claimNamesOf(expected))) return 'it does not use exactly the sandbox\'s claim';
+  const capabilities = all.map((c) => ((c.securityContext as Record<string, any> | undefined)?.capabilities?.add ?? []) as unknown[]);
+  const expectedCapabilities = expectedAll.map((c) => ((c.securityContext as Record<string, any> | undefined)?.capabilities?.add ?? []) as unknown[]);
+  if (!sameJson(capabilities, expectedCapabilities)) return 'a container adds a capability the shape does not';
+  return sandboxPodDifference(pod, expected);
+}
+
+/** A Pod request in the sandbox namespace on a deployment whose profile has no sandbox section: refused, closed. */
+export function noSandboxesDecision(): PodAdmissionDecision {
+  return deny('NO_SANDBOXES', 'this deployment has no sandboxes, so no Pod is admitted in the sandbox namespace');
+}
+
+/**
+ * The `pods/exec` guard (deploy/managed-runner/admission/sandbox-exec-admission-webhook.template.json): a CONNECT
+ * configuration over every namespace whose `matchConditions` send Orbit only the sandbox manager's own requests, so
+ * an operator's `kubectl exec` never reaches Orbit and keeps working while Orbit is down. The manager may exec only
+ * into a sandbox's run Pod; anywhere else, a runner's Pod included, and `attach` or `portforward` anywhere, is
+ * refused, beside its Role, which grants exec only in the sandbox namespace.
+ */
+export function decidePodExecAdmission(request: PodAdmissionRequest, sandbox: ManagedRunnerSandboxProfile | undefined): PodAdmissionDecision {
+  // Only an installed exec configuration sends a CONNECT; without the profile's sandbox section there is no manager to admit.
+  if (!sandbox) return deny('NO_SANDBOXES', 'this deployment has no sandboxes, so no exec is admitted');
+  if (request.userInfo?.username !== sandbox.context.username) return { allowed: true, reason: 'NOT_MANAGED' };
+  const what = `${request.operation} ${request.subResource ?? ''}`.trim();
+  if (request.namespace !== sandbox.context.namespace) {
+    return deny('EXEC_OUTSIDE_SANDBOXES', `the sandbox manager may not ${what} in ${request.namespace ?? '(no namespace)'}: only in ${sandbox.context.namespace}`);
+  }
+  if (request.operation !== 'CONNECT' || request.subResource !== 'exec') return deny('UNEXPECTED_OPERATION', `the sandbox manager may not ${what}`);
+  if (sandboxPodOfName(request.name)?.kind !== 'run') {
+    return deny('NOT_A_RUN_POD', `the sandbox manager may exec only into a sandbox's run Pod, not ${JSON.stringify(request.name ?? '')}`);
+  }
+  return { allowed: true, reason: 'AUTHORIZED' };
 }

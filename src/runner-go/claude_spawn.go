@@ -281,6 +281,7 @@ func spawnClaude(ctx context.Context, job *ClaimedSession, execDir string, args 
 		envWiki+"="+wikiEnv(job.WikiDisabled),
 		envDocuments+"="+documentsEnv(job.DocumentsDisabled),
 		envBrowser+"="+browserEnv(job.BrowserEnabled),
+		envSandbox+"="+sandboxEnv(job.SandboxEnabled),
 		envWorkflows+"="+workflowsEnv(job.WorkflowsDisabled),
 		envScheduleRun+"="+scheduleRunEnv(job.ScheduleRun),
 		envScheduledCheckOnly+"="+scheduledCheckOnlyEnv(job.Agent.ScheduledCheckOnly),

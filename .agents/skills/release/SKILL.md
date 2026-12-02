@@ -124,8 +124,11 @@ the first step that fails; do not improvise around a guard. Never push to git, n
 3. `cd "$W" && ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-managed-runner.sh v<version>`. It builds from
    the tag's commit (several minutes, about 4.4 GiB) and pushes, or says the image is in the registry already. It
    must end with a line starting `✓ 10.66.0.1:5000/orbit-cloud-runner:<version> is in 10.66.0.1:5000`.
+   Then, in the same checkout, `ORBIT_REGISTRY=10.66.0.1:5000 deploy/two-stage/publish-sandbox-images.sh v<version>`:
+   it publishes `orbit-sandbox` and `orbit-sandbox-base` (sandboxes' default and run-Pod images) and must end with
+   a `✓` line for each, naming its digest.
 4. `git -C /root/orbit worktree remove --force "$W"`.
-5. Hand back: whether it was built or already there, the digest it printed, and on failure the last 40 lines.
+5. Hand back: whether each image was built or already there, the digests it printed (runner, orbit-sandbox, orbit-sandbox-base), and on failure the last 40 lines.
 ```
 
 ## Workflow

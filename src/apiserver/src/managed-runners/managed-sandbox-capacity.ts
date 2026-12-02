@@ -1,0 +1,256 @@
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma, type ManagedSandbox } from '@prisma/client';
+
+import { loggedRetry, withTransactionRetry, type TransactionRunner } from '../common/transaction-retry';
+import { sandboxSizes, SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_CEILINGS, SANDBOX_SIZE_DEFAULTS, type SandboxSize, type SandboxSizes } from './sandbox-sizes';
+
+/**
+ * Orbit Cloud sandbox admission (docs/sandbox-design.md §5): what each sandbox holds, and the per-account caps.
+ *
+ * Orbit keeps no total for the sandboxes. How much CPU, memory, storage, Pods and volumes all of them may hold
+ * together is the namespace's ResourceQuota `sandbox-budget`, which the cluster operator sets and Orbit neither
+ * writes nor reads; a Pod or a volume it refuses ends a create, or a wake, as SANDBOX_NO_CAPACITY
+ * (sandbox-lifecycle.ts). What one namespace's quota cannot say lives here: the caps per account and the size of
+ * each sandbox, under its ceilings.
+ *
+ * A sandbox records what it holds in its `reserved_*` columns, in two halves:
+ *   compute (CPU, memory, ephemeral, one Pod, one attachment): taken on create and on wake, given back in the
+ *   transaction that marks it STOPPED or FAILED;
+ *   disk (its volume's size): taken on create, given back in the transaction that purges it, or that deletes the
+ *   volume of a sandbox that failed before it first ran.
+ * So a row holding compute is a running sandbox and a row holding disk is a kept one: the caps count those columns,
+ * and a sandbox's Pods are sized from them (managed-sandbox-pods.ts).
+ *
+ * Every create, wake, stop and delete of one account runs in `inSandboxAccount`, which takes a transaction advisory
+ * lock on the account first. That order (account, then the sandbox row) is the only one.
+ */
+
+/** At most this many sandboxes of one account hold compute at once. */
+export const SANDBOX_RUNNING_CAP = 2;
+/** At most this many sandboxes of one account hold a volume: running and stopped together. */
+export const SANDBOX_KEPT_CAP = 5;
+
+export { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_EPHEMERAL_MIB, SANDBOX_SIZE_CEILINGS, SANDBOX_SIZE_DEFAULTS, sandboxSizes };
+export type { SandboxSize, SandboxSizes };
+
+const logger = new Logger('Sandboxes');
+
+/** pg_advisory_xact_lock namespace for the per-account sandbox serializer. */
+export const SANDBOX_LOCK_NAMESPACE = 4002020;
+
+export const SANDBOX_RUNNING_LIMIT = 'SANDBOX_RUNNING_LIMIT';
+export const SANDBOX_KEPT_LIMIT = 'SANDBOX_KEPT_LIMIT';
+export const SANDBOX_SIZE_OVER_CEILING = 'SANDBOX_SIZE_OVER_CEILING';
+/** The namespace's ResourceQuota refused a sandbox's Pod or volume (sandbox-lifecycle.ts). */
+export const SANDBOX_NO_CAPACITY = 'SANDBOX_NO_CAPACITY';
+export const SANDBOX_NOT_WAKEABLE = 'SANDBOX_NOT_WAKEABLE';
+
+/** One sandbox a cap refusal lists. */
+export interface ListedSandbox {
+  id: string;
+  imageRef: string;
+  state: ManagedSandbox['state'];
+  /** When its storage is deleted; null while it has not stopped. */
+  purgeAt: string | null;
+}
+
+/** Run `work` as the only create, wake, stop or delete of this account's sandboxes. */
+export async function inSandboxAccount<T>(
+  prisma: TransactionRunner<Prisma.TransactionClient>,
+  accountId: string,
+  work: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return withTransactionRetry(
+    prisma,
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SANDBOX_LOCK_NAMESPACE}::int, hashtext(${accountId}))`;
+      return work(tx);
+    },
+    loggedRetry(logger, 'sandboxes.account'),
+  );
+}
+
+/** What a sandbox of this size holds while it has compute. */
+function computeOfSize(size: Pick<SandboxSize, 'cpuMillis' | 'memoryMiB'>, ephemeralMiB: number) {
+  return {
+    reservedCpu: size.cpuMillis,
+    reservedMemoryMiB: size.memoryMiB,
+    reservedEphemeralMiB: ephemeralMiB,
+    reservedPods: 1,
+    reservedAttachments: 1,
+  };
+}
+
+const NO_COMPUTE = { reservedCpu: 0, reservedMemoryMiB: 0, reservedEphemeralMiB: 0, reservedPods: 0, reservedAttachments: 0 };
+
+/** Refused, with §5's reason and, for a cap, the sandboxes holding it. Nothing was reserved or written. */
+function refuse(code: string, message: string, more: Record<string, unknown> = {}): never {
+  throw new ConflictException({ code, message, ...more });
+}
+
+async function listHolding(tx: Prisma.TransactionClient, where: Prisma.ManagedSandboxWhereInput): Promise<ListedSandbox[]> {
+  const rows = await tx.managedSandbox.findMany({
+    where,
+    orderBy: [{ purgeAt: 'asc' }, { createdAt: 'asc' }],
+    select: { id: true, imageRef: true, state: true, purgeAt: true },
+  });
+  return rows.map((r) => ({ id: r.id, imageRef: r.imageRef, state: r.state, purgeAt: r.purgeAt?.toISOString() ?? null }));
+}
+
+async function refuseAtRunningCap(tx: Prisma.TransactionClient, accountId: string): Promise<void> {
+  const running = await listHolding(tx, { accountId, reservedPods: { gt: 0 } });
+  if (running.length < SANDBOX_RUNNING_CAP) return;
+  refuse(
+    SANDBOX_RUNNING_LIMIT,
+    `An account runs at most ${SANDBOX_RUNNING_CAP} sandboxes at once, and ${running.length} are running. Stop one first.`,
+    { sandboxes: running },
+  );
+}
+
+function checkCeilings(size: SandboxSize, ceilings: SandboxSize): void {
+  const dimensions = [
+    ['cpuMillis', 'CPU', 'millicores'],
+    ['memoryMiB', 'memory', 'MiB'],
+    ['diskGiB', 'disk', 'GiB'],
+  ] as const;
+  for (const [key, name, unit] of dimensions) {
+    const asked = size[key];
+    if (Number.isInteger(asked) && asked >= 1 && asked <= ceilings[key]) continue;
+    refuse(
+      SANDBOX_SIZE_OVER_CEILING,
+      `A sandbox's ${name} is a whole number of ${unit} from 1 to ${ceilings[key]}; ${asked} was asked for.`,
+      { dimension: key, ceiling: ceilings[key] },
+    );
+  }
+}
+
+/** The row's columns a create is given; its size, reservation and state are decided here. */
+export type NewSandbox = Pick<
+  Prisma.ManagedSandboxUncheckedCreateInput,
+  | 'id' | 'accountId' | 'createdBySessionId' | 'runsForSessionId' | 'createdByRunnerId' | 'deploymentId' | 'imageRef' | 'pvcName' | 'stateDeadlineAt'
+  | 'seedRequested' | 'ttlMinutes'
+> & Partial<SandboxSize>;
+
+/**
+ * Admit a new sandbox: refuse one over a ceiling, a third running or a sixth kept; otherwise write its row,
+ * RESOLVING, holding compute and disk. Whether the cluster has room is Kubernetes' to say, when the volume and the
+ * Pods are made.
+ */
+export async function createSandbox(
+  prisma: TransactionRunner<Prisma.TransactionClient>,
+  input: NewSandbox,
+  sizes: SandboxSizes = sandboxSizes(undefined),
+): Promise<ManagedSandbox> {
+  const { cpuMillis, memoryMiB, diskGiB, ...row } = input;
+  const size: SandboxSize = {
+    cpuMillis: cpuMillis ?? sizes.defaults.cpuMillis,
+    memoryMiB: memoryMiB ?? sizes.defaults.memoryMiB,
+    diskGiB: diskGiB ?? sizes.defaults.diskGiB,
+  };
+  return inSandboxAccount(prisma, row.accountId, async (tx) => {
+    checkCeilings(size, sizes.ceilings);
+    await refuseAtRunningCap(tx, row.accountId);
+    // One that failed before it first ran is never kept (§6), even while its volume is still being deleted.
+    const kept = await listHolding(tx, { accountId: row.accountId, reservedDiskGiB: { gt: 0 }, NOT: { state: 'FAILED', hasRun: false } });
+    if (kept.length >= SANDBOX_KEPT_CAP) {
+      // Only a stopped one (STOPPED, or failed after it had run) is the account's to give up at once.
+      const stopped = kept.filter((s) => s.state === 'STOPPED' || s.state === 'FAILED');
+      refuse(
+        SANDBOX_KEPT_LIMIT,
+        `An account keeps at most ${SANDBOX_KEPT_CAP} sandboxes, running and stopped, and ${kept.length} are kept. Delete a stopped one first.`,
+        { sandboxes: stopped },
+      );
+    }
+    const compute = computeOfSize(size, sizes.ephemeralMiB);
+    return tx.managedSandbox.create({
+      data: { ...row, cpu: size.cpuMillis, memoryMiB: size.memoryMiB, diskGiB: size.diskGiB, ...compute, reservedDiskGiB: size.diskGiB },
+    });
+  });
+}
+
+/** A wake: whose sandbox, for which session (null: the owner's, S17), until when, and what the new run may hold. */
+export interface SandboxWake {
+  accountId: string;
+  sandboxId: string;
+  runsForSessionId: string | null;
+  stateDeadlineAt: Date;
+  /** A new size for the run, within the ceilings, as `sandbox_wake`'s `cpu` and `memoryGiB` ask; absent: as it was. */
+  cpuMillis?: number;
+  memoryMiB?: number;
+  /** The new run's TTL (§6); absent: the column's default. */
+  ttlMinutes?: number;
+}
+
+/**
+ * Admit a wake: a kept sandbox that holds no compute (STOPPED, or FAILED after it had run) takes compute again and
+ * is WAKING, running for the waking session or for none (S17). Its disk it already holds. It may come back with
+ * more or less CPU and memory than it had, within the ceilings: a sandbox that ran out of memory comes back larger
+ * with its 30-day state, and the compute reserved is the new size's, before any Pod is made for it.
+ */
+export async function wakeSandbox(
+  prisma: TransactionRunner<Prisma.TransactionClient>,
+  wake: SandboxWake,
+  sizes: SandboxSizes = sandboxSizes(undefined),
+): Promise<ManagedSandbox> {
+  return inSandboxAccount(prisma, wake.accountId, async (tx) => {
+    const found = await tx.managedSandbox.findFirst({ where: { id: wake.sandboxId, accountId: wake.accountId } });
+    if (!found) throw new NotFoundException('sandbox not found');
+    if (found.state === 'PURGED' && found.purgedAt) {
+      refuse(SANDBOX_NOT_WAKEABLE, `This sandbox was deleted on ${found.purgedAt.toISOString().slice(0, 10)}.`, { state: found.state });
+    }
+    const wakeable = found.reservedDiskGiB > 0 && found.hasRun && (found.state === 'STOPPED' || found.state === 'FAILED');
+    if (!wakeable) refuse(SANDBOX_NOT_WAKEABLE, 'This sandbox cannot be woken: only a stopped one can.', { state: found.state });
+    const size = { cpuMillis: wake.cpuMillis ?? found.cpu, memoryMiB: wake.memoryMiB ?? found.memoryMiB, diskGiB: found.diskGiB };
+    checkCeilings(size, sizes.ceilings);
+    await refuseAtRunningCap(tx, wake.accountId);
+    const compute = computeOfSize(size, sizes.ephemeralMiB);
+    return tx.managedSandbox.update({
+      where: { id: found.id },
+      data: {
+        ...compute,
+        cpu: size.cpuMillis,
+        memoryMiB: size.memoryMiB,
+        state: 'WAKING',
+        stateDeadlineAt: wake.stateDeadlineAt,
+        runsForSessionId: wake.runsForSessionId,
+        ...(wake.ttlMinutes === undefined ? {} : { ttlMinutes: wake.ttlMinutes }),
+        // A wake runs what the volume holds: it never seeds (§7.1), so no earlier seed's outcome stands for it.
+        seedRequested: false,
+        seedFailure: null,
+        stopReason: null,
+        failure: null,
+        stoppedAt: null,
+        purgeAt: null,
+      },
+    });
+  });
+}
+
+/**
+ * Give back a sandbox's compute, in the transaction (`inSandboxAccount`'s) that marked it STOPPED, FAILED or PURGED.
+ * True when it was given back now; false, with nothing changed, when it holds none or is in another state, so a
+ * second release of the same compute does nothing.
+ */
+export async function releaseSandboxCompute(tx: Prisma.TransactionClient, sandboxId: string): Promise<boolean> {
+  const held = await tx.managedSandbox.findFirst({
+    where: { id: sandboxId, reservedPods: { gt: 0 }, state: { in: ['STOPPED', 'FAILED', 'PURGED'] } },
+  });
+  if (!held) return false;
+  // Compare-and-set on what was read: of two releases at once, one matches the row.
+  const { count } = await tx.managedSandbox.updateMany({ where: { id: sandboxId, reservedPods: held.reservedPods }, data: NO_COMPUTE });
+  return count === 1;
+}
+
+/**
+ * Give back a sandbox's disk, in the transaction (`inSandboxAccount`'s) that purges it, or that deletes the
+ * volume of one that FAILED before it first ran. A sandbox that has run and stopped or failed keeps them. True when
+ * given back now; false, with nothing changed, otherwise.
+ */
+export async function releaseSandboxDisk(tx: Prisma.TransactionClient, sandboxId: string): Promise<boolean> {
+  const held = await tx.managedSandbox.findFirst({
+    where: { id: sandboxId, reservedDiskGiB: { gt: 0 }, OR: [{ state: 'PURGED' }, { state: 'FAILED', hasRun: false }] },
+  });
+  if (!held) return false;
+  const { count } = await tx.managedSandbox.updateMany({ where: { id: sandboxId, reservedDiskGiB: held.reservedDiskGiB }, data: { reservedDiskGiB: 0 } });
+  return count === 1;
+}
