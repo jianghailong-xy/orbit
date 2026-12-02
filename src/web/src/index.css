@@ -834,32 +834,16 @@ button.toast--pill:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Shared with me (SharedWithMe): two lines — the title and when, then who shared it and how it stands. */
-.tp-item.tp-guest-session {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  height: auto;
-  padding: 6px 8px;
-}
-.tp-guest-session-top {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.tp-guest-session-time,
-.tp-guest-session-sub {
+/* Shared with me (SharedWithMe): one line, the title and when; who shared it and how it stands are the title's
+   tooltip. On hover, or with its menu open, the row's ⋯ takes the time's place. */
+.tp-guest-session-time {
+  flex: none;
   color: var(--text-3);
   font-size: 12px;
 }
-.tp-guest-session-time {
-  flex: none;
-}
-.tp-guest-session-sub {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tp-item.tp-guest-session:hover .tp-guest-session-time,
+.tp-item.tp-guest-session.menu-open .tp-guest-session-time {
+  display: none;
 }
 /* Workspace identity and its runner now share one compact line. The runner is secondary metadata:
    it absorbs truncation first, while the workspace name keeps as much room as possible. */
@@ -33391,6 +33375,20 @@ td > .routing-report-tier + .model-routing-flag {
     border-radius: var(--panel-radius);
     box-shadow: var(--panel-shadow);
   }
+  /* Trash (docs/mocks/trash-redesign ③) has no folder tree: its list takes the tree's column, the details the next. */
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) > .files-head {
+    grid-column: 1;
+  }
+  .app-shell .files-trash:has(.files-pane:not(.is-over)) .files-list-wrap {
+    border-left: 1px solid var(--border-subtle);
+    border-radius: 0 0 var(--panel-radius) var(--panel-radius);
+  }
+  .app-shell .files-trash .files-pane:not(.is-over) {
+    grid-column: 2;
+  }
   /* Drive with its chat docked (board drive-chat 01 ②): the files and the chat are two panels on the canvas. The chat's
      host steps aside, so the files page is the panel — or, with a file's details open, its own panels are. */
   .app-shell .wk-chat-frame.is-drive.is-columned:has(> :is(.wk-chat-panel, .wk-chat-slot)) > .wk-chat-host {
@@ -33449,3 +33447,20 @@ td > .routing-report-tier + .model-routing-flag {
 .drive-act-empty { margin-top: 20px; color: var(--text-3); text-align: center; }
 .drive-act-ask { margin-top: 6px; color: var(--text-2); }
 .drive-act-ask span { color: var(--text-1); }
+
+/* The Sandboxes row (SessionSandboxesStrip.tsx) is drawn in the Background processes tray's shell and rows; the
+   image keeps its tail ellipsis, the state sits beside the actions, the facts line under it is the row's grey. */
+.sandbox-row .sandbox-image {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sandbox-row .sandbox-state {
+  flex: none;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.sandbox-row .sandbox-facts {
+  padding-left: 10px;
+}

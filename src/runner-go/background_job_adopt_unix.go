@@ -74,6 +74,7 @@ func adoptedJob(rec bgJobRecord) *bgJob {
 		command:       rec.Command,
 		description:   rec.Description,
 		outputPath:    rec.OutputPath,
+		sandbox:       rec.Sandbox,
 		pid:           pid,
 		startedAt:     rec.StartedAt,
 		lastOutputAt:  lastOutputAt,

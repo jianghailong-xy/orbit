@@ -146,6 +146,9 @@ The included gateway serves HTTP. Before exposing Orbit beyond a trusted local h
   }
   ```
 
+- with sandboxes on (docs/sandbox-design.md), also pass WebSocket upgrades on to `/api/sandboxes/<id>/exec`, with no
+  buffering and an idle timeout over a minute: Orbit pings each exec every 30 s, and a copy streams up to 2 GiB. A
+  proxy that logs request lines should drop this path's query, which carries the command line;
 - pass on the `Content-Security-Policy` headers of Orbit's pages (`src/web/nginx.conf`), and add no script to the
   pages: the browser refuses any script but Orbit's own files, so a CDN feature that writes one in (on Cloudflare:
   Rocket Loader, Zaraz, automatic Web Analytics, JavaScript Detections) reports an error in the console, and can stop

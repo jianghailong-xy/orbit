@@ -155,6 +155,9 @@ type bgTailer struct {
 	holds  worktreeHoldRegistry // nil only where no checkout is at stake (parsing tests)
 	mu     sync.Mutex
 	wg     sync.WaitGroup
+	// sandboxCalls is the credential and session a bg_run {sandbox} job's kill calls the sandbox with
+	// (killSandboxCommand). Set once, before any job starts (sandboxCallsVia); nil makes no call.
+	sandboxCalls *sandboxCaller
 	// stopping is protected by mu and closes the WaitGroup registration gate.
 	// stopAll sets it before Wait, so no goroutine can Add concurrently with Wait.
 	stopping bool
@@ -278,6 +281,14 @@ func newBgTailer(ctx context.Context, emit emitFn, holds worktreeHoldRegistry) *
 // Called once, before any job can be started, so the field stays immutable for the tailer's life.
 func (b *bgTailer) wakeSessionVia(wake func(bgWake) error) {
 	b.wake = wake
+}
+
+// sandboxCallsVia installs the credential and session a sandbox job's kill calls with. Called once, before any job
+// can be started or adopted, so the field stays immutable for the tailer's life.
+func (b *bgTailer) sandboxCallsVia(t *Transport, sessionID string) {
+	if t != nil {
+		b.sandboxCalls = &sandboxCaller{t: t, session: publicID(sessionID)}
+	}
 }
 
 // holdFor / releaseHold declare this tailer's shells to whoever keeps the
