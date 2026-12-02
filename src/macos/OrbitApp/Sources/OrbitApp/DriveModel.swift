@@ -368,8 +368,8 @@ final class DriveModel {
         thumbnails[thumbnailKey(entry, version)]
     }
 
-    /// Reads a picture small enough to thumbnail and keeps it at `pixels` on its longer side; a failed read keeps
-    /// the row's icon.
+    /// Reads a picture small enough to thumbnail and keeps it with `pixels` on its shorter side, so it fills a
+    /// square tile sharply; a failed read keeps the row's icon.
     func loadThumbnail(_ entry: DriveEntry, version: ThumbnailVersion? = nil, pixels: Int) async {
         let key = thumbnailKey(entry, version)
         guard DriveLogic.thumbnailed(entry, size: version?.sizeBytes), thumbnailsAsked.insert(key).inserted else { return }
@@ -381,11 +381,16 @@ final class DriveModel {
         }
         guard let data = read else { return }
         let image = await Task.detached(priority: .utility) { () -> UIImage? in
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            // The size option bounds the longer side: scale it by the picture's shape (at most 4x, for a strip).
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+            let width = properties?[kCGImagePropertyPixelWidth] as? Double ?? 1
+            let height = properties?[kCGImagePropertyPixelHeight] as? Double ?? 1
+            let shape = min(4, max(width, height) / max(1, min(width, height)))
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                       kCGImageSourceCreateThumbnailFromImageAlways: true,
                       kCGImageSourceCreateThumbnailWithTransform: true,
-                      kCGImageSourceThumbnailMaxPixelSize: pixels,
+                      kCGImageSourceThumbnailMaxPixelSize: Int((Double(pixels) * shape).rounded(.up)),
                   ] as CFDictionary) else { return nil }
             return UIImage(cgImage: cg)
         }.value

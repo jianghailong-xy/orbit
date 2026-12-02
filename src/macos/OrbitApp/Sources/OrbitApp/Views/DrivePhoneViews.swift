@@ -265,11 +265,14 @@ struct DriveEntryIcon: View {
 
     var body: some View {
         if let image = model?.thumbnail(for: entry, version: version) {
+            // Cropped from the top, where a screenshot's title is, and edged so a white picture is seen on a
+            // white row.
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
-                .frame(width: size, height: size)
+                .frame(width: size, height: size, alignment: .top)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(.separator), lineWidth: 0.5))
         } else {
             Image(systemName: DriveLogic.systemImage(entry))
                 .font(.orbitGlyph)
@@ -1096,9 +1099,18 @@ struct DrivePictureViewer: View {
                                 zoom: { zoomed = $0 }, pull: { pull = $0 }, dismiss: close, info: info)
             }
             .ignoresSafeArea()
-            if barsShown && pull == 0 { bar.transition(.opacity) }
+            if barsShown && pull == 0 {
+                // A shade under the bar, so its white words read over a white picture.
+                LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 120)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                bar.transition(.opacity)
+            }
         }
-        .statusBarHidden(!barsShown)
+        // No status bar over the picture: its black words would vanish on a dark one, its white on a light one.
+        .statusBarHidden(true)
         .persistentSystemOverlays(barsShown ? .automatic : .hidden)
         .environment(\.colorScheme, .dark)
         .sheet(item: $shareFile) { file in DriveActivityView(items: [file.url]).ignoresSafeArea() }
