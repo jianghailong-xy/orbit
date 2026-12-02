@@ -1832,8 +1832,10 @@ internal fun AgentSetupPromptBox(origin: String, modifier: Modifier = Modifier) 
     }
 }
 
+/** [enrollCode]: the code an `/enroll?code=…` link carried — the dialog is then that one machine's approval (the web's /enroll page),
+ * looked up at once, and none of the ways to set up a new one. */
 @Composable
-internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (String) -> Unit) {
+internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, enrollCode: String? = null, open: (String) -> Unit) {
     val model = remember(api) { RunnersModel(api) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1841,7 +1843,7 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
     var copied by remember { mutableStateOf(false) }
     var baseline by remember { mutableStateOf<Set<String>?>(null) }
     var arrived by remember { mutableStateOf<JsonObject?>(null) }
-    var code by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf(enrollCode.orEmpty()) }
     var lookedUp by remember { mutableStateOf<String?>(null) }
     var device by remember { mutableStateOf<JsonObject?>(null) }
     var looking by remember { mutableStateOf(false) }
@@ -1852,8 +1854,8 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
     var message by remember { mutableStateOf<String?>(null) }
     val command = RunnerPage.installCommand(platform, RunnerPage.origin(api.handle.account.server))
     LaunchedEffect(model) {
-        // No push says a runner came online, so the list is read until one does.
-        while (true) {
+        // No push says a runner came online, so the list is read until one does. An approval by link waits for no new runner.
+        while (enrollCode == null) {
             model.load()
             if (baseline != null) { if (arrived == null) arrived = RunnerPage.newlyOnline(model.runners, baseline!!) }
             else if (model.loaded && !model.failed) baseline = model.runners.filter { it.bool("online") == true }.map { it.text("id") }.toSet()
@@ -1891,45 +1893,48 @@ internal fun AddRunnerDialog(api: ManagementApi, onDismiss: () -> Unit, open: (S
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(RunnerCopy.ADD, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Text(if (enrollCode == null) RunnerCopy.ADD else "Approve this machine", Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
-                // The agent already on the new machine does the setup, first (the web's Add a machine page).
-                Text(RunnerCopy.ASK_AGENT, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-                Text(RunnerCopy.ASK_AGENT_HELP, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                AgentSetupPromptBox(RunnerPage.origin(api.handle.account.server), Modifier.padding(top = 8.dp))
-                Text(RunnerCopy.RUN_YOURSELF, Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
-                // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
-                Text(RunnerCopy.ADD_LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
-                        SegmentedButton(selected = platform == choice, onClick = { platform = choice },
-                            shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
+                if (enrollCode == null) {
+                    // The agent already on the new machine does the setup, first (the web's Add a machine page).
+                    Text(RunnerCopy.ASK_AGENT, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+                    Text(RunnerCopy.ASK_AGENT_HELP, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AgentSetupPromptBox(RunnerPage.origin(api.handle.account.server), Modifier.padding(top = 8.dp))
+                    Text(RunnerCopy.RUN_YOURSELF, Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleMedium)
+                    // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
+                    Text(RunnerCopy.ADD_LEAD, Modifier.padding(top = 4.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("macOS", "Linux", "Windows").forEachIndexed { index, choice ->
+                            SegmentedButton(selected = platform == choice, onClick = { platform = choice },
+                                shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1E)).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SelectionContainer { Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Gray)) { append("$ ") }; append(command) },
+                            color = Color.White, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { copyText(context, "Install command", command); copied = true }) { Text(if (copied) "Copied" else RunnerCopy.COPY) }
+                            FilledTonalButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_TEXT, command), null)) }) { Text(RunnerCopy.SHARE) }
+                        }
+                    }
+                    FormSection {
+                        val newRunner = arrived
+                        if (newRunner != null) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("✓ Runner online — “${RunnerPage.displayName(newRunner)}” is ready", color = Ink.green, fontWeight = FontWeight.SemiBold)
+                            Text(MachineSetupCopy.REGISTER_NEXT, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                            Button(onClick = { open(newRunner.text("id")) }) { Text(MachineSetupCopy.START_A_SESSION) }
+                        } else Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(RunnerCopy.WAITING_FOR_NEW)
+                        }
                     }
                 }
-                Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C1C1E)).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SelectionContainer { Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Gray)) { append("$ ") }; append(command) },
-                        color = Color.White, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { copyText(context, "Install command", command); copied = true }) { Text(if (copied) "Copied" else RunnerCopy.COPY) }
-                        FilledTonalButton(onClick = { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_TEXT, command), null)) }) { Text(RunnerCopy.SHARE) }
-                    }
-                }
-                FormSection {
-                    val newRunner = arrived
-                    if (newRunner != null) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("✓ Runner online — “${RunnerPage.displayName(newRunner)}” is ready", color = Ink.green, fontWeight = FontWeight.SemiBold)
-                        Text(MachineSetupCopy.REGISTER_NEXT, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                        Button(onClick = { open(newRunner.text("id")) }) { Text(MachineSetupCopy.START_A_SESSION) }
-                    } else Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(RunnerCopy.WAITING_FOR_NEW)
-                    }
-                }
-                FormSection(RunnerCopy.NO_BROWSER, footer = RunnerCopy.DEVICE_CODE_FOOTER) {
+                FormSection(RunnerCopy.NO_BROWSER.takeIf { enrollCode == null }, footer = RunnerCopy.DEVICE_CODE_FOOTER.takeIf { enrollCode == null }) {
                     OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth().padding(vertical = 4.dp), label = { Text(RunnerCopy.DEVICE_CODE) },
                         placeholder = { Text(RunnerCopy.DEVICE_CODE_PLACEHOLDER) }, singleLine = true, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Go),

@@ -215,6 +215,9 @@ object ObjectId {
     }
 }
 
+/** The `recordId` prefix of Machines & models opened by an `/enroll?code=…` link: the rest is the machine's code. */
+const val ENROLL_RECORD = "enroll:"
+
 object OrbitLinks {
     private val references = mapOf("session" to Destination.SESSION, "task" to Destination.TASK,
         "project" to Destination.PROJECT, "wiki" to Destination.WIKI_ENTRY, "list" to Destination.LIST,
@@ -280,6 +283,13 @@ object OrbitLinks {
             val prefix = base.path.orEmpty().trimEnd('/') + "/"
             if (!uri.path.startsWith(prefix)) return null
             val parts = uri.path.removePrefix(prefix).trimEnd('/').split('/')
+            // `/enroll?code=<code>`, the link `orbit register` prints: Machines & models with that machine's approval open over it,
+            // in place of the browser's /enroll page (OrbitKit `OrbitLinkParser.enrollCode`).
+            if (parts == listOf("enroll")) {
+                val code = uri.rawQuery?.split('&')?.firstOrNull { it.startsWith("code=") }?.substringAfter('=')
+                    ?.let { URLDecoder.decode(it, "UTF-8") }?.let(io.orbitd.android.management.RunnerPage::deviceCode) ?: return null
+                return OrbitRoute(Destination.RUNNER, recordId = "$ENROLL_RECORD$code", origin = origin)
+            }
             if (parts.size == 2) {
                 kind = mapOf("sessions" to Destination.SESSION, "tasks" to Destination.TASK,
                     "projects" to Destination.PROJECT, "lists" to Destination.LIST)[parts[0]]
