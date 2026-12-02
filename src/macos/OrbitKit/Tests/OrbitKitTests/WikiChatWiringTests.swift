@@ -213,7 +213,7 @@ final class WikiChatWiringTests: XCTestCase {
         let composer = try slice(views, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
         assertOrder(composer, ["ComposerBand {", "ComposerView(console: console,",
                                "emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,",
-                               "? nil : AnyView(WikiChatChips(chat: chat)))",
+                               "? nil : AnyView(WikiChatChips(chat: chat)),", "bare: drive)",
                                ".onAppear { console.wikiChat = composing }", ".onDisappear { console.wikiChat = nil }",
                                "WikiChatComposing(context: { chat.context }, driveContext: { chat.driveContext },\n                                          accepted: { chat.sent() })",
                                "await chat.create(spaceID: creates.spaceID, workspaceID: creates.workspaceID, first)"],
