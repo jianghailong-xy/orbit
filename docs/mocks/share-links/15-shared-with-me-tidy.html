@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>15 Shared with me: fold the finished, let a guest leave</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../project-progress/mock.css">
+<style>
+ body { font-family: Inter, "Noto Sans SC", sans-serif; }
+ .why { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; margin: 0 0 22px; }
+ .why > div { background:#fff; border:1px solid #dde0e6; border-radius:10px; padding: 12px 14px; font-size: 12.5px; line-height: 1.7; color:#3f4652; }
+ .why h3 { margin: 0 0 4px; font-size: 13.5px; color: var(--text-1); }
+ code { font-variant-ligatures: none; font-family: "JetBrains Mono", Menlo, monospace; font-size: 11.5px; background: #eef0f3; padding: 0 4px; border-radius: 3px; }
+ .m-k.rec { background: #e8f7ec; color: var(--success); }
+
+ /* Board chrome is prefixed b- so it cannot meet a shipped class (index.css has short bare names). */
+ .b-row { display:flex; gap: 26px; align-items:flex-start; }
+ .b-col { display:flex; flex-direction:column; gap: 8px; }
+ .b-cap { font-size: 12px; color: var(--text-2); max-width: 280px; line-height: 1.6; }
+ .b-cap b { color: var(--text-1); }
+ /* The rail as the owner's screenshot draws it: 264 wide, the sidebar grey. */
+ .b-rail { width: 264px; background: #f4f4f5; border: 1px solid #dde0e6; border-radius: 10px; padding: 8px 0 12px; position: relative; }
+ .b-rail .tp-group-head { background: transparent; }
+ .b-rail .tp-caret { opacity: 1; }
+ .b-rail .tp-item:hover { background: transparent; }
+ .b-rail .tp-item.b-hover { background: rgba(0,0,0,.05); }
+ .b-ws-ico { width: 16px; height: 16px; border: 1.5px solid var(--text-2); border-radius: 3px; flex:none; }
+ .b-proj-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); flex:none; margin: 0 4px; }
+ .b-proj-dot.idle { background: #c4c8cf; }
+ .b-cut { height: 22px; margin: 0 16px; border-top: 1px dashed #c4c8cf; font-size: 11px; color: var(--text-3); padding-top: 3px; }
+ /* The fold row: a quiet line in the rows' meta voice, no frame, no colour. */
+ .b-fold { display:flex; align-items:center; gap: 6px; height: 30px; padding: 0 8px; margin: 0 8px; border-radius: 6px; font-size: 13px; color: var(--text-3); }
+ .b-fold svg { flex:none; }
+ .b-guest-top { display:flex; align-items: baseline; gap: 8px; min-width: 0; }
+ .b-more { margin-left: 4px; width: 22px; height: 22px; display:flex; align-items:center; justify-content:center; border-radius: 4px; background: var(--bg-hover-strong); color: var(--text-1); flex:none; font-size: 14px; line-height: 1; align-self: center; }
+ .b-waiting { color: var(--brand); }
+ /* The row menu, the rail's existing ⋯ popup. */
+ .b-menu { position:absolute; width: 196px; background:#fff; border:1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.14); padding: 4px; font-size: 13.5px; z-index: 3; }
+ .b-menu div { padding: 6px 10px; border-radius: 5px; }
+ .b-menu .b-sep { height:1px; background: var(--border-subtle); padding:0; margin: 4px 2px; }
+ .b-menu .b-danger { color: var(--error); }
+ .b-menu .b-lit { background: var(--bg-hover); }
+ /* The confirm, the app's AlertDialog. */
+ .b-dlg { width: 400px; background:#fff; border:1px solid #dde0e6; border-radius: 12px; box-shadow: 0 10px 34px rgba(0,0,0,.14); padding: 20px 22px 18px; }
+ .b-dlg h4 { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: var(--text-1); }
+ .b-dlg p { margin: 0 0 18px; font-size: 13.5px; line-height: 1.6; color: var(--text-2); }
+ .b-btns { display:flex; justify-content:flex-end; gap: 8px; }
+ .b-btn { height: 32px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--border); font-size: 13.5px; display:flex; align-items:center; background:#fff; color: var(--text-1); }
+ .b-btn.b-red { background: var(--error); border-color: var(--error); color:#fff; }
+ .b-mark { outline: 1.5px dashed var(--warning-solid, #f59f00); outline-offset: 3px; border-radius: 6px; position: relative; }
+ .b-mark > .m-n { position:absolute; right: -11px; top: -11px; z-index: 4; }
+ table.cmp { width:100%; border-collapse: collapse; font-size: 12.5px; background:#fff; border-radius: 8px; overflow:hidden; }
+ table.cmp th, table.cmp td { border-bottom: 1px solid var(--border-subtle); padding: 7px 10px; text-align:left; vertical-align: top; }
+ table.cmp th { background: #f5f6f8; font-weight: 600; color: var(--text-2); }
+ table.cmp td:first-child { color: var(--text-2); white-space: nowrap; }
+ .bad { color: var(--error); }
+ ol.b-land { margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.8; color:#3f4652; }
+ ol.b-land b { color: var(--text-1); }
+</style></head>
+<body class="m"><div class="m-sheet" id="sheet">
+<h1 class="m-h1">15 · Shared with me：做完的收起来，不想要的可以 Leave</h1>
+<p class="m-sub">现在侧栏最后一组把别人分享给你的会话全列出来，不分状态、没有上限。截图里 10 行有 9 行是 Completed，最老的 16 天前；每行两行高，这一组就占了半个侧栏。删除的接口服务端早就有，只是三端都没接上。这张图给出推荐改法和一个备选。</p>
+
+<div class="why">
+ <div><h3>① 侧栏的规矩是「只放还开着的」</h3>Projects 组只列打开的项目，代码注释写着 <q>Closed projects are the Projects page's to list</q>；你自己的会话也不进侧栏，做完的在会话页的 Completed 里。只有 Shared with me 把做完的也一直挂着，是唯一的例外。</div>
+ <div><h3>② 移除接口已经有了</h3><code>POST /guest-sessions/:id/leave</code>（<code>session-guests.service.ts:580</code>）：会话从你的 Shared with me 里消失，访客入口回 404，你还排着的消息一起撤回；有 pg spec 覆盖。Web、macOS/iOS、Android 都没有调用它。服务端不用改。</div>
+ <div><h3>③ 和图 12 不冲突</h3>图 12 的结论是「会话做完不等于链接该关」，因为关链接会影响别人。这里收起做完的会话只改你自己的侧栏，不影响任何人，也不撤销任何权限。真正撤销的只有你自己按的 Leave，而且要确认一次。</div>
+</div>
+
+<!-- ───────── Today ───────── -->
+<div class="m-stage">
+ <div class="m-stage-l"><span class="m-k">今天</span> 侧栏（Web 与 macOS 同一结构；截图为 macOS）。示例数据，标题是样例</div>
+ <div class="b-row">
+  <div class="b-col">
+   <div class="b-rail">
+    <div class="b-cut">… Workspaces、Wiki、Projects 在上面 …</div>
+    <div class="tp-group b-mark"><span class="m-n">1</span>
+     <div class="tp-group-head"><span class="tp-group-name">Shared with me</span><span class="tp-count">10</span><svg class="tp-caret" width="10" height="10" viewBox="0 0 10 10"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Runner offline and back notices</span><span class="tp-guest-session-time">4d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Where the unused-Orbit hint comes from</span><span class="tp-guest-session-time">4d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Card push time still missing</span><span class="tp-guest-session-time">4d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Notification switch and cache</span><span class="tp-guest-session-time">5d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session b-mark" style="margin: 4px 0"><span class="m-n">2</span><span class="b-guest-top"><span class="tp-label">Link gateway design walkthrough</span><span class="tp-guest-session-time">15d</span></span><span class="tp-guest-session-sub">ana · Idle</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Handling user feedback</span><span class="tp-guest-session-time">15d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Prompt tuning questions</span><span class="tp-guest-session-time">15d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Shared session images missing</span><span class="tp-guest-session-time">16d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Block images in shared sessions</span><span class="tp-guest-session-time">15d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Session list not showing</span><span class="tp-guest-session-time">15d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+    </div>
+   </div>
+  </div>
+  <div class="b-col" style="padding-top: 30px">
+   <div class="b-cap"><b>① 10 行 × 两行高 ≈ 470 px。</b>侧栏从这一组开始滚动，上面的 Projects 被挤短。</div>
+   <div class="b-cap"><b>② 10 行里只有这一行还没做完。</b>你真正可能回去回复的只有它，却排在第 5 位（按「分享给你的时间」排，不按状态排）。</div>
+   <div class="b-cap"><b>折叠箭头</b>存在 <code>useState(true)</code> 里，刷新就又展开；行上没有 ⋯，右键也没有菜单。</div>
+  </div>
+ </div>
+</div>
+
+<!-- ───────── A ───────── -->
+<div class="m-stage">
+ <div class="m-stage-l"><span class="m-k rec">A · 推荐</span> 没做完的照常列出；做完的收进一行「9 completed」；每行 ⋯ 里有 Leave…</div>
+ <div class="b-row">
+  <div class="b-col">
+   <div class="b-rail">
+    <div class="b-cut">… Workspaces、Wiki、Projects 在上面 …</div>
+    <div class="tp-group">
+     <div class="tp-group-head b-mark" style="margin: 0 0 4px"><span class="m-n">3</span><span class="tp-group-name">Shared with me</span><span class="tp-count">1</span><svg class="tp-caret" width="10" height="10" viewBox="0 0 10 10"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Link gateway design walkthrough</span><span class="tp-guest-session-time">15d</span></span><span class="tp-guest-session-sub">ana · Idle</span></div>
+    </div>
+    <div class="b-fold b-mark" style="margin-top: 4px"><span class="m-n">4</span><svg width="10" height="10" viewBox="0 0 10 10"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>9 completed</div>
+   </div>
+   <div class="b-cap" style="max-width: 264px">A1 · 默认。整组 ≈ 110 px（今天 ≈ 470 px）。</div>
+  </div>
+
+  <div class="b-col">
+   <div class="b-rail" style="padding-bottom: 14px">
+    <div class="b-cut">… Workspaces、Wiki、Projects 在上面 …</div>
+    <div class="tp-group">
+     <div class="tp-group-head"><span class="tp-group-name">Shared with me</span><span class="tp-count">1</span><svg class="tp-caret" width="10" height="10" viewBox="0 0 10 10"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Link gateway design walkthrough</span><span class="tp-guest-session-time">15d</span></span><span class="tp-guest-session-sub">ana · Idle</span></div>
+    </div>
+    <div class="b-fold" style="margin-top: 4px"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>9 completed</div>
+    <div class="tp-group">
+     <div class="tp-item tp-guest-session b-hover b-mark" style="margin: 2px 0"><span class="m-n">5</span><span class="b-guest-top"><span class="tp-label">Runner offline and back notices</span><span class="b-more">⋯</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Where the unused-Orbit hint comes from</span><span class="tp-guest-session-time">4d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Card push time still missing</span><span class="tp-guest-session-time">4d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+     <div class="tp-item tp-guest-session" style="opacity:.55"><span class="b-guest-top"><span class="tp-label">Notification switch and cache</span><span class="tp-guest-session-time">5d</span></span><span class="tp-guest-session-sub">ana · Idle · Completed</span></div>
+    </div>
+    <div class="b-menu b-mark" style="position:absolute; left: 140px; top: 188px"><span class="m-n">6</span>
+     <div>Open</div>
+     <div>Copy link</div>
+     <div class="b-sep"></div>
+     <div class="b-danger b-lit">Leave…</div>
+    </div>
+   </div>
+   <div class="b-cap" style="max-width: 264px">A2 · 点「9 completed」展开，悬停一行出 ⋯（与 Wiki / Workspace 行同一个按钮）。</div>
+  </div>
+
+  <div class="b-col" style="margin-left: 96px">
+   <div class="b-dlg b-mark"><span class="m-n">7</span>
+    <h4>Leave “Runner offline and back notices”?</h4>
+    <p>It leaves Shared with me, and you can no longer open it or reply in it. Your messages still waiting to be sent are withdrawn. ana can invite you again.</p>
+    <div class="b-btns"><span class="b-btn">Cancel</span><span class="b-btn b-red">Leave</span></div>
+   </div>
+   <div class="b-cap" style="max-width: 400px">A3 · 确认框（应用已有的 AlertDialog）。Leave 不能撤销，所以要确认一次；文案写清后果和挽回方式。</div>
+
+   <div class="b-rail" style="margin-top: 18px">
+    <div class="b-cut">… Workspaces、Wiki、Projects 在上面 …</div>
+    <div class="tp-group">
+     <div class="tp-group-head b-mark"><span class="m-n">8</span><span class="tp-group-name">Shared with me</span><span class="tp-count">0</span><svg class="tp-caret" width="10" height="10" viewBox="0 0 10 10"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></div>
+    </div>
+    <div class="b-fold"><svg width="10" height="10" viewBox="0 0 10 10"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>10 completed</div>
+   </div>
+   <div class="b-cap" style="max-width: 264px">A4 · 全都做完了：只剩组头和一行，≈ 70 px。全部 Leave 之后整组消失（今天就是这样）。</div>
+  </div>
+ </div>
+</div>
+
+<!-- ───────── B ───────── -->
+<div class="m-stage">
+ <div class="m-stage-l"><span class="m-k">B · 备选</span> 侧栏只放没做完的；做完的去一个新的 Shared with me 页面（像 Projects 页那样）</div>
+ <div class="b-row">
+  <div class="b-col">
+   <div class="b-rail">
+    <div class="b-cut">… Workspaces、Wiki、Projects 在上面 …</div>
+    <div class="tp-group">
+     <div class="tp-group-head"><span class="tp-group-name">Shared with me</span><span class="tp-count">1</span><span class="b-mark" style="margin-left:auto; font-size: 12.5px; color: var(--text-3); padding: 0 4px"><span class="m-n">9</span>View all</span></div>
+     <div class="tp-item tp-guest-session"><span class="b-guest-top"><span class="tp-label">Link gateway design walkthrough</span><span class="tp-guest-session-time">15d</span></span><span class="tp-guest-session-sub">ana · Idle</span></div>
+    </div>
+   </div>
+  </div>
+  <div class="b-col" style="padding-top: 30px">
+   <div class="b-cap" style="max-width: 560px"><b>⑨ View all 打开一个新页面</b>：Open / Completed 两个 tab，每行 Leave。侧栏更干净（≈ 80 px），但要新增一条路由、一个页面，三端各做一遍；Completed 的会话离开侧栏后要多点一层才能回去看。只有当分享给你的会话多到一折叠都嫌长时才值得。</div>
+  </div>
+ </div>
+</div>
+
+<!-- ───────── Compare ───────── -->
+<div class="m-stage">
+ <div class="m-stage-l"><span class="m-k">对比</span></div>
+ <table class="cmp">
+  <tr><th></th><th>今天</th><th>A · 折叠 + Leave</th><th>B · 侧栏只放没做完的 + 新页面</th></tr>
+  <tr><td>侧栏高度（本例）</td><td class="bad">≈ 470 px，10 行</td><td>≈ 110 px：1 行 + 「9 completed」</td><td>≈ 80 px：1 行</td></tr>
+  <tr><td>做完的会话</td><td>和没做完的混排</td><td>侧栏里一行收起，点开就在原地</td><td>去新页面的 Completed tab</td></tr>
+  <tr><td>怎么移除</td><td class="bad">没有入口</td><td>行 ⋯ → Leave… → 确认</td><td>新页面每行 Leave</td></tr>
+  <tr><td>算「做完」的依据</td><td>—</td><td colspan="2">行上已经写的 Completed（<code>sessionLifecycleStateOf(s) === 'COMPLETED'</code>），不新加规则、不看天数</td></tr>
+  <tr><td>服务端</td><td>—</td><td>不改（leave 接口已有）</td><td>不改</td></tr>
+  <tr><td>新页面 / 路由</td><td>—</td><td>无</td><td class="bad">三端各一个</td></tr>
+ </table>
+</div>
+
+<ul class="m-notes">
+ <li><span class="m-n">1</span><span><b>一组占了半个侧栏。</b>9/10 是 Completed，它们大多不会再回去回复。</span></li>
+ <li><span class="m-n">2</span><span><b>该看的那行被淹没。</b>唯一没做完的会话排在中间。</span></li>
+ <li><span class="m-n">3</span><span><b>组头数字只数没做完的。</b>「1」就是还可能需要你的数量，和 Projects 组的数字同一个意思。</span></li>
+ <li><span class="m-n">4</span><span><b>「9 completed」用行的灰色小字</b>，不加框、不加颜色；默认收起。展开状态和其他组的折叠一样只在本次打开内记住，不新存设置。</span></li>
+ <li><span class="m-n">5</span><span><b>⋯ 沿用 Wiki / Workspace 行的按钮</b>：悬停出现，键盘可达，触屏抽屉里改为长按菜单（iOS contextMenu，Android 长按）。</span></li>
+ <li><span class="m-n">6</span><span><b>菜单三项</b>：Open、Copy link（复制 <code>/sessions/&lt;id&gt;</code>，访客打开就是访客视图）、Leave…。如果你觉得 Copy link 多余，只留 Open 和 Leave…。</span></li>
+ <li><span class="m-n">7</span><span><b>Leave 后</b>这一行从列表里拿掉；如果正开着这个会话，回到首页。失败就留着这行并提示。</span></li>
+ <li><span class="m-n">8</span><span><b>全做完时</b>组头还在（数字 0），下面一行「10 completed」，不会整组消失让你找不到。</span></li>
+ <li><span class="m-n">9</span><span><b>B 的代价在新页面</b>，A 的折叠以后需要时再升级成 B 也来得及。</span></li>
+ <li><span class="m-n">?</span><span><b>待你定：</b>① A 还是 B？我推荐 A。② 菜单里要不要 Copy link？我倾向留着。③ 访客视图的页头里要不要也放一个 Leave？我倾向先不放，侧栏一个入口够了。</span></li>
+</ul>
+
+<div class="m-stage" style="margin-top: 18px">
+ <div class="m-stage-l"><span class="m-k">落地（A，按代价排）</span></div>
+ <ol class="b-land">
+  <li><b>Web</b>：<code>src/web/src/components/SharedWithMe.tsx</code> 按 Completed 分两段、加折叠行和行 ⋯ 菜单；<code>api.ts</code> 加 <code>leaveGuestSession</code>，成功后让 <code>guest-sessions</code> 查询失效；测试覆盖折叠、计数、Leave 确认与正开着时回首页。</li>
+  <li><b>macOS / iOS</b>：OrbitKit <code>APIClient</code> 加 leave 调用；<code>DrawerWorkLogic</code> / <code>SidebarLogic</code> 分段；侧栏行 contextMenu + 确认框。</li>
+  <li><b>Android</b>：<code>GuestSessions.kt</code> 加 leave；<code>DrawerSharedWithMe.kt</code> 分段 + 长按菜单 + 确认框。</li>
+  <li><b>文档</b>：session guests 设计文档 §4 写上折叠规则和 Leave 入口。服务端不改。</li>
+ </ol>
+</div>
+</div></body></html>
