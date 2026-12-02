@@ -331,16 +331,21 @@ final class RunnersModel {
 
     @discardableResult
     func approveDevice(_ userCode: String) async -> RunnerPressFailure? {
-        await press { try await self.api.approveDevice(userCode: userCode) }
+        await devicePress { try await self.api.approveDevice(userCode: userCode) }
     }
 
     /// Nothing is added, and `orbit register` on that machine stops.
     @discardableResult
     func denyDevice(_ userCode: String) async -> RunnerPressFailure? {
-        await press { try await self.api.denyDevice(userCode: userCode) }
+        await devicePress { try await self.api.denyDevice(userCode: userCode) }
     }
 
-    private func press(_ op: @escaping () async throws -> Void) async -> RunnerPressFailure? {
+    private func press(_ op: @escaping () async throws -> Void) async -> String? {
+        await devicePress(op)?.reason
+    }
+
+    /// `press`, keeping whether the device request is gone (a 404) beside the reason.
+    private func devicePress(_ op: @escaping () async throws -> Void) async -> RunnerPressFailure? {
         do {
             try await op()
             await load()
