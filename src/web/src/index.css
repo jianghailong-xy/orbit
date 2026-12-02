@@ -13842,6 +13842,10 @@ button.chat-jump-start:hover {
   /* The text keeps its paragraphs and list items on lines of their own (`markdownToPlainLines`). */
   white-space: pre-wrap;
 }
+/* The box drawn as Markdown (`OwnerConfirmationMarkdown`): the document spaces its own blocks. */
+.owner-confirmation-value.is-markdown {
+  white-space: normal;
+}
 /* What counts as done, folded to one row that opens in place: the key, how many items, a caret. */
 .owner-confirmation-fold {
   display: flex;
