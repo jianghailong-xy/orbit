@@ -608,8 +608,11 @@ func cmdRegister(flags map[string]string, bools map[string]bool) {
 	// re-issues its credential, so confirm before clobbering the config.
 	if existing := loadConfig(); existing != nil && !bools["force"] {
 		osUser := "Linux user"
-		if runtime.GOOS == "darwin" {
+		switch runtime.GOOS {
+		case "darwin":
 			osUser = "macOS user"
+		case "windows":
+			osUser = "Windows user"
 		}
 		ok := confirm(fmt.Sprintf(
 			"This %s is already registered as %q (%s).\nRegister again (re-issues its credential)? [Y/n] ",
@@ -849,6 +852,10 @@ func startService(cfg *RunnerConfig, proxyVars []envVar) registerOutcome {
 		restarts := systemdRestarts(svc.unit, svc.userUnit)
 		state = func() (serviceState, bool) { return systemdState(svc.unit, svc.userUnit, restarts) }
 	}
+	if svc.task != "" {
+		// What schtasks says of a task is in the machine's language; the beat and the log say enough.
+		state = func() (serviceState, bool) { return serviceState{}, false }
+	}
 	server := strings.TrimRight(cfg.ServerURL, "/")
 	fmt.Printf("    Waiting for the runner to reach %s (up to %s)…\n", server, onlineWait)
 	watch := onlineWatch{server: server, me: me, state: state, sleep: time.Sleep, now: time.Now, wait: onlineWait, poll: onlinePoll}
@@ -1018,6 +1025,8 @@ func cmdRun() {
 	// anything runs Git there, it looks at what the last stop left.
 	recoverManagedRepositories()
 	logManagedVolumeSyncs()
+	// The binaries earlier self-updates moved aside on Windows (selfupdate_restart_windows.go).
+	removeReplacedExecutables()
 	runWithSelfUpdates(cfg, selfUpdate, func() (bool, func()) { return runLoop(cfg) })
 	// Its Pod ends Failed, not Succeeded: the instance did not finish, it was retired or fenced.
 	if managedInstanceRevokedSeen.Load() {

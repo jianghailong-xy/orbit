@@ -449,7 +449,9 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
               src={item?.src}
               alt={item?.alt}
               style={{
-                ...(size ? { width: size.width, height: size.height, maxWidth: 'none', maxHeight: 'none' } : null),
+                // Hidden until it has loaded: a browser draws an img with alt text and no src yet (or bytes still
+                // arriving) as a broken image.
+                ...(size ? { width: size.width, height: size.height, maxWidth: 'none', maxHeight: 'none' } : { visibility: 'hidden' as const }),
                 transform: `translate3d(${x}px, ${y}px, 0) scale3d(${flipX ? '-' : ''}${scale}, ${flipY ? '-' : ''}${scale}, 1) rotate(${rotate}deg)`,
                 transitionDuration: !transition || touching || instant ? '0s' : undefined,
               }}

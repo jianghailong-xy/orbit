@@ -399,6 +399,7 @@ func TestPlistNamesHome(t *testing.T) {
 func TestServiceNamesMachineHomeReadsASplitPlist(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // where Windows reads a home from
 	t.Setenv("ORBIT_HOME", filepath.Join(home, ".orbit"))
 	plist := launchAgentPath(home)
 	if err := os.MkdirAll(filepath.Dir(plist), 0o755); err != nil {

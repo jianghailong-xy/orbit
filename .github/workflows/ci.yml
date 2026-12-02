@@ -323,7 +323,7 @@ jobs:
         working-directory: src/runner-go
         run: go test -timeout 30m ./...
 
-  # The runner on Windows: built for amd64 and arm64, vetted, and its tests run less the ones
+  # The runner on Windows: built for amd64 and arm64 with its windowless launcher (cmd/orbit-launcher), vetted, and its tests run less the ones
   # src/runner-go/windows-test-skips.txt lists, each with why it does not run on Windows yet and which part of the
   # Windows work owns it. cmd/windows-tests fails when the list misses a test Windows leaves out, and when a test it
   # ran did not pass; windows-test-results.txt has every result and the output of each that did not. Bash, not the
@@ -351,6 +351,8 @@ jobs:
         run: |
           GOARCH=amd64 go build -o "$RUNNER_TEMP/orbit-amd64.exe" .
           GOARCH=arm64 go build -o "$RUNNER_TEMP/orbit-arm64.exe" .
+          GOARCH=amd64 go build -ldflags=-H=windowsgui -o "$RUNNER_TEMP/orbit-launcher-amd64.exe" ./cmd/orbit-launcher
+          GOARCH=arm64 go build -ldflags=-H=windowsgui -o "$RUNNER_TEMP/orbit-launcher-arm64.exe" ./cmd/orbit-launcher
       - name: Vet
         run: go vet ./...
       - name: Test runner, less the skip list
