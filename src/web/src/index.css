@@ -3332,26 +3332,19 @@ button.toast--pill:focus-visible {
     white-space: nowrap;
   }
 }
-/* The row checkbox (docs/mocks/session-pick-checkbox): it takes the status icon's place on a hovered or
-   focused row, and on every row while any is picked. */
+/* The row checkbox (docs/mocks/session-pick-checkbox): it takes the row icon's place only while Shift is
+   held over the list (owner 2026-12-02: a hover stays as it was). */
 .session-pick-box {
   display: none;
+  width: 16px;
+  flex: none;
+  justify-content: center;
 }
-.session-col-list.picking .session-pick-box,
-.session-row:focus-visible .session-pick-box {
+.session-col-list.shift-held .session-pick-box {
   display: flex;
 }
-.session-col-list.picking .session-icon:has(.session-pick-box) > :not(.session-pick-box),
-.session-row:focus-visible .session-icon:has(.session-pick-box) > :not(.session-pick-box) {
+.session-col-list.shift-held .session-swipe:has(> .session-pick-box) > .session-icon {
   display: none;
-}
-@media (hover: hover) {
-  .session-row:hover .session-pick-box {
-    display: flex;
-  }
-  .session-row:hover .session-icon:has(.session-pick-box) > :not(.session-pick-box) {
-    display: none;
-  }
 }
 /* Trash's own line: what it holds, and Empty Trash… */
 .session-trash-line {

@@ -309,6 +309,16 @@ describe('picking session rows with Shift and ⌘', () => {
     expect(pickedTitles()).toEqual([]);
   });
 
+  it('the row checkboxes show only while Shift is held, never for a plain hover', async () => {
+    await mount();
+    const list = () => container!.querySelector('.session-col-list')!;
+    expect(list().classList.contains('shift-held')).toBe(false);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true })); });
+    await until(() => expect(list().classList.contains('shift-held')).toBe(true));
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift' })); });
+    await until(() => expect(list().classList.contains('shift-held')).toBe(false));
+  });
+
   it("a row's checkbox picks it without opening it, Shift on one picks the run, and select-all takes every row", async () => {
     await mount();
     const box = (id: string) => row(id).querySelector<HTMLElement>('.session-pick-box [role="checkbox"]');
