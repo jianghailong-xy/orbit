@@ -22441,13 +22441,12 @@ button.chat-jump-start:hover {
 .np-card.open .np-chev {
   color: var(--brand-strong);
 }
-/* One line for the two things a switch changes: which model, and whose money. */
+/* One line for the two things a switch changes: which model, and whose money. It flows as one
+   sentence: a flex row squeezed each part into its own wrapping column on a phone. */
 .np-summary {
   margin-top: 14px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--text-3);
 }
 .np-summary b {
@@ -22455,11 +22454,13 @@ button.chat-jump-start:hover {
   font-weight: 600;
 }
 .np-summary .np-dot {
+  margin: 0 8px;
   color: var(--text-4);
 }
 .np-summary a {
   color: var(--brand);
   text-decoration: none;
+  white-space: nowrap;
 }
 .np-summary a:hover {
   color: var(--brand-strong);
