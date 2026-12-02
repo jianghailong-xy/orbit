@@ -182,9 +182,11 @@ class GuestSessionsTest {
 
     @Test fun aRowSaysTitleOwnerAndState() {
         assertEquals("Fix it", SharedWithMe.title(summary()))
-        assertEquals("Ana · Running", SharedWithMe.subtitle(summary()))
-        assertEquals("Ana · Awaiting reply", SharedWithMe.subtitle(summary(status = "AWAITING_INPUT")))
-        assertEquals("Ana · Completed", SharedWithMe.subtitle(summary(status = "SUCCEEDED", lifecycle = "COMPLETED")))
+        assertEquals("Ana · Running", SharedWithMe.about(summary()))
+        assertEquals("Ana · Awaiting reply", SharedWithMe.about(summary(status = "AWAITING_INPUT")))
+        // Filed by its owner: the guest is told how the run stands, never Completed (board 15).
+        assertEquals("Ana · Succeeded", SharedWithMe.about(summary(status = "SUCCEEDED", lifecycle = "COMPLETED")))
+        assertEquals("https://orbit.example/sessions/34A", SharedWithMe.link("https://orbit.example/", "34A"))
     }
 
     @Test fun aRowsTimeIsItsLastTurnElseWhenItWasShared() {
