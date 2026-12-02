@@ -1,5 +1,7 @@
 import { CURSOR_KEY_CHECK_STATES } from '@orbit/shared';
-import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, Min, MinLength,
+} from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 
 // Custom providers borrow one of the configurable runtimes: `claude` for Anthropic-compatible endpoints,
@@ -153,4 +155,29 @@ export class UpdatePoolKeyDto {
 // A new secret for a key — what an INVALID key needs, from its contributor or an admin.
 export class ReplacePoolKeyDto {
   @IsString() @MinLength(1) apiKey!: string;
+}
+
+// Admin → Model tiers (docs/model-tier-table-design.md §7.1). The shapes are checked here; which sizes and efforts
+// exist, a real date and an id already in another row are AdminModelTiersService's.
+export class CreateModelTierDto {
+  @IsString() @MinLength(1) name!: string;
+  /** The model's spellings, at least one. */
+  @IsArray() @ArrayNotEmpty() @IsString({ each: true }) ids!: string[];
+  /** Size (`S`, `M`, `L`, `XL`) → effort, at least one. */
+  @IsObject() tiers!: Record<string, string>;
+  /** `YYYY-MM-DD`; null or absent: not measured. */
+  @IsOptional() @IsString() measuredOn?: string | null;
+}
+
+export class UpdateModelTierDto {
+  @IsOptional() @IsString() @MinLength(1) name?: string;
+  @IsOptional() @IsArray() @ArrayNotEmpty() @IsString({ each: true }) ids?: string[];
+  @IsOptional() @IsObject() tiers?: Record<string, string>;
+  /** Null clears it. */
+  @IsOptional() @IsString() measuredOn?: string | null;
+}
+
+export class OrderModelTiersDto {
+  /** Every row's id, in the new order. */
+  @IsArray() @IsPublicId({ each: true }) ids!: string[];
 }

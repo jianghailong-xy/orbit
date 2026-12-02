@@ -449,6 +449,48 @@ export function providerTierModels(
   return ordered;
 }
 
+/** The model ids one provider offers on one engine now. */
+export interface OfferedCatalogue {
+  slug: string;
+  label: string;
+  engine: string;
+  models: string[];
+}
+
+/**
+ * What the owner can be offered now, catalogue by catalogue: each built-in engine's on the owner's most recently
+ * heard-from runner that reported one, and each usable key's and account pool's, whether that is its own model list
+ * or that runner's catalogue of the engine. Reads only.
+ */
+export async function offeredCatalogues(
+  db: Prisma.TransactionClient,
+  ownerId: string,
+  modelTiers: readonly ModelTierRow[],
+  now = new Date(),
+): Promise<OfferedCatalogue[]> {
+  const catalog = ((await newestCatalogRunner(db, ownerId))?.modelCatalog ?? null) as RunnerModelCatalog | null;
+  const reported = (engine: string) => (catalog?.[engine as AgentProvider] ?? []).map((model) => model.value);
+  const configured = await readConfiguredProviders(db, ownerId, { catalog, modelTiers, planUsage: null, now });
+  return [
+    ...Object.values(AgentProvider).map((slug) => ({ slug, label: ENGINE_CLI_NAMES[slug], engine: slug, models: reported(slug) })),
+    ...configured.filter(({ provider }) => provider.inScope).flatMap(({ provider, label }) => provider.engines.map((engine) => ({
+      slug: provider.slug,
+      label,
+      engine: engine.engine,
+      models: engine.models ? engine.models.map((model) => model.model) : reported(engine.engine),
+    }))),
+  ];
+}
+
+/** The owner's most recently heard-from runner that reported a model catalogue. */
+function newestCatalogRunner(db: Prisma.TransactionClient, ownerId: string) {
+  return db.runner.findFirst({
+    where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
+    orderBy: [{ lastHeartbeatAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    select: { modelCatalog: true, runtimeDefaultModels: true },
+  });
+}
+
 /**
  * The Providers page's Tier column and the SubAgents settings' provider list (docs/subagent-design.md §7): every
  * provider routeSubagent considers, in its order, each with the tiers the router reads for its models. The
@@ -466,11 +508,7 @@ export async function subagentTierView(
   now = new Date(),
   learn?: (sightings: ModelSighting[]) => void,
 ): Promise<SubagentTiersResponse> {
-  const runner = await db.runner.findFirst({
-    where: { ownerId, modelCatalog: { not: Prisma.DbNull } },
-    orderBy: [{ lastHeartbeatAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
-    select: { modelCatalog: true, runtimeDefaultModels: true },
-  });
+  const runner = await newestCatalogRunner(db, ownerId);
   const owner = await db.user.findUnique({ where: { id: ownerId }, select: { preferences: true } });
   const ownerTiers = builtinModelTiers(owner?.preferences);
   const catalogInput = {

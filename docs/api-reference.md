@@ -88,11 +88,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | --- | --- |
 | `public` | 42 |
 | `user` | 606 |
-| `admin` | 32 |
+| `admin` | 37 |
 | `runner` | 269 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **953** |
+| **Total** | **958** |
 
 ## Public routes
 
@@ -767,6 +767,11 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/admin/integrations/github` | — | `GithubAdminController.settings` |
 | `PUT` | `/api/admin/integrations/github` | body `UpdateGithubAppDto` | `GithubAdminController.update` |
 | `POST` | `/api/admin/managed-runners/:id/volume-switch` | body `ManagedRunnerVolumeSwitchDto`; path `id` | `ManagedRunnerAdminController.switchVolume` |
+| `GET` | `/api/admin/model-tiers` | — | `AdminModelTiersController.list` |
+| `POST` | `/api/admin/model-tiers` | body `CreateModelTierDto` | `AdminModelTiersController.create` |
+| `DELETE` | `/api/admin/model-tiers/:id` | path `id` | `AdminModelTiersController.remove` |
+| `PATCH` | `/api/admin/model-tiers/:id` | body `UpdateModelTierDto`; path `id` | `AdminModelTiersController.update` |
+| `PUT` | `/api/admin/model-tiers/order` | body `OrderModelTiersDto` | `AdminModelTiersController.order` |
 | `GET` | `/api/admin/providers` | — | `AdminProvidersController.list` |
 | `POST` | `/api/admin/providers` | body `CreateModelProviderDto` | `AdminProvidersController.create` |
 | `DELETE` | `/api/admin/providers/:id` | path `id` | `AdminProvidersController.remove` |

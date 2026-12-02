@@ -91,7 +91,7 @@ export const MODEL_FAMILY_TIERS: ReadonlyArray<{
   // gpt-oss-120b failed every S task: no entry, so it stays untiered.
 ];
 
-const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+export const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 /** The version numbers in a model id, for ordering a family newest first: `claude-opus-5-5` is [5, 5]. */
 function versionOf(model: string): number[] {
