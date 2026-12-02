@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 42 |
 | `user` | 606 |
 | `admin` | 37 |
-| `runner` | 269 |
+| `runner` | 271 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **958** |
+| **Total** | **960** |
 
 ## Public routes
 
@@ -874,6 +874,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/main-checkout/:id/result` | body `Object`; path `id` | `RunnerApiController.mainCheckoutResult` |
 | `POST` | `/api/runner/main-checkout/:id/snapshot` | body `Object`; path `id` | `RunnerApiController.mainCheckoutSnapshot` |
 | `GET` | `/api/runner/me` | — | `RunnerApiController.me` |
+| `GET` | `/api/runner/model-tiers` | — | `RunnerModelTiersController.list` |
+| `POST` | `/api/runner/model-tiers` | body `AddModelTierDto` | `RunnerModelTiersController.add` |
 | `POST` | `/api/runner/notify` | body `NotifyDto` | `RunnerNotifyController.notify` |
 | `POST` | `/api/runner/owner-requests` | body `FileOwnerRequestDto` | `RunnerOwnerRequestsController.file` |
 | `GET` | `/api/runner/owner-requests/:id` | path `id` | `RunnerOwnerRequestsController.get` |

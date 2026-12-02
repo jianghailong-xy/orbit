@@ -1,6 +1,6 @@
 import { CURSOR_KEY_CHECK_STATES } from '@orbit/shared';
 import {
-  ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, Min, MinLength,
+  ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Matches, MaxLength, Min, MinLength,
 } from 'class-validator';
 import { IsPublicId } from '../common/public-id';
 
@@ -167,6 +167,14 @@ export class CreateModelTierDto {
   @IsObject() tiers!: Record<string, string>;
   /** `YYYY-MM-DD`; null or absent: not measured. */
   @IsOptional() @IsString() measuredOn?: string | null;
+}
+
+/** POST /runner/model-tiers (`model_tier_add`): no measuredOn and no position, which this door never sets. */
+export class AddModelTierDto {
+  @IsString() @MinLength(1) @MaxLength(200) name!: string;
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(20) @IsString({ each: true }) @MaxLength(200, { each: true }) ids!: string[];
+  @IsObject() tiers!: Record<string, string>;
+  @IsString() @MinLength(1) @MaxLength(2000) sourceUrl!: string;
 }
 
 export class UpdateModelTierDto {
