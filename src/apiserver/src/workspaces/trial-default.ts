@@ -21,7 +21,7 @@ import type { AgentProviderSeed } from './workspace-provider';
  * Only a workspace of an owner who has accepted the trial is read here: a trial session cannot exist without that.
  */
 
-/** A workspace of an owner who accepted the trial, as lastProviderByWorkspace's query reads it. */
+/** A workspace of an owner who accepted the trial. */
 export interface ConsentedWorkspace {
   workspaceId: string;
   ownerId: string;
@@ -29,6 +29,44 @@ export interface ConsentedWorkspace {
   env: unknown;
   /** Its runner is a managed (Orbit Cloud) one. */
   managed: boolean;
+  /** Its newest person-opened session (lastProviderByWorkspace's predicate, off the same index) is a trial. */
+  lastTrial: boolean;
+}
+
+/** Which of these workspaces belong to an owner who accepted the trial, with what the two rules read. */
+export async function consentedWorkspaces(db: Prisma.TransactionClient, ids: string[]): Promise<ConsentedWorkspace[]> {
+  const rows = await db.$queryRaw<Array<{
+    workspace_id: string;
+    consented_owner_id: string;
+    runner_id: string | null;
+    env: unknown;
+    managed: boolean;
+    last_trial: boolean | null;
+  }>>(Prisma.sql`
+    WITH a(id) AS (SELECT unnest(ARRAY[${Prisma.join(ids)}]::uuid[]))
+    SELECT a.id AS workspace_id, w.owner_id::text AS consented_owner_id, w.runner_id::text AS runner_id, w.env,
+           EXISTS (SELECT 1 FROM managed_runner m WHERE m.runner_id = w.runner_id) AS managed, s.free_trial AS last_trial
+    FROM a
+    JOIN workspace w ON w.id = a.id
+    JOIN "user" u ON u.id = w.owner_id AND u.free_model_trial_consented_at IS NOT NULL
+    LEFT JOIN LATERAL (
+      SELECT free_trial
+      FROM "session"
+      WHERE workspace_id = a.id AND task_id IS NULL AND parent_session_id IS NULL
+        AND kind = 'CONVERSATION' AND opened_by = 'PERSON'
+      ORDER BY created_at DESC
+      LIMIT 1
+    ) s ON true
+  `);
+  // A row that names no owner is not one of these (a test double answering every raw read alike).
+  return rows.filter((r) => !!r.consented_owner_id).map((r) => ({
+    workspaceId: r.workspace_id,
+    ownerId: r.consented_owner_id,
+    runnerId: r.runner_id,
+    env: r.env,
+    managed: r.managed,
+    lastTrial: r.last_trial === true,
+  }));
 }
 
 export const TRIAL_SEED: AgentProviderSeed = {
@@ -57,8 +95,14 @@ export async function applyTrialDefault(
     const runner = owner.runners.find((row) => row.id === workspace.runnerId);
     if (runner && trialOnRunner(owner, runner, workspace.managed, workspace).eligible) {
       seeds.set(workspace.workspaceId, TRIAL_SEED);
-    } else if (seeds.get(workspace.workspaceId)?.freeTrial && (owner.real || envEngine(workspace.env))) {
-      replace.push({ workspace, owner });
+    } else if (workspace.lastTrial) {
+      if (owner.real || envEngine(workspace.env)) {
+        replace.push({ workspace, owner });
+        continue;
+      }
+      // No real model and no trial offered here now: the history stands, still a trial's.
+      const history = seeds.get(workspace.workspaceId);
+      if (history) seeds.set(workspace.workspaceId, { ...history, freeTrial: true });
     }
   }
   if (replace.length === 0) return;

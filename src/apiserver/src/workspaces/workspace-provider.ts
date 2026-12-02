@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { AgentProvider } from '@orbit/shared';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
 import { legacySessionEngine, recordedEngine } from '../providers/session-engine';
-import { applyTrialDefault, type ConsentedWorkspace } from './trial-default';
+import { applyTrialDefault, consentedWorkspaces } from './trial-default';
 
 /**
  * Which provider a workspace's next session starts on.
@@ -114,10 +114,10 @@ export const DEFAULT_AGENT_PROVIDER: AgentProviderSeed = {
  * The session's engine is its recorded one; a row an older API replica wrote has none, and is placed by
  * the rules dispatch followed before the split (legacySessionEngine), read here only for those rows.
  *
- * The free-model trial adds two rules, applied to the workspaces of owners who accepted it (trial-default.ts):
- * with no real model the trial is the start; with one, a trial session never is. The LATERAL keeps 0670's
- * predicate and reads `free_trial` off the row it stops at; only for an owner with a real model whose newest
- * session was a trial is the index walked again, past the trials, to the newest one that was none.
+ * The free-model trial adds two rules for the workspaces of owners who accepted it (trial-default.ts): with no
+ * real model the trial is the start; with one, a trial session never is. They are read and applied around the
+ * query below, which stays 0670's; only an owner with a real model whose newest session was a trial has the
+ * index walked again, past the trials, to the newest one that was none.
  */
 export async function lastProviderByWorkspace(
   // A caller inside a transaction can hand over its own client.
@@ -126,6 +126,7 @@ export async function lastProviderByWorkspace(
 ): Promise<Map<string, AgentProviderSeed>> {
   const ids = [...new Set(workspaceIds.filter((id): id is string => !!id))];
   if (ids.length === 0) return new Map();
+  const consented = await consentedWorkspaces(prisma, ids);
   const rows = await prisma.$queryRaw<Array<{
     workspace_id: string;
     engine: string | null;
@@ -136,16 +137,13 @@ export async function lastProviderByWorkspace(
     /** A workspace on a managed runner not found ready yet; its owner is managed_owner_id. */
     managed_unready?: boolean;
     managed_owner_id: string | null;
-    free_trial?: boolean;
-    /** Set on a row of its own for a workspace whose owner accepted the free-model trial; it is no history. */
-    consented?: Omit<ConsentedWorkspace, 'workspaceId'> | null;
   }>>(Prisma.sql`
     WITH a(id) AS (SELECT unnest(ARRAY[${Prisma.join(ids)}]::uuid[]))
     SELECT a.id AS workspace_id, s.engine, s.provider, s.model, s.provider_builtin, s.owner_id::text AS owner_id,
-           false AS managed_unready, NULL::text AS managed_owner_id, s.free_trial, NULL::jsonb AS consented
+           false AS managed_unready, NULL::text AS managed_owner_id
     FROM a
     CROSS JOIN LATERAL (
-      SELECT engine, provider, model, provider_builtin, owner_id, free_trial
+      SELECT engine, provider, model, provider_builtin, owner_id
       FROM "session"
       WHERE workspace_id = a.id AND task_id IS NULL AND parent_session_id IS NULL
         AND kind = 'CONVERSATION' AND opened_by = 'PERSON'
@@ -153,7 +151,7 @@ export async function lastProviderByWorkspace(
       LIMIT 1
     ) s
     UNION ALL
-    SELECT a.id, m.initial_provider, m.initial_provider, NULL, true, NULL, false, m.owner_id::text, false, NULL
+    SELECT a.id, m.initial_provider, m.initial_provider, NULL, true, NULL, false, m.owner_id::text
     FROM a
     JOIN workspace w ON w.id = a.id
     JOIN managed_runner m ON m.runner_id = w.runner_id AND m.initial_provider IS NOT NULL
@@ -163,7 +161,7 @@ export async function lastProviderByWorkspace(
         AND kind = 'CONVERSATION' AND opened_by = 'PERSON'
     )
     UNION ALL
-    SELECT a.id, NULL, NULL, NULL, false, NULL, true, m.owner_id::text, false, NULL
+    SELECT a.id, NULL, NULL, NULL, false, NULL, true, m.owner_id::text
     FROM a
     JOIN workspace w ON w.id = a.id
     JOIN managed_runner m ON m.runner_id = w.runner_id AND m.initial_provider IS NULL
@@ -172,21 +170,9 @@ export async function lastProviderByWorkspace(
       WHERE workspace_id = a.id AND task_id IS NULL AND parent_session_id IS NULL
         AND kind = 'CONVERSATION' AND opened_by = 'PERSON'
     )
-    UNION ALL
-    SELECT a.id, NULL, NULL, NULL, false, NULL, false, NULL, false,
-           jsonb_build_object('ownerId', w.owner_id, 'runnerId', w.runner_id, 'env', w.env,
-             'managed', EXISTS (SELECT 1 FROM managed_runner m WHERE m.runner_id = w.runner_id))
-    FROM a
-    JOIN workspace w ON w.id = a.id
-    JOIN "user" u ON u.id = w.owner_id AND u.free_model_trial_consented_at IS NOT NULL
   `);
   const seeds = new Map<string, AgentProviderSeed>();
-  const consented: ConsentedWorkspace[] = [];
   for (const r of rows) {
-    if (r.consented) {
-      consented.push({ workspaceId: r.workspace_id, ...r.consented });
-      continue;
-    }
     // A managed runner not found ready yet: the owner's own key its first session waits for it on, on
     // the engine the key's row names; with none, nothing here, so the floor applies.
     if (r.managed_unready && r.managed_owner_id) {
@@ -203,9 +189,9 @@ export async function lastProviderByWorkspace(
       seeds.set(r.workspace_id, { engine, provider: r.provider, providerBuiltin: false, model: null });
       continue;
     }
-    seeds.set(r.workspace_id, { ...await historySeed(prisma, r), ...(r.free_trial ? { freeTrial: true } : {}) });
+    seeds.set(r.workspace_id, await historySeed(prisma, r));
   }
-  if (consented.length > 0) await applyTrialDefault(prisma, consented, seeds, (ids) => lastUntrialledByWorkspace(prisma, ids));
+  if (consented.length > 0) await applyTrialDefault(prisma, consented, seeds, (past) => lastUntrialledByWorkspace(prisma, past));
   return seeds;
 }
 
