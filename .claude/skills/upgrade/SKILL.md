@@ -311,7 +311,11 @@ the two Compose files a target lists beside `docker-compose.yml`, `deploy/postgr
    `runner.imageVersion` and the release version its runner reports;
 5. stops, having changed nothing, if an image the release runs does not come from the registry: `postgres` and
    `pgbackup` have theirs only from `deploy/postgres-pinned.yml`, so a target whose `COMPOSE_FILE` does not
-   list it is refused. `--plan` stops here in any case, with every file put back;
+   list it is refused. It also stops where that profile has a `sandbox` section whose `sandbox.baseImage` or
+   `sandbox.defaultImage.image` is not pinned by digest or is not in its registry (`docker manifest inspect`): the
+   deploy never writes either, the operator does, from `deploy/two-stage/publish-sandbox-images.sh`'s output
+   (docs/sandbox-design.md §4.5). `runner.image` is found by its path in the profile, never by the sandbox's own
+   `"image"`. `--plan` stops here in any case, with every file put back;
 6. pulls every image the release runs, and stops if one is missing;
 7. writes the release's names into `.env` (below), and, where the plan printed a new hosted runners' image, sets
    the profile's `runner.image` to it, `runner.imageRevision` to the tag's commit and `runner.imageVersion` to the

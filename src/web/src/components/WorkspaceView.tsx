@@ -262,6 +262,7 @@ import {
   isLoginProvider,
   livePinnedModel,
   modelOptionsFor,
+  type ModelOption,
   newSessionEffortFor,
   newSessionModelFor,
   normalizeEffortFor,
@@ -604,6 +605,7 @@ import { Spinner } from './ui/Spinner';
 import { Textarea } from './ui/Textarea';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { modeChangeInserts } from './PermissionModeLine';
+import { ModelOptionName } from './ModelOptionName';
 import { ModeCapsuleValue, ModeOptionLabel, ModeReason, useModeCapsule } from './ModeCapsule';
 import {
   autoMenuNote,
@@ -15636,7 +15638,7 @@ export function composerModelMenuItems({
   shownKeyGone: { status: string } | null;
   shownProviderValue: string;
   providerMenuGroups: MenuItem[];
-  shownModelOptions: ReadonlyArray<{ value: string; label: string }>;
+  shownModelOptions: ReadonlyArray<ModelOption>;
   shownProviderCapabilitiesResolved: boolean;
   shownModelName: string;
   pickModel: (model: string) => void;
@@ -15741,7 +15743,7 @@ export function composerModelMenuItems({
       disabled: !shownProviderCapabilitiesResolved,
       label: (
         <span className="scope-menu-row">
-          {option.label}
+          <ModelOptionName option={option} />
           {checkSlot(option.value === shownModelName)}
         </span>
       ),
