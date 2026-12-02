@@ -1101,8 +1101,12 @@ struct DrivePictureViewer: View {
             .ignoresSafeArea()
             if barsShown && pull == 0 {
                 // A shade under the bar, so its white words read over a white picture.
-                LinearGradient(colors: [.black.opacity(0.55), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 120)
+                // Dark down past the bar's second line ("2 of 6"), then fading out.
+                LinearGradient(stops: [.init(color: .black.opacity(0.6), location: 0),
+                                       .init(color: .black.opacity(0.45), location: 0.6),
+                                       .init(color: .black.opacity(0), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 170)
                     .ignoresSafeArea(edges: .top)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -1133,6 +1137,7 @@ struct DrivePictureViewer: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
             HStack(spacing: 0) {
                 Button {
                     let shown = entry
