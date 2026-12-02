@@ -142,27 +142,33 @@ final class StartProjectTests: XCTestCase {
         XCTAssertEqual(view.startsNow, ["B"])
     }
 
-    /// The plan is the project page's task graph while the whole of it fits the card at
-    /// `planGraphMinFit` or better, top to bottom; otherwise the card lists it by level
-    /// (docs/mocks/start-card-web-width, board 02).
-    func testThePlanIsDrawnAsTheTaskGraphOnlyWhileTheWholeOfItFitsTheCard() throws {
-        let drawn = try XCTUnwrap(StartProject.planGraph(graph(), availableWidth: 700))
+    /// The plan is the project page's task graph, top to bottom, drawn whole while it fits the plan
+    /// area at `planGraphMinFit` or better (docs/mocks/start-card-web-width, board 02); a plan that
+    /// does not fit is the one-column preview, and only a plan with no graph to draw is listed
+    /// (docs/design/start-card-system.md, section 4; more in `StartCardSystemTests`).
+    func testThePlanIsDrawnWholeOnlyWhileTheWholeOfItFitsTheArea() throws {
+        guard case .fitted(let drawn) = StartProject.planOutcome(graph(), planWidth: 700, layout: .compact)
+        else { return XCTFail("a five-task plan fits 700 points") }
         XCTAssertEqual(drawn.layout.direction, .topToBottom)
         XCTAssertEqual(Set(drawn.layout.placements.map(\.mark.id)),
                        ["task-a", "task-b", "task-c", "task-d", "task-e"])
         XCTAssertEqual(drawn.edges.count, 5)
         XCTAssertGreaterThanOrEqual(drawn.scale, StartProject.planGraphMinFit)
-        // A card that would have to shrink it past the line lists it; one that just reaches the line
-        // draws it.
+        // An area that would have to shrink it past the line previews it; one that just reaches the
+        // line draws it whole.
         let width = drawn.layout.width
-        XCTAssertNil(StartProject.planGraph(graph(), availableWidth: width * (StartProject.planGraphMinFit - 0.05)))
-        XCTAssertNotNil(StartProject.planGraph(graph(), availableWidth: width * StartProject.planGraphMinFit))
-        // Never a plan the server folded or cut short, nor one not read yet or a card not measured yet.
-        XCTAssertNil(StartProject.planGraph(graph(folded: true), availableWidth: 700))
+        guard case .preview = StartProject.planOutcome(graph(), planWidth: width * (StartProject.planGraphMinFit - 0.05),
+                                                       layout: .compact)
+        else { return XCTFail("past the line, one column previews") }
+        guard case .fitted = StartProject.planOutcome(graph(), planWidth: width * StartProject.planGraphMinFit,
+                                                      layout: .compact)
+        else { return XCTFail("at the line, it is drawn whole") }
+        // Never a plan the server folded or cut short, nor one not read yet or an area not measured yet.
+        XCTAssertEqual(StartProject.planOutcome(graph(folded: true), planWidth: 700, layout: .compact), .list)
         let cut = ProjectDependencyGraph(marks: graph().marks, edges: graph().edges, truncated: true)
-        XCTAssertNil(StartProject.planGraph(cut, availableWidth: 700))
-        XCTAssertNil(StartProject.planGraph(nil, availableWidth: 700))
-        XCTAssertNil(StartProject.planGraph(graph(), availableWidth: 0))
+        XCTAssertEqual(StartProject.planOutcome(cut, planWidth: 700, layout: .compact), .list)
+        XCTAssertEqual(StartProject.planOutcome(nil, planWidth: 700, layout: .compact), .list)
+        XCTAssertEqual(StartProject.planOutcome(graph(), planWidth: 0, layout: .compact), .list)
     }
 
     // MARK: what still comes to the owner

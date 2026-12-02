@@ -28,7 +28,7 @@ import { DriveMoveDialog } from '../components/drive/DriveMoveDialog';
 import { DriveShareDialog } from '../components/drive/DriveShareDialog';
 import { DriveAgentsButton } from '../components/drive/DriveAgentsButton';
 import { DrivePendingActions, pendingStatus } from '../components/drive/DrivePendingActions';
-import { DriveSettingsMenu } from '../components/drive/DriveSettingsMenu';
+import { DriveStoragePill, DriveTrashLink } from '../components/drive/DriveStorage';
 import { DriveTrash } from '../components/drive/DriveTrash';
 import { Button } from '../components/ui/Button';
 import { ImagePreview } from '../components/ui/ImagePreview';
@@ -987,6 +987,7 @@ function DriveBrowser() {
               </>
             )}
           </h1>
+          <DriveStoragePill />
           <div className="files-head-actions">
             <Input
               className="files-search-box"
@@ -1002,7 +1003,7 @@ function DriveBrowser() {
             <Button icon={<UploadOutlined />} onClick={() => picker.current?.click()}>
               Upload
             </Button>
-            <DriveSettingsMenu />
+            <DriveTrashLink compact />
             <DriveAgentsButton agents={agents} />
             <input
               ref={picker}
@@ -1019,20 +1020,23 @@ function DriveBrowser() {
           </div>
         </header>
         <div className="files-body">
-          <nav className="files-tree" role="tree" aria-label="Folders">
-            {rootId && (
-              <TreeFolder
-                folder={{ id: rootId, name: 'Drive', root: true }}
-                depth={0}
-                current={folder?.id ?? ''}
-                open={open}
-                toggle={toggle}
-                onOpen={openFolder}
-                onDropFiles={(event, target) => dropInto(event, target)}
-                markOf={changes.markOf}
-              />
-            )}
-          </nav>
+          <div className="files-side">
+            <nav className="files-tree" role="tree" aria-label="Folders">
+              {rootId && (
+                <TreeFolder
+                  folder={{ id: rootId, name: 'Drive', root: true }}
+                  depth={0}
+                  current={folder?.id ?? ''}
+                  open={open}
+                  toggle={toggle}
+                  onOpen={openFolder}
+                  onDropFiles={(event, target) => dropInto(event, target)}
+                  markOf={changes.markOf}
+                />
+              )}
+            </nav>
+            <DriveTrashLink />
+          </div>
           <section
             className={`files-list-wrap${dropOver ? ' drop-over' : ''}`}
             aria-label={`${folderName} contents`}

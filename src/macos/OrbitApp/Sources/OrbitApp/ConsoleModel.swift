@@ -1985,14 +1985,30 @@ final class ConsoleModel {
     // 200ms still reads as live typing.)
     private var publishScheduled = false
     private func scheduleStatePublish() {
+        guard !holdsPublishes else { heldPublish = true; return }
         guard !publishScheduled else { return }
         publishScheduled = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard let self else { return }
+            guard !self.holdsPublishes else { self.publishScheduled = false; self.heldPublish = true; return }
             self.publishStateNow()
         }
     }
+
+    /// True while the iOS app is in the background (`ConsoleRegistry.setInBackground`). Streamed events
+    /// still fold into the reducer, but their publishes wait: each one re-renders the whole transcript,
+    /// which on a long, busy session takes seconds, and a background scene update has 10 s in all —
+    /// TestFlight 0.1.261 (17217) was killed for it twice on 12-02 (0x8BADF00D scene-update, main thread
+    /// in the transcript's graph update). Nobody sees the transcript there; coming back publishes once.
+    @ObservationIgnored var holdsPublishes = false {
+        didSet {
+            guard oldValue, !holdsPublishes, heldPublish else { return }
+            heldPublish = false
+            publishStateNow()
+        }
+    }
+    @ObservationIgnored private var heldPublish = false
     private func publishStateNow() {
         publishScheduled = false
         trimWindow()
