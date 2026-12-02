@@ -1,0 +1,300 @@
+Ld /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe.debug.dylib normal (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios17.0-simulator -dynamiclib -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk -O0 -L/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator -filelist /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/RgnProbe.LinkFileList -install_name @rpath/RgnProbe.debug.dylib -Xlinker -rpath -Xlinker /usr/lib/swift -Xlinker -rpath -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -dead_strip -Xlinker -object_path_lto -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/RgnProbe_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -dependency_info -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/RgnProbe_dependency_info.dat -fobjc-link-runtime -L/Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/RgnProbe.swiftmodule @/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/RgnProbe-linker-args.resp -Wl,-no_warn_duplicate_libraries -Wl,-no_warn_duplicate_libraries -Wl,-no_warn_duplicate_libraries -Wl,-no_warn_duplicate_libraries -Wl,-no_warn_duplicate_libraries -Xlinker -alias -Xlinker _main -Xlinker ___debug_main_executable_dylib_entry_point -Xlinker -no_adhoc_codesign -o /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe.debug.dylib -Xlinker -add_ast_path -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/OrbitKit.build/Debug-iphonesimulator/OrbitKit.build/Objects-normal/arm64/OrbitKit.swiftmodule @/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/OrbitKit.build/Debug-iphonesimulator/OrbitKit.build/Objects-normal/arm64/OrbitKit-linker-args.resp -Xlinker -add_ast_path -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/swift-markdown.build/Debug-iphonesimulator/Markdown.build/Objects-normal/arm64/Markdown.swiftmodule @/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/swift-markdown.build/Debug-iphonesimulator/Markdown.build/Objects-normal/arm64/Markdown-linker-args.resp
+
+ConstructStubExecutorLinkFileList /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe-ExecutorLinkFileList-normal-arm64.txt (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    construct-stub-executor-link-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe.debug.dylib /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libPreviewsJITStubExecutor_no_swift_entry_point.a /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libPreviewsJITStubExecutor.a --output /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe-ExecutorLinkFileList-normal-arm64.txt
+note: Using stub executor library with Swift entry point. (in target 'RgnProbe' from project 'RgnProbe')
+
+Ld /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe normal (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios17.0-simulator -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk -O0 -L/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator -Xlinker -rpath -Xlinker @executable_path -Xlinker -rpath -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/PackageFrameworks -Xlinker -rpath -Xlinker @executable_path/Frameworks -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -e ___debug_blank_executor_main -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __debug_dylib -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe-DebugDylibPath-normal-arm64.txt -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __debug_instlnm -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe-DebugDylibInstallName-normal-arm64.txt -Xlinker -filelist -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe-ExecutorLinkFileList-normal-arm64.txt -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe.app-Simulated.xcent -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ents_der -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe.app-Simulated.xcent.der /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe.debug.dylib -Xlinker -no_adhoc_codesign -o /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe
+
+CopySwiftLibs /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-swiftStdLibTool --copy --verbose --sign - --scan-executable /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe.debug.dylib --scan-folder /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/Frameworks --scan-folder /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/PlugIns --scan-folder /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/SystemExtensions --scan-folder /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/Extensions --platform iphonesimulator --toolchain /var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-v17.6.109.0.4fBbxH/Metal.xctoolchain --toolchain /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/Frameworks --strip-bitcode --strip-bitcode-tool /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os
+
+ExtractAppIntentsMetadata (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-v17.6.109.0.4fBbxH/Metal.xctoolchain --module-name RgnProbe --sdk-root /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk --xcode-version 17F113 --platform-family iOS --deployment-target 17.0 --bundle-identifier io.orbitd.rgnprobe --output /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app --target-triple arm64-apple-ios17.0-simulator --binary-file /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe --dependency-file /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/RgnProbe_dependency_info.dat --stringsdata-file /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/RgnProbe.SwiftFileList --metadata-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe.DependencyMetadataFileList --static-metadata-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe.DependencyStaticMetadataFileList --swift-const-vals-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/Objects-normal/arm64/RgnProbe.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --validate-assistant-intents --no-app-shortcuts-localization
+2026-12-02 14:21:43.594 appintentsmetadataprocessor[25147:69984] Starting appintentsmetadataprocessor export
+2026-12-02 14:21:43.626 appintentsmetadataprocessor[25147:69984] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
+
+AppIntentsSSUTraining (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsnltrainingprocessor --infoplist-path /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/Info.plist --temp-dir-path /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/ssu --bundle-id io.orbitd.rgnprobe --product-path /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app --extracted-metadata-path /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/Metadata.appintents --metadata-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbe.build/RgnProbe.DependencyMetadataFileList --source-file /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/Info.plist --archive-ssu-assets
+2026-12-02 14:21:43.708 appintentsnltrainingprocessor[25179:70050] Parsing options for appintentsnltrainingprocessor
+2026-12-02 14:21:43.709 appintentsnltrainingprocessor[25179:70050] Starting AppIntents SSU YAML Generation
+2026-12-02 14:21:43.716 appintentsnltrainingprocessor[25179:70050] No AppShortcuts found - Skipping.
+
+CodeSign /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe.debug.dylib (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/RgnProbe.debug.dylib
+
+CodeSign /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/__preview.dylib (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app/__preview.dylib
+
+CodeSign /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app
+
+RegisterExecutionPolicyException /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-RegisterExecutionPolicyException /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app
+
+Validate /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-validationUtility /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app -shallow-bundle -infoplist-subpath Info.plist
+
+Touch /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app (in target 'RgnProbe' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /usr/bin/touch -c /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbe.app
+
+ProcessInfoPlistFile /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Info.plist /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/empty-RgnProbeUITests.plist (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-infoPlistUtility /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/empty-RgnProbeUITests.plist -producttype com.apple.product-type.bundle.ui-testing -expandbuildsettings -format binary -platform iphonesimulator -additionalcontentfile /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/ProductTypeInfoPlistAdditions.plist -o /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Info.plist
+
+Ld /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/RgnProbeUITests normal (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target arm64-apple-ios17.0-simulator -bundle -isysroot /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk -O0 -L/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -L/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator -L/Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/EagerLinkingTBDs/Debug-iphonesimulator -F/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator -iframework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks -iframework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk/Developer/Library/Frameworks -filelist /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/RgnProbeUITests.LinkFileList -Xlinker -rpath -Xlinker /usr/lib/swift -Xlinker -rpath -Xlinker @loader_path/Frameworks -Xlinker -rpath -Xlinker @executable_path/Frameworks -Xlinker -dead_strip -Xlinker -object_path_lto -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/RgnProbeUITests_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -dependency_info -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/RgnProbeUITests_dependency_info.dat -fobjc-link-runtime -L/Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/RgnProbeUITests.swiftmodule @/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/RgnProbeUITests-linker-args.resp -Xlinker -needed_framework -Xlinker XCTest -framework XCTest -Xlinker -needed-lXCTestSwiftSupport -lXCTestSwiftSupport -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/RgnProbeUITests.xctest-Simulated.xcent -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ents_der -Xlinker /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/RgnProbeUITests.xctest-Simulated.xcent.der -Xlinker -no_adhoc_codesign -o /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/RgnProbeUITests
+
+ExtractAppIntentsMetadata (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-v17.6.109.0.4fBbxH/Metal.xctoolchain --module-name RgnProbeUITests --sdk-root /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator26.5.sdk --xcode-version 17F113 --platform-family iOS --deployment-target 17.0 --bundle-identifier io.orbitd.rgnprobe.uitests --output /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest --target-triple arm64-apple-ios17.0-simulator --binary-file /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/RgnProbeUITests --dependency-file /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/RgnProbeUITests_dependency_info.dat --stringsdata-file /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/RgnProbeUITests.SwiftFileList --metadata-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/RgnProbeUITests.DependencyMetadataFileList --static-metadata-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/RgnProbeUITests.DependencyStaticMetadataFileList --swift-const-vals-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/Objects-normal/arm64/RgnProbeUITests.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --validate-assistant-intents --no-app-shortcuts-localization
+2026-12-02 14:21:46.737 appintentsmetadataprocessor[25429:70617] Starting appintentsmetadataprocessor export
+2026-12-02 14:21:46.743 appintentsmetadataprocessor[25429:70617] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
+
+CopySwiftLibs /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-swiftStdLibTool --copy --verbose --sign - --scan-executable /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/RgnProbeUITests --scan-folder /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Frameworks --scan-folder /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/PlugIns --scan-folder /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/SystemExtensions --scan-folder /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Extensions --platform iphonesimulator --toolchain /var/run/com.apple.security.cryptexd/mnt/com.apple.MobileAsset.MetalToolchain-v17.6.109.0.4fBbxH/Metal.xctoolchain --toolchain /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Frameworks --strip-bitcode --scan-executable /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib --strip-bitcode-tool /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os
+
+AppIntentsSSUTraining (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsnltrainingprocessor --infoplist-path /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Info.plist --temp-dir-path /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/ssu --bundle-id io.orbitd.rgnprobe.uitests --product-path /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest --extracted-metadata-path /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Metadata.appintents --metadata-file-list /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Intermediates.noindex/RgnProbe.build/Debug-iphonesimulator/RgnProbeUITests.build/RgnProbeUITests.DependencyMetadataFileList --source-file /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Info.plist --archive-ssu-assets
+2026-12-02 14:21:46.802 appintentsnltrainingprocessor[25437:70630] Parsing options for appintentsnltrainingprocessor
+2026-12-02 14:21:46.803 appintentsnltrainingprocessor[25437:70630] Starting AppIntents SSU YAML Generation
+2026-12-02 14:21:46.803 appintentsnltrainingprocessor[25437:70630] No AppShortcuts found - Skipping.
+
+MkDir /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /bin/mkdir -p /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app
+
+CopyPlistFile /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Info.plist /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Info.plist (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copyPlist --validate --convert xml1 --macro-expansion WRAPPEDPRODUCTNAME RgnProbeUITests-Runner --macro-expansion WRAPPEDPRODUCTBUNDLEIDENTIFIER io.orbitd.rgnprobe.uitests.xctrunner --macro-expansion TESTPRODUCTNAME RgnProbeUITests --macro-expansion TESTPRODUCTBUNDLEIDENTIFIER io.orbitd.rgnprobe.uitests --copy-value UIDeviceFamily /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest/Info.plist --outdir /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app -- /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/Info.plist
+
+CopyAndPreserveArchs /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/RgnProbeUITests-Runner (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /Applications/Xcode_26.6.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/lipo /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/XCTRunner -output /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/RgnProbeUITests-Runner -extract arm64
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PkgInfo /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/PkgInfo (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/XCTRunner.app/PkgInfo /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks/libXCTestSwiftSupport.dylib /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -exclude Headers -exclude PrivateHeaders -exclude Modules -exclude \*.tbd -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/usr/lib/libXCTestSwiftSupport.dylib /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks/XCUnit.framework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCUnit.framework (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -exclude Headers -exclude PrivateHeaders -exclude Modules -exclude \*.tbd -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCUnit.framework /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks/XCUIAutomation.framework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks/XCUIAutomation.framework (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -exclude Headers -exclude PrivateHeaders -exclude Modules -exclude \*.tbd -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks/XCUIAutomation.framework /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks/XCTestSupport.framework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTestSupport.framework (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -exclude Headers -exclude PrivateHeaders -exclude Modules -exclude \*.tbd -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTestSupport.framework /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks/XCTestCore.framework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -exclude Headers -exclude PrivateHeaders -exclude Modules -exclude \*.tbd -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks/XCTest.framework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks/XCTest.framework (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -exclude Headers -exclude PrivateHeaders -exclude Modules -exclude \*.tbd -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks/XCTest.framework /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks/XCTAutomationSupport.framework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTAutomationSupport.framework (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -exclude Headers -exclude PrivateHeaders -exclude Modules -exclude \*.tbd -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTAutomationSupport.framework /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks
+
+Copy /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks/Testing.framework /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks/Testing.framework (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-copy -exclude .DS_Store -exclude CVS -exclude .svn -exclude .git -exclude .hg -exclude Headers -exclude PrivateHeaders -exclude Modules -exclude \*.tbd -resolve-src-symlinks /Applications/Xcode_26.6.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks/Testing.framework /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/Frameworks
+
+CodeSign /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest
+
+CodeSign /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    
+    Signing Identity:     "Sign to Run Locally"
+    
+    /usr/bin/codesign --force --sign - --timestamp\=none --generate-entitlement-der /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app
+/Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app: replacing existing signature
+
+RegisterExecutionPolicyException /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    builtin-RegisterExecutionPolicyException /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest
+
+Touch /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest (in target 'RgnProbeUITests' from project 'RgnProbe')
+    cd /Users/runner/work/orbit/orbit/.enroll-probe
+    /usr/bin/touch -c /Users/runner/work/orbit/orbit/.enroll-probe/.dd-ios/Build/Products/Debug-iphonesimulator/RgnProbeUITests-Runner.app/PlugIns/RgnProbeUITests.xctest
+
+2026-12-02 14:22:25.200215+0000 RgnProbeUITests-Runner[26679:73671] [Default] Running tests...
+    t =      nans Interface orientation changed to Portrait
+Test Suite 'All tests' started at 2026-12-02 14:22:34.736.
+Test Suite 'RgnProbeUITests.xctest' started at 2026-12-02 14:22:34.737.
+Test Suite 'RegionShotTests' started at 2026-12-02 14:22:34.738.
+Test Case '-[RgnProbeUITests.RegionShotTests test01ExpiredLight]' started.
+    t =     0.00s Start Test at 2026-12-02 14:22:34.739
+    t =     1.72s Set Up
+    t =     2.71s Open io.orbitd.rgnprobe
+    t =     2.71s     Launch io.orbitd.rgnprobe
+2026-12-02 14:22:39.054 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-02 14:22:39.054 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =    20.86s         Setting up automation session
+    t =    24.25s         Wait for io.orbitd.rgnprobe to idle
+    t =    28.36s Checking existence of `Any (First Match)`
+    t =    30.46s Checking existence of `Any (First Match)`
+    t =    32.93s Checking existence of `Any (First Match)`
+    t =    36.10s Checking existence of `Any (First Match)`
+    t =    39.54s Requesting snapshot of accessibility hierarchy for app with pid 28623
+    t =    40.57s Requesting snapshot of accessibility hierarchy for app with pid 28623
+    t =    41.18s Added attachment named 'ios-enroll-expired'
+    t =    41.19s Tear Down
+Test Case '-[RgnProbeUITests.RegionShotTests test01ExpiredLight]' passed (42.328 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test02ExpiredDark]' started.
+    t =     0.00s Start Test at 2026-12-02 14:23:17.070
+    t =     0.12s Set Up
+    t =     1.07s Open io.orbitd.rgnprobe
+    t =     1.07s     Launch io.orbitd.rgnprobe
+    t =     1.07s         Terminate io.orbitd.rgnprobe:28623
+2026-12-02 14:23:19.205 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-02 14:23:19.206 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     6.05s         Setting up automation session
+    t =     8.57s         Wait for io.orbitd.rgnprobe to idle
+    t =    11.07s Checking existence of `Any (First Match)`
+    t =    13.26s Checking existence of `Any (First Match)`
+    t =    15.06s Checking existence of `Any (First Match)`
+    t =    19.19s Requesting snapshot of accessibility hierarchy for app with pid 29319
+    t =    20.05s Requesting snapshot of accessibility hierarchy for app with pid 29319
+    t =    20.53s Added attachment named 'ios-enroll-expired-dark'
+    t =    20.54s Tear Down
+Test Case '-[RgnProbeUITests.RegionShotTests test02ExpiredDark]' passed (20.801 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test03PendingLight]' started.
+    t =     0.00s Start Test at 2026-12-02 14:23:37.872
+    t =     0.04s Set Up
+    t =     0.08s Open io.orbitd.rgnprobe
+    t =     0.08s     Launch io.orbitd.rgnprobe
+    t =     0.08s         Terminate io.orbitd.rgnprobe:29319
+2026-12-02 14:23:40.041 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-02 14:23:40.041 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     4.12s         Setting up automation session
+    t =     6.37s         Wait for io.orbitd.rgnprobe to idle
+    t =     8.87s Checking existence of `Any (First Match)`
+    t =    12.56s Checking existence of `Any (First Match)`
+    t =    14.02s Checking existence of `Any (First Match)`
+    t =    18.49s Requesting snapshot of accessibility hierarchy for app with pid 29991
+    t =    19.57s Requesting snapshot of accessibility hierarchy for app with pid 29991
+    t =    19.95s Added attachment named 'ios-enroll-pending'
+    t =    19.98s Press Window (First Match)[0.04, 0.75] for 0.1 seconds, then drag to Window (First Match)[0.04, 0.75] -> (0.0, -420.0) with velocity of 250.00 pixels per second, and then hold for 0.6 seconds 
+    t =    19.98s     Wait for io.orbitd.rgnprobe to idle
+    t =    19.98s     Find the Window (First Match)
+    t =    20.03s     Check for interrupting elements affecting Window
+    t =    20.29s     Synthesize event
+    t =    20.31s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    20.36s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    20.46s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    20.61s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    20.82s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    23.76s     Wait for io.orbitd.rgnprobe to idle
+    t =    26.59s Added attachment named 'ios-enroll-pending-scrolled'
+    t =    26.60s Requesting snapshot of accessibility hierarchy for app with pid 29991
+    t =    27.76s Requesting snapshot of accessibility hierarchy for app with pid 29991
+    t =    27.96s Tear Down
+Test Case '-[RgnProbeUITests.RegionShotTests test03PendingLight]' passed (28.257 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test04PendingDark]' started.
+    t =     0.00s Start Test at 2026-12-02 14:24:06.130
+    t =     0.04s Set Up
+    t =     0.09s Open io.orbitd.rgnprobe
+    t =     0.10s     Launch io.orbitd.rgnprobe
+    t =     0.10s         Terminate io.orbitd.rgnprobe:29991
+2026-12-02 14:24:08.244 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-02 14:24:08.246 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     4.58s         Setting up automation session
+    t =     6.66s         Wait for io.orbitd.rgnprobe to idle
+    t =     8.77s Checking existence of `Any (First Match)`
+    t =    10.46s Checking existence of `Any (First Match)`
+    t =    11.75s Checking existence of `Any (First Match)`
+    t =    13.76s Checking existence of `Any (First Match)`
+    t =    17.02s Requesting snapshot of accessibility hierarchy for app with pid 31095
+    t =    17.65s Requesting snapshot of accessibility hierarchy for app with pid 31095
+    t =    18.07s Added attachment named 'ios-enroll-pending-dark'
+    t =    18.07s Tear Down
+Test Case '-[RgnProbeUITests.RegionShotTests test04PendingDark]' passed (18.299 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test05ConflictLight]' started.
+    t =     0.00s Start Test at 2026-12-02 14:24:24.429
+    t =     0.03s Set Up
+    t =     0.06s Open io.orbitd.rgnprobe
+    t =     0.06s     Launch io.orbitd.rgnprobe
+    t =     0.06s         Terminate io.orbitd.rgnprobe:31095
+2026-12-02 14:24:25.574 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: The operation couldn’t be completed. (DebuggerLLDB.DebuggerVersionStore.StoreError error 0.)
+2026-12-02 14:24:25.574 xcodebuild[4509:19116] [MT] IDELaunchParametersSnapshot: no debugger version
+    t =     2.29s         Setting up automation session
+    t =     4.81s         Wait for io.orbitd.rgnprobe to idle
+    t =     7.26s Checking existence of `Any (First Match)`
+    t =     9.43s Checking existence of `Any (First Match)`
+    t =    10.96s Checking existence of `Any (First Match)`
+    t =    13.31s Checking existence of `Any (First Match)`
+    t =    17.18s Requesting snapshot of accessibility hierarchy for app with pid 31828
+    t =    18.27s Requesting snapshot of accessibility hierarchy for app with pid 31828
+    t =    18.95s Added attachment named 'ios-enroll-conflict'
+    t =    18.95s Press Window (First Match)[0.04, 0.75] for 0.1 seconds, then drag to Window (First Match)[0.04, 0.75] -> (0.0, -420.0) with velocity of 250.00 pixels per second, and then hold for 0.6 seconds 
+    t =    18.95s     Wait for io.orbitd.rgnprobe to idle
+    t =    18.96s     Find the Window (First Match)
+    t =    18.98s     Check for interrupting elements affecting Window
+    t =    19.22s     Synthesize event
+    t =    19.27s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    19.36s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    19.42s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    19.46s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    19.51s         Find the Window at {{0.0, 0.0}, {402.0, 874.0}}
+    t =    22.16s     Wait for io.orbitd.rgnprobe to idle
+    t =    24.97s Added attachment named 'ios-enroll-conflict-scrolled'
+    t =    24.97s Requesting snapshot of accessibility hierarchy for app with pid 31828
+    t =    26.13s Requesting snapshot of accessibility hierarchy for app with pid 31828
+    t =    26.40s Tear Down
+Test Case '-[RgnProbeUITests.RegionShotTests test05ConflictLight]' passed (26.717 seconds).
+Test Suite 'RegionShotTests' passed at 2026-12-02 14:24:51.147.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.409) seconds
+Test Suite 'RgnProbeUITests.xctest' passed at 2026-12-02 14:24:51.151.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.413) seconds
+Test Suite 'All tests' passed at 2026-12-02 14:24:51.152.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.416) seconds
+2026-12-02 14:25:43.715 xcodebuild[4509:19116] [MT] IDETestOperationsObserverDebug: 236.033 elapsed -- Testing started completed.
+2026-12-02 14:25:43.729 xcodebuild[4509:19116] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-02 14:25:43.729 xcodebuild[4509:19116] [MT] IDETestOperationsObserverDebug: 236.033 sec, +236.033 sec -- end
+
+Test session results, code coverage, and logs:
+	/Users/runner/work/orbit/orbit/.enroll-probe/results/ios.xcresult
+
+** TEST SUCCEEDED **
+
+Testing started

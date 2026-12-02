@@ -1,0 +1,14 @@
+Test Case '-[RgnProbeUITests.RegionShotTests test01ExpiredLight]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test01ExpiredLight]' passed (42.328 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test02ExpiredDark]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test02ExpiredDark]' passed (20.801 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test03PendingLight]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test03PendingLight]' passed (28.257 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test04PendingDark]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test04PendingDark]' passed (18.299 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test05ConflictLight]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test05ConflictLight]' passed (26.717 seconds).
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.409) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.413) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.416) seconds
+** TEST SUCCEEDED **

@@ -1,0 +1,47 @@
+==> probe zone Etc/GMT+1 (UTC-1), 13:08 there
+==> stub ready after 2s
+==> iPhone 3C77BD39-D906-4EE7-A765-141CEFD8EFDF:     iPhone 17 Pro (3C77BD39-D906-4EE7-A765-141CEFD8EFDF) (Shutdown) 
+Test Case '-[RgnProbeUITests.RegionShotTests test01ExpiredLight]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test01ExpiredLight]' passed (42.328 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test02ExpiredDark]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test02ExpiredDark]' passed (20.801 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test03PendingLight]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test03PendingLight]' passed (28.257 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test04PendingDark]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test04PendingDark]' passed (18.299 seconds).
+Test Case '-[RgnProbeUITests.RegionShotTests test05ConflictLight]' started.
+Test Case '-[RgnProbeUITests.RegionShotTests test05ConflictLight]' passed (26.717 seconds).
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.409) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.413) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 136.402 (136.416) seconds
+** TEST SUCCEEDED **
+.enroll-probe/run.sh: line 68:  2863 Terminated: 15          python3 -u stub.py 8765 "$OUT/requests.log" > "$OUT/stub.out" 2>&1
+total 10208
+drwxr-xr-x  28 runner  staff     896 Dec  2 14:26 .
+drwxr-xr-x  14 runner  staff     448 Dec  2 14:12 ..
+-rw-r--r--   1 runner  staff       7 Dec  2 14:26 .done-probe
+drwxr-xr-x  15 runner  staff     480 Dec  2 14:26 attachments
+-rw-r--r--@  1 runner  staff   19760 Dec  2 14:24 conflict-tree.txt
+-rw-r--r--@  1 runner  staff   18432 Dec  2 14:23 expired-dark-tree.txt
+-rw-r--r--@  1 runner  staff   18432 Dec  2 14:23 expired-tree.txt
+-rw-r--r--@  1 runner  staff   20400 Dec  2 14:24 ios-enroll-conflict-scrolled-tree.txt
+-rw-r--r--   1 runner  staff  735330 Dec  2 14:24 ios-enroll-conflict-scrolled.png
+-rw-r--r--   1 runner  staff  723502 Dec  2 14:24 ios-enroll-conflict.png
+-rw-r--r--   1 runner  staff  371443 Dec  2 14:23 ios-enroll-expired-dark.png
+-rw-r--r--   1 runner  staff  574288 Dec  2 14:23 ios-enroll-expired.png
+-rw-r--r--   1 runner  staff  442839 Dec  2 14:24 ios-enroll-pending-dark.png
+-rw-r--r--@  1 runner  staff   19944 Dec  2 14:24 ios-enroll-pending-scrolled-tree.txt
+-rw-r--r--   1 runner  staff  750016 Dec  2 14:24 ios-enroll-pending-scrolled.png
+-rw-r--r--   1 runner  staff  674547 Dec  2 14:23 ios-enroll-pending.png
+-rw-r--r--   1 runner  staff     517 Dec  2 14:26 not-served.txt
+-rw-r--r--@  1 runner  staff   19304 Dec  2 14:24 pending-dark-tree.txt
+-rw-r--r--@  1 runner  staff   19304 Dec  2 14:23 pending-tree.txt
+-rw-r--r--@  1 runner  staff       0 Dec  2 14:23 RegionShotTeststest01ExpiredLight-notes.txt
+-rw-r--r--@  1 runner  staff       0 Dec  2 14:23 RegionShotTeststest02ExpiredDark-notes.txt
+-rw-r--r--@  1 runner  staff       0 Dec  2 14:24 RegionShotTeststest03PendingLight-notes.txt
+-rw-r--r--@  1 runner  staff       0 Dec  2 14:24 RegionShotTeststest04PendingDark-notes.txt
+-rw-r--r--@  1 runner  staff       0 Dec  2 14:24 RegionShotTeststest05ConflictLight-notes.txt
+-rw-r--r--   1 runner  staff   12844 Dec  2 14:24 requests.log
+-rw-r--r--   1 runner  staff      49 Dec  2 14:08 stub.out
+-rw-r--r--   1 runner  staff     125 Dec  2 14:26 writes.txt
+-rw-r--r--   1 runner  staff  760840 Dec  2 14:25 xcodebuild-ios.log
