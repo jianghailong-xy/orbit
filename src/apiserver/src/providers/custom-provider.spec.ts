@@ -277,6 +277,54 @@ test('custom-provider', async (t) => {
     assert.deepEqual(exec.env, { KEEP: '1' });
   });
 
+  await t.test('built-in opencode with no model: never a dead free model or one that trains, an owner-configured model still wins', () => {
+    const keyless = ['beam-free', 'big-pickle', 'deepseek-v4.1-flash-free', 'glm-5.3-flash-free', 'hy4-flash-free', 'iceman-free']
+      .map((model) => ({ value: `opencode/${model}`, label: model }));
+    const managed = (opencode: Array<{ value: string; label: string }>, runtimeDefaultModels: Record<string, string> = {}) =>
+      resolveProviderExec({
+        declaredProvider: AgentProvider.OPENCODE,
+        customRow: null,
+        sessionModel: null,
+        workspaceModel: null,
+        runtimeDefaultModels,
+        modelCatalog: { opencode },
+      }).model;
+    // Orbit Cloud's keyless catalogue, first row beam-free (2026-12-03): the shared default, not the first row.
+    assert.equal(managed(keyless), 'opencode/deepseek-v4.1-flash-free');
+    // Without the default: the next free model that keeps nothing; and with none of those, no model, so OpenCode
+    // picks for itself, as a session with an empty catalogue always has.
+    assert.equal(managed(keyless.filter((row) => !row.value.includes('deepseek'))), 'opencode/hy4-flash-free');
+    assert.equal(managed(keyless.filter((row) => /beam|glm|big-pickle|iceman/.test(row.value))), '');
+    assert.equal(managed([]), '');
+    // A model the owner's OpenCode config brings a key for wins as before, even listed after the free ones.
+    assert.equal(managed([{ value: 'anthropic/claude-sonnet-5-5', label: 'Sonnet' }, ...keyless]), 'anthropic/claude-sonnet-5-5');
+    assert.equal(managed([...keyless, { value: 'deepseek/deepseek-chat', label: 'DeepSeek' }]), 'deepseek/deepseek-chat');
+    // A runtime default wins when it is not a free model; a free one is left to the same rule.
+    assert.equal(managed(keyless, { opencode: 'openai/gpt-5' }), 'openai/gpt-5');
+    assert.equal(managed(keyless, { opencode: 'opencode/beam-free' }), 'opencode/deepseek-v4.1-flash-free');
+    // An explicit pick is never second-guessed, dead or not.
+    assert.equal(
+      resolveProviderExec({
+        declaredProvider: AgentProvider.OPENCODE,
+        customRow: null,
+        sessionModel: 'opencode/big-pickle',
+        modelCatalog: { opencode: keyless },
+      }).model,
+      'opencode/big-pickle',
+    );
+    // Every other engine still takes the first catalogue row.
+    assert.equal(
+      resolveProviderExec({
+        declaredProvider: AgentProvider.CODEX,
+        customRow: null,
+        sessionModel: null,
+        workspaceModel: null,
+        modelCatalog: { codex: [{ value: 'gpt-5.6-sol', label: 'GPT-5.6' }, { value: 'gpt-5.5', label: 'GPT-5.5' }] },
+      }).model,
+      'gpt-5.6-sol',
+    );
+  });
+
   await t.test('built-in antigravity: a gemini pin and the workspace env pass through untouched', () => {
     const exec = resolveProviderExec({
       declaredProvider: AgentProvider.ANTIGRAVITY,
