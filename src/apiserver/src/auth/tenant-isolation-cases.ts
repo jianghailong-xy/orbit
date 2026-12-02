@@ -1486,6 +1486,11 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({ params: {}, query: { workspaceId: mine.workspaceId, folderId: of.folderId } }),
   },
   'GET /sessions query runnerId': { request: (of) => ({ params: {}, query: { runnerId: of.runnerId } }) },
+  // The free-model trial's eligibility read: the runner is looked up among the caller's own, so A's answers 404 as one
+  // that names nothing does (free-model-trial/free-model-trial.ts).
+  'GET /free-model-trial query runnerId': { request: (of) => ({ params: {}, query: { runnerId: of.runnerId } }) },
+  // The workspace it may be asked about is looked up among the caller's own the same way.
+  'GET /free-model-trial query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   // The attempt a landing page names: B reads its own landing with A's job in the query, and is
   // answered as if it named nothing — the job is resolved within that landing and nowhere else.
   'GET /sessions/:id/landing/log query jobId': {
