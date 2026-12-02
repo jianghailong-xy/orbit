@@ -22,67 +22,7 @@ export const MODEL_ROUTING_POLICY_VERSION = 4;
 export const MODEL_ROUTING_LEVELS = ['S', 'M', 'L', 'XL'] as const;
 export type ModelRoutingLevel = (typeof MODEL_ROUTING_LEVELS)[number];
 
-/**
- * No routing path reads this any more: the model tier table (`model_tier`, modelTierRows) tiers every catalogue. Kept
- * until the family code is removed (docs/model-tier-table-design.md §8); no display reads it either.
- *
- * Tiers by model family, as every catalogue but Claude's, Codex's and Kimi Code's was tiered, and a key's model that
- * neither its preset nor the owner tiers. A family, not a model
- * list, so a release the catalogue adds later (`claude-opus-5-6`, `gemini-4-xenon`) is tiered with no edit
- * here: each tier takes the family's newest model the catalogue reports (familyNewest). In order of preference
- * within a tier. The efforts are what each tier asks for; a model runs at the highest of its own reported levels
- * at or below it (clampEffort), at its own default when it reports none.
- */
-export const MODEL_FAMILY_TIERS: ReadonlyArray<{
-  family: string;
-  match: RegExp;
-  tiers: Partial<Record<ModelRoutingLevel, string>>;
-  /** The rule stands in only while the catalogue lists no model matching this. */
-  unless?: RegExp;
-}> = [
-  { family: 'Claude Sonnet', match: /^claude-sonnet-\d/, tiers: { S: 'low', M: 'medium' } },
-  { family: 'Claude Opus', match: /^claude-opus-\d/, tiers: { L: 'high', XL: 'max' } },
-  { family: 'Gemini Flash', match: /^gemini-\d[\d.]*-flash$/, tiers: { S: 'low', M: 'medium' } },
-  { family: 'Gemini', match: /^gemini-\d[\d.]*-(?!flash$)[a-z]+$/, tiers: { L: 'high', XL: 'max' } },
-  { family: 'Composer', match: /^composer-\d/, tiers: { S: 'low' } },
-  // Claude Haiku and Kimi go last so they never displace a Claude or Gemini pick in the same tier.
-  { family: 'Claude Haiku', match: /^claude-haiku-\d/, tiers: { S: 'low' } },
-  // Kimi as Cursor lists it, mirroring the Kimi Code table: K3 at S/M, K3.1 Pro at L/XL, K3 standing in for it.
-  { family: 'Kimi K3', match: /^kimi-k3(?!\.)/, tiers: { S: 'low', M: 'high' } },
-  { family: 'Kimi K3.1 Pro', match: /^kimi-k3\.\d+-pro/, tiers: { L: 'high', XL: 'max' } },
-  { family: 'Kimi K3 (no Pro listed)', match: /^kimi-k3(?!\.)/, tiers: { L: 'high', XL: 'max' }, unless: /^kimi-k3\.\d+-pro/ },
-  // Measured 2026-11-21 against the tier anchors (task 351AxJztYRw7WA2Ik86DK, owner-approved). Pinned to the
-  // measured ids where a wider pattern would let the newest-member rule pick an unmeasured model.
-  // Fable passed everything, at ~1.8x Opus's cost: L/XL, after Opus.
-  { family: 'Claude Fable', match: /^claude-fable-\d/, tiers: { L: 'high', XL: 'max' } },
-  // Passed everything on Antigravity, slower than Neon and one run stalled: L/XL, after Gemini.
-  { family: 'Gemini Pro Orchestrator', match: /^gemini-pro-orchestrator-neon$/, tiers: { L: 'high', XL: 'max' } },
-  { family: 'DeepSeek Flash', match: /^deepseek-flash$/, tiers: { S: 'low', M: 'medium' } },
-  // S and M only measured: its L/XL runs died on Cursor transport errors.
-  { family: 'Grok', match: /^grok-\d[\d.]*$/, tiers: { S: 'low', M: 'medium' } },
-  // Pass S/M/L, miss the XL task (Sol 1/2, Terra 0/2, Luna 0/2); in that order of preference.
-  { family: 'GPT Sol', match: /^gpt-5\.6-sol$/, tiers: { S: 'low', M: 'medium' } },
-  { family: 'GPT Terra', match: /^gpt-5\.6-terra$/, tiers: { S: 'low', M: 'medium' } },
-  { family: 'GPT Luna', match: /^gpt-5\.6-luna$/, tiers: { S: 'low', M: 'medium' } },
-  // gpt-oss-120b failed every S task: no entry, so it stays untiered.
-];
-
 export const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-
-/** The version numbers in a model id, for ordering a family newest first: `claude-opus-5-5` is [5, 5]. */
-function versionOf(model: string): number[] {
-  return (model.match(/\d+/g) ?? []).map(Number);
-}
-
-function newerFirst(a: string, b: string): number {
-  const x = versionOf(a);
-  const y = versionOf(b);
-  for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
-    if (x[i] === undefined || y[i] === undefined) return x[i] === undefined ? 1 : -1;
-    if (x[i] !== y[i]) return y[i] - x[i];
-  }
-  return 0;
-}
 
 /** The highest of a model's own levels at or below `wanted`, else its lowest; null when it reports none. */
 function clampEffort(wanted: string, levels: readonly string[] | undefined): string | null {
@@ -198,15 +138,6 @@ function modelTierRows(engine: string, catalog: readonly RunnerModelInfo[], tabl
   return [...rows, ...catalog.filter((row) => !tiered.has(row.value)).map((row) => ({ model: row.value, effort: null, level: null }))];
 }
 
-/** The newest model of `model`'s family in a catalogue, or null for a model of no
- *  family. It is `model` itself when nothing newer is reported. */
-export function familyNewest(model: string, catalog: readonly RunnerModelInfo[]): string | null {
-  const rule = MODEL_FAMILY_TIERS.find(({ match }) => match.test(model));
-  if (!rule) return null;
-  const newest = catalog.filter((row) => rule.match.test(row.value)).sort((a, b) => newerFirst(a.value, b.value))[0];
-  return newest?.value ?? null;
-}
-
 /** The effort each tier asks of a model the owner tiers: clamped to the model's own levels (clampEffort). */
 const OWNER_TIER_EFFORT: Record<ModelRoutingLevel, string> = { S: 'low', M: 'medium', L: 'high', XL: 'max' };
 
@@ -230,13 +161,6 @@ function withOwnerTiers(
     model: row.value, effort: clampEffort(OWNER_TIER_EFFORT[owned![row.value]], row.reasoningLevels), level: owned![row.value],
   }));
   return [...kept.filter((row) => row.level), ...own, ...kept.filter((row) => !row.level)];
-}
-
-/** The lowest tier a model's family takes; null for no family. No routing path reads it (keyModelRow reads the
- *  model tier table). */
-export function familyTier(model: string): ModelRoutingLevel | null {
-  const rule = MODEL_FAMILY_TIERS.find(({ match }) => match.test(model));
-  return rule ? MODEL_ROUTING_LEVELS.find((level) => rule.tiers[level]) ?? null : null;
 }
 
 /** The engines a workspace's routing choice may name: the ones a run can be routed onto from another (§4.3, §6). */
@@ -863,7 +787,7 @@ function samePinnedModel(
 
 /** The SubAgent router's input for one task run at `level`: the owner's providers as read for the Agent's runner,
  *  less what the task's engine or provider pin rules out, and in Auto mode less the runner's Claude models that
- *  cannot use Auto, so a tier's family is picked among the ones that can. */
+ *  cannot use Auto, so a tier's model is picked among the ones that can. */
 function taskRunPool(
   input: ModelRoutingInput,
   pool: SubagentRoutingInput,
