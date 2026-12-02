@@ -78,7 +78,7 @@ struct MainView: View {
                         sidebar
                     }
                 }
-                    // The web's rail is 280 wide at the default window (`.app-nav`).
+                    // The web's rail is 264 wide at the default window (`.app-nav`).
                     .navigationSplitViewColumnWidth(min: OrbitTokens.Sidebar.minWidth, ideal: OrbitTokens.Sidebar.width,
                                                     max: OrbitTokens.Sidebar.maxWidth)
             } detail: {

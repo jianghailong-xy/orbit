@@ -67,6 +67,10 @@ enum OrbitTokens {
         static let listSubtitle: CGFloat = 13
         /// `.page-title` `font-size`: A page's title in its header: semibold.
         static let pageTitle: CGFloat = 20
+        /// `.session-time` `font-size`: Glance metadata: a session row's time.
+        static let meta: CGFloat = 12.5
+        /// `.session-col-title` `font-size`: A column's or a session's header, semibold.
+        static let header: CGFloat = 15
         /// `.composer-field textarea.orbit-textarea` `font-size`: The composer's field.
         static let composer: CGFloat = 15
         /// `.tp-nav-shortcut` `font-size`: A sidebar row's shortcut hint (⌘P, ⌘1).
@@ -117,6 +121,8 @@ enum OrbitTokens {
         static let composer: CGFloat = 24
         /// `.md code` `border-radius`: An inline code chip.
         static let inlineCode: CGFloat = 4
+        /// `.status-pill` `border-radius`: A status pill: fully round.
+        static let pill: CGFloat = 999
         /// `.tp-item` `border-radius`: a sidebar row's selection.
         static let row: CGFloat = 6
     }
@@ -133,6 +139,8 @@ enum OrbitTokens {
     // MARK: Sidebar (points) — the web's px
 
     enum Sidebar {
+        /// `.app-nav` `width`: The rail's width.
+        static let width: CGFloat = 264
         /// `.tp-item` `height`.
         static let rowHeight: CGFloat = 36
         /// `.tp-group-head` `height`.
@@ -160,10 +168,6 @@ enum OrbitTokens {
 extension OrbitTokens.TypeSize {
     /// `body` 14/22: no rule sets a font-size on body, html or :root; the 14 is what the board measured.
     static let base: CGFloat = 14
-    /// Glance metadata. The web's `.session-time` is 12.5; the Mac draws 12.
-    static let meta: CGFloat = 12
-    /// A column's or a session's header. The web's `.session-col-title` is 15; the Mac draws 17.
-    static let header: CGFloat = 17
     /// Inline `code` in a message: `.md code { font-size: 0.88em }` of the 14 base. An em, which the
     /// generator does not resolve.
     static let inlineCode: CGFloat = 12.3
@@ -179,8 +183,6 @@ extension OrbitTokens.Radius {
     static let card: CGFloat = 10
     /// A field, a banner and a segment inside its track: likewise no single web rule.
     static let field: CGFloat = 8
-    /// A status pill. The web's `.status-pill` is fully round (999px); the Mac draws 10.
-    static let pill: CGFloat = 10
 }
 
 extension OrbitTokens.ListRow {
@@ -189,8 +191,6 @@ extension OrbitTokens.ListRow {
 }
 
 extension OrbitTokens.Sidebar {
-    /// The rail's width as the web draws it at 1100. The web's `.app-nav` is 264; the Mac draws 280.
-    static let width: CGFloat = 280
     /// The web's sidebar is fixed width; the Mac's rail is resizable between these.
     static let minWidth: CGFloat = 220
     static let maxWidth: CGFloat = 360
