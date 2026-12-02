@@ -3704,6 +3704,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
       // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
       '2010_run_event_text_trgm_small_pending_list',
+      // 2011 drops the tool_call table, which run_event had replaced (ingest stopped writing it on 2026-12-01). No task,
+      // preserved relation, trigger, function or DONE fence is named; it reached main without this entry.
+      '2011_drop_tool_call',
       // 2020 creates the Orbit Cloud sandbox tables managed_sandbox and managed_sandbox_exec with their four enums
       // (docs/sandbox-design.md §10). Two new tables only: no task, preserved relation, trigger, function or DONE fence
       // is named, read or written, and no row is written.
