@@ -34,6 +34,7 @@ import type { ApprovalTranslation } from './translation';
 import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managedRunner';
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
+import type { OpenCodeFreeModel } from './openCodeFreeModels';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
 export type SessionResumeBlockedReason =
@@ -5380,4 +5381,39 @@ export interface SandboxView {
   failure: string | null;
   seedFailure: string | null;
   createdAt: string;
+}
+
+/**
+ * Why an owner is not offered the OpenCode free-model trial on a runner (GET /api/free-model-trial). The
+ * first three say they have a real model, so they keep today's behaviour:
+ *   - ENGINE_SIGNED_IN: a login engine (Claude Code, Codex, Kimi Code, Antigravity, Cursor CLI) is signed in on
+ *     one of their runners, any one, by its last heartbeat;
+ *   - MODEL_KEY: they have an enabled model key they can run;
+ *   - ACCOUNT_POOL: they own an account pool or are a person in a shared one.
+ * The rest are about the runner the session would run on:
+ *   - MANAGED_RUNNER: it is an Orbit Cloud runner, where the trial is off until OpenCode approves it in writing;
+ *   - OPENCODE_NOT_INSTALLED: its last heartbeat does not report OpenCode installed;
+ *   - OPENCODE_INSTALLATION_ERROR: it reports OpenCode with an installation error.
+ */
+export const FREE_MODEL_TRIAL_REASONS = [
+  'ENGINE_SIGNED_IN',
+  'MODEL_KEY',
+  'ACCOUNT_POOL',
+  'MANAGED_RUNNER',
+  'OPENCODE_NOT_INSTALLED',
+  'OPENCODE_INSTALLATION_ERROR',
+] as const;
+export type FreeModelTrialReason = (typeof FREE_MODEL_TRIAL_REASONS)[number];
+
+/** GET /api/free-model-trial?runnerId=…: whether a first message there may be offered the free-model card. */
+export interface FreeModelTrialEligibility {
+  eligible: boolean;
+  /** Null exactly when eligible. */
+  reason: FreeModelTrialReason | null;
+  /** The owner has accepted the trial once already, so a new session starts on it without the card. */
+  consented: boolean;
+  /** Every free model on offer, in failover order (OPENCODE_FREE_MODELS). */
+  models: OpenCodeFreeModel[];
+  /** The id a trial session starts on (OPENCODE_FREE_DEFAULT_MODEL). */
+  defaultModel: string;
 }
