@@ -312,7 +312,7 @@ test('SubAgents settings: defaults, the human doors, the runner refusals, Workfl
     ], "a built-in engine's tiers are the owner's to override");
     assert.equal(claude?.billing, 'subscription');
     assert.deepEqual(view.providers.find((entry) => entry.slug === 'codex')?.models, [
-      { model: 'gpt-5.6-sol', levels: ['S', 'M', 'L', 'XL'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'gpt-5-6-sol', name: 'GPT-5.6 Sol' } },
+      { model: 'gpt-5.6-sol', levels: ['S', 'M'], source: 'catalogue', editable: true, outputPricePerMTok: null, identity: { key: 'gpt-5-6-sol', name: 'GPT-5.6 Sol' } },
     ]);
     assert.deepEqual(view.providers.find((entry) => entry.slug === 'cursor')?.models, [],
       'an engine its runner reports no catalogue for lists no models');
