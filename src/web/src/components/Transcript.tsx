@@ -69,6 +69,8 @@ import {
   type QuestionOutcome,
   type SubagentRunView,
   type TaskProgress,
+  FREE_MODEL_UNAVAILABLE,
+  openCodeFreeModelFallback,
 } from '@orbit/shared';
 import { DELEGATE_TOOL, delegateResultText, delegateRunId, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
@@ -347,6 +349,18 @@ export interface AuthErrorHelp {
   onUseApiKey?: () => void;
 }
 export const AuthErrorCtx = createContext<AuthErrorHelp | null>(null);
+
+/**
+ * Try the next free model under a free-model failure. WorkspaceView supplies it; the shared page, the standalone
+ * export and a wiki chat leave it null, where the line is history with no action.
+ */
+export interface FreeModelHelp {
+  /** Move the session onto this model and continue the conversation on it. Absent where it can take no message. */
+  onTry?: (model: string) => void;
+  /** A send is already on its way, so the button holds. */
+  disabled?: boolean;
+}
+export const FreeModelCtx = createContext<FreeModelHelp | null>(null);
 
 /**
  * Fix with an agent for the missing-bubblewrap warning a transcript caught
@@ -832,8 +846,20 @@ type AutoRetryNode = {
   // needn't quote it back.
   afterUserMsg?: boolean;
 };
+/** A turn an OpenCode free model could not run (the runner's FREE_MODEL_UNAVAILABLE). `stale` once the
+ *  conversation has moved on, as on AutoRetryNode: the line stays, the offer does not. */
+type FreeModelNode = {
+  kind: 'freeModel';
+  seq: number;
+  /** OpenCode's own words, kept behind the line. */
+  message: string;
+  /** The id of the model that failed. */
+  model: string;
+  stale?: boolean;
+};
 type Node =
   | ToolNode
+  | FreeModelNode
   | TextNode
   | ResultNode
   | MarkerNode
@@ -1276,9 +1302,13 @@ function buildTranscript(
     liveRetry = { kind: 'autoRetry', seq, message, variant, afterUserMsg };
     list.push(liveRetry);
   };
+  // The latest free-model failure still offering the next model.
+  let liveFreeModel: FreeModelNode | undefined;
   const outageOver = () => {
     if (liveRetry) liveRetry.stale = true;
     liveRetry = undefined;
+    if (liveFreeModel) liveFreeModel.stale = true;
+    liveFreeModel = undefined;
   };
   // An engine's stderr is its own running log, not this turn's. Codex re-reports
   // "codex_core::util: Custom tool call output is missing for call id: …" on every request for
@@ -1797,6 +1827,13 @@ function buildTranscript(
         // and the ESC byte is invisible in HTML — what would show is literal "[31m" garbage.
         const msg = stripAnsi(String(p.message ?? 'error'));
         turnAccountedFor = true;
+        // A SubAgent's stays a plain line: the offer would move this session's model, not the child's.
+        if (p.code === FREE_MODEL_UNAVAILABLE && typeof p.model === 'string' && !parent) {
+          outageOver();
+          liveFreeModel = { kind: 'freeModel', seq: ev.seq, message: msg, model: p.model };
+          into(parent).push(liveFreeModel);
+          break;
+        }
         // The Claude region check (docs/claude-region-check-contract.md §9, §10): a refusal is the held
         // session's card's to say, with its ways out, so it draws no line here; a turn stopped by a
         // confirmed flip has no card, and says its sentence without the code.
@@ -3060,6 +3097,8 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           ⚠ {node.message}
         </div>
       );
+    case 'freeModel':
+      return <FreeModelCard node={node} />;
     case 'authError':
       return <AuthErrorCard message={node.message} seq={node.seq} settled={node.settled} />;
     case 'autoRetry':
@@ -3073,6 +3112,39 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         />
       );
   }
+}
+
+/**
+ * The free model a turn could not run on, in one line, with the next free model to try. OpenCode's own words are
+ * the line's tooltip.
+ */
+function FreeModelCard({ node }: { node: FreeModelNode }) {
+  const help = useContext(FreeModelCtx);
+  const live = !node.stale && !!help?.onTry;
+  const next = live ? openCodeFreeModelFallback(node.model) : null;
+  return (
+    <div className="chat-quota" data-seq={node.seq} data-needs-you={live}>
+      <Tooltip content={node.message} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <div className="chat-quota-head">
+          <WarningFilled className="chat-quota-icon" />
+          <div className="chat-quota-title">The free model is unavailable right now.</div>
+        </div>
+      </Tooltip>
+      {next && (
+        <div className="chat-quota-actions">
+          <button
+            type="button"
+            className="chat-quota-retry"
+            data-primary="true"
+            disabled={help?.disabled}
+            onClick={() => help?.onTry?.(next.id)}
+          >
+            Try {next.label}
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function ToolFailureCard({

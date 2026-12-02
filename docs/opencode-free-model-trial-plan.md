@@ -160,3 +160,17 @@ may be left out. It also answers `consented`, so the web can skip the card for a
 
 `session.free_trial` is on the create answer and on `GET /api/sessions/:id`, which read the whole row. The session list
 does not carry it yet.
+
+## Built: the failure line (2026-12-03)
+
+**Runner** (`src/runner-go/opencode_free_models.go`): when a turn on a free model (`opencode/*-free` or
+`opencode/big-pickle`) ends on an `error` event saying "has been deprecated", "Model is unavailable" or "Unexpected
+server error", the turn's `error` event carries `code: FREE_MODEL_UNAVAILABLE` and `model` beside OpenCode's
+`message`. Any other model's identical error is left as it was. The turn still fails with OpenCode's words as its
+result. The three recorded lines are `src/runner-go/testdata/opencode/free-model-failures.jsonl`; on the day they were
+recorded `longcat-2.5-free` answered "has been deprecated" too.
+
+**Web:** that event is drawn as "The free model is unavailable right now.", OpenCode's words in its tooltip, with
+**Try <next label>** on the latest one: the last message goes out again on the next model in `OPENCODE_FREE_MODELS`
+(the default for a model the list no longer holds; no offer after the last), through the resume or config door, so the
+session keeps its free-trial marker.

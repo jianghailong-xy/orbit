@@ -436,7 +436,7 @@ import {
 import { claudeRegionHeld, claudeRegionHeldWords, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../lib/dshRuntime';
 import { DriveFilePicker } from './drive/DriveFilePicker';
-import { AntigravityRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
+import { AntigravityRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
@@ -866,7 +866,10 @@ interface ComposerSendVars {
   source?: 'autoRetry';
   /** Prompt optimizer (D2): the text is still exactly what Use put in the box. */
   optimized?: OptimizedSend;
-  /** Sent by no composer (Compact, from the Context popover): the composer has nothing to do with it,
+  /** The free-model line's Try: the session is moved onto this model, through its config door while it is live and
+   *  on the resume that revives it otherwise, and the words go out on it. */
+  model?: string;
+  /** Sent by no composer (Compact, from the Context popover; the free-model line's Try): the composer has nothing to do with it,
    *  and what it holds may be somebody's next thought. */
   held?: boolean;
   /** Drawn in the transcript as a pending bubble from the press on (lib/pendingSend): the key of
@@ -7483,7 +7486,7 @@ export function WorkspaceView({
         attachmentIds: [...attachmentIds].sort(),
         kind: shell ? 'shell' : 'message',
         intent,
-        model,
+        model: vars.model ?? model,
         permissionMode: MODE_TO_PERMISSION[mode],
         effort,
         provider: pendingResumeProvider ?? pickedProvider,
@@ -7500,6 +7503,7 @@ export function WorkspaceView({
         // existing session belong to that session, so a terminal CREATE fallback blocks below
         // and keeps the chips visible instead of passing invalid attachment ids or dropping them.
         if (selected && live) {
+          if (vars.model) await updateSessionConfig(selected.id, { model: vars.model });
           const res = await sendTurn(
             selected.id,
             content,
@@ -7556,6 +7560,7 @@ export function WorkspaceView({
               ),
             );
           if (disposition === 'SEND') {
+            if (vars.model) await updateSessionConfig(selected.id, { model: vars.model });
             const res = await sendTurn(
               selected.id,
               content,
@@ -7596,7 +7601,7 @@ export function WorkspaceView({
               selectedEngine,
               provider,
               effort,
-              model,
+              vars.model ?? model,
               runner.modelCatalog,
               configuredProviders,
             );
@@ -7605,7 +7610,7 @@ export function WorkspaceView({
               content,
               // Keep '' so choosing Default explicitly clears a stale stored variant.
               {
-                model,
+                model: vars.model ?? model,
                 permissionMode: MODE_TO_PERMISSION[mode],
                 effort: wireEffort,
                 fastMode,
@@ -7641,6 +7646,8 @@ export function WorkspaceView({
                   };
             return { id: selected.id, turnId: res.turnId, queuedItem, clientTurnId: operation.clientTurnId };
           }
+          // Try continues THIS conversation; a new session would not be that.
+          if (vars.model) throw new Error(sessionSendBlockedMessage(freshReason));
           if (attachmentIds.length > 0)
             throw new Error(scopedAttachmentCreateBlockedMessage(attachmentIds.length));
           // Fall through to createInteractiveSession: terminal non-resumable sessions keep the
@@ -7893,7 +7900,7 @@ export function WorkspaceView({
       }
       // Compact, from the Context popover: no composer holds it, so the toast is where it fails.
       if (vars.held) {
-        message.error("Couldn't compact", e.message);
+        message.error(vars.model ? "Couldn't try the next model" : "Couldn't compact", e.message);
         return;
       }
       const conflict = readTaskRunConflict(e);
@@ -11253,6 +11260,28 @@ export function WorkspaceView({
       setEffort(nextEffort);
     }
   };
+  // The free-model line's Try: the last message again on the next free model, or the platform's continue where
+  // the window holds no words of the reader's. The composer follows the model, and keeps its own draft.
+  const freeModelHelp: FreeModelHelp = {
+    onTry:
+      !selectedTrashed && !selectedMissing && (live || resumable)
+        ? (next) => {
+            if (retryInFlight) return;
+            if (!live) {
+              modelSeedState.current = dirtyContextSeed(modelContextKey);
+              setModel(next);
+            }
+            sendMutate({
+              content: retryIsTheReaders ? retryText : CONTINUE_MESSAGE,
+              images: [],
+              attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+              model: next,
+              held: true,
+            });
+          }
+        : undefined,
+    disabled: retryInFlight,
+  };
   const pickEffort = (v: string): void => {
     if (v === shownEffort) return;
     effortSeedState.current = dirtyContextSeed(effortContextKey);
@@ -13191,6 +13220,7 @@ export function WorkspaceView({
                 inserts={transcriptInserts}
                 authErrorHelp={authErrorHelp}
                 autoRetryHelp={autoRetryHelp}
+                freeModelHelp={freeModelHelp}
                 sandboxFixHelp={sandboxFixHelp}
                 restoreUndelivered={restoreUndelivered}
                 steerWithdrawal={steerWithdrawal}

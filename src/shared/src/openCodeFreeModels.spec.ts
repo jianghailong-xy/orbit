@@ -3,6 +3,7 @@ import {
   OPENCODE_FREE_DEFAULT_MODEL,
   OPENCODE_FREE_MODELS,
   nextOpenCodeFreeModel,
+  openCodeFreeModelFallback,
   openCodeFreeModel,
 } from './openCodeFreeModels';
 
@@ -45,5 +46,13 @@ describe('nextOpenCodeFreeModel', () => {
     expect(nextOpenCodeFreeModel('opencode/nemotron-3.5-super-vl-free')).toBeNull();
     expect(nextOpenCodeFreeModel('opencode/beam-free')).toBeNull();
     expect(nextOpenCodeFreeModel(null)).toBeNull();
+  });
+});
+
+describe('openCodeFreeModelFallback', () => {
+  it('is the next model, the default for one the list no longer holds, and nothing after the last', () => {
+    expect(openCodeFreeModelFallback('opencode/deepseek-v4.1-flash-free')?.id).toBe('opencode/hy4-flash-free');
+    expect(openCodeFreeModelFallback('opencode/beam-free')?.id).toBe(OPENCODE_FREE_DEFAULT_MODEL);
+    expect(openCodeFreeModelFallback('opencode/nemotron-3.5-super-vl-free')).toBeNull();
   });
 });

@@ -46,6 +46,10 @@ export const OPENCODE_FREE_MODELS: readonly OpenCodeFreeModel[] = [
   { id: 'opencode/nemotron-3.5-super-vl-free', label: 'Nemotron 3.5 Super VL', dataPolicy: 'TRIAL_LOGGED' },
 ];
 
+/** The `code` on the error event of a turn a free model failed, with the id as `model`. Keep it identical to
+ *  freeModelUnavailableCode in src/runner-go/opencode_free_models.go. */
+export const FREE_MODEL_UNAVAILABLE = 'FREE_MODEL_UNAVAILABLE';
+
 /** The free model with this id, or null when Orbit offers none by it. */
 export function openCodeFreeModel(id: string | null | undefined): OpenCodeFreeModel | null {
   return OPENCODE_FREE_MODELS.find((model) => model.id === id) ?? null;
@@ -58,4 +62,12 @@ export function openCodeFreeModel(id: string | null | undefined): OpenCodeFreeMo
 export function nextOpenCodeFreeModel(id: string | null | undefined): OpenCodeFreeModel | null {
   const at = OPENCODE_FREE_MODELS.findIndex((model) => model.id === id);
   return at < 0 ? null : OPENCODE_FREE_MODELS[at + 1] ?? null;
+}
+
+/**
+ * The model a failed `id` offers to retry on: the next in the list, or the default for a free model the list no
+ * longer holds (a dead one a session still names). Null after the last one.
+ */
+export function openCodeFreeModelFallback(id: string | null | undefined): OpenCodeFreeModel | null {
+  return openCodeFreeModel(id) ? nextOpenCodeFreeModel(id) : OPENCODE_FREE_MODELS[0];
 }
