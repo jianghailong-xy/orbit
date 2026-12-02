@@ -208,6 +208,35 @@ func TestSandboxJobScriptRunsTheCommandVerbatimInWork(t *testing.T) {
 	}
 }
 
+// A login profile that resets PATH (Debian's /etc/profile does) does not hide the image's tools: the image's PATH
+// comes first, and what the profile adds stays.
+func TestSandboxJobScriptKeepsTheImagePathOverAProfile(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	work := filepath.Join(t.TempDir(), "work")
+	script := strings.ReplaceAll(sandboxJobScript, "/work", work)
+	home, imageBin, profileBin := t.TempDir(), t.TempDir(), t.TempDir()
+	for dir, tool := range map[string]string{imageBin: "imagetool", profileBin: "profiletool"} {
+		if err := os.WriteFile(filepath.Join(dir, tool), []byte("#!/bin/sh\necho "+tool+"-ran\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profile := "PATH=" + profileBin + ":/usr/bin:/bin; export PATH\n"
+	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte(profile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", script, "orbit-bg-run", `imagetool; profiletool; echo "args=$#"; env | grep -c ORBIT_IMAGE_PATH`)
+	cmd.Env = append(os.Environ(), "HOME="+home, "PATH="+imageBin+":/usr/bin:/bin")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("grep -c found ORBIT_IMAGE_PATH in the command's environment: %q", out)
+	}
+	if !strings.Contains(string(out), "imagetool-ran\nprofiletool-ran\nargs=0\n0\n") {
+		t.Fatalf("output %q", out)
+	}
+}
+
 // A sandbox job's record names its sandbox, so the image that adopts it after a self-update kills its command there too.
 func TestSandboxJobRecordCarriesTheSandbox(t *testing.T) {
 	job := &bgJob{id: "bgj_1", kind: bgKindJob, command: "make test", outputPath: "/x/bgj_1.output", sandbox: "sbx-12", pid: 42}
