@@ -11,28 +11,43 @@ struct FollowingListView: View {
     var rowNavigation: SessionRowNavigation = .selection
 
     var body: some View {
-        @Bindable var model = model
         if let store = model.watches {
-            // "Last evaluated" and the stale flag are relative to now: redraw between fetches.
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                // The selection is Following's stack projection — it reads the record on top and
-                // writes through `replaceTop` — and only in the shell that has a detail column to
-                // select into. The compact rows carry their own destination instead. The sections
-                // are the one row array; each row draws its section and the watches in it.
-                List(selection: rowNavigation == .selection ? $model.selectedWatchID : nil) {
-                    ForEach(WatchProjection.sections(store.watches, now: context.date)) { section in
-                        FollowingSection(section: section, now: context.date, rowNavigation: rowNavigation)
-                    }
-                }
-                .orbitRevealSurface()
-                .orbitListSelectionByRows()
+            #if os(macOS)
+            if rowNavigation == .selection {
+                // The Mac draws the web's page: tabs and a card per watch (`FollowingMacPage`).
+                FollowingMacPage(store: store)
+                    .overlay { FollowingPlaceholder(store: store) }
+                    .task { await store.load() }
+            } else {
+                list(store)
             }
-            .overlay { FollowingPlaceholder(store: store) }
-            .navigationTitle("Following")
-            .task { await store.load() }
+            #else
+            list(store)
+            #endif
         } else {
             ProgressView()
         }
+    }
+
+    @ViewBuilder private func list(_ store: WatchesModel) -> some View {
+        @Bindable var model = model
+        // "Last evaluated" and the stale flag are relative to now: redraw between fetches.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            // The selection is Following's stack projection — it reads the record on top and
+            // writes through `replaceTop` — and only in the shell that has a detail column to
+            // select into. The compact rows carry their own destination instead. The sections
+            // are the one row array; each row draws its section and the watches in it.
+            List(selection: rowNavigation == .selection ? $model.selectedWatchID : nil) {
+                ForEach(WatchProjection.sections(store.watches, now: context.date)) { section in
+                    FollowingSection(section: section, now: context.date, rowNavigation: rowNavigation)
+                }
+            }
+            .orbitRevealSurface()
+            .orbitListSelectionByRows()
+        }
+        .overlay { FollowingPlaceholder(store: store) }
+        .navigationTitle("Following")
+        .task { await store.load() }
     }
 
 }
