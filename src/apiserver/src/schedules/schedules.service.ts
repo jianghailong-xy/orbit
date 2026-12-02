@@ -451,7 +451,7 @@ export class SchedulesService {
      * after a commit that creates, changes, pauses or ends one brings that reconcile at once (link-heartbeat.ts).
      */
     @Optional() @Inject(RealtimeService) private readonly realtime?: Pick<RealtimeService, 'markRunnerChanged'>
-      & Partial<Pick<RealtimeService, 'publishScheduleCardsChanged'>>,
+      & Partial<Pick<RealtimeService, 'publishScheduleCardsChanged' | 'publishOwnerSignalChanged'>>,
     /**
      * An ACTIVE WHEN schedule's condition is demand for its workspace's Orbit Cloud runner (docs/condition-triggers-design.md
      * §4.2): a create, a resume or a change that leaves it ACTIVE asks a sleeping one to wake. The hook does nothing with
@@ -464,6 +464,17 @@ export class SchedulesService {
 
   private async alert(alerts: readonly ScheduleAlert[]): Promise<void> {
     await sendAlerts(this.notifier, alerts, (m) => this.logger.warn(m));
+  }
+
+  /** A conversation's card now waits on the owner's press: push it, as an asked question is pushed. A scheduled run's
+   *  request is not one: it filed a SCHEDULE_WIDEN item and pushed that. Best effort, after the commit. */
+  private async cardRaised(request: { id: string; askedBy: ScheduleChangedBy; askedBySessionId: string | null }): Promise<void> {
+    if (request.askedBy === 'RUN' || !request.askedBySessionId || !this.notifier?.scheduleCardRaised) return;
+    try {
+      await this.notifier.scheduleCardRaised(request.id);
+    } catch (error) {
+      this.logger.warn(`schedule card ${request.id} was not pushed: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /**
@@ -514,11 +525,15 @@ export class SchedulesService {
             }),
           ])
         : [[], []];
-      this.realtime.publishScheduleCardsChanged(ownerId, [
+      const sessions = [
         ...sessionIds,
         ...asked.map((row) => row.askedBySessionId),
         ...recorded.map((row) => row.sessionId),
-      ]);
+      ];
+      this.realtime.publishScheduleCardsChanged(ownerId, sessions);
+      // A waiting card counts in its asking session's Needs you (owner-decision-signal.ts, SCHEDULE_CARD): its row
+      // re-reads `pendingApprovals` and the badge is reconciled whenever a card is raised, pressed or superseded.
+      this.realtime.publishOwnerSignalChanged?.(ownerId, sessions.filter((id): id is string => !!id));
     } catch (error) {
       this.logger.warn(`schedule cards of ${scheduleId ?? 'a new card'} not announced: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -586,6 +601,7 @@ export class SchedulesService {
     if (result.outcome === 'CREATED') await this.markConditionRunner(result.schedule);
     if (result.outcome === 'CREATED') await this.announceCards(actor.ownerId, result.schedule.id, [SchedulesService.sessionOf(actor)]);
     if (result.outcome === 'PENDING') await this.announceCards(actor.ownerId, null, [result.request.askedBySessionId]);
+    if (result.outcome === 'PENDING') await this.cardRaised(result.request);
     return result;
   }
 
@@ -626,6 +642,7 @@ export class SchedulesService {
     if (result.outcome !== 'UNCHANGED') {
       await this.announceCards(actor.ownerId, scheduleId, [SchedulesService.sessionOf(actor)]);
     }
+    if (result.outcome === 'PENDING') await this.cardRaised(result.request);
     return intentKept ? { ...result, intentKept } : result;
   }
 
@@ -998,6 +1015,7 @@ export class SchedulesService {
     if (result.outcome !== 'UNCHANGED') {
       await this.announceCards(actor.ownerId, scheduleId, [SchedulesService.sessionOf(actor)]);
     }
+    if (result.outcome === 'PENDING') await this.cardRaised(result.request);
     return result;
   }
 

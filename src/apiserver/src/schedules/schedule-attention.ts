@@ -85,6 +85,9 @@ export interface ScheduleAlert {
 
 export interface ScheduleNotifier {
   notify(alert: ScheduleAlert): Promise<void>;
+  /** A conversation's schedule card (a CREATE, or an UPDATE outside the envelope) is waiting on the owner's press:
+   *  tell them, as an asked question is told. Called once, after the commit that wrote the request. */
+  scheduleCardRaised?(requestId: string): Promise<void>;
 }
 
 export const SCHEDULE_NOTIFIER = Symbol('SCHEDULE_NOTIFIER');
