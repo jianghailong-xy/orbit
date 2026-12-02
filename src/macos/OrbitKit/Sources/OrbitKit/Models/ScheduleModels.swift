@@ -17,9 +17,12 @@ public enum ScheduleRule: Equatable, Hashable, Sendable, Codable {
     case every(minutes: Int, time: String, until: String?, weekdays: [String])
     /// A WHEN rule: starts a run each time its condition fires. `conditionId` is nil on a create card, before Create
     /// writes the condition.
-    case when(conditionId: String?, runsPerWeek: Int, condition: ScheduleWhenCondition)
+    /// `diagnosticCommands` are the exact read-only commands its runs may run with nobody asked (§7); [] for none.
+    case when(conditionId: String?, runsPerWeek: Int, condition: ScheduleWhenCondition, diagnosticCommands: [String] = [])
 
-    private enum CodingKeys: String, CodingKey { case kind, at, time, weekdays, minutes, until, conditionId, runsPerWeek, condition }
+    private enum CodingKeys: String, CodingKey {
+        case kind, at, time, weekdays, minutes, until, conditionId, runsPerWeek, condition, diagnosticCommands
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -29,7 +32,8 @@ public enum ScheduleRule: Equatable, Hashable, Sendable, Codable {
         case "WHEN":
             self = .when(conditionId: try? c.decodeIfPresent(String.self, forKey: .conditionId),
                          runsPerWeek: (try? c.decode(Int.self, forKey: .runsPerWeek)) ?? 0,
-                         condition: try c.decode(ScheduleWhenCondition.self, forKey: .condition))
+                         condition: try c.decode(ScheduleWhenCondition.self, forKey: .condition),
+                         diagnosticCommands: (try? c.decode([String].self, forKey: .diagnosticCommands)) ?? [])
         case "EVERY":
             self = .every(minutes: try c.decode(Int.self, forKey: .minutes),
                           time: try c.decode(String.self, forKey: .time),
@@ -60,8 +64,9 @@ public enum ScheduleRule: Equatable, Hashable, Sendable, Codable {
             try c.encode(time, forKey: .time)
             try c.encodeIfPresent(until, forKey: .until)
             try c.encode(weekdays, forKey: .weekdays)
-        case .when(let conditionId, let runsPerWeek, let condition):
+        case .when(let conditionId, let runsPerWeek, let condition, let diagnosticCommands):
             try c.encode("WHEN", forKey: .kind)
+            if !diagnosticCommands.isEmpty { try c.encode(diagnosticCommands, forKey: .diagnosticCommands) }
             try c.encode(conditionId, forKey: .conditionId)
             try c.encode(runsPerWeek, forKey: .runsPerWeek)
             try c.encode(condition, forKey: .condition)
@@ -84,13 +89,13 @@ public enum ScheduleRule: Equatable, Hashable, Sendable, Codable {
 
     /// A WHEN rule's condition; nil for a timed rule.
     public var condition: ScheduleWhenCondition? {
-        if case .when(_, _, let condition) = self { return condition }
+        if case .when(_, _, let condition, _) = self { return condition }
         return nil
     }
 
     /// A WHEN rule's condition id, once Create has written it.
     public var conditionId: String? {
-        if case .when(let id, _, _) = self { return id }
+        if case .when(let id, _, _, _) = self { return id }
         return nil
     }
 }
@@ -218,8 +223,12 @@ public struct ScheduleEnvelope: Codable, Equatable, Hashable, Sendable {
     public let runsPerWeek: Int
     /// A WHEN rule's approved probe command, as its sha256; nil for a timed schedule.
     public var commandHash: String? = nil
+    /// A WHEN rule's approved diagnostic commands (§7), verbatim; [] or absent for none.
+    public var diagnosticCommands: [String]? = nil
 
-    public init(workspaceId: String, accessLevel: String, runsPerWeek: Int, commandHash: String? = nil) {
+    public init(workspaceId: String, accessLevel: String, runsPerWeek: Int, commandHash: String? = nil,
+                diagnosticCommands: [String]? = nil) {
+        self.diagnosticCommands = diagnosticCommands
         self.workspaceId = workspaceId
         self.accessLevel = accessLevel
         self.runsPerWeek = runsPerWeek
@@ -258,6 +267,8 @@ public struct ScheduleRunView: Codable, Equatable, Hashable, Sendable, Identifia
     /// S2d: the server's own line for why the run did not happen; preferred over the client's words.
     public let reasonText: String?
     public let session: ScheduleRunSessionRef?
+    /// What a run its condition started asked to run that its door refused, with no card (§7); nil or [] for none.
+    public var refusedCommands: [String]? = nil
     /// The list's timeline runs only (`ScheduleTimelineRun`): whether its finding was new, and whether the owner
     /// was told. Nil from the other reads, where `ScheduleDisplay.runFindingFacts` works it out from findings.
     public var newFinding: Bool? = nil
@@ -288,7 +299,7 @@ public struct ScheduleRunView: Codable, Equatable, Hashable, Sendable, Identifia
 
     private enum CodingKeys: String, CodingKey {
         case id, scheduleId, scheduleRevision, plannedAt, trigger, state, attempt, startedAt, endedAt, sessionId
-        case key, summary, failureReason, heldReason, reasonText, session, newFinding, notified
+        case key, summary, failureReason, heldReason, reasonText, session, newFinding, notified, refusedCommands
     }
 
     public init(from decoder: Decoder) throws {
@@ -311,6 +322,7 @@ public struct ScheduleRunView: Codable, Equatable, Hashable, Sendable, Identifia
         session = try? c.decodeIfPresent(ScheduleRunSessionRef.self, forKey: .session)
         newFinding = try? c.decodeIfPresent(Bool.self, forKey: .newFinding)
         notified = try? c.decodeIfPresent(Bool.self, forKey: .notified)
+        refusedCommands = try? c.decodeIfPresent([String].self, forKey: .refusedCommands)
     }
 }
 
@@ -716,8 +728,12 @@ public struct ScheduleWhenLines: Codable, Equatable, Hashable, Sendable {
     public let `repeat`: String?
     /// "Keeps this cloud workspace awake while it waits."; nil off Orbit Cloud.
     public let awake: String?
+    /// Under the probe command, its own line (§7): "Its runs may run" and the diagnostic commands verbatim; nil for none.
+    public let diagnostics: ScheduleDiagnosticsLine?
 
-    public init(text: String, detail: String, command: String, repeat: String? = nil, awake: String? = nil) {
+    public init(text: String, detail: String, command: String, repeat: String? = nil, awake: String? = nil,
+                diagnostics: ScheduleDiagnosticsLine? = nil) {
+        self.diagnostics = diagnostics
         self.text = text
         self.detail = detail
         self.command = command
@@ -725,7 +741,7 @@ public struct ScheduleWhenLines: Codable, Equatable, Hashable, Sendable {
         self.awake = awake
     }
 
-    private enum CodingKeys: String, CodingKey { case text, detail, command, `repeat`, awake }
+    private enum CodingKeys: String, CodingKey { case text, detail, command, `repeat`, awake, diagnostics }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -734,6 +750,17 @@ public struct ScheduleWhenLines: Codable, Equatable, Hashable, Sendable {
         command = (try? c.decode(String.self, forKey: .command)) ?? ""
         `repeat` = try? c.decodeIfPresent(String.self, forKey: .repeat)
         awake = try? c.decodeIfPresent(String.self, forKey: .awake)
+        diagnostics = try? c.decodeIfPresent(ScheduleDiagnosticsLine.self, forKey: .diagnostics)
+    }
+}
+
+/// A create card's diagnostic-commands line: the label and each command verbatim.
+public struct ScheduleDiagnosticsLine: Codable, Equatable, Hashable, Sendable {
+    public let label: String
+    public let commands: [String]
+    public init(label: String, commands: [String]) {
+        self.label = label
+        self.commands = commands
     }
 }
 

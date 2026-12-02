@@ -55,7 +55,15 @@ export type ScheduleHeldReason = (typeof SCHEDULE_HELD_REASONS)[number];
 
 /** PROBE_COMMAND: a WHEN rule's probe command other than the one the owner approved. */
 export const SCHEDULE_ENVELOPE_PARTS = ['WORKSPACE', 'ACCESS_LEVEL', 'RUNS_PER_WEEK', 'PROBE_COMMAND'] as const;
-export type ScheduleEnvelopePart = (typeof SCHEDULE_ENVELOPE_PARTS)[number];
+/**
+ * DIAGNOSTIC_COMMANDS: a WHEN rule's diagnostic commands naming one the owner has not approved
+ * (docs/condition-triggers-design.md §7). Not yet in contracts/schedule.contract.json, like the rest of
+ * SCHEDULE_CONDITION_COPY: OrbitKit and Android take it there when they draw the list.
+ */
+export const SCHEDULE_CONDITION_ENVELOPE_PARTS = ['DIAGNOSTIC_COMMANDS'] as const;
+export type ScheduleEnvelopePart =
+  | (typeof SCHEDULE_ENVELOPE_PARTS)[number]
+  | (typeof SCHEDULE_CONDITION_ENVELOPE_PARTS)[number];
 
 export const SCHEDULE_REQUEST_KINDS = ['CREATE', 'UPDATE'] as const;
 export type ScheduleRequestKind = (typeof SCHEDULE_REQUEST_KINDS)[number];
@@ -540,6 +548,18 @@ export const SCHEDULE_CONDITION_COPY = {
   seconds: '{count} s',
   minutes: '{count} min',
   hours: '{count} h',
+  /**
+   * The create card's line under the probe command (§7): the exact read-only commands the condition's runs may run
+   * with nobody asked, approved by the same press. Shown only when there are any.
+   */
+  mayRun: 'Its runs may run',
+  /** An envelope card for diagnostic commands the owner has not approved: its title, decline button and note. */
+  diagnosticsTitle: 'Let {title} run new diagnostic commands?',
+  diagnosticsKeep: 'Keep the approved commands',
+  diagnosticsNote: 'Runs its condition starts may run each of these, exactly as written, with nobody asked. Read them before you allow them.',
+  diagnosticsNone: 'No diagnostic commands',
+  /** A condition run's record, when its door refused commands (§7): one line, the commands verbatim. */
+  refused: 'Refused · {commands}',
   /** The decline button of a card for a new probe command. */
   keep: 'Keep the approved command',
   /** Under a card for a new probe command: changing the command is changing what was approved (board ⑥). */
@@ -577,7 +597,7 @@ export type ScheduleRule =
    */
   | { kind: 'EVERY'; minutes: number; time: string; weekdays: ScheduleWeekday[]; until?: string }
   /** Starts when its condition fires; `conditionId` is null on a create card, before Create writes the condition. */
-  | { kind: 'WHEN'; conditionId: string | null; runsPerWeek: number; condition: ScheduleWhenCondition };
+  | { kind: 'WHEN'; conditionId: string | null; runsPerWeek: number; condition: ScheduleWhenCondition; diagnosticCommands?: string[] };
 
 /** A WHEN schedule's condition as a list shows it: the newest reading and its age (condition-triggers board ④). */
 export interface ScheduleConditionReading {
@@ -595,6 +615,8 @@ export interface ScheduleEnvelope {
   runsPerWeek: number;
   /** A WHEN rule's approved probe command, as its sha256; null or absent for a timed schedule. */
   commandHash?: string | null;
+  /** A WHEN rule's approved diagnostic commands (§7), verbatim; [] or absent for none. */
+  diagnosticCommands?: string[];
 }
 
 export interface ScheduleLink {
@@ -624,6 +646,11 @@ export interface ScheduleRunView {
   reasonText?: string | null;
   /** Where the run's session stands (§7.4), where the door reads it. */
   session?: { id: string; state: ScheduleRunSessionState } | null;
+  /**
+   * What a run its condition started asked to run that was not one of its diagnostic commands, refused with no card
+   * (docs/condition-triggers-design.md §7); [] for none. Absent from a server that predates it.
+   */
+  refusedCommands?: string[];
 }
 
 /** A schedule as the list and the inspector read it. */
@@ -1278,6 +1305,11 @@ export interface ScheduleWhenLines {
   /** "Keeps this cloud workspace awake while it waits." under the check line, for a workspace on Orbit Cloud; null
    *  otherwise. */
   awake: string | null;
+  /**
+   * Under the probe command, its own line (§7): "Its runs may run" and the diagnostic commands verbatim, approved by
+   * the same press as the probe; null when the rule lists none. Absent from a server that predates it.
+   */
+  diagnostics?: { label: string; commands: string[] } | null;
 }
 
 /** "2 hours", "hour", "90 minutes": a repeat's interval as the sentence says it. */
@@ -1300,6 +1332,7 @@ export function scheduleWhenLines(
   condition: ScheduleWhenCondition,
   runner: string | null,
   keepsWorkspaceAwake = false,
+  diagnosticCommands: readonly string[] = [],
 ): ScheduleWhenLines {
   const text = condition.holdSeconds > 0
     ? scheduleFill(CC.held, { condition: condition.text, duration: scheduleDurationText(condition.holdSeconds) })
@@ -1321,6 +1354,7 @@ export function scheduleWhenLines(
     command: condition.command,
     repeat: scheduleRepeatText(condition.repeatSeconds),
     awake: keepsWorkspaceAwake ? CC.keepsAwake : null,
+    diagnostics: diagnosticCommands.length > 0 ? { label: CC.mayRun, commands: [...diagnosticCommands] } : null,
   };
 }
 
@@ -1750,6 +1784,7 @@ export function scheduleWidenedParts(before: ScheduleEnvelope, after: ScheduleEn
   if (ACCESS_ORDER[after.accessLevel] > ACCESS_ORDER[before.accessLevel]) parts.push('ACCESS_LEVEL');
   if (after.runsPerWeek > before.runsPerWeek) parts.push('RUNS_PER_WEEK');
   if (after.commandHash && after.commandHash !== (before.commandHash ?? null)) parts.push('PROBE_COMMAND');
+  if ((after.diagnosticCommands ?? []).some((c) => !(before.diagnosticCommands ?? []).includes(c))) parts.push('DIAGNOSTIC_COMMANDS');
   return parts;
 }
 
@@ -1762,7 +1797,7 @@ export interface ScheduleEnvelopeSide {
 
 /** The part a card is about: access first, then where it runs, how often. */
 function headPart(widens: readonly ScheduleEnvelopePart[]): ScheduleEnvelopePart | null {
-  for (const p of ['ACCESS_LEVEL', 'WORKSPACE', 'PROBE_COMMAND', 'RUNS_PER_WEEK'] as const) if (widens.includes(p)) return p;
+  for (const p of ['ACCESS_LEVEL', 'WORKSPACE', 'PROBE_COMMAND', 'DIAGNOSTIC_COMMANDS', 'RUNS_PER_WEEK'] as const) if (widens.includes(p)) return p;
   return null;
 }
 
@@ -1797,6 +1832,12 @@ export function scheduleEnvelopeSides(input: {
       const command = rule?.kind === 'WHEN' ? rule.condition.command : '';
       return { lead: command, detail: '', text: command };
     }
+    if (part === 'DIAGNOSTIC_COMMANDS') {
+      // The commands verbatim on both sides: what was approved, and what Allow would approve.
+      const commands = isNow ? (e.diagnosticCommands ?? []) : (rule?.kind === 'WHEN' ? rule.diagnosticCommands ?? [] : e.diagnosticCommands ?? []);
+      const text = commands.length > 0 ? commands.join('; ') : CC.diagnosticsNone;
+      return { lead: text, detail: '', text };
+    }
     const costs = scheduleFill(C.costs.runsOnly, { runs: scheduleRunsPerWeekText(e.runsPerWeek) });
     const lead = part === 'WORKSPACE'
       ? (input.workspaceNames?.[e.workspaceId] ?? e.workspaceId)
@@ -1812,6 +1853,7 @@ export function scheduleEnvelopeSides(input: {
 /** "Let Codex stable check open PRs?" */
 export function scheduleEnvelopeTitle(title: string, widens: readonly ScheduleEnvelopePart[], workspaceName?: string, accessLevel?: ScheduleAccessLevel): string {
   const part = headPart(widens) ?? 'RUNS_PER_WEEK';
+  if (part === 'DIAGNOSTIC_COMMANDS') return scheduleFill(CC.diagnosticsTitle, { title });
   return scheduleFill(part === 'ACCESS_LEVEL' && accessLevel === 'LAND' ? C.envelopeCard.landTitle : C.envelopeCard.titles[part], { title, ...(workspaceName ? { workspace: workspaceName } : {}) });
 }
 
@@ -1826,12 +1868,14 @@ export function scheduleKeepLabel(
   if (part === 'RUNS_PER_WEEK' && now?.runsPerWeek === 1) return C.keep.RUNS_PER_WEEK;
   if (part === 'WORKSPACE' && workspaceName) return scheduleFill(C.keep.WORKSPACE, { workspace: workspaceName });
   if (part === 'PROBE_COMMAND') return CC.keep;
+  if (part === 'DIAGNOSTIC_COMMANDS') return CC.diagnosticsKeep;
   return C.keep.other;
 }
 
 /** The note under an envelope card. */
 export function scheduleEnvelopeNote(widens: readonly ScheduleEnvelopePart[]): string {
   if (widens.includes('PROBE_COMMAND')) return CC.commandNote;
+  if (widens.includes('DIAGNOSTIC_COMMANDS')) return CC.diagnosticsNote;
   return widens.includes('ACCESS_LEVEL')
     ? `${C.envelopeCard.appliesFromNextRun} ${C.envelopeCard.checkedEachRun}`
     : C.envelopeCard.appliesFromNextRun;
@@ -2141,6 +2185,12 @@ export function scheduleRunStripText(
     started: run.startedAt ? localParts(new Date(run.startedAt), timezone).time : '—',
     access: C.access[accessLevel].label,
   });
+}
+
+/** "Refused · ceph osd purge; rm -rf /tmp/x" for a run that asked to run commands its door refused; null for none. */
+export function scheduleRefusedText(run: Pick<ScheduleRunView, 'refusedCommands'>): string | null {
+  const commands = run.refusedCommands ?? [];
+  return commands.length > 0 ? scheduleFill(CC.refused, { commands: commands.join('; ') }) : null;
 }
 
 /** "run of Nov 13". */

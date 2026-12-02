@@ -64,6 +64,7 @@ import {
   nextDueAt,
   parseRule,
   ruleCommandHash,
+  ruleDiagnosticCommands,
   runsPerWeek,
   suggestedEndAt,
   type ScheduleRule,
@@ -372,6 +373,7 @@ function needOf(s: { workspaceId: string; accessLevel: AccessLevel; rule: unknow
     accessLevel: s.accessLevel,
     runsPerWeek: runsPerWeek(rule),
     commandHash: ruleCommandHash(rule),
+    diagnosticCommands: ruleDiagnosticCommands(rule),
   };
 }
 
@@ -393,6 +395,7 @@ function envelopeOf(s: Schedule): Envelope {
     accessLevel: s.envelopeAccessLevel,
     runsPerWeek: s.envelopeRunsPerWeek,
     commandHash: s.envelopeCommandHash,
+    diagnosticCommands: s.envelopeDiagnosticCommands,
   };
 }
 
@@ -402,6 +405,7 @@ function envelopeColumns(e: Envelope) {
     envelopeAccessLevel: e.accessLevel,
     envelopeRunsPerWeek: e.runsPerWeek,
     envelopeCommandHash: e.commandHash ?? null,
+    envelopeDiagnosticCommands: e.diagnosticCommands ?? [],
   };
 }
 
