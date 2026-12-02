@@ -19,6 +19,13 @@
 	<array>
 		<string>Default</string>
 	</array>
+	<!-- Universal links: an orbitd.io page link (/enroll, a task, a session…) opens this app; the site's
+	     /.well-known/apple-app-site-association names it (src/web/well-known/). The release strips this
+	     while the App Store profile does not carry Associated Domains yet (release.yml). -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:orbitd.io</string>
+	</array>
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.io.orbitd.app</string>

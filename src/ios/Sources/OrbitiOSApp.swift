@@ -42,6 +42,12 @@ struct OrbitiOSApp: App {
                     if let entryID = ShareHandoffLink.entryID(in: url) { model.requestShareClaim(entryID: entryID); return }
                     // `orbit://owner-request/<id>`: the conversation that asked, on that request's card.
                     if let request = OwnerRequestLink.parse(url) { model.openOwnerRequest(request); return }
+                    // An orbitd.io page link (a universal link, Orbit.entitlements): its page here, or Safari for one this app
+                    // has no page for — another server's, say. iOS never hands an app its own universal link back.
+                    if ["https", "http"].contains(url.scheme?.lowercased()) {
+                        if !model.openOrbitLink(url) { model.openExternal(url) }
+                        return
+                    }
                     if let route = DeepLink.parse(url) { model.route(to: route) }
                     // `orbit://session/<id>?at=<record>`: the session, at that record.
                     model.followRecord(in: url)
