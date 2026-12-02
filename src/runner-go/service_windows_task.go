@@ -53,17 +53,23 @@ var windowsStopRunner = requestRunnerStop
 // windowsTaskName is the account's runner task: one per account, as there is one runner per account, and
 // named after the account because every account's tasks share the root folder.
 func windowsTaskName(username string) string {
-	if i := strings.LastIndex(username, `\`); i >= 0 {
-		username = username[i+1:]
-	}
 	var b strings.Builder
-	for _, r := range username {
+	for _, r := range windowsAccountName(username) {
 		if strings.ContainsRune(`/\:*?"<>|`, r) || r < ' ' {
 			r = '_'
 		}
 		b.WriteRune(r)
 	}
 	return "Orbit runner (" + b.String() + ")"
+}
+
+// windowsAccountName is the account's name without the machine or domain os/user puts before it
+// (WIN-1\walker).
+func windowsAccountName(username string) string {
+	if i := strings.LastIndex(username, `\`); i >= 0 {
+		return username[i+1:]
+	}
+	return username
 }
 
 // windowsBinDir is where `orbit register` installs orbit.exe and its launcher: the account's own, so a
@@ -111,7 +117,7 @@ func installWindowsTask(exe, orbitHome string, proxyVars []envVar) (*runnerServi
 	if out, err := schtasks("/Run", "/TN", task); err != nil {
 		return nil, fmt.Errorf("the %q task was registered but did not start: %s", task, firstLine(strings.TrimSpace(out+" "+err.Error())))
 	}
-	return &runnerService{task: task, logPath: logPath, logFrom: logFrom, how: "starts when " + u.Username + " signs in"}, nil
+	return &runnerService{task: task, logPath: logPath, logFrom: logFrom, how: "starts when " + windowsAccountName(u.Username) + " signs in"}, nil
 }
 
 // uninstallWindowsTask stops the account's runner gently and removes its task, for `orbit unregister`.

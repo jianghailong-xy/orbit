@@ -173,6 +173,7 @@ func TestMachineHomeDefaultsToHomeOrbit(t *testing.T) {
 	t.Setenv("ORBIT_HOME", "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // where Windows reads a home from
 	if got, want := machineHome(), filepath.Join(home, ".orbit"); got != want {
 		t.Fatalf("machineHome = %q, want %q", got, want)
 	}

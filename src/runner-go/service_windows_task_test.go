@@ -242,7 +242,7 @@ func TestRegisterStopsTheAccountsRunnerBeforeItReplacesItsFilesThenStartsTheTask
 	if fileExists(filepath.Join(home, "runner-task.xml")) {
 		t.Error("the definition file was left behind")
 	}
-	if svc.task != "Orbit runner (walker)" || svc.logPath != filepath.Join(home, "runner.log") {
+	if svc.task != "Orbit runner (walker)" || svc.logPath != filepath.Join(home, "runner.log") || svc.how != "starts when walker signs in" {
 		t.Errorf("service = %+v", svc)
 	}
 }
