@@ -1122,7 +1122,7 @@ async function session(h: Harness, ownerId: string): Promise<string> {
 async function toolCalls(h: Harness, sessionId: string, count: number): Promise<void> {
   await h.sql.query(
     `INSERT INTO "run_event"("id","session_id","seq","type","payload")
-     SELECT gen_random_uuid(), $1::uuid, (SELECT COALESCE(MAX("seq"), 0) FROM "run_event" WHERE "session_id" = $1::uuid) + g, 'tool_use',
+     SELECT gen_random_uuid(), $1::uuid, 1000000 + g, 'tool_use',
             jsonb_build_object('id', 'toolu_scale_' || g, 'name', (ARRAY['Bash','Read','Edit','Grep'])[1 + g % 4], 'input', '{}'::jsonb)
        FROM generate_series(1, $2::int) g`,
     [sessionId, count],
@@ -1214,7 +1214,7 @@ function maintenanceLoaded(h: Harness, owner: Account): Promise<Maintained> {
     const warm = await space(h, owner.id, 'maintained-warm-up', 'automatic');
     await bulkEntries(h, owner.id, big, BIG, 5);
     await settle(h);
-    await h.sql.query('ANALYZE "tool_call"');
+    await h.sql.query('ANALYZE "run_event"');
     return { maintainer, records, big, empty, warm };
   })();
   return maintained;

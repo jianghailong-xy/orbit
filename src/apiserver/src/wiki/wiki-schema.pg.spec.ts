@@ -157,7 +157,7 @@ async function cleanup(client: Client): Promise<void> {
   for (const table of [
     'wiki_exposure', 'wiki_source', 'wiki_changeset_op', 'wiki_entry_revision', 'wiki_changeset',
     'wiki_space_workspace', 'wiki_topic', 'wiki_entry', 'wiki_space',
-    'tool_call', 'session', 'workspace', 'user',
+    'session', 'workspace', 'user',
   ]) {
     await client.query(`DELETE FROM "${table}" WHERE "id"::text LIKE $1`, [`${FIX}%`]);
   }
@@ -711,7 +711,7 @@ test('0307 · the Orbit Wiki data model', { skip, concurrency: 1, timeout: 300_0
       'wiki_space_workspace_space_fkey: wiki_space_workspace -> wiki_space',
       'wiki_space_workspace_workspace_fkey: wiki_space_workspace -> workspace',
       'wiki_topic_space_fkey: wiki_topic -> wiki_space',
-    ].sort(), 'a wiki foreign key was added or lost; one into session, task or tool_call is a lock this design refuses to take');
+    ].sort(), 'a wiki foreign key was added or lost; one into session or task is a lock this design refuses to take');
     // Every one but the space's own owner key is composite over owner_id, which is what makes it a tenancy key.
     for (const row of fks.rows.filter((r) => r.name !== 'wiki_space_owner_id_fkey')) {
       assert.match(row.def, /^FOREIGN KEY \(\w+, owner_id\) REFERENCES \w+\(id, owner_id\)/u, row.name);
