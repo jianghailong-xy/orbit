@@ -100,6 +100,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.*
+import io.orbitd.android.core.guests.SharedWithMe
+import io.orbitd.android.core.guests.leaveGuestSession
 import io.orbitd.android.navigation.*
 import io.orbitd.android.management.*
 import io.orbitd.android.ui.LocalOrbitColors
@@ -540,10 +542,19 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             navigation.section, root = { id -> projectRoot(id, data, route.workspaceId, Origin.DRAWER) }) { key, root -> select(key, root) }
                         // Shared with me, the drawer's last group (web `SharedWithMeGroup`): the open row is the guest view showing, by a
                         // row of its own or by a session link the owner's read answered 404 for.
-                        val sharedWithMe by rememberSharedWithMe(app.session, signedIn.handle)
-                        DrawerSharedWithMe(sharedWithMe, route.id?.takeIf {
+                        val sharedRows = rememberSharedWithMe(app.session, signedIn.handle)
+                        val sharedWithMe by sharedRows
+                        val sharedOpenId = route.id?.takeIf {
                             (route.destination == Destination.GUEST_SESSION || route.destination == Destination.SESSION) && sharedWithMeContains(sharedWithMe, it)
-                        }) { key, root -> select(key, root) }
+                        }
+                        DrawerSharedWithMe(sharedWithMe, sharedOpenId,
+                            link = { id -> SharedWithMe.link(signedIn.handle.account.server, ObjectId.toPublic(id)) },
+                            leave = { row ->
+                                app.session.leaveGuestSession(signedIn.handle, row.id)
+                                sharedRows.value = sharedRows.value.filterNot { ObjectId.same(it.id, row.id) }
+                                // Leaving the one open now: its guest door answers 404 from here on, so go home.
+                                if (ObjectId.same(sharedOpenId, row.id)) land("workspaces", OrbitRoute(Destination.WORKSPACES))
+                            }) { key, root -> select(key, root) }
                 }
             }) {
             Scaffold(topBar = {

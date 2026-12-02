@@ -386,6 +386,21 @@ export const RUNNER_DEVICE_NAME_TAKEN_DETAIL =
   'Approving gives it a new credential and the old one stops working; its workspaces and history ' +
   'stay. A different computer with the same name? Deny, then run orbit register --name <new-name> on it.';
 
+// The request a register link opened, drawn as the /enroll page draws it: its title, the lines under
+// it, and the page a link past its ten minutes opens on.
+
+export const RUNNER_ENROLL_TITLE = 'Approve this machine?';
+export const RUNNER_ENROLL_REREGISTER_TITLE = 'Re-register this machine?';
+export const RUNNER_ENROLL_LEAD =
+  'A terminal ran orbit register and is waiting. Approve only if that was you, just now.';
+export const RUNNER_ENROLL_CODE_HINT = 'It should match the code in your terminal.';
+export const RUNNER_ENROLL_NOTE =
+  'Once approved, it runs agents for your workspaces with the coding CLIs signed in on it. Remove it any ' +
+  'time in Settings → Machines & models.';
+export const RUNNER_ENROLL_EXPIRED = 'This link has expired';
+export const RUNNER_ENROLL_EXPIRED_DETAIL =
+  'A register link works once, for 10 minutes. Run orbit register on the machine again — it prints a new one.';
+
 /** macOS and Linux: the same command as the web's RunnerRegisterGuide. */
 export function runnerInstallCommandUnix(origin: string): string {
   return `curl -fsSL ${origin}/install.sh | bash`;

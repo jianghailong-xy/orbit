@@ -244,7 +244,7 @@ func TestBrowserIsAbsentFromEveryListingWithTheSwitchOff(t *testing.T) {
 		names("tools/list", listsTool(&mcpServer{sessionID: "s", browserOn: browserToolsEnabledFromEnv()}, "browser_status"))
 
 		allowed := false
-		for _, r := range orbitCLIAllowedTools(exe, true, on) {
+		for _, r := range orbitCLIAllowedTools(exe, true, on, sandboxToolsEnabledFromEnv()) {
 			allowed = allowed || r == rule
 		}
 		names("Claude Code's pre-approved CLI rules", allowed)

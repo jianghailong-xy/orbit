@@ -28,7 +28,7 @@ final class GuestSessionDisplayTests: XCTestCase {
         let d = JSONDecoder()
         if kind == "guestRow" {
             let summary = try d.decode(GuestSessionSummary.self, from: data)
-            return ([summary.state], SharedWithMe.subtitle(summary))
+            return ([summary.state], SharedWithMe.about(summary))
         }
         return ([try d.decode(GuestSession.self, from: data).state,
                  try d.decode(GuestSessionNow.self, from: data).state,
@@ -111,16 +111,20 @@ final class GuestSessionDisplayTests: XCTestCase {
         }
     }
 
-    /// A filed session says Completed after its state and marks, as web's guest header and Shared with me do
-    /// (no server case is filed, so one is re-filed here); from an older server it still replaces the word.
-    func testAFiledSessionSaysCompletedAfterItsStateAndMarks() throws {
-        var payload = try row("SUCCEEDED", "guestRow")["payload"] as! [String: Any]
+    /// A filed session's guest header says Completed after its state and marks, as web's does (no server case is
+    /// filed, so one is re-filed here); Shared with me never says it — Completed is the owner's state, not the guest's
+    /// (board 15) — with the facts or from an older server.
+    func testAFiledSessionSaysItsStateInSharedWithMeAndNotCompleted() throws {
+        let r = try row("SUCCEEDED", "guestRow")
+        var payload = r["payload"] as! [String: Any]
         payload["lifecycleState"] = "COMPLETED"
         let filed = try decode(payload, "guestRow")
         XCTAssertEqual(filed.states.first?.word, "Idle")
-        XCTAssertEqual(filed.subtitle, "payloads owner \u{00B7} Idle \u{00B7} Completed")
+        XCTAssertEqual(filed.states.first?.line, "Idle \u{00B7} Completed")
+        XCTAssertEqual(filed.subtitle, "payloads owner \u{00B7} Idle")
         for fact in Self.facts { payload[fact] = nil }
-        XCTAssertEqual(try decode(payload, "guestRow").subtitle, "payloads owner \u{00B7} Completed")
+        let legacy = r["legacy"] as! [String: Any]
+        XCTAssertEqual(try decode(payload, "guestRow").subtitle, "payloads owner \u{00B7} \(legacy["word"] as! String)")
     }
 
     /// The two inputs the guest payloads do not send yet reach the marks and row icons when they do, as web reads them.

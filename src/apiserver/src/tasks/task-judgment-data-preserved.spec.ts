@@ -3704,6 +3704,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // fastupdate off). An index storage parameter only: no row is written, and no preserved relation, trigger,
       // function or DONE fence changes. Written as 1940, renumbered to 2010 with 2000.
       '2010_run_event_text_trgm_small_pending_list',
+      // 2020 creates the Orbit Cloud sandbox tables managed_sandbox and managed_sandbox_exec with their four enums
+      // (docs/sandbox-design.md §10). Two new tables only: no task, preserved relation, trigger, function or DONE fence
+      // is named, read or written, and no row is written.
+      '2020_managed_sandbox',
       // 2047 adds the nullable workspace.system_purpose with a CHECK (NULL, or DRIVE_CHAT with a runner) and a partial
       // unique index on (owner_id, system_purpose) over live rows. Only `workspace` is touched, catalog only (every row
       // holds NULL): no task, preserved relation, trigger, function or DONE fence changes, and no row is written.
@@ -3713,6 +3717,19 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // touched; no trigger, function, preserved relation or DONE fence changes. 1860, 1890 and 1990 were taken
       // on other branches when it was written.
       '2050_apiserver_process_runner_image',
+      // 2063 widens managed_sandbox_stop_reason and managed_sandbox_exec_state with OUT_OF_MEMORY and adds
+      // managed_sandbox.image_size_bytes, seed_requested and ttl_minutes. The sandbox tables only: no task, preserved
+      // relation, trigger, function or DONE fence changes, and no row is rewritten. Written as 2047, renumbered to
+      // 2063 after main took 2050 and project/drive-chat-runs-on-orbit-cloud-in-home its own 2047.
+      '2063_managed_sandbox_lifecycle',
+      // 2071 widens managed_sandbox_stop_reason with NETWORK_UNCONFINED and adds the nullable managed_sandbox.last_active_at
+      // and network_breach_at (the sandbox sweep's idle clock and re-probe breach). The sandbox tables only: no task,
+      // preserved relation, trigger, function or DONE fence changes, and no row is rewritten.
+      '2071_managed_sandbox_sweep',
+      // 2074 adds managed_sandbox_exec.command_id with a unique index on (sandbox_id, command_id), and
+      // managed_sandbox.last_exec_at. The sandbox tables only: no task, preserved relation, trigger, function or DONE
+      // fence changes, and no row is rewritten.
+      '2074_managed_sandbox_exec_relay',
       // 2083 widens `project_coordinator_wake_event_chk` by `PROJECT_MERGED_INTO_UPSTREAM` and changes nothing else: no
       // row is written, and no `task`, `session`, ledger table or preserved trigger/function is named, so it is not
       // another writer of the DONE fence.
@@ -3729,7 +3746,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2110 creates drive_usage (one row per account, cascading with `user`) and inserts a flagged row for every
       // account with a Drive version or staging. Only the new table is written; no `task`, `session`, ledger table or
       // preserved trigger/function is named.
-      '2110_drive_usage'],
+      '2110_drive_usage',
+      // 2111 deletes the sandboxes' row of managed_runner_capacity (namespace orbit-cloud-sandboxes) and widens
+      // managed_sandbox_stop_reason with NO_CAPACITY: the sandboxes' totals are the namespace's ResourceQuota alone.
+      // Only those two sandbox objects: no task, session, preserved relation, trigger, function or DONE fence is named.
+      '2111_sandbox_capacity_is_the_quota'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

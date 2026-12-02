@@ -1,0 +1,245 @@
+import { SANDBOX_INIT } from './managed-sandbox-pods';
+
+/**
+ * The sandbox exec WebSocket's protocol, v=1 (docs/sandbox-design.md §8), and the supervisor's frames it is
+ * translated from (src/sandbox-init/protocol.go).
+ *
+ * `GET /api/sandboxes/:id/exec?v=1&…` upgrades to a WebSocket whose binary messages each start with one byte that
+ * says what the rest is:
+ *
+ *   0  stdin    client → apiserver  bytes for the command's stdin; an empty one closes it (no effect on a terminal)
+ *   1  stdout   apiserver → client  one record of the command's output
+ *   2  stderr   apiserver → client  one record of the command's output
+ *   3  control  both ways           one JSON object, by `type`:
+ *        client:  {"type":"resize","rows":R,"cols":C}
+ *        server:  {"type":"started","id":ID,"offset":N}       the command's id, and where this client's output starts
+ *                 {"type":"exit","code":C}                     it ended with C (128+N for signal N)
+ *                 {"type":"killed","reason":R,"code":C,"message":M}   it was killed: R is KILLED (ctl kill, bg_kill),
+ *                     KILLED_UNATTACHED (no client for 10 minutes) or SANDBOX_STOPPED; C is what the CLI exits with
+ *                 {"type":"kill","processes":N,"left":N}       the answer to op=kill, before its exit
+ *                 {"type":"error","message":M}                 refused or failed; M is English for a person
+ *
+ * Output offsets: a run's or attach's stdout and stderr messages are the supervisor's output records, one each, never
+ * split or joined, so a client that has written every record up to some point holds offset
+ * `started.offset + Σ (5 + payload length)` over the stdout and stderr messages it got. Control messages count for
+ * nothing. It reattaches with `op=attach&id=ID&offset=N` and gets the record after N.
+ *
+ * How the socket closes says what the client does next: 1000 after an exit, a kill or an error is the end; 1011 (the
+ * connection to the sandbox was lost) and 1012 (the apiserver is stopping, as in a deploy) mean reattach, from the
+ * offset, on whichever apiserver answers next.
+ *
+ * Query, every op: `v=1` (anything else is refused with the release that speaks this one), `op` (default run).
+ *   run      `argv` once per word (none: a login shell, in /work when it exists), `tty=1` with `rows` and `cols`,
+ *            `cwd` (default the image's working directory, else /), `term` (TERM under a terminal)
+ *   attach   `id`, `offset` (default 0)
+ *   kill     `id`
+ *   tar-in   `path`: the tar comes as stdin messages, ended by an empty one; at most SANDBOX_COPY_MAX_BYTES
+ *   tar-out  `path`: the tar goes as stdout messages, at most SANDBOX_COPY_MAX_BYTES, then the exit
+ */
+
+export const SANDBOX_EXEC_PROTOCOL = '1';
+/**
+ * The runner release whose `orbit sandbox` speaks SANDBOX_EXEC_PROTOCOL, named in the refusal of any other version
+ * (§8). The CLI's task (T14) sets it to the release its client ships in.
+ */
+export const SANDBOX_EXEC_RELEASE = '0.1.262';
+export const SANDBOX_EXEC_VERSION_REFUSED = 'SANDBOX_EXEC_VERSION';
+export const SANDBOX_EXEC_BAD_REQUEST = 'SANDBOX_EXEC_BAD_REQUEST';
+
+/** The most a copy moves, either way (§8). */
+export const SANDBOX_COPY_MAX_BYTES = 2 * 1024 ** 3;
+
+export const KIND_STDIN = 0;
+export const KIND_STDOUT = 1;
+export const KIND_STDERR = 2;
+export const KIND_CONTROL = 3;
+
+/** The supervisor's frame header: kind, then a big-endian length. */
+const FRAME_HEADER = 5;
+/** The largest frame either side sends (src/sandbox-init/protocol.go, maxFrame). */
+export const MAX_FRAME = 1 << 20;
+
+export type ExecRequest =
+  | { op: 'run'; argv: string[] | null; tty: boolean; rows?: number; cols?: number; cwd?: string; term?: string }
+  | { op: 'attach'; commandId: string; offset: number }
+  | { op: 'kill'; commandId: string }
+  | { op: 'tar-in' | 'tar-out'; path: string };
+
+export class ExecQueryRefused extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The refusal of a protocol version this apiserver does not speak, naming the release that does (§8). */
+export function versionRefusal(asked: string | null): ExecQueryRefused {
+  const which = asked === null || asked === '' ? 'no protocol version' : `protocol v=${asked}`;
+  return new ExecQueryRefused(
+    SANDBOX_EXEC_VERSION_REFUSED,
+    `This runner asked for sandbox exec with ${which}; this Orbit server speaks v=${SANDBOX_EXEC_PROTOCOL}. ` +
+      `Update this runner to ${SANDBOX_EXEC_RELEASE} to use sandboxes.`,
+  );
+}
+
+const COMMAND_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const TERM = /^[A-Za-z0-9._+-]{1,64}$/;
+const MAX_ARGV_BYTES = 64 << 10;
+
+function bad(message: string): ExecQueryRefused {
+  return new ExecQueryRefused(SANDBOX_EXEC_BAD_REQUEST, message);
+}
+
+function size(q: URLSearchParams, name: string): number | undefined {
+  const raw = q.get(name);
+  if (raw === null || raw === '') return undefined;
+  if (!/^\d{1,5}$/.test(raw) || Number(raw) < 1 || Number(raw) > 65535) throw bad(`${name} must be a whole number from 1 to 65535.`);
+  return Number(raw);
+}
+
+function absolute(raw: string | null, name: string): string {
+  if (!raw || !raw.startsWith('/') || raw.includes('\0') || raw.length > 4096) throw bad(`${name} must be an absolute path in the sandbox.`);
+  return raw;
+}
+
+/** The request a query makes, or why it is refused. The version is checked first. */
+export function parseExecQuery(q: URLSearchParams): ExecRequest {
+  const v = q.get('v');
+  if (v !== SANDBOX_EXEC_PROTOCOL) throw versionRefusal(v);
+  const op = q.get('op') ?? 'run';
+  switch (op) {
+    case 'run': {
+      const argv = q.getAll('argv');
+      if (argv.some((word) => word.includes('\0'))) throw bad('A command word cannot hold a NUL byte.');
+      if (argv.reduce((n, word) => n + Buffer.byteLength(word), 0) > MAX_ARGV_BYTES) throw bad('The command is too long.');
+      const rows = size(q, 'rows');
+      const cols = size(q, 'cols');
+      if ((rows === undefined) !== (cols === undefined)) throw bad('rows and cols go together.');
+      const ttyRaw = q.get('tty');
+      const tty = ttyRaw === null ? argv.length === 0 : ttyRaw === '1' || ttyRaw === 'true';
+      const cwdRaw = q.get('cwd');
+      const term = q.get('term') ?? undefined;
+      if (term !== undefined && !TERM.test(term)) throw bad('term is not a terminal type.');
+      return {
+        op,
+        argv: argv.length > 0 ? argv : null,
+        tty,
+        ...(rows !== undefined && cols !== undefined ? { rows, cols } : {}),
+        ...(cwdRaw !== null ? { cwd: absolute(cwdRaw, 'cwd') } : {}),
+        ...(term !== undefined ? { term } : {}),
+      };
+    }
+    case 'attach':
+    case 'kill': {
+      const commandId = q.get('id') ?? '';
+      if (!COMMAND_ID.test(commandId)) throw bad(`${op} needs the command's id.`);
+      if (op === 'kill') return { op, commandId };
+      const raw = q.get('offset') ?? '0';
+      if (!/^\d{1,15}$/.test(raw)) throw bad('offset must be a whole number of bytes.');
+      return { op, commandId, offset: Number(raw) };
+    }
+    case 'tar-in':
+    case 'tar-out':
+      return { op, path: absolute(q.get('path'), 'path') };
+    default:
+      throw bad(`Unknown op ${JSON.stringify(op).slice(0, 40)}: run, attach, kill, tar-in or tar-out.`);
+  }
+}
+
+/** The shell `orbit sandbox exec <id>` gets with no command: a login shell, bash when the image has it, in /work. */
+export const LOGIN_SHELL: readonly string[] = Object.freeze([
+  '/bin/sh',
+  '-c',
+  'cd /work 2>/dev/null; if command -v bash >/dev/null 2>&1; then exec bash -l; fi; exec sh -l',
+]);
+
+/**
+ * What the relay runs in the run Pod for a request: always the supervisor's `ctl`, never the command itself (§2).
+ * `env` is the image's environment (the row's `imageEnv`), and `workingDir` its working directory.
+ */
+export function ctlCommand(request: ExecRequest, image: { env: string[]; workingDir: string | null }): string[] {
+  switch (request.op) {
+    case 'run': {
+      const env = [...image.env];
+      if (request.tty && !env.some((kv) => kv.startsWith('TERM='))) env.push(`TERM=${request.term ?? 'xterm-256color'}`);
+      const cwd = request.argv ? (request.cwd ?? (image.workingDir || '/')) : (request.cwd ?? '/');
+      return [
+        SANDBOX_INIT, 'ctl', 'run', '--frames', '--cwd', cwd,
+        ...env.flatMap((kv) => ['--env', kv]),
+        ...(request.tty ? ['--tty'] : []),
+        ...(request.tty && request.rows !== undefined && request.cols !== undefined ? ['--rows', String(request.rows), '--cols', String(request.cols)] : []),
+        '--', ...(request.argv ?? LOGIN_SHELL),
+      ];
+    }
+    case 'attach':
+      return [SANDBOX_INIT, 'ctl', 'attach', '--frames', request.commandId, String(request.offset)];
+    case 'kill':
+      return [SANDBOX_INIT, 'ctl', 'kill', request.commandId];
+    case 'tar-in':
+    case 'tar-out':
+      return [SANDBOX_INIT, 'ctl', request.op, request.path];
+  }
+}
+
+/** One supervisor frame: kind, length, bytes. */
+export function encodeFrame(kind: number, payload: Buffer): Buffer {
+  const out = Buffer.allocUnsafe(FRAME_HEADER + payload.length);
+  out[0] = kind;
+  out.writeUInt32BE(payload.length, 1);
+  payload.copy(out, FRAME_HEADER);
+  return out;
+}
+
+/** Cuts the supervisor's frames out of the stream `ctl --frames` writes, whatever chunks it arrives in. */
+export class FrameReader {
+  private pending: Buffer = Buffer.alloc(0);
+
+  /** The whole frames `chunk` completes; throws on a frame over MAX_FRAME, which no supervisor writes. */
+  push(chunk: Buffer): Array<{ kind: number; payload: Buffer }> {
+    this.pending = this.pending.length === 0 ? chunk : Buffer.concat([this.pending, chunk]);
+    const frames: Array<{ kind: number; payload: Buffer }> = [];
+    let at = 0;
+    while (this.pending.length - at >= FRAME_HEADER) {
+      const length = this.pending.readUInt32BE(at + 1);
+      if (length > MAX_FRAME) throw new Error(`the supervisor sent a frame of ${length} bytes`);
+      if (this.pending.length - at < FRAME_HEADER + length) break;
+      frames.push({ kind: this.pending[at], payload: Buffer.from(this.pending.subarray(at + FRAME_HEADER, at + FRAME_HEADER + length)) });
+      at += FRAME_HEADER + length;
+    }
+    this.pending = at === 0 ? this.pending : Buffer.from(this.pending.subarray(at));
+    return frames;
+  }
+
+  /** Bytes of a frame not yet complete. */
+  get buffered(): number {
+    return this.pending.length;
+  }
+}
+
+/** A WebSocket message of the exec protocol: its kind byte, then the payload. */
+export function message(kind: number, payload: Buffer | string): Buffer {
+  const body = typeof payload === 'string' ? Buffer.from(payload, 'utf8') : payload;
+  return Buffer.concat([Buffer.from([kind]), body]);
+}
+
+export function controlMessage(value: Record<string, unknown>): Buffer {
+  return message(KIND_CONTROL, JSON.stringify(value));
+}
+
+/** What a client is told of a command's end, from the supervisor's `exit` (src/sandbox-init/ctl.go, exitCode). */
+export function endMessage(end: { code?: number; signal?: number; killed?: string }): Record<string, unknown> {
+  switch (end.killed) {
+    case 'KILLED_UNATTACHED':
+      return { type: 'killed', reason: end.killed, code: 255, message: 'the command was killed after 10 minutes without a client' };
+    case 'SANDBOX_STOPPED':
+      if (end.code === undefined) return { type: 'killed', reason: end.killed, code: 255, message: 'the sandbox stopped while the command ran' };
+      break;
+    case 'KILLED':
+      return { type: 'killed', reason: end.killed, code: end.code ?? (end.signal ? 128 + end.signal : 255), message: 'the command was killed' };
+  }
+  if (end.code !== undefined) return { type: 'exit', code: end.code };
+  if (end.signal) return { type: 'exit', code: 128 + end.signal, signal: end.signal };
+  return { type: 'killed', reason: 'SANDBOX_STOPPED', code: 255, message: 'the sandbox stopped while the command ran' };
+}

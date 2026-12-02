@@ -173,6 +173,11 @@
 // right after the managed runners' switch (Orbit task 3507XXbnib94qfwmCPaOA, filed by that project's coordinator).
 // No service, mount or port is added; the managed runners' block below pins the line.
 //
+// On 2026-12-02 the Orbit Cloud sandboxes' switch (project 3571fkZ2Ez9VJmCpr94rP, docs/sandbox-design.md §3) gained its
+// apiserver environment line, ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, off unless the host's .env says true, right after the
+// browser's (Orbit task 3571oISkxP13kIEyWLgwk, T19: the gate read it, and no Compose file passed it to the apiserver).
+// No service, mount or port is added; the managed runners' block below pins the line.
+//
 // ce80000db8 then added one apiserver environment line, ORBIT_RUN_STOPPED_WAKE (on unless the host's .env sets
 // ORBIT_RUN_STOPPED_WAKE_MODE to off), and the three comment lines that explain it; the account owner approved it as a
 // deployment setting on 2026-11-20. No service, mount or port is added; the block below pins the line.
@@ -643,6 +648,7 @@ const APPROVED_APISERVER_BLOCKS = [
     // and this is the Drive form: ORBIT_DRIVE_ENABLED, falling back to ORBIT_DOCUMENTS_ENABLED and then ORBIT_FILES_ENABLED.
     '      ORBIT_DRIVE_ENABLED: "${ORBIT_DRIVE_ENABLED:-${ORBIT_DOCUMENTS_ENABLED:-${ORBIT_FILES_ENABLED:-false}}}"',
     '      ORBIT_MANAGED_RUNNER_BROWSER_ENABLED: "${ORBIT_MANAGED_RUNNER_BROWSER_ENABLED:-false}"',
+    '      ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED: "${ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNERS_PROFILE: /var/lib/orbit-cloud-runners/profile.json',
     '    volumes:',
     '      - "${ORBIT_MANAGED_RUNNERS_DIR:-/dev/null}:/var/lib/orbit-cloud-runners:ro"',

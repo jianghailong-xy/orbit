@@ -210,13 +210,16 @@ object SharedWithMe {
     /** No group while there is none. */
     fun showsGroup(sessions: List<GuestSessionSummary>) = sessions.isNotEmpty()
 
-    /** The row's second line: who shared it and how it stands, `Ana · Idle · Finished` — the state, its marks and, once filed,
-     * Completed (web `sharedWithMeStateText`); from an older server, `Ana · Running`. */
-    fun subtitle(session: GuestSessionSummary): String {
-        val state = session.state
-        val shown = SessionDisplay.text(state.displayFacts) ?: return "${session.ownerName} · ${state.word}"
-        return "${session.ownerName} · $shown" + if (state.completed) " · ${GuestCopy.COMPLETED}" else ""
+    /** Who shared it and how it stands, `Ana · Idle`: the session's own state and marks (web `sharedWithMeStateText`), never its
+     * owner's filing — Completed is the owner's state, not the guest's (board docs/mocks/share-links/15-shared-with-me-tidy). The
+     * row is one line, so this is the head of its long-press menu and part of its accessible name. */
+    fun about(session: GuestSessionSummary): String {
+        val state = session.state.copy(lifecycleState = null)
+        return "${session.ownerName} · ${SessionDisplay.text(state.displayFacts) ?: state.word}"
     }
+
+    /** The row's link for Copy link: the same `/sessions/<id>` its owner opens, which draws the guest view for a guest. */
+    fun link(server: String, publicId: String) = "${server.trimEnd('/')}/sessions/$publicId"
 
     /** The row's title: the first non-blank line of the session's title (web `titleFirstLine`). */
     fun title(session: GuestSessionSummary) = firstLine(session.title)

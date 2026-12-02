@@ -715,6 +715,12 @@ public final class APIClient: @unchecked Sendable {
         return list.sessions
     }
 
+    /// Leave a session shared with you: it leaves Shared with me, its guest door answers 404 after,
+    /// and your messages still queued are withdrawn. Web parity: `leaveGuestSession`.
+    public func leaveGuestSession(_ sessionID: String) async throws {
+        try await postRaw("guest-sessions/\(sessionID)/leave", body: Optional<Empty>.none)
+    }
+
     /// The guest view's root: the head and the newest `limit` events. A 404 is "not shared with you"
     /// — removed, left, Trash and deleted all read the same. Web parity: `getGuestSession`.
     public func guestSession(_ sessionID: String, limit: Int) async throws -> GuestSession {

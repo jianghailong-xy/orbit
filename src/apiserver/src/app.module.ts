@@ -46,9 +46,11 @@ import { RunnerAttentionFixModule } from './runners/runner-attention-fix.module'
 import { WikiChatModule } from './wiki/wiki-chat.module';
 import { ManagedRunnerGateModule } from './managed-runners/managed-runner-gate';
 import { ManagedRunnerBrowserGateModule } from './managed-runners/managed-runner-browser-gate';
+import { ManagedRunnerSandboxGateModule } from './managed-runners/managed-runner-sandbox-gate';
 import { ManagedRunnerBrowserModule } from './managed-runners/browser-state';
 import { BrowserViewerModule } from './managed-runners/browser-viewer';
 import { ManagedRunnerModule } from './managed-runners/managed-runner.module';
+import { SandboxExecModule } from './managed-runners/sandbox-exec';
 import { FeishuModule } from './feishu/feishu.module';
 import { FeishuActionsModule } from './feishu/feishu-actions.module';
 import { GithubModule } from './github/github.module';
@@ -113,8 +115,12 @@ import { ConditionsModule } from './conditions/conditions.module';
     // The browser switch over it (docs/runner-browser-design.md §2).
     ManagedRunnerBrowserGateModule,
     ManagedRunnerModule,
+    // The sandbox switch over it and the runtime's backend (docs/sandbox-design.md §3).
+    ManagedRunnerSandboxGateModule,
     // The browser's viewer, a WebSocket that listens only while that switch is on (managed-runners/browser-viewer.ts).
     BrowserViewerModule,
+    // The sandbox exec, a WebSocket that listens only while sandboxes are on (managed-runners/sandbox-exec.ts).
+    SandboxExecModule,
     ManagedRunnerBrowserModule,
     // Each account's own Feishu (Lark) app, and the administrators' switch for them (docs/feishu-bot-design.md).
     FeishuModule,
