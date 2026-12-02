@@ -317,7 +317,7 @@ func wikiRepoOpCheckout(cmd WikiRepoOpCommand, input wikiRepoOpInput) (string, s
 		}
 		return "", "", wikiRepoOpReasonf(wikiRepoReasonNotFound, "%s was not found on this machine: %v", workDir, statErr)
 	}
-	root, err := wikiImportGit(workDir, "rev-parse", "--show-toplevel")
+	root, err := gitPathOut(wikiImportGit(workDir, "rev-parse", "--show-toplevel"))
 	if err != nil || root == "" {
 		return "", "", wikiRepoOpReasonf(wikiRepoReasonNotGit, "%s is not a git checkout: %v", workDir, err)
 	}

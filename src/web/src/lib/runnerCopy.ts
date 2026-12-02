@@ -391,9 +391,8 @@ export function runnerInstallCommandUnix(origin: string): string {
   return `curl -fsSL ${origin}/install.sh | bash`;
 }
 
-export function runnerInstallCommandWindows(origin: string): string {
-  return `irm ${origin}/install.ps1 | iex`;
-}
+/** Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL. */
+export const RUNNER_WINDOWS_NOTE = 'Windows isn’t supported yet. Use WSL, and run this Linux command inside it.';
 
 // MARK: Needs Attention — words shared by several items
 

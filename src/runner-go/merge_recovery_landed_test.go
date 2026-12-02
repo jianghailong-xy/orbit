@@ -198,7 +198,7 @@ func TestMergeLandedRewrittenBranchReportsAlreadyLanded(t *testing.T) {
 	if len(out.Conflicts) != 0 || len(r.Conflicts) != 0 {
 		t.Errorf("conflicts %v: each would be a commit against its own copy", out.Conflicts)
 	}
-	root := mustGit(t, inc.repo, "rev-parse", "--show-toplevel")
+	root, _ := gitPathOut(mustGit(t, inc.repo, "rev-parse", "--show-toplevel"), nil)
 	if r.TargetBranch != "main" || r.RepoRoot != root || r.SourceSha != inc.rewritten || r.LocalSha != inc.s2Copy ||
 		r.RemoteSha != inc.fix || r.CheckedAt == "" {
 		t.Errorf("recovery identity: %+v", r)

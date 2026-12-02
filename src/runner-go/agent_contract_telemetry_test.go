@@ -191,7 +191,7 @@ func TestOrbitCLIInvocationReadsInsideAShell(t *testing.T) {
 
 func TestAgentContractTelemetryRecordsTheInstructionManifest(t *testing.T) {
 	t.Setenv(agentContractTelemetryEnv, "")
-	shape := SessionShape{Role: roleTaskRun, InsideRecordedWork: true, Watches: true, Wiki: true, CLI: "/usr/local/bin/orbit"}
+	shape := SessionShape{Role: roleTaskRun, InsideRecordedWork: true, Watches: true, Wiki: true, CLI: testOrbitExe}
 	m := composeManifest(shape, claudeCodeProfile)
 	if m.Hash == "" || len(m.UnitIDs) == 0 || len(m.UnitIDs) != len(m.UnitHashes) {
 		t.Fatalf("manifest = %#v", m)

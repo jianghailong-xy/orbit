@@ -1378,9 +1378,8 @@ public enum RunnerPageFormat {
 
     /// The one command that installs a runner and registers it (web `RunnerRegisterGuide`).
     public static func installCommand(_ platform: Platform, origin: String) -> String {
-        platform == .windows
-            ? RunnerPageCopy.runnerInstallCommandWindows(origin: origin)
-            : RunnerPageCopy.runnerInstallCommandUnix(origin: origin)
+        // Windows has no installer of its own yet: its tab shows RUNNER_WINDOWS_NOTE and the Linux command, for WSL.
+        RunnerPageCopy.runnerInstallCommandUnix(origin: origin)
     }
 
     /// The runners online right now — what Add Runner's wait is measured against.

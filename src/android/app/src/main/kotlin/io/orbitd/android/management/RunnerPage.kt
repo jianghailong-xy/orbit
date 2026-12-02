@@ -221,7 +221,8 @@ internal object RunnerCopy {
     const val DEVICE_NAME_TAKEN_DETAIL = "Approving gives it a new credential and the old one stops working; its workspaces and history stay. " +
         "A different computer with the same name? Deny, then run orbit register --name <new-name> on it."
     fun installCommandUnix(origin: String) = "curl -fsSL $origin/install.sh | bash"
-    fun installCommandWindows(origin: String) = "irm $origin/install.ps1 | iex"
+    /** Under the Windows tab, outside the command box: the command is for a Linux shell inside WSL. */
+    const val WINDOWS_NOTE = "Windows isn’t supported yet. Use WSL, and run this Linux command inside it."
     const val REPAIR = "Repair"
     const val SET_A_RESERVE = "Set a Reserve…"
     const val COPY_COMMAND = "Copy Command"
@@ -1896,7 +1897,7 @@ internal object RunnerPage {
     }.getOrNull()?.takeIf { !it.contains("null") } ?: server.trimEnd('/')
 
     fun installCommand(platform: String, origin: String) =
-        if (platform == "Windows") RunnerCopy.installCommandWindows(origin) else RunnerCopy.installCommandUnix(origin)
+        RunnerCopy.installCommandUnix(origin) // Windows: the same command, for WSL (RunnerCopy.WINDOWS_NOTE)
 
     /** The first runner online now that wasn't when the wait began. */
     fun newlyOnline(runners: List<JsonObject>, baseline: Set<String>) = runners.firstOrNull { it.bool("online") == true && it.text("id") !in baseline }
