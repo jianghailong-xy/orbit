@@ -42,7 +42,27 @@ func terminateSessionProcessTree(cmd *exec.Cmd) error {
 		_ = windows.TerminateJobObject(job.(windows.Handle), 1)
 		_ = windows.CloseHandle(job.(windows.Handle))
 	}
-	root := uint32(cmd.Process.Pid)
+	// A process already waited for has no handle keeping its pid, which Windows hands to the next process it
+	// starts: a walk from it suspended whatever had it (in the tests, another test binary, frozen for good). What
+	// the process left running went with its job object above. Signal(0) does nothing to a process still there.
+	if errors.Is(cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+		return nil
+	}
+	tree := freezeWindowsDescendants(uint32(cmd.Process.Pid))
+	err := cmd.Process.Kill()
+	for _, pid := range tree {
+		terminateWindowsProcess(pid)
+	}
+	// Done, or already waited for (Go then answers EINVAL): nothing is left to end.
+	if err == nil || errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.EINVAL) {
+		return nil
+	}
+	return err
+}
+
+// freezeWindowsDescendants suspends root and every process below it, reading the tree again until a read
+// finds nothing new, and returns the processes below root.
+func freezeWindowsDescendants(root uint32) []uint32 {
 	suspendWindowsProcess(root)
 	var tree []uint32
 	for round := 0; round < 50; round++ {
@@ -55,15 +75,7 @@ func terminateSessionProcessTree(cmd *exec.Cmd) error {
 		}
 		tree = append(tree, found...)
 	}
-	err := cmd.Process.Kill()
-	for _, pid := range tree {
-		terminateWindowsProcess(pid)
-	}
-	// Done, or already waited for (Go then answers EINVAL): nothing is left to end.
-	if err == nil || errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.EINVAL) {
-		return nil
-	}
-	return err
+	return tree
 }
 
 // sessionProcessJobs holds the job object of each command startProcessTree started, until its tree is ended.
