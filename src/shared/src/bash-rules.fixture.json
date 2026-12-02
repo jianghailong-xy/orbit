@@ -616,6 +616,11 @@
       "name": "a runner's sub-command that runs any code it is given is never remembered; its others are",
       "command": "bun run x.ts; bun x cowsay; deno run x.ts; deno eval 1; npm exec foo; pnpm dlx foo; yarn dlx foo; bun test; deno fmt; npm test; pnpm install",
       "rules": ["bun test", "deno fmt", "npm test", "pnpm install"]
+    },
+    {
+      "name": "orbit sandbox is never remembered: its rule would cover orbit sandbox exec, which runs anything in a sandbox",
+      "command": "orbit sandbox exec sbx-1 -- rm -rf /work; orbit sandbox create --seed checkout; /usr/local/bin/orbit sandbox list; orbit task list",
+      "rules": ["orbit task"]
     }
   ]
 }
