@@ -280,9 +280,6 @@ struct ComposerView: View {
     var emptyPlaceholder: String? = nil
     /// Chips that lead the attachment row, before the staged files: a wiki chat's page and selection (board 43).
     var leadingAttachments: AnyView? = nil
-    /// Drive's chat panel (board drive-chat 03 ②, the web's `bare`): `+` and Send only. The mode, the model, the account
-    /// and the gauges are not drawn (the account's defaults apply), and the translation tag only while it is unavailable.
-    var bare = false
     @State private var slashIndex = 0
     @State private var slashDismissed: String?
     /// Measured height of the `/` menu's rows — the floating card is sized from this (see slashMenu).
@@ -424,10 +421,8 @@ struct ComposerView: View {
     /// words typed, and the guess needs the width. Its "unavailable" warning still shows over a guess.
     private var showsTranslationTag: Bool {
         guard SessionTranslation.isOn(app.user), console.composerText.isEmpty else { return false }
-        let unavailable = (SessionTranslation.temporarilyUnavailableUntil(app.user) ?? .distantPast) > Date()
-        if bare { return unavailable }
         if offeredSuggestion == nil { return true }
-        return unavailable
+        return (SessionTranslation.temporarilyUnavailableUntil(app.user) ?? .distantPast) > Date()
     }
 
     /// The engine's guess at the next message, when the empty box offers it (`ComposerLogic`,
@@ -821,7 +816,7 @@ struct ComposerView: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             addMenu
-            if !bare { modeMenu }
+            modeMenu
             // Lowest priority, so it is the first thing to give way when the row is full: an
             // HStack offers every child an equal share of what is left, and a Spacer at the
             // default priority took one of those shares while the labels beside it truncated.
@@ -829,12 +824,12 @@ struct ComposerView: View {
             Spacer(minLength: 8).layoutPriority(-1)
             // No model to show where a first session cannot start yet: the managed default workspace
             // before its runner was ever ready (`ConsoleModel.managed`), as on the web.
-            if !bare { modelMenu }
+            modelMenu
             // A session on an account pool spends one of its accounts at a time: name that account
             // beside the quota, which is that account's own (web parity — the pool's name is the
             // model control's provider row, and says nothing about whose quota this is). Beside
             // the gauge rather than inside the model control's menu: the two read as one pair.
-            if !bare, let pool = console.currentPool, let account = console.poolAccount {
+            if let pool = console.currentPool, let account = console.poolAccount {
                 let help = ProviderPools.accountHelp(pool: pool, account: account)
                 Text(account.member.label)
                     .foregroundStyle(.secondary)
@@ -852,8 +847,8 @@ struct ComposerView: View {
                                     PlanUsageAccount(label: $0, note: console.accountNote)
                                 }, resetConsole: console)
             }
-            let showsContext = !bare && !(console.engine == "opencode" && console.modelID.isEmpty)
-            if !bare, let plan {
+            let showsContext = !(console.engine == "opencode" && console.modelID.isEmpty)
+            if let plan {
                 // On a phone the context gauge carries this bar in its own button (below).
                 PlanUsageIndicator(plan: plan, foldsIntoContext: showsContext)
             }

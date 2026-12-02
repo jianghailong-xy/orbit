@@ -957,14 +957,13 @@ struct WikiChatComposer: View {
                 }
                 .padding(.bottom, .composerBandGap)
             }
-            // Drive's composer is `+` and Send, with no chips: what a message carries is one grey line under the box
-            // (board drive-chat 03 ② ④, the web's `quiet`).
+            // Drive's composer is the session page's, with no chips: what a message carries is one grey line under the
+            // box (board drive-chat 03 ② ④, the web's `quiet`).
             let drive = chat.origin == .drive
             ComposerView(console: console,
                          emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,
                          leadingAttachments: drive || (shown.page == nil && shown.quote == nil)
-                             ? nil : AnyView(WikiChatChips(chat: chat)),
-                         bare: drive)
+                             ? nil : AnyView(WikiChatChips(chat: chat)))
             if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {
                 Label(scope, systemImage: "folder")
                     .font(.orbitMeta)

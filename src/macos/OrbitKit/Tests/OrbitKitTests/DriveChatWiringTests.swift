@@ -139,16 +139,11 @@ final class DriveChatWiringTests: XCTestCase {
         let panel = code(try source("Views/WikiChatViews.swift"))
         XCTAssertFalse(panel.contains("filesChip"), "Drive's composer has no chips")
         let composer = try slice(panel, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
-        assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "bare: drive)",
+        assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)))",
                                "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {",
-                               ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under a bare composer")
+                               ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under the session page's composer")
         XCTAssertTrue(panel.contains("if chat.origin != .drive {\n                headButton(\"arrow.right\""),
                       "Drive's head has no ↗")
-        let composerView = code(try source("Views/ComposerView.swift"))
-        for guarded in ["if !bare { modeMenu }", "if !bare { modelMenu }", "if !bare, let pool = console.currentPool",
-                        "let showsContext = !bare &&", "if !bare, let plan {", "if bare { return unavailable }"] {
-            XCTAssertTrue(composerView.contains(guarded), "the bare composer no longer leaves out: \(guarded)")
-        }
     }
 
     // MARK: the cards and the marks (frames 2, 3, 5, 7, 8)
