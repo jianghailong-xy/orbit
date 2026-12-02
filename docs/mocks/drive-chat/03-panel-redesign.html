@@ -1,0 +1,208 @@
+<!-- DESIGN MOCK (2026-12-02). Drive chat panel redesign: header, empty state, composer. Follows 01-board.html (②) and
+     02-runs-on-cloud.html. File names are demo data. Render: node render.mjs "$PWD/03-panel-redesign.html" "$PWD/03-panel-redesign.png" -->
+<!doctype html><html lang="zh"><meta charset="utf-8">
+<title>Drive chat · panel redesign</title>
+<style>
+:root{--t1:#1d1d1f;--t2:#6e6e73;--t3:#a1a1a6;--line:#e6e6ea;--sub:#f5f5f7;--brand:#3b5bdb;--tint:#edf1ff;--amb:#e8590c;--ok:#2b8a3e;--okt:#ebfbee;--red:#e03131}
+*{box-sizing:border-box}
+body{margin:0;background:#dcdce0;font:13px/1.45 Inter,'Noto Sans SC',sans-serif;color:var(--t1)}
+.board{width:1800px;padding:40px 56px 56px;background:#fafafa}
+h1{font-size:26px;margin:0 0 6px}
+.lede{color:var(--t2);font-size:14px;max-width:1500px;margin:0 0 10px}
+code{font-family:'JetBrains Mono',monospace;font-size:12px;background:rgba(0,0,0,.05);padding:0 4px;border-radius:4px}
+.fh{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;margin:40px 0 14px;padding-top:24px;border-top:1px solid #d9d9de}
+.fh .n{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--t1);color:#fff;font-size:14px}
+.fh .tag{font-size:12px;font-weight:500;padding:2px 8px;border-radius:10px;background:var(--okt);color:var(--ok)}
+.fh .tag.today{background:#e9e9ec;color:var(--t2)}
+.row{display:flex;gap:36px;align-items:flex-start}
+.col{width:402px;flex:none}
+.cap{font-size:13px;font-weight:600;margin:0 0 8px}
+.cap small{font-weight:400;color:var(--t2);margin-left:6px}
+ol.notes{margin:12px 0 0;padding-left:0;list-style:none;font-size:12.8px;line-height:1.6;color:#333}
+ol.notes li{display:flex;gap:8px;margin-bottom:6px}
+.m{flex:none;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--red);color:#fff;font-size:11px;font-weight:700;line-height:1;margin-top:1px}
+.m.g{background:var(--brand)}
+.pin{position:absolute;z-index:5}
+
+/* ---------- the panel (drawn at the shipped 400 px) ---------- */
+.pn{position:relative;width:402px;height:780px;background:#fff;border:1px solid #d0d0d6;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.07);display:flex;flex-direction:column;overflow:hidden}
+.hd{height:52px;flex:none;display:flex;align-items:center;padding:0 10px 0 16px;gap:4px}
+.hd .t{font-size:15px;font-weight:600;display:flex;align-items:center;gap:6px}
+.hd .t .car{width:0;height:0;border:4px solid transparent;border-top:5px solid var(--t2);margin-top:4px}
+.hd .sp{flex:1}
+.ib{width:30px;height:30px;display:grid;place-items:center;border-radius:7px;color:#555}
+.ib svg{width:17px;height:17px}
+.runs{height:34px;flex:none;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:0 16px;display:flex;align-items:center;color:var(--t2);font-size:12.5px}
+.hdline{border-bottom:1px solid var(--line)}
+.body{flex:1;overflow:hidden;padding:16px;display:flex;flex-direction:column}
+.empty-old{text-align:center;color:#444;font-size:14px;line-height:1.65;margin-top:56px}
+.empty-old ul{text-align:left;margin:14px 0 0;padding-left:22px;font-size:13px;color:#444;line-height:2}
+/* proposal empty state: anchored to the composer */
+.em{margin-top:auto}
+.em .h{font-size:16px;font-weight:600;margin:0 0 4px}
+.em .p{font-size:13px;color:var(--t2);margin:0 0 14px}
+.ex{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;margin-top:8px;font-size:13px;color:#333;background:#fff}
+.ex svg{width:16px;height:16px;flex:none;color:var(--t2)}
+.ex.hov{background:var(--sub)}
+/* composer */
+.cp{flex:none;margin:0 12px 6px;border:1px solid #d6d6dc;border-radius:16px;padding:10px 12px 8px;background:#fff}
+.cp.focus{border-color:#9fb0ee;box-shadow:0 0 0 3px rgba(59,91,219,.1)}
+.chips{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--sub);font-size:12.5px}
+.chip svg{width:13px;height:13px;color:var(--t2)}
+.chip .x{color:var(--t3);font-size:13px;margin-left:2px}
+.inp{display:flex;align-items:flex-start;gap:8px;min-height:24px;font-size:14px;color:var(--t3)}
+.inp .tx{flex:1}
+.inp .tx.on{color:var(--t1)}
+.pill{flex:none;font-size:11.5px;color:#555;border:1px solid var(--line);background:var(--sub);border-radius:7px;padding:2px 7px}
+.tb{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13px;color:#444}
+.tb .sp{flex:1}
+.tb .plus{font-size:20px;line-height:1;color:#444;width:22px;text-align:center}
+.tb b{font-weight:600}
+.ring{width:13px;height:13px;border-radius:50%;border:1.6px solid #ccc}
+.send{width:30px;height:30px;border-radius:50%;background:#e4e4e8;display:grid;place-items:center;color:#fff}
+.send.on{background:var(--t1)}
+.send svg{width:14px;height:14px}
+.gl{display:inline-flex;align-items:center;gap:4px;color:#555}
+.gl svg{width:14px;height:14px}
+.foot{flex:none;text-align:center;font-size:11.5px;color:var(--t3);padding:0 0 10px}
+/* conversation */
+.ub{align-self:flex-end;max-width:82%;background:var(--sub);border-radius:16px;padding:9px 13px;font-size:13.5px}
+.ubm{align-self:flex-end;font-size:11px;color:var(--t3);margin:4px 4px 14px}
+.ans{font-size:13.5px;line-height:1.6;color:#222;margin-bottom:12px}
+.ans a{color:var(--brand);text-decoration:none}
+.cc{border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:12.5px}
+.cc .ch{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--okt);color:var(--ok);font-weight:600}
+.cc .ch span{margin-left:auto;font-weight:500}
+.cc .cr{display:flex;gap:10px;padding:6px 12px;border-top:1px solid var(--line)}
+.cc .cr .k{width:70px;color:var(--t2);flex:none}
+.cc .ca{display:flex;gap:8px;padding:8px 12px;border-top:1px solid var(--line)}
+.btn{border:1px solid var(--line);border-radius:7px;padding:3px 10px;font-size:12px;background:#fff}
+.tm{font-size:11px;color:var(--t3);margin-left:auto;align-self:center}
+
+table.d{border-collapse:collapse;font-size:13px;width:100%;max-width:1680px}
+table.d th,table.d td{border:1px solid #e0e0e4;padding:8px 10px;text-align:left;vertical-align:top}
+table.d th{background:#f0f0f3;font-weight:600}
+.q{background:#fff;border:1px solid #e0e0e4;border-left:4px solid var(--amb);border-radius:8px;padding:12px 16px;margin:0 0 12px;font-size:13.5px;line-height:1.7;max-width:1680px}
+.q b.r{color:var(--ok)}
+</style>
+<div class="board">
+<h1>Drive · 右侧 Chat 面板重新设计（设计图 03）</h1>
+<p class="lede">只动面板本身：头部、空态、输入框。行为不变（新聊天仍跑在 Orbit Cloud、改动仍可撤销、文件夹/选中文件仍随消息带上）。面板按实际 400 px 宽画；界面上的字都是英文，标注用中文。示例文件名是演示数据。</p>
+
+<div class="fh"><span class="n">1</span>今天 <span class="tag today">Today</span></div>
+<div class="row">
+  <div class="col"><div class="cap">今天的新聊天 <small>按你 12-02 截图重画</small></div><div id="today"></div></div>
+  <div style="flex:1;padding-top:30px">
+    <ol class="notes">
+      <li><span class="m">1</span><span><b>“Runs on Orbit Cloud” 独占一行加上下两条线。</b>每个新聊天都一样，信息量低，却是头部之下最显眼的一行。</span></li>
+      <li><span class="m">2</span><span><b>空态居中文字 + 左对齐圆点列表</b>，两种对齐混在一起；示例带引号和圆点，看起来像说明文字，不像能点。</span></li>
+      <li><span class="m">3</span><span><b>空态贴着顶部，下面 ~900 px 全空</b>，眼睛要从顶部跳到底部的输入框。</span></li>
+      <li><span class="m">4</span><span><b>顶层也有 “Folder · Drive” 芯片。</b>在整个 Drive 里说“当前文件夹是 Drive”等于什么都没说，还占一行。</span></li>
+      <li><span class="m">5</span><span><b>“Chinese → English” 药丸挤在输入行右侧</b>，和 placeholder 抢同一行。</span></li>
+      <li><span class="m">6</span><span><b>工具栏是会话页整套</b>：Auto、Opus 5.5、Default、上下文环 ○（新聊天没读数，画成不可用）、—。在 400 px 里排满，而管文件的人很少会去调这些。</span></li>
+    </ol>
+  </div>
+</div>
+
+<div class="fh"><span class="n">2</span>建议：三个状态 <span class="tag">Proposal</span></div>
+<div class="row">
+  <div class="col"><div class="cap">② a 新聊天（顶层）</div><div id="p-empty"></div></div>
+  <div class="col"><div class="cap">② b 在 Receipts 2026 里选了 3 个文件，正在输入</div><div id="p-typing"></div></div>
+  <div class="col"><div class="cap">② c 聊天进行中</div><div id="p-chat"></div></div>
+  <div style="flex:1;min-width:0">
+    <ol class="notes" style="margin-top:28px">
+      <li><span class="m g">1</span><span><b>去掉 Runs on 一行</b>，挪成输入框下的一行灰字（meta 语气）：<code>Runs on Orbit Cloud · Changes can be undone</code>。顺带吸收了原空态第二句。Cloud 不可用时的整块提示（设计图 02 b1–b6）不变。</span></li>
+      <li><span class="m g">2</span><span><b>空态贴着输入框</b>：左对齐标题 + 一句说明 + 三张可点的示例行（图标 + 文字，悬停变灰底），点了只填进输入框不发送，行为同今天。</span></li>
+      <li><span class="m g">3</span><span><b>顶层不显示文件夹芯片</b>；进到子文件夹才出现 <code>Receipts 2026</code>（去掉 “Folder ·” 前缀，图标已经说明是文件夹），选中文件时并排出现 <code>3 files</code>。</span></li>
+      <li><span class="m g">4</span><span><b>翻译开关进工具栏</b>，缩成 <code>ZH → EN</code> 小字，状态不变。</span></li>
+      <li><span class="m g">5</span><span><b>工具栏只留</b> + 附件、模型（点开里仍能改 effort / 权限模式）、发送。上下文环在有读数之前不画。</span></li>
+      <li><span class="m g">6</span><span>聊天中：头部标题变成聊天名；改动卡片沿用 <code>DriveChangeCards</code>，不新造外观。</span></li>
+    </ol>
+  </div>
+</div>
+
+<div class="fh"><span class="n">3</span>待定 · 要你拍板</div>
+<div class="q"><b>Q1 空态放哪</b><br>A. 贴着输入框（底部对齐），眼睛落点和要打字的地方一致 <b class="r">（推荐）</b><br>B. 保持在顶部，只修对齐和示例样式</div>
+<div class="q"><b>Q2 工具栏收到多少</b><br>A. Drive 面板只留 + / 模型 / 发送，Auto、effort 收进模型菜单；会话页不受影响 <b class="r">（推荐）</b><br>B. 保持会话页整套，只把上下文环在无读数时隐藏</div>
+<div class="q"><b>Q3 顶层的文件夹芯片</b><br>A. 顶层不显示，进子文件夹才出现 <b class="r">（推荐）</b><br>B. 保留，改叫 <code>All of Drive</code></div>
+
+<div class="fh"><span class="n">4</span>落地（按代价排）</div>
+<table class="d">
+<tr><th style="width:36%">改什么</th><th>在哪</th></tr>
+<tr><td>Runs on 一行 → 输入框下灰字；空态第二句并入</td><td><code>WikiChatPanel.tsx</code>（Drive 的 cloud composer 分支）、<code>driveChat.ts</code> 文案、<code>index.css</code></td></tr>
+<tr><td>空态贴底 + 示例行样式</td><td><code>.wk-chat-empty</code> / <code>.wk-chat-example</code>（Drive 用 <code>.is-drive</code> 限定，Wiki 不动）</td></tr>
+<tr><td>顶层不出文件夹芯片；芯片去前缀</td><td><code>DriveChatHost.tsx</code> 的 <code>page</code>、<code>driveChatFolderLabel</code>；turn context 仍照发顶层</td></tr>
+<tr><td>工具栏收紧、翻译开关进工具栏（Q2 选 A 时）</td><td><code>SessionComposer</code> 加一个紧凑模式参数，只有 Drive 面板传；会话页不变</td></tr>
+<tr><td>iOS / Mac / Android 跟进</td><td>web 定稿后另开任务，按设计图 02-native 的位置</td></tr>
+</table>
+</div>
+
+<script>
+const I = {
+  plus:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10"/></svg>',
+  arrow:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h10M9 4l4 4-4 4"/></svg>',
+  list:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.5M2.5 8h.5M2.5 12h.5"/></svg>',
+  x:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  folder:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4.5h4l1.3 1.5H14v6.5H2z"/></svg>',
+  file:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>',
+  sort:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 4.5h4l1.3 1.5H14v6.5H2z"/><path d="M6 9.5h4M8 7.5v4"/></svg>',
+  pie:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5V8h5.5"/></svg>',
+  search:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="7" cy="7" r="4"/><path d="M10 10l3.5 3.5"/></svg>',
+  up:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 13V3M4 7l4-4 4 4"/></svg>',
+  chev:'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="width:11px;height:11px"><path d="M4 6l4 4 4-4"/></svg>',
+};
+const head = (title, line) => `<div class="hd${line ? ' hdline' : ''}"><div class="t">${title}<span class="car"></span></div><div class="sp"></div>
+  <div class="ib">${I.plus}</div><div class="ib">${I.arrow}</div><div class="ib">${I.list}</div><div class="ib">${I.x}</div></div>`;
+const pin = (n, x, y, g) => `<span class="pin m${g ? ' g' : ''}" style="left:${x}px;top:${y}px">${n}</span>`;
+const set = (id, html) => (document.getElementById(id).innerHTML = html);
+
+set('today', `<div class="pn">${head('New chat')}
+  <div class="runs">Runs on Orbit Cloud</div>
+  <div class="body"><div class="empty-old">Ask about your files, or say how to sort them.<br>Every change it makes shows here, and can be undone.
+    <ul><li>“Sort these receipts into Receipts 2026 by month”</li><li>“What’s taking up the most space?”</li><li>“Find the lease and tell me when the notice period ends”</li></ul></div></div>
+  <div class="cp" style="margin-bottom:12px"><div class="chips"><span class="chip">${I.folder}Folder · Drive<span class="x">×</span></span></div>
+    <div class="inp"><span class="tx">Ask about your files, or say how to sort them</span><span class="pill">Chinese → English</span></div>
+    <div class="tb"><span class="plus">+</span><span>Auto</span><span class="sp"></span><b>Opus 5.5</b><span>Default</span><span class="ring"></span><span>—</span><span class="send">${I.up}</span></div></div>
+  ${pin(1, 170, 62)}${pin(2, 30, 140)}${pin(3, 190, 420)}${pin(4, 160, 650)}${pin(5, 362, 668)}${pin(6, 220, 712)}
+</div>`);
+
+const tools = (on) => `<div class="tb"><span class="plus">+</span><span class="gl"><b>Opus 5.5</b>${I.chev}</span><span class="sp"></span>
+  <span style="font-size:12px;color:var(--t2)">ZH → EN</span><span class="send${on ? ' on' : ''}">${I.up}</span></div>`;
+const foot = '<div class="foot">Runs on Orbit Cloud · Changes can be undone</div>';
+
+set('p-empty', `<div class="pn">${head('New chat', true)}
+  <div class="body"><div class="em"><div class="h">What should we do with your files?</div>
+    <div class="p">Ask about anything in Drive, or say how to sort it.</div>
+    <div class="ex">${I.sort}Sort these receipts into Receipts 2026 by month</div>
+    <div class="ex hov">${I.pie}What’s taking up the most space?</div>
+    <div class="ex">${I.search}Find the lease and tell me when the notice period ends</div></div></div>
+  <div class="cp"><div class="inp"><span class="tx">Ask about your files, or say how to sort them</span></div>${tools(false)}</div>${foot}
+  ${pin(2, 4, 488, 1)}${pin(5, 120, 708, 1)}${pin(4, 262, 696, 1)}${pin(1, 40, 752, 1)}
+</div>`);
+
+set('p-typing', `<div class="pn">${head('New chat', true)}
+  <div class="body"><div class="em"><div class="h">What should we do with your files?</div>
+    <div class="p">Ask about anything in Drive, or say how to sort it.</div></div></div>
+  <div class="cp focus"><div class="chips"><span class="chip">${I.folder}Receipts 2026<span class="x">×</span></span><span class="chip">${I.file}3 files<span class="x">×</span></span></div>
+    <div class="inp"><span class="tx on">Put these in folders by month and name them by date and shop</span></div>${tools(true)}</div>${foot}
+  ${pin(3, 4, 548, 1)}
+</div>`);
+
+set('p-chat', `<div class="pn">${head('Sort October receipts', true)}
+  <div class="body" style="justify-content:flex-end">
+    <div class="ub">Put these receipts into Receipts 2026, one folder per month, and name each file by date and shop</div>
+    <div class="ubm">14:31</div>
+    <div class="ans">Read all 12. Ten were receipts from October and November; I moved them into <a>2026-10</a> and <a>2026-11</a> under <a>Receipts 2026</a> and renamed each one <code>YYYY-MM-DD Shop.pdf</code>. The other two were photos, so I left them in Scans.</div>
+    <div class="cc"><div class="ch">Drive changes<span>Done · 12 changes</span></div>
+      <div class="cr"><span class="k">New folder</span>Receipts 2026/2026-10, 2026-11</div>
+      <div class="cr"><span class="k">Moved</span>10 files from Scans</div>
+      <div class="cr"><span class="k">Renamed</span>scan 13.pdf → 2026-10-11 AWS invoice.pdf <span style="color:var(--t3)">+9</span></div>
+      <div class="ca"><span class="btn">Show all</span><span class="btn">Undo</span><span class="tm">14:32</span></div></div>
+  </div>
+  <div class="cp"><div class="chips"><span class="chip">${I.folder}Receipts 2026<span class="x">×</span></span></div>
+    <div class="inp"><span class="tx">Reply, or say what to change</span></div>${tools(false)}</div>${foot}
+  ${pin(6, 230, 16, 1)}
+</div>`);
+</script>
+</html>
