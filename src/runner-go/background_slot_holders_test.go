@@ -17,6 +17,9 @@ func TestTheHeartbeatNamesTheSessionsAJobAloneHoldsASlotFor(t *testing.T) {
 	pool := newSessionPool(5)
 	registerPoolSession(t, pool, "turn", true)
 	ctx, cancel := context.WithCancel(context.Background())
+	// The first TempDir registers the removal of them all: before the cleanup below, so that it runs after the jobs
+	// working in them have ended. Windows removes no directory a process is working in.
+	_ = t.TempDir()
 	var tailers []*bgTailer
 	tailerFor := func(sessionID string) *bgTailer {
 		events := &bgJobEvents{}
