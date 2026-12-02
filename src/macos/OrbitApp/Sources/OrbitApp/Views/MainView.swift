@@ -833,12 +833,14 @@ struct MacPagePanel: View {
                 SectionContent(section: section)
                     .frame(maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity)
+            // The list gives way to the task panel: what no longer fits is cut at its right edge, as the web's is.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipShape(Self.bottomCorners)
             .background { panelCard }
             SectionDetail(section: section)
                 .frame(width: taskPanelWidth)
                 .frame(maxHeight: .infinity)
+                .layoutPriority(1)
                 .clipShape(Self.bottomCorners)
                 .background { panelCard }
         }

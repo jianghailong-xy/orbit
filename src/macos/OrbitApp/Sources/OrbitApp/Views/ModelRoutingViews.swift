@@ -740,8 +740,8 @@ struct SettingsMacRoutingPage: View {
                     blocks(sections.notRouted, agents, kind: .notRouted, section: "not-routed")
                     if !sections.idle.isEmpty {
                         Button { showsIdle.toggle() } label: {
-                            Text(ModelRouting.noTierNoRuns(sections.idle.count, open: showsIdle))
-                                .font(.orbitLabel.weight(.medium))
+                            Text(ModelRouting.noTierNoRuns(sections.idle.count, open: showsIdle).uppercased())
+                                .font(.orbitLabel.weight(.semibold)).kerning(0.4)
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 10).padding(.vertical, 8)
@@ -878,7 +878,7 @@ private struct RoutingMacTable<Rows: View>: View {
     @ViewBuilder let rows: Rows
 
     private var minimumWidth: CGFloat {
-        columns.reduce(24 + CGFloat(columns.count - 1) * 12) { $0 + ($1.width ?? 200) }
+        columns.reduce(24 + CGFloat(columns.count - 1) * 12) { $0 + ($1.width ?? 160) }
     }
 
     var body: some View {
@@ -903,10 +903,8 @@ private struct RoutingMacTable<Rows: View>: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             rows
         }
+        // The web's table has no frame: its head, its bands and its row lines are all it draws.
         .background(OrbitTokens.Palette.bgBase)
-        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
-            .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
     }
 }
 
@@ -918,11 +916,12 @@ private struct RoutingMacColumn {
 }
 
 private enum RoutingMacColumns {
-    static let tier: CGFloat = 170
-    static let quality: CGFloat = 130
-    static let price: CGFloat = 96
-    static let ranAt: CGFloat = 110
-    static let num: CGFloat = 48
+    // Narrow enough that the table fits the 1100 window's column unscrolled, as the web's auto layout does.
+    static let tier: CGFloat = 130
+    static let quality: CGFloat = 96
+    static let price: CGFloat = 92
+    static let ranAt: CGFloat = 72
+    static let num: CGFloat = 40
 
     static var models: [RoutingMacColumn] {
         [RoutingMacColumn(title: SubagentSettings.columnModel, width: nil),

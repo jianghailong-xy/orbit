@@ -265,6 +265,17 @@ struct MacTasksTable<Banners: View>: View {
                 }
                 assigneeChip
             }
+            // The panel beside an open task (web: the tabs scroll, search and Labels under them).
+            VStack(alignment: .leading, spacing: 8) {
+                ScrollView(.horizontal, showsIndicators: false) { tabs }
+                HStack(spacing: 12) {
+                    searchField
+                    labelMenu
+                    Spacer(minLength: 0)
+                }
+                assigneeChip
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
         }
     }
 
@@ -282,7 +293,7 @@ struct MacTasksTable<Banners: View>: View {
     private var searchField: some View {
         @Bindable var tasks = tasks
         return MacSearchField(prompt: "Search tasks", text: $tasks.searchText, height: 24)
-            .frame(width: 200)
+            .frame(maxWidth: 200)
     }
 
     @ViewBuilder private var labelMenu: some View {

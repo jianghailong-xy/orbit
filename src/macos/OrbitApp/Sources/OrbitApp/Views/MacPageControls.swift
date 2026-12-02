@@ -160,6 +160,8 @@ struct MacWebSelect<Value: Hashable>: View {
     @Binding var selection: Value
     /// The box's width, as the web's `style={{ width }}`; nil fits the words.
     var width: CGFloat? = nil
+    /// The box spans the width it is given (the web's full-width Select).
+    var fills = false
 
     var body: some View {
         Menu {
@@ -179,6 +181,7 @@ struct MacWebSelect<Value: Hashable>: View {
             }
             .padding(.horizontal, 11)
             .frame(width: width, height: 32)
+            .frame(maxWidth: fills ? .infinity : nil)
             .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
@@ -187,7 +190,7 @@ struct MacWebSelect<Value: Hashable>: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .fixedSize()
+        .fixedSize(horizontal: !fills, vertical: true)
         .accessibilityLabel(label)
     }
 }

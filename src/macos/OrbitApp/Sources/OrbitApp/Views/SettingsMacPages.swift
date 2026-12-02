@@ -1180,9 +1180,11 @@ struct SettingsMacWorkspacePage: View {
                 Label("Open console", systemImage: "bubble.left")
             }
         } label: {
+            // The web's ⋮: SF Symbols has no upright ellipsis, so the row of dots is turned.
             Image(systemName: "ellipsis")
                 .font(.orbitListTitle)
                 .foregroundStyle(OrbitTokens.Palette.text2)
+                .rotationEffect(.degrees(90))
                 .frame(width: 32, height: 32)
                 .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
                     .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
@@ -1361,10 +1363,15 @@ struct SettingsMacWorkspacePage: View {
         let compact = SessionSettingsPanel.compactValue(env)
         return SettingsMacSection(title: "Sessions") {
             SettingsMacCard {
-                WorktreeIsolationSwitch(workspace: workspace)
-                    .toggleStyle(.switch)
-                    .tint(OrbitTokens.Palette.brand)
-                    .padding(.vertical, 12)
+                // The web's row: its short line, the long one on hover, the switch at the end.
+                SettingsMacRow(title: WorktreeIsolationDialog.switchLabel, description: "Each session runs in its own git worktree.",
+                               first: true) {
+                    WorktreeIsolationSwitch(workspace: workspace)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .tint(OrbitTokens.Palette.brand)
+                }
+                .help(WorktreeIsolationDialog.switchDetail)
                 SettingsMacRow(title: "Model", description: Self.modelLine(workspace, agents,
                                                                          smart: model.user?.preferences?.smartModelSelection ?? true)) {
                     EmptyView()
@@ -1379,7 +1386,8 @@ struct SettingsMacWorkspacePage: View {
                                      selection: Binding(get: { compact }, set: { size in
                                          guard size != compact else { return }
                                          Task { await agents.save(workspace.id, UpdateAgentRequest(env: SessionSettingsPanel.env(env, compactAt: size))) }
-                                     }))
+                                     }),
+                                     fills: true)
                         Text("Claude Code summarizes a conversation when it gets close to this size. A smaller size spends less quota on long sessions, but they can lose detail. Applies from the next time a session starts.")
                             .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
                             .fixedSize(horizontal: false, vertical: true)
